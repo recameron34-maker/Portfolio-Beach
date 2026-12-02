@@ -1,6 +1,6 @@
 # 0019: Microsoft 365 integration (sign-in, Copilot Studio agents, Power Apps)
 
-- **Status:** Accepted in part (0028). Decision record 0028 closes the four questions this record left for the owner (its D18; the answers are at the end of this record) and builds the parts that need no tenant: sign-in with Microsoft, and the connector document for Power Apps, Power Automate and Copilot Studio. An agent runtime inside the product (shapes A, B and C below) is not built. The text below is the proposal as it was written on 2026-11-12, kept as the record.
+- **Status:** Accepted in part (0028). Decision record 0028 closes the four questions this record left for the owner (its D18; the answers are at the end of this record) and specifies the parts that need no tenant, each built in the slice of 0028 named here and not built yet: sign-in with Microsoft (slices S15, S16 and S28), and the connector document for Power Apps, Power Automate and Copilot Studio (slice S29). An agent runtime inside the product (shapes A, B and C below) is not built. The text below is the proposal as it was written on 2026-11-12, kept as the record.
 - **Date:** 2026-11-12
 - **Deciders:** repo owner; the deploying firm's IT at merge. Drafted in Claude Code.
 
@@ -69,7 +69,7 @@ This section held four questions for the owner. His standing instruction of 2026
 
 1. **Which AI work must be built in Copilot Studio.** The AI code stays neutral about where a model lives, so no shape is fixed in code. Which AI the firm requires to be built inside Copilot Studio is the firm's fact; it blocks nothing here. An agent runtime inside the product is not built.
 2. **Whether a model in the firm's own Azure tenant counts as inside its ecosystem.** That is the working assumption: an Azure-hosted model reached through the `ai_model` connection. The connection stays a stand-in until the firm approves an endpoint (`docs/10`).
-3. **What Power Apps should do with Portfolio Beach.** Read, and only read. The part this record lists as buildable with no tenant is built now: the connector document, generated and tested (0028, D29). The entries for Power Apps and Copilot Studio in the connection registry name the licence the firm must already hold and point to that document; nothing that comes through it ever writes. Power BI is a registry entry that reads "Not built yet".
+3. **What Power Apps should do with Portfolio Beach.** Read, and only read. The part this record lists as buildable with no tenant is specified and not built yet: the connector document, generated and tested (0028, D29; slice S29). The entries for Power Platform and Copilot Studio join the connection registry in slice S22; each is to name the licence the firm must already hold and point to that document, and nothing that comes through it ever writes. Power BI is in the registry since slice S3, as an entry that reads "Not built yet".
 4. **Whether a development tenant will exist.** No tenant is ever connected from this repository. The checks only a person in the tenant can make are lines of the install guide's first-run list, for the firm's IT to run.
 
 ## SEC IDs affected (when accepted)
