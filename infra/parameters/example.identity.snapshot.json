@@ -1,0 +1,16 @@
+{
+  "predictedResources": [
+    {
+      "properties": {
+        "uniqueName": "portfolio-beach-example-api",
+        "displayName": "Portfolio Beach (example)",
+        "signInAudience": "AzureADMyOrg"
+      },
+      "type": "Microsoft.Graph/applications@v1.0"
+    }
+  ],
+  "diagnostics": [],
+  "outputs": {
+    "apiClientId": "[reference('api').appId]"
+  }
+}

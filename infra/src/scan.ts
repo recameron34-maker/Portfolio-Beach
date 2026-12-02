@@ -10,6 +10,9 @@ import { join } from 'node:path';
  * identifiers a template legitimately holds, each listed with its meaning in
  * `identity/known-ids.json`. Anything else fails the scan, and so does a listed identifier that
  * nothing uses any more, so the list cannot grow quietly.
+ *
+ * The golden snapshots are scanned like any other file. They are committed text, and this scan
+ * does not rely on the tool's own comparison to notice an identifier typed into one by hand.
  */
 
 /** One identifier a file under `infra/` may hold, and what it is. */
@@ -46,16 +49,11 @@ const SHORTEST_MEANING = 20;
 /**
  * Left out of the scan, each for a reason:
  * - `node_modules` and `dist` are installed packages and build output, not written here;
- * - a golden snapshot (`*.snapshot.json`) is what the tool makes from the files that are scanned
- *   and from the context `scripts/check.mjs` gives it, and `bicep snapshot --mode validate` proves
- *   in CI that it is exactly that. It also holds names the templates derive with `guid()`, which
- *   are of this shape and are no one's identifier;
  * - `identity/known-ids.json` is the list itself.
  */
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist']);
 const KNOWN_IDS_FILE = 'identity/known-ids.json';
-const isSkippedFile = (path: string): boolean =>
-  path === KNOWN_IDS_FILE || path.endsWith('.snapshot.json');
+const isSkippedFile = (path: string): boolean => path === KNOWN_IDS_FILE;
 
 /** Every identifier of the shape of a GUID in a text, in the order found. */
 export function findIdentifiers(text: string): FoundIdentifier[] {

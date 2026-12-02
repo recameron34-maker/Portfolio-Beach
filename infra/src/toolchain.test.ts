@@ -124,6 +124,37 @@ describe('the two parameter files', () => {
   });
 });
 
+describe('the golden snapshots', () => {
+  /**
+   * Whether a golden file still matches its template is the binary's to say, in the `infra` job.
+   * What can be said with no binary: each is there, beside the parameter file it was made from, and
+   * was made from a template the tool had nothing to say about.
+   */
+  interface Golden {
+    predictedResources?: unknown[];
+    diagnostics?: unknown[];
+  }
+  const NAMES = ['example.main', 'example.identity'];
+  const inParameters = (name: string): string => join(INFRA, 'parameters', name);
+
+  it('sit beside the parameter file each was made from', () => {
+    for (const name of NAMES) {
+      expect(existsSync(inParameters(`${name}.bicepparam`)), name).toBe(true);
+      expect(existsSync(inParameters(`${name}.snapshot.json`)), name).toBe(true);
+    }
+  });
+
+  it('predict at least one resource and carry no diagnostic', () => {
+    for (const name of NAMES) {
+      const golden = JSON.parse(
+        readFileSync(inParameters(`${name}.snapshot.json`), 'utf8'),
+      ) as Golden;
+      expect(golden.predictedResources?.length ?? 0, name).toBeGreaterThan(0);
+      expect(golden.diagnostics, name).toEqual([]);
+    }
+  });
+});
+
 describe('scripts/install-bicep.sh', () => {
   const BINARY = '#!/usr/bin/env bash\necho "a stand-in for the Bicep binary"\n';
 

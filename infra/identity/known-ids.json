@@ -3,7 +3,7 @@
   "ids": [
     {
       "id": "00000000-0000-0000-0000-000000000000",
-      "meaning": "The nil identifier. It stands in for a subscription when the golden snapshot is made and compared, because no subscription exists here. It names nothing real."
+      "meaning": "The nil identifier. It stands in for a subscription when the golden snapshot is made and compared, because no subscription exists here, so the golden snapshot holds it too. It names nothing real."
     }
   ]
 }

@@ -155,16 +155,27 @@ describe('which files are read', () => {
     ]);
   });
 
-  it('leaves out installed packages, build output, the golden files and the list itself', () => {
+  it('leaves out installed packages, build output and the list itself, and nothing else', () => {
     const root = tempDir();
     for (const dir of ['node_modules/x', 'dist', 'parameters', 'identity'])
       mkdirSync(join(root, dir), { recursive: true });
     writeFileSync(join(root, 'node_modules', 'x', 'index.js'), STRANGER);
     writeFileSync(join(root, 'dist', 'scan.js'), STRANGER);
-    writeFileSync(join(root, 'parameters', 'example.main.snapshot.json'), STRANGER);
     writeFileSync(join(root, 'identity', 'known-ids.json'), STRANGER);
     writeFileSync(join(root, 'main.bicep'), 'a');
     expect(readScannedFiles(root).map((file) => file.path)).toEqual(['main.bicep']);
+  });
+
+  it('reads a golden snapshot, so an identifier typed into one by hand is found', () => {
+    const root = tempDir();
+    mkdirSync(join(root, 'parameters'));
+    const golden = JSON.stringify({ predictedResources: [], note: STRANGER }, null, 2);
+    writeFileSync(join(root, 'parameters', 'example.main.snapshot.json'), golden);
+    const files = readScannedFiles(root);
+    expect(files.map((file) => file.path)).toEqual(['parameters/example.main.snapshot.json']);
+    expect(findUnknownIdentifiers(files, [{ id: NIL, meaning: MEANING }])).toEqual([
+      { path: 'parameters/example.main.snapshot.json', line: 3, id: STRANGER },
+    ]);
   });
 });
 
@@ -172,7 +183,7 @@ describe('the templates in this repository', () => {
   const known = parseKnownIds(readFileSync(join(INFRA, 'identity', 'known-ids.json'), 'utf8'));
   const files = readScannedFiles(INFRA);
 
-  it('reads the templates, the parameters, the scripts and these tests', () => {
+  it('reads the templates, the parameters, the golden snapshots, the scripts and these tests', () => {
     const paths = files.map((file) => file.path);
     for (const expected of [
       'main.bicep',
@@ -181,6 +192,8 @@ describe('the templates in this repository', () => {
       'parameters/example.values.bicep',
       'parameters/example.main.bicepparam',
       'parameters/example.identity.bicepparam',
+      'parameters/example.main.snapshot.json',
+      'parameters/example.identity.snapshot.json',
       'scripts/check.mjs',
       'bicepconfig.json',
       'bicep.version.json',
