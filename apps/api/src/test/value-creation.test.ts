@@ -660,7 +660,7 @@ describe('value creation analytics (M13, M20)', () => {
       const credit = h.dataset.investments.filter((i) => i.dealType === 'deal_type.private_credit');
       expect(credit.length).toBeGreaterThan(0);
       expect(s.leftOut).toEqual([
-        { dealType: 'deal_type.private_credit', label: 'Private credit', count: credit.length },
+        { dealType: 'deal_type.private_credit', label: 'Direct loan', count: credit.length },
       ]);
       expect(s.positions.some((p) => credit.some((c) => c.id === p.id))).toBe(false);
     });

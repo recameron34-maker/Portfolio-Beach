@@ -67,9 +67,9 @@ describe('analytics tabs', () => {
       }),
     ).toBeInTheDocument();
     expect(
-      within(stacked).getByRole('img', { name: 'Beach Credit Partners I: Private credit $18.8M' }),
+      within(stacked).getByRole('img', { name: 'Beach Credit Partners I: Direct loan $18.8M' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Legend' })).toHaveTextContent('Private credit');
+    expect(screen.getByRole('list', { name: 'Legend' })).toHaveTextContent('Direct loan');
     expect(screen.queryByText(/no Locked valuation and/)).not.toBeInTheDocument();
     const requested = vi
       .mocked(fetch)
@@ -180,7 +180,7 @@ describe('analytics tabs', () => {
     expect(legend.map((item) => item.textContent)).toEqual([
       'Continuation vehicle (single asset)',
       'Co-investment (equity)',
-      'Private credit',
+      'Direct loan',
     ]);
     // Four active positions, three with a Locked valuation in the breakdown.
     expect(

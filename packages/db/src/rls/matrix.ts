@@ -58,7 +58,8 @@ const row = (
  * holds no client entitlement, no wall membership and no audit or history read).
  */
 export const READ_MATRIX: Record<string, Row> = {
-  'core.investment': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  // Three positions: the open one, the walled one and the walled fund position (migration 0025).
+  'core.investment': row(1, 1, 1, 1, 1, 1, 1, 3, 3),
   'core.sponsor': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
   'core.vehicle': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
   // Client data (SEC-5.2, SEC-5.4): operations, the investment team (the deal team and approvers)
@@ -69,19 +70,23 @@ export const READ_MATRIX: Record<string, Row> = {
   'core.client': row(0, 3, 3, 3, 1, 0, 3, 3, 0),
   'core.lp_commitment': row(0, 2, 2, 2, 1, 0, 2, 2, 0),
   // The pooled commitment is everyone's; the separate account of Client Beta follows the client.
-  'core.commitment': row(1, 2, 2, 2, 1, 1, 2, 2, 1),
+  // A third commitment names a walled fund position (migration 0025) and follows its wall: only
+  // the wall member and the system actor read it, and every other count is what it was.
+  'core.commitment': row(1, 2, 2, 2, 1, 1, 2, 3, 2),
   // Two walls: the fixture wall with its one member, and a second wall nobody in the fixture
   // belongs to (migration 0016).
   'core.wall': row(0, 0, 0, 2, 0, 2, 0, 1, 0),
   'core.wall_member': row(0, 0, 0, 1, 0, 1, 0, 1, 0),
-  // The walled investment and the walled opportunity (migration 0013) share the fixture wall, and
-  // the second wall covers the walled investment too. A member reads the rows of their own walls
-  // only (two of the three), and the service role reads them all to carry the walls of a deal to
-  // the position it becomes (migration 0016).
-  'core.walled_record': row(0, 0, 0, 3, 0, 3, 0, 2, 3),
+  // The walled investment, the walled opportunity (migration 0013) and the walled fund position
+  // (migration 0025) share the fixture wall, and the second wall covers the walled investment
+  // too. A member reads the rows of their own walls only (three of the four), and the service
+  // role reads them all to carry the walls of a deal to the position it becomes (migration 0016).
+  'core.walled_record': row(0, 0, 0, 4, 0, 4, 0, 3, 4),
   'mon.quarterly_performance': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'mon.valuation': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
-  'mon.cash_flow': row(2, 2, 2, 2, 2, 2, 2, 3, 3),
+  // Three flows on the two positions, and one keyed by the commitment whose position is walled
+  // (migration 0025): it is read through that commitment, so it stays inside the wall.
+  'mon.cash_flow': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
   'mon.valuation_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
   'ops.feature_flag': row(11, 11, 11, 11, 11, 11, 11, 11, 11),
   // An exception about a staged row, a document, an extraction run or a change request is visible
@@ -115,7 +120,8 @@ export const READ_MATRIX: Record<string, Row> = {
   // every deal table carry the wall of the investment or the opportunity they belong to.
   'mon.wire_instruction': row(0, 0, 2, 2, 0, 2, 2, 0, 2),
   'mon.wire_instruction_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
-  'mon.capital_notice': row(2, 2, 2, 2, 2, 2, 2, 3, 3),
+  // The fourth notice is keyed by the commitment whose position is walled (migration 0025).
+  'mon.capital_notice': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
   'mon.trade_ticket': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'mon.trade_ticket_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
   'mon.deal_change_request': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
@@ -768,5 +774,34 @@ export const WRITE_MATRIX: WriteCase[] = [
     sql: "delete from mon.valuation_suggestion where id = 'e0000000-0000-4000-8000-000000000008'",
     // A suggestion is dismissed or superseded, never deleted: no delete is granted to anyone.
     allowed: [],
+  },
+  // The position of a pooled commitment (migration 0025). Writing a commitment is operations' and
+  // the system actor's, as before. A commitment that names a walled position is shown only inside
+  // the wall, so operations outside it changes nothing on it and books nothing against it; the
+  // wall member is deal team and writes no commitment, notice or cash flow anywhere.
+  {
+    name: 'change the amount of the pooled commitment',
+    sql: "update core.commitment set amount = 26000000 where id = '50000000-0000-4000-8000-000000000001'",
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'change the amount of the commitment whose position is walled',
+    sql: "update core.commitment set amount = 13000000 where id = 'f0000000-0000-4000-8000-000000000004'",
+    allowed: ['service'],
+  },
+  {
+    name: 'record a notice on the commitment whose position is walled',
+    sql: "insert into mon.capital_notice (notice_type, vehicle_id, commitment_id, issue_date, due_date, amount) values ('notice_type.capital_call', '20000000-0000-4000-8000-000000000005', 'f0000000-0000-4000-8000-000000000004', '2024-10-01', '2024-10-15', 600000)",
+    allowed: ['service'],
+  },
+  {
+    name: 'book a cash flow on the commitment whose position is walled',
+    sql: "insert into mon.cash_flow (commitment_id, flow_date, flow_type, amount) values ('f0000000-0000-4000-8000-000000000004', '2024-10-15', 'flow_type.contribution', -600000)",
+    allowed: ['service'],
+  },
+  {
+    name: 'book a cash flow on the pooled commitment',
+    sql: "insert into mon.cash_flow (commitment_id, flow_date, flow_type, amount) values ('50000000-0000-4000-8000-000000000001', '2024-10-15', 'flow_type.contribution', -600000)",
+    allowed: ['operations', 'service'],
   },
 ];

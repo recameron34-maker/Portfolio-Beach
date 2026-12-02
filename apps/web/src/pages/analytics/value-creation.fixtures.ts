@@ -320,7 +320,7 @@ export function valueCreationFixture(overrides: Partial<ValueCreation> = {}): Va
     asOf: VC_AS_OF,
     positions,
     ...valueCreationRollup(positions, BANDS, VC_AS_OF),
-    leftOut: [{ dealType: 'deal_type.private_credit', label: 'Private credit', count: 2 }],
+    leftOut: [{ dealType: 'deal_type.private_credit', label: 'Direct loan', count: 2 }],
     calcVersion: '0.1.0',
     ...overrides,
   };

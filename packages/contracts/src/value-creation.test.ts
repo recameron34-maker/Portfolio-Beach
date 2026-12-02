@@ -196,7 +196,7 @@ const response = {
     byEntryMultiple: [cohort, emptyCohort],
     byEntryLeverage: [{ ...cohort, key: 'band_0', label: 'Under 4.0x', lower: null, upper: '4' }],
   },
-  leftOut: [{ dealType: 'deal_type.private_credit', label: 'Private credit', count: 2 }],
+  leftOut: [{ dealType: 'deal_type.private_credit', label: 'Direct loan', count: 2 }],
   calcVersion: '0.1.0',
 };
 

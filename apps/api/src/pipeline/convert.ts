@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { D } from '@pb/calc';
 import type { AllocationRow } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
@@ -6,6 +6,7 @@ import type { Tx } from '@pb/db';
 import { compareText } from '../common/order.js';
 import { ProblemError } from '../common/problem.js';
 import type { AuditEntry } from '../db/db.service.js';
+import { nextInvestmentNumber } from '../portfolio/investment-number.js';
 import type { LockedOpportunity } from './rows.js';
 
 /*
@@ -16,8 +17,9 @@ import type { LockedOpportunity } from './rows.js';
  * and the portfolio company is created from the company name when the deal did not name one yet
  * (or linked to the company already on record under that name, so no second record is made). The
  * next investment number counts every position, walled ones included, so it is read as the system
- * actor; nothing read there is returned to the caller. A walled deal becomes a walled position:
- * every wall of the opportunity is carried to the investment in the same transaction (carryWalls).
+ * actor (portfolio/investment-number.ts); nothing read there is returned to the caller. A walled
+ * deal becomes a walled position: every wall of the opportunity is carried to the investment in
+ * the same transaction (carryWalls).
  */
 
 export interface Conversion {
@@ -33,17 +35,6 @@ export interface Conversion {
 /** The canonical form of a company name, as the directory keys it: lower case, no periods or commas, single spaces. */
 export const canonicalName = (name: string): string =>
   name.toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim();
-
-/** The next INV-nnnn after the highest on record, across the whole book. */
-export async function nextInvestmentNumber(tx: Tx): Promise<string> {
-  const highest = await asSystemActor(tx, async (sys) => {
-    const result = await sys.execute<{ n: number }>(
-      sql`select coalesce(max(substring(investment_number from 5)::int), 0)::int as n from core.investment where investment_number ~ '^INV-[0-9]+$'`,
-    );
-    return result.rows[0]?.n ?? 0;
-  });
-  return `INV-${String(highest + 1).padStart(4, '0')}`;
-}
 
 /** The line that names the vehicle the position closes into: the largest by received (else requested), then by vehicle name. */
 export function largestAllocation(rows: readonly AllocationRow[]): AllocationRow | undefined {

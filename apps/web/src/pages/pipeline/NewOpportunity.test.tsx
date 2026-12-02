@@ -130,7 +130,7 @@ describe('new opportunity form', () => {
     await userEvent.type(within(form).getByLabelText(/Deal name/), 'Project Dune');
     await userEvent.type(within(form).getByLabelText(/Company name/), 'Dune Logistics');
     await pick(/Sponsor$/, 'Kelpwood Capital Partners');
-    await pick(/Deal type/, 'Private credit');
+    await pick(/Deal type/, 'Direct loan');
     fireEvent.change(within(form).getByLabelText(/Received date/), {
       target: { value: '2025-03-10' },
     });

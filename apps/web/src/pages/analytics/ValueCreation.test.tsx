@@ -254,14 +254,14 @@ describe('value creation fixtures and helpers', () => {
   it('says which deal types are left out, in the response own words', () => {
     expect(leftOutText([])).toBeNull();
     expect(leftOutText(valueCreationFixture().leftOut)).toBe(
-      '2 private credit positions are not part of this view: it covers equity co-investments and continuation vehicles.',
+      '2 direct loan positions are not part of this view: it covers equity co-investments and continuation vehicles.',
     );
     expect(
       leftOutText([
-        { dealType: 'deal_type.private_credit', label: 'Private credit', count: 1 },
-        { dealType: 'deal_type.primary_fund', label: 'Primary fund', count: 3 },
+        { dealType: 'deal_type.private_credit', label: 'Direct loan', count: 1 },
+        { dealType: 'deal_type.primary_fund', label: 'Fund commitment', count: 3 },
       ]),
-    ).toMatch(/^1 private credit and 3 primary fund positions are not part of this view/);
+    ).toMatch(/^1 direct loan and 3 fund commitment positions are not part of this view/);
   });
 });
 
@@ -461,7 +461,7 @@ describe('Analytics: Value creation tab', () => {
     expect(note).not.toHaveTextContent('large shares');
     expect(screen.getByText(/As of Jun 30, 2025/)).toBeInTheDocument();
     expect(
-      screen.getByText(/2 private credit positions are not part of this view/),
+      screen.getByText(/2 direct loan positions are not part of this view/),
     ).toBeInTheDocument();
   });
 

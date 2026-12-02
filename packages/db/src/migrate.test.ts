@@ -701,6 +701,74 @@ describe('migrations', () => {
     ]);
   });
 
+  it('0025: the position of a pooled commitment, its guard, its wall and the four labels (decision 0027)', async () => {
+    const columns = await handle.query<{ type: string; nullable: string }>(
+      "select data_type as type, is_nullable as nullable from information_schema.columns where table_schema = 'core' and table_name = 'commitment' and column_name = 'position_id'",
+    );
+    // Null on every commitment from before the column, and on one with no position.
+    expect(columns).toEqual([{ type: 'uuid', nullable: 'YES' }]);
+    // One position is named by one commitment at most, and it is a position on record.
+    const constraints = await handle.query<{ name: string; def: string }>(
+      "select conname as name, pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'core.commitment'::regclass and conname like 'commitment_position_id_%' order by 1",
+    );
+    expect(constraints).toEqual([
+      {
+        name: 'commitment_position_id_fkey',
+        def: 'FOREIGN KEY (position_id) REFERENCES core.investment(id)',
+      },
+      { name: 'commitment_position_id_key', def: 'UNIQUE (position_id)' },
+    ]);
+    // The guard runs before a commitment is written with a position, and again when the client,
+    // the vehicle or the fund of a commitment changes. It runs with the rights of the writer.
+    const triggers = await handle.query<{ def: string }>(
+      "select pg_get_triggerdef(oid) as def from pg_trigger where tgrelid = 'core.commitment'::regclass and tgname = 'commitment_position_guard'",
+    );
+    expect(triggers).toHaveLength(1);
+    expect(triggers[0]?.def).toContain(
+      'BEFORE INSERT OR UPDATE OF position_id, client_id, vehicle_id, sponsor_fund_id ON core.commitment FOR EACH ROW',
+    );
+    const guard = await handle.query<{ definer: boolean }>(
+      "select p.prosecdef as definer from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'core' and p.proname = 'commitment_position_guard'",
+    );
+    expect(guard).toEqual([{ definer: false }]);
+    // The read policy keeps the client rule of migration 0006 and gains the wall of the position;
+    // the write policies are the ones migration 0006 made.
+    const policies = await handle.query<{ policyname: string; cmd: string; qual: string }>(
+      "select policyname, cmd, coalesce(qual, '') as qual from pg_policies where schemaname = 'core' and tablename = 'commitment' order by 1",
+    );
+    expect(policies.map((p) => `${p.policyname}:${p.cmd}`)).toEqual([
+      'read_visible:SELECT',
+      'write_delete:DELETE',
+      'write_insert:INSERT',
+      'write_update:UPDATE',
+    ]);
+    const read = policies.find((p) => p.policyname === 'read_visible')?.qual ?? '';
+    expect(read).toContain('pb.is_authenticated()');
+    expect(read).toContain('client_id IS NULL');
+    expect(read).toContain('pb.sees_all_clients()');
+    expect(read).toContain('pb.entitled_client(client_id)');
+    expect(read).toContain('position_id IS NULL');
+    expect(read).toContain("pb.can_see_walled('investment'::text, position_id)");
+    for (const p of policies.filter((x) => x.policyname !== 'read_visible'))
+      expect(p.qual, p.policyname).not.toContain('position_id');
+    // History keeps the whole row as an image, so it holds the column with no change of its own.
+    const history = await handle.query<{ col: string; type: string }>(
+      "select column_name as col, data_type as type from information_schema.columns where table_schema = 'core' and table_name = 'commitment_history' and column_name = 'row_image'",
+    );
+    expect(history).toEqual([{ col: 'row_image', type: 'jsonb' }]);
+    // The four labels (codes unchanged). The strategy of a credit fund keeps its own label.
+    const labels = await handle.query<{ code: string; label: string }>(
+      "select code, label from core.taxonomy_term where code in ('deal_type.primary_fund', 'deal_type.private_credit', 'vehicle_type.private_credit', 'valuation_method.par_plus_accrued', 'strategy.credit') order by code",
+    );
+    expect(labels).toEqual([
+      { code: 'deal_type.primary_fund', label: 'Fund commitment' },
+      { code: 'deal_type.private_credit', label: 'Direct loan' },
+      { code: 'strategy.credit', label: 'Private credit' },
+      { code: 'valuation_method.par_plus_accrued', label: 'Par plus accrued (direct loan)' },
+      { code: 'vehicle_type.private_credit', label: 'Credit vehicle' },
+    ]);
+  });
+
   it('0023: valuation suggestions, their method and their switch (decision 0023)', async () => {
     const enums = await handle.query<{ labels: string }>(`
       select string_agg(e.enumlabel, ',' order by e.enumsortorder) as labels

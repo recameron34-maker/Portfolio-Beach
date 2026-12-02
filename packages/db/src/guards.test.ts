@@ -1683,7 +1683,7 @@ describe('database guards', () => {
           roles: 'service',
           client_ids: '',
           role: 'pb_app',
-          investments: 2,
+          investments: 3,
         });
         expect(await identity(tx)).toMatchObject({
           user_id: ids.users.viewer,
@@ -1758,6 +1758,169 @@ describe('database guards', () => {
         whole('0', '0', 'US').then(() => setHq("hq_city = ' '")),
         /portfolio_company_hq_city_filled/,
       );
+    });
+  });
+
+  /*
+   * Last in the file on purpose: these tests give the pooled commitment of the fixture a position,
+   * which no test above expects.
+   */
+  describe('the position of a pooled commitment (migration 0025, SEC-5.3, decision 0027)', () => {
+    const vehicleOther = 'f1000000-0000-4000-8000-000000000001';
+    const positionMatching = 'f1000000-0000-4000-8000-000000000002';
+    const positionOtherVehicle = 'f1000000-0000-4000-8000-000000000003';
+    const commitmentOtherVehicle = 'f1000000-0000-4000-8000-000000000004';
+    const link = (commitmentId: string, positionId: string): Promise<void> =>
+      asOps((tx) =>
+        tx.execute(
+          sql`update core.commitment set position_id = ${positionId} where id = ${commitmentId}`,
+        ),
+      );
+    const positionOf = async (commitmentId: string): Promise<string | null> =>
+      (
+        await handle.query<{ position_id: string | null }>(
+          `select position_id from core.commitment where id = '${commitmentId}'`,
+        )
+      )[0]?.position_id ?? null;
+
+    beforeAll(async () => {
+      // Two fund positions in the fund of the pooled commitment: one held by its vehicle, one by
+      // another vehicle. The company that stands for the fund is one row, used by both.
+      await handle.exec(`
+        insert into core.vehicle (id, name, vehicle_type, vintage) values ('${vehicleOther}', 'Beach Credit Partners I', 'vehicle_type.private_credit', 2023);
+        insert into core.portfolio_company (id, name, canonical_name, description) values
+          ('f1000000-0000-4000-8000-000000000005', 'Harborlight Fund IV', 'harborlight fund iv', 'Stands for the fund in a fund commitment.');
+        insert into core.investment (id, investment_number, vehicle_id, portfolio_company_id, sponsor_fund_id, sponsor_id, deal_type, entry_date) values
+          ('${positionMatching}', 'INV-0101', '${ids.vehicle}', 'f1000000-0000-4000-8000-000000000005', '${ids.sponsorFund}', '${ids.sponsor}', 'deal_type.primary_fund', '2021-09-30'),
+          ('${positionOtherVehicle}', 'INV-0102', '${vehicleOther}', 'f1000000-0000-4000-8000-000000000005', '${ids.sponsorFund}', '${ids.sponsor}', 'deal_type.primary_fund', '2023-09-30');
+      `);
+    });
+
+    it('refuses a position of another deal type', async () => {
+      await expectDbRejection(
+        link(ids.commitmentPooled, ids.investment1),
+        /must be a fund commitment \(deal_type\.primary_fund\), not deal_type\.co_invest_equity/,
+      );
+    });
+    it('refuses a position held by another vehicle', async () => {
+      await expectDbRejection(
+        link(ids.commitmentPooled, positionOtherVehicle),
+        /must be held by the vehicle of the commitment/,
+      );
+    });
+    it('refuses a position in another fund', async () => {
+      // The owner sees the walled fund position, which is in the credit fund of the same sponsor.
+      await expectDbRejection(
+        handle.exec(
+          `update core.commitment set position_id = '${ids.investmentFundWalled}' where id = '${ids.commitmentPooled}'`,
+        ),
+        /must be in the fund of the commitment/,
+      );
+    });
+    it('refuses any position on a client-directed commitment', async () => {
+      await expectDbRejection(
+        link(ids.commitmentSmaB, positionMatching),
+        /a client-directed commitment holds no position/,
+      );
+      expect(await positionOf(ids.commitmentSmaB)).toBeNull();
+    });
+    it('refuses a position the writer may not see: it reads as not on record', async () => {
+      // Operations is outside the wall of the fund position. Had the guard read it, the answer
+      // would have named the fund; it runs with the rights of the writer and finds nothing.
+      await expectDbRejection(
+        link(ids.commitmentPooled, ids.investmentFundWalled),
+        /the position of a commitment is not on record/,
+      );
+      await expectDbRejection(
+        asOps((tx) =>
+          tx.execute(
+            sql`insert into core.commitment (vehicle_id, sponsor_fund_id, amount, commitment_date, position_id) values (${vehicleOther}, ${ids.sponsorFundCredit}, 5000000, '2024-06-30', ${ids.investmentFundWalled})`,
+          ),
+        ),
+        /the position of a commitment is not on record/,
+      );
+    });
+
+    it('accepts the fund position of the same vehicle and fund, and history holds the column', async () => {
+      await link(ids.commitmentPooled, positionMatching);
+      expect(await positionOf(ids.commitmentPooled)).toBe(positionMatching);
+      const history = await handle.query<{
+        op: string;
+        actor_id: string | null;
+        row_image: { position_id: string | null; row_version: number };
+      }>(
+        `select op, actor_id, row_image from core.commitment_history where row_id = '${ids.commitmentPooled}' order by history_id`,
+      );
+      expect(history.map((h) => h.op)).toEqual(['INSERT', 'UPDATE']);
+      expect(history[0]?.row_image.position_id).toBeNull();
+      expect(history[1]?.actor_id).toBe(ids.users.operations);
+      expect(history[1]?.row_image.position_id).toBe(positionMatching);
+      expect(history[1]?.row_image.row_version).toBe(2);
+    });
+
+    it('checks again when the client, the vehicle or the fund of a commitment that names a position changes', async () => {
+      const change = (set: string): Promise<void> =>
+        asOps((tx) =>
+          tx.execute(
+            sql.raw(`update core.commitment set ${set} where id = '${ids.commitmentPooled}'`),
+          ),
+        );
+      await expectDbRejection(
+        change(`client_id = '${ids.clientA}'`),
+        /a client-directed commitment holds no position/,
+      );
+      await expectDbRejection(
+        change(`vehicle_id = '${vehicleOther}'`),
+        /must be held by the vehicle of the commitment/,
+      );
+      await expectDbRejection(
+        change(`sponsor_fund_id = '${ids.sponsorFundCredit}'`),
+        /must be in the fund of the commitment/,
+      );
+      // A change that touches none of them is not the guard's business.
+      await change('amount = 25500000');
+      expect(await positionOf(ids.commitmentPooled)).toBe(positionMatching);
+    });
+
+    it('one position is named by one commitment at most', async () => {
+      // The guard alone already leaves no second commitment that could name the position (same
+      // vehicle, same fund, no client is one row), so the constraint is shown with the guard set
+      // aside, as the owner, in a transaction that ends by being refused.
+      await expectDbRejection(
+        handle.db.transaction(async (tx) => {
+          await tx.execute(
+            sql`alter table core.commitment disable trigger commitment_position_guard`,
+          );
+          await tx.execute(
+            sql`insert into core.commitment (id, vehicle_id, sponsor_fund_id, amount, commitment_date, position_id) values (${commitmentOtherVehicle}, ${vehicleOther}, ${ids.sponsorFund}, 5000000, '2023-09-30', ${positionMatching})`,
+          );
+        }),
+        /commitment_position_id_key/,
+      );
+      // The refused transaction took the change to the trigger with it: the guard still answers.
+      await expectDbRejection(
+        handle.exec(
+          `insert into core.commitment (id, vehicle_id, sponsor_fund_id, amount, commitment_date, position_id) values ('${commitmentOtherVehicle}', '${vehicleOther}', '${ids.sponsorFund}', 5000000, '2023-09-30', '${ids.investment1}')`,
+        ),
+        /must be a fund commitment/,
+      );
+    });
+
+    it('a commitment may give its position up, and a commitment with none is never checked', async () => {
+      await asOps((tx) =>
+        tx.execute(
+          sql`insert into core.commitment (id, vehicle_id, sponsor_fund_id, amount, commitment_date) values (${commitmentOtherVehicle}, ${vehicleOther}, ${ids.sponsorFund}, 5000000, '2023-09-30')`,
+        ),
+      );
+      expect(await positionOf(commitmentOtherVehicle)).toBeNull();
+      await link(commitmentOtherVehicle, positionOtherVehicle);
+      expect(await positionOf(commitmentOtherVehicle)).toBe(positionOtherVehicle);
+      await asOps((tx) =>
+        tx.execute(
+          sql`update core.commitment set position_id = null where id = ${commitmentOtherVehicle}`,
+        ),
+      );
+      expect(await positionOf(commitmentOtherVehicle)).toBeNull();
     });
   });
 });
