@@ -37,6 +37,9 @@ doc.document 1-N doc.extraction_run 1-N stg.extracted_value
 ```
 
 ## 3. Tables by schema
+
+**What is in the repository and what is specified ahead of it (2026-12-02).** The migrations that exist are 0001 to 0025. Decision 0027 (credit funds first) was written into this document before its code, so three of its migrations are named below and only the first has landed: 0025, the position of a pooled commitment and its wall (`core.commitment.position_id` and the two guards). Not in the repository yet, and described below as designed: migration 0026 (the six terms of `sponsor_fund`, the tables `fund_report`, `fund_report_figure` and `fund_report_line`, the function `pb.fund_report_readable` and the second read rule on a fund quarterly report's document, tracker row, runs and staged values) and migration 0027 (`cash_flow.character`, `capital_notice.parts_set_by` and `parts_set_at`, and the fixed keys of `split`). The entity map's line for `mon.fund_report` is of the same kind. Each is true when its slice lands (`docs/handoff/README.md`, section 10); if a later build takes one of these numbers first, the slice uses the next free one and this note is corrected.
+
 ### core
 | Table | Key fields | Notes |
 |---|---|---|
