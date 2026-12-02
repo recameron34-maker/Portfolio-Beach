@@ -973,7 +973,8 @@ function run(seed: number, perKind: number): Case[] {
 
   // Our account on a commitment and its income yield (rules 13.2 and 13.3): calls, fees and
   // receipts booked whole or by their parts, before and after the date; no position, no mark, and
-  // marks on and around the quarter ends the yield reads, in every state.
+  // marks on and around the quarter ends the yield reads, in every state; a position realized
+  // before, on and after the date.
   for (let i = 0; i < perKind; i++) {
     const quarterEnd = containingQuarterEnd(
       `${int(2021, 2025)}-${pick(['02', '05', '08', '11'])}-15`,
@@ -1031,6 +1032,7 @@ function run(seed: number, perKind: number): Case[] {
       fundMarks = shuffled(fundMarks);
     }
     const commitment = amount(5_000_000, 60_000_000);
+    const exitDate = rnd() < 0.2 ? addDays(asOf, pick([0, 0, 1, -1, int(-400, 200)])) : null;
     cases.push({
       id: id++,
       kind: 'fund_account',
@@ -1040,12 +1042,13 @@ function run(seed: number, perKind: number): Case[] {
         flows,
         asOf,
         marks: fundMarks,
+        exitDate,
         quarterEnd,
         windowQuarters,
         toleranceDays,
       },
       result: {
-        account: commitmentAccount({ commitment, flows, asOf, marks: fundMarks }),
+        account: commitmentAccount({ commitment, flows, asOf, marks: fundMarks, exitDate }),
         incomeYield: incomeYield({
           quarterEnd,
           flows,

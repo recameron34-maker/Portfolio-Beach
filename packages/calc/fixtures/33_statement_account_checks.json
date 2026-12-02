@@ -999,7 +999,7 @@
         }
       },
       {
-        "note": "The same with a statement that floors unfunded at 0.00: 427,000.00 apart, 100% of our figure: differs.",
+        "note": "The same with a statement that floors unfunded at 0.00: 427,000.00 above our figure, +100% of its size (the percentage carries the sign of the difference, also against a record below zero): differs.",
         "lines": {
           "beginningBalance": {
             "value": "30000000.00",
@@ -1978,7 +1978,7 @@
             "statement": "0",
             "record": "-427000",
             "difference": "427000",
-            "differencePct": "-1",
+            "differencePct": "1",
             "agrees": false
           },
           "returnedCapital": null

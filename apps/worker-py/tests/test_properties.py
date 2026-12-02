@@ -3,6 +3,7 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import Any, cast
 
+import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
@@ -880,7 +881,7 @@ def test_quarters_count_back_one_at_a_time(quarter_end: str, steps: int) -> None
 
 # ---- Fund commitments (docs/08 section 13) ----
 
-CHARACTERS = ["income", "return_of_capital", "realised_gain", "other"]
+CHARACTERS = ["income", "return_of_capital", "realized_gain", "other"]
 
 
 @st.composite
@@ -903,7 +904,13 @@ def fund_flow(draw: st.DrawFn) -> dict[str, Any]:
 @given(st.lists(fund_flow(), min_size=1, max_size=14))
 def test_the_five_character_sums_add_up_to_what_was_distributed(rows: list[dict[str, Any]]) -> None:
     account = fund.commitment_account(
-        {"commitment": "50000000", "flows": rows, "asOf": "2026-12-31", "marks": None}
+        {
+            "commitment": "50000000",
+            "flows": rows,
+            "asOf": "2026-12-31",
+            "marks": None,
+            "exitDate": None,
+        }
     )
     five = sum(
         (
@@ -920,6 +927,75 @@ def test_the_five_character_sums_add_up_to_what_was_distributed(rows: list[dict[
     )
     assert five == Fraction(account["distributed"])
     assert account["markReason"] == "no_position" and account["irrFlag"] == "no_valuation"
+
+
+@settings(max_examples=150, deadline=None)
+@given(
+    st.lists(fund_flow(), min_size=0, max_size=8),
+    st.integers(0, 8),
+    st.text().filter(lambda text: text not in CHARACTERS),
+    st.sampled_from(["distribution", "recallable"]),
+)
+def test_a_character_the_record_does_not_hold_refuses_the_account_and_the_yield(
+    rows: list[dict[str, Any]], at: int, unknown: str, kind: str
+) -> None:
+    odd = {"date": "2019-06-28", "kind": kind, "amount": "1000.00", "character": unknown}
+    with_odd = [*rows[:at], odd, *rows[at:]]
+    with pytest.raises(fund.FundError):
+        fund.commitment_account(
+            {
+                "commitment": "50000000",
+                "flows": with_odd,
+                "asOf": "2026-12-31",
+                "marks": None,
+                "exitDate": None,
+            }
+        )
+    with pytest.raises(fund.FundError):
+        fund.income_yield({"quarterEnd": "2026-12-31", "flows": with_odd, "marks": []}, 4, 7)
+
+
+def test_the_characters_are_the_codes_of_the_record() -> None:
+    # One spelling, in the taxonomy, in a notice's parts and here (docs/03).
+    assert fund.CHARACTERS == ("income", "return_of_capital", "realized_gain", "other")
+    with pytest.raises(fund.FundError):
+        fund.distribution_parts(
+            "120000",
+            "120000",
+            [{"character": "realised_gain", "amount": "120000", "recallable": "0"}],
+        )
+
+
+@settings(max_examples=150, deadline=None)
+@given(
+    st.lists(fund_flow(), min_size=1, max_size=10),
+    cents(0, 40_000_000),
+    st.integers(-400, 400),
+)
+def test_a_position_realized_by_the_date_holds_nothing(
+    rows: list[dict[str, Any]], last_mark: Decimal, days_after: int
+) -> None:
+    as_of = "2026-12-31"
+    gone = shifted(as_of, days_after)
+    account = fund.commitment_account(
+        {
+            "commitment": "50000000",
+            "flows": rows,
+            "asOf": as_of,
+            "marks": [{"periodEnd": "2018-03-31", "state": "Locked", "fairValue": str(last_mark)}],
+            "exitDate": gone,
+        }
+    )
+    if days_after <= 0:
+        # Realized on or before the date: 0, no date and no reason, whatever the last mark was.
+        assert Fraction(account["nav"]) == 0
+        assert (account["navDate"], account["markReason"]) == (None, None)
+        assert account["irrFlag"] != "no_valuation"
+        if account["tvpi"] is not None:
+            assert account["tvpi"] == account["dpi"] and Fraction(account["rvpi"]) == 0
+    else:
+        assert Fraction(account["nav"]) == Fraction(last_mark)
+        assert account["navDate"] == "2018-03-31"
 
 
 @settings(max_examples=150, deadline=None)
@@ -961,7 +1037,13 @@ def test_moving_a_recallable_part_between_characters_moves_no_figure_of_the_acco
             *({"date": "2024-05-15", **f} for f in booked["flows"]),
         ]
         return fund.commitment_account(
-            {"commitment": "75000000", "flows": rows, "asOf": "2024-12-31", "marks": []}
+            {
+                "commitment": "75000000",
+                "flows": rows,
+                "asOf": "2024-12-31",
+                "marks": [],
+                "exitDate": None,
+            }
         )
 
     one, moved = account_of(holder), account_of(other)
@@ -1023,6 +1105,7 @@ def test_scaling_every_flow_and_mark_leaves_the_ratios_of_a_commitment_where_the
                 "flows": rows,
                 "asOf": "2024-12-31",
                 "marks": held,
+                "exitDate": None,
             }
         )
         earned = fund.income_yield({"quarterEnd": "2024-12-31", "flows": rows, "marks": held}, 4, 7)
@@ -1037,6 +1120,43 @@ def test_scaling_every_flow_and_mark_leaves_the_ratios_of_a_commitment_where_the
     if plain["irr"] is not None:
         assert abs(Decimal(plain["irr"]) - Decimal(scaled["irr"])) <= Decimal("1e-9")
     assert Fraction(scaled["unfunded"]) == Fraction(plain["unfunded"]) * k
+
+
+@settings(max_examples=200, deadline=None)
+@given(cents(1_000_000, 90_000_000), st.integers(0, 130), st.integers(-40_000_000, 40_000_000))
+def test_the_percentage_apart_carries_the_sign_of_the_difference(
+    commitment: Decimal, called_pct: int, apart_cents: int
+) -> None:
+    # Called up to 130% of the commitment: our unfunded runs from above zero to below it.
+    paid_in = (commitment * called_pct / 100).quantize(Decimal("0.01"))
+    ours = commitment - paid_in
+    stated = ours + Decimal(apart_cents) / 100
+    check = fund.account_checks(
+        {
+            "beginningBalance": None,
+            "contributionsToDate": None,
+            "distributionsToDate": None,
+            "unfunded": str(stated),
+            "share": None,
+        },
+        {
+            "commitment": str(commitment),
+            "paidIn": str(paid_in),
+            "distributed": "0",
+            "recallable": "0",
+            "priorClose": None,
+        },
+        "1",
+        "0.02",
+    )["unfunded"]
+    difference = Fraction(check["difference"])
+    assert difference == Fraction(stated) - Fraction(ours)
+    if ours == 0:
+        assert check["differencePct"] is None
+    else:
+        pct = Fraction(check["differencePct"])
+        # Ten places can round a small share to nothing; it never points the other way.
+        assert pct == 0 or (pct < 0) == (difference < 0)
 
 
 UNIT_DOLLARS = {"USD": 1, "USD_K": 1_000, "USD_M": 1_000_000, "USD_B": 1_000_000_000}

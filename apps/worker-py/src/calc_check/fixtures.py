@@ -380,10 +380,25 @@ def _fund_commitment_account(inp: dict[str, Any], exp: dict[str, Any], _tol: str
         ],
         "changes": [fund.reported_change(c["current"], c["prior"]) for c in inp["changes"]],
         "netChanges": [_net_change(c) for c in inp["netChanges"]],
+        "refused": [_fund_refuses(c, settings) for c in inp["refused"]],
     }
     assert set(answers) == set(exp)
     for name, mine in answers.items():
         _fail_on(uw.differences(mine, exp[name], name))
+
+
+def _fund_refuses(case: dict[str, Any], settings: dict[str, Any]) -> bool:
+    """True when the rule a case names refuses it with the package's own error."""
+    try:
+        if case["rule"] == "account":
+            fund.commitment_account(case)
+        elif case["rule"] == "yield":
+            fund.income_yield(case, settings["incomeYieldQuarters"], settings["toleranceDays"])
+        else:
+            fund.distribution_parts(case["noticeAmount"], case["fundedAmount"], case["parts"])
+    except fund.FundError:
+        return True
+    return False
 
 
 def _net_change(case: dict[str, Any]) -> dict[str, Any]:

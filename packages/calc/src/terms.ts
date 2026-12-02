@@ -187,12 +187,17 @@ export type ContributionsUncheckedReason = (typeof CONTRIBUTIONS_UNCHECKED_REASO
 
 /**
  * What a distribution is made of, in the order the parts of a notice are booked and listed:
- * income, a return of the capital paid in, a gain realised on it, or anything else.
+ * income, a return of the capital paid in, a gain realised on it, or anything else. These are
+ * the codes the record holds, to the letter: the terms of the `distribution_character` taxonomy
+ * without their prefix, and the keys of a notice's parts (docs/03). The code of the gain is
+ * spelled `realized_gain` there and here; its label and the name of its sum
+ * (`realisedGainToDate`) keep the other spelling. A character outside this list is refused by
+ * every rule that reads one, never passed over.
  */
 export const DISTRIBUTION_CHARACTERS = [
   'income',
   'return_of_capital',
-  'realised_gain',
+  'realized_gain',
   'other',
 ] as const;
 export type DistributionCharacter = (typeof DISTRIBUTION_CHARACTERS)[number];

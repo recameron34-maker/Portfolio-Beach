@@ -1,7 +1,7 @@
 {
   "id": "32_fund_commitment_account",
   "function": "fund_commitment_account",
-  "note": "Our account on a fund commitment, by hand (docs/08 section 13, worked examples 1 to 4, 7 and 9): the parts of a distribution (rule 13.1), our figures (13.2), our income yield (13.3), the manager's figure beside ours (13.4), a change in a reported figure (13.7) and a markdown net of cash (13.9). One commitment of 40,000,000.00 runs through the examples: calls of 6,000,000.00, 8,000,000.00, 5,000,000.00 and 4,500,000.00; distributions of 310,000.00 income, a notice of 1,450,000.00 (income 420,000.00, return of capital 1,030,000.00 of which 800,000.00 recallable), 455,000.00 income, and a notice of 1,100,000.00 (income 480,000.00, realised gain 120,000.00, return of capital 500,000.00); Locked marks of 13,720,000.00, 22,420,000.00 and 22,180,000.00. Flows carry the sign they are stored with. Every reason is here in the order it is decided. A mark counts for the quarter end it is within seven days of; the yield looks back four quarters; a multiple differs at 0.02 and an IRR at 0.01. Each answer is the figure as it travels, to the letter; the IRR was worked out apart from both implementations, by bisection.",
+  "note": "Our account on a fund commitment, by hand (docs/08 section 13, worked examples 1 to 4, 7 and 9): the parts of a distribution (rule 13.1), our figures (13.2), our income yield (13.3), the manager's figure beside ours (13.4), a change in a reported figure (13.7) and a markdown net of cash (13.9). One commitment of 40,000,000.00 runs through the examples: calls of 6,000,000.00, 8,000,000.00, 5,000,000.00 and 4,500,000.00; distributions of 310,000.00 income, a notice of 1,450,000.00 (income 420,000.00, return of capital 1,030,000.00 of which 800,000.00 recallable), 455,000.00 income, and a notice of 1,100,000.00 (income 480,000.00, realised gain 120,000.00, return of capital 500,000.00); Locked marks of 13,720,000.00, 22,420,000.00 and 22,180,000.00. Flows carry the sign they are stored with. Every reason is here in the order it is decided. A character is one of the four codes the record holds (income, return_of_capital, realized_gain, other); what each implementation must refuse is listed under refused. A position realized on or before the date holds nothing. A mark counts for the quarter end it is within seven days of; the yield looks back four quarters; a multiple differs at 0.02 and an IRR at 0.01. Each answer is the figure as it travels, to the letter; the IRR was worked out apart from both implementations, by bisection.",
   "tolerance": "0",
   "input": {
     "settings": {
@@ -87,7 +87,7 @@
             "recallable": "0.00"
           },
           {
-            "character": "realised_gain",
+            "character": "realized_gain",
             "amount": "120000.00",
             "recallable": "0.00"
           },
@@ -109,7 +109,7 @@
             "recallable": "0.00"
           },
           {
-            "character": "realised_gain",
+            "character": "realized_gain",
             "amount": "150000.00",
             "recallable": "0.00"
           },
@@ -236,7 +236,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -261,7 +261,8 @@
             "state": "Locked",
             "fairValue": "22180000.00"
           }
-        ]
+        ],
+        "exitDate": null
       },
       {
         "note": "The second commitment of worked example 2: 31,000,000.00 with 32,427,000.00 called and 1,000,000.00 recallable, and no position. Unfunded is -427,000.00, answered as it is; NAV, RVPI, TVPI and IRR have no_position.",
@@ -287,7 +288,8 @@
             "character": "return_of_capital"
           }
         ],
-        "marks": null
+        "marks": null,
+        "exitDate": null
       },
       {
         "note": "A position with a Draft mark for the quarter and a Locked one dated after the as-of date: no_locked_mark. The figures of the flows stand.",
@@ -358,7 +360,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -378,7 +380,8 @@
             "state": "Locked",
             "fairValue": "22900000.00"
           }
-        ]
+        ],
+        "exitDate": null
       },
       {
         "note": "No approved flow, a position with a Locked mark: every figure of the flows is null (decision 0008), never 0; the mark is the NAV; an IRR needs two flows.",
@@ -391,7 +394,8 @@
             "state": "Locked",
             "fairValue": "250000.00"
           }
-        ]
+        ],
+        "exitDate": null
       },
       {
         "note": "No approved flow on or before the as-of date (the first is dated the day after) and no position: nothing is calculable.",
@@ -462,7 +466,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -471,7 +475,8 @@
             "character": "return_of_capital"
           }
         ],
-        "marks": null
+        "marks": null,
+        "exitDate": null
       },
       {
         "note": "The example as of 2024-12-31: flows to that date only, and the latest Locked mark on or before it, which is the one for 2024-06-30. Paid-in 19,000,000.00; distributed 310,000.00 + 1,450,000.00 = 1,760,000.00; unfunded 40,000,000.00 - 19,000,000.00 + 800,000.00 = 21,800,000.00; the mark is the last flow, on the as-of date; under a year from the first flow, so the IRR is flagged short_period.",
@@ -542,7 +547,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -567,7 +572,8 @@
             "state": "Locked",
             "fairValue": "22180000.00"
           }
-        ]
+        ],
+        "exitDate": null
       },
       {
         "note": "The December notice booked whole (its parts never set): the same cash, so the same multiples and IRR; nothing recallable, so unfunded is 40,000,000.00 - 23,500,000.00 = 16,500,000.00; 1,450,000.00 is not split and the five sums are still 3,315,000.00.",
@@ -626,7 +632,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -651,7 +657,8 @@
             "state": "Locked",
             "fairValue": "22180000.00"
           }
-        ]
+        ],
+        "exitDate": null
       },
       {
         "note": "A fee is not paid-in but is an outflow of the IRR: 1,000,000.00 called and a fee of 10,000.00 on 2024-01-15, 50,000.00 of income and a mark of 1,020,000.00 on 2024-12-31, 351 days later. IRR = (1,070,000 / 1,010,000) ^ (365 / 351) - 1. Of two Locked marks with one period end the first listed counts.",
@@ -688,7 +695,74 @@
             "state": "Locked",
             "fairValue": "990000.00"
           }
-        ]
+        ],
+        "exitDate": null
+      },
+      {
+        "note": "A position realized on 2023-01-01, as of 2023-03-31: it holds nothing (section 2), so the NAV is 0 and never its last Locked mark of 1,150,000.00, with no date and no reason. 1,000,000.00 called on 2021-01-01 and 1,210,000.00 back 730 days later: DPI and TVPI 1.21, RVPI 0, and the IRR is over the cash alone, 1.21^(365/730) - 1 = 10% exactly.",
+        "commitment": "1000000.00",
+        "asOf": "2023-03-31",
+        "flows": [
+          {
+            "date": "2021-01-01",
+            "kind": "contribution",
+            "amount": "-1000000.00",
+            "character": null
+          },
+          {
+            "date": "2023-01-01",
+            "kind": "distribution",
+            "amount": "1000000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2023-01-01",
+            "kind": "distribution",
+            "amount": "210000.00",
+            "character": "realized_gain"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2022-12-31",
+            "state": "Locked",
+            "fairValue": "1150000.00"
+          }
+        ],
+        "exitDate": "2023-01-01"
+      },
+      {
+        "note": "The same position as of 2022-12-31, the day before it is realized: it is still held, so its Locked mark of 1,150,000.00 stands. Nothing is received yet; RVPI and TVPI 1.15; the IRR over 729 days is 1.15^(365/729) - 1 = 0.0724833314.",
+        "commitment": "1000000.00",
+        "asOf": "2022-12-31",
+        "flows": [
+          {
+            "date": "2021-01-01",
+            "kind": "contribution",
+            "amount": "-1000000.00",
+            "character": null
+          },
+          {
+            "date": "2023-01-01",
+            "kind": "distribution",
+            "amount": "1000000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2023-01-01",
+            "kind": "distribution",
+            "amount": "210000.00",
+            "character": "realized_gain"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2022-12-31",
+            "state": "Locked",
+            "fairValue": "1150000.00"
+          }
+        ],
+        "exitDate": "2023-01-01"
       }
     ],
     "yields": [
@@ -760,7 +834,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -843,7 +917,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -916,7 +990,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -994,7 +1068,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -1089,7 +1163,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -1245,7 +1319,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -1335,7 +1409,7 @@
             "date": "2025-06-27",
             "kind": "distribution",
             "amount": "120000.00",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "date": "2025-06-27",
@@ -1707,6 +1781,184 @@
         "contributions": "0.00",
         "distributions": "1100000.00"
       }
+    ],
+    "refused": [
+      {
+        "note": "Rule 13.2: a distribution booked under the other spelling of the gain is refused. Were it taken, its 120,000.00 would be in distributed and in none of the five sums.",
+        "rule": "account",
+        "commitment": "40000000.00",
+        "asOf": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-06-30",
+            "state": "Locked",
+            "fairValue": "5900000.00"
+          },
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Locked",
+            "fairValue": "6100000.00"
+          }
+        ],
+        "exitDate": null
+      },
+      {
+        "note": "Rule 13.2: a recallable distribution with a made-up character is refused, with or without a position.",
+        "rule": "account",
+        "commitment": "40000000.00",
+        "asOf": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "recallable",
+            "amount": "120000.00",
+            "character": "capital_gain"
+          }
+        ],
+        "marks": null,
+        "exitDate": null
+      },
+      {
+        "note": "Rule 13.2: an empty character is not a missing one (which is null) and is refused.",
+        "rule": "account",
+        "commitment": "40000000.00",
+        "asOf": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": ""
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-06-30",
+            "state": "Locked",
+            "fairValue": "5900000.00"
+          },
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Locked",
+            "fairValue": "6100000.00"
+          }
+        ],
+        "exitDate": null
+      },
+      {
+        "note": "Rule 13.3: the yield refuses the same flow, where it would otherwise count it as not income.",
+        "rule": "yield",
+        "quarterEnd": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-06-30",
+            "state": "Locked",
+            "fairValue": "5900000.00"
+          },
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Locked",
+            "fairValue": "6100000.00"
+          }
+        ]
+      },
+      {
+        "note": "Rule 13.1: a part under the other spelling is refused.",
+        "rule": "parts",
+        "noticeAmount": "120000.00",
+        "fundedAmount": "120000.00",
+        "parts": [
+          {
+            "character": "realised_gain",
+            "amount": "120000.00",
+            "recallable": "0.00"
+          }
+        ]
+      },
+      {
+        "note": "Rule 13.1: a character listed twice is refused.",
+        "rule": "parts",
+        "noticeAmount": "240000.00",
+        "fundedAmount": "240000.00",
+        "parts": [
+          {
+            "character": "income",
+            "amount": "120000.00",
+            "recallable": "0.00"
+          },
+          {
+            "character": "income",
+            "amount": "120000.00",
+            "recallable": "0.00"
+          }
+        ]
+      },
+      {
+        "note": "Rule 13.1: a part that may be called again beyond its amount is refused.",
+        "rule": "parts",
+        "noticeAmount": "120000.00",
+        "fundedAmount": "120000.00",
+        "parts": [
+          {
+            "character": "return_of_capital",
+            "amount": "120000.00",
+            "recallable": "120000.01"
+          }
+        ]
+      },
+      {
+        "note": "Rule 13.1: an amount below zero is refused.",
+        "rule": "parts",
+        "noticeAmount": "120000.00",
+        "fundedAmount": "120000.00",
+        "parts": [
+          {
+            "character": "other",
+            "amount": "-120000.00",
+            "recallable": "0.00"
+          }
+        ]
+      }
     ]
   },
   "expected": {
@@ -1780,7 +2032,7 @@
           {
             "kind": "distribution",
             "amount": "120000",
-            "character": "realised_gain"
+            "character": "realized_gain"
           }
         ],
         "reason": null
@@ -1800,7 +2052,7 @@
           {
             "kind": "distribution",
             "amount": "150000",
-            "character": "realised_gain"
+            "character": "realized_gain"
           },
           {
             "kind": "distribution",
@@ -1987,6 +2239,44 @@
         "tvpi": "1.07",
         "irr": "0.0618472434",
         "irrFlag": "short_period"
+      },
+      {
+        "paidIn": "1000000",
+        "distributed": "1210000",
+        "recallable": "0",
+        "unfunded": "0",
+        "incomeToDate": "0",
+        "returnOfCapitalToDate": "1000000",
+        "realisedGainToDate": "210000",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": "0",
+        "navDate": null,
+        "markReason": null,
+        "dpi": "1.21",
+        "rvpi": "0",
+        "tvpi": "1.21",
+        "irr": "0.1",
+        "irrFlag": null
+      },
+      {
+        "paidIn": "1000000",
+        "distributed": "0",
+        "recallable": "0",
+        "unfunded": "0",
+        "incomeToDate": "0",
+        "returnOfCapitalToDate": "0",
+        "realisedGainToDate": "0",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": "1150000",
+        "navDate": "2022-12-31",
+        "markReason": null,
+        "dpi": "0",
+        "rvpi": "1.15",
+        "tvpi": "1.15",
+        "irr": "0.0724833314",
+        "irrFlag": null
       }
     ],
     "yields": [
@@ -2409,6 +2699,7 @@
         "change": null,
         "plainChange": null
       }
-    ]
+    ],
+    "refused": [true, true, true, true, true, true, true, true]
   }
 }

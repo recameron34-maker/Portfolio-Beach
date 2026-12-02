@@ -20,12 +20,13 @@ from calc_check.suggestion import cents, travels
 
 Row = dict[str, Any]
 
-# The order the parts of a notice are booked and listed in.
-CHARACTERS = ("income", "return_of_capital", "realised_gain", "other")
+# The order the parts of a notice are booked and listed in: the codes the record holds, to the
+# letter (the gain is spelled realized_gain there; the name of its sum keeps the other spelling).
+CHARACTERS = ("income", "return_of_capital", "realized_gain", "other")
 _SUM_KEYS = {
     "income": "incomeToDate",
     "return_of_capital": "returnOfCapitalToDate",
-    "realised_gain": "realisedGainToDate",
+    "realized_gain": "realisedGainToDate",
     "other": "otherToDate",
 }
 # What a flow of each kind is to us: paid out, received, or neither a call nor a receipt.
@@ -57,6 +58,13 @@ def _not_negative(raw: str, what: str) -> Fraction:
 def _size(raw: str) -> Fraction:
     """The size of a stored flow: a call is stored below zero, a receipt above."""
     return abs(Fraction(raw))
+
+
+def _known_characters(flows: list[Row]) -> None:
+    """Refuses a flow whose character is neither missing nor one of the four codes."""
+    for flow in flows:
+        if flow["character"] is not None and flow["character"] not in CHARACTERS:
+            raise FundError(f"not a character of a distribution: {flow['character']}")
 
 
 # ---- 13.1 ----
@@ -116,15 +124,19 @@ def _latest_locked(marks: list[Row], as_of: str) -> Row | None:
     return best
 
 
-def _irr(flows: list[Row], nav: Fraction | None, as_of: str) -> tuple[Fraction | None, str | None]:
-    """The IRR over the flows with the mark as the last one, and its flag (docs/08 section 3)."""
+def _irr(
+    flows: list[Row], nav: Fraction | None, as_of: str, held: bool
+) -> tuple[Fraction | None, str | None]:
+    """The IRR over the flows, with the mark as the last one while the position is held, and its
+    flag (docs/08 section 3). A realized position ended with its cash: no mark is added."""
     if nav is None:
         return None, "no_valuation"
     signed = [
         (f["date"], Decimal(f["amount"]).copy_abs() * (-1 if f["kind"] in _OUTFLOWS else 1))
         for f in flows
     ]
-    signed.append((as_of, Decimal(nav.numerator) / Decimal(nav.denominator)))
+    if held:
+        signed.append((as_of, Decimal(nav.numerator) / Decimal(nav.denominator)))
     if len(signed) < 2:
         return None, "insufficient_flows"
     found = xirr(signed)
@@ -135,12 +147,16 @@ def _irr(flows: list[Row], nav: Fraction | None, as_of: str) -> tuple[Fraction |
 
 def commitment_account(inp: Row) -> Row:
     """Rule 13.2: our figures on a commitment at a date, from its flows and its position's mark."""
+    _known_characters(inp["flows"])
     as_of = inp["asOf"]
-    mark = None if inp["marks"] is None else _latest_locked(inp["marks"], as_of)
-    nav = None if mark is None else Fraction(mark["fairValue"])
     limit = date.fromisoformat(as_of)
+    # A position realized on or before the day holds nothing: 0, never its last mark.
+    gone = inp["exitDate"]
+    realized = inp["marks"] is not None and gone is not None and date.fromisoformat(gone) <= limit
+    mark = None if inp["marks"] is None or realized else _latest_locked(inp["marks"], as_of)
+    nav = Fraction(0) if realized else (None if mark is None else Fraction(mark["fairValue"]))
     flows = [f for f in inp["flows"] if date.fromisoformat(f["date"]) <= limit]
-    rate, flag = _irr(flows, nav, as_of)
+    rate, flag = _irr(flows, nav, as_of, held=mark is not None)
     out: Row = {
         "paidIn": None,
         "distributed": None,
@@ -155,7 +171,7 @@ def commitment_account(inp: Row) -> Row:
         "navDate": None if mark is None else mark["periodEnd"],
         "markReason": "no_position"
         if inp["marks"] is None
-        else ("no_locked_mark" if mark is None else None),
+        else ("no_locked_mark" if mark is None and not realized else None),
         "dpi": None,
         "rvpi": None,
         "tvpi": None,
@@ -210,6 +226,7 @@ def income_yield(inp: Row, window_quarters: int, tolerance_days: int) -> Row:
     """Rule 13.3: income received in the window over the average of the two marks around it."""
     if isinstance(window_quarters, bool) or window_quarters < 1:
         raise FundError("the yield window must be a whole number of quarters, one or more")
+    _known_characters(inp["flows"])
     end = inp["quarterEnd"]
     start = end
     for _ in range(window_quarters):
@@ -317,7 +334,8 @@ def account_checks(statement: Row, record: Row, tie_tolerance_usd: str, pct_tole
         if theirs is None:
             return None
         apart = theirs - mine
-        pct = None if mine == 0 else _held(apart / mine)
+        # Over the size of our figure: the sign is the difference's, also when ours is below zero.
+        pct = None if mine == 0 else _held(apart / abs(mine))
         return {
             "statement": travels(theirs),
             "record": travels(mine),

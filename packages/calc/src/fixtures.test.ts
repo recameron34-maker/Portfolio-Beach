@@ -568,11 +568,30 @@ describe('golden fixtures', () => {
               asOf: string;
               flows: FundFlow[];
               marks: FundMark[] | null;
+              exitDate: string | null;
             }[];
             yields: { quarterEnd: string; flows: FundFlow[]; marks: FundMark[] | null }[];
             beside: { ours: OurReturns; reported: ReportedReturns }[];
             changes: { current: ReportedFigure; prior: ReportedFigure | null }[];
             netChanges: NetValueChangeInput[];
+            /** What each implementation must refuse, by the rule that refuses it. */
+            refused: (
+              | {
+                  rule: 'account';
+                  commitment: string;
+                  asOf: string;
+                  flows: FundFlow[];
+                  marks: FundMark[] | null;
+                  exitDate: string | null;
+                }
+              | { rule: 'yield'; quarterEnd: string; flows: FundFlow[]; marks: FundMark[] | null }
+              | {
+                  rule: 'parts';
+                  noticeAmount: string;
+                  fundedAmount: string;
+                  parts: DistributionPart[];
+                }
+            )[];
           };
           const expected = fx.expected as Record<keyof Omit<typeof input, 'settings'>, unknown[]>;
           const { settings } = input;
@@ -587,6 +606,7 @@ describe('golden fixtures', () => {
                 flows: c.flows,
                 asOf: c.asOf,
                 marks: c.marks,
+                exitDate: c.exitDate,
               }),
             ),
           ).toEqual(expected.accounts);
@@ -624,6 +644,39 @@ describe('golden fixtures', () => {
               };
             }),
           ).toEqual(expected.netChanges);
+          // Each of these is refused with the library's own error, never answered.
+          const refuses = (run: () => unknown): boolean => {
+            try {
+              run();
+              return false;
+            } catch (error) {
+              if (error instanceof CalcError) return true;
+              throw error;
+            }
+          };
+          expect(
+            input.refused.map((c) =>
+              refuses(() => {
+                if (c.rule === 'account')
+                  return commitmentAccount({
+                    commitment: c.commitment,
+                    flows: c.flows,
+                    asOf: c.asOf,
+                    marks: c.marks,
+                    exitDate: c.exitDate,
+                  });
+                if (c.rule === 'yield')
+                  return incomeYield({
+                    quarterEnd: c.quarterEnd,
+                    flows: c.flows,
+                    marks: c.marks,
+                    windowQuarters: settings.incomeYieldQuarters,
+                    toleranceDays: settings.toleranceDays,
+                  });
+                return distributionParts(c.noticeAmount, c.fundedAmount, c.parts);
+              }),
+            ),
+          ).toEqual(expected.refused);
           break;
         }
         case 'statement_account_checks': {

@@ -49,6 +49,22 @@ function notNegative(value: DecimalInput, name: string): Decimal {
   return parsed;
 }
 
+/**
+ * The character of a part or of a flow, as the record holds it: one of the four codes. Any other
+ * (another spelling, a label, an empty text) is refused: taken as it came, what it names would be
+ * in what was distributed and in none of the sums by character.
+ */
+function knownCharacter(character: DistributionCharacter): DistributionCharacter {
+  if (!DISTRIBUTION_CHARACTERS.includes(character))
+    throw invalid(`not a character of a distribution: ${String(character)}`);
+  return character;
+}
+
+/** Refuses a flow whose character is neither missing (null) nor one of the four codes. */
+function knownCharacters(flows: readonly FundFlow[]): void {
+  for (const flow of flows) if (flow.character !== null) knownCharacter(flow.character);
+}
+
 /* ---- 13.1 The parts of a distribution ---- */
 
 /** One part of a distribution notice, as a person set it. */
@@ -86,8 +102,8 @@ export interface DistributionFlows {
  * `recallable` flow of that, each when above zero and each with the part's character, so the
  * flows add up to the notice amount.
  *
- * Each amount is taken to the cent first. A character listed twice, an amount below zero and a
- * recallable amount above its part are refused.
+ * Each amount is taken to the cent first. A character that is not one of the four codes, a
+ * character listed twice, an amount below zero and a recallable amount above its part are refused.
  */
 export function distributionParts(
   noticeAmount: DecimalInput,
@@ -102,8 +118,7 @@ export function distributionParts(
   const stated = new Map<DistributionCharacter, { amount: Decimal; recallable: Decimal }>();
   let sum = ZERO;
   for (const part of parts) {
-    if (!DISTRIBUTION_CHARACTERS.includes(part.character))
-      throw invalid(`not a character of a distribution: ${String(part.character)}`);
+    knownCharacter(part.character);
     if (stated.has(part.character)) throw invalid(`${part.character} is listed twice`);
     const amount = toCents(notNegative(part.amount, 'a part of a distribution'));
     const recallable = toCents(notNegative(part.recallable, 'the recallable amount of a part'));
@@ -148,6 +163,11 @@ export interface CommitmentAccountInput {
   asOf: IsoDate;
   /** The marks of the commitment's position, in any state; null when it has no position. */
   marks: readonly FundMark[] | null;
+  /**
+   * The day the commitment's position was realized; null while it is held. A position realized
+   * on or before `asOf` holds nothing (section 2). Not read for a commitment with no position.
+   */
+  exitDate: IsoDate | null;
 }
 
 /** Our figures on one commitment (rule 13.2), each as it travels. */
@@ -165,8 +185,12 @@ export interface CommitmentAccount {
   otherToDate: string | null;
   /** What was distributed with no parts set. The five add up to `distributed`. */
   notSplitToDate: string | null;
-  /** The position's latest Locked mark on or before the date; null with `markReason`. */
+  /**
+   * The position's latest Locked mark on or before the date; 0 for a position realized by the
+   * date; null with `markReason`.
+   */
   nav: string | null;
+  /** The period end of that mark; null with no mark, and for a realized position. */
   navDate: IsoDate | null;
   markReason: CommitmentMarkReason | null;
   dpi: string | null;
@@ -202,17 +226,24 @@ function latestLockedOnOrBefore(marks: readonly FundMark[], asOf: IsoDate): Fund
  * also summed by its character, and what was never split by none: the five add up to distributed.
  *
  * With no approved flow every figure of the flows is null, never 0 (decision 0008). With no
- * position, or no Locked mark, the NAV, RVPI, TVPI and IRR are null with the reason. Unfunded is
- * answered as it comes out, also below zero; nothing is floored.
+ * position, or no Locked mark, the NAV, RVPI, TVPI and IRR are null with the reason. A position
+ * realized on or before the date holds nothing, as every realized position (section 2): the NAV
+ * is 0 with no date and no reason, never its last mark, and the IRR is over the cash alone.
+ * Unfunded is answered as it comes out, also below zero; nothing is floored. A flow whose
+ * character is not one of the four codes is refused.
  */
 export function commitmentAccount(input: CommitmentAccountInput): CommitmentAccount {
-  const mark = input.marks === null ? null : latestLockedOnOrBefore(input.marks, input.asOf);
+  knownCharacters(input.flows);
+  const realized = input.marks !== null && input.exitDate !== null && input.exitDate <= input.asOf;
+  const mark =
+    input.marks === null || realized ? null : latestLockedOnOrBefore(input.marks, input.asOf);
   const markReason: CommitmentMarkReason | null =
-    input.marks === null ? 'no_position' : mark === null ? 'no_locked_mark' : null;
-  const nav = mark === null ? null : D(mark.fairValue);
+    input.marks === null ? 'no_position' : realized || mark !== null ? null : 'no_locked_mark';
+  const nav = realized ? ZERO : mark === null ? null : D(mark.fairValue);
   const flows = input.flows.filter((flow) => flow.date <= input.asOf);
   const signed = toSignedFlows(flows);
-  if (nav !== null) signed.push({ date: input.asOf, amount: nav });
+  // The mark of a position still held is the last flow; a realized one ended with its cash.
+  if (mark !== null) signed.push({ date: input.asOf, amount: D(mark.fairValue) });
   const { grossIrr, irrFlag } = flaggedIrr(signed, nav !== null);
   const marked = { nav: travels(nav), navDate: mark?.periodEnd ?? null, markReason };
 
@@ -255,7 +286,7 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
     unfunded: travels(unfunded(input.commitment, summary.contributions, summary.recallable)),
     incomeToDate: sumOf('income'),
     returnOfCapitalToDate: sumOf('return_of_capital'),
-    realisedGainToDate: sumOf('realised_gain'),
+    realisedGainToDate: sumOf('realized_gain'),
     otherToDate: sumOf('other'),
     notSplitToDate: travels(notSplit),
     ...marked,
@@ -303,11 +334,13 @@ export interface IncomeYield {
  * reports for (`lockedNear`, as the valuation workflow finds marks). Reasons, in order: no Locked
  * mark for Q; none for the quarter the window starts at (a commitment held for less than the
  * window among them); a distribution in the window with no character, since some of it may be
- * income; an average balance at or below zero.
+ * income; an average balance at or below zero. A flow whose character is not one of the four
+ * codes is refused, as in rule 13.2.
  */
 export function incomeYield(input: IncomeYieldInput): IncomeYield {
   if (!Number.isInteger(input.windowQuarters) || input.windowQuarters < 1)
     throw invalid('the yield window must be a whole number of quarters, one or more');
+  knownCharacters(input.flows);
   let start = input.quarterEnd;
   for (let back = 0; back < input.windowQuarters; back++) start = previousQuarterEnd(start);
   const marks = input.marks ?? [];
@@ -495,7 +528,11 @@ export interface RecordCheck {
   record: string;
   /** T - R. */
   difference: string;
-  /** (T - R) / R as it travels; null when our figure is zero. */
+  /**
+   * (T - R) / |R| as it travels: the difference over the size of our figure, so it carries the
+   * sign of the difference also when our figure is below zero (an unfunded commitment called
+   * beyond its amount); null when our figure is zero.
+   */
   differencePct: string | null;
   agrees: boolean;
 }
@@ -530,8 +567,8 @@ export interface AccountChecks {
  *
  * (a) The beginning balance against the prior statement's close, within the tie tolerance.
  * (b) Distributions to date against ours. (c) Unfunded against commitment less paid-in plus
- * recallable. (b) and (c) agree when the difference over our figure, as it travels, is at or
- * below `contributionsTolerancePct`, or when the difference itself is at or below the tie
+ * recallable. (b) and (c) agree when the difference over the size of our figure, as it travels,
+ * is at or below `contributionsTolerancePct`, or when the difference itself is at or below the tie
  * tolerance: a figure printed in thousands or millions was rounded before it was printed. With
  * our figure zero only the second test applies. (d) For the manager that nets returned capital:
  * the statement's contributions and distributions to date are both below ours by more than the
@@ -571,8 +608,11 @@ export function accountChecks(
     const theirs = ourPart(line);
     if (theirs === null) return null;
     const difference = theirs.minus(ours);
+    // The existing rule divides by our figure as signed; over its size the answer keeps the
+    // sign of the difference when our figure is below zero.
     const change = valueChange(theirs, ours);
-    const pct = change === null ? null : heldAsItTravels(change);
+    const pct =
+      change === null ? null : heldAsItTravels(ours.isNegative() ? change.negated() : change);
     const withinPct = pct === null ? false : pct.abs().lte(pctTolerance);
     return {
       statement: travels(theirs),

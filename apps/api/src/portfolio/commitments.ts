@@ -99,8 +99,8 @@ async function loadPositionMarks(
  * sponsor, fund and client name (pooled rows first), then id, so a response is byte-stable.
  *
  * Our value in the fund (decision 0027: D3) is the latest Locked mark of the commitment's
- * position on or before the as-of date, by rule 13.2 of docs/08 (commitmentAccount). Where there
- * is none the row says why: the commitment has no position yet, it is a client's separate account
+ * position on or before the as-of date, by rule 13.2 of docs/08 (commitmentAccount), and 0 once
+ * that position is realized. Where there is none the row says why: the commitment has no position yet, it is a client's separate account
  * (no mark is kept for one yet, D4: the one reason the rule does not know, since it is a fact of
  * the record and not of the arithmetic), or its position has no Locked mark by the date.
  */
@@ -128,6 +128,7 @@ export async function loadCommitmentRows(
       commitmentDate: c.commitmentDate,
       positionId: c.positionId,
       investmentNumber: schema.investment.investmentNumber,
+      positionExitDate: schema.investment.exitDate,
     })
     .from(c)
     .innerJoin(schema.vehicle, eq(schema.vehicle.id, c.vehicleId))
@@ -154,14 +155,16 @@ export async function loadCommitmentRows(
         compareClientName(a.clientName, b.clientName) ||
         compareText(a.id, b.id),
     )
-    .map(({ clientId, ...r }) => {
+    .map(({ clientId, positionExitDate, ...r }) => {
       const typed = flows.get(r.id);
-      // The value and why there is none are rule 13.2's; the flows play no part in either.
+      // The value and why there is none are rule 13.2's; the flows play no part in either. A
+      // position realized by the date holds nothing, as its own page and every pooled NAV say.
       const account = commitmentAccount({
         commitment: r.amount,
         flows: [],
         asOf,
         marks: r.positionId === null ? null : (marks.get(r.positionId) ?? []),
+        exitDate: positionExitDate ?? null,
       });
       const marked = {
         nav: account.nav,

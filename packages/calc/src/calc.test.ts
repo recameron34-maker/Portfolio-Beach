@@ -3,6 +3,7 @@ import fc from 'fast-check';
 import {
   CalcError,
   D,
+  DISTRIBUTION_CHARACTERS,
   accountChecks,
   addDays,
   addMonths,
@@ -566,7 +567,7 @@ describe('fund commitments (docs/08 section 13)', () => {
   const CHARACTERS: readonly DistributionCharacter[] = [
     'income',
     'return_of_capital',
-    'realised_gain',
+    'realized_gain',
     'other',
   ];
   /** Dollars and cents between two whole-dollar bounds. */
@@ -607,6 +608,7 @@ describe('fund commitments (docs/08 section 13)', () => {
           flows,
           asOf: '2026-12-31',
           marks: null,
+          exitDate: null,
         });
         const five = total([
           account.incomeToDate,
@@ -621,6 +623,144 @@ describe('fund commitments (docs/08 section 13)', () => {
       }),
       { numRuns: 300 },
     );
+  });
+
+  it('the characters are the four codes the record holds, and a flow with any other is refused, never left out of every sum', () => {
+    // The codes of the taxonomy and of a notice's parts (docs/03): one spelling, here and there.
+    expect(DISTRIBUTION_CHARACTERS).toEqual([
+      'income',
+      'return_of_capital',
+      'realized_gain',
+      'other',
+    ]);
+    const call: FundFlow = {
+      date: '2024-03-28',
+      kind: 'contribution',
+      amount: '-6000000.00',
+      character: null,
+    };
+    const marks: FundMark[] = [
+      { periodEnd: '2024-06-30', state: 'Locked', fairValue: '5900000.00' },
+      { periodEnd: '2025-06-30', state: 'Locked', fairValue: '6100000.00' },
+    ];
+    // The other spelling of the gain, a made-up code, an empty one and a label are all refused.
+    for (const unknown of ['realised_gain', 'capital_gain', '', 'Income']) {
+      const character = unknown as DistributionCharacter;
+      const flows: FundFlow[] = [
+        call,
+        { date: '2025-06-27', kind: 'distribution', amount: '120000.00', character },
+      ];
+      expect(() =>
+        commitmentAccount({
+          commitment: '40000000',
+          flows,
+          asOf: '2025-06-30',
+          marks,
+          exitDate: null,
+        }),
+      ).toThrow(CalcError);
+      expect(() =>
+        incomeYield({
+          quarterEnd: '2025-06-30',
+          flows,
+          marks,
+          windowQuarters: 4,
+          toleranceDays: 7,
+        }),
+      ).toThrow(CalcError);
+      expect(() =>
+        distributionParts('120000', '120000', [{ character, amount: '120000', recallable: '0' }]),
+      ).toThrow(CalcError);
+    }
+  });
+
+  it('whatever the flows, one character the record does not hold refuses the account and the yield', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fundFlow, { minLength: 0, maxLength: 8 }),
+        fc.integer({ min: 0, max: 8 }),
+        fc.string().filter((text) => !(CHARACTERS as readonly string[]).includes(text)),
+        fc.constantFrom<FlowKind>('distribution', 'recallable'),
+        (flows, at, unknown, kind) => {
+          const odd: FundFlow = {
+            date: '2019-06-28',
+            kind,
+            amount: '1000.00',
+            character: unknown as DistributionCharacter,
+          };
+          const withOdd = [...flows.slice(0, at), odd, ...flows.slice(at)];
+          expect(() =>
+            commitmentAccount({
+              commitment: '50000000',
+              flows: withOdd,
+              asOf: '2026-12-31',
+              marks: null,
+              exitDate: null,
+            }),
+          ).toThrow(CalcError);
+          expect(() =>
+            incomeYield({
+              quarterEnd: '2026-12-31',
+              flows: withOdd,
+              marks: [],
+              windowQuarters: 4,
+              toleranceDays: 7,
+            }),
+          ).toThrow(CalcError);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('a position realized by the date holds nothing: the value is 0, never its last mark, and the IRR ends with the cash', () => {
+    const flows: FundFlow[] = [
+      { date: '2021-01-01', kind: 'contribution', amount: '-1000000.00', character: null },
+      {
+        date: '2023-01-01',
+        kind: 'distribution',
+        amount: '1000000.00',
+        character: 'return_of_capital',
+      },
+      { date: '2023-01-01', kind: 'distribution', amount: '210000.00', character: 'realized_gain' },
+    ];
+    const marks: FundMark[] = [
+      { periodEnd: '2022-12-31', state: 'Locked', fairValue: '1150000.00' },
+    ];
+    const at = (asOf: string, exitDate: string | null, held: FundMark[] | null = marks) =>
+      commitmentAccount({ commitment: '1000000', flows, asOf, marks: held, exitDate });
+    // Realized on the as-of date and before it: 730 days at 1.21 times is 10% a year exactly.
+    for (const asOf of ['2023-01-01', '2023-03-31']) {
+      expect(at(asOf, '2023-01-01')).toMatchObject({
+        nav: '0',
+        navDate: null,
+        markReason: null,
+        dpi: '1.21',
+        rvpi: '0',
+        tvpi: '1.21',
+        irr: '0.1',
+        irrFlag: null,
+        realisedGainToDate: '210000',
+      });
+    }
+    // The day before the exit the position is held and its last Locked mark stands.
+    expect(at('2022-12-31', '2023-01-01')).toMatchObject({
+      nav: '1150000',
+      navDate: '2022-12-31',
+      markReason: null,
+      rvpi: '1.15',
+      tvpi: '1.15',
+    });
+    // Held (no exit on record): the mark stands as it always did.
+    expect(at('2023-03-31', null).nav).toBe('1150000');
+    // A realized position with no mark at all still holds nothing, with no reason to give.
+    expect(at('2023-03-31', '2023-01-01', [])).toMatchObject({ nav: '0', markReason: null });
+    // A commitment with no position has no value whatever the date says.
+    expect(at('2023-03-31', '2023-01-01', null)).toMatchObject({
+      nav: null,
+      markReason: 'no_position',
+      irrFlag: 'no_valuation',
+    });
   });
 
   it('a notice booked by its parts adds up to the notice, and moving what may be called again between characters moves no figure of the account', () => {
@@ -657,6 +797,7 @@ describe('fund commitments (docs/08 section 13)', () => {
               flows,
               asOf: '2024-12-31',
               marks: [],
+              exitDate: null,
             });
           };
           const one = accountOf(from);
@@ -715,6 +856,7 @@ describe('fund commitments (docs/08 section 13)', () => {
                 flows,
                 asOf: '2024-12-31',
                 marks,
+                exitDate: null,
               }),
               income: incomeYield({
                 quarterEnd: '2024-12-31',
@@ -793,6 +935,64 @@ describe('fund commitments (docs/08 section 13)', () => {
       ),
       { numRuns: 400 },
     );
+  });
+
+  it('the percentage a statement is apart by carries the sign of the difference, also against a record below zero', () => {
+    fc.assert(
+      fc.property(
+        money(1_000_000, 90_000_000),
+        fc.integer({ min: 0, max: 130 }),
+        fc.integer({ min: -40_000_000, max: 40_000_000 }),
+        (commitment, calledPct, apartCents) => {
+          // Called up to 130% of the commitment: our unfunded runs from above zero to below it.
+          const paidIn = D(commitment).times(calledPct).div(100).toFixed(2);
+          const ours = D(commitment).minus(paidIn);
+          const stated = ours.plus(D(String(apartCents)).div(100)).toFixed(2);
+          const check = accountChecks(
+            {
+              beginningBalance: null,
+              contributionsToDate: null,
+              distributionsToDate: null,
+              unfunded: stated,
+              share: null,
+            },
+            { commitment, paidIn, distributed: '0', recallable: '0', priorClose: null },
+            { tieToleranceUsd: '1', contributionsTolerancePct: '0.02' },
+          ).unfunded;
+          expect(check).not.toBeNull();
+          const difference = D(check?.difference ?? 'NaN');
+          expect(difference.eq(D(stated).minus(ours))).toBe(true);
+          if (ours.isZero()) expect(check?.differencePct).toBeNull();
+          else {
+            const pct = D(check?.differencePct ?? 'NaN');
+            // Ten places can round a small share to nothing; it never points the other way.
+            expect(pct.isZero() || pct.isNegative() === difference.isNegative()).toBe(true);
+            expect(pct.abs().eq(D(travels(difference.div(ours).abs()) ?? 'NaN'))).toBe(true);
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+    // The over-called commitment of worked example 2: a statement that prints no unfunded
+    // commitment (0) is 427,000.00 above our record of -427,000.00, which is +100%, not -100%.
+    const over = accountChecks(
+      {
+        beginningBalance: null,
+        contributionsToDate: null,
+        distributionsToDate: null,
+        unfunded: '0',
+        share: null,
+      },
+      {
+        commitment: '31000000',
+        paidIn: '32427000',
+        distributed: '1000000',
+        recallable: '1000000',
+        priorClose: null,
+      },
+      { tieToleranceUsd: '1', contributionsTolerancePct: '0.02' },
+    ).unfunded;
+    expect(over).toMatchObject({ record: '-427000', difference: '427000', differencePct: '1' });
   });
 
   it('a pair is flagged exactly when it may be compared and is at or beyond the tolerance apart', () => {

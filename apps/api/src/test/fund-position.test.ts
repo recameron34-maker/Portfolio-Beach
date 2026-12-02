@@ -659,4 +659,47 @@ describe('a fund position is read like a position (docs/18 section 15, decision 
       expect(detail.cashFlows).toHaveLength(own.filter((f) => f.flowDate <= asOf).length);
     });
   });
+
+  describe('a fund position realized by the date', () => {
+    it("holds nothing, on its own page and on its commitment's row alike", async () => {
+      const exit = '2025-06-20';
+      const row = async (at: string) =>
+        commitmentList
+          .parse((await get('deal.three', `/api/v1/commitments?asOf=${at}`).expect(200)).body)
+          .items.find((c) => c.id === fund.commitmentId);
+      const page = async (at: string) =>
+        investmentDetail.parse(
+          (await get('deal.three', `/api/v1/investments/${fund.positionId}?asOf=${at}`).expect(200))
+            .body,
+        );
+      await h.runtime.db.query(
+        'update core.investment set exit_date = $2, is_active = false where id = $1',
+        [fund.positionId, exit],
+      );
+      try {
+        // The June mark is Locked and dated after the exit: neither reader carries it.
+        const position = await page(asOf);
+        expect(position).toMatchObject({ isActive: false, nav: '0', navDate: null });
+        expect(await row(asOf)).toMatchObject({
+          positionId: fund.positionId,
+          nav: position.nav,
+          navDate: position.navDate,
+          markReason: null,
+        });
+        // The day before the exit it is held, at the latest Locked mark by then.
+        const held = await page('2025-06-19');
+        expect(held).toMatchObject({ isActive: true, nav: '22420000', navDate: '2025-03-31' });
+        expect(await row('2025-06-19')).toMatchObject({
+          nav: held.nav,
+          navDate: held.navDate,
+          markReason: null,
+        });
+      } finally {
+        await h.runtime.db.query(
+          'update core.investment set exit_date = null, is_active = true where id = $1',
+          [fund.positionId],
+        );
+      }
+    });
+  });
 });
