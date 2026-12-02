@@ -1,27 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assertProductionSafe, SystemClock } from '@pb/adapters';
 import type { AdapterSet, Clock } from '@pb/adapters';
-import {
-  FixtureMailSource,
-  LocalFolderAccountingSystem,
-  LocalFolderDocumentStore,
-  LocalFolderDrop,
-  LocalFolderLookThroughProvider,
-  MockAiClient,
-  MockIdentityProvider,
-  SyntheticBenchmarkProvider,
-} from '@pb/adapters/mocks';
-import type { MockUser } from '@pb/adapters/mocks';
-import {
-  AiError,
-  fixtureExtractor,
-  keywordClassifier,
-  loadExtractionSchemas,
-  parseTruth,
-} from '@pb/ai';
+import { AiError, loadExtractionSchemas } from '@pb/ai';
 import type { ExtractionSchemas, Truth } from '@pb/ai';
 import {
+  ADAPTER_SLOTS,
   closingChecklist,
   diligenceTemplates,
   lookthroughMapping,
@@ -41,6 +25,7 @@ import { fieldCipherFor } from './common/fieldCipher.js';
 import { createLogger } from './common/logging.js';
 import type { Logger } from './common/logging.js';
 import { zodIssues } from './common/problem.js';
+import type { MockUser, StandIns } from './connections/factories.mock.js';
 import { documentSettingsOf, extractionSettingsOf } from './documents/settings.js';
 import { suggestionSchemasOf, suggestionSettingsOf } from './suggestions/settings.js';
 
@@ -48,6 +33,17 @@ export interface Runtime {
   config: ApiConfig;
   db: DbHandle;
   adapters: AdapterSet;
+  /**
+   * The adapter set with nothing wrapped around it, for a test that reaches into a stand-in.
+   * Nothing wraps an adapter yet (the guard arrives in slice S8 of decision 0028), so today it
+   * holds the same objects as `adapters`.
+   */
+  raw: AdapterSet;
+  /**
+   * The made-up people of the stand-in sign-in, as it lists them: filled through the one door to
+   * the stand-ins (connections/factories.mock.ts) and empty when sign-in is anything else.
+   */
+  mockUsers: readonly MockUser[];
   logger: Logger;
   definitions: Record<string, unknown>;
   /** config/accounting_layout.json as parsed JSON; validated where it is used (a bad layout is a 500 there). */
@@ -97,7 +93,11 @@ const datasetUsers = z.object({
     .optional(),
 });
 
-/** Mock sign-in users come from the synthetic dataset so the role switcher and the seeded database agree. */
+/**
+ * Mock sign-in users come from the synthetic dataset so the role switcher and the seeded database
+ * agree. Only the door to the stand-ins (connections/factories.mock.ts) calls this and
+ * dropFolders at run time; the two stay here because they need nothing from the mock entry point.
+ */
 export function loadMockUsers(path: string): MockUser[] {
   if (!existsSync(path)) return [];
   const parsed = datasetUsers.safeParse(JSON.parse(readFileSync(path, 'utf8')));
@@ -181,52 +181,6 @@ export function loadExtractionSchemaConfig(configDir: string): ExtractionSchemas
   }
 }
 
-const CONTENT_HASH_FILE = /^[0-9a-f]{64}\.json$/;
-
-/**
- * The truth sidecars the synthetic document set wrote next to its inbox, keyed by content hash
- * (the file's base name): what the fixture-backed extractor answers for each document. A
- * missing folder means no fixtures, which is fine until documents are generated; a sidecar that
- * does not parse stops the process by name, since a half-read fixture would fail every run of
- * that document for no visible reason.
- */
-export function loadTruths(documentRoot: string): Map<string, Truth> {
-  const folder = join(documentRoot, 'truth');
-  const truths = new Map<string, Truth>();
-  if (!existsSync(folder)) return truths;
-  for (const name of readdirSync(folder).sort()) {
-    if (!CONTENT_HASH_FILE.test(name)) continue;
-    try {
-      truths.set(
-        name.slice(0, -5),
-        parseTruth(JSON.parse(readFileSync(join(folder, name), 'utf8'))),
-      );
-    } catch (error) {
-      throw new Error(
-        `truth sidecar is not usable (truth/${name}): ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
-      );
-    }
-  }
-  return truths;
-}
-
-/**
- * The prototype models behind the mock client (decisions 0012 and 0023): the keyword classifier
- * answers the document_classifier prompt from the input, and the fixture extractor answers the
- * two extraction prompts (quarterly_extraction, capital_account_extraction) from the recorded
- * truth of the document's content hash. A client that is not the mock is left as it is.
- */
-export function registerPrototypeModels(
-  ai: AdapterSet['ai'],
-  truths: ReadonlyMap<string, Truth>,
-): void {
-  if (!(ai instanceof MockAiClient)) return;
-  ai.register('document_classifier', keywordClassifier);
-  ai.register('quarterly_extraction', fixtureExtractor(truths));
-  ai.register('capital_account_extraction', fixtureExtractor(truths));
-}
-
 /** The drop folders under PB_DROP_ROOT, one per intake that reads files from a folder. */
 export function dropFolders(dropRoot: string): {
   weekly: string;
@@ -240,9 +194,19 @@ export function dropFolders(dropRoot: string): {
   };
 }
 
+/** Whether a caller has given every slot of the adapter set, so that no stand-in is in use. */
+function everySlotGiven(
+  given: Partial<AdapterSet> | undefined,
+): given is Partial<AdapterSet> & Omit<AdapterSet, 'clock'> {
+  return ADAPTER_SLOTS.every((slot) => given?.[slot] !== undefined);
+}
+
 /**
- * Builds everything the Nest module needs. In the prototype every adapter is a mock; the
- * production guard runs before anything else so a misconfigured deployment stops here (SEC-17.6).
+ * Builds everything the Nest module needs. In the prototype every adapter is a stand-in, and the
+ * stand-ins come through one door (connections/factories.mock.ts, decision 0028 D5): it is
+ * loaded on demand, only when a slot is left to a stand-in, and this file never imports it or
+ * the mock entry point of the adapter package statically. The production guard runs before
+ * anything else is done with the set, so a misconfigured deployment stops here (SEC-17.6).
  */
 export async function buildRuntime(
   config: ApiConfig,
@@ -250,32 +214,15 @@ export async function buildRuntime(
 ): Promise<Runtime> {
   const logger = overrides.logger ?? createLogger(config.PB_LOG_LEVEL);
   const clock = overrides.clock ?? new SystemClock();
-  const mockUsers = overrides.mockUsers ?? loadMockUsers(config.PB_MOCK_USERS);
-  const drops = dropFolders(config.PB_DROP_ROOT);
-  if (config.NODE_ENV !== 'production') {
-    // Local folder mocks need their roots; creating them is harmless on a developer machine or in CI.
-    for (const dir of [
-      config.PB_DOCUMENT_ROOT,
-      config.PB_ACCOUNTING_ROOT,
-      join(drops.weekly, 'in'),
-      join(drops.opsDrop, 'in'),
-      drops.lookthrough,
-    ])
-      mkdirSync(dir, { recursive: true });
+  let standIns: StandIns | undefined;
+  let adapters: AdapterSet;
+  if (everySlotGiven(overrides.adapters)) {
+    adapters = { clock, ...overrides.adapters };
+  } else {
+    const door = await import('./connections/factories.mock.js');
+    standIns = door.openStandIns(config, overrides.mockUsers);
+    adapters = { clock, ...standIns.adapters, ...overrides.adapters };
   }
-  const adapters: AdapterSet = {
-    clock,
-    identity: new MockIdentityProvider(mockUsers),
-    documents: new LocalFolderDocumentStore(config.PB_DOCUMENT_ROOT),
-    mail: new FixtureMailSource([]),
-    accounting: new LocalFolderAccountingSystem(config.PB_ACCOUNTING_ROOT),
-    weeklyDrop: new LocalFolderDrop('weekly', drops.weekly, ['.csv']),
-    opsDrop: new LocalFolderDrop('ops_drop', drops.opsDrop, ['.xlsx']),
-    lookThrough: new LocalFolderLookThroughProvider(drops.lookthrough),
-    ai: new MockAiClient(),
-    benchmarks: new SyntheticBenchmarkProvider(),
-    ...overrides.adapters,
-  };
   assertProductionSafe(adapters, {
     NODE_ENV: config.NODE_ENV,
     PB_MOCK_IDENTITY: config.PB_MOCK_IDENTITY,
@@ -283,8 +230,8 @@ export async function buildRuntime(
   // The wire register's field key is part of the same guard: production without PB_FIELD_KEY_HEX
   // would encrypt bank details with the public prototype key, so it refuses to start (SEC-12.2).
   const fieldCipher = fieldCipherFor(config.NODE_ENV, overrides.env ?? process.env);
-  const truths = loadTruths(config.PB_DOCUMENT_ROOT);
-  registerPrototypeModels(adapters.ai, truths);
+  const truths: ReadonlyMap<string, Truth> =
+    standIns?.prototypeModels(adapters.ai) ?? new Map<string, Truth>();
   logger.info({ truths: truths.size }, 'document truths loaded');
 
   let db = overrides.db;
@@ -300,7 +247,7 @@ export async function buildRuntime(
       'database migrated',
     );
   }
-  if (mockUsers.length === 0 && adapters.identity.info.kind === 'mock') {
+  if (standIns?.mockUsers.length === 0 && adapters.identity.info.kind === 'mock') {
     logger.warn(
       { path: config.PB_MOCK_USERS },
       'no mock users found; run pnpm synth and pnpm db:seed:synthetic',
@@ -321,6 +268,9 @@ export async function buildRuntime(
     config,
     db,
     adapters,
+    raw: adapters,
+    // The made-up people belong to the stand-in sign-in: when a caller gives another sign-in, none do.
+    mockUsers: standIns?.adapters.identity === adapters.identity ? standIns.mockUsers : [],
     logger,
     definitions,
     accountingLayout: loadAccountingLayout(config.PB_CONFIG_DIR),
