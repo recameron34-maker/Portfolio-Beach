@@ -61,6 +61,8 @@ export interface PreviewBookSponsorFund {
   name: string;
   canonicalName: string;
   aliases: string[];
+  /** The fund's strategy (taxonomy `strategy.*`), which a fund commitment's position answers as its own; null when none is recorded. */
+  strategy: string | null;
 }
 
 /**
@@ -273,6 +275,7 @@ export function previewBook(
     name: f.name,
     canonicalName: f.canonicalName,
     aliases: fundAliases.get(f.id) ?? [],
+    strategy: f.strategy ?? null,
   }));
 
   // The earliest commitment per sponsor fund: a statement is expected for a quarter ending on

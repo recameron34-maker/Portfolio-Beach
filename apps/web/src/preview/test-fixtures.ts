@@ -664,6 +664,7 @@ export function testBook(): PreviewBook {
         name: FUND_NAME,
         canonicalName: 'test fund iv',
         aliases: [],
+        strategy: 'strategy.credit',
       },
       {
         id: IDS.fund2,
@@ -671,6 +672,7 @@ export function testBook(): PreviewBook {
         name: FUND2_NAME,
         canonicalName: 'test fund v',
         aliases: [],
+        strategy: null,
       },
     ],
     expectedDocumentDefaults: { reportingDealTypes: [], fundCommitments: [] },
