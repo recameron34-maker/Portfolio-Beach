@@ -56,6 +56,9 @@ Every requirement has an ID (SEC-x.y). Claude Code (Fable) must cite the IDs it 
 - SEC-4.6 (must): service-to-service calls use **managed identities**, never shared secrets.
 - SEC-4.7 (must): a quarterly **access review** (Entra Access Reviews), plus automatic removal on leaver events within 24 hours.
 - SEC-4.8 (should): a break-glass account kept in a vault, monitored, and tested twice a year.
+- SEC-4.9 (must): **first sign-in.** A person's row (`core.app_user`) is created only by a valid token that carries at least one application role, and only when the token gives a name and an address. A person is identified by the token's object id alone, never by an address or a name: a token whose address another row already holds is refused and audited, never merged. A token that is not valid writes nothing, so a stranger cannot fill a table. (Decision 0028, D12; built in slice S16.)
+
+**Who enforces which line (decision 0028).** The product enforces SEC-4.1, 4.5 and 4.9, in its own code and with its own tests (the token checks land in slice S15 of that decision, the first sign-in in S16, the browser half in S28; until then the prototype signs in with made-up people, which the production guard refuses, SEC-17.6). SEC-4.6 is declared by the infrastructure templates. SEC-4.2, 4.3, 4.4, 4.7 and 4.8 are enforced by the firm's tenant, not by the product: the identity template sets "assignment required" and takes one security group per role, and the install guide's first-run checks have IT confirm Conditional Access, group assignment, elevation and the break-glass account. The product's own switch for a person (`docs/18` section 17) can only take access away; it never grants what the tenant has not assigned.
 
 ## 5. Authorization and information barriers (SEC-5)
 **Roles:**
@@ -135,6 +138,7 @@ Every requirement has an ID (SEC-x.y). Claude Code (Fable) must cite the IDs it 
 - SEC-10.5 (must): **dependency policy.** Lockfiles are required. New dependencies need review. Pin versions, and use a private package mirror for PROD builds.
 - SEC-10.6 (must): **DAST** against TEST before each release, and an **independent penetration test** before go-live and annually after that (web app, API, Outlook add-in, Teams app).
 - SEC-10.7 (must): the Outlook add-in and Teams app use Entra single sign-on (nested app authentication), request least-privilege Graph scopes, and are deployed centrally by IT (not sideloaded).
+- SEC-10.8 (must): **testing a connection.** "Test connection" takes nothing from the browser but the connection's key: no address, no setting and no credential, and a request carrying any other field is refused. No health check and no test writes to the other system: a folder is the same, byte for byte, after its check as before it. (Decision 0028, D25; built in slices S9 and S17, with a property test for the first half and a before-and-after comparison for the second.)
 
 ## 11. Logging, monitoring and audit (SEC-11)
 - SEC-11.1 (must): an **audit trail** in `audit.event`. It is append-only (no update or delete permissions even for admins) and records who, what, when, before/after hashes and the reason. It covers: create, update and delete of business records; approvals; overrides; exports; sensitive reads (Restricted records opened); role changes; and config changes.
@@ -173,6 +177,7 @@ Every requirement has an ID (SEC-x.y). Claude Code (Fable) must cite the IDs it 
 - SEC-15.1 (must): keep an inventory of every external service (Microsoft Azure / Microsoft 365, the AI model provider, any data enrichment provider such as PitchBook if added). Each needs a vendor risk assessment by the firm's vendor management process.
 - SEC-15.2 (must): contracts or terms in place covering confidentiality, no training on firm data, breach notification, data deletion on exit, and audit rights or a SOC 2 report.
 - SEC-15.3 (should): any future outsourced data operations (for example offshore review support) only through Portfolio Beach roles and audit, never by sending files outside the app.
+- SEC-15.4 (must): **only registered, cleared connections.** A connection that is not in the connection registry (`config/connections.json`) cannot enter the adapter set, and a real implementation of one cannot start before its data clearance gate is open for the installation (`docs/10`): start is refused, naming the connection and the gate in words. (Decision 0028, D1 and D24; built in slices S5, S6 and S20, with a parity test that fails if the adapter set and the registry differ by one slot.)
 
 ## 16. Governance, change and continuity (SEC-16)
 - SEC-16.1 (must): named **System Owner** (business), **Technical Owner** (IT or the owner), and a trained **backup** for each. Two people minimum can deploy, restore and rotate keys.
@@ -180,6 +185,7 @@ Every requirement has an ID (SEC-x.y). Claude Code (Fable) must cite the IDs it 
 - SEC-16.3 (must): **runbooks** for deploy, rollback, restore, key rotation, incident response, user onboarding and offboarding, and quarter-end.
 - SEC-16.4 (must): **incident response plan** aligned with the firm's plan: detect, contain (kill switches, disable integrations, revoke tokens), assess client impact, notify Compliance and Legal, then remediate and review. Regulatory and client notification decisions are made by Compliance and Legal (for example under the SEC's amended Regulation S-P requirements where applicable).
 - SEC-16.5 (must): annual security review against a recognized framework (NIST CSF 2.0 or ISO 27001 Annex A control mapping), with findings tracked.
+- SEC-16.6 (must): **the serving identity cannot alter the schema.** In a real installation the identity the API runs as is a member of the application's database role (`pb_app`) and of nothing else. Migrations run as a separate identity in a separate job, and in production the API never migrates itself: when the schema is behind, it says so and is not ready. (Decision 0028, D17; built in slice S34, with a test that reads the grant script and fails on any other grant.)
 
 ## 17. Secure development with Claude Code (Fable)
 - SEC-17.1 (must): **Prototype stage:** Claude Code runs in Anthropic's cloud sandbox against a private repo on a GitHub account registered to the owner's work email, outside the employer's GitHub organization. Because the employer cannot manage that account, the repo and sessions contain **no employer information of any kind** (`docs/10`): synthetic data only, no credentials to any real system, network limited to package registries and docs (`docs/16`). The repo moves into the employer's GitHub organization before any employer data, branding or integration is added.

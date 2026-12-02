@@ -46,7 +46,9 @@ See `docs/13_BUILD_APPROACH.md` for why this stack was chosen over Power Platfor
 | TEST (Azure) | UAT, parallel run | Synthetic, then approved data per `docs/10` |
 | PROD (Azure) | Live | Approved data |
 
-Each environment is a separate resource group (or subscription) with its own Key Vault, database and identity. It is deployed only through the pipeline. No one has standing write access to PROD.
+Each environment is a separate resource group (or subscription) with its own Key Vault, database and identity. It is deployed only through the pipeline, with one recorded exception (decision 0028, D15): the first creation of an environment is done once by a named administrator, who runs four of the installer's ten steps by hand (preflight, identity, foundation, which also creates the pipeline's own federated identity, and access), because the pipeline's identity cannot exist before the environment does. Every other step, and every later change, runs through the pipeline, which runs the same installer under federated sign-in in a protected environment with a named approver. No one has standing write access to PROD.
+
+The installer, the templates and the pipeline template are specified in decision 0028 and built in its slices S30 to S39; nothing in this repository can deploy, and no environment in Azure exists yet.
 
 ## 4. Repository layout
 

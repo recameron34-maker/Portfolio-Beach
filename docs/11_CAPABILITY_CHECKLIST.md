@@ -111,9 +111,10 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 | H3 | Audit trail and ODD evidence export | M15 | P (append-only audit.event, full-row history and an audit trail view for the four permitted roles; evidence export pending) |
 | H4 | Exceptions dashboard (the look-through data provider, the accounting system, extraction, reports) | M2, M15 | P (Data > Exceptions: the queue every intake feeds (accounting, ops drop, weekly values, look-through), filtered by state, source and severity, with acknowledge, resolve and won't fix through `exceptionMachine` and an external ticket number; walled rows' exceptions stay behind the wall; a failed extraction run and an unreadable document open exceptions too (sources `extraction` and `documents`); report exceptions arrive with M12) |
 | H5 | Systems issue intake (problem, lane, scores, decision log) | M15 | N |
-| H6 | Data clearance gates enforced in code | docs/10 | P (employer-data and style guards in CI, production guard against mocks; connector gates with the connectors) |
-| H7 | Backup admin, runbooks, cost tracking | M15 | N |
+| H6 | Every real connection refuses to start until its data clearance gate is true | docs/10 | P (employer-data and style guards in CI, production guard against mocks; nothing reads the clearance file yet. Decision 0028 specifies the gate: the file read strictly at start, a gate named on every connection, and four refusals that name the connection and the gate in words, its slice S6) |
+| H7 | Backup admin, runbooks, cost tracking | M15 | N (runbooks become a package of named, tested runbooks under decision 0028, row J14; backup admin and cost tracking not started) |
 | H8 | Ask Portfolio Beach (permission-aware Q&A) | M15 | P (mock assistant in the preview answers fixed questions from the current user's own figures by template, labelled as mock; no model call) |
+| H9 | Connections and people: one registry of connections with a page each (state, the permission it needs, a test, an off switch), sign-in with a Microsoft work account, the people list with its switch, the connector document for Power Apps, Power Automate and Copilot Studio, the installable web app and the Teams personal app | M15 | N (decision 0028, written before its code; built in its slices S3 to S29, S41 and S42) |
 
 ## Out of scope (confirmed)
 Fund-accounting general ledger, investor onboarding / KYC, fixing the look-through data provider or the document collection service themselves, the accounting system licensing, and personal (non-firm) tax or accounting workflows.
@@ -152,5 +153,6 @@ Fund-accounting general ledger, investor onboarding / KYC, fixing the look-throu
 | J9 | Teams help desk with ticket creation | Help Desk | N |
 | J10 | Monthly control evidence and ODD pack drafts | Evidence Clerk | N |
 | J11 | Runbook and documentation drift detection | Scribe | N |
-| J12 | Graph subscription, certificate and AI endpoint health | Integration Health | N |
+| J12 | Graph subscription, certificate and AI endpoint health | Integration Health | N (decision 0028 specifies a health check and a recorded check log for every connection, row J14; it builds no Graph subscription and no certificate, because mail capture is not built and sign-in holds no secret, so those two wait on their own slices) |
 | J13 | Weekly review of agent actions and accuracy | Ops Reviewer | N |
+| J14 | Install and run: infrastructure and identity templates checked without a cloud, one guided installer that a pipeline runs, a health check and a scheduled check for every connection, a canary, and named, tested runbooks | docs/15, M15 | N (decision 0028, written before its code; the toolchain is its slice S2, the runbooks S18, S23, S36 and S37, the templates S30 to S34, the image and the installer S35 to S40) |

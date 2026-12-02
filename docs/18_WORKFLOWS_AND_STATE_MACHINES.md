@@ -203,3 +203,37 @@ Superseded is terminal. A restated quarter replaces, never edits: the second app
 | `fund_investment_period_ending` | the investment period ends within `investmentPeriodEndingMonths` after the as-of date and the unfunded share of rule 13.12 is >= `unfundedShareMin` |
 
 The first thirteen codes read the manager's report; the last reads our own record and the fund's terms. On a fund position the existing `no_locked_valuation`, `stale_valuation` and `markdown` rules apply, the last through rule 13.9 (a distribution lowers a fund's balance without being a loss); the equity and loan rules need records a fund position does not have and do not fire. The five loan flags are unchanged. Worked (example 10 of `docs/08` section 13): a limit of 1.25x debt to equity and a reported 1.16x leave (1.25 - 1.16) / 1.25 = 7.2% of headroom, at or under 10%: fires.
+
+## 16. Connection switch (`ops.feature_flag.enabled`, for a switch the connection registry names; decision 0028)
+Whether a connection's calls go out. Specified here; `connectionSwitchMachine` in `packages/workflows/src/machines.ts` and its rejection tests are built in slice S7 of decision 0028, and the API applies it from slice S10. Until then a flag is flipped as today, by `PATCH /api/v1/flags/{key}` with a reason.
+
+The machine: name `connection_switch`, states `On` and `Off`, commands `switchOff`, `switchOn`, `closeSignIn` and `reopenSignIn`, initial `Off`, no terminal state. A switch row is born by migration in whichever state the migration gives it; no code path creates one through the machine. The record given to the machine carries whether the connection is sign-in and, for the two sign-in commands, the operator's name; the reason is the context's.
+
+| From | To | Who | Preconditions | Level (`docs/15`) |
+|---|---|---|---|---|
+| On | Off | Platform admin, service | `switchOff`: reason of 3 to 500 characters | L2 |
+| Off | On | Platform admin | `switchOn`: reason | L3, a person |
+| On | Off | Service | `closeSignIn`: reason; the connection is sign-in; the operator is named | L3, a person at the command line |
+| Off | On | Service | `reopenSignIn`: reason; the connection is sign-in; the operator is named | L3, a person at the command line |
+
+Forbidden and tested, exactly four pairs: (On, `switchOn`), (On, `reopenSignIn`), (Off, `switchOff`), (Off, `closeSignIn`). Refused by role or condition, each with a rejection test and the answer the workflow layer already gives it: `switchOn` by the service actor, so an agent or a job can never switch a connection on, and any command by any other role (403 `forbidden`); a command that would leave the state as it is (409 `workflow-transition`); no reason, a sign-in command on any other connection, or a sign-in command with no operator (422 `workflow-precondition`).
+
+**Where it is applied.** One function, `setConnectionSwitch` in `apps/api/src/connections/switch.ts`, called by the flags controller when the key in `PATCH /api/v1/flags/{key}` is a switch the registry names, and by the runbooks. Before the machine it answers 409 `critical-connection` to `switchOff` or `switchOn` on a critical connection (sign-in is the only one): a platform admin who closed sign-in from the page could not sign in to reopen it. Sign-in is closed and reopened only by the two runbooks, run by a named person at the command line. A key that is not a registry switch behaves exactly as today. One audit event is written, the existing `feature_flag.set` on `ops.feature_flag`, with the old value, the new value and three added fields: the reason, the connection key and, for the sign-in commands, the operator. The flag cache (5 seconds) is cleared on the replica that made the change, and the confirm dialog says the change reaches every part of the service within a few seconds.
+
+**What Off does.** Every call through the connection is refused at once and never reaches the other system (`docs/17` section 5): 409 `kill-switch`, with a sentence that names the connection. For sign-in, every request that needs a signed-in person answers 503 `sign-in-closed`; the two health endpoints, the sign-in configuration and sign-out keep answering. Nothing is deleted and no session data is kept on the server, so switching on restores everything. Off never makes the product fall back to a stand-in or to an older answer: the inputs are missing until the connection is on (`CLAUDE.md` rule 10).
+
+**Nothing switches by itself.** Autonomy is "observe" (`docs/15`): the breaker protects calls, and a person switches. The runbook an agent would later call to switch a connection off exists from slice S23, can be undone only by a person, and is refused after `switchOffLimit` runs in an hour.
+
+## 17. A person's access (`core.app_user.is_active`, decision 0028)
+Whether a person who has signed in may still come in. Specified here; `personAccessMachine`, its rejection tests and the route that applies it (`PATCH /api/v1/users/{id}`) are built in slice S25 of decision 0028.
+
+The machine: name `person_access`, states `Active` and `Inactive`, commands `switchPersonOff` and `switchPersonOn`, initial `Active`, no terminal state. A person's row is created Active by their first valid sign-in (`docs/05` SEC-4.9) and by nothing else in a real installation.
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| Active | Inactive | Platform admin | `switchPersonOff`: reason of 3 to 500 characters; the person is not the caller; the person is not the system actor |
+| Inactive | Active | Platform admin | `switchPersonOn`: reason |
+
+Forbidden and tested, exactly two pairs: (Active, `switchPersonOn`) and (Inactive, `switchPersonOff`). Rejection tests: each pair; any other role, the auditor included; switching off yourself; switching off the system actor; no reason. One audit event, `app_user.access_changed`, with the old value, the new value and the reason. Switching a person off takes effect at their next request, because the row is read on every request; that request answers 403 `account-inactive`.
+
+This switch is the product's own and the smaller of two. Who may sign in at all, and with which role, is assigned in the firm's tenant (`docs/05` SEC-4.3) and is never edited here: switching a person on gives them nothing the tenant has not assigned.
