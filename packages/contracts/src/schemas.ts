@@ -690,6 +690,10 @@ export type CapitalNoticeState = z.infer<typeof capitalNoticeState>;
 export const capitalNoticeListQuery = pageQuery.extend({
   state: capitalNoticeState.optional(),
   vehicleId: uuid.optional(),
+  /**
+   * The notices of a position: those keyed by it and, for a fund commitment's position, those
+   * keyed by the commitment linked to it and by no position of their own (decision 0027).
+   */
   investmentId: uuid.optional(),
   noticeType: filterText.optional(),
   dueFrom: isoDate.optional(),
