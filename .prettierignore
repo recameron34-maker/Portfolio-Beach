@@ -14,3 +14,6 @@ apps/site/media
 apps/site/.wrangler
 apps/site/dist-artifact
 .claude/worktrees
+.tools
+# golden snapshots are written by `bicep snapshot` and compared by it, byte for byte as it wrote them
+infra/**/*.snapshot.json

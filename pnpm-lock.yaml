@@ -253,6 +253,8 @@ importers:
 
   apps/worker-py: {}
 
+  infra: {}
+
   packages/adapters:
     dependencies:
       '@pb/db':

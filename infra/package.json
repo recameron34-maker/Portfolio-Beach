@@ -1,0 +1,12 @@
+{
+  "name": "@pb/infra",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Installation as code (decision 0028, D14): the Bicep templates, the pinned Bicep tool and the structural tests that read them. Nothing here can deploy.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run",
+    "check": "node scripts/check.mjs"
+  }
+}

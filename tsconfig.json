@@ -35,6 +35,9 @@
       "path": "tools/synthetic"
     },
     {
+      "path": "infra"
+    },
+    {
       "path": "apps/api"
     },
     {
