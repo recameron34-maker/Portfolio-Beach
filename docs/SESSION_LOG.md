@@ -1296,3 +1296,75 @@ The Packages pages were merged before their review (session 12 stopped early). T
 - The whole browser suite and the remaining gates of `docs/handoff/README.md` section 6 (`test:calc`, `test:evals` alone, `check:dependencies`) were not run again after the fixes: no calculation, eval or dependency changed. CI runs them on the push.
 - The published demo artifact and the website's media were made before these fixes.
 - These commits change about 2,900 lines (about 1,950 of them tests) against the target of about 800 for one pull request; each commit is one topic.
+
+### Session 15 (2026-11-25, finished 2026-12-02): the review of UI pass slices 10 to 14, and its fixes (decision 0026)
+
+Slices 10 to 14 of the UI pass were merged before their review (session 13 stopped early). The same run that reviewed the Packages pages (session 14) read these slices three ways: the gates and the plan, the behaviour and scope of each slice against its text, and the look against the before screenshots. One fixer then took the 27 findings on the UI pass, within the plan's rules (which files the pass may change, and what it leaves alone). Each was checked against the code first. All 27 held. 26 are fixed or recorded, each behaviour fix with a test that failed first; one is left open because its fix is a line in the preview's probe, which the pass may not change.
+
+The fixer wrote and pushed every fix on 2026-11-25 and was cut off during its last whole run of the browser suite (31 of 78 tests in, none failed), before this entry was written. On 2026-12-02 it was run again: it checked each of the 27 findings against the code as committed, found every fix in place and nothing further to change in the source, ran the checks below on that code, retook all 174 screenshots, and wrote this entry. Between the two dates the records were committed with a placeholder where the handoff names the last whole run of the browser suite; this entry's commit replaces it with the run below.
+
+**What changed**
+
+- **Page copy** (`d5993ac`). The flags page's result line names a kill switch as "The switch for AI extraction calls is now off": "Kill switch for ... is now off" read as calls allowed. A provider's label keeps the term it was mapped to when the two read differently ("Technology (Software)", "Rest of World (Other)") on the exceptions queue, an exception's page and a look-through run; the bracket goes only when they read the same. The extraction run's narrative note again says that approval writes the draft only if it was accepted, and that the page does not yet show the draft's decision. A monitoring limit on the watchlist shows the decimals it was configured with (6.25 reads "6.25x", not "6.3x").
+- **Charts** (`8d9f724`). A bar chart's label column is as wide as its widest label needs, up to the old cap (years take 43px, not a third of the chart; "Client Gamma Separate Account" is whole on Home); the estimate is by the kind of each character, checked against the bundled face's metrics. Charts in a `SharedScale` share the label column as well as the value axis. The point before an axis break is always named, so the phone's indexed chart says "Entry" again. A pair of charts is followed by the space one chart is.
+- **Analytics** (`116f14c`). `PageContext` takes the tab's name as a heading that is not shown; Exposure, Credit book, Realizations and the map pass it, so every part of a tab is under a heading. Three sections that said their title twice say it once. One field height (32px) on the value creation and entry metrics filters. On a phone the value creation table and the largest positions table hold one cell, the company with its number under it (the value creation header keeps both sorts). A table up to a third taller than its tall region is shown whole (`TableWrap`, `data-whole`). The cash flows table fits a phone.
+- **The map on a phone** (`14ac701`). The four filters fold under one Filters button that counts the ones set, so the map is on the first screen. The box is 4 to 3 only when the opening view is a region; when the cities span the world it keeps the frame's wide shape, with the zoom buttons in a row along its foot.
+- **Packages and shared pieces** (`c739b9a`). The content hash of an approved or released package wraps, so its page is no wider than a phone (it was about 100px wider). The result of a command that ran sits behind a neutral dot: a green one stood before "is now QA failed". A blocked command's reason wraps under its own button and takes no width, so the buttons keep one gap. "Start package" is the height of the filters beside it. An exception's facts table splits in halves.
+- **The website** (`d1b5a42`, `c4e4263`). The brochure template follows the site: a plain cover closed by a hairline, the bundled face, labels in sentence case, a state as a dot and a word, a note with no bar. The shell icon is a flask, the tour's list mark a hairline. The 404 page carries its two font weights inside itself. All 18 screenshots, the three brochures and four of the six recordings (tour, valuation, capital-call, documents) were made again from the restyled app.
+- **The record** (`8f4901d`, and this entry's commit). `apps/web/README.md` (the package commands sit in the header; the component list of `components/ui.tsx`, motion, the wordmark, plain words, the fonts; the charts' label column). `docs/06` sections 2 and 5. Decision 0026 records the three things the slices decided beyond a restyle and the review kept: an overdue marker is for an open notice, a command's result is neutral, a tab keeps a hidden heading. `docs/handoff/README.md` is rewritten to the state after the merge and both reviews. `apps/web/playwright.config.ts`: outside CI an assertion waits 15 seconds.
+
+**The 27 findings**
+
+| # | Finding | Outcome |
+|---|---|---|
+| 1 | The web README says the package's commands sit where they no longer do | Fixed, `8f4901d` |
+| 2 | The handoff README contradicts itself about where the build stands | Fixed, `8f4901d`, and the last whole run named in this entry's commit |
+| 3 | The whole browser suite failed one test on a shared machine | Fixed for local runs: an assertion waits 15 seconds outside CI, and the handoff says to run the suite alone (`8f4901d`). No product change |
+| 4 | A settled notice past its date no longer says it is overdue | Kept, and recorded as a decision (0026) and in `docs/06` (`8f4901d`) |
+| 5 | The flags result line reads as the opposite for a kill switch | Fixed, `d5993ac` |
+| 6 | Exceptions and look-through drop the term a label was mapped to | Fixed, `d5993ac` |
+| 7 | The extraction narrative's note lost two facts | Fixed, `d5993ac` |
+| 8 | Four analytics tabs lost their headings | Fixed, `116f14c` and `14ac701` |
+| 9 | Watchlist thresholds are rounded | Fixed, `d5993ac` |
+| 10 | At 390px an approved package page scrolls sideways | Fixed, `c739b9a` |
+| 11 | Every product picture on the website is the old look | Fixed for the screenshots, the brochures and four recordings, `c4e4263`; two recordings left (open items) |
+| 12 | The brochure template was never restyled | Fixed, `d1b5a42` |
+| 13 | One uppercase strip is left, on deal performance | Not taken: the fix is a line in the preview's probe, which the pass may not change (open items) |
+| 14 | On a phone the value creation table drops the company name | Fixed, `116f14c` |
+| 15 | "is now QA failed" arrives behind a green dot | Fixed, `c739b9a` |
+| 16 | The bar charts' label column is a guess | Fixed, `8d9f724` |
+| 17 | The space under a chart depends on whether it sits in a pair | Fixed, `8d9f724` |
+| 18 | Three sections say their title twice | Fixed, `116f14c` |
+| 19 | Two control heights sit side by side | Fixed, `116f14c` and `c739b9a` |
+| 20 | The value creation table hides its last rows behind an inner scroll | Fixed, `116f14c` |
+| 21 | On a phone the map is below the first screen, in a mostly empty box | Fixed, `14ac701` |
+| 22 | On a phone the indexed chart drops its "Entry" label | Fixed, `8d9f724` |
+| 23 | On a phone the cash flow table clips its last column | Fixed, `116f14c` |
+| 24 | A disabled command's reason pushes the next button away | Fixed, `c739b9a` |
+| 25 | The exception page's facts table is lopsided | Fixed, `c739b9a` |
+| 26 | Small beach and accent leftovers on the website | Fixed, `d1b5a42` |
+| 27 | The 404 page loads no brand font and keeps a shore pun | The font fixed, `d1b5a42`; the heading left for the owner (open items) |
+
+**Verified** (on 2026-12-02, on `8f4901d`; no source file has changed since the last fix commit, `c4e4263`)
+
+- `pnpm typecheck`: clean. `pnpm lint`: clean (ESLint and Prettier).
+- `pnpm exec vitest run --project web`: 156 files, 1,781 tests passed. `--project site`: 41 passed.
+- `bash scripts/check-style.sh`: OK (1,219 files). `pnpm check:employer-data`: OK (1,220 files).
+- `pnpm --filter @pb/api build` and `pnpm --filter @pb/web build:preview`: OK. The probe on the rebuilt preview: 239 passed, 0 failed, 0 skipped.
+- In Chromium, with nothing else running on the machine, on ports and a data folder of its own: the whole browser suite, 78 passed in 27.2 minutes, the 32 tests of `e2e/a11y.spec.ts` among them. This is the first whole run on the fixed code; the run of 2026-11-25 stopped at test 31.
+- Tests first, checked again: with the 30 source files of the web fixes put back as they were before them (`23c52b1`) and the fixes' tests kept, 30 tests fail, in all 15 test files the fixes touched; with the fixes restored all 1,781 pass. The browser check on the hash failed before the fix on 2026-11-25 ("the approved package page is wider than a 390px screen", 101px over) and passes in the run above.
+- The website, on the same site code (unchanged since `c4e4263`), on 2026-11-25: `build:site-only` 178 files, and `check` 75 passed, 0 failed.
+- All 174 after screenshots retaken from the rebuilt preview, 0 not captured, and read at 1440 and 390 for the pages a finding named: a package's header (a neutral dot before "is now QA failed", each reason under its own button, one gap between buttons); the value creation table (whole at 1440, the company held on a phone); the performance tab on a phone (years in a narrow column, the cash flows table fits, one cell held in the largest positions table); the map on a phone (Filters, then the map on the first screen in the wide box); the indexed chart on a phone ("Entry" before the break); an exception's facts in halves; the entry metrics sections titled once with 32px filters; Home (whole labels, and the overdue marker on the open notice only).
+
+**Open items**
+
+- **The uppercase strip on a deal's performance tab** (finding 13). `apps/web/src/pages/deal/deal.css` keeps `text-transform: uppercase` on the base case card's figure labels because `apps/web/scripts/probe-preview.mjs` reads the first as rendered (`afterConfirm.includes('EBITDA AGAINST PLAN')`), and the UI pass may not change the probe. Options: (a) in a session that may change it, compare without regard to case on that one line, delete the rule, rebuild the preview and run the probe (two lines in all; recommended); (b) leave it, the one place in the app that sets capitals.
+- **Two recordings in the old look** (finding 11). `deal` and `value-creation` could not be recorded again: `apps/site/scripts/record-demos.mjs` presses "Advance, <deal>" on the pipeline board and a switch named "Open EBITDA growth ...", and slices 7 and 12 moved the first and renamed the second. The script is outside what the pass may change. Options: (a) fix the two steps and run `record-demos.mjs --only deal,value-creation` (the handoff's section 7 has the steps; recommended); (b) leave the site with four new recordings and two old ones until the tour is next recorded.
+- **The 404 page's heading** (finding 27), "Nothing on this stretch of shore.": the site's own words, which the pass was told to keep. Options: keep it; or "This page is not here." For the owner.
+- **The site's roadmap wording.** The website and the product overview brochure list "Reporting packages" as planned; the release gate and the Packages pages are built (decision 0024). Content, not look; not changed here.
+- A blocked command's reason now wraps under its own button. A long reason under a short button takes three lines ("Every active position has a version for Jun 30, 2025" under "New valuation" on the valuation board), where it took two and pushed the next button 64px away. Kept: the buttons keeping one gap was the finding.
+- The site's media still does not show the map, the fit card, the base case card, the Suggestions tab or the Packages pages (the capture scripts do not walk them).
+- The demo artifact (Version 22) was published before these fixes; republishing is on request.
+- From the plan's section 8, still open: access read in components (item 1), the Activity timeline's repeated kind (2), the unused scene tokens (4 and 9), the flag switch's accessible name (6), `MOCK_ASSISTANT_LINE` (7), the test id `data-health-tiles` (8).
+- The gates no fix touched (`test:calc`, `test:rls`, `test:workflows`, `test:evals`, `check:classification`, `openapi:generate`, `check:dependencies`) were not run again by the fixer; the review ran them on the merged tree, and the run's closing step and CI run them on the push.
+- These commits change about 2,200 lines of source, tests and records, and re-record 53 media files, against the target of about 800 lines for one pull request; each commit is one topic.
