@@ -45,9 +45,26 @@ import {
 } from '../suggestion.js';
 import type { StatementLines, TieTolerances } from '../suggestion.js';
 import { toDollars } from '../units.js';
-import { VALUE_CREATION_REASONS } from '../terms.js';
+import { DISTRIBUTION_CHARACTERS, VALUE_CREATION_REASONS } from '../terms.js';
 import { directAlpha, ksPme } from '../pme.js';
-import type { CashFlow, IndexPoint } from '../index.js';
+import {
+  accountChecks,
+  commitmentAccount,
+  distributionParts,
+  incomeYield,
+  netValueChange,
+  reportedBesideOurs,
+  reportedChange,
+} from '../fund.js';
+import type {
+  DistributionPart,
+  FundFlow,
+  FundMark,
+  ReportedFigure,
+  ReportedReturns,
+} from '../fund.js';
+import type { PerformanceScope, RecallablesBasis } from '../terms.js';
+import type { CashFlow, FlowKind, IndexPoint } from '../index.js';
 
 /** mulberry32: small, fast, deterministic. Not for anything security related. */
 function prng(seed: number): () => number {
@@ -905,6 +922,304 @@ function run(seed: number, perKind: number): Case[] {
         previousQuarterEnd: previousQuarterEnd(quarterEnd),
         quartersFrom: quartersBetween(from, quarterEnd),
       },
+    });
+  }
+
+  // Fund commitments (docs/08 section 13), last again. First the parts of a distribution notice
+  // (rule 13.1): parts in any order that add up to the notice, are a cent off or are another
+  // amount, with none, some or all of a part callable again, and a funded amount on and off the
+  // notice.
+  const shuffled = <T>(items: readonly T[]): T[] =>
+    items
+      .map((item) => ({ item, key: rnd() }))
+      .sort((a, b) => a.key - b.key)
+      .map(({ item }) => item);
+  for (let i = 0; i < perKind; i++) {
+    const how = rnd();
+    const parts: DistributionPart[] | null =
+      how < 0.15
+        ? null
+        : how < 0.2
+          ? []
+          : shuffled(DISTRIBUTION_CHARACTERS)
+              .slice(0, int(1, 4))
+              .map((character) => {
+                const size = rnd() < 0.1 ? '0.00' : amount(0, 9_000_000);
+                // Three places now and then: the part is taken to the cent before it is booked.
+                const again = D(size)
+                  .times(pick(['0', '0', '1', '0.4', '0.999']))
+                  .toFixed(3);
+                return { character, amount: size, recallable: again };
+              });
+    const stated = (parts ?? []).reduce((sum, part) => sum.plus(part.amount), D('0'));
+    const noticeAmount =
+      parts === null || parts.length === 0
+        ? amount(1, 30_000_000)
+        : stated.plus(pick(['0', '0', '0', '0', '0', '0.01', '1000'])).toFixed(2);
+    const fundedAmount =
+      rnd() < 0.75
+        ? noticeAmount
+        : D(noticeAmount)
+            .plus(pick(['0.01', '250', '0.004']))
+            .toFixed(3);
+    cases.push({
+      id: id++,
+      kind: 'distribution_parts',
+      tolerance: '0',
+      input: { noticeAmount, fundedAmount, parts },
+      result: distributionParts(noticeAmount, fundedAmount, parts),
+    });
+  }
+
+  // Our account on a commitment and its income yield (rules 13.2 and 13.3): calls, fees and
+  // receipts booked whole or by their parts, before and after the date; no position, no mark, and
+  // marks on and around the quarter ends the yield reads, in every state.
+  for (let i = 0; i < perKind; i++) {
+    const quarterEnd = containingQuarterEnd(
+      `${int(2021, 2025)}-${pick(['02', '05', '08', '11'])}-15`,
+    );
+    const asOf = rnd() < 0.7 ? quarterEnd : addDays(quarterEnd, int(-60, 30));
+    const start = addDays(quarterEnd, -int(200, 1500));
+    const span = daysBetween(start, quarterEnd) + 60;
+    const flows: FundFlow[] = [];
+    if (rnd() > 0.06) {
+      flows.push({
+        date: start,
+        kind: 'contribution',
+        amount: `-${amount(1_000_000, 30_000_000)}`,
+        character: null,
+      });
+      for (let n = int(0, 7); n > 0; n--) {
+        const kind = pick<FlowKind>([
+          'contribution',
+          'distribution',
+          'distribution',
+          'distribution',
+          'recallable',
+          'fee',
+        ]);
+        const received = kind === 'distribution' || kind === 'recallable';
+        flows.push({
+          date: addDays(start, int(1, span)),
+          kind,
+          amount: received ? amount(1_000, 4_000_000) : `-${amount(1_000, 6_000_000)}`,
+          character: received && rnd() < 0.85 ? pick(DISTRIBUTION_CHARACTERS) : null,
+        });
+      }
+    }
+    const windowQuarters = pick([4, 4, 4, 1, 2]);
+    const toleranceDays = pick([7, 7, 0, 10]);
+    let windowStart = quarterEnd;
+    for (let back = windowQuarters; back > 0; back--) windowStart = previousQuarterEnd(windowStart);
+    /** A mark around a quarter end; one the yield is to find is mostly Locked and close to it. */
+    const markAt = (base: string, near: boolean): FundMark => ({
+      periodEnd: addDays(base, near ? pick([0, 0, 0, 0, -3, 3, 8]) : pick(nudges)),
+      state: near && rnd() < 0.85 ? 'Locked' : pick(states),
+      fairValue: rnd() < 0.04 ? '0.00' : amount(100_000, 40_000_000),
+    });
+    let fundMarks: FundMark[] | null = null;
+    if (rnd() > 0.08) {
+      // Any quarter end from the one after the yield's to five before it, and most of the time
+      // one for each of the two quarter ends the yield reads.
+      fundMarks = Array.from({ length: int(0, 4) }, () => {
+        let base = rnd() < 0.1 ? nextQuarterEnd(quarterEnd) : quarterEnd;
+        for (let back = int(0, 5); back > 0; back--) base = previousQuarterEnd(base);
+        return markAt(base, false);
+      });
+      if (rnd() < 0.8) fundMarks.push(markAt(quarterEnd, true));
+      if (rnd() < 0.8) fundMarks.push(markAt(windowStart, true));
+      fundMarks = shuffled(fundMarks);
+    }
+    const commitment = amount(5_000_000, 60_000_000);
+    cases.push({
+      id: id++,
+      kind: 'fund_account',
+      tolerance: '0',
+      input: {
+        commitment,
+        flows,
+        asOf,
+        marks: fundMarks,
+        quarterEnd,
+        windowQuarters,
+        toleranceDays,
+      },
+      result: {
+        account: commitmentAccount({ commitment, flows, asOf, marks: fundMarks }),
+        incomeYield: incomeYield({
+          quarterEnd,
+          flows,
+          marks: fundMarks,
+          windowQuarters,
+          toleranceDays,
+        }),
+      },
+    });
+  }
+
+  // The manager's figures beside ours (rule 13.4): each scope and basis, stated or not, with and
+  // without something recallable, and differences on, just inside and just beyond the tolerance.
+  const reportedTolerance = { multiple: '0.02', irr: '0.01' };
+  for (let i = 0; i < perKind; i++) {
+    const mine = (minBp: number, maxBp: number): string | null =>
+      maybe(
+        D(rate(minBp, maxBp))
+          .plus(pick(['0', '0', '0.00000000004', '0.0000000001']))
+          .toString(),
+        0.1,
+      );
+    const theirs = (base: string | null, edge: string): string | null =>
+      base === null || rnd() < 0.1
+        ? maybe(rate(0, 30_000), 0.5)
+        : D(base)
+            .plus(D(edge).times(pick(['0', '1', '-1', '0.5', '1.5', '-0.999999999', '1.00000001'])))
+            .toString();
+    const ours = {
+      tvpi: mine(0, 30_000),
+      dpi: mine(0, 20_000),
+      irr: mine(-3000, 4000),
+      recallable: pick(['0', '0.00', '125000.50', '0', null]),
+    };
+    const reported: ReportedReturns = {
+      netTvpi: theirs(ours.tvpi, reportedTolerance.multiple),
+      netDpi: theirs(ours.dpi, reportedTolerance.multiple),
+      netIrr: theirs(ours.irr, reportedTolerance.irr),
+      performanceScope: pick<PerformanceScope | null>([
+        'our_account',
+        'our_account',
+        'our_account',
+        'whole_fund',
+        null,
+      ]),
+      recallablesBasis: pick<RecallablesBasis | null>([
+        'gross_of_recallables',
+        'gross_of_recallables',
+        'net_of_recallables',
+        null,
+      ]),
+    };
+    cases.push({
+      id: id++,
+      kind: 'reported_beside',
+      tolerance: '0',
+      input: { ours, reported, tolerance: reportedTolerance },
+      result: reportedBesideOurs(ours, reported, reportedTolerance),
+    });
+  }
+
+  // A statement against our record of the commitment (rule 13.5): every line stated or not, on
+  // the record, a tolerance off it in dollars or in percent, or well off; a manager that nets the
+  // capital it returned, within what we hold as recallable and beyond it; every kind of share.
+  for (let i = 0; i < perKind; i++) {
+    const unit = pick(moneyUnits);
+    const edge = statementTieTolerance([unit], tieSettings);
+    const commitment = amount(5_000_000, 900_000_000);
+    const paidIn = D(commitment).times(rate(0, 11_000)).toFixed(2);
+    const distributed = rnd() < 0.1 ? '0.00' : D(paidIn).times(rate(0, 9000)).toFixed(2);
+    const recallable = rnd() < 0.4 ? '0.00' : D(distributed).times(rate(0, 10_000)).toFixed(2);
+    const priorClose = maybe(amount(0, 900_000_000), 0.2);
+    const part = rnd();
+    const share =
+      part < 0.45
+        ? null
+        : part < 0.8
+          ? D(String(int(1, 10_000)))
+              .div(10_000)
+              .toString()
+          : pick(['0', '-0.25', '1.0001', '1']);
+    const whole = share === null || !D(share).gt(0) ? D('1') : D(share);
+    /** Our figure as the statement states it for the whole vehicle: on it, a tolerance off, or well off. */
+    const stated = (figure: Decimal, missing: number): string | null =>
+      rnd() < missing
+        ? null
+        : figure
+            .times(pick(['1', '1', '1', '1', '1', '1.02', '0.98', '1.021', '0.6']))
+            .plus(D(pick(['0', '0', '0', '1', '-1', '1.004', '-1.004'])).times(edge))
+            .plus(pick(['0', '0', '0', '0.01', '-0.01']))
+            .div(whole)
+            .toFixed(2);
+    // The manager that nets returned capital states both lines short by it: by all or half of
+    // what we hold as recallable or by more, the two shortfalls equal or a tolerance apart.
+    const nets = rnd() < 0.35 && D(recallable).gt(0);
+    const returned = nets ? D(recallable).times(pick(['1', '1', '0.5', '1.05'])) : D('0');
+    const short = (figure: Decimal, off: Decimal | string): string =>
+      figure.minus(returned).plus(off).div(whole).toFixed(2);
+    const apart = pick(['0', '0', '0.01', edge, edge.plus('0.01'), edge.neg()]);
+    const statement = {
+      beginningBalance:
+        priorClose === null ? stated(D(commitment), 0.5) : stated(D(priorClose), 0.1),
+      contributionsToDate: nets ? short(D(paidIn), '0') : stated(D(paidIn), 0.1),
+      distributionsToDate: nets ? short(D(distributed), apart) : stated(D(distributed), 0.1),
+      unfunded: stated(D(commitment).minus(paidIn).plus(recallable), 0.1),
+      share,
+    };
+    const record = { commitment, paidIn, distributed, recallable, priorClose };
+    cases.push({
+      id: id++,
+      kind: 'account_checks',
+      tolerance: '0',
+      input: {
+        statement,
+        record,
+        units: [unit],
+        settings: { ...tieSettings, contributionsTolerancePct },
+      },
+      result: {
+        tieToleranceUsd: wire(edge),
+        checks: accountChecks(statement, record, {
+          tieToleranceUsd: edge,
+          contributionsTolerancePct,
+        }),
+      },
+    });
+  }
+
+  // A change in a reported figure and a markdown net of cash (rules 13.7 and 13.9): the quarter
+  // before, another quarter and no report; one basis, another and none; a definition reworded,
+  // respaced or in another case; marks present, missing and zero.
+  const bases = ['at_cost', 'at_fair_value', null];
+  const wordings = [
+    'Loans on non-accrual at fair value',
+    'loans on  non-accrual\tat fair value ',
+    ' LOANS ON NON-ACCRUAL AT FAIR VALUE',
+    'Loans on non-accrual at cost',
+    null,
+  ];
+  for (let i = 0; i < perKind; i++) {
+    const periodEnd = containingQuarterEnd(
+      `${int(2020, 2026)}-${pick(['02', '05', '08', '11'])}-15`,
+    );
+    let priorEnd = periodEnd;
+    for (let back = pick([1, 1, 1, 1, 1, 2, 0, 4]); back > 0; back--)
+      priorEnd = previousQuarterEnd(priorEnd);
+    const basis = pick(bases);
+    const current: ReportedFigure = {
+      periodEnd,
+      value: rate(-5000, 90_000),
+      basis,
+      definition: pick(wordings),
+    };
+    const prior: ReportedFigure | null =
+      rnd() < 0.1
+        ? null
+        : {
+            periodEnd: rnd() < 0.1 ? addDays(priorEnd, pick([-1, 1, -30])) : priorEnd,
+            value: rate(-5000, 90_000),
+            basis: rnd() < 0.8 ? basis : pick(bases),
+            definition: rnd() < 0.6 ? current.definition : pick(wordings),
+          };
+    const net = {
+      end: maybe(amount(0, 900_000_000), 0.08),
+      begin: rnd() < 0.05 ? '0.00' : maybe(amount(1, 900_000_000), 0.08),
+      contributions: amount(0, 90_000_000),
+      distributions: amount(0, 90_000_000),
+    };
+    cases.push({
+      id: id++,
+      kind: 'fund_changes',
+      tolerance: '0',
+      input: { current, prior, net },
+      result: { change: reportedChange(current, prior), net: netValueChange(net) },
     });
   }
   return cases;

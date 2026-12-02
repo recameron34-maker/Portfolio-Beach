@@ -6,7 +6,7 @@ from typing import Any, cast
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from calc_check import attribution, bridge, credit, marks, multiples, rollup
+from calc_check import attribution, bridge, credit, fund, marks, multiples, rollup
 from calc_check import suggestion as sg
 from calc_check import underwriting as uw
 from calc_check.irr import Flow, npv, xirr
@@ -876,3 +876,321 @@ def test_quarters_count_back_one_at_a_time(quarter_end: str, steps: int) -> None
         earlier = marks.previous_quarter_end(earlier)
     assert marks.quarters_between(earlier, quarter_end) == steps
     assert marks.quarters_between(quarter_end, earlier) == -steps
+
+
+# ---- Fund commitments (docs/08 section 13) ----
+
+CHARACTERS = ["income", "return_of_capital", "realised_gain", "other"]
+
+
+@st.composite
+def fund_flow(draw: st.DrawFn) -> dict[str, Any]:
+    """An approved flow of a commitment: a call or a fee paid, or a receipt whole or as a part."""
+    kind = draw(
+        st.sampled_from(["contribution", "contribution", "distribution", "recallable", "fee"])
+    )
+    received = kind in ("distribution", "recallable")
+    size = draw(cents(1, 40_000_000))
+    return {
+        "date": shifted("2018-01-01", draw(st.integers(0, 2500))),
+        "kind": kind,
+        "amount": str(size if received else -size),
+        "character": draw(st.sampled_from([None, *CHARACTERS])) if received else None,
+    }
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.lists(fund_flow(), min_size=1, max_size=14))
+def test_the_five_character_sums_add_up_to_what_was_distributed(rows: list[dict[str, Any]]) -> None:
+    account = fund.commitment_account(
+        {"commitment": "50000000", "flows": rows, "asOf": "2026-12-31", "marks": None}
+    )
+    five = sum(
+        (
+            Fraction(account[key])
+            for key in (
+                "incomeToDate",
+                "returnOfCapitalToDate",
+                "realisedGainToDate",
+                "otherToDate",
+                "notSplitToDate",
+            )
+        ),
+        Fraction(0),
+    )
+    assert five == Fraction(account["distributed"])
+    assert account["markReason"] == "no_position" and account["irrFlag"] == "no_valuation"
+
+
+@settings(max_examples=150, deadline=None)
+@given(
+    st.tuples(cents(0, 9_000_000), cents(0, 9_000_000), cents(0, 9_000_000), cents(0, 900_000)),
+    st.integers(0, 3),
+    st.integers(0, 3),
+    st.integers(0, 100),
+    cents(1_000_000, 60_000_000),
+)
+def test_moving_a_recallable_part_between_characters_moves_no_figure_of_the_account(
+    amounts: tuple[Decimal, Decimal, Decimal, Decimal],
+    holder: int,
+    other: int,
+    pct: int,
+    called: Decimal,
+) -> None:
+    again = (min(amounts[holder], amounts[other]) * pct / 100).quantize(
+        Decimal("0.01"), "ROUND_DOWN"
+    )
+    notice = sum(amounts, Decimal(0))
+
+    def account_of(who: int) -> dict[str, Any]:
+        parts = [
+            {"character": c, "amount": str(amounts[n]), "recallable": str(again if n == who else 0)}
+            for n, c in enumerate(CHARACTERS)
+        ]
+        booked = fund.distribution_parts(str(notice), str(notice), parts)
+        assert booked["reason"] is None
+        assert sum((Fraction(f["amount"]) for f in booked["flows"]), Fraction(0)) == notice
+        assert all(Fraction(f["amount"]) > 0 and f["character"] for f in booked["flows"])
+        rows = [
+            {
+                "date": "2023-02-01",
+                "kind": "contribution",
+                "amount": str(-called),
+                "character": None,
+            },
+            *({"date": "2024-05-15", **f} for f in booked["flows"]),
+        ]
+        return fund.commitment_account(
+            {"commitment": "75000000", "flows": rows, "asOf": "2024-12-31", "marks": []}
+        )
+
+    one, moved = account_of(holder), account_of(other)
+    for key in ("paidIn", "distributed", "recallable", "unfunded", "dpi"):
+        assert moved[key] == one[key]
+    assert Fraction(one["recallable"]) == Fraction(again)
+    assert Fraction(one["unfunded"]) == Fraction(75_000_000) - Fraction(called) + Fraction(again)
+    assert Fraction(one["distributed"]) == Fraction(notice)
+
+
+@settings(max_examples=30, deadline=None)
+@given(
+    cents(5_000_000, 40_000_000),
+    st.lists(
+        st.tuples(
+            st.integers(30, 1700),
+            cents(10_000, 3_000_000),
+            st.sampled_from(CHARACTERS),
+            st.booleans(),
+        ),
+        max_size=5,
+    ),
+    cents(1_000_000, 50_000_000),
+    cents(1_000_000, 50_000_000),
+    st.integers(2, 900),
+)
+def test_scaling_every_flow_and_mark_leaves_the_ratios_of_a_commitment_where_they_were(
+    called: Decimal,
+    received: list[tuple[int, Decimal, str, bool]],
+    opening: Decimal,
+    closing: Decimal,
+    k: int,
+) -> None:
+    def build(factor: int) -> tuple[dict[str, Any], dict[str, Any]]:
+        rows: list[dict[str, Any]] = [
+            {
+                "date": "2020-03-02",
+                "kind": "contribution",
+                "amount": str(-called * factor),
+                "character": None,
+            }
+        ]
+        for day, size, character, again in received:
+            rows.append(
+                {
+                    "date": shifted("2020-03-02", day),
+                    "kind": "recallable" if again else "distribution",
+                    "amount": str(size * factor),
+                    "character": character,
+                }
+            )
+        held = [
+            {"periodEnd": "2023-12-31", "state": "Locked", "fairValue": str(opening * factor)},
+            {"periodEnd": "2024-12-31", "state": "Locked", "fairValue": str(closing * factor)},
+        ]
+        account = fund.commitment_account(
+            {
+                "commitment": str(60_000_000 * factor),
+                "flows": rows,
+                "asOf": "2024-12-31",
+                "marks": held,
+            }
+        )
+        earned = fund.income_yield({"quarterEnd": "2024-12-31", "flows": rows, "marks": held}, 4, 7)
+        return account, earned
+
+    (plain, plain_yield), (scaled, scaled_yield) = build(1), build(k)
+    for key in ("dpi", "rvpi", "tvpi", "irrFlag", "navDate", "markReason"):
+        assert scaled[key] == plain[key]
+    assert scaled_yield["value"] == plain_yield["value"]
+    assert scaled_yield["reason"] is None
+    assert (plain["irr"] is None) == (scaled["irr"] is None)
+    if plain["irr"] is not None:
+        assert abs(Decimal(plain["irr"]) - Decimal(scaled["irr"])) <= Decimal("1e-9")
+    assert Fraction(scaled["unfunded"]) == Fraction(plain["unfunded"]) * k
+
+
+UNIT_DOLLARS = {"USD": 1, "USD_K": 1_000, "USD_M": 1_000_000, "USD_B": 1_000_000_000}
+# The places a statement prints in each unit: cents, whole thousands, two places, four places.
+UNIT_PLACES = {"USD": "0.01", "USD_K": "1", "USD_M": "0.01", "USD_B": "0.0001"}
+TIE_SETTINGS = {
+    "rollForwardToleranceUsd": "1",
+    "tieToleranceByUnit": {"USD_K": "2500", "USD_M": "25000", "USD_B": "25000000"},
+}
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    st.sampled_from(sorted(UNIT_DOLLARS)),
+    cents(10_000_000, 900_000_000),
+    st.integers(0, 100),
+    st.integers(0, 100),
+    st.integers(0, 100),
+    cents(0, 900_000_000),
+    st.one_of(st.none(), st.integers(1, 10_000)),
+)
+def test_a_statement_that_states_our_record_agrees_on_every_check_in_every_unit(
+    unit: str,
+    commitment: Decimal,
+    called_pct: int,
+    back_pct: int,
+    again_pct: int,
+    prior_close: Decimal,
+    share_bp: int | None,
+) -> None:
+    cent = Decimal("0.01")
+    paid_in = (commitment * called_pct / 100).quantize(cent)
+    distributed = (paid_in * back_pct / 100).quantize(cent)
+    again = (distributed * again_pct / 100).quantize(cent)
+    our_unfunded = commitment - paid_in + again
+    share = None if share_bp is None else Fraction(share_bp, 10_000)
+
+    def stated(ours: Decimal) -> str:
+        """Our figure as the statement prints it: the whole vehicle's, rounded in its unit."""
+        whole = Fraction(ours) if share is None else Fraction(ours) / share
+        in_unit = whole / UNIT_DOLLARS[unit]
+        step = Fraction(UNIT_PLACES[unit])
+        printed = Fraction(int(in_unit / step + Fraction(1, 2))) * step
+        dollars = printed * UNIT_DOLLARS[unit]
+        return str(Decimal(dollars.numerator) / Decimal(dollars.denominator))
+
+    checks = fund.account_checks(
+        {
+            "beginningBalance": stated(prior_close),
+            "contributionsToDate": stated(paid_in),
+            "distributionsToDate": stated(distributed),
+            "unfunded": stated(our_unfunded),
+            "share": None if share is None else str(Decimal(share_bp or 0) / Decimal(10_000)),
+        },
+        {
+            "commitment": str(commitment),
+            "paidIn": str(paid_in),
+            "distributed": str(distributed),
+            "recallable": str(again),
+            "priorClose": str(prior_close),
+        },
+        str(sg.tie_tolerance([unit], TIE_SETTINGS)),
+        "0.02",
+    )
+    assert checks["notChecked"] is None
+    assert checks["opensAtPriorClose"]["agrees"] is True
+    assert checks["distributionsToDate"]["agrees"] is True
+    assert checks["unfunded"]["agrees"] is True
+    assert Fraction(checks["unfunded"]["record"]) == Fraction(our_unfunded)
+    assert checks["returnedCapital"] is None
+
+
+RATIOS = st.integers(0, 30_000).map(lambda n: str(Decimal(n) / Decimal(10_000)))
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    RATIOS,
+    RATIOS,
+    st.sampled_from(["our_account", "whole_fund", None]),
+    st.sampled_from(["gross_of_recallables", "net_of_recallables", None]),
+    st.sampled_from(["0", "125000.00", None]),
+)
+def test_a_pair_is_flagged_only_when_it_may_be_compared_and_is_beyond_the_tolerance(
+    mine: str, theirs: str, scope: str | None, basis: str | None, again: str | None
+) -> None:
+    beside = fund.reported_beside_ours(
+        {"tvpi": mine, "dpi": None, "irr": mine, "recallable": again},
+        {
+            "netTvpi": theirs,
+            "netDpi": theirs,
+            "netIrr": theirs,
+            "performanceScope": scope,
+            "recallablesBasis": basis,
+        },
+        {"multiple": "0.02", "irr": "0.01"},
+    )
+    apart = Fraction(mine) - Fraction(theirs)
+    assert Fraction(beside["tvpi"]["difference"]) == apart
+    assert beside["irr"]["comparable"] is (scope == "our_account")
+    assert beside["tvpi"]["comparable"] is (
+        scope == "our_account" and (basis == "gross_of_recallables" or again == "0")
+    )
+    for key, edge in (("tvpi", Fraction(2, 100)), ("irr", Fraction(1, 100))):
+        expected = abs(apart) >= edge if beside[key]["comparable"] else None
+        assert beside[key]["differs"] is expected
+        assert (beside[key]["reason"] is None) is beside[key]["comparable"]
+    assert beside["dpi"]["difference"] is None and beside["dpi"]["differs"] is None
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    QUARTER_ENDS,
+    st.integers(0, 6),
+    st.integers(-90_000, 90_000),
+    st.integers(-90_000, 90_000),
+    st.sampled_from(["at_cost", "at_fair_value", None]),
+    st.sampled_from(["at_cost", "at_fair_value", None]),
+)
+def test_a_reported_figure_changes_only_against_the_quarter_before_on_one_basis(
+    quarter_end: str, back: int, before: int, after: int, prior_basis: str | None, basis: str | None
+) -> None:
+    earlier = quarter_end
+    for _ in range(back):
+        earlier = marks.previous_quarter_end(earlier)
+    was, now = Decimal(before) / Decimal(10_000), Decimal(after) / Decimal(10_000)
+    answer = fund.reported_change(
+        {"periodEnd": quarter_end, "value": str(now), "basis": basis, "definition": None},
+        {"periodEnd": earlier, "value": str(was), "basis": prior_basis, "definition": None},
+    )
+    if basis != prior_basis:
+        assert answer == {"change": None, "reason": "series_break"}
+    elif back != 1:
+        assert answer == {"change": None, "reason": "no_prior_quarter"}
+    else:
+        assert answer["reason"] is None
+        assert Fraction(answer["change"]) + Fraction(was) == Fraction(now)
+
+
+@settings(max_examples=200, deadline=None)
+@given(cents(1, 900_000_000), cents(0, 900_000_000), cents(0, 90_000_000), cents(0, 90_000_000))
+def test_net_of_cash_a_still_quarter_is_the_plain_change_and_cash_alone_is_no_gain(
+    begin: Decimal, end: Decimal, paid_in: Decimal, paid_out: Decimal
+) -> None:
+    still = fund.net_value_change(
+        {"end": str(end), "begin": str(begin), "contributions": "0", "distributions": "0"}
+    )
+    assert still["change"] == sg.travels(Fraction(end - begin) / Fraction(begin))
+    flat = fund.net_value_change(
+        {
+            "end": str(begin + paid_in - paid_out),
+            "begin": str(begin),
+            "contributions": str(paid_in),
+            "distributions": str(paid_out),
+        }
+    )
+    assert Fraction(flat["gainLoss"]) == 0 and Fraction(flat["change"]) == 0

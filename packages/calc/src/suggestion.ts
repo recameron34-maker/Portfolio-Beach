@@ -8,15 +8,7 @@ import {
   yearOf,
 } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
-import {
-  CalcError,
-  D,
-  Decimal as Dec,
-  ONE,
-  ZERO,
-  decimalStringOf,
-  heldAsItTravels,
-} from './decimal.js';
+import { CalcError, D, ONE, ZERO, heldAsItTravels, toCents, travels, wide } from './decimal.js';
 import { valueChange } from './multiples.js';
 import type { MarkRow } from './periods.js';
 import { navRollForward, qtdGainLoss } from './rollforward.js';
@@ -44,28 +36,6 @@ import { toDollars } from './units.js';
  * quarter's figure; a value is above zero or there is none. Answers travel as decimal strings
  * (section 1), so the API and a page that works a suggestion out again cannot disagree.
  */
-
-/**
- * Arithmetic wide enough that a product of any three figures the record can hold is exact, so a
- * value is the exact quotient rounded once and not a rounding of a rounding.
- */
-const Wide = Dec.clone({ precision: 120, rounding: Dec.ROUND_HALF_UP });
-
-/** An exact figure in the wide arithmetic. */
-const wide = (value: DecimalInput): Decimal => new Wide(D(value));
-
-/** Rounded half up to the cent; what rounds to nothing is zero, never a negative zero. */
-function toCents(value: Decimal): Decimal {
-  const rounded = new Dec(value.toDecimalPlaces(2, Dec.ROUND_HALF_UP).toFixed());
-  return rounded.isZero() ? ZERO : rounded;
-}
-
-/** A figure as it travels (section 1): held to ten places first, so nothing travels as a negative zero. */
-function travels(value: Decimal): string;
-function travels(value: Decimal | null): string | null;
-function travels(value: Decimal | null): string | null {
-  return value === null ? null : decimalStringOf(heldAsItTravels(value));
-}
 
 const invalid = (message: string): CalcError => new CalcError(message, 'invalid_suggestion_input');
 

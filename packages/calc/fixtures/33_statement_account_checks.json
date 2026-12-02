@@ -1,0 +1,2128 @@
+{
+  "id": "33_statement_account_checks",
+  "function": "statement_account_checks",
+  "note": "A capital account statement against our record, by hand (docs/08 section 13, rule 13.5, worked example 5), beside the answers of rule 12.1 it leaves as they are (the value, the reason, whether the lines tie, whether the contributions to date differ). Lines are as read, in the unit read, and converted to dollars first; each is then taken at our share and rounded to the cent. The tolerance is 1 for dollars, 2,500 for thousands, 25,000 for millions and 25,000,000 for billions, by the coarsest unit a line was read in, and a figure further than 2% from the record differs unless it is inside that tolerance. The record is the commitment of fixture 32 unless a case says otherwise: 40,000,000.00 committed, 23,500,000.00 paid in, 3,315,000.00 distributed of which 800,000.00 recallable, and a prior statement that closed at 22,420,000.00. Here: each check agreeing, differing, null (a line not stated, no prior statement) and not checked (a share out of range); the unit tolerance and the percent on their edges; the share of a whole vehicle; a record of zero; more called than committed; and the manager that nets returned capital, with each way its answer is withheld (a shortfall inside the tolerance among them).",
+  "tolerance": "0",
+  "input": {
+    "settings": {
+      "rollForwardToleranceUsd": "1",
+      "tieToleranceByUnit": {
+        "USD_K": "2500",
+        "USD_M": "25000",
+        "USD_B": "25000000"
+      },
+      "contributionsTolerancePct": "0.02"
+    },
+    "cases": [
+      {
+        "note": "Worked example 5: the statement for 2025-06-30, our own account in dollars. 22,420,000.00 + 0.00 - 1,100,000.00 + 860,000.00 = 22,180,000.00, so it ties; it opens at the prior close of 22,420,000.00; distributions to date of 3,315,000.00 and unfunded of 17,300,000.00 both agree with the record (40,000,000.00 - 23,500,000.00 + 800,000.00).",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "23500000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "3315000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "Had our record booked the 800,000.00 as a plain distribution, our unfunded would be 40,000,000.00 - 23,500,000.00 = 16,500,000.00: the statement is 800,000.00 above, 4.84848485%, beyond 2% and beyond the dollar tolerance: unfunded differs.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "23500000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "3315000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "0.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "A manager that nets returned capital states contributions to date of 22,700,000.00 and distributions to date of 2,515,000.00: -3.40425532% and -24.13273002% against ours, so both bare checks differ; each is 800,000.00 short and 800,000.00 is our recallable to date: agrees_net_of_returned_capital, 800,000.00. Its unfunded of 17,300,000.00 agrees.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "22700000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "2515000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "A statement in millions printing distributions to date of 0.04 against a record of 44,000.00: 9.09090909% apart and 4,000.00 apart, inside the 25,000 for millions: agrees. A small figure is not said to differ by its rounding.",
+        "lines": {
+          "beginningBalance": {
+            "value": "1.95",
+            "unit": "USD_M"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD_M"
+          },
+          "distributionsInPeriod": {
+            "value": "0.04",
+            "unit": "USD_M"
+          },
+          "netGainLoss": {
+            "value": "0.07",
+            "unit": "USD_M"
+          },
+          "endingBalance": {
+            "value": "1.98",
+            "unit": "USD_M"
+          },
+          "contributionsToDate": {
+            "value": "2.00",
+            "unit": "USD_M"
+          },
+          "distributionsToDate": {
+            "value": "0.04",
+            "unit": "USD_M"
+          },
+          "unfunded": {
+            "value": "8.00",
+            "unit": "USD_M"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "10000000.00",
+          "paidIn": "2000000.00",
+          "distributed": "44000.00",
+          "recallable": "0.00",
+          "priorClose": "1950000.00"
+        }
+      },
+      {
+        "note": "The statement for the whole vehicle, in millions, at a share of 25.00%: distributions to date of 13.26 are 13,260,000.00 x 0.25 = 3,315,000.00; unfunded of 69.20 is 17,300,000.00; the beginning balance of 89.68 is 22,420,000.00. Every check agrees.",
+        "lines": {
+          "beginningBalance": {
+            "value": "89.68",
+            "unit": "USD_M"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD_M"
+          },
+          "distributionsInPeriod": {
+            "value": "4.40",
+            "unit": "USD_M"
+          },
+          "netGainLoss": {
+            "value": "3.44",
+            "unit": "USD_M"
+          },
+          "endingBalance": {
+            "value": "88.72",
+            "unit": "USD_M"
+          },
+          "contributionsToDate": {
+            "value": "94.00",
+            "unit": "USD_M"
+          },
+          "distributionsToDate": {
+            "value": "13.26",
+            "unit": "USD_M"
+          },
+          "unfunded": {
+            "value": "69.20",
+            "unit": "USD_M"
+          }
+        },
+        "share": "0.25",
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "No line for unfunded and no approved statement for the quarter before: (c) and (a) answer null; (b) stands.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "23500000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "3315000.00",
+            "unit": "USD"
+          },
+          "unfunded": null
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": null
+        }
+      },
+      {
+        "note": "A share of 150% is out of range: nothing is checked, share_out_of_range.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "23500000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "3315000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": "1.5",
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "Read in thousands, on the edge: distributions to date of 102.5 against a record of 100,000.00 are 2.5% apart and exactly 2,500.00 apart: on the tolerance for thousands, agrees.",
+        "lines": {
+          "beginningBalance": {
+            "value": "900",
+            "unit": "USD_K"
+          },
+          "contributionsInPeriod": {
+            "value": "0",
+            "unit": "USD_K"
+          },
+          "distributionsInPeriod": {
+            "value": "20",
+            "unit": "USD_K"
+          },
+          "netGainLoss": {
+            "value": "30",
+            "unit": "USD_K"
+          },
+          "endingBalance": {
+            "value": "910",
+            "unit": "USD_K"
+          },
+          "contributionsToDate": {
+            "value": "1000",
+            "unit": "USD_K"
+          },
+          "distributionsToDate": {
+            "value": "102.5",
+            "unit": "USD_K"
+          },
+          "unfunded": {
+            "value": "4000",
+            "unit": "USD_K"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "5000000.00",
+          "paidIn": "1000000.00",
+          "distributed": "100000.00",
+          "recallable": "0.00",
+          "priorClose": "900000.00"
+        }
+      },
+      {
+        "note": "The same a dollar further: 2,501.00 apart and 2.501% apart: differs.",
+        "lines": {
+          "beginningBalance": {
+            "value": "900",
+            "unit": "USD_K"
+          },
+          "contributionsInPeriod": {
+            "value": "0",
+            "unit": "USD_K"
+          },
+          "distributionsInPeriod": {
+            "value": "20",
+            "unit": "USD_K"
+          },
+          "netGainLoss": {
+            "value": "30",
+            "unit": "USD_K"
+          },
+          "endingBalance": {
+            "value": "910",
+            "unit": "USD_K"
+          },
+          "contributionsToDate": {
+            "value": "1000",
+            "unit": "USD_K"
+          },
+          "distributionsToDate": {
+            "value": "102.501",
+            "unit": "USD_K"
+          },
+          "unfunded": {
+            "value": "4000",
+            "unit": "USD_K"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "5000000.00",
+          "paidIn": "1000000.00",
+          "distributed": "100000.00",
+          "recallable": "0.00",
+          "priorClose": "900000.00"
+        }
+      },
+      {
+        "note": "Read in dollars, on the edge: 41.00 against 40.00 is 2.5% apart and 1.00 apart: agrees.",
+        "lines": {
+          "beginningBalance": {
+            "value": "980.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "20.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "15.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "975.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "1000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "41.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "99000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "100000.00",
+          "paidIn": "1000.00",
+          "distributed": "40.00",
+          "recallable": "0.00",
+          "priorClose": "980.00"
+        }
+      },
+      {
+        "note": "A cent further, 1.01 apart: differs.",
+        "lines": {
+          "beginningBalance": {
+            "value": "980.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "20.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "15.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "975.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "1000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "41.01",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "99000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "100000.00",
+          "paidIn": "1000.00",
+          "distributed": "40.00",
+          "recallable": "0.00",
+          "priorClose": "980.00"
+        }
+      },
+      {
+        "note": "On the edge of the percent: 3,381,300.00 against 3,315,000.00 is 66,300.00 apart, exactly 2%: agrees.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "23500000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "3381300.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "A dollar further is 2.00003017%: differs.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "23500000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "3381301.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "The prior statement closed at 22,400,000.00: the beginning balance is 20,000.00 above it and does not open at the prior close.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "23500000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "3315000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22400000.00"
+        }
+      },
+      {
+        "note": "The prior statement closed 1.00 below the beginning balance: on the tolerance for dollars, it opens at the prior close.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "23500000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "3315000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22419999.00"
+        }
+      },
+      {
+        "note": "Nothing distributed on record and none stated: no ratio to a zero base, the difference of 0.00 is inside the tolerance: agrees. Unfunded is 16,500,000.00 on both sides.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "23500000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "16500000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "0.00",
+          "recallable": "0.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "Nothing distributed on record and 5.00 stated: only the difference is tested, and it is beyond 1.00: differs.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "23500000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "5.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "16500000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "0.00",
+          "recallable": "0.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "Shortfalls that are not equal (800,000.00 in contributions, 700,000.00 in distributions): no answer on returned capital.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "22700000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "2615000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "Shortfalls of 800,000.00 against 500,000.00 recallable on record: beyond it, no answer on returned capital. The unfunded of 17,300,000.00 is 300,000.00 above ours of 17,000,000.00, 1.76470588%: agrees.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "22700000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "2515000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "500000.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "A statement above ours on both lines by the same amount is not netting: no answer on returned capital.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "24300000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "4115000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "Only distributions to date are stated: no answer on returned capital, and the contributions are not checked.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22420000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "1100000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "860000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "22180000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": null,
+          "distributionsToDate": {
+            "value": "2515000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "17300000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "More called than committed: our unfunded is 31,000,000.00 - 32,427,000.00 + 1,000,000.00 = -427,000.00 and the statement says the same: agrees.",
+        "lines": {
+          "beginningBalance": {
+            "value": "30000000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "500000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "30500000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "32427000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "1000000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "-427000.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "31000000.00",
+          "paidIn": "32427000.00",
+          "distributed": "1000000.00",
+          "recallable": "1000000.00",
+          "priorClose": "30000000.00"
+        }
+      },
+      {
+        "note": "The same with a statement that floors unfunded at 0.00: 427,000.00 apart, 100% of our figure: differs.",
+        "lines": {
+          "beginningBalance": {
+            "value": "30000000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "500000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "30500000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "32427000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "1000000.00",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "0.00",
+            "unit": "USD"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "31000000.00",
+          "paidIn": "32427000.00",
+          "distributed": "1000000.00",
+          "recallable": "1000000.00",
+          "priorClose": "30000000.00"
+        }
+      },
+      {
+        "note": "A manager that nets, read in millions: contributions to date of 22.70 are 800,000.00 short and distributions to date of 2.52 are 795,000.00 short; the two are 5,000.00 apart, inside the 25,000 for millions, and no more than the 800,000.00 recallable plus that: agrees_net_of_returned_capital, with the shortfall in contributions as the amount.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22.42",
+            "unit": "USD_M"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD_M"
+          },
+          "distributionsInPeriod": {
+            "value": "1.10",
+            "unit": "USD_M"
+          },
+          "netGainLoss": {
+            "value": "0.86",
+            "unit": "USD_M"
+          },
+          "endingBalance": {
+            "value": "22.18",
+            "unit": "USD_M"
+          },
+          "contributionsToDate": {
+            "value": "22.70",
+            "unit": "USD_M"
+          },
+          "distributionsToDate": {
+            "value": "2.52",
+            "unit": "USD_M"
+          },
+          "unfunded": {
+            "value": "17.30",
+            "unit": "USD_M"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22420000.00"
+        }
+      },
+      {
+        "note": "A share of 33.33% on figures with odd cents: each line is taken at our share and rounded to the cent first. 1,000,000.01 x 0.3333 = 333,300.003333, so 333,300.00; 6,000,000.03 x 0.3333 = 1,999,800.009999, so 1,999,800.01; 900,000.00 x 0.3333 = 299,970.00. Every check agrees with no difference.",
+        "lines": {
+          "beginningBalance": {
+            "value": "900000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "100000.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "0.01",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "1000000.01",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "3000000.00",
+            "unit": "USD"
+          },
+          "distributionsToDate": {
+            "value": "1000000.01",
+            "unit": "USD"
+          },
+          "unfunded": {
+            "value": "6000000.03",
+            "unit": "USD"
+          }
+        },
+        "share": "0.3333",
+        "record": {
+          "commitment": "2999700.01",
+          "paidIn": "999900.00",
+          "distributed": "333300.00",
+          "recallable": "0.00",
+          "priorClose": "299970.00"
+        }
+      },
+      {
+        "note": "The five balance lines read in dollars and the three lines these checks read in millions: the lines tie to the dollar tolerance of rule 12.1, and the checks take the tolerance of the coarsest unit any line was read in, 25,000: distributions to date of 0.04 against 44,000.00 agree.",
+        "lines": {
+          "beginningBalance": {
+            "value": "1950000.00",
+            "unit": "USD"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD"
+          },
+          "distributionsInPeriod": {
+            "value": "40000.00",
+            "unit": "USD"
+          },
+          "netGainLoss": {
+            "value": "70000.00",
+            "unit": "USD"
+          },
+          "endingBalance": {
+            "value": "1980000.00",
+            "unit": "USD"
+          },
+          "contributionsToDate": {
+            "value": "2.00",
+            "unit": "USD_M"
+          },
+          "distributionsToDate": {
+            "value": "0.04",
+            "unit": "USD_M"
+          },
+          "unfunded": {
+            "value": "8.00",
+            "unit": "USD_M"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "10000000.00",
+          "paidIn": "2000000.00",
+          "distributed": "44000.00",
+          "recallable": "0.00",
+          "priorClose": "1950000.00"
+        }
+      },
+      {
+        "note": "A statement in millions that states our record as rounded: contributions to date of 23.49 and distributions to date of 3.31 are 10,000.00 and 5,000.00 short of ours, each inside the 25,000 for millions. Both bare checks agree, and a shortfall the rounding explains is not read as returned capital: no answer on it.",
+        "lines": {
+          "beginningBalance": {
+            "value": "22.42",
+            "unit": "USD_M"
+          },
+          "contributionsInPeriod": {
+            "value": "0.00",
+            "unit": "USD_M"
+          },
+          "distributionsInPeriod": {
+            "value": "1.10",
+            "unit": "USD_M"
+          },
+          "netGainLoss": {
+            "value": "0.86",
+            "unit": "USD_M"
+          },
+          "endingBalance": {
+            "value": "22.18",
+            "unit": "USD_M"
+          },
+          "contributionsToDate": {
+            "value": "23.49",
+            "unit": "USD_M"
+          },
+          "distributionsToDate": {
+            "value": "3.31",
+            "unit": "USD_M"
+          },
+          "unfunded": {
+            "value": "17.30",
+            "unit": "USD_M"
+          }
+        },
+        "share": null,
+        "record": {
+          "commitment": "40000000.00",
+          "paidIn": "23500000.00",
+          "distributed": "3315000.00",
+          "recallable": "800000.00",
+          "priorClose": "22420000.00"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "results": [
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "3315000",
+            "record": "3315000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "3315000",
+            "record": "3315000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "16500000",
+            "difference": "800000",
+            "differencePct": "0.0484848485",
+            "agrees": false
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": true
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "2515000",
+            "record": "3315000",
+            "difference": "-800000",
+            "differencePct": "-0.2413273002",
+            "agrees": false
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": {
+            "answer": "agrees_net_of_returned_capital",
+            "amount": "800000"
+          }
+        }
+      },
+      {
+        "tieToleranceUsd": "25000",
+        "checkToleranceUsd": "25000",
+        "mark": {
+          "value": "1980000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "1950000",
+            "priorClose": "1950000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "40000",
+            "record": "44000",
+            "difference": "-4000",
+            "differencePct": "-0.0909090909",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "8000000",
+            "record": "8000000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "25000",
+        "checkToleranceUsd": "25000",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "3315000",
+            "record": "3315000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": null,
+          "distributionsToDate": {
+            "statement": "3315000",
+            "record": "3315000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "unfunded": null,
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": null,
+          "reason": "share_out_of_range",
+          "ties": true,
+          "contributionsDiffer": null
+        },
+        "checks": {
+          "notChecked": "share_out_of_range",
+          "opensAtPriorClose": null,
+          "distributionsToDate": null,
+          "unfunded": null,
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "2500",
+        "checkToleranceUsd": "2500",
+        "mark": {
+          "value": "910000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "900000",
+            "priorClose": "900000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "102500",
+            "record": "100000",
+            "difference": "2500",
+            "differencePct": "0.025",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "4000000",
+            "record": "4000000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "2500",
+        "checkToleranceUsd": "2500",
+        "mark": {
+          "value": "910000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "900000",
+            "priorClose": "900000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "102501",
+            "record": "100000",
+            "difference": "2501",
+            "differencePct": "0.02501",
+            "agrees": false
+          },
+          "unfunded": {
+            "statement": "4000000",
+            "record": "4000000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "975",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "980",
+            "priorClose": "980",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "41",
+            "record": "40",
+            "difference": "1",
+            "differencePct": "0.025",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "99000",
+            "record": "99000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "975",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "980",
+            "priorClose": "980",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "41.01",
+            "record": "40",
+            "difference": "1.01",
+            "differencePct": "0.02525",
+            "agrees": false
+          },
+          "unfunded": {
+            "statement": "99000",
+            "record": "99000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "3381300",
+            "record": "3315000",
+            "difference": "66300",
+            "differencePct": "0.02",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "3381301",
+            "record": "3315000",
+            "difference": "66301",
+            "differencePct": "0.0200003017",
+            "agrees": false
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22400000",
+            "difference": "20000",
+            "agrees": false
+          },
+          "distributionsToDate": {
+            "statement": "3315000",
+            "record": "3315000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22419999",
+            "difference": "1",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "3315000",
+            "record": "3315000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "0",
+            "record": "0",
+            "difference": "0",
+            "differencePct": null,
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "16500000",
+            "record": "16500000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "5",
+            "record": "0",
+            "difference": "5",
+            "differencePct": null,
+            "agrees": false
+          },
+          "unfunded": {
+            "statement": "16500000",
+            "record": "16500000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": true
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "2615000",
+            "record": "3315000",
+            "difference": "-700000",
+            "differencePct": "-0.2111613876",
+            "agrees": false
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": true
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "2515000",
+            "record": "3315000",
+            "difference": "-800000",
+            "differencePct": "-0.2413273002",
+            "agrees": false
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17000000",
+            "difference": "300000",
+            "differencePct": "0.0176470588",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": true
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "4115000",
+            "record": "3315000",
+            "difference": "800000",
+            "differencePct": "0.2413273002",
+            "agrees": false
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": null
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "2515000",
+            "record": "3315000",
+            "difference": "-800000",
+            "differencePct": "-0.2413273002",
+            "agrees": false
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "30500000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "30000000",
+            "priorClose": "30000000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "1000000",
+            "record": "1000000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "-427000",
+            "record": "-427000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "30500000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "30000000",
+            "priorClose": "30000000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "1000000",
+            "record": "1000000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "0",
+            "record": "-427000",
+            "difference": "427000",
+            "differencePct": "-1",
+            "agrees": false
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "25000",
+        "checkToleranceUsd": "25000",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": true
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "2520000",
+            "record": "3315000",
+            "difference": "-795000",
+            "differencePct": "-0.2398190045",
+            "agrees": false
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": {
+            "answer": "agrees_net_of_returned_capital",
+            "amount": "800000"
+          }
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "1",
+        "mark": {
+          "value": "333300",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "299970",
+            "priorClose": "299970",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "333300",
+            "record": "333300",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "1999800.01",
+            "record": "1999800.01",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "1",
+        "checkToleranceUsd": "25000",
+        "mark": {
+          "value": "1980000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "1950000",
+            "priorClose": "1950000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "40000",
+            "record": "44000",
+            "difference": "-4000",
+            "differencePct": "-0.0909090909",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "8000000",
+            "record": "8000000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      },
+      {
+        "tieToleranceUsd": "25000",
+        "checkToleranceUsd": "25000",
+        "mark": {
+          "value": "22180000",
+          "reason": null,
+          "ties": true,
+          "contributionsDiffer": false
+        },
+        "checks": {
+          "notChecked": null,
+          "opensAtPriorClose": {
+            "statement": "22420000",
+            "priorClose": "22420000",
+            "difference": "0",
+            "agrees": true
+          },
+          "distributionsToDate": {
+            "statement": "3310000",
+            "record": "3315000",
+            "difference": "-5000",
+            "differencePct": "-0.0015082956",
+            "agrees": true
+          },
+          "unfunded": {
+            "statement": "17300000",
+            "record": "17300000",
+            "difference": "0",
+            "differencePct": "0",
+            "agrees": true
+          },
+          "returnedCapital": null
+        }
+      }
+    ]
+  }
+}

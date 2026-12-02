@@ -1,0 +1,2414 @@
+{
+  "id": "32_fund_commitment_account",
+  "function": "fund_commitment_account",
+  "note": "Our account on a fund commitment, by hand (docs/08 section 13, worked examples 1 to 4, 7 and 9): the parts of a distribution (rule 13.1), our figures (13.2), our income yield (13.3), the manager's figure beside ours (13.4), a change in a reported figure (13.7) and a markdown net of cash (13.9). One commitment of 40,000,000.00 runs through the examples: calls of 6,000,000.00, 8,000,000.00, 5,000,000.00 and 4,500,000.00; distributions of 310,000.00 income, a notice of 1,450,000.00 (income 420,000.00, return of capital 1,030,000.00 of which 800,000.00 recallable), 455,000.00 income, and a notice of 1,100,000.00 (income 480,000.00, realised gain 120,000.00, return of capital 500,000.00); Locked marks of 13,720,000.00, 22,420,000.00 and 22,180,000.00. Flows carry the sign they are stored with. Every reason is here in the order it is decided. A mark counts for the quarter end it is within seven days of; the yield looks back four quarters; a multiple differs at 0.02 and an IRR at 0.01. Each answer is the figure as it travels, to the letter; the IRR was worked out apart from both implementations, by bisection.",
+  "tolerance": "0",
+  "input": {
+    "settings": {
+      "toleranceDays": 7,
+      "incomeYieldQuarters": 4,
+      "reportedTolerance": {
+        "multiple": "0.02",
+        "irr": "0.01"
+      }
+    },
+    "parts": [
+      {
+        "note": "Worked example 1: the December notice, funded as noticed. Three flows: 420,000.00 + 230,000.00 + 800,000.00 = 1,450,000.00.",
+        "noticeAmount": "1450000.00",
+        "fundedAmount": "1450000.00",
+        "parts": [
+          {
+            "character": "income",
+            "amount": "420000.00",
+            "recallable": "0.00"
+          },
+          {
+            "character": "return_of_capital",
+            "amount": "1030000.00",
+            "recallable": "800000.00"
+          }
+        ]
+      },
+      {
+        "note": "Parts of 420,000.00 and 1,029,999.99 are a cent short of the notice: nothing is to be written from them.",
+        "noticeAmount": "1450000.00",
+        "fundedAmount": "1450000.00",
+        "parts": [
+          {
+            "character": "income",
+            "amount": "420000.00",
+            "recallable": "0.00"
+          },
+          {
+            "character": "return_of_capital",
+            "amount": "1029999.99",
+            "recallable": "800000.00"
+          }
+        ]
+      },
+      {
+        "note": "The same notice funded at 1,400,000.00: booked whole, the parts stay on the notice.",
+        "noticeAmount": "1450000.00",
+        "fundedAmount": "1400000.00",
+        "parts": [
+          {
+            "character": "income",
+            "amount": "420000.00",
+            "recallable": "0.00"
+          },
+          {
+            "character": "return_of_capital",
+            "amount": "1030000.00",
+            "recallable": "800000.00"
+          }
+        ]
+      },
+      {
+        "note": "Parts never set: one flow of the funded amount, and no reason.",
+        "noticeAmount": "1450000.00",
+        "fundedAmount": "1450000.00",
+        "parts": null
+      },
+      {
+        "note": "Parts cleared (an empty list) are parts never set.",
+        "noticeAmount": "1450000.00",
+        "fundedAmount": "1450000.00",
+        "parts": []
+      },
+      {
+        "note": "The June notice with its parts listed in another order: the flows come in the order income, return of capital, realised gain, other.",
+        "noticeAmount": "1100000.00",
+        "fundedAmount": "1100000.00",
+        "parts": [
+          {
+            "character": "return_of_capital",
+            "amount": "500000.00",
+            "recallable": "0.00"
+          },
+          {
+            "character": "realised_gain",
+            "amount": "120000.00",
+            "recallable": "0.00"
+          },
+          {
+            "character": "income",
+            "amount": "480000.00",
+            "recallable": "0.00"
+          }
+        ]
+      },
+      {
+        "note": "All four characters, the return of capital wholly recallable: it writes a recallable flow and no plain one.",
+        "noticeAmount": "1000000.00",
+        "fundedAmount": "1000000.00",
+        "parts": [
+          {
+            "character": "other",
+            "amount": "50000.00",
+            "recallable": "0.00"
+          },
+          {
+            "character": "realised_gain",
+            "amount": "150000.00",
+            "recallable": "0.00"
+          },
+          {
+            "character": "return_of_capital",
+            "amount": "600000.00",
+            "recallable": "600000.00"
+          },
+          {
+            "character": "income",
+            "amount": "200000.00",
+            "recallable": "0.00"
+          }
+        ]
+      },
+      {
+        "note": "Parts a cent short and a funded amount that differs: the first reason listed is given.",
+        "noticeAmount": "1450000.00",
+        "fundedAmount": "1400000.00",
+        "parts": [
+          {
+            "character": "income",
+            "amount": "420000.00",
+            "recallable": "0.00"
+          },
+          {
+            "character": "return_of_capital",
+            "amount": "1029999.99",
+            "recallable": "0.00"
+          }
+        ]
+      },
+      {
+        "note": "A part of nothing writes no flow.",
+        "noticeAmount": "1450000.00",
+        "fundedAmount": "1450000.00",
+        "parts": [
+          {
+            "character": "income",
+            "amount": "0.00",
+            "recallable": "0.00"
+          },
+          {
+            "character": "return_of_capital",
+            "amount": "1450000.00",
+            "recallable": "0.00"
+          }
+        ]
+      },
+      {
+        "note": "No parts and a funded amount that differs from the notice: one flow of the funded amount, and no reason, since no parts were left unapplied.",
+        "noticeAmount": "1450000.00",
+        "fundedAmount": "1400000.00",
+        "parts": null
+      }
+    ],
+    "accounts": [
+      {
+        "note": "Worked example 2, at 2025-06-30. Paid-in 23,500,000.00; distributed 3,315,000.00 of which 800,000.00 recallable; unfunded 40,000,000.00 - 23,500,000.00 + 800,000.00 = 17,300,000.00; the mark for the quarter is the terminal value of the IRR.",
+        "commitment": "40000000.00",
+        "asOf": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "420000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "230000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "recallable",
+            "amount": "800000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-06-30",
+            "state": "Locked",
+            "fairValue": "13720000.00"
+          },
+          {
+            "periodEnd": "2025-03-31",
+            "state": "Locked",
+            "fairValue": "22420000.00"
+          },
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Locked",
+            "fairValue": "22180000.00"
+          }
+        ]
+      },
+      {
+        "note": "The second commitment of worked example 2: 31,000,000.00 with 32,427,000.00 called and 1,000,000.00 recallable, and no position. Unfunded is -427,000.00, answered as it is; NAV, RVPI, TVPI and IRR have no_position.",
+        "commitment": "31000000.00",
+        "asOf": "2025-06-30",
+        "flows": [
+          {
+            "date": "2023-05-15",
+            "kind": "contribution",
+            "amount": "-20000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-02-20",
+            "kind": "contribution",
+            "amount": "-12427000.00",
+            "character": null
+          },
+          {
+            "date": "2024-08-30",
+            "kind": "recallable",
+            "amount": "1000000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": null
+      },
+      {
+        "note": "A position with a Draft mark for the quarter and a Locked one dated after the as-of date: no_locked_mark. The figures of the flows stand.",
+        "commitment": "40000000.00",
+        "asOf": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "420000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "230000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "recallable",
+            "amount": "800000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Draft",
+            "fairValue": "22180000.00"
+          },
+          {
+            "periodEnd": "2025-09-30",
+            "state": "Locked",
+            "fairValue": "22900000.00"
+          }
+        ]
+      },
+      {
+        "note": "No approved flow, a position with a Locked mark: every figure of the flows is null (decision 0008), never 0; the mark is the NAV; an IRR needs two flows.",
+        "commitment": "40000000.00",
+        "asOf": "2025-06-30",
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2025-03-31",
+            "state": "Locked",
+            "fairValue": "250000.00"
+          }
+        ]
+      },
+      {
+        "note": "No approved flow on or before the as-of date (the first is dated the day after) and no position: nothing is calculable.",
+        "commitment": "40000000.00",
+        "asOf": "2024-03-27",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "420000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "230000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "recallable",
+            "amount": "800000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": null
+      },
+      {
+        "note": "The example as of 2024-12-31: flows to that date only, and the latest Locked mark on or before it, which is the one for 2024-06-30. Paid-in 19,000,000.00; distributed 310,000.00 + 1,450,000.00 = 1,760,000.00; unfunded 40,000,000.00 - 19,000,000.00 + 800,000.00 = 21,800,000.00; the mark is the last flow, on the as-of date; under a year from the first flow, so the IRR is flagged short_period.",
+        "commitment": "40000000.00",
+        "asOf": "2024-12-31",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "420000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "230000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "recallable",
+            "amount": "800000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-06-30",
+            "state": "Locked",
+            "fairValue": "13720000.00"
+          },
+          {
+            "periodEnd": "2025-03-31",
+            "state": "Locked",
+            "fairValue": "22420000.00"
+          },
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Locked",
+            "fairValue": "22180000.00"
+          }
+        ]
+      },
+      {
+        "note": "The December notice booked whole (its parts never set): the same cash, so the same multiples and IRR; nothing recallable, so unfunded is 40,000,000.00 - 23,500,000.00 = 16,500,000.00; 1,450,000.00 is not split and the five sums are still 3,315,000.00.",
+        "commitment": "40000000.00",
+        "asOf": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "1450000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-06-30",
+            "state": "Locked",
+            "fairValue": "13720000.00"
+          },
+          {
+            "periodEnd": "2025-03-31",
+            "state": "Locked",
+            "fairValue": "22420000.00"
+          },
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Locked",
+            "fairValue": "22180000.00"
+          }
+        ]
+      },
+      {
+        "note": "A fee is not paid-in but is an outflow of the IRR: 1,000,000.00 called and a fee of 10,000.00 on 2024-01-15, 50,000.00 of income and a mark of 1,020,000.00 on 2024-12-31, 351 days later. IRR = (1,070,000 / 1,010,000) ^ (365 / 351) - 1. Of two Locked marks with one period end the first listed counts.",
+        "commitment": "5000000.00",
+        "asOf": "2024-12-31",
+        "flows": [
+          {
+            "date": "2024-01-15",
+            "kind": "contribution",
+            "amount": "-1000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-01-15",
+            "kind": "fee",
+            "amount": "-10000.00",
+            "character": null
+          },
+          {
+            "date": "2024-12-31",
+            "kind": "distribution",
+            "amount": "50000.00",
+            "character": "income"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-12-31",
+            "state": "Locked",
+            "fairValue": "1020000.00"
+          },
+          {
+            "periodEnd": "2024-12-31",
+            "state": "Locked",
+            "fairValue": "990000.00"
+          }
+        ]
+      }
+    ],
+    "yields": [
+      {
+        "note": "Worked example 3: income after 2024-06-30 and on or before 2025-06-30 is 310,000.00 + 420,000.00 + 455,000.00 + 480,000.00 = 1,665,000.00; the average balance is (13,720,000.00 + 22,180,000.00) / 2 = 17,950,000.00.",
+        "quarterEnd": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "420000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "230000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "recallable",
+            "amount": "800000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-06-30",
+            "state": "Locked",
+            "fairValue": "13720000.00"
+          },
+          {
+            "periodEnd": "2025-03-31",
+            "state": "Locked",
+            "fairValue": "22420000.00"
+          },
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Locked",
+            "fairValue": "22180000.00"
+          }
+        ]
+      },
+      {
+        "note": "No Locked mark for the quarter, none for the quarter a year before, and the December notice not split: the first reason listed, no_closing_mark.",
+        "quarterEnd": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "1450000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2025-03-31",
+            "state": "Locked",
+            "fairValue": "22420000.00"
+          }
+        ]
+      },
+      {
+        "note": "A commitment held under a year: a mark for the quarter and none for the quarter a year before (its first is for 2024-09-30), the December notice not split: no_opening_mark.",
+        "quarterEnd": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "1450000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-09-30",
+            "state": "Locked",
+            "fairValue": "16000000.00"
+          },
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Locked",
+            "fairValue": "22180000.00"
+          }
+        ]
+      },
+      {
+        "note": "Both marks, and the December notice carries no parts: parts_missing, and no income is stated, since the notice may hold some.",
+        "quarterEnd": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "1450000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-06-30",
+            "state": "Locked",
+            "fairValue": "13720000.00"
+          },
+          {
+            "periodEnd": "2025-03-31",
+            "state": "Locked",
+            "fairValue": "22420000.00"
+          },
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Locked",
+            "fairValue": "22180000.00"
+          }
+        ]
+      },
+      {
+        "note": "Both marks at zero: the average balance is not above zero, non_positive_balance; the income is stated.",
+        "quarterEnd": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "420000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "230000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "recallable",
+            "amount": "800000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-06-30",
+            "state": "Locked",
+            "fairValue": "0.00"
+          },
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Locked",
+            "fairValue": "0.00"
+          }
+        ]
+      },
+      {
+        "note": "The edges of the window, and marks dated near their quarter ends. A mark dated 2024-06-27 reports for 2024-06-30 and one dated 2025-07-03 for 2025-06-30. Income dated 2024-06-30 is not after the start and income dated 2025-07-01 is after the end; a flow with no parts dated 2024-06-30 is outside the window and breaks nothing; a recallable flow whose character is income counts. Income 200,000.00 + 50,000.00 + 250,000.00 = 500,000.00 over (10,000,000.00 + 12,000,000.00) / 2.",
+        "quarterEnd": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-9000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-30",
+            "kind": "distribution",
+            "amount": "180000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-06-30",
+            "kind": "distribution",
+            "amount": "90000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "200000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-01-15",
+            "kind": "recallable",
+            "amount": "50000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-02-10",
+            "kind": "distribution",
+            "amount": "300000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2025-06-30",
+            "kind": "distribution",
+            "amount": "250000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-07-01",
+            "kind": "distribution",
+            "amount": "260000.00",
+            "character": "income"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-06-27",
+            "state": "Locked",
+            "fairValue": "10000000.00"
+          },
+          {
+            "periodEnd": "2025-07-03",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ]
+      },
+      {
+        "note": "A Draft mark for the quarter is no mark: no_closing_mark.",
+        "quarterEnd": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "420000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "230000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "recallable",
+            "amount": "800000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-06-30",
+            "state": "Locked",
+            "fairValue": "13720000.00"
+          },
+          {
+            "periodEnd": "2025-06-30",
+            "state": "Draft",
+            "fairValue": "22180000.00"
+          }
+        ]
+      },
+      {
+        "note": "A commitment with no position has no mark: no_closing_mark.",
+        "quarterEnd": "2025-06-30",
+        "flows": [
+          {
+            "date": "2024-03-28",
+            "kind": "contribution",
+            "amount": "-6000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-06-27",
+            "kind": "contribution",
+            "amount": "-8000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-27",
+            "kind": "contribution",
+            "amount": "-5000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-09-30",
+            "kind": "distribution",
+            "amount": "310000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "420000.00",
+            "character": "income"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "distribution",
+            "amount": "230000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2024-12-30",
+            "kind": "recallable",
+            "amount": "800000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2025-03-28",
+            "kind": "contribution",
+            "amount": "-4500000.00",
+            "character": null
+          },
+          {
+            "date": "2025-03-31",
+            "kind": "distribution",
+            "amount": "455000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "480000.00",
+            "character": "income"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "120000.00",
+            "character": "realised_gain"
+          },
+          {
+            "date": "2025-06-27",
+            "kind": "distribution",
+            "amount": "500000.00",
+            "character": "return_of_capital"
+          }
+        ],
+        "marks": null
+      }
+    ],
+    "beside": [
+      {
+        "note": "Worked example 4: a report on our account, recalled amounts counted as ours are. Net TVPI 1.08 against 1.0848936170 is 0.0048936170 apart: under 0.02, does not differ.",
+        "ours": {
+          "tvpi": "1.084893617",
+          "dpi": "0.1410638298",
+          "irr": "0.1022458099",
+          "recallable": "800000"
+        },
+        "reported": {
+          "netTvpi": "1.08",
+          "netDpi": "0.14",
+          "netIrr": "0.1",
+          "performanceScope": "our_account",
+          "recallablesBasis": "gross_of_recallables"
+        }
+      },
+      {
+        "note": "Net TVPI 1.11: -0.0251063830, differs. A figure the report does not give is compared with nothing: no difference and no flag.",
+        "ours": {
+          "tvpi": "1.084893617",
+          "dpi": "0.1410638298",
+          "irr": "0.1022458099",
+          "recallable": "800000"
+        },
+        "reported": {
+          "netTvpi": "1.11",
+          "netDpi": null,
+          "netIrr": null,
+          "performanceScope": "our_account",
+          "recallablesBasis": "gross_of_recallables"
+        }
+      },
+      {
+        "note": "The same 1.11 stated for the whole fund: no pair is comparable, whole_fund; the difference is still stated and nothing is flagged.",
+        "ours": {
+          "tvpi": "1.084893617",
+          "dpi": "0.1410638298",
+          "irr": "0.1022458099",
+          "recallable": "800000"
+        },
+        "reported": {
+          "netTvpi": "1.11",
+          "netDpi": "0.14",
+          "netIrr": "0.085",
+          "performanceScope": "whole_fund",
+          "recallablesBasis": "gross_of_recallables"
+        }
+      },
+      {
+        "note": "A report on our account that nets recalled amounts: net DPI 2,515,000.00 / 22,700,000.00 = 0.1107929515 against our 0.1410638298 is 0.0302708783 apart, above the tolerance and not flagged, net_of_recallables. Its net IRR is still compared: netting a recalled amount moves no cash flow.",
+        "ours": {
+          "tvpi": "1.084893617",
+          "dpi": "0.1410638298",
+          "irr": "0.1022458099",
+          "recallable": "800000"
+        },
+        "reported": {
+          "netTvpi": "1.0878854626",
+          "netDpi": "0.1107929515",
+          "netIrr": "0.1",
+          "performanceScope": "our_account",
+          "recallablesBasis": "net_of_recallables"
+        }
+      },
+      {
+        "note": "The same report with a net IRR of 0.09: 0.0122458099 apart, at or above 0.01, differs, while the multiples stay not comparable.",
+        "ours": {
+          "tvpi": "1.084893617",
+          "dpi": "0.1410638298",
+          "irr": "0.1022458099",
+          "recallable": "800000"
+        },
+        "reported": {
+          "netTvpi": "1.0878854626",
+          "netDpi": "0.1107929515",
+          "netIrr": "0.09",
+          "performanceScope": "our_account",
+          "recallablesBasis": "net_of_recallables"
+        }
+      },
+      {
+        "note": "The same report with the basis not stated: recallables_basis_not_stated on the multiples; the IRR is compared.",
+        "ours": {
+          "tvpi": "1.084893617",
+          "dpi": "0.1410638298",
+          "irr": "0.1022458099",
+          "recallable": "800000"
+        },
+        "reported": {
+          "netTvpi": "1.0878854626",
+          "netDpi": "0.1107929515",
+          "netIrr": "0.1",
+          "performanceScope": "our_account",
+          "recallablesBasis": null
+        }
+      },
+      {
+        "note": "The scope not stated, on a report that nets: scope_not_stated is listed before net_of_recallables, and the IRR is not comparable either.",
+        "ours": {
+          "tvpi": "1.084893617",
+          "dpi": "0.1410638298",
+          "irr": "0.1022458099",
+          "recallable": "800000"
+        },
+        "reported": {
+          "netTvpi": "1.0878854626",
+          "netDpi": "0.1107929515",
+          "netIrr": "0.1",
+          "performanceScope": null,
+          "recallablesBasis": "net_of_recallables"
+        }
+      },
+      {
+        "note": "A commitment with nothing recallable to date and a report that nets: the two bases give the same multiple, so the pairs are comparable. On the edges: a TVPI exactly 0.02 apart differs, a DPI 0.0199999999 apart does not, an IRR exactly 0.01 apart differs.",
+        "ours": {
+          "tvpi": "1.07",
+          "dpi": "0.05",
+          "irr": "0.0625",
+          "recallable": "0"
+        },
+        "reported": {
+          "netTvpi": "1.05",
+          "netDpi": "0.0300000001",
+          "netIrr": "0.0525",
+          "performanceScope": "our_account",
+          "recallablesBasis": "net_of_recallables"
+        }
+      },
+      {
+        "note": "Nothing recallable and the basis not stated: comparable all the same.",
+        "ours": {
+          "tvpi": "1.07",
+          "dpi": "0.05",
+          "irr": "0.0625",
+          "recallable": "0"
+        },
+        "reported": {
+          "netTvpi": "1.06",
+          "netDpi": "0.05",
+          "netIrr": "0.06",
+          "performanceScope": "our_account",
+          "recallablesBasis": null
+        }
+      },
+      {
+        "note": "The whole fund with the basis not stated: whole_fund is the first reason listed.",
+        "ours": {
+          "tvpi": "1.084893617",
+          "dpi": "0.1410638298",
+          "irr": "0.1022458099",
+          "recallable": "800000"
+        },
+        "reported": {
+          "netTvpi": "1.11",
+          "netDpi": "0.14",
+          "netIrr": "0.085",
+          "performanceScope": "whole_fund",
+          "recallablesBasis": null
+        }
+      },
+      {
+        "note": "A commitment with no approved flow has no figure of ours: the pairs are comparable by the two facts of the report, and there is no difference and no flag.",
+        "ours": {
+          "tvpi": null,
+          "dpi": null,
+          "irr": null,
+          "recallable": null
+        },
+        "reported": {
+          "netTvpi": "1.08",
+          "netDpi": "0.14",
+          "netIrr": "0.1",
+          "performanceScope": "our_account",
+          "recallablesBasis": "gross_of_recallables"
+        }
+      }
+    ],
+    "changes": [
+      {
+        "note": "Worked example 7: non-accruals at cost 1.1% then 1.8%, the same basis and definition: +0.7 points.",
+        "current": {
+          "periodEnd": "2025-06-30",
+          "value": "0.018",
+          "basis": "cost",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        },
+        "prior": {
+          "periodEnd": "2025-03-31",
+          "value": "0.011",
+          "basis": "cost",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        }
+      },
+      {
+        "note": "The later report words the definition differently: series_break, and no change is shown.",
+        "current": {
+          "periodEnd": "2025-06-30",
+          "value": "0.018",
+          "basis": "cost",
+          "definition": "Loans placed on non-accrual, at cost, as a share of the portfolio at cost."
+        },
+        "prior": {
+          "periodEnd": "2025-03-31",
+          "value": "0.011",
+          "basis": "cost",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        }
+      },
+      {
+        "note": "Definitions that differ only in capitals and spacing are the same text.",
+        "current": {
+          "periodEnd": "2025-06-30",
+          "value": "0.018",
+          "basis": "cost",
+          "definition": "  LOANS on non-accrual   status, at amortised cost,\n over total investments at cost. "
+        },
+        "prior": {
+          "periodEnd": "2025-03-31",
+          "value": "0.011",
+          "basis": "cost",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        }
+      },
+      {
+        "note": "The basis differs (cost, then fair value): series_break.",
+        "current": {
+          "periodEnd": "2025-06-30",
+          "value": "0.018",
+          "basis": "fair_value",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        },
+        "prior": {
+          "periodEnd": "2025-03-31",
+          "value": "0.011",
+          "basis": "cost",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        }
+      },
+      {
+        "note": "The earlier report is two quarters before: no_prior_quarter.",
+        "current": {
+          "periodEnd": "2025-06-30",
+          "value": "0.018",
+          "basis": "cost",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        },
+        "prior": {
+          "periodEnd": "2024-12-31",
+          "value": "0.011",
+          "basis": "cost",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        }
+      },
+      {
+        "note": "No earlier report: no_prior_quarter.",
+        "current": {
+          "periodEnd": "2025-06-30",
+          "value": "0.018",
+          "basis": "cost",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        },
+        "prior": null
+      },
+      {
+        "note": "Two quarters before and on another basis: series_break is listed first.",
+        "current": {
+          "periodEnd": "2025-06-30",
+          "value": "0.018",
+          "basis": "fair_value",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        },
+        "prior": {
+          "periodEnd": "2024-12-31",
+          "value": "0.011",
+          "basis": "cost",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        }
+      },
+      {
+        "note": "Only one of the two carries a definition: the texts cannot differ, so the change is shown. A fall is below zero. The quarter before the first of a year is the last of the year before.",
+        "current": {
+          "periodEnd": "2025-03-31",
+          "value": "0.011",
+          "basis": null,
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        },
+        "prior": {
+          "periodEnd": "2024-12-31",
+          "value": "0.018",
+          "basis": null,
+          "definition": null
+        }
+      },
+      {
+        "note": "One states a basis and the other none: the basis differs, series_break.",
+        "current": {
+          "periodEnd": "2025-06-30",
+          "value": "0.018",
+          "basis": "cost",
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        },
+        "prior": {
+          "periodEnd": "2025-03-31",
+          "value": "0.011",
+          "basis": null,
+          "definition": "Loans on non-accrual status, at amortised cost, over total investments at cost."
+        }
+      }
+    ],
+    "netChanges": [
+      {
+        "note": "Worked example 9: 22,420,000.00 to 22,180,000.00 with 1,100,000.00 distributed. The plain change is -1.07047279%; net of cash it is +860,000.00, +3.83586084%.",
+        "end": "22180000.00",
+        "begin": "22420000.00",
+        "contributions": "0.00",
+        "distributions": "1100000.00"
+      },
+      {
+        "note": "End 16,900,000.00: net -4,420,000.00, -19.71454059%, short of a limit of 20%.",
+        "end": "16900000.00",
+        "begin": "22420000.00",
+        "contributions": "0.00",
+        "distributions": "1100000.00"
+      },
+      {
+        "note": "End 16,800,000.00: net -4,520,000.00, -20.16057092%, beyond a limit of 20%.",
+        "end": "16800000.00",
+        "begin": "22420000.00",
+        "contributions": "0.00",
+        "distributions": "1100000.00"
+      },
+      {
+        "note": "A call in the quarter is not a gain: 20,000,000.00 to 24,300,000.00 with 4,500,000.00 called and 455,000.00 distributed is +255,000.00, 1.275%, where the plain change reads +21.5%.",
+        "end": "24300000.00",
+        "begin": "20000000.00",
+        "contributions": "4500000.00",
+        "distributions": "455000.00"
+      },
+      {
+        "note": "A beginning mark of zero: the gain is stated and there is no ratio to a zero base.",
+        "end": "500000.00",
+        "begin": "0.00",
+        "contributions": "500000.00",
+        "distributions": "0.00"
+      },
+      {
+        "note": "No mark for the quarter before: nothing.",
+        "end": "22180000.00",
+        "begin": null,
+        "contributions": "0.00",
+        "distributions": "1100000.00"
+      },
+      {
+        "note": "No mark for the quarter: nothing.",
+        "end": null,
+        "begin": "22420000.00",
+        "contributions": "0.00",
+        "distributions": "1100000.00"
+      }
+    ]
+  },
+  "expected": {
+    "parts": [
+      {
+        "flows": [
+          {
+            "kind": "distribution",
+            "amount": "420000",
+            "character": "income"
+          },
+          {
+            "kind": "distribution",
+            "amount": "230000",
+            "character": "return_of_capital"
+          },
+          {
+            "kind": "recallable",
+            "amount": "800000",
+            "character": "return_of_capital"
+          }
+        ],
+        "reason": null
+      },
+      {
+        "flows": [],
+        "reason": "parts_do_not_sum"
+      },
+      {
+        "flows": [
+          {
+            "kind": "distribution",
+            "amount": "1400000",
+            "character": null
+          }
+        ],
+        "reason": "funded_differs_from_notice"
+      },
+      {
+        "flows": [
+          {
+            "kind": "distribution",
+            "amount": "1450000",
+            "character": null
+          }
+        ],
+        "reason": null
+      },
+      {
+        "flows": [
+          {
+            "kind": "distribution",
+            "amount": "1450000",
+            "character": null
+          }
+        ],
+        "reason": null
+      },
+      {
+        "flows": [
+          {
+            "kind": "distribution",
+            "amount": "480000",
+            "character": "income"
+          },
+          {
+            "kind": "distribution",
+            "amount": "500000",
+            "character": "return_of_capital"
+          },
+          {
+            "kind": "distribution",
+            "amount": "120000",
+            "character": "realised_gain"
+          }
+        ],
+        "reason": null
+      },
+      {
+        "flows": [
+          {
+            "kind": "distribution",
+            "amount": "200000",
+            "character": "income"
+          },
+          {
+            "kind": "recallable",
+            "amount": "600000",
+            "character": "return_of_capital"
+          },
+          {
+            "kind": "distribution",
+            "amount": "150000",
+            "character": "realised_gain"
+          },
+          {
+            "kind": "distribution",
+            "amount": "50000",
+            "character": "other"
+          }
+        ],
+        "reason": null
+      },
+      {
+        "flows": [],
+        "reason": "parts_do_not_sum"
+      },
+      {
+        "flows": [
+          {
+            "kind": "distribution",
+            "amount": "1450000",
+            "character": "return_of_capital"
+          }
+        ],
+        "reason": null
+      },
+      {
+        "flows": [
+          {
+            "kind": "distribution",
+            "amount": "1400000",
+            "character": null
+          }
+        ],
+        "reason": null
+      }
+    ],
+    "accounts": [
+      {
+        "paidIn": "23500000",
+        "distributed": "3315000",
+        "recallable": "800000",
+        "unfunded": "17300000",
+        "incomeToDate": "1665000",
+        "returnOfCapitalToDate": "1530000",
+        "realisedGainToDate": "120000",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": "22180000",
+        "navDate": "2025-06-30",
+        "markReason": null,
+        "dpi": "0.1410638298",
+        "rvpi": "0.9438297872",
+        "tvpi": "1.084893617",
+        "irr": "0.1022458099",
+        "irrFlag": null
+      },
+      {
+        "paidIn": "32427000",
+        "distributed": "1000000",
+        "recallable": "1000000",
+        "unfunded": "-427000",
+        "incomeToDate": "0",
+        "returnOfCapitalToDate": "1000000",
+        "realisedGainToDate": "0",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": null,
+        "navDate": null,
+        "markReason": "no_position",
+        "dpi": "0.0308384988",
+        "rvpi": null,
+        "tvpi": null,
+        "irr": null,
+        "irrFlag": "no_valuation"
+      },
+      {
+        "paidIn": "23500000",
+        "distributed": "3315000",
+        "recallable": "800000",
+        "unfunded": "17300000",
+        "incomeToDate": "1665000",
+        "returnOfCapitalToDate": "1530000",
+        "realisedGainToDate": "120000",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": null,
+        "navDate": null,
+        "markReason": "no_locked_mark",
+        "dpi": "0.1410638298",
+        "rvpi": null,
+        "tvpi": null,
+        "irr": null,
+        "irrFlag": "no_valuation"
+      },
+      {
+        "paidIn": null,
+        "distributed": null,
+        "recallable": null,
+        "unfunded": null,
+        "incomeToDate": null,
+        "returnOfCapitalToDate": null,
+        "realisedGainToDate": null,
+        "otherToDate": null,
+        "notSplitToDate": null,
+        "nav": "250000",
+        "navDate": "2025-03-31",
+        "markReason": null,
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "irr": null,
+        "irrFlag": "insufficient_flows"
+      },
+      {
+        "paidIn": null,
+        "distributed": null,
+        "recallable": null,
+        "unfunded": null,
+        "incomeToDate": null,
+        "returnOfCapitalToDate": null,
+        "realisedGainToDate": null,
+        "otherToDate": null,
+        "notSplitToDate": null,
+        "nav": null,
+        "navDate": null,
+        "markReason": "no_position",
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "irr": null,
+        "irrFlag": "no_valuation"
+      },
+      {
+        "paidIn": "19000000",
+        "distributed": "1760000",
+        "recallable": "800000",
+        "unfunded": "21800000",
+        "incomeToDate": "730000",
+        "returnOfCapitalToDate": "1030000",
+        "realisedGainToDate": "0",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": "13720000",
+        "navDate": "2024-06-30",
+        "markReason": null,
+        "dpi": "0.0926315789",
+        "rvpi": "0.7221052632",
+        "tvpi": "0.8147368421",
+        "irr": "-0.329579646",
+        "irrFlag": "short_period"
+      },
+      {
+        "paidIn": "23500000",
+        "distributed": "3315000",
+        "recallable": "0",
+        "unfunded": "16500000",
+        "incomeToDate": "1245000",
+        "returnOfCapitalToDate": "500000",
+        "realisedGainToDate": "120000",
+        "otherToDate": "0",
+        "notSplitToDate": "1450000",
+        "nav": "22180000",
+        "navDate": "2025-06-30",
+        "markReason": null,
+        "dpi": "0.1410638298",
+        "rvpi": "0.9438297872",
+        "tvpi": "1.084893617",
+        "irr": "0.1022458099",
+        "irrFlag": null
+      },
+      {
+        "paidIn": "1000000",
+        "distributed": "50000",
+        "recallable": "0",
+        "unfunded": "4000000",
+        "incomeToDate": "50000",
+        "returnOfCapitalToDate": "0",
+        "realisedGainToDate": "0",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": "1020000",
+        "navDate": "2024-12-31",
+        "markReason": null,
+        "dpi": "0.05",
+        "rvpi": "1.02",
+        "tvpi": "1.07",
+        "irr": "0.0618472434",
+        "irrFlag": "short_period"
+      }
+    ],
+    "yields": [
+      {
+        "value": "0.0927576602",
+        "reason": null,
+        "income": "1665000",
+        "openingBalance": "13720000",
+        "closingBalance": "22180000"
+      },
+      {
+        "value": null,
+        "reason": "no_closing_mark",
+        "income": null,
+        "openingBalance": null,
+        "closingBalance": null
+      },
+      {
+        "value": null,
+        "reason": "no_opening_mark",
+        "income": null,
+        "openingBalance": null,
+        "closingBalance": "22180000"
+      },
+      {
+        "value": null,
+        "reason": "parts_missing",
+        "income": null,
+        "openingBalance": "13720000",
+        "closingBalance": "22180000"
+      },
+      {
+        "value": null,
+        "reason": "non_positive_balance",
+        "income": "1665000",
+        "openingBalance": "0",
+        "closingBalance": "0"
+      },
+      {
+        "value": "0.0454545455",
+        "reason": null,
+        "income": "500000",
+        "openingBalance": "10000000",
+        "closingBalance": "12000000"
+      },
+      {
+        "value": null,
+        "reason": "no_closing_mark",
+        "income": null,
+        "openingBalance": null,
+        "closingBalance": null
+      },
+      {
+        "value": null,
+        "reason": "no_closing_mark",
+        "income": null,
+        "openingBalance": null,
+        "closingBalance": null
+      }
+    ],
+    "beside": [
+      {
+        "tvpi": {
+          "ours": "1.084893617",
+          "reported": "1.08",
+          "difference": "0.004893617",
+          "comparable": true,
+          "differs": false,
+          "reason": null
+        },
+        "dpi": {
+          "ours": "0.1410638298",
+          "reported": "0.14",
+          "difference": "0.0010638298",
+          "comparable": true,
+          "differs": false,
+          "reason": null
+        },
+        "irr": {
+          "ours": "0.1022458099",
+          "reported": "0.1",
+          "difference": "0.0022458099",
+          "comparable": true,
+          "differs": false,
+          "reason": null
+        }
+      },
+      {
+        "tvpi": {
+          "ours": "1.084893617",
+          "reported": "1.11",
+          "difference": "-0.025106383",
+          "comparable": true,
+          "differs": true,
+          "reason": null
+        },
+        "dpi": {
+          "ours": "0.1410638298",
+          "reported": null,
+          "difference": null,
+          "comparable": true,
+          "differs": null,
+          "reason": null
+        },
+        "irr": {
+          "ours": "0.1022458099",
+          "reported": null,
+          "difference": null,
+          "comparable": true,
+          "differs": null,
+          "reason": null
+        }
+      },
+      {
+        "tvpi": {
+          "ours": "1.084893617",
+          "reported": "1.11",
+          "difference": "-0.025106383",
+          "comparable": false,
+          "differs": null,
+          "reason": "whole_fund"
+        },
+        "dpi": {
+          "ours": "0.1410638298",
+          "reported": "0.14",
+          "difference": "0.0010638298",
+          "comparable": false,
+          "differs": null,
+          "reason": "whole_fund"
+        },
+        "irr": {
+          "ours": "0.1022458099",
+          "reported": "0.085",
+          "difference": "0.0172458099",
+          "comparable": false,
+          "differs": null,
+          "reason": "whole_fund"
+        }
+      },
+      {
+        "tvpi": {
+          "ours": "1.084893617",
+          "reported": "1.0878854626",
+          "difference": "-0.0029918456",
+          "comparable": false,
+          "differs": null,
+          "reason": "net_of_recallables"
+        },
+        "dpi": {
+          "ours": "0.1410638298",
+          "reported": "0.1107929515",
+          "difference": "0.0302708783",
+          "comparable": false,
+          "differs": null,
+          "reason": "net_of_recallables"
+        },
+        "irr": {
+          "ours": "0.1022458099",
+          "reported": "0.1",
+          "difference": "0.0022458099",
+          "comparable": true,
+          "differs": false,
+          "reason": null
+        }
+      },
+      {
+        "tvpi": {
+          "ours": "1.084893617",
+          "reported": "1.0878854626",
+          "difference": "-0.0029918456",
+          "comparable": false,
+          "differs": null,
+          "reason": "net_of_recallables"
+        },
+        "dpi": {
+          "ours": "0.1410638298",
+          "reported": "0.1107929515",
+          "difference": "0.0302708783",
+          "comparable": false,
+          "differs": null,
+          "reason": "net_of_recallables"
+        },
+        "irr": {
+          "ours": "0.1022458099",
+          "reported": "0.09",
+          "difference": "0.0122458099",
+          "comparable": true,
+          "differs": true,
+          "reason": null
+        }
+      },
+      {
+        "tvpi": {
+          "ours": "1.084893617",
+          "reported": "1.0878854626",
+          "difference": "-0.0029918456",
+          "comparable": false,
+          "differs": null,
+          "reason": "recallables_basis_not_stated"
+        },
+        "dpi": {
+          "ours": "0.1410638298",
+          "reported": "0.1107929515",
+          "difference": "0.0302708783",
+          "comparable": false,
+          "differs": null,
+          "reason": "recallables_basis_not_stated"
+        },
+        "irr": {
+          "ours": "0.1022458099",
+          "reported": "0.1",
+          "difference": "0.0022458099",
+          "comparable": true,
+          "differs": false,
+          "reason": null
+        }
+      },
+      {
+        "tvpi": {
+          "ours": "1.084893617",
+          "reported": "1.0878854626",
+          "difference": "-0.0029918456",
+          "comparable": false,
+          "differs": null,
+          "reason": "scope_not_stated"
+        },
+        "dpi": {
+          "ours": "0.1410638298",
+          "reported": "0.1107929515",
+          "difference": "0.0302708783",
+          "comparable": false,
+          "differs": null,
+          "reason": "scope_not_stated"
+        },
+        "irr": {
+          "ours": "0.1022458099",
+          "reported": "0.1",
+          "difference": "0.0022458099",
+          "comparable": false,
+          "differs": null,
+          "reason": "scope_not_stated"
+        }
+      },
+      {
+        "tvpi": {
+          "ours": "1.07",
+          "reported": "1.05",
+          "difference": "0.02",
+          "comparable": true,
+          "differs": true,
+          "reason": null
+        },
+        "dpi": {
+          "ours": "0.05",
+          "reported": "0.0300000001",
+          "difference": "0.0199999999",
+          "comparable": true,
+          "differs": false,
+          "reason": null
+        },
+        "irr": {
+          "ours": "0.0625",
+          "reported": "0.0525",
+          "difference": "0.01",
+          "comparable": true,
+          "differs": true,
+          "reason": null
+        }
+      },
+      {
+        "tvpi": {
+          "ours": "1.07",
+          "reported": "1.06",
+          "difference": "0.01",
+          "comparable": true,
+          "differs": false,
+          "reason": null
+        },
+        "dpi": {
+          "ours": "0.05",
+          "reported": "0.05",
+          "difference": "0",
+          "comparable": true,
+          "differs": false,
+          "reason": null
+        },
+        "irr": {
+          "ours": "0.0625",
+          "reported": "0.06",
+          "difference": "0.0025",
+          "comparable": true,
+          "differs": false,
+          "reason": null
+        }
+      },
+      {
+        "tvpi": {
+          "ours": "1.084893617",
+          "reported": "1.11",
+          "difference": "-0.025106383",
+          "comparable": false,
+          "differs": null,
+          "reason": "whole_fund"
+        },
+        "dpi": {
+          "ours": "0.1410638298",
+          "reported": "0.14",
+          "difference": "0.0010638298",
+          "comparable": false,
+          "differs": null,
+          "reason": "whole_fund"
+        },
+        "irr": {
+          "ours": "0.1022458099",
+          "reported": "0.085",
+          "difference": "0.0172458099",
+          "comparable": false,
+          "differs": null,
+          "reason": "whole_fund"
+        }
+      },
+      {
+        "tvpi": {
+          "ours": null,
+          "reported": "1.08",
+          "difference": null,
+          "comparable": true,
+          "differs": null,
+          "reason": null
+        },
+        "dpi": {
+          "ours": null,
+          "reported": "0.14",
+          "difference": null,
+          "comparable": true,
+          "differs": null,
+          "reason": null
+        },
+        "irr": {
+          "ours": null,
+          "reported": "0.1",
+          "difference": null,
+          "comparable": true,
+          "differs": null,
+          "reason": null
+        }
+      }
+    ],
+    "changes": [
+      {
+        "change": "0.007",
+        "reason": null
+      },
+      {
+        "change": null,
+        "reason": "series_break"
+      },
+      {
+        "change": "0.007",
+        "reason": null
+      },
+      {
+        "change": null,
+        "reason": "series_break"
+      },
+      {
+        "change": null,
+        "reason": "no_prior_quarter"
+      },
+      {
+        "change": null,
+        "reason": "no_prior_quarter"
+      },
+      {
+        "change": null,
+        "reason": "series_break"
+      },
+      {
+        "change": "-0.007",
+        "reason": null
+      },
+      {
+        "change": null,
+        "reason": "series_break"
+      }
+    ],
+    "netChanges": [
+      {
+        "gainLoss": "860000",
+        "change": "0.0383586084",
+        "plainChange": "-0.0107047279"
+      },
+      {
+        "gainLoss": "-4420000",
+        "change": "-0.1971454059",
+        "plainChange": "-0.2462087422"
+      },
+      {
+        "gainLoss": "-4520000",
+        "change": "-0.2016057092",
+        "plainChange": "-0.2506690455"
+      },
+      {
+        "gainLoss": "255000",
+        "change": "0.01275",
+        "plainChange": "0.215"
+      },
+      {
+        "gainLoss": "0",
+        "change": null,
+        "plainChange": null
+      },
+      {
+        "gainLoss": null,
+        "change": null,
+        "plainChange": null
+      },
+      {
+        "gainLoss": null,
+        "change": null,
+        "plainChange": null
+      }
+    ]
+  }
+}

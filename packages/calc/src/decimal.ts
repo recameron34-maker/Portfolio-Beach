@@ -84,3 +84,25 @@ export function isZero(value: Decimal): boolean {
 
 export const ZERO = new Decimal(0);
 export const ONE = new Decimal(1);
+
+/**
+ * Arithmetic wide enough that a product of any three figures the record can hold is exact, so a
+ * value is the exact quotient rounded once and not a rounding of a rounding.
+ */
+const Wide = DecimalBase.clone({ precision: 120, rounding: DecimalBase.ROUND_HALF_UP });
+
+/** An exact figure in the wide arithmetic. */
+export const wide = (value: DecimalInput): Decimal => new Wide(D(value));
+
+/** Rounded half up to the cent; what rounds to nothing is zero, never a negative zero. */
+export function toCents(value: Decimal): Decimal {
+  const rounded = new Decimal(value.toDecimalPlaces(2, DecimalBase.ROUND_HALF_UP).toFixed());
+  return rounded.isZero() ? ZERO : rounded;
+}
+
+/** A figure as it travels (docs/08 section 1): held to ten places first, so nothing travels as a negative zero. */
+export function travels(value: Decimal): string;
+export function travels(value: Decimal | null): string | null;
+export function travels(value: Decimal | null): string | null {
+  return value === null ? null : decimalStringOf(heldAsItTravels(value));
+}
