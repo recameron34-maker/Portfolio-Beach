@@ -3,16 +3,15 @@ packages:
   - 'packages/*'
   - 'tools/*'
 
-# Advisories the dependency audit (pnpm check:audit, decision 0016) does not fail on. Each entry
-# needs a reason and is removed as soon as a fixed version can be installed.
-auditConfig:
-  ignoreGhsas:
-    # minimatch below 11.0.1 can be slowed by a crafted glob. It is here only through eslint,
-    # whose newest release (10.14.0) still asks for minimatch 10; the globs it matches are the
-    # ones in this repository's own lint configuration, never outside input.
-    - GHSA-g3hv-75wg-m249
-    # picomatch up to 4.0.7, its newest release, can be slowed by a crafted glob; no fixed version
-    # is published. It is here only through build and test tools (vite, vitest, typescript-eslint
-    # by way of tinyglobby), never a production dependency, and the globs it matches are the ones
-    # in this repository's own configuration, never outside input. Listed 2026-11-18.
-    - GHSA-fc5q-39xc-vjpf
+# Versions forced on a dependency of a dependency, where the package that asks for it pins a
+# version with a known advisory and no release of that package asks for a fixed one. Each entry
+# needs a reason and is removed as soon as the package itself asks for a fixed version.
+overrides:
+  # ws below 8.23.0 can be made to hold memory without bound by a peer that sends pings
+  # (GHSA-37g9-w4hg-h9qr). It is here only through wrangler's miniflare, which pins ws 8.21.0
+  # exactly in every release up to wrangler 4.170.0. Same major version; listed 2026-12-02.
+  'miniflare>ws': 8.23.1
+
+# The dependency audit (pnpm check:audit, decision 0016) excepts no advisory at present. One with
+# no installable fix is listed here under auditConfig.ignoreGhsas, each entry with its reason, and
+# removed as soon as a fixed version can be installed.
