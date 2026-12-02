@@ -59,7 +59,11 @@ const words = (max: number): z.ZodString => plainText(max).min(1);
 
 const HOST_LABEL = /^[a-z0-9-]{1,63}$/;
 
-/** A host name and nothing more: no scheme, no path, no port, no wildcard. */
+/**
+ * A host name and nothing more: no scheme, no path, no port, no wildcard, and no address in
+ * numbers. A name ends in a label that holds a letter; an address in numbers does not, and it
+ * names a machine nobody reviewing the registry could recognise.
+ */
 function isHostName(value: string): boolean {
   if (value.length > 253) return false;
   const labels = value.split('.');
@@ -67,9 +71,18 @@ function isHostName(value: string): boolean {
     labels.length >= 2 &&
     labels.every(
       (label) => HOST_LABEL.test(label) && !label.startsWith('-') && !label.endsWith('-'),
-    )
+    ) &&
+    /[a-z]/.test(labels[labels.length - 1] ?? '')
   );
 }
+
+/** Every setting that chooses a connection's implementation starts with this (D2). */
+const SELECTION_PREFIX = 'PB_CONNECTION_';
+/**
+ * Names of the installation's own that no connection may claim as a setting it needs: the guard's
+ * second lock (D4) and the name of the installation's clearance record (D24).
+ */
+const RESERVED_SETTINGS: readonly string[] = ['PB_MOCK_IDENTITY', 'PB_INSTALLATION'];
 
 /** A setting an implementation needs: its name in the environment and what it is, in words. Never its value. */
 export const connectionSetting = z
@@ -79,7 +92,18 @@ export const connectionSetting = z
     /** Whether the value is a secret, kept in the vault and never in a values file. */
     secret: z.boolean(),
   })
-  .strict();
+  .strict()
+  .superRefine((setting, ctx) => {
+    // A setting that chooses an implementation, or one of the installation's own locks, is never
+    // a value a connection needs: listed as one, a guide would tell IT to set it for the wrong
+    // reason, and a page would show it as "set".
+    if (setting.env.startsWith(SELECTION_PREFIX) || RESERVED_SETTINGS.includes(setting.env))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['env'],
+        message: `${setting.env} is not a name a setting may take: it chooses an implementation or belongs to the installation itself`,
+      });
+  });
 
 /** Starts with a capital, ends with a period, and does not repeat the vendor's name for the permission. */
 function isPlainSentence(sentence: string, vendorName: string): boolean {
@@ -266,6 +290,12 @@ function entryProblems(entry: ConnectionEntry): string[] {
 
   const absent = entry.implementations.some((impl) => impl.kind === 'absent');
   if (entry.slot === 'identity' && absent) say('sign-in cannot be absent');
+  // Critical means "cannot be switched from a page", and sign-in is the one connection that
+  // holds for: a platform admin who closed it there could not sign in to reopen it. Any other
+  // connection marked critical would have a switch nobody could use from the page.
+  if (entry.slot === 'identity' && !entry.critical)
+    say('sign-in is critical: it cannot be switched off from a page');
+  if (entry.slot !== 'identity' && entry.critical) say('only sign-in is critical');
   if (entry.slot !== null && entry.slot !== 'identity' && !absent)
     say(`a slot needs the implementation ${ABSENT_IMPLEMENTATION}`);
 
@@ -328,6 +358,19 @@ export const connectionsConfig = z
     for (const slot of repeated(file.connections.flatMap((entry) => entry.slot ?? [])))
       issue(`slot ${slot} is filled twice`);
     for (const entry of file.connections) entryProblems(entry).forEach(issue);
+    // One name is one setting of the installation, wherever it is listed: it is a secret, kept in
+    // the vault, or it is not, and two entries may not answer that differently.
+    const secretOf = new Map<string, boolean>();
+    const disagreeing = new Set<string>();
+    for (const entry of file.connections)
+      for (const impl of entry.implementations)
+        for (const setting of impl.settings ?? []) {
+          const known = secretOf.get(setting.env);
+          if (known !== undefined && known !== setting.secret) disagreeing.add(setting.env);
+          secretOf.set(setting.env, setting.secret);
+        }
+    for (const env of disagreeing)
+      issue(`setting ${env} is a secret in one place and not in another`);
   });
 export type ConnectionsConfig = z.infer<typeof connectionsConfig>;
 
@@ -337,7 +380,7 @@ export type ConnectionsConfig = z.infer<typeof connectionsConfig>;
  * derive their names here, so they cannot drift.
  */
 export function connectionSettingName(key: string): string {
-  return `PB_CONNECTION_${key.toUpperCase()}`;
+  return `${SELECTION_PREFIX}${key.toUpperCase()}`;
 }
 
 /** Which implementation a connection uses, or why none can be said. */
@@ -421,17 +464,33 @@ export interface ConnectionFacts {
   switchOn: boolean | null;
   /** The latest check on record, or null when there is none. */
   latestCheck: { outcome: CheckOutcome; checkedAt: string } | null;
-  /** The time the state is worked out at, as an ISO instant: the server's, given in, never read here. */
+  /** The time the state is worked out at, as an ISO instant with its zone: the server's, given in, never read here. */
   now: string;
   /** settings.staleAfterMinutes of the registry. */
   staleAfterMinutes: number;
 }
 
+/** An instant written with its zone (Z or an offset), to the minute at least. */
+const ZONED_INSTANT =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * An instant as milliseconds, or NaN when it cannot be read. A time that names no zone is not
+ * read: the machine reading it would take it as its own local time, and the state would then
+ * depend on where the reader runs.
+ */
+function instantMs(value: string): number {
+  return ZONED_INSTANT.test(value) ? Date.parse(value) : Number.NaN;
+}
+
 /**
  * The state of a connection, worked out and never typed in (D8). In order: not built, then not
- * connected, then off, then not checked (no check, a skipped one, or one older than
- * staleAfterMinutes at the time given), then failing, then stand-in or connected. A check counts
- * up to the limit and not a millisecond past it; a time that cannot be read counts as no check.
+ * connected, then off, then not checked (no check, a skipped one, or one further than
+ * staleAfterMinutes from the time given), then failing, then stand-in or connected. A check counts
+ * up to the limit and not a millisecond past it, on either side of the time given: a check dated
+ * a little after it is two clocks disagreeing and still counts, and one dated further ahead than
+ * the limit is a record that cannot be trusted and counts no more than one that is too old. A
+ * time that cannot be read, or that names no zone, counts as no check.
  */
 export function connectionState(facts: ConnectionFacts): ConnectionState {
   if (!facts.anythingBuilt || facts.selectedKind === null) return 'not_built';
@@ -439,16 +498,19 @@ export function connectionState(facts: ConnectionFacts): ConnectionState {
   if (facts.switchOn === false) return 'off';
   const check = facts.latestCheck;
   if (check === null || check.outcome === 'skipped') return 'unchecked';
-  const ageMs = Date.parse(facts.now) - Date.parse(check.checkedAt);
-  if (!(ageMs <= facts.staleAfterMinutes * 60_000)) return 'unchecked';
+  const apartMs = Math.abs(instantMs(facts.now) - instantMs(check.checkedAt));
+  if (!(apartMs <= facts.staleAfterMinutes * 60_000)) return 'unchecked';
   if (check.outcome === 'failed') return 'failing';
   return facts.selectedKind === 'mock' ? 'stand_in' : 'connected';
 }
 
 /* ---- What the API answers (specification section 4.5; the routes arrive in slices S9 and S11) ---- */
 
-/** An instant as the API writes it (ISO 8601, UTC). */
-const instant = z.string();
+/**
+ * An instant as the API writes it: ISO 8601 with its zone (UTC as the API writes it; an offset
+ * is read too). A word, a date alone or a time with no zone is refused.
+ */
+const instant = z.iso.datetime({ offset: true });
 
 /**
  * One recorded check (ops.connection_check). The pairs the table's constraints allow are the only

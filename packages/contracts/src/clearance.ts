@@ -23,7 +23,8 @@ type RecordedGate = keyof typeof GATE_KEYS;
 const RECORDED_GATES = Object.keys(GATE_KEYS) as RecordedGate[];
 
 /** The name PB_INSTALLATION gives an installation, and the file's key for its record. */
-export const installationName = z.string().regex(/^[a-z][a-z0-9-]{1,40}$/);
+const INSTALLATION_NAME = /^[a-z][a-z0-9-]{1,40}$/;
+export const installationName = z.string().regex(INSTALLATION_NAME);
 
 /** Who opened a gate and when: the record a reviewer of the file reads beside the gate itself. */
 export const clearanceApproval = z
@@ -51,6 +52,33 @@ export const installationClearance = z
   .strict();
 
 /**
+ * Names every object already answers to. None may name an installation: a record under
+ * __proto__ would be read as the map's prototype and vanish from the parsed file with no error,
+ * and the other two would shadow what a careless reader of the map expects to find there.
+ */
+const NAMES_OF_EVERY_OBJECT: readonly string[] = ['__proto__', 'constructor', 'prototype'];
+
+/**
+ * The names the installations map holds, read from the raw value before anything is built from
+ * it, so that no key is lost on the way: each is refused here, by name, when it is not a name an
+ * installation can have.
+ */
+const installationsMap = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return;
+    for (const name of Object.getOwnPropertyNames(value)) {
+      if (NAMES_OF_EVERY_OBJECT.includes(name) || !INSTALLATION_NAME.test(name))
+        ctx.addIssue({
+          code: 'custom',
+          path: [name],
+          message: `${name} cannot name an installation`,
+        });
+    }
+  })
+  .pipe(z.record(installationName, installationClearance));
+
+/**
  * config/data_clearance.json, read strictly. The top-level keys are the ones the file has always
  * had, and each is held to its closed value: an open gate belongs to a named installation, with
  * the approval that opened it on record.
@@ -68,7 +96,7 @@ export const dataClearance = z
     approvals: z
       .array(clearanceApproval)
       .max(0, 'The top-level record opens no gate, so it holds no approval'),
-    installations: z.record(installationName, installationClearance),
+    installations: installationsMap,
   })
   .strict()
   .superRefine((file, ctx) => {

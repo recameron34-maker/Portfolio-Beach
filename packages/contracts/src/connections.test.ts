@@ -299,6 +299,26 @@ describe('the committed connection registry', () => {
     ]);
   });
 
+  it('names the sign-in audience as an id, which is what a version 2 token carries', () => {
+    // Microsoft's access token claims reference (decision 0028, as built, S3): "In v2.0 tokens,
+    // this value is always the client ID of the API". An administrator who entered the service's
+    // address here would have every token refused for its audience.
+    const signIn = registry().connections.find((entry) => entry.key === 'sign_in')!;
+    const entra = signIn.implementations.find((impl) => impl.id === 'entra')!;
+    const audience = (entra.settings ?? []).find((s) => s.env === 'PB_ENTRA_AUDIENCE')!;
+    expect(audience.words).toMatch(/\bid\b/);
+    expect(audience.words).not.toMatch(/address/i);
+  });
+
+  it('tells IT who assigns the role groups, and that a group inside a group does not count', () => {
+    const signIn = registry().connections.find((entry) => entry.key === 'sign_in')!;
+    const entra = signIn.implementations.find((impl) => impl.id === 'entra')!;
+    const steps = (entra.connectSteps ?? []).map((step) => step.text).join(' ');
+    expect(steps).toMatch(/the install's access step does this/);
+    expect(steps).toMatch(/direct member/);
+    expect(steps).toMatch(/a group inside the group does not count/);
+  });
+
   it('carries one connection that is not built, with its reason and its licence', () => {
     const powerBi = registry().connections.find((entry) => entry.key === 'power_bi')!;
     expect(powerBi).toMatchObject({ slot: null, killSwitch: null, default: null, gate: 'G3' });
@@ -469,6 +489,63 @@ describe('what the registry contract refuses', () => {
     expect(connectionsConfig.safeParse(noGate).success).toBe(false);
   });
 
+  it('a setting named as the setting that chooses an implementation, or as the second lock', () => {
+    // PB_CONNECTION_<KEY> chooses an implementation (D2) and PB_MOCK_IDENTITY is the guard's
+    // second lock (D4): neither is ever a value a connection needs, and PB_INSTALLATION names the
+    // installation's clearance record (D24).
+    for (const env of [
+      'PB_CONNECTION_DOCUMENTS',
+      'PB_CONNECTION_SIGN_IN',
+      'PB_MOCK_IDENTITY',
+      'PB_INSTALLATION',
+    ]) {
+      const file = smallFile();
+      parts(file).impls[0]!.settings = [{ env, words: 'A folder', secret: false }];
+      expect(refused(file), env).toContain(`${env} is not a name a setting may take`);
+    }
+  });
+
+  it('one setting name said to be a secret in one place and not in another', () => {
+    const file = smallFile();
+    const { impls } = parts(file);
+    impls[0]!.settings = [{ env: 'PB_EXAMPLE_ROOT', words: 'A folder', secret: false }];
+    impls[1]!.settings = [{ env: 'PB_EXAMPLE_ROOT', words: 'The same folder', secret: true }];
+    expect(refused(file)).toMatch(
+      /setting PB_EXAMPLE_ROOT is a secret in one place and not in another/,
+    );
+
+    const agreed = smallFile();
+    parts(agreed).impls[0]!.settings = [
+      { env: 'PB_EXAMPLE_ROOT', words: 'A folder', secret: false },
+    ];
+    parts(agreed).impls[1]!.settings = [
+      { env: 'PB_EXAMPLE_ROOT', words: 'The same folder', secret: false },
+    ];
+    expect(connectionsConfig.safeParse(agreed).success).toBe(true);
+  });
+
+  it('a host given as an address in numbers', () => {
+    for (const host of ['10.0.0.1', '192.0.2.7', 'files.example.123']) {
+      const file = smallFile();
+      parts(file).impls[1]!.hosts = [host];
+      expect(refused(file), host).toMatch(/host name/);
+    }
+  });
+
+  it('a sign-in that is not critical, and a critical connection that is not sign-in', () => {
+    const documents = smallFile();
+    parts(documents).entry.critical = true;
+    expect(refused(documents)).toMatch(/documents: only sign-in is critical/);
+
+    const signIn = smallFile();
+    const { entry, impls } = parts(signIn);
+    Object.assign(entry, { key: 'sign_in', slot: 'identity', critical: false });
+    entry.implementations = impls.filter((impl) => impl.id !== 'none');
+    expect(refused(signIn)).toMatch(/sign_in: sign-in is critical/);
+    entry.critical = true;
+    expect(connectionsConfig.safeParse(signIn).success).toBe(true);
+  });
+
   it('a check that would never count, and a missing setting', () => {
     const stale = smallFile();
     stale.settings.staleAfterMinutes = 15;
@@ -500,7 +577,8 @@ describe('connectionState', () => {
       (f) =>
         f.latestCheck === null ||
         f.latestCheck.outcome === 'skipped' ||
-        Date.parse(f.now) - Date.parse(f.latestCheck.checkedAt) > f.staleAfterMinutes * 60_000,
+        Math.abs(Date.parse(f.now) - Date.parse(f.latestCheck.checkedAt)) >
+          f.staleAfterMinutes * 60_000,
     ],
     ['failing', (f) => f.latestCheck?.outcome === 'failed'],
     ['stand_in', (f) => f.selectedKind === 'mock'],
@@ -519,7 +597,11 @@ describe('connectionState', () => {
   }
 
   const random = seeded(28);
-  /** Ages of the latest check in minutes: the edges of the limit, and two hundred drawn at random up to a week. */
+  /**
+   * Ages of the latest check in minutes: the edges of the limit on both sides of the time given (a
+   * negative age is a check dated after it), a year either way, and two hundred drawn at random
+   * up to a week.
+   */
   const AGES: readonly number[] = [
     0,
     1 / 60_000,
@@ -529,6 +611,12 @@ describe('connectionState', () => {
     STALE + 1 / 60_000,
     STALE + 1,
     24 * 60,
+    365 * 24 * 60,
+    -1 / 60_000,
+    -1,
+    -STALE,
+    -(STALE + 1 / 60_000),
+    -365 * 24 * 60,
     ...Array.from({ length: 200 }, () => random() * 7 * 24 * 60),
   ];
   const KINDS: readonly (ImplementationKind | null)[] = [null, ...IMPLEMENTATION_KINDS];
@@ -563,7 +651,7 @@ describe('connectionState', () => {
       expect(state, JSON.stringify(facts)).toBe(holding[0]);
       seen.add(state);
     }
-    // 2 built x 4 kinds x 3 switches x (1 with no check + 3 outcomes x 208 ages).
+    // 2 built x 4 kinds x 3 switches x (1 with no check + 3 outcomes x 214 ages).
     expect(combinations).toBe(2 * 4 * 3 * (1 + 3 * AGES.length));
     expect([...seen].sort()).toEqual([...CONNECTION_STATES].sort());
   });
@@ -614,6 +702,33 @@ describe('connectionState', () => {
       connectionState(facts({ latestCheck: { outcome: 'passed', checkedAt: 'yesterday' } })),
     ).toBe('unchecked');
     expect(connectionState(facts({ now: 'now' }))).toBe('unchecked');
+  });
+
+  it('counts a check dated a little after the time given, and not one dated far after it', () => {
+    // Two replicas' clocks never agree to the millisecond: a check stamped by one and read by
+    // another a moment behind is still that check. One dated further ahead than the limit is a
+    // record that cannot be trusted, and it counts no more than one that is too old.
+    for (const outcome of ['passed', 'failed'] as const) {
+      const at = (age: number): ConnectionState =>
+        connectionState(facts({ latestCheck: { outcome, checkedAt: minutesBefore(age) } }));
+      const counted = outcome === 'passed' ? 'connected' : 'failing';
+      expect(at(-1 / 60_000)).toBe(counted);
+      expect(at(-STALE)).toBe(counted);
+      expect(at(-(STALE + 1 / 60_000))).toBe('unchecked');
+      expect(at(-365 * 24 * 60)).toBe('unchecked');
+    }
+  });
+
+  it('does not read a time that names no zone, which a machine would read as its own', () => {
+    const local = '2026-12-02T11:56:00';
+    expect(connectionState(facts({ latestCheck: { outcome: 'passed', checkedAt: local } }))).toBe(
+      'unchecked',
+    );
+    expect(connectionState(facts({ now: '2026-12-02T12:00:00' }))).toBe('unchecked');
+    expect(connectionState(facts({ now: '2026-12-02' }))).toBe('unchecked');
+    // An offset is a zone: the same instant written two ways reads the same.
+    const check = { outcome: 'passed', checkedAt: '2026-12-02T12:56:00+01:00' } as const;
+    expect(connectionState(facts({ latestCheck: check }))).toBe('connected');
   });
 
   it('takes the time as a fact and never reads a clock', () => {
@@ -742,6 +857,14 @@ describe('what the API answers about a connection', () => {
       connectionCheck.safeParse({ ...check, outcome: 'failed', reason: 'not_connected' }).success,
     ).toBe(false);
     expect(connectionCheck.safeParse({ ...check, latencyMs: 600_001 }).success).toBe(false);
+    // A time is an instant with its zone, or it is refused: never a word, never a local time.
+    for (const time of ['yesterday', '2026-12-02', '2026-12-02T11:56:00']) {
+      expect(connectionCheck.safeParse({ ...check, checkedAt: time }).success, time).toBe(false);
+      expect(connectionCheck.safeParse({ ...check, newestItemAt: time }).success, time).toBe(false);
+    }
+    expect(
+      connectionCheck.safeParse({ ...check, newestItemAt: '2026-12-02T12:56:00+01:00' }).success,
+    ).toBe(true);
     expect(connectionCheck.safeParse({ ...check, trigger: 'cron' }).success).toBe(false);
   });
 
@@ -753,6 +876,7 @@ describe('what the API answers about a connection', () => {
     expect(connectionList.safeParse({ ...list, counts: short }).success).toBe(false);
     const { asOf: _asOf, ...timeless } = list;
     expect(connectionList.safeParse(timeless).success).toBe(false);
+    expect(connectionList.safeParse({ ...list, asOf: 'now' }).success).toBe(false);
   });
 
   it('says of a setting only its words and whether it is set', () => {

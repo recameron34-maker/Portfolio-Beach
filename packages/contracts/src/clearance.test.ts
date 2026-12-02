@@ -143,6 +143,27 @@ describe('what the clearance contract refuses', () => {
     expect(refused(extra)).toMatch(/Unrecognized key/);
   });
 
+  it('an installation named with a word every object already answers to, and never silently', () => {
+    // Read from JSON text, as the file is: written as an object literal, __proto__ would set the
+    // prototype of the map and not a key of it. A record under such a name once vanished from the
+    // parsed file with no error, so each case opens a gate to show what would have been lost.
+    const record = JSON.stringify({
+      syntheticOnly: false,
+      ...CLOSED,
+      G0_transferAndToolingApproved: true,
+      approvals: [{ gate: 'G0', approvedBy: 'Example IT security', approvedOn: '2026-12-01' }],
+    });
+    const empty = JSON.stringify(committed());
+    expect(empty).toContain('"installations":{}');
+    for (const name of ['__proto__', 'constructor', 'prototype']) {
+      const file = JSON.parse(
+        empty.replace('"installations":{}', `"installations":{"${name}":${record}}`),
+      ) as { installations: object };
+      expect(Object.getOwnPropertyNames(file.installations), name).toEqual([name]);
+      expect(refused(file), name).toContain(`${name} cannot name an installation`);
+    }
+  });
+
   it('an installation name or an approval of the wrong shape', () => {
     const named = withInstallations() as { installations: Record<string, unknown> };
     named.installations['Example Live'] = named.installations['example-live'];

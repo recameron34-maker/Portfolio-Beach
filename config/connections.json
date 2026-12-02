@@ -53,7 +53,7 @@
             },
             {
               "env": "PB_ENTRA_AUDIENCE",
-              "words": "The address the service is registered under in the tenant",
+              "words": "The service's own registration, by its id",
               "secret": false
             },
             {
@@ -105,7 +105,7 @@
             },
             {
               "who": "it_admin",
-              "text": "Give each person, or their group, a role of the product. Giving a role to a group needs Microsoft Entra ID P1 or P2."
+              "text": "Give each person, or their group, a role of the product (the install's access step does this for the groups in the values file). A person must be a direct member of the group: a group inside the group does not count. Giving a role to a group needs Microsoft Entra ID P1 or P2."
             }
           ]
         }
