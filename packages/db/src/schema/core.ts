@@ -138,8 +138,8 @@ export const commitment = core.table('commitment', {
   currency: char('currency', { length: 3 }).notNull().default('USD'),
   commitmentDate: date('commitment_date').notNull(),
   sideLetterFlags: jsonb('side_letter_flags').notNull().default({}),
-  /** The position that carries the mark of a pooled commitment (migration 0025); null when it has none. */
-  positionId: uuid('position_id'),
+  /** The position that carries the mark of a pooled commitment (migration 0025); null when it has none. One commitment at most names a position. */
+  positionId: uuid('position_id').unique(),
   ...standardColumns,
 });
 

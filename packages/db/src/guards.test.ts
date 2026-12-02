@@ -1906,6 +1906,48 @@ describe('database guards', () => {
       );
     });
 
+    it('a position a commitment names keeps its deal type, its vehicle and its fund', async () => {
+      // The pooled commitment names the matching position (the test above). The guard of the
+      // commitment judged that position once; the position cannot be changed into another behind it.
+      const change = (set: string): Promise<void> =>
+        asOps((tx) =>
+          tx.execute(sql.raw(`update core.investment set ${set} where id = '${positionMatching}'`)),
+        );
+      const named = /a position a commitment names keeps its deal type, its vehicle and its fund/;
+      await expectDbRejection(change("deal_type = 'deal_type.co_invest_equity'"), named);
+      await expectDbRejection(change(`vehicle_id = '${vehicleOther}'`), named);
+      await expectDbRejection(change(`sponsor_fund_id = '${ids.sponsorFundCredit}'`), named);
+      await expectDbRejection(change('sponsor_fund_id = null'), named);
+      // The owner is refused as well, and so is taking the position off the record.
+      await expectDbRejection(
+        handle.exec(
+          `update core.investment set deal_type = 'deal_type.private_credit' where id = '${positionMatching}'`,
+        ),
+        named,
+      );
+      await expectDbRejection(
+        handle.exec(`delete from core.investment where id = '${positionMatching}'`),
+        /commitment_position_id_fkey/,
+      );
+      // Writing the three as they are is no change, and every other field stays free.
+      await change(
+        `deal_type = 'deal_type.primary_fund', vehicle_id = '${ids.vehicle}', sponsor_fund_id = '${ids.sponsorFund}'`,
+      );
+      await change("exit_date = '2025-06-30', is_active = false");
+      await change('exit_date = null, is_active = true');
+      // A position no commitment names is not the guard's business: the other fund position moves
+      // to the first vehicle and back.
+      const other = (set: string): Promise<void> =>
+        asOps((tx) =>
+          tx.execute(
+            sql.raw(`update core.investment set ${set} where id = '${positionOtherVehicle}'`),
+          ),
+        );
+      await other(`vehicle_id = '${ids.vehicle}'`);
+      await other(`vehicle_id = '${vehicleOther}'`);
+      expect(await positionOf(ids.commitmentPooled)).toBe(positionMatching);
+    });
+
     it('a commitment may give its position up, and a commitment with none is never checked', async () => {
       await asOps((tx) =>
         tx.execute(

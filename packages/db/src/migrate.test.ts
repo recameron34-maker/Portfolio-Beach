@@ -731,6 +731,19 @@ describe('migrations', () => {
       "select p.prosecdef as definer from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'core' and p.proname = 'commitment_position_guard'",
     );
     expect(guard).toEqual([{ definer: false }]);
+    // The other side of the rule: a position a commitment names keeps the three facts the guard
+    // judged. It too runs with the rights of the writer, who reads the commitment of any position
+    // the write policy admits (every table it would read as a definer is under forced security).
+    const positionSide = await handle.query<{ def: string; definer: boolean }>(
+      `select pg_get_triggerdef(t.oid) as def, p.prosecdef as definer
+       from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+       where t.tgrelid = 'core.investment'::regclass and t.tgname = 'investment_commitment_guard'`,
+    );
+    expect(positionSide).toHaveLength(1);
+    expect(positionSide[0]?.def).toContain(
+      'BEFORE UPDATE OF deal_type, vehicle_id, sponsor_fund_id ON core.investment FOR EACH ROW',
+    );
+    expect(positionSide[0]?.definer).toBe(false);
     // The read policy keeps the client rule of migration 0006 and gains the wall of the position;
     // the write policies are the ones migration 0006 made.
     const policies = await handle.query<{ policyname: string; cmd: string; qual: string }>(

@@ -10,6 +10,15 @@
 -- another deal type, vehicle or fund. It runs with the rights of whoever writes, so a position
 -- the writer may not see reads as not on record, and it is checked again when the client,
 -- vehicle or fund of a commitment that names a position changes.
+-- The rule holds from the position's side too: while a commitment names a position, the
+-- position keeps the three facts the guard judged (its deal type, its vehicle and its fund), so
+-- it cannot be turned into another kind of position, moved to another vehicle or put in another
+-- fund behind the commitment. A second trigger, on core.investment, refuses that change; taking
+-- the position off the record is refused by the foreign key. A commitment may still give its
+-- position up, and then the position is free. That trigger also runs with the rights of the
+-- writer: whoever the write policy of core.investment admits is inside the wall of the position
+-- and so reads the commitment that names it (the read policy below), and a function that read as
+-- its owner would read nothing, every table here being under forced row-level security.
 -- The wall: a commitment that names a position is read only by whoever may see that position
 -- (pb.can_see_walled; the system actor passes as everywhere, migration 0008). The read policy
 -- gains that one clause and loses nothing, so no row read today is read by anyone else or hidden
@@ -26,7 +35,8 @@
 -- whole row as an image, so it holds the column with no change of its own.
 -- Rollback note: put the four labels back ('Primary fund commitment', 'Private credit',
 -- 'Private credit vehicle', 'Par plus accrued (credit)'); recreate read_visible on
--- core.commitment as migration 0006 wrote it; drop the trigger and its function, then the column.
+-- core.commitment as migration 0006 wrote it; drop the two triggers and their functions, then
+-- the column.
 
 alter table core.commitment
   add column position_id uuid unique references core.investment (id);
@@ -72,6 +82,25 @@ end $$;
 create trigger commitment_position_guard
   before insert or update of position_id, client_id, vehicle_id, sponsor_fund_id on core.commitment
   for each row execute function core.commitment_position_guard();
+
+create or replace function core.investment_commitment_guard() returns trigger
+language plpgsql as $$
+begin
+  if new.deal_type is not distinct from old.deal_type
+    and new.vehicle_id is not distinct from old.vehicle_id
+    and new.sponsor_fund_id is not distinct from old.sponsor_fund_id then
+    return new;
+  end if;
+  if exists (select 1 from core.commitment c where c.position_id = old.id) then
+    raise exception 'a position a commitment names keeps its deal type, its vehicle and its fund'
+      using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+
+create trigger investment_commitment_guard
+  before update of deal_type, vehicle_id, sponsor_fund_id on core.investment
+  for each row execute function core.investment_commitment_guard();
 
 drop policy read_visible on core.commitment;
 create policy read_visible on core.commitment for select to pb_app
