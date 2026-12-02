@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
-import { capitalNoticePageFixture, ID } from '../../test/fixtures.js';
+import { capitalNoticePageFixture, ID, noticeFixture } from '../../test/fixtures.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import {
   creditDetailFixture,
@@ -8,6 +8,8 @@ import {
   DEAL_PATHS,
   dealDetailFixture,
   dealNoticePageFixture,
+  FUND_COMMITMENT_ID,
+  fundDetailFixture,
 } from '../../test/fixtures-deal.js';
 import { renderWithQuery } from '../../test/render.js';
 import { CapitalTab } from './CapitalTab.js';
@@ -81,6 +83,49 @@ describe('capital activity tab', () => {
     renderWithQuery(<CapitalTab />);
     expect(await screen.findByRole('group', { name: 'Funded' })).toHaveTextContent('$9.9M');
     expect(await screen.findByText('No capital notices for this position')).toBeInTheDocument();
+  });
+
+  it('a fund position: Called, not Invested capital, and the notices of its commitment', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+      [DEAL_PATHS.notices]: ok(
+        capitalNoticePageFixture([
+          noticeFixture({
+            investmentId: null,
+            investmentNumber: null,
+            companyName: null,
+            commitmentId: FUND_COMMITMENT_ID,
+            sponsorFundName: 'Samphire Direct Lending Fund II',
+          }),
+        ]),
+      ),
+    });
+    renderWithQuery(<CapitalTab />);
+    const tiles = await screen.findByTestId('deal-capital-tiles');
+    expect(
+      within(tiles)
+        .getAllByRole('group')
+        .map((g) => g.getAttribute('aria-label')),
+    ).toEqual(['Called', 'Distributions']);
+    expect(within(tiles).getByRole('group', { name: 'Called' })).toHaveTextContent('$23.5M');
+    const table = await screen.findByRole('table', { name: 'Capital notices' });
+    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(1);
+    expect(screen.getByTestId('deal-notices')).toHaveTextContent('1 notice, latest due date first');
+  });
+
+  it('a fund position with no notice says whose notices are listed here', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+      [DEAL_PATHS.notices]: ok(capitalNoticePageFixture([])),
+    });
+    renderWithQuery(<CapitalTab />);
+    expect(
+      await screen.findByText("No capital notices on this fund's commitment"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Calls and distributions on the fund's commitment appear here."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('No capital notices for this position')).not.toBeInTheDocument();
   });
 
   it('falls back to the cash flows on record, newest first, while the notices list answers 501', async () => {

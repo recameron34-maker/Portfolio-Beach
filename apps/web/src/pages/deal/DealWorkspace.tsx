@@ -23,6 +23,7 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint, isFundPosition } from '../../lib/labels.js';
+import { isOverCalled } from '../capital/notices.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -60,12 +61,16 @@ function DealBanner({ detail: d }: { detail: InvestmentDetail }): ReactNode {
 /** The commitment of a fund position as the workspace holds it: its row, or why there is none. */
 type FundCommitment = { row: FundCommitmentRow } | { missing: string };
 
+/** Why Called and Unfunded are empty on a commitment that has its row: nothing is approved yet. */
+const NO_FLOWS_YET = 'No approved cash flows on this commitment yet';
+
 /**
  * Stat tiles every tab shares. Equity: invested capital, current NAV, gross MOIC and gross IRR.
  * A direct loan (docs/06 section 2): funded, par, fair value, current yield and gross IRR. A fund
  * commitment's position: committed, called and unfunded, each the figure of its commitment's own
  * row, and the NAV its Locked mark gives. A figure the row cannot give shows the placeholder with
- * the reason, never a zero.
+ * the reason, never a zero, and an unfunded figure below zero carries the over-called word, as on
+ * the Commitments board.
  */
 function DealTiles({
   detail: d,
@@ -84,6 +89,11 @@ function DealTiles({
   if (commitment !== null) {
     const row = 'row' in commitment ? commitment.row : null;
     const hint = (words: string): string => ('missing' in commitment ? commitment.missing : words);
+    // A figure of the flows is empty until a cash flow is approved: the tile says so, in place of
+    // the words that describe a figure that is there.
+    const ofFlows = (figure: string | null, words: string): string =>
+      hint(figure === null ? NO_FLOWS_YET : words);
+    const overCalled = row !== null && isOverCalled(row);
     return (
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
         <StatTile
@@ -94,12 +104,17 @@ function DealTiles({
         <StatTile
           label="Called"
           value={formatMoneyM(row?.called ?? null)}
-          hint={hint('Contributions to date')}
+          hint={ofFlows(row?.called ?? null, 'Contributions to date')}
         />
         <StatTile
           label="Unfunded"
           value={formatMoneyM(row?.unfunded ?? null)}
-          hint={hint('Committed less called, plus recallable')}
+          hint={
+            overCalled
+              ? 'Over-called: called beyond the commitment amount'
+              : ofFlows(row?.unfunded ?? null, 'Committed less called, plus recallable')
+          }
+          tone={overCalled ? 'watch' : undefined}
         />
         <StatTile label="NAV" value={formatMoneyM(d.nav)} hint={navHint} />
       </div>
@@ -149,10 +164,15 @@ export function DealWorkspace(): ReactNode {
   // previous key's data would show one position's figures under another position's address.
   const q = useQuery(investmentQuery(id));
   // A fund commitment's position shows its commitment's figures, so the list of commitments is
-  // read for it and for no other position. A failed read is not tried again while the page
-  // waits: the tiles say the figures could not load and the rest of the workspace stands.
+  // read for it and for no other position, and not for a fund position no commitment is linked
+  // to. A failed read is not tried again while the page waits: the tiles say the figures could
+  // not load and the rest of the workspace stands.
   const isFund = q.data !== undefined && isFundPosition(q.data);
-  const commitments = useQuery({ ...commitmentsQuery, enabled: isFund, retry: false });
+  const commitments = useQuery({
+    ...commitmentsQuery,
+    enabled: isFund && q.data.commitmentId !== null,
+    retry: false,
+  });
   if (q.isPending || commitments.isLoading) return <PageSkeleton tiles={4} rows={6} />;
   // A 404 or 403 hides the position even when a refetch fails over cached data: after an
   // identity change the cache may still hold what the previous user was allowed to see.
@@ -167,13 +187,17 @@ export function DealWorkspace(): ReactNode {
     return <ErrorState title="Could not load this position" detail={q.error.message} />;
   const d = q.data;
   const row = commitments.data?.items.find((c) => c.id === d.commitmentId);
+  // Whoever reads a position may read the commitment linked to it, so a row that is not there is
+  // never a matter of access: no commitment is linked, the list failed, or the row is not on it.
   const commitment: FundCommitment | null = !isFund
     ? null
-    : row !== undefined
-      ? { row }
-      : commitments.isError
-        ? { missing: 'Commitments could not load' }
-        : { missing: 'Its commitment is not in the list you can read' };
+    : d.commitmentId === null
+      ? { missing: 'No commitment is linked to this position' }
+      : row !== undefined
+        ? { row }
+        : commitments.isError
+          ? { missing: 'Commitments could not load' }
+          : { missing: 'Its commitment is not on the commitments list' };
   return (
     <>
       <DealBanner detail={d} />

@@ -15,6 +15,7 @@ import {
   defaultOutlookFixture,
   ENTRY_SNAPSHOT,
   equityPerformanceFixture,
+  fundDetailFixture,
   outlookFixture,
 } from '../../test/fixtures-deal.js';
 import { rolePrincipal, sentRequests } from '../../test/fixtures-valuations.js';
@@ -700,5 +701,46 @@ describe('performance tab, unavailable', () => {
     expect(await screen.findByTestId('error-state')).toHaveTextContent(
       'Performance history could not load',
     );
+  });
+});
+
+describe('performance tab of a fund position', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('shows no company section: one note with the way to its commitment, and the outlook', async () => {
+    mockApi(
+      routes(['viewer'], {
+        [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+        [DEAL_PATHS.outlook]: ok(defaultOutlookFixture()),
+      }),
+    );
+    renderWithQuery(<PerformanceTab />);
+
+    const note = await screen.findByTestId('deal-fund-performance');
+    expect(note).toHaveTextContent(
+      'A fund commitment holds no company figures: no growth since entry, no quarterly series and no sponsor base case.',
+    );
+    expect(within(note).getByRole('link', { name: 'Open commitments' })).toHaveAttribute(
+      'href',
+      '/capital-activity/commitments',
+    );
+    expect(await screen.findByTestId('outlook-card')).toBeInTheDocument();
+    // Nothing of a company's view, and no link that would jump to a section that is not there.
+    for (const id of [
+      'deal-since-entry',
+      'deal-quarterly',
+      'deal-highlights',
+      'deal-underwriting',
+      'deal-value-creation',
+      'deal-credit-terms',
+    ])
+      expect(screen.queryByTestId(id), id).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'On this tab' })).not.toBeInTheDocument();
+    // The company figures are not asked for: a fund position has none.
+    expect(sentRequests().map(([url]) => url)).not.toContain(DEAL_PATHS.performance);
+    expect(document.body.textContent).not.toContain(EM_DASH);
   });
 });

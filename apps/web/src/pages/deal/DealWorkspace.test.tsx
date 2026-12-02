@@ -196,7 +196,8 @@ describe('deal workspace', () => {
   });
 
   it('shows the placeholder, never a zero, when the commitment of a fund position cannot be read', async () => {
-    // The list answers without the position's commitment (a reader who may not see it).
+    // The list answers without the position's commitment. Whoever reads the position may read
+    // its commitment, so the reason is not about access: the row is simply not on the list.
     mockApi({
       [DEAL_PATHS.detail]: ok(fundDetailFixture({ nav: null, navDate: null })),
       [COMMITMENTS]: ok(commitmentListFixture()),
@@ -205,9 +206,10 @@ describe('deal workspace', () => {
     const tiles = await screen.findByTestId('deal-tiles');
     for (const name of ['Committed', 'Called', 'Unfunded']) {
       const tile = within(tiles).getByRole('group', { name });
-      expect(tile).toHaveTextContent(`${name}-Its commitment is not in the list you can read`);
+      expect(tile).toHaveTextContent(`${name}-Its commitment is not on the commitments list`);
       expect(tile).not.toHaveTextContent('$');
     }
+    expect(tiles).not.toHaveTextContent('you can read');
     expect(within(tiles).getByRole('group', { name: 'NAV' })).toHaveTextContent(
       'NAV-No Locked valuation',
     );
@@ -224,6 +226,67 @@ describe('deal workspace', () => {
         `${name}-Commitments could not load`,
       );
     expect(within(failed).getByRole('group', { name: 'NAV' })).toHaveTextContent('$22.2M');
+  });
+
+  it('says so when no commitment is linked to a fund position, and does not ask for the list', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture({ commitmentId: null })),
+      [COMMITMENTS]: ok(withFundCommitment()),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    for (const name of ['Committed', 'Called', 'Unfunded']) {
+      const tile = within(tiles).getByRole('group', { name });
+      expect(tile).toHaveTextContent(`${name}-No commitment is linked to this position`);
+      expect(tile).not.toHaveTextContent('$');
+    }
+    expect(within(tiles).getByRole('group', { name: 'NAV' })).toHaveTextContent('$22.2M');
+    expect(requested()).not.toContain(COMMITMENTS);
+  });
+
+  it('says why Called and Unfunded are empty on a commitment with no approved cash flow', async () => {
+    const list = withFundCommitment();
+    mockApi({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture({ invested: null, distributions: null })),
+      [COMMITMENTS]: ok({
+        ...list,
+        items: list.items.map((c) =>
+          c.id === FUND_COMMITMENT_ID
+            ? { ...c, called: null, distributed: null, recallable: null, unfunded: null }
+            : c,
+        ),
+      }),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Committed' })).toHaveTextContent(
+      '$40.0MDated Mar 15, 2024',
+    );
+    for (const name of ['Called', 'Unfunded'])
+      expect(within(tiles).getByRole('group', { name })).toHaveTextContent(
+        `${name}-No approved cash flows on this commitment yet`,
+      );
+  });
+
+  it('marks the Unfunded tile of a commitment called beyond its amount, as the Commitments board does', async () => {
+    const list = withFundCommitment();
+    mockApi({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+      [COMMITMENTS]: ok({
+        ...list,
+        items: list.items.map((c) =>
+          c.id === FUND_COMMITMENT_ID
+            ? { ...c, called: '40427000', recallable: '0', unfunded: '-427000' }
+            : c,
+        ),
+      }),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const unfunded = within(await screen.findByTestId('deal-tiles')).getByRole('group', {
+      name: 'Unfunded',
+    });
+    expect(unfunded).toHaveTextContent('-$0.4MOver-called: called beyond the commitment amount');
+    expect(unfunded).toHaveAttribute('data-tone', 'watch');
   });
 
   it('asks for the commitments only for a fund position', async () => {
