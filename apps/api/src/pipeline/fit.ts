@@ -15,6 +15,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { eq } from 'drizzle-orm';
 import { configDecimal, configError } from '../common/definitions.js';
+import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import { loadCommitmentRows } from '../portfolio/commitments.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 import { pooledPositionMetrics } from '../portfolio/metrics.js';
@@ -163,10 +164,18 @@ export async function loadOpportunityFit(
   if (deal.sponsorFundId !== null && funds.has(deal.sponsorFundId)) commitment = 'fund';
   else if (funds.size > 0) commitment = 'otherFund';
 
-  // Size against the held positions of the deal's own type.
-  const sizes = held
-    .filter((p) => p.row.dealType === deal.dealType && p.summary.invested !== null)
-    .map((p) => p.summary.invested ?? '0');
+  // Size against the held positions of the deal's own type: what each has paid in. A deal that
+  // would be a fund commitment is set against what we commit to funds instead, the amounts of
+  // the pooled commitments that have a position: a fund position's paid-in is a part of its
+  // commitment drawn so far, which is another quantity (decision 0027).
+  const sizes =
+    deal.dealType === FUND_COMMITMENT_DEAL_TYPE
+      ? (await loadCommitmentRows(tx, asOf))
+          .filter((c) => c.positionId !== null)
+          .map((c) => c.amount)
+      : held
+          .filter((p) => p.row.dealType === deal.dealType && p.summary.invested !== null)
+          .map((p) => p.summary.invested ?? '0');
   const typical = median(sizes);
   const medianPosition = toDecimalString(typical);
   const comparable = deal.currency === BOOK_CURRENCY ? deal.targetCommitment : null;

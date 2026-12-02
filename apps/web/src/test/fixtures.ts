@@ -80,6 +80,8 @@ export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): I
     grossMoic: '4.2898550725',
     grossIrr: '0.25',
     irrFlag: null,
+    commitmentId: null,
+    fundStrategy: null,
     calcVersion: '0.1.0',
     ...overrides,
   };

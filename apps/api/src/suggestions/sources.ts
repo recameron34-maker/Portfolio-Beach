@@ -28,6 +28,7 @@ import type {
   SuggestionSources,
 } from '@pb/workflows';
 import { APPROVED } from '../intake/promote.js';
+import { loadPositionFlows } from '../portfolio/loaders.js';
 import { fieldKeyOf } from './settings.js';
 import type { SuggestionSchemas } from './settings.js';
 
@@ -39,8 +40,8 @@ export type { RunBehind } from '@pb/workflows';
  * derivation, the caller for a read (every table here follows the position's wall, so a reader
  * who can see the suggestion can see what it was worked out from, and nobody else can).
  *
- * - The position, its valuation versions, its approved cash flows and its approved quarters
- *   (never an entry snapshot).
+ * - The position, its valuation versions, its approved cash flows (for a fund position, those of
+ *   its commitment) and its approved quarters (never an entry snapshot).
  * - The statement on hand: the latest approved run of a capital account statement of the
  *   position whose own period end is the quarter, with the lines a person accepted or typed. A
  *   line nobody decided is not on hand: nothing is suggested from a value no person stood behind.
@@ -244,16 +245,11 @@ export async function gatherSources(
     .where(eq(valuation.investmentId, investmentId))
     .orderBy(asc(valuation.periodEnd), desc(valuation.version));
 
-  const flows = await tx
-    .select({
-      date: schema.cashFlow.flowDate,
-      flowType: schema.cashFlow.flowType,
-      amount: schema.cashFlow.amount,
-    })
-    .from(schema.cashFlow)
-    .where(
-      and(eq(schema.cashFlow.investmentId, investmentId), eq(schema.cashFlow.status, APPROVED)),
-    );
+  // The one reader of a position's flows (decision 0027): a fund position's contributions are its
+  // commitment's, so the statement's contributions to date are checked against those.
+  const flows = ((await loadPositionFlows(tx, [investmentId])).get(investmentId) ?? []).map(
+    (flow) => ({ date: flow.flowDate, flowType: flow.flowType, amount: flow.amount }),
+  );
 
   const quarters: LoadedQuarter[] = await tx
     .select({

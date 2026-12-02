@@ -3,6 +3,7 @@ import type { SQL } from 'drizzle-orm';
 import type { CompanyHq, InvestmentSummary } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { FUND_COMMITMENT_DEAL_TYPE } from './commitment-position.js';
 import { positionMetrics } from './metrics.js';
 import type { FlowRow, ValuationRow } from './metrics.js';
 
@@ -28,6 +29,10 @@ export interface InvestmentBaseRow {
   sponsorId: string;
   sponsorFundId: string | null;
   companyId: string;
+  /** The strategy of the position's fund, whatever the deal type; only a fund position answers it (summarizeInvestment). */
+  sponsorFundStrategy: string | null;
+  /** The pooled commitment that names this position as its own (core.commitment.position_id); null for every other position. */
+  commitmentId: string | null;
 }
 
 export const INVESTMENT_SELECT = {
@@ -51,6 +56,8 @@ export const INVESTMENT_SELECT = {
   sponsorId: schema.sponsor.id,
   sponsorFundId: schema.investment.sponsorFundId,
   companyId: schema.portfolioCompany.id,
+  sponsorFundStrategy: schema.sponsorFund.strategy,
+  commitmentId: schema.commitment.id,
 };
 
 /*
@@ -91,22 +98,40 @@ export async function loadInvestmentRows(
     .innerJoin(schema.sponsor, eq(schema.sponsor.id, schema.investment.sponsorId))
     .innerJoin(schema.vehicle, eq(schema.vehicle.id, schema.investment.vehicleId))
     .leftJoin(schema.sponsorFund, eq(schema.sponsorFund.id, schema.investment.sponsorFundId))
+    // One commitment at most names a position (the column is unique), so no row is doubled.
+    .leftJoin(schema.commitment, eq(schema.commitment.positionId, schema.investment.id))
     .where(options.where)
     .orderBy(asc(schema.investment.investmentNumber));
   return options.limit === undefined ? query : query.limit(options.limit);
 }
 
-/** Approved cash flows (by date) and every valuation version (by period, version) for a set of investments, batched. */
-export async function loadFlowsAndValuations(
+/**
+ * The approved cash flows of a set of positions, oldest first: the one reader of a position's
+ * flows (docs/08 section 13, decision 0027). A position's flows are those keyed by it
+ * (investment_id) and, for a fund commitment's position, those keyed by the commitment that names
+ * it (commitment_id): the calls and distributions of a fund are booked on the commitment, and the
+ * position that carries its mark reads them as its own. A flow keyed both ways counts once.
+ *
+ * Row-level security decides what is read: a flow keyed by a commitment is visible through the
+ * commitment, which follows the wall of its position (migration 0025).
+ */
+export async function loadPositionFlows(
   tx: Tx,
   ids: readonly string[],
-): Promise<{ flows: Map<string, FlowRow[]>; valuations: Map<string, ValuationRow[]> }> {
+): Promise<Map<string, FlowRow[]>> {
   const flows = new Map<string, FlowRow[]>();
-  const valuations = new Map<string, ValuationRow[]>();
-  if (ids.length === 0) return { flows, valuations };
+  if (ids.length === 0) return flows;
+  const named = await tx
+    .select({ id: schema.commitment.id, positionId: schema.commitment.positionId })
+    .from(schema.commitment)
+    .where(inArray(schema.commitment.positionId, [...ids]));
+  const positionOf = new Map<string, string>();
+  for (const c of named) if (c.positionId !== null) positionOf.set(c.id, c.positionId);
+  const byPosition = inArray(schema.cashFlow.investmentId, [...ids]);
   const flowRows = await tx
     .select({
       investmentId: schema.cashFlow.investmentId,
+      commitmentId: schema.cashFlow.commitmentId,
       flowDate: schema.cashFlow.flowDate,
       flowType: schema.cashFlow.flowType,
       amount: schema.cashFlow.amount,
@@ -114,19 +139,40 @@ export async function loadFlowsAndValuations(
     .from(schema.cashFlow)
     .where(
       and(
-        inArray(schema.cashFlow.investmentId, [...ids]),
+        // With no commitment naming any of the positions the query is the one it always was.
+        positionOf.size === 0
+          ? byPosition
+          : or(byPosition, inArray(schema.cashFlow.commitmentId, [...positionOf.keys()])),
         eq(schema.cashFlow.status, 'record_status.approved'),
       ),
     )
     .orderBy(asc(schema.cashFlow.flowDate));
+  const wanted = new Set(ids);
   for (const f of flowRows) {
-    if (f.investmentId === null) continue;
-    (flows.get(f.investmentId) ?? flows.set(f.investmentId, []).get(f.investmentId))!.push({
-      flowDate: f.flowDate,
-      flowType: f.flowType,
-      amount: f.amount,
-    });
+    // The positions a row belongs to: the one it is keyed by, and the one its commitment names.
+    // A row keyed both ways to one position names it twice and is counted once.
+    const owners = new Set<string>();
+    if (f.investmentId !== null && wanted.has(f.investmentId)) owners.add(f.investmentId);
+    const through = f.commitmentId === null ? undefined : positionOf.get(f.commitmentId);
+    if (through !== undefined) owners.add(through);
+    for (const owner of owners) {
+      const row = { flowDate: f.flowDate, flowType: f.flowType, amount: f.amount };
+      const list = flows.get(owner);
+      if (list === undefined) flows.set(owner, [row]);
+      else list.push(row);
+    }
   }
+  return flows;
+}
+
+/** Approved cash flows (by date) and every valuation version (by period, version) for a set of investments, batched. */
+export async function loadFlowsAndValuations(
+  tx: Tx,
+  ids: readonly string[],
+): Promise<{ flows: Map<string, FlowRow[]>; valuations: Map<string, ValuationRow[]> }> {
+  const valuations = new Map<string, ValuationRow[]>();
+  if (ids.length === 0) return { flows: new Map(), valuations };
+  const flows = await loadPositionFlows(tx, ids);
   const valRows = await tx
     .select({
       investmentId: schema.valuation.investmentId,
@@ -176,6 +222,7 @@ export function summarizeInvestment(
   const {
     sponsorFundId: _f,
     companyId: _c,
+    sponsorFundStrategy,
     hqCity,
     hqCountry,
     hqLatitude,
@@ -184,6 +231,8 @@ export function summarizeInvestment(
   } = row;
   return {
     ...base,
+    // The fund's strategy is a fact of the position only where the position is the fund itself.
+    fundStrategy: row.dealType === FUND_COMMITMENT_DEAL_TYPE ? sponsorFundStrategy : null,
     hq: headOffice(hqCity, hqCountry, hqLatitude, hqLongitude),
     vintage: Number(row.entryDate.slice(0, 4)),
     ...positionMetrics(flows, valuations, asOf, row.isActive, row.exitDate),

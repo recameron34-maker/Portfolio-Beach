@@ -210,6 +210,14 @@ export const investmentSummary = z.object({
       'no_valuation',
     ])
     .nullable(),
+  /**
+   * For a fund commitment's position (decision 0027): the pooled commitment that names it, whose
+   * approved cash flows are the position's own, and the strategy of the fund it is in. Both are
+   * null for every other position, and default to null on parse so answers recorded before the
+   * field existed still read.
+   */
+  commitmentId: uuid.nullable().default(null),
+  fundStrategy: z.string().nullable().default(null),
   calcVersion: z.string(),
 });
 export type InvestmentSummary = z.infer<typeof investmentSummary>;
@@ -454,6 +462,14 @@ export type AnalyticsSummary = z.infer<typeof analyticsSummary>;
 
 /* ---- Vehicles, commitments, clients (M17, decision 0004) ---- */
 
+/**
+ * Why a commitment shows no value of ours: it has no position yet, it is a client's separate
+ * account (no mark is kept for a client-directed commitment yet), or its position has no Locked
+ * mark on or before the as-of date.
+ */
+export const commitmentMarkReason = z.enum(['no_position', 'client_directed', 'no_locked_mark']);
+export type CommitmentMarkReason = z.infer<typeof commitmentMarkReason>;
+
 export const fundCommitmentRow = z.object({
   id: uuid,
   vehicleId: uuid,
@@ -473,6 +489,17 @@ export const fundCommitmentRow = z.object({
   recallable: decimalString.nullable(),
   unfunded: decimalString.nullable(),
   commitmentDate: isoDate,
+  /**
+   * The position that carries the commitment's mark (docs/03 section 2, decision 0027) with its
+   * number, and our value in the fund: the position's latest Locked mark on or before the as-of
+   * date (docs/08 rule 13.2). Without a mark `markReason` says why, and the value is null, never
+   * 0. All five default to null on parse so answers recorded before the fields existed still read.
+   */
+  positionId: uuid.nullable().default(null),
+  investmentNumber: z.string().nullable().default(null),
+  nav: decimalString.nullable().default(null),
+  navDate: isoDate.nullable().default(null),
+  markReason: commitmentMarkReason.nullable().default(null),
 });
 export type FundCommitmentRow = z.infer<typeof fundCommitmentRow>;
 

@@ -7,7 +7,7 @@ import type { LinkResult } from '../linking.js';
 import { IntakeSettingsError } from '../settings.js';
 import { finding } from '../types.js';
 import type { Finding, Rule } from '../types.js';
-import { digitsOf } from './accounting.js';
+import { digitsOf, fundPositionRefusal, isFundPosition } from './accounting.js';
 
 /*
  * The weekly report values (docs/04 M2 weekly-report-intake, decision 0010): a four-column file
@@ -521,6 +521,21 @@ const WK_XREF_04: WeeklyRule = {
         )
       : null,
 };
+// A fund commitment is valued from the manager's statement of our capital account, read and
+// approved as a document (decision 0027): a value for it is never typed in weekly, so the row is
+// refused in the words the accounting import uses.
+const WK_XREF_05: WeeklyRule = {
+  id: 'WK-XREF-05',
+  category: 'cross_entity',
+  severity: 'error',
+  title: 'The linked investment is not a fund commitment, whose value comes from its statement',
+  check: ({ link }) =>
+    link.investment !== null && isFundPosition(link.investment)
+      ? finding(WK_XREF_05, fundPositionRefusal(link.investment.investmentNumber), {
+          field: 'InvestmentNumber',
+        })
+      : null,
+};
 
 /* ---- Stale ---- */
 const WK_STALE_01: WeeklyRule = {
@@ -585,6 +600,7 @@ export const WEEKLY_RULES: readonly WeeklyRule[] = [
   WK_XREF_02,
   WK_XREF_03,
   WK_XREF_04,
+  WK_XREF_05,
   WK_STALE_01,
   WK_PRIOR_01,
 ];

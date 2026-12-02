@@ -9,6 +9,7 @@ import {
   yearOf,
 } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
+import { EQUITY_DEAL_TYPES } from '@pb/workflows';
 import type { CurrentQuarter } from '../diff.js';
 import { FIGURE_FIELDS } from '../layout.js';
 import type { AccountingRow, FigureField } from '../layout.js';
@@ -816,21 +817,39 @@ const XREF_04: AccountingRule = {
         );
   },
 };
+/** The deal type of the position that carries a fund commitment's mark (docs/03 section 2, decision 0027). */
+export const FUND_POSITION_DEAL_TYPE = 'deal_type.primary_fund';
+const LOAN_DEAL_TYPE = 'deal_type.private_credit';
+
+/** True for the position of a commitment to an outside fund. */
+export const isFundPosition = (investment: { dealType: string }): boolean =>
+  investment.dealType === FUND_POSITION_DEAL_TYPE;
+
+/**
+ * Why a figure typed or imported for a fund position is refused: its value is the manager's
+ * statement of our capital account, read and approved as a document. One sentence, shared by the
+ * accounting import (XREF-05) and the weekly values intake (WK-XREF-05).
+ */
+export const fundPositionRefusal = (investmentNumber: string): string =>
+  `${investmentNumber} is a fund commitment; its value comes from its capital account statement`;
+
+// The record of a company's quarter belongs to the equity deal types and to no other: a direct
+// loan has its credit performance, a fund commitment its capital account statement.
 const XREF_05: AccountingRule = {
   id: 'XREF-05',
   category: 'cross_entity',
   severity: 'error',
-  title: 'Quarterly performance applies to equity and CV positions, not private credit',
-  check: ({ link }) =>
-    link.investment !== null && link.investment.dealType === 'deal_type.private_credit'
-      ? finding(
-          XREF_05,
-          `${link.investment.investmentNumber} is a private credit position; its figures belong in credit performance, not here`,
-          {
-            field: 'InvestmentNumber',
-          },
-        )
-      : null,
+  title: 'Quarterly performance applies to equity and CV positions only',
+  check: ({ link }) => {
+    const inv = link.investment;
+    if (inv === null || EQUITY_DEAL_TYPES.includes(inv.dealType)) return null;
+    const message = isFundPosition(inv)
+      ? fundPositionRefusal(inv.investmentNumber)
+      : inv.dealType === LOAN_DEAL_TYPE
+        ? `${inv.investmentNumber} is a private credit position; its figures belong in credit performance, not here`
+        : `${inv.investmentNumber} is not an equity or CV position; quarterly performance does not apply to it`;
+    return finding(XREF_05, message, { field: 'InvestmentNumber' });
+  },
 };
 
 /* ---- Stale ---- */

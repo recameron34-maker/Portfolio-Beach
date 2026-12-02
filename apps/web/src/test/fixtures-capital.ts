@@ -411,6 +411,11 @@ function commitment(overrides: Partial<FundCommitmentRow>): FundCommitmentRow {
     recallable: '0',
     unfunded: '2225000',
     commitmentDate: '2015-03-31',
+    positionId: null,
+    investmentNumber: null,
+    nav: null,
+    navDate: null,
+    markReason: 'no_position',
     ...overrides,
   };
 }

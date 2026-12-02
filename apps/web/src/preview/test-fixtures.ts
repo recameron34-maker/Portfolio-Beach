@@ -460,6 +460,8 @@ export function investmentFixture(
     grossMoic: '1.10',
     grossIrr: '0.05',
     irrFlag: null,
+    commitmentId: null,
+    fundStrategy: null,
     calcVersion: 'test',
     companyId: uuid(900),
     sponsorId: IDS.sponsor,

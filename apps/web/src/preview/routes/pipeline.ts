@@ -506,6 +506,9 @@ function convert(
     grossMoic: null,
     grossIrr: null,
     irrFlag: 'insufficient_flows',
+    // No commitment names a position converted here.
+    commitmentId: null,
+    fundStrategy: null,
     calcVersion: 'preview',
     companyId: ctx.env.newId(),
     sponsorFundId: sim.row.sponsorFund?.id ?? null,
