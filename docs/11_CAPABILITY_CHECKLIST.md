@@ -41,13 +41,14 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 | C6 | Follow-on, preemptive rights and other LP elections with deadlines | M11, M16 | N |
 | C7 | Deal economics received (e.g., shared monitoring fees, fee offsets) | M11 | N |
 | C8 | Interest, principal and PIK notices on credit positions create the right cash flows and par changes | M16 | N |
+| C9 | **New (decision 0027):** calls and distributions on a fund commitment: registered, parts of a distribution (income, return of capital, recallable), unfunded with recalls | M16 | N (specified in decision 0027 with `docs/08` rule 13.1 and `docs/18` section 3; the status is set as its slices land) |
 
 ## D. Commitments and primary program (New)
 | # | Capability | Module | Status |
 |---|---|---|---|
 | D1 | Commitment record incl. target / hard cap / final fund size updates | M17 | P (commitment views with called, distributed, recallable and unfunded; edits pending) |
 | D2 | Monthly new commitment report with approval | M17 | N |
-| D3 | GP track record by vintage (promised vs. delivered), re-up history | M17 | P (sponsor 360 lists funds, aliases, our positions and commitments; promised vs delivered pending) |
+| D3 | GP track record by vintage (promised vs. delivered), re-up history | M17 | P (sponsor 360 lists funds, aliases, our positions and commitments; the record a track record is read from is `mon.fund_report`, the fund as its manager reports it by quarter, not a table of its own (decision 0027); promised vs delivered pending) |
 | D4 | Portfolio construction targets, vintage pacing, sizing, exposure | M17 | N |
 | D5 | Advisory board / LPAC seats, votes and consents | M17 | N |
 | D6 | Fund-of-funds market reference data (terms, sleeve mix) | M17 | N |
@@ -69,9 +70,10 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 | E10 | Deal change requests routed to Ops | M11 | Y (the one form on the deal workspace, routed to an operations owner, worked to Applied in a quarter end or Rejected with a reason, open requests shown on the valuation screen, the quarter-end check opening an exception per unapplied request) |
 | E11 | **New:** NAV roll-forward when sponsor marks are late, with automatic footnote | M9, M19 | P (the weekly report footnotes a position carried at an earlier Locked mark, wording from config; the roll-forward itself is pending) |
 | E12 | Sublines: balance, usage, paydowns, documented support for paydown sources | M12 | N |
-| E13 | Private credit monitoring: terms, par / cost / fair value, PIK, coverage, leverage, LTV, DSCR, covenant and payment status, maturity ladder | M9 | P (tables, calculations, scenarios, API, one-pager, credit book view and watchlist flags; DSCR inputs and the ladder view pending) |
+| E13 | Direct loan monitoring: terms, par / cost / fair value, PIK, coverage, leverage, LTV, DSCR, covenant and payment status, maturity ladder | M9 | P (tables, calculations, scenarios, API, one-pager, credit book view and watchlist flags; DSCR inputs and the ladder view pending) |
 | E14 | **New (asked by the owner):** performance of a position against the sponsor's underwritten base case: plan against actual, value creation earned against planned, gross IRR and MOIC against underwriting | M9 | Y (the base case recorded by the deal team and confirmed by a second person, kept in versions with its source; the card on the Performance tab with revenue, EBITDA and net debt against plan at the same date, the planned bridge against the one earned, gross IRR and MOIC against underwriting, each ahead of, on or behind plan by `docs/08` section 11 and the tolerances in config; a private credit position judged on its IRR alone, with its yield to maturity beside the underwritten yield and loss rate; a primary fund holds none; decision 0022, a first draft for the owner to change. Other currencies, net returns, a downside case, a watchlist flag and a roll-up across positions are left out) |
 | E15 | **New (asked by the owner):** valuation updates suggested from capital account statements and sponsor reports as they are approved | M10, M4 | P (a suggestion for a co-investment or continuation vehicle position and quarter, from a position-level statement's ending balance or, failing that, from the sponsor report's equity value or the earlier multiple held, by the rules of `docs/08` section 12 with the order of sources and the tolerances in config; every input with its source, the two checks of a statement and the other sources as cross-checks; operations opens a draft valuation from it, puts it on the open Draft or dismisses it, and its source reviewers are refused both approvals; the Suggestions tab, the board, the deal tab, the version screen and the run page; decision 0023. Fund-level statements raise none until a commitment carries a mark, and private credit and positions not in US dollars are left out) |
+| E16 | **New (asked by the owner, decision 0027):** credit fund monitoring: our account, the mark from the capital account, the manager's quarterly report by quarter, alerts by strategy | M9, M10, M4 | N (specified in decision 0027 with `docs/08` section 13 and `docs/18` section 15; the status is set as its slices land) |
 
 ## F. Reporting
 | # | Capability | Module | Status |
@@ -133,7 +135,8 @@ Fund-accounting general ledger, investor onboarding / KYC, fixing the look-throu
 | I12 | Client / LP request routing with templated drafts | M14 | N |
 | I13 | Information barriers (walled deals) in search and AI | SEC-5.3 | P (walls enforced by RLS, the API and the UI with tests; search and AI retrieval arrive in Phases 2 and 6) |
 | I14 | Self-serve client view: investments, dates, performance, calls, distributions | M14, M16 | P (client look-through by ownership for entitled users under row-level security; calls and distributions per client pending) |
-| I15 | Credit analytics: weighted yield and spread, exposure by seniority and base rate, PIK share of income | M20 | N |
+| I15 | Direct loan analytics: weighted yield and spread, exposure by seniority and base rate, PIK share of income | M20 | N |
+| I16 | **New (decision 0027):** credit fund analytics: reported figures by fund and across the book on one basis, look-through by seniority, sector and geography | M20 | N (specified in decision 0027 with `docs/08` rules 13.6 and 13.8; the status is set as its slices land) |
 
 ## J. IT operations by AI agents (docs/15)
 | # | Capability | Module | Status |

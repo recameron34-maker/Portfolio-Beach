@@ -20,3 +20,4 @@ Status values: Proposed, Accepted, Superseded (link the replacement).
 - 0023: Valuation suggestions from capital account statements and sponsor reports (a draft for the owner to change)
 - 0024: The Reporting, Packages pages (the release gate in the web app and the static preview)
 - 0026: The ledger look (one designed visual language, with motion; supersedes the scene and serif title of 0007 and the map palette of 0017)
+- 0027: Outside credit funds first, direct loans second (a commitment to a credit fund is a fund commitment; our account and the fund as its manager reports it; 28 decisions)

@@ -63,5 +63,5 @@ All agents are rebuilt as **code-defined AI services** in `packages/ai` (prompt 
 | Notice Extractor | Read capital call / distribution notices (ILPA-aware) | Never fills wire fields; output goes to staging only |
 | AGM Notes | Draft AGM notes from materials + attendee bullets | Written as statements about the GP and portfolio, not a meeting recap; attendee approves |
 | Report QA Explainer | Explain failed QA checks in plain language | Read-only; never changes numbers |
-| Track Record Builder | Assemble GP track record tables from reports | Cites source and as-of date for every figure |
+| Track Record Builder | Assemble GP track record tables from reports | Reads the reported record of each fund (`mon.fund_report`, decision 0027), not a table of its own; cites source and as-of date for every figure |
 | Weekly Pack | Summarize the week's pipeline, capital activity, AGMs, approvals | Pulls only from approved records |
