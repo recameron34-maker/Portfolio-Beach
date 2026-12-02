@@ -2,7 +2,7 @@
 
 Written 2026-11-18, about 17:10 UTC, by the build session, because the week's usage was running low. The owner's instruction for the rest of this session: push as much finished product as possible, write down how to resume, and run the full review process later.
 
-Read this before `docs/SESSION_LOG.md` when you pick the work up. Update or delete it when it no longer describes the state.
+Read this before `docs/SESSION_LOG.md` when you pick the work up. Update or delete it when it no longer describes the state. Last brought up to date on 2026-11-25, after the reviews of the Packages pages and of the UI pass.
 
 **Who builds what (the owner, 2026-11-18):** the work listed in section 10 is to be built by Fable only, the builder model `CLAUDE.md` names. A session on any other model works within section 11 (UI work) and leaves section 10 alone.
 
@@ -10,19 +10,21 @@ Read this before `docs/SESSION_LOG.md` when you pick the work up. Update or dele
 
 | Work | State | Where |
 |---|---|---|
-| Everything up to valuation suggestions (decisions 0016 to 0023) | Built, reviewed three ways, fixed, pushed | Pull request 18, commits up to `44104ff` |
+| Everything up to valuation suggestions (decisions 0016 to 0023) | Built, reviewed three ways, fixed, merged into `main` on 2026-11-19 | Pull request 18, commits up to `44104ff` |
 | Reporting, Packages pages (decision 0024) | Built, merged, then reviewed and fixed on 2026-11-25: 22 findings, all fixed, each with a test that failed first. What was found, what was decided and what was left are in decision 0024, "After the verification" | Section 2 |
 | The review of every open design question | Paused after collecting. 177 questions listed, none decided | Section 4 |
-| The demo artifact | Version 19, built from `62fb769`: has valuation suggestions and the Packages pages (its preview probe passed 223 of 223) | Section 3 |
-| Pull request 18 | Open. Not merged. A human merges | Section 5 |
+| The UI pass, the ledger look (decision 0026) | All fourteen slices built and merged on 2026-11-19. Reviewed in two rounds and fixed: slices 1 to 9 on 2026-11-19, slices 10 to 14 on 2026-11-25 (27 findings: 26 fixed or recorded, 1 left open because it needs the preview's probe changed) | Section 11 |
+| The website (`apps/site`) | Restyled in the UI pass. Its screenshots, brochures and recordings were made again from the restyled app on 2026-11-25 | Section 7 |
+| The demo artifact | Version 22, published from `main` on 2026-11-19: it has the ledger look and the Packages pages, and none of the fixes of 2026-11-25 | Section 3 |
+| Pull requests | 18, 22 and 24 are merged into `main`. The fixes of 2026-11-25 (both reviews) are pushed to the branch and are not in `main` until a pull request carries them there. A human merges | Section 5 |
 
-Branch: `claude/gifted-tesla-eg7s85` (the only branch the session may push to). Run `git log --oneline 44104ff..HEAD` to see what landed after this was written.
+Branch: `claude/gifted-tesla-eg7s85` (the only branch the session may push to). Run `git log --oneline 92a126a..HEAD` to see what landed after the last merge into `main`.
 
 Next free numbers when this was written: decision record 0025 (0024 is the Packages pages, written in its slice 8), migration 0024, `docs/08` section 13, golden fixture 32, `docs/18` section 15, capability row E16. Check before using one. (Migration 0024 was used on 2026-11-25 for the submitter of a package; the next free migration is 0025. Decision record 0026 is the UI pass.)
 
-## 2. Reporting, Packages pages: finish, then review
+## 2. Reporting, Packages pages: built, reviewed and fixed
 
-**Done (2026-11-25).** Every slice is committed and merged, and the review below has run with its fixes: decision 0024, "After the verification", and the session log entry of that date. What follows is kept as the record of how it was to be done.
+**Done (2026-11-25).** Every slice is committed and merged, and the review has run with its fixes: decision 0024, "After the verification", and the session log entry of that date (session 14). Nothing in this section is waiting. The rest of it is kept as the record of how a feature is built and reviewed here, for the next one.
 
 Specification: `docs/handoff/spec-report-packages-web.md` (eight slices, section 11 of the file; where it says decision 0022 read 0024).
 
@@ -36,15 +38,11 @@ Committed slices:
 | 4 | `e3c91b3` | `StepStrip`, `packages.ts` (words, steps, formats), `formatUsdExact`, the config key |
 | 5 | `df97986` | The list page, the start form, the Packages tab, the role focus |
 | 6 | `384a82f` | The package page's read only cards |
-| 7 | see `git log` | The commands: buttons by role and state, the override dialog, the explanations dialog, If-Match |
-| 8 | see `git log` | `failingPackageCase`, the browser journey, the probe walk, decision record 0024, the roadmap line, the session log |
+| 7 | `7fc2225` | The commands: buttons by role and state, the override dialog, the explanations dialog, If-Match |
+| 8 | `62fb769`, `5503e38` | `failingPackageCase`, the browser journey, the probe walk, decision record 0024, the roadmap line, the session log |
+| Review fixes | `f55a6b4` to `1811ef3`, record `23c52b1` | The 22 findings of the review, each with a test that failed first |
 
-To finish:
-
-1. `git status`. Uncommitted files under `apps/web/src/pages/reporting/packages/` belong to the slice that was being written. Read them against the specification, finish the slice, run the gates below, commit it by itself.
-2. Build whichever of slices 7 and 8 has no commit.
-
-Then review it. The earlier features each went through this and each review found real defects, so do not skip it:
+How a feature is reviewed. Every feature so far went through this and each review found real defects, so do not skip it:
 
 1. Every gate from a clean tree (list in section 6), with the whole browser suite.
 2. Three independent reviews of the diff since `44104ff`: gates and specification (walk every section of the spec against the code); maths, data and workflow (recompute worked examples, try every forbidden transition, probe the API with scratch tests); access, the static preview and the pages (who can read what, the preview against the API, loading, empty and unavailable states, page copy).
@@ -66,13 +64,13 @@ With every slice committed, pass one group whose `slices` text says "no slice re
 
 ## 3. The demo artifact
 
-`https://claude.ai/artifact/UmZvjUFs6NYWwbMbxUFepW`, the owner's, Version 19 (the owner has shared it by link; it holds synthetic data only). To republish after a change:
+`https://claude.ai/artifact/UmZvjUFs6NYWwbMbxUFepW`, the owner's, Version 22, published from `main` on 2026-11-19 (the owner has shared it by link; it holds synthetic data only). It does not have the fixes of 2026-11-25; republish it when the owner or the orchestrator asks. To republish after a change:
 
 1. `pnpm --filter @pb/api build && pnpm --filter @pb/web build:preview`
-2. From `apps/web`: `node scripts/probe-preview.mjs` (223 checks passed before the Packages pages; slice 8 adds some).
+2. From `apps/web`: `node scripts/probe-preview.mjs` (239 checks pass on 2026-11-25).
 3. List the artifact's published files, compare with `apps/web/dist-preview/publish.json` by content hash, and publish `apps/web/dist-preview/artifact.html` to the same URL with a `files` map of the files that changed (the hashed assets, `preview/book.json`, `preview/fixtures.json`, any new sample document), setting each stale hashed asset to null.
 
-Never run `pnpm --filter @pb/site build` for this: it re-records the website's media.
+Never run `pnpm --filter @pb/site build` for this: it re-records the website's media (section 7 says how the media is made again on purpose).
 
 ## 4. The owner's standing instruction, and the paused review
 
@@ -93,13 +91,14 @@ The review that was to decide every open question was paused to save usage:
 
 Cost, for planning: about 35 agents were left in the review, and the build after it is larger than the valuation suggestions build.
 
-## 5. Pull request 18 and CI
+## 5. Pull requests and CI
+
+Pull requests 18 (everything since 12 November, with slices 1 to 13 of the UI pass), 22 (slice 14) and 24 (the record of the merge) were merged into `main` on 2026-11-19 at the owner's request; every repository check, the whole browser suite included, passed on pull request 22. A merge into `main` publishes the website. The commits of 2026-11-25 (the fixes of both reviews) are on the branch and need a pull request of their own.
 
 - The repository was made public on 2026-11-18 (the owner means to make it private again). Public, GitHub starts the jobs and also runs CodeQL and the dependency review. While it was private, GitHub started no job from 13 to 18 November, before a runner was assigned: the account's included Actions minutes were most likely used up. That will return when it is private again. One push costs about 40 runner minutes, most of it the browser suite.
-- On every head since `33f568c` the guard, `security`, `ci` and CodeQL passed. **The `e2e` job had not completed a run when this was written:** a new push cancels the run in progress, and the suite takes about 25 minutes there. Do not push while it is running unless you must, and read its result on the last push.
+- On every head since `33f568c` the guard, `security`, `ci` and CodeQL passed, and the `e2e` job passed on pull request 22. A new push cancels the run in progress, and the suite takes about 25 minutes there: do not push while it is running unless you must, and read its result on the last push.
 - Audit exceptions, each with its reason in `pnpm-workspace.yaml` (decision 0016): minimatch `GHSA-g3hv-75wg-m249` and picomatch `GHSA-fc5q-39xc-vjpf`. Remove each when a fixed version can be installed.
 - "Workers Builds: portfolio-beach" (Cloudflare) fails on every push to this branch. It is not part of the gate, its log is only in the Cloudflare dashboard, and it is explained in the pull request's comments. Production builds from `main` work.
-- The pull request description lists twelve items. Add the Packages pages as the thirteenth, with the evidence, once they are reviewed.
 
 ## 6. Gates (what "verified" means here)
 
@@ -116,18 +115,22 @@ pnpm --filter @pb/api build && pnpm --filter @pb/web build:preview
 ( cd apps/web && PB_E2E_API_PORT=3141 PB_E2E_WEB_PORT=5184 PB_E2E_DIR=<an empty scratch folder> pnpm exec playwright test --trace off --reporter=line )
 ```
 
-In the cloud sandbox set `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome` for the last two. The whole browser suite takes about 20 minutes. Last full local run: 71 passed on `44104ff`.
+In the cloud sandbox set `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome` for the last two. The whole browser suite takes 25 to 30 minutes. Run it with nothing else heavy on the machine: with several suites sharing four processors a page load through the Vite dev server can take longer than an assertion waits, and a journey then fails on the first assertion after a `page.goto` with nothing wrong in the app (seen once on 2026-11-25, in `e2e/journey3.spec.ts`). Outside CI an assertion now waits 15 seconds for that reason (`apps/web/playwright.config.ts`); CI keeps the default. Last full local runs: 78 passed on the merged tree (`92a126a`) on 2026-11-25, before the review fixes, and LAST_FULL_RUN after them.
 
 ## 7. Small things waiting
 
-- Page copy names a config file: `VARIANCE_TITLE` in `apps/web/src/pages/valuations/board.ts` reads "Above the 10.0% flag (config/definitions.json)". Reword it, and look for other page copy that names a file, a config key or a code identifier (`docs/06` section 6).
-- Re-record the website's tour video: the home page changed, and the map, the fit card, the base case card, the Suggestions tab and the Packages pages are not in the site's media.
+- Two of the website's six recordings, `deal` and `value-creation`, still show the look from before the UI pass. The screenshots, the brochures and the other four recordings were made again on 2026-11-25; these two could not be, because `apps/site/scripts/record-demos.mjs` presses controls the restyled pages no longer have under those names: the button "Advance, <deal>" on the pipeline board (the stage commands moved to an opportunity's header) and the switch `/^Open EBITDA growth/` (now "Split EBITDA growth into revenue and margin"). Fix those two steps, then `node scripts/record-demos.mjs --only deal,value-creation` from `apps/site` (its README says what the recorder needs here: `PW_CHROMIUM_PATH`, and a `PLAYWRIGHT_BROWSERS_PATH` whose ffmpeg can write VP9), build with `build:site-only`, run `check`, and commit `apps/site/media` by itself. The captions did not change, so the spoken clips are in `apps/site/.cache` where the machine still has it; elsewhere the first run downloads the voice model.
+- The site's media still does not show the map, the fit card, the base case card, the Suggestions tab or the Packages pages: the capture and recording scripts do not walk them.
+- The website (`apps/site/src/content/site.ts`) and the product overview brochure still list "Reporting packages" as planned. The package record, its release gate and the Packages pages are built (decision 0024); the reports from templates are not. The wording is the site's content, which the UI pass did not change.
+- One uppercase strip is left in the app: the labels of the base case card's figures on a deal's performance tab (`apps/web/src/pages/deal/deal.css`, `.pb-deal-plan-tiles .pb-stat-label`). It stays only because `apps/web/scripts/probe-preview.mjs` reads the first label as rendered (`afterConfirm.includes('EBITDA AGAINST PLAN')`). In a session that may change the probe: compare without regard to case on that line, delete the rule, rebuild the preview and run the probe. The same kind of session can rename the flag switch (its accessible name is still `{key} enabled` for the probe) and the test id `data-health-tiles` (`docs/handoff/ui-pass-plan.md`, section 8, items 6 and 8).
+- The 404 page's heading is "Nothing on this stretch of shore.", the one beach line on a site whose scene was removed. It is copy the UI pass was told to keep. Options: keep it, as a small nod to the name; or a plain line such as "This page is not here.".
 - Synthetic scenarios `qtd_ytd_basis` and `sign_flip` are specified and not generated. Counts on the role work list.
 - The later Phase 4 slices (`docs/09`): the template engine and the client reports themselves.
 
 ## 8. What only the owner can do
 
-- Merge pull request 18 (the session cannot merge).
+- Merge the pull request that carries the fixes of 2026-11-25 (the session cannot merge). A merge into `main` publishes the website, with the new screenshots, brochures and recordings.
+- Say whether the 404 page keeps its shore line (section 7).
 - GitHub Actions minutes or a spending limit, for when the repository is private again.
 - In Cloudflare: switch off builds for branches other than `main`, or read the log of a failed branch build.
 - Listen to the narration of the demo videos.
@@ -162,9 +165,9 @@ What marks this work: it touches a financial rule, a state machine, the database
 
 ## 11. A UI session on another model
 
-The owner plans UI work in a separate session after this one stops. It serves the roadmap line "A UI pass with motion" (`docs/09`, asked 2026-11-12) and `docs/06`.
+The UI pass ran in a separate session (the roadmap line "A UI pass with motion", `docs/09`, asked 2026-11-12, and `docs/06`). It is closed; the rules below stand for any later UI work on another model.
 
-**Start from this branch's head, not from `main`.** Pull request 18 is not merged, so `main` has none of the work since 12 November (the map, the fit card, the role focus, the base case, valuation suggestions, the Packages pages). Either the owner merges pull request 18 first, or the UI session branches from `claude/gifted-tesla-eg7s85`.
+**Where to start from.** `main` has everything up to the merge of 2026-11-19; the fixes of 2026-11-25 are on `claude/gifted-tesla-eg7s85` until their pull request is merged. Branch from whichever is ahead.
 
 May change: layout, spacing, type, colour within the brand tokens, components, motion, wording and accessibility, in `apps/web/src/components`, the `.tsx` and `.css` files under `apps/web/src/pages` and `apps/web/src/app`, and the website's look in `apps/site`.
 
@@ -184,9 +187,6 @@ Rules a page keeps (`docs/06`, `CLAUDE.md` section 3):
 
 Checks for a UI change: `pnpm typecheck && pnpm lint`; `pnpm exec vitest run --project web` (many tests assert visible words, so a wording change updates its test in the same commit); `bash scripts/check-style.sh`; the preview build and its probe (section 3); the accessibility spec, `apps/web/e2e/a11y.spec.ts`; and the whole browser suite once before the session ends (section 6). Record what changed in `docs/SESSION_LOG.md`.
 
-A first small item for it: section 7's page copy that names a config file.
-
 The UI session's plan is `docs/handoff/ui-pass-plan.md` (fourteen slices and a close, built from an audit of 174 screenshots and the owner's direction of 2026-11-18 that the app look "less like a standard anthropic build, throughout"). Its section 4 lists the slices; `git log` shows which are committed.
 
-**Where the UI pass stopped (2026-11-19).** All fourteen slices are built and committed (slice 14 is `1b82e50`). The first round of reviews and fixes covered slices 1 to 9 (fixes `8ae26a3` and `9dcebbc`). Pull request 18 (everything since 12 November, with slices 1 to 13) and pull request 22 (slice 14) were merged into `main` on 2026-11-19 at the owner's request, which deploys the website; every repository check, the whole browser suite included, passed on pull request 22. The demo artifact (Version 22) and the website preview were republished from `main`. Still to run, stopped to save usage: the second round of reviews (a visual review against the before screenshots and a behaviour and scope review of slices 10 to 14), the fixes they confirm, and the close of the plan (every gate of section 6 including the whole browser suite, the website's own checks, the full after screenshots, and the record: `docs/06` read against the code, decision 0026, the session log, this section and the roadmap tick). The script that runs them is `ui-pass-build-rounds` (in the session's workflow scripts); a later session reruns those steps by hand from the plan's section 1.3 and "The close".
-
+**The UI pass is closed (2026-11-25).** All fourteen slices are built and merged (slice 14 is `1b82e50`; pull requests 18 and 22, merged on 2026-11-19 at the owner's request). Both rounds of review ran: slices 1 to 9 on 2026-11-19 (fixes `8ae26a3` and `9dcebbc`), slices 10 to 14 on 2026-11-25, with three readings of the merged tree (the gates and the specification, the behaviour and scope of the slices, their look against the before screenshots) and one fixer. Of the 27 findings on slices 10 to 14, 26 are fixed or recorded (`d5993ac` to this record's commit; what each was is in `docs/SESSION_LOG.md`, session 15, and the three things the slices decided beyond a restyle are in decision 0026) and one is left open because it needs the preview's probe changed (section 7). The plan's close ran on the final code: typecheck, lint, the web tests, the style and employer-data guards, the preview build with its probe, the whole browser suite, the website's own checks and all 174 after screenshots. What it did not do: republish the demo artifact (section 3, on request), and the gates that no fix touched (`test:calc`, `test:rls`, `test:workflows`, `test:evals`, `check:classification`, `openapi:generate`, `check:dependencies`), which the review ran on the merged tree and CI runs on the push.
