@@ -7,12 +7,14 @@
  *   1. the structural tests (`vitest run --project infra`), which need no binary;
  *   2. then, with the pinned Bicep binary: restore the Microsoft Graph extension, build both
  *      templates, lint every Bicep file, build both example parameter files, and compare each
- *      template with its golden snapshot. The tool makes the snapshot and this script compares it
- *      (`compareWithGolden` says why), and the golden file is left byte for byte as it was.
+ *      template with its golden snapshot. The tool makes the snapshot in a scratch copy of the
+ *      templates and this script compares it (`compareWithGolden` says why), so a check only ever
+ *      reads the golden files.
  *
- * Without the binary it fails with one plain line that names the script to run. It never passes by
- * skipping. Every step with the binary runs even when an earlier one failed, so one run names every
- * failure.
+ * Without the binary it fails with one plain line that names the script to run, and the same when
+ * the file there is not the pinned one: its SHA-256 is compared with the pin before it is run, so a
+ * binary put in place some other way is never started. It never passes by skipping. Every step with
+ * the binary runs even when an earlier one failed, so one run names every failure.
  *
  * Arguments:
  *   --binary-steps    only part 2. The structural tests run this script themselves, against a
@@ -25,13 +27,23 @@
  * Nothing in this file signs in to anything or deploys anything.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const INFRA = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = resolve(INFRA, '..');
 const INSTALL_SCRIPT = 'scripts/install-bicep.sh';
+/** Folders under infra/ that hold no template: packages and build output. */
+const NOT_TEMPLATES = ['node_modules', 'dist'];
+/** The pinned platforms, as infra/bicep.version.json and the install script name them. */
+const SYSTEMS = new Map([
+  ['linux', 'linux'],
+  ['darwin', 'osx'],
+]);
+const PROCESSORS = ['x64', 'arm64'];
 
 /** The two templates, each built on its own. */
 const TEMPLATES = ['main.bicep', 'identity/main.bicep'];
@@ -72,9 +84,9 @@ const fail = (line) => process.stderr.write(`${line}\n`);
 const fromRoot = (path) => relative(ROOT, path).split('\\').join('/');
 const inInfra = (path) => fromRoot(join(INFRA, path));
 
-function bicep(commandArgs) {
+function bicep(commandArgs, cwd = ROOT) {
   return spawnSync(binary, commandArgs, {
-    cwd: ROOT,
+    cwd,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -85,7 +97,7 @@ function filesEnding(ending, directory = INFRA) {
   const found = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (entry.isDirectory()) {
-      if (entry.name !== 'node_modules' && entry.name !== 'dist')
+      if (!NOT_TEMPLATES.includes(entry.name))
         found.push(...filesEnding(ending, join(directory, entry.name)));
     } else if (entry.name.endsWith(ending)) {
       found.push(fromRoot(join(directory, entry.name)));
@@ -96,11 +108,42 @@ function filesEnding(ending, directory = INFRA) {
 
 const snapshotFileOf = (parameterFile) => parameterFile.replace(/\.bicepparam$/, '.snapshot.json');
 
-/** True when the binary is there and is the pinned version; otherwise says why, in one line. */
+/**
+ * True when the binary is there and is the pinned one; otherwise says why, in one line.
+ *
+ * The install script refuses a download whose SHA-256 is not the pinned one, and that proves
+ * nothing about a file that reached this place some other way (PB_BICEP_BIN names any file). So the
+ * file's own SHA-256 is compared with the pin for this platform here, before the file is run at
+ * all. The version it reports is asked for afterwards, which catches a pin whose version and
+ * checksums were not moved together.
+ */
 function binaryIsThePinnedOne() {
   if (!existsSync(binary)) {
     fail(
       `check:infra: there is no Bicep binary at ${binary}. Run ${INSTALL_SCRIPT} (the CI job and the environment's own setup do); until then the templates are not built, linted or compared here.`,
+    );
+    return false;
+  }
+  const system = SYSTEMS.get(process.platform);
+  const platform =
+    system !== undefined && PROCESSORS.includes(process.arch) ? `${system}-${process.arch}` : null;
+  const pinned = platform === null ? undefined : pin.assets?.[platform]?.sha256;
+  if (typeof pinned !== 'string') {
+    fail(
+      `check:infra: infra/bicep.version.json pins no Bicep binary for ${process.platform} ${process.arch}, so the one at ${binary} cannot be checked and is not run.`,
+    );
+    return false;
+  }
+  let sum;
+  try {
+    sum = createHash('sha256').update(readFileSync(binary)).digest('hex');
+  } catch {
+    fail(`check:infra: the Bicep binary at ${binary} could not be read. Run ${INSTALL_SCRIPT}.`);
+    return false;
+  }
+  if (sum !== pinned) {
+    fail(
+      `check:infra: the file at ${binary} has the SHA-256 ${sum} and the pin in infra/bicep.version.json for ${platform} is ${pinned}, so it is not run. Run ${INSTALL_SCRIPT}, which installs the pinned binary.`,
     );
     return false;
   }
@@ -203,22 +246,15 @@ function difference(before, after) {
  * mode stops with an unhandled exception when a snapshot holds an extension's resource, which is
  * what the identity template's application is, before it has compared anything (decision 0028,
  * "As built"). So the tool is asked only for what it does on both templates, which is to write the
- * snapshot, and the comparison is made here. The tool writes over the golden file and names no
- * other place to write, so the golden file is read first and put back as it was whatever happened:
- * a check never changes a baseline. The two are equal when they hold the same JSON, however each
- * is laid out.
+ * snapshot, and the comparison is made here. The tool writes its snapshot beside the parameter
+ * file, where the golden file is, and names no other place to write. So it is run in a scratch copy
+ * of the templates (`snapshotInACopy`) and the golden file in this tree is only read: a check never
+ * changes a baseline, not even one that is stopped half way. The two are equal when they hold the
+ * same JSON, however each is laid out.
  */
 function compareWithGolden(file, golden, context) {
-  const path = join(ROOT, golden);
-  const committed = readFileSync(path);
-  let result;
-  let made = null;
-  try {
-    result = bicep(['snapshot', file, '--mode', 'overwrite', ...context]);
-    if (result.status === 0 && existsSync(path)) made = readFileSync(path, 'utf8');
-  } finally {
-    writeFileSync(path, committed);
-  }
+  const committed = readFileSync(join(ROOT, golden));
+  const { result, made } = snapshotInACopy(file, golden, context);
   if (made === null) {
     const said = `${result.stdout ?? ''}${result.stderr ?? ''}`.trimEnd();
     return { ok: false, output: said === '' ? `The tool made no snapshot of ${file}.` : said };
@@ -245,6 +281,31 @@ function compareWithGolden(file, golden, context) {
       `If the change is meant: where the binary is, run "node infra/scripts/check.mjs --binary-steps --show-snapshot", read what it prints and commit it.`,
     ].join('\n'),
   };
+}
+
+/**
+ * What the tool writes as the snapshot of one parameter file, made in a copy of infra/ under the
+ * temporary folder and read back before the copy is thrown away. The copy sits at the same path
+ * below its root as infra/ does below the repository's, and the tool is run from that root, so the
+ * command is the one a person would type here. The copy of the golden file is removed first: what
+ * is read back is what the tool wrote on this run, or nothing. The extension the identity template
+ * uses was restored by the first step into the tool's own cache, which is outside any tree.
+ */
+function snapshotInACopy(file, golden, context) {
+  const scratch = mkdtempSync(join(tmpdir(), 'pb-infra-check-'));
+  try {
+    cpSync(INFRA, join(scratch, fromRoot(INFRA)), {
+      recursive: true,
+      filter: (source) => !NOT_TEMPLATES.includes(basename(source)),
+    });
+    const written = join(scratch, golden);
+    rmSync(written, { force: true });
+    const result = bicep(['snapshot', file, '--mode', 'overwrite', ...context], scratch);
+    const made = result.status === 0 && existsSync(written) ? readFileSync(written, 'utf8') : null;
+    return { result, made };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 function showSnapshots() {

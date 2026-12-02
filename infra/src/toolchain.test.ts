@@ -282,16 +282,23 @@ describe('pnpm check:infra', () => {
   /**
    * A copy of the templates in a temporary folder, with a stand-in for the binary that records
    * each command it is given. The copy is what the check script reads (it finds the templates
-   * from its own place), so no test writes into the repository. Asked for a snapshot, the stand-in
-   * writes the text of `STAND_IN_SNAPSHOT` over the golden file, as the tool would; with no such
-   * text it leaves the file holding what it held, which is what the tool does when nothing changed.
+   * from its own place), so no test writes into the repository. The copy's pin carries the
+   * stand-in's own SHA-256, which is the only way the check accepts a binary; `pinned: false`
+   * leaves the real pin, as for a binary put in place some other way. Asked for a snapshot, the
+   * stand-in writes the text of `STAND_IN_SNAPSHOT` beside the parameter file it was given, as
+   * the tool would (`check` gives it the committed text unless a test says otherwise); with an
+   * empty text it writes nothing. It also notes the folder it was run in, in `places`.
    */
-  function copyWithStandIn(options: { mainGolden?: boolean; committed?: string } = {}): {
+  function copyWithStandIn(
+    options: { mainGolden?: boolean; committed?: string; pinned?: boolean } = {},
+  ): {
     root: string;
     log: string;
+    places: string;
     binary: string;
     golden: string;
     identityGolden: string;
+    committed: string;
   } {
     const root = tempDir();
     cpSync(INFRA, join(root, 'infra'), {
@@ -299,41 +306,53 @@ describe('pnpm check:infra', () => {
       filter: (source) => !['node_modules', 'dist'].includes(basename(source)),
     });
     const log = join(root, 'commands.log');
+    const places = join(root, 'places.log');
     const binary = join(root, 'stand-in-bicep');
-    writeFileSync(
-      binary,
-      [
-        '#!/usr/bin/env bash',
-        'printf \'%s\\n\' "$*" >> "$STAND_IN_LOG"',
-        'if [[ "$1" == "--version" ]]; then',
-        '  echo "Bicep CLI version ${STAND_IN_VERSION} (stand-in)"; exit 0',
-        'fi',
-        'if [[ "$1" == "${STAND_IN_FAILS:-}" ]]; then echo "the stand-in fails $1" >&2; exit 1; fi',
-        'if [[ "$1" == "snapshot" && "$*" == *"--mode overwrite"* ]]; then',
-        '  if [[ -n "${STAND_IN_SNAPSHOT:-}" ]]; then',
-        '    printf \'%s\\n\' "$STAND_IN_SNAPSHOT" > "${2%.bicepparam}.snapshot.json"',
-        '  fi',
-        '  if [[ -n "${STAND_IN_FAILS_AFTER_WRITING:-}" ]]; then',
-        '    echo "the stand-in fails after writing" >&2; exit 1',
-        '  fi',
-        'fi',
-        'exit 0',
-        '',
-      ].join('\n'),
-    );
+    const standIn = [
+      '#!/usr/bin/env bash',
+      'printf \'%s\\n\' "$*" >> "$STAND_IN_LOG"',
+      'if [[ "$1" == "--version" ]]; then',
+      '  echo "Bicep CLI version ${STAND_IN_VERSION} (stand-in)"; exit 0',
+      'fi',
+      'if [[ "$1" == "snapshot" ]]; then printf \'%s\\n\' "$PWD" >> "$STAND_IN_PLACES"; fi',
+      'if [[ "$1" == "${STAND_IN_FAILS:-}" ]]; then echo "the stand-in fails $1" >&2; exit 1; fi',
+      'if [[ "$1" == "snapshot" && "$*" == *"--mode overwrite"* ]]; then',
+      '  if [[ -n "${STAND_IN_SNAPSHOT:-}" ]]; then',
+      '    printf \'%s\\n\' "$STAND_IN_SNAPSHOT" > "${2%.bicepparam}.snapshot.json"',
+      '  fi',
+      '  if [[ -n "${STAND_IN_FAILS_AFTER_WRITING:-}" ]]; then',
+      '    echo "the stand-in fails after writing" >&2; exit 1',
+      '  fi',
+      'fi',
+      'exit 0',
+      '',
+    ].join('\n');
+    writeFileSync(binary, standIn);
     chmodSync(binary, 0o755);
+    if (options.pinned !== false) {
+      const assets = Object.fromEntries(
+        PLATFORMS.map((platform) => [
+          platform,
+          { name: `bicep-${platform}`, sha256: sha256(standIn) },
+        ]),
+      );
+      writeFileSync(
+        join(root, 'infra', 'bicep.version.json'),
+        JSON.stringify({ version: pin.version, source: pin.source, assets }),
+      );
+    }
     const parameters = join(root, 'infra', 'parameters');
     const golden = join(parameters, 'example.main.snapshot.json');
     const identityGolden = join(parameters, 'example.identity.snapshot.json');
-    const committed = `${options.committed ?? COMMITTED}\n`;
-    writeFileSync(identityGolden, committed);
+    const committed = options.committed ?? COMMITTED;
+    writeFileSync(identityGolden, `${committed}\n`);
     if (options.mainGolden === false) rmSync(golden, { force: true });
-    else writeFileSync(golden, committed);
-    return { root, log, binary, golden, identityGolden };
+    else writeFileSync(golden, `${committed}\n`);
+    return { root, log, places, binary, golden, identityGolden, committed };
   }
 
   function check(
-    copy: { root: string; log: string; binary: string },
+    copy: { root: string; log: string; places: string; binary: string; committed: string },
     args: string[] = [],
     env: Record<string, string> = {},
   ): SpawnSyncReturns<string> {
@@ -347,7 +366,9 @@ describe('pnpm check:infra', () => {
           ...process.env,
           PB_BICEP_BIN: copy.binary,
           STAND_IN_LOG: copy.log,
+          STAND_IN_PLACES: copy.places,
           STAND_IN_VERSION: pin.version,
+          STAND_IN_SNAPSHOT: copy.committed,
           ...env,
         },
       },
@@ -412,6 +433,25 @@ describe('pnpm check:infra', () => {
     expect(lines(readFileSync(copy.log, 'utf8'))).toEqual(['--version']);
   });
 
+  it('refuses a binary whose SHA-256 is not the pinned one, and never runs it', () => {
+    // A binary put in place some other way than by the install script: the version it would
+    // report is the pinned one, and the check does not take its word for it.
+    const copy = copyWithStandIn({ pinned: false });
+    const result = check(copy);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(lines(result.stderr)).toHaveLength(1);
+    expect(result.stderr).toContain('SHA-256');
+    expect(result.stderr).toContain(sha256(readFileSync(copy.binary, 'utf8')));
+    expect(result.stderr).toContain('scripts/install-bicep.sh');
+    expect(existsSync(copy.log)).toBe(false);
+    // The same for the request to show the snapshots, which would write over the golden files.
+    const shown = check(copy, ['--show-snapshot']);
+    expect(shown.status).toBe(1);
+    expect(shown.stderr).toContain('SHA-256');
+    expect(existsSync(copy.log)).toBe(false);
+  });
+
   it('fails when the golden file is not there, and never asks the tool to make one', () => {
     const copy = copyWithStandIn({ mainGolden: false });
     const result = check(copy);
@@ -429,7 +469,7 @@ describe('pnpm check:infra', () => {
   /**
    * The comparison is the check's own. The tool's mode for it stops with an unhandled exception on
    * a snapshot that holds an extension's resource (decision 0028, "As built"), so the tool is asked
-   * only to write the snapshot, and the golden file is put back as it was whatever happened.
+   * only to write the snapshot, in a scratch copy, and the golden file is only read.
    */
   it("never asks the tool to compare: the tool's own mode for it is not used", () => {
     const copy = copyWithStandIn();
@@ -495,6 +535,37 @@ describe('pnpm check:infra', () => {
       expect(readFileSync(copy.golden, 'utf8'), JSON.stringify(env)).toBe(`${committed}\n`);
       expect(readFileSync(copy.identityGolden, 'utf8'), JSON.stringify(env)).toBe(`${committed}\n`);
     }
+  });
+
+  it('makes each snapshot in a scratch copy of the templates, and never touches a golden file', () => {
+    // The tool writes its snapshot beside the parameter file and names no other place. Were it
+    // run in the tree, a check stopped half way would leave the tool's text where the golden file
+    // was. So it is run in a copy, which is thrown away, and the tree is only ever read.
+    const copy = copyWithStandIn();
+    const before = [copy.golden, copy.identityGolden].map((path) => statSync(path).mtimeMs);
+    const result = check(copy, [], { STAND_IN_SNAPSHOT: REGENERATED });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('2 of 11 steps failed');
+    const where = lines(readFileSync(copy.places, 'utf8'));
+    expect(where).toHaveLength(2);
+    for (const place of where) {
+      expect(place).not.toBe(copy.root);
+      expect(existsSync(place), place).toBe(false);
+    }
+    expect([copy.golden, copy.identityGolden].map((path) => statSync(path).mtimeMs)).toEqual(
+      before,
+    );
+    expect(readFileSync(copy.golden, 'utf8')).toBe(`${copy.committed}\n`);
+  });
+
+  it('fails when the tool exits well and has made no snapshot: the golden file is not read in its place', () => {
+    const copy = copyWithStandIn();
+    const result = check(copy, [], { STAND_IN_SNAPSHOT: '' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('2 of 11 steps failed');
+    expect(result.stdout).toContain(
+      'The tool made no snapshot of infra/parameters/example.main.bicepparam.',
+    );
   });
 
   it('says what the tool said when the tool fails, and which file is not JSON when one is not', () => {
