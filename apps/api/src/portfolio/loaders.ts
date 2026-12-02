@@ -106,11 +106,16 @@ export async function loadInvestmentRows(
 }
 
 /**
- * The approved cash flows of a set of positions, oldest first: the one reader of a position's
- * flows (docs/08 section 13, decision 0027). A position's flows are those keyed by it
- * (investment_id) and, for a fund commitment's position, those keyed by the commitment that names
- * it (commitment_id): the calls and distributions of a fund are booked on the commitment, and the
- * position that carries its mark reads them as its own. A flow keyed both ways counts once.
+ * The approved cash flows of a set of positions, oldest first and the flows of one day by id, so
+ * two reads never differ: the one reader of a position's flows (docs/08 section 13, decision
+ * 0027). A position's flows are those keyed by it (investment_id) and, for a fund commitment's
+ * position, those keyed by the commitment alone (commitment_id, with no position of their own):
+ * the calls and distributions of a fund are booked on the commitment, and the position that
+ * carries its mark reads them as its own.
+ *
+ * A flow keyed both ways is the flow of the position it is keyed by, and of no other: it counts
+ * once, also when its commitment names another position. The read policy of mon.cash_flow and the
+ * commitment's own row (loadCommitmentRows) take such a row the same way.
  *
  * Row-level security decides what is read: a flow keyed by a commitment is visible through the
  * commitment, which follows the wall of its position (migration 0025).
@@ -146,21 +151,24 @@ export async function loadPositionFlows(
         eq(schema.cashFlow.status, 'record_status.approved'),
       ),
     )
-    .orderBy(asc(schema.cashFlow.flowDate));
+    .orderBy(asc(schema.cashFlow.flowDate), asc(schema.cashFlow.id));
   const wanted = new Set(ids);
   for (const f of flowRows) {
-    // The positions a row belongs to: the one it is keyed by, and the one its commitment names.
-    // A row keyed both ways to one position names it twice and is counted once.
-    const owners = new Set<string>();
-    if (f.investmentId !== null && wanted.has(f.investmentId)) owners.add(f.investmentId);
-    const through = f.commitmentId === null ? undefined : positionOf.get(f.commitmentId);
-    if (through !== undefined) owners.add(through);
-    for (const owner of owners) {
-      const row = { flowDate: f.flowDate, flowType: f.flowType, amount: f.amount };
-      const list = flows.get(owner);
-      if (list === undefined) flows.set(owner, [row]);
-      else list.push(row);
-    }
+    // The one position a row belongs to: the one it is keyed by, else the one its commitment
+    // names. A row keyed by a position outside the set is that position's and is left out.
+    const owner =
+      f.investmentId !== null
+        ? wanted.has(f.investmentId)
+          ? f.investmentId
+          : undefined
+        : f.commitmentId === null
+          ? undefined
+          : positionOf.get(f.commitmentId);
+    if (owner === undefined) continue;
+    const row = { flowDate: f.flowDate, flowType: f.flowType, amount: f.amount };
+    const list = flows.get(owner);
+    if (list === undefined) flows.set(owner, [row]);
+    else list.push(row);
   }
   return flows;
 }

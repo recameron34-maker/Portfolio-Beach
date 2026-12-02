@@ -33,7 +33,7 @@ import { readStoredDocument, storedDocumentProblem } from '../documents/read.js'
 import { documentSettingsOf } from '../documents/settings.js';
 import { str } from '../portfolio/metrics.js';
 import { noticeAlerts, urgencyLanguageIn } from './alerts.js';
-import { DUE_ORDER, REGISTER_ORDER, buildNoticeRows } from './notices.js';
+import { DUE_ORDER, REGISTER_ORDER, buildNoticeRows, noticesOfPosition } from './notices.js';
 import {
   EMPTY_REGISTER,
   counterpartyOfNotice,
@@ -207,8 +207,7 @@ export class CapitalService {
     }
     if (opts.state !== undefined) conditions.push(eq(notice.state, opts.state));
     if (opts.vehicleId !== undefined) conditions.push(eq(notice.vehicleId, opts.vehicleId));
-    if (opts.investmentId !== undefined)
-      conditions.push(eq(notice.investmentId, opts.investmentId));
+    if (opts.investmentId !== undefined) conditions.push(noticesOfPosition(opts.investmentId));
     if (opts.noticeType !== undefined) conditions.push(eq(notice.noticeType, opts.noticeType));
     if (opts.dueFrom !== undefined) conditions.push(gte(notice.dueDate, opts.dueFrom));
     if (opts.dueTo !== undefined) conditions.push(lte(notice.dueDate, opts.dueTo));

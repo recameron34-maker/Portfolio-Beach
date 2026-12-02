@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { D, moic, toDecimalString } from '@pb/calc';
 import {
   analyticsSummary,
+  capitalNoticePage,
   clientList,
   commitmentList,
   dataHealth,
@@ -37,7 +38,7 @@ import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 /*
- * A fund position is read like a position (docs/18 section 15, decision 0027: D3, D15). The
+ * A fund position is read like a position (docs/03 section 2, decision 0027: D3, D15). The
  * hand-built commitment to an outside credit fund is written to the seeded book, and every reader
  * of a position is asked the same question before and after: which side is it on. A reader that
  * counts a fund position moves by the case's own figures; one that leaves it out does not move;
@@ -62,7 +63,7 @@ interface Readings {
   valueCreationRows: number;
 }
 
-describe('a fund position is read like a position (docs/18 section 15, decision 0027)', () => {
+describe('a fund position is read like a position (docs/03 section 2, decision 0027)', () => {
   let h: Harness;
   let asOf: string;
   let fund: CreditFundCase;
@@ -220,6 +221,46 @@ describe('a fund position is read like a position (docs/18 section 15, decision 
       // A quarter with no mark of its own carries the latest Locked one before it.
       const carried = (await rows('2024-12-31')).find((c) => c.id === fund.commitmentId);
       expect(carried).toMatchObject({ nav: '13720000', navDate: '2024-06-30', markReason: null });
+    });
+  });
+
+  describe("its notices are its commitment's", () => {
+    it('the capital notices asked for by the position are the notices keyed by its commitment', async () => {
+      const notices = async (investmentId: string) =>
+        capitalNoticePage.parse(
+          (
+            await get(
+              'deal.three',
+              `/api/v1/capital-notices?investmentId=${investmentId}&limit=50&asOf=${asOf}`,
+            ).expect(200)
+          ).body,
+        ).items;
+      expect(await notices(fund.positionId)).toEqual([]);
+      // A call of the fund, keyed by the commitment alone as every notice of a fund is.
+      const [written] = await h.runtime.db.query<{ id: string }>(
+        `insert into mon.capital_notice (notice_type, vehicle_id, commitment_id, issue_date, due_date, amount, state)
+         values ('notice_type.capital_call', $1, $2, '2025-06-16', '2025-06-27', '1750000.00', 'Received')
+         returning id`,
+        [fund.vehicleId, fund.commitmentId],
+      );
+      const listed = await notices(fund.positionId);
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({
+        id: written!.id,
+        noticeType: 'notice_type.capital_call',
+        investmentId: null,
+        commitmentId: fund.commitmentId,
+        sponsorFundName: C.fund.name,
+        amount: '1750000.00',
+        dueDate: '2025-06-27',
+      });
+      // No other position lists it: a company's position lists the notices keyed by itself only.
+      const company = h.dataset.investments.find(
+        (i) => i.dealType === 'deal_type.co_invest_equity',
+      )!;
+      const others = await notices(company.id);
+      expect(others.map((n) => n.id)).not.toContain(written!.id);
+      for (const n of others) expect(n.investmentId).toBe(company.id);
     });
   });
 
@@ -657,6 +698,49 @@ describe('a fund position is read like a position (docs/18 section 15, decision 
         (await get('deal.three', `/api/v1/investments/${loan.id}?asOf=${asOf}`).expect(200)).body,
       );
       expect(detail.cashFlows).toHaveLength(own.filter((f) => f.flowDate <= asOf).length);
+    });
+
+    it("a flow keyed by one position and by a commitment that names another is the first position's, and counted once", async () => {
+      const page = async (id: string) =>
+        investmentDetail.parse(
+          (await get('deal.three', `/api/v1/investments/${id}?asOf=${asOf}`).expect(200)).body,
+        );
+      const company = h.dataset.investments.find(
+        (i) => i.dealType === 'deal_type.co_invest_equity' && i.entryDate <= '2025-06-01',
+      )!;
+      const was = { fund: await page(fund.positionId), company: await page(company.id) };
+      await h.runtime.db.query(
+        `insert into mon.cash_flow (investment_id, commitment_id, flow_date, flow_type, amount, status)
+         values ($1, $2, '2025-06-24', 'flow_type.contribution', '-125000.00', 'record_status.approved')`,
+        [company.id, fund.commitmentId],
+      );
+      const is = { fund: await page(fund.positionId), company: await page(company.id) };
+      // The row is keyed by the company's position: it is that position's, as the read policy
+      // and the commitment's own row already take it, and the fund position does not count it.
+      movedBy(was.company.invested, is.company.invested, '125000');
+      expect(is.company.cashFlows).toHaveLength(was.company.cashFlows.length + 1);
+      expect(is.fund.invested).toBe(was.fund.invested);
+      expect(is.fund.cashFlows).toEqual(was.fund.cashFlows);
+    });
+
+    it('lists the flows of one day in one order, whatever order they were written in', async () => {
+      // Written last id first: the list is by date, then by id, so two reads never differ.
+      for (const [id, amount] of [
+        ['ffffffff-0000-4000-8000-000000000001', '1.00'],
+        ['00000000-0000-4000-8000-000000000001', '2.00'],
+      ] as const)
+        await h.runtime.db.query(
+          `insert into mon.cash_flow (id, commitment_id, flow_date, flow_type, amount, status)
+           values ($1, $2, '2025-06-25', 'flow_type.distribution', $3, 'record_status.approved')`,
+          [id, fund.commitmentId, amount],
+        );
+      const position = investmentDetail.parse(
+        (await get('deal.three', `/api/v1/investments/${fund.positionId}?asOf=${asOf}`).expect(200))
+          .body,
+      );
+      expect(
+        position.cashFlows.filter((f) => f.date === '2025-06-25').map((f) => f.amount),
+      ).toEqual(['2.00', '1.00']);
     });
   });
 

@@ -191,11 +191,18 @@ export async function writeCreditFundCase(
   if (opened.investmentNumber !== creditFundCaseNumber(h.dataset))
     throw new Error(`the case's position was numbered ${opened.investmentNumber}`);
 
-  for (const flow of flows)
+  // Ids in the order written: the flows of one day are read by id, so the case reads as listed.
+  for (const [index, flow] of flows.entries())
     await q(
-      `insert into mon.cash_flow (commitment_id, flow_date, flow_type, amount, status)
-       values ($1, $2, $3, $4, 'record_status.approved')`,
-      [commitment.id, flow.date, flow.flowType, flow.amount],
+      `insert into mon.cash_flow (id, commitment_id, flow_date, flow_type, amount, status)
+       values ($1, $2, $3, $4, $5, 'record_status.approved')`,
+      [
+        `6c1d9a52-3f0e-4b7a-8d15-2e9b40c7a2${String(index).padStart(2, '0')}`,
+        commitment.id,
+        flow.date,
+        flow.flowType,
+        flow.amount,
+      ],
     );
   for (const mark of options.marks ?? CREDIT_FUND_CASE.marks)
     await q(

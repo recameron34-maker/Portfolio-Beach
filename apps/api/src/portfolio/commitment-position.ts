@@ -7,7 +7,7 @@ import type { AuditEntry } from '../db/db.service.js';
 import { nextInvestmentNumber } from './investment-number.js';
 
 /*
- * The position of a pooled commitment (docs/03 section 2, docs/18 section 15, decision 0027: D3).
+ * The position of a pooled commitment (docs/03 section 2, docs/18 section 4, decision 0027: D3).
  * A commitment to an outside fund carries its mark as a position: a core.investment of
  * deal_type.primary_fund on the commitment's vehicle and fund, valued like every position. This
  * is the one place that opens it. It has no state of its own: the position is written, the

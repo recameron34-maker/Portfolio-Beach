@@ -11,13 +11,13 @@ import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 /*
- * The position of a pooled commitment (docs/03 section 2, docs/18 section 15, migration 0025,
+ * The position of a pooled commitment (docs/03 section 2, docs/18 section 4, migration 0025,
  * decision 0027: D3). No route opens one, so the function is called the way its callers will call
  * it: inside a transaction of the database service, as a person who may write commitments. The
  * seed gives every fund a pooled commitment of the fund of funds and some funds a client-directed
  * one; a second pooled commitment to a fund, from another vehicle, is written here.
  */
-describe('the position of a pooled commitment (docs/18 section 15, migration 0025)', () => {
+describe('the position of a pooled commitment (docs/18 section 4, migration 0025)', () => {
   let h: Harness;
   beforeAll(async () => {
     h = await startHarness();
