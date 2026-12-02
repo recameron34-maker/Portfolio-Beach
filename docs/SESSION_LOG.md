@@ -1293,7 +1293,7 @@ The Packages pages were merged before their review (session 12 stopped early). T
 
 - Left by the review, with the options, in decision 0024: where focus goes when a start opens the package's page (the shell's, for every page); a table-level check on who overrides a failed check (a trigger across two tables; the machine refuses it today); the words a two-role reader gets when an investor relations step is refused ("Reporting package not found" while the page shows the package); a snapshot stored before `endNavMarkDate` cannot be read back (none exists).
 - Still open from before: a package inherits the walls of the positions it holds; a way back with a reason; net figures; the template engine.
-- The whole browser suite and the remaining gates of `docs/handoff/README.md` section 6 (`test:calc`, `test:evals` alone, `check:dependencies`) were not run again after the fixes: no calculation, eval or dependency changed. CI runs them on the push.
+- The whole browser suite and the remaining gates of `docs/handoff/README.md` section 6 (`test:calc`, `test:evals` alone, `check:dependencies`) were not run again after the fixes: no calculation, eval or dependency changed. CI runs them on the push. (Corrected in session 16: the workflow starts on a pull request, not on a push to the branch, and none was open; the close ran them.)
 - The published demo artifact and the website's media were made before these fixes.
 - These commits change about 2,900 lines (about 1,950 of them tests) against the target of about 800 for one pull request; each commit is one topic.
 
@@ -1366,5 +1366,62 @@ The fixer wrote and pushed every fix on 2026-11-25 and was cut off during its la
 - The site's media still does not show the map, the fit card, the base case card, the Suggestions tab or the Packages pages (the capture scripts do not walk them).
 - The demo artifact (Version 22) was published before these fixes; republishing is on request.
 - From the plan's section 8, still open: access read in components (item 1), the Activity timeline's repeated kind (2), the unused scene tokens (4 and 9), the flag switch's accessible name (6), `MOCK_ASSISTANT_LINE` (7), the test id `data-health-tiles` (8).
-- The gates no fix touched (`test:calc`, `test:rls`, `test:workflows`, `test:evals`, `check:classification`, `openapi:generate`, `check:dependencies`) were not run again by the fixer; the review ran them on the merged tree, and the run's closing step and CI run them on the push.
+- The gates no fix touched (`test:calc`, `test:rls`, `test:workflows`, `test:evals`, `check:classification`, `openapi:generate`, `check:dependencies`) were not run again by the fixer; the review ran them on the merged tree, and the run's closing step and CI run them on the push. (Corrected in session 16: the closing step ran them; CI starts on a pull request, not on a push to the branch.)
 - These commits change about 2,200 lines of source, tests and records, and re-record 53 media files, against the target of about 800 lines for one pull request; each commit is one topic.
+
+### Session 16 (2026-12-02): the close of the review run: every gate on the final code, the dependency audit mended, and the record
+
+Sessions 14 and 15 reviewed and fixed the Packages pages and slices 10 to 14 of the UI pass, and left the whole set of gates to a closing step. This is that step. It started from a clean tree at `be23de5`, ran every gate of `docs/handoff/README.md` section 6 and the website's own checks, mended the one gate that failed, ran that gate and the ones it touched again, and read the record against the code.
+
+**What changed**
+
+- **The dependency audit** (`2f3b7ca`; decision 0016, the entry of 2026-12-02). `pnpm check:dependencies` failed on three advisories published after the review's run of 2026-11-25, all against development tools: cross-spawn (critical, command injection through Windows batch files), ws (high, memory held by a peer that sends pings) and minimatch (moderate, `minimatch.escape()`). Nothing on this branch caused it: the branch carried `main`'s dependency files unchanged, so `main` fails the same way until this is merged. Mended by updates, with no exception:
+  - eslint 10.14.0 to 10.15.0 and typescript-eslint 8.72.1 to 8.73.0, the first releases that ask for minimatch 11. minimatch 10 leaves the lockfile for 11.0.10.
+  - cross-spawn 7.0.6 to 7.1.2 in the lockfile, inside the range eslint asks for.
+  - ws 8.21.0 to 8.23.1 by an override scoped to wrangler's miniflare (`pnpm-workspace.yaml`), which pins 8.21.0 in every wrangler release so far. Set aside: a listed exception, which decision 0016 allows only where no fixed version can be installed.
+  - Both old exceptions are gone. The update fixes minimatch's; the registry no longer reports picomatch's against 4.0.7, and the audit passes without it. No advisory is excepted now.
+  - Read before it was installed, file by file against the version it replaces: cross-spawn 7.1.2 (three days old, after two years without a release), ws 8.23.1 and minimatch 11.0.10. Each is the fix its advisory describes or small hardening; none adds an install script. Not read: eslint, typescript-eslint and the step from minimatch 10 to 11.
+  - The update command also moved `@babel/runtime` under the testing library, which no advisory asked for. That change was taken out again; the lockfile holds only the above.
+- **The record, read against the code.** Found wrong and corrected:
+  - Sessions 14 and 15 and the handoff said CI runs the remaining gates "on the push". `.github/workflows/ci.yml` starts on a pull request and on a push to `main`. No pull request is open for the branch, so GitHub has run nothing on the commits after `92a126a` except Cloudflare's branch build, which fails as it always has there. The handoff's section 5 now says so, and both log lines carry a correction.
+  - The handoff's UI rules still said the Packages pages "are not reviewed yet"; its table said the website's recordings were all made again (four of six were); it gave the UI findings as "26 fixed or recorded", which hid two that are fixed only in part (23 fixed, 1 kept and recorded, 2 in part, 1 not taken).
+  - `docs/09` still said the second round of reviews and the close were to run. It now says what was reviewed, and Phase 4 has a status line: not at its exit, and what is and is not built.
+  - `docs/11`: the legend said "B = built" while every built row says "Y"; rows F4 and F9 now carry what the review changed (a sponsor's early close read as the quarter's mark; whoever prepared a package neither overrides nor approves it; the submitter on record).
+  - Decision 0026 said the website's restyle "comes later in the pass" (it was slice 13) and sent the reader to the log for what was left. It now lists what was left itself.
+  - The plan of the UI pass asked its close for a short clip of the app's motion, for the owner. No session recorded one, and no record said so. It is an open item now.
+- **`docs/06`, sections 1, 2, 5 and 6, read against the stylesheets and components.** Checked: every token of section 1 against `config/brand.json` and `styles.css`; the rail, the top bar and the phone bar; the sign-in column and its rows; a table's short width, dense rows and the whole-table rule; the chart library's label column, bar and row sizes, line weight and scatter height; the sparkline; the eight stylesheets section 5 names, each with its reduced-motion block at its foot, and no stylesheet that animates without one; the website's reveal values; the files of the two copy guards; the two names the probe still holds. All as written. One clause added to the Reporting rule: a released package's link to its corrected version, and one Start button while the form is open.
+- **The handoff** (`docs/handoff/README.md`): section 1's table, section 2 (what the review found, in two lines, with the pointer to decision 0024), section 5 (pull requests, the audit, Dependabot's pull request 25), section 6 (the last runs, the website's four checks), section 7 (the clip, the override), section 9 (the plan's file), section 10 (item 1 done, item 2 next) and section 11 (the pass closed, and what remains of it).
+
+**Verified** (2026-12-02; from a clean tree, nothing else running during the browser suite)
+
+On `be23de5`, the code as the two fixers left it:
+
+- `pnpm typecheck`: clean. `pnpm lint`: clean (ESLint and Prettier).
+- `pnpm exec vitest run`: 292 files, 5,991 tests passed (22 more than session 14 counted).
+- `pnpm test:calc`: 175 tests in 8 files, the Python worker's 59 tests, and the cross-check of 680 cases with 0 mismatches. `pnpm test:rls`: 1,811 passed. `pnpm test:workflows`: 370 passed. `pnpm test:evals`: 16 passed, every threshold met (classifier 82 of 82, extraction 753 of 753 fields, statements 161 of 161, no injection case changed).
+- `pnpm --filter @pb/db build` and `pnpm check:classification`: OK, 1,043 columns classified.
+- `bash scripts/check-style.sh`: OK (1,219 files). `pnpm check:employer-data`: OK (1,220 files).
+- `pnpm openapi:generate`: 95 paths, and `git status` clean after it.
+- `pnpm check:dependencies`: **failed** (licences OK, 541 packages; the audit reported the three advisories above; the Python audit, run by itself, found nothing).
+
+On `2f3b7ca`, the same code with the dependency fix:
+
+- `pnpm check:dependencies`: passed. Licences OK (547 packages, none on the deny list); `pnpm audit`: no known vulnerabilities, with no exception listed; `pip-audit`: none. `pnpm install --frozen-lockfile` accepts the lockfile.
+- `pnpm typecheck` and `pnpm lint`: clean on eslint 10.15.0 and typescript-eslint 8.73.0, with no rule changed.
+- `pnpm --filter @pb/api build` and `pnpm --filter @pb/web build:preview`: OK (118 files beside the artifact). The probe: 239 passed, 0 failed, 0 skipped.
+- The whole browser suite in Chromium, on ports and a data folder of its own: 78 passed in 26.0 minutes, the 32 tests of `e2e/a11y.spec.ts` among them.
+- The website: `typecheck` clean; `test` 41 passed; `build:site-only` 178 files; `check` 75 passed, 0 failed; the deploy's dry run reads the built folder, with miniflare on the forced ws 8.23.1.
+- Again at the end, with only documents changed since `2f3b7ca` (no test reads one of them): `pnpm exec vitest run`, 292 files and 5,991 tests passed (it started while the last two records were still being written); `pnpm test:calc`, the same counts and 0 mismatches; `pnpm check:classification` and `pnpm openapi:generate`, the same results and no file changed; `pnpm typecheck` and `pnpm lint` clean; the style guard and the employer-data guard OK.
+
+Not done by the close, and said here so nobody assumes it: the 174 after screenshots were retaken by the UI fixer earlier the same day, from the same app code, and were not retaken again; the plan's motion clip was not recorded; the demo artifact was not republished.
+
+**Open items**
+
+- **No pull request carries this work yet.** Everything after `92a126a` (both reviews' fixes, the dependency fix, the records) is on `claude/gifted-tesla-eg7s85` only. GitHub's checks start when the pull request is opened. A human merges; a merge into `main` publishes the website. Without the website's media and the lockfile it adds about 4,500 lines and removes about 800, in 114 files, against the target of about 800 changed lines for a pull request: each commit is one topic, and more than half of the added lines are tests.
+- **Dependabot's pull request 25** will need a rebase after that merge (`@dependabot rebase`, by hand). It carries the same two lint tool updates and eighteen others the close did not take.
+- **The ws override** stays until miniflare asks for a fixed ws itself (`pnpm-workspace.yaml` says how to tell).
+- **The audit reads the advisory databases on the day it runs.** It can turn red again with no change here. The remedy is an update; an exception only where no fixed version can be installed (decision 0016).
+- **Left by the review of the Packages pages** (decision 0024, "What was left, and why", with options): where focus goes when a start opens the package's page; a check in the table on who overrides a failed check; the words a two-role reader gets when an investor relations step is refused; a snapshot stored before `endNavMarkDate` and a package from before migration 0024 (neither exists); a package inherits the walls of its positions; a way back with a reason.
+- **Left by the UI pass** (decision 0026, "What was left"): the strip of capitals, the flag switch's accessible name and the test id the probe holds; two recordings in the old look; the site's media without the newer pages; the 404 page's heading and the site's roadmap wording, for the owner; the motion clip; the scene tokens; and from the plan's section 8, access read in six components, the Activity timeline's repeated kind and the unused assistant line.
+- **The demo artifact** (Version 22) is from before both reviews' fixes. Republishing is on request (`docs/handoff/README.md` section 3).
+- **Next for the builder:** the open design questions (`docs/handoff/README.md` section 10, item 2), with the items the two reviews left added to its list.
