@@ -275,16 +275,23 @@ describe('pnpm check:infra', () => {
     expect(scripts['check:infra']).toBe('node infra/scripts/check.mjs');
   });
 
+  /** What each golden file of a copy holds, and what the stand-in writes unless a test says otherwise. */
+  const COMMITTED = '{"predictedResources":["committed"]}';
+  const REGENERATED = '{"predictedResources":["regenerated"]}';
+
   /**
    * A copy of the templates in a temporary folder, with a stand-in for the binary that records
    * each command it is given. The copy is what the check script reads (it finds the templates
-   * from its own place), so no test writes into the repository.
+   * from its own place), so no test writes into the repository. Asked for a snapshot, the stand-in
+   * writes the text of `STAND_IN_SNAPSHOT` over the golden file, as the tool would; with no such
+   * text it leaves the file holding what it held, which is what the tool does when nothing changed.
    */
-  function copyWithStandIn(options: { mainGolden?: boolean } = {}): {
+  function copyWithStandIn(options: { mainGolden?: boolean; committed?: string } = {}): {
     root: string;
     log: string;
     binary: string;
     golden: string;
+    identityGolden: string;
   } {
     const root = tempDir();
     cpSync(INFRA, join(root, 'infra'), {
@@ -303,7 +310,12 @@ describe('pnpm check:infra', () => {
         'fi',
         'if [[ "$1" == "${STAND_IN_FAILS:-}" ]]; then echo "the stand-in fails $1" >&2; exit 1; fi',
         'if [[ "$1" == "snapshot" && "$*" == *"--mode overwrite"* ]]; then',
-        '  printf \'{"predictedResources":["regenerated"]}\\n\' > "${2%.bicepparam}.snapshot.json"',
+        '  if [[ -n "${STAND_IN_SNAPSHOT:-}" ]]; then',
+        '    printf \'%s\\n\' "$STAND_IN_SNAPSHOT" > "${2%.bicepparam}.snapshot.json"',
+        '  fi',
+        '  if [[ -n "${STAND_IN_FAILS_AFTER_WRITING:-}" ]]; then',
+        '    echo "the stand-in fails after writing" >&2; exit 1',
+        '  fi',
         'fi',
         'exit 0',
         '',
@@ -312,11 +324,12 @@ describe('pnpm check:infra', () => {
     chmodSync(binary, 0o755);
     const parameters = join(root, 'infra', 'parameters');
     const golden = join(parameters, 'example.main.snapshot.json');
-    const committed = '{"predictedResources":["committed"]}\n';
-    writeFileSync(join(parameters, 'example.identity.snapshot.json'), committed);
+    const identityGolden = join(parameters, 'example.identity.snapshot.json');
+    const committed = `${options.committed ?? COMMITTED}\n`;
+    writeFileSync(identityGolden, committed);
     if (options.mainGolden === false) rmSync(golden, { force: true });
     else writeFileSync(golden, committed);
-    return { root, log, binary, golden };
+    return { root, log, binary, golden, identityGolden };
   }
 
   function check(
@@ -353,8 +366,8 @@ describe('pnpm check:infra', () => {
     'lint infra/parameters/example.values.bicep',
     'build-params infra/parameters/example.identity.bicepparam --stdout',
     'build-params infra/parameters/example.main.bicepparam --stdout',
-    `snapshot infra/parameters/example.main.bicepparam --mode validate ${SNAPSHOT_CONTEXT}`,
-    'snapshot infra/parameters/example.identity.bicepparam --mode validate',
+    `snapshot infra/parameters/example.main.bicepparam --mode overwrite ${SNAPSHOT_CONTEXT}`,
+    'snapshot infra/parameters/example.identity.bicepparam --mode overwrite',
   ];
 
   it('without the binary, fails with one plain line that names the script to run', () => {
@@ -408,14 +421,99 @@ describe('pnpm check:infra', () => {
     expect(result.stderr).toContain('1 of 11 steps failed');
     const asked = lines(readFileSync(copy.log, 'utf8'));
     expect(asked.filter((line) => line.startsWith('snapshot '))).toEqual([
-      'snapshot infra/parameters/example.identity.bicepparam --mode validate',
+      'snapshot infra/parameters/example.identity.bicepparam --mode overwrite',
     ]);
     expect(existsSync(copy.golden)).toBe(false);
   });
 
+  /**
+   * The comparison is the check's own. The tool's mode for it stops with an unhandled exception on
+   * a snapshot that holds an extension's resource (decision 0028, "As built"), so the tool is asked
+   * only to write the snapshot, and the golden file is put back as it was whatever happened.
+   */
+  it("never asks the tool to compare: the tool's own mode for it is not used", () => {
+    const copy = copyWithStandIn();
+    expect(check(copy).status).toBe(0);
+    expect(readFileSync(copy.log, 'utf8')).not.toContain('validate');
+    const script = readFileSync(join(INFRA, 'scripts', 'check.mjs'), 'utf8');
+    expect(script).not.toMatch(/'--mode',\s*'validate'/);
+  });
+
+  it('passes when the snapshot holds what the golden file holds, however each is laid out', () => {
+    const committed = '{\n  "predictedResources": ["committed"],\n  "outputs": {"b": 2, "a": 1}\n}';
+    const copy = copyWithStandIn({ committed });
+    const result = check(copy, [], {
+      STAND_IN_SNAPSHOT: '{"outputs":{"a":1,"b":2},"predictedResources":["committed"]}',
+    });
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(readFileSync(copy.golden, 'utf8')).toBe(`${committed}\n`);
+    expect(readFileSync(copy.identityGolden, 'utf8')).toBe(`${committed}\n`);
+  });
+
+  it('fails when a snapshot is no longer what its golden file holds, and shows what changed', () => {
+    const committed = JSON.stringify(
+      {
+        predictedResources: [
+          { type: 'Example/first', name: 'one', properties: { days: 30 } },
+          { type: 'Example/second', name: 'two' },
+        ],
+        diagnostics: [],
+      },
+      null,
+      2,
+    );
+    const now = committed.replace('"days": 30', '"days": 31');
+    const copy = copyWithStandIn({ committed });
+    const result = check(copy, [], { STAND_IN_SNAPSHOT: now });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('FAIL  snapshot infra/parameters/example.main.bicepparam');
+    expect(result.stdout).toContain('FAIL  snapshot infra/parameters/example.identity.bicepparam');
+    expect(result.stderr).toContain('2 of 11 steps failed');
+    const shown = lines(result.stdout).map((line) => line.trim().replace(/\s+/g, ' '));
+    expect(shown).toContain('- "days": 30');
+    expect(shown).toContain('+ "days": 31');
+    // The lines beside the change are shown; the far ones are not.
+    expect(shown).toContain('"name": "one",');
+    expect(shown).not.toContain('"name": "two",');
+    expect(result.stdout).toContain('--show-snapshot');
+    expect(lines(readFileSync(copy.log, 'utf8'))).toEqual(EVERY_STEP);
+  });
+
+  it('leaves each golden file byte for byte as it was, whatever the tool wrote or did', () => {
+    const committed = '{ "predictedResources": ["committed"] }';
+    for (const env of [
+      { STAND_IN_SNAPSHOT: REGENERATED },
+      { STAND_IN_SNAPSHOT: 'this is not JSON' },
+      { STAND_IN_SNAPSHOT: REGENERATED, STAND_IN_FAILS_AFTER_WRITING: 'yes' },
+      { STAND_IN_FAILS: 'snapshot' },
+    ]) {
+      const copy = copyWithStandIn({ committed });
+      const result = check(copy, [], env);
+      expect(result.status, JSON.stringify(env)).toBe(1);
+      expect(result.stderr, JSON.stringify(env)).toContain('2 of 11 steps failed');
+      expect(readFileSync(copy.golden, 'utf8'), JSON.stringify(env)).toBe(`${committed}\n`);
+      expect(readFileSync(copy.identityGolden, 'utf8'), JSON.stringify(env)).toBe(`${committed}\n`);
+    }
+  });
+
+  it('says what the tool said when the tool fails, and which file is not JSON when one is not', () => {
+    const failing = check(copyWithStandIn(), [], {
+      STAND_IN_SNAPSHOT: REGENERATED,
+      STAND_IN_FAILS_AFTER_WRITING: 'yes',
+    });
+    expect(failing.stdout).toContain('the stand-in fails after writing');
+    const garbled = check(copyWithStandIn(), [], { STAND_IN_SNAPSHOT: 'this is not JSON' });
+    expect(garbled.stdout).toContain('is not JSON');
+    expect(garbled.stdout).toContain('infra/parameters/example.identity.bicepparam');
+    const badGolden = check(copyWithStandIn({ committed: 'not JSON either' }));
+    expect(badGolden.status).toBe(1);
+    expect(badGolden.stdout).toContain('infra/parameters/example.main.snapshot.json is not JSON');
+  });
+
   it('on request, writes what each snapshot would be and prints it between two marked lines', () => {
     const copy = copyWithStandIn();
-    const result = check(copy, ['--show-snapshot']);
+    const result = check(copy, ['--show-snapshot'], { STAND_IN_SNAPSHOT: REGENERATED });
     expect(result.status).toBe(0);
     expect(lines(readFileSync(copy.log, 'utf8'))).toEqual([
       '--version',

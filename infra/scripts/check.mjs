@@ -7,7 +7,8 @@
  *   1. the structural tests (`vitest run --project infra`), which need no binary;
  *   2. then, with the pinned Bicep binary: restore the Microsoft Graph extension, build both
  *      templates, lint every Bicep file, build both example parameter files, and compare each
- *      template with its golden snapshot.
+ *      template with its golden snapshot. The tool makes the snapshot and this script compares it
+ *      (`compareWithGolden` says why), and the golden file is left byte for byte as it was.
  *
  * Without the binary it fails with one plain line that names the script to run. It never passes by
  * skipping. Every step with the binary runs even when an earlier one failed, so one run names every
@@ -24,7 +25,7 @@
  * Nothing in this file signs in to anything or deploys anything.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -114,6 +115,138 @@ function binaryIsThePinnedOne() {
   return true;
 }
 
+/** A value with the keys of every object in order, so that two files are compared by what they hold. */
+function keysInOrder(value) {
+  if (Array.isArray(value)) return value.map(keysInOrder);
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, keysInOrder(value[key])]),
+    );
+  return value;
+}
+const laidOut = (text) => JSON.stringify(keysInOrder(JSON.parse(text)), null, 2);
+
+/** Unchanged lines shown on each side of a changed one. */
+const LINES_AROUND = 2;
+/** Beyond this many differing lines on either side, the difference is counted and not listed. */
+const MOST_LINES_COMPARED = 2000;
+
+/**
+ * The lines that differ between two texts, as a reader of a failed check wants them: a line only
+ * in the first is marked "-", a line only in the second "+", and the unchanged lines beside a
+ * change are kept so that a changed value can be placed.
+ */
+function difference(before, after) {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start += 1;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA -= 1;
+    endB -= 1;
+  }
+  const left = a.slice(start, endA);
+  const right = b.slice(start, endB);
+  if (left.length > MOST_LINES_COMPARED || right.length > MOST_LINES_COMPARED)
+    return [
+      `(From line ${start + 1}, ${left.length} lines of the golden file and ${right.length} of the snapshot differ: too many to list.)`,
+    ];
+
+  // The longest run of lines the two middles share, in order; what is outside it is the change.
+  const shared = Array.from({ length: left.length + 1 }, () => new Array(right.length + 1).fill(0));
+  for (let i = left.length - 1; i >= 0; i -= 1)
+    for (let j = right.length - 1; j >= 0; j -= 1)
+      shared[i][j] =
+        left[i] === right[j]
+          ? shared[i + 1][j + 1] + 1
+          : Math.max(shared[i + 1][j], shared[i][j + 1]);
+  const marked = a.slice(0, start).map((line) => ({ mark: ' ', line }));
+  let i = 0;
+  let j = 0;
+  while (i < left.length || j < right.length) {
+    if (i < left.length && j < right.length && left[i] === right[j]) {
+      marked.push({ mark: ' ', line: left[i] });
+      i += 1;
+      j += 1;
+    } else if (j === right.length || (i < left.length && shared[i + 1][j] >= shared[i][j + 1])) {
+      marked.push({ mark: '-', line: left[i] });
+      i += 1;
+    } else {
+      marked.push({ mark: '+', line: right[j] });
+      j += 1;
+    }
+  }
+  marked.push(...a.slice(endA).map((line) => ({ mark: ' ', line })));
+
+  const shown = [];
+  let lastShown = -1;
+  marked.forEach(({ mark, line }, index) => {
+    const nearAChange = marked
+      .slice(Math.max(0, index - LINES_AROUND), index + LINES_AROUND + 1)
+      .some((other) => other.mark !== ' ');
+    if (!nearAChange) return;
+    if (lastShown !== -1 && index > lastShown + 1) shown.push('  ...');
+    shown.push(`${mark} ${line}`);
+    lastShown = index;
+  });
+  return shown;
+}
+
+/**
+ * Compares one template with its golden snapshot.
+ *
+ * The tool has a mode for this (`--mode validate`), and it is not used. On the pinned version that
+ * mode stops with an unhandled exception when a snapshot holds an extension's resource, which is
+ * what the identity template's application is, before it has compared anything (decision 0028,
+ * "As built"). So the tool is asked only for what it does on both templates, which is to write the
+ * snapshot, and the comparison is made here. The tool writes over the golden file and names no
+ * other place to write, so the golden file is read first and put back as it was whatever happened:
+ * a check never changes a baseline. The two are equal when they hold the same JSON, however each
+ * is laid out.
+ */
+function compareWithGolden(file, golden, context) {
+  const path = join(ROOT, golden);
+  const committed = readFileSync(path);
+  let result;
+  let made = null;
+  try {
+    result = bicep(['snapshot', file, '--mode', 'overwrite', ...context]);
+    if (result.status === 0 && existsSync(path)) made = readFileSync(path, 'utf8');
+  } finally {
+    writeFileSync(path, committed);
+  }
+  if (made === null) {
+    const said = `${result.stdout ?? ''}${result.stderr ?? ''}`.trimEnd();
+    return { ok: false, output: said === '' ? `The tool made no snapshot of ${file}.` : said };
+  }
+  let before;
+  let after;
+  try {
+    before = laidOut(committed.toString('utf8'));
+  } catch {
+    return { ok: false, output: `The golden file ${golden} is not JSON.` };
+  }
+  try {
+    after = laidOut(made);
+  } catch {
+    return { ok: false, output: `What the tool wrote as the snapshot of ${file} is not JSON.` };
+  }
+  // Warnings are on standard error; on standard output the tool only says that it wrote the file.
+  if (before === after) return { ok: true, output: (result.stderr ?? '').trimEnd() };
+  return {
+    ok: false,
+    output: [
+      `The snapshot of ${file} is no longer what ${golden} holds. A line marked - is in the golden file only and a line marked + is in the snapshot now (both laid out with their keys in order).`,
+      ...difference(before, after),
+      `If the change is meant: where the binary is, run "node infra/scripts/check.mjs --binary-steps --show-snapshot", read what it prints and commit it.`,
+    ].join('\n'),
+  };
+}
+
 function showSnapshots() {
   let ok = true;
   for (const { parameters, context } of SNAPSHOTS) {
@@ -142,8 +275,8 @@ function binarySteps() {
       run: () => {
         const result = bicep(commandArgs);
         // A build prints the template itself on standard output; only what the tool says about it
-        // (warnings and errors, on standard error) is worth showing. Lint and snapshot say what
-        // they found on standard output.
+        // (warnings and errors, on standard error) is worth showing. Lint says what it found on
+        // standard output.
         const printsTheTemplate = commandArgs.includes('--stdout');
         const output = `${printsTheTemplate ? '' : (result.stdout ?? '')}${result.stderr ?? ''}`;
         return { ok: result.status === 0, output: output.trimEnd() };
@@ -161,10 +294,13 @@ function binarySteps() {
     const file = inInfra(parameters);
     const golden = snapshotFileOf(file);
     if (existsSync(join(ROOT, golden))) {
-      command(`snapshot ${file}`, ['snapshot', file, '--mode', 'validate', ...context]);
+      steps.push({
+        name: `snapshot ${file}`,
+        run: () => compareWithGolden(file, golden, context),
+      });
     } else {
-      // The tool is never asked to make a golden file here: a baseline is read and committed by a
-      // person (--show-snapshot prints it), never written by a check.
+      // Where there is no golden file the tool is not asked for a snapshot at all: a baseline is
+      // read and committed by a person (--show-snapshot prints it), never written by a check.
       steps.push({
         name: `snapshot ${file}`,
         run: () => ({
