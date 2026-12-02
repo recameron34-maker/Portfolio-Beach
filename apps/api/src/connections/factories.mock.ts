@@ -26,8 +26,10 @@ import type { ApiConfig } from '../config.js';
  *
  * Everything a stand-in needs is done here: taking the made-up people, creating the folders the
  * folder stand-ins read, building one stand-in for each slot, loading the truth sidecars and
- * registering the prototype models. Until slice S20 every slot of the adapter set is built here;
- * from S5 the registry decides, slot by slot, which ones are.
+ * registering the prototype models. That holds for a stand-in a caller built too: its people and
+ * its prototype models are asked for here (madeUpPeopleOf, prototypeModelsFor). Until slice S20
+ * every slot of the adapter set is built here; from S5 the registry decides, slot by slot, which
+ * ones are.
  */
 
 /** A made-up person of the stand-in sign-in, for the files that may not import the mock entry point. */
@@ -94,6 +96,29 @@ export function registerPrototypeModels(
 }
 
 /**
+ * The made-up people of a sign-in that this door did not build: its own list when a caller gave
+ * the stand-in sign-in, and none for anything else. Composition asks here because no other file
+ * of the API may name the stand-in's class.
+ */
+export function madeUpPeopleOf(identity: AdapterSet['identity']): readonly MockUser[] {
+  return identity instanceof MockIdentityProvider ? identity.listUsers() : [];
+}
+
+/**
+ * Loads the truth sidecars under the document root and registers the prototype models on the
+ * client given, when that client is the stand-in: for the door's own client, and for a stand-in
+ * client a caller built.
+ */
+export function prototypeModelsFor(
+  config: ApiConfig,
+  ai: AdapterSet['ai'],
+): ReadonlyMap<string, Truth> {
+  const truths = loadTruths(config.PB_DOCUMENT_ROOT);
+  registerPrototypeModels(ai, truths);
+  return truths;
+}
+
+/**
  * Builds the stand-ins of an installation. The made-up people are the ones given, else the users
  * block of the synthetic dataset at PB_MOCK_USERS, so the role switcher and the seeded database
  * agree. Outside production the folders the folder stand-ins read are created; in production
@@ -127,10 +152,6 @@ export function openStandIns(config: ApiConfig, given?: readonly MockUser[]): St
       benchmarks: new SyntheticBenchmarkProvider(),
     },
     mockUsers: identity.listUsers(),
-    prototypeModels: (ai) => {
-      const truths = loadTruths(config.PB_DOCUMENT_ROOT);
-      registerPrototypeModels(ai, truths);
-      return truths;
-    },
+    prototypeModels: (ai) => prototypeModelsFor(config, ai),
   };
 }

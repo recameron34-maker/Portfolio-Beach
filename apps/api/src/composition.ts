@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assertProductionSafe, SystemClock } from '@pb/adapters';
-import type { AdapterSet, Clock } from '@pb/adapters';
+import type { AdapterSet, Clock, IdentityProvider } from '@pb/adapters';
 import { AiError, loadExtractionSchemas } from '@pb/ai';
 import type { ExtractionSchemas, Truth } from '@pb/ai';
 import {
@@ -40,8 +40,9 @@ export interface Runtime {
    */
   raw: AdapterSet;
   /**
-   * The made-up people of the stand-in sign-in, as it lists them: filled through the one door to
-   * the stand-ins (connections/factories.mock.ts) and empty when sign-in is anything else.
+   * The made-up people of the stand-in sign-in in use, as it lists them, whoever built it: asked
+   * for through the one door to the stand-ins (connections/factories.mock.ts), and empty when
+   * sign-in is anything else.
    */
   mockUsers: readonly MockUser[];
   logger: Logger;
@@ -194,7 +195,7 @@ export function dropFolders(dropRoot: string): {
   };
 }
 
-/** Whether a caller has given every slot of the adapter set, so that no stand-in is in use. */
+/** Whether a caller has given every slot of the adapter set, so that the door builds none. */
 function everySlotGiven(
   given: Partial<AdapterSet> | undefined,
 ): given is Partial<AdapterSet> & Omit<AdapterSet, 'clock'> {
@@ -202,11 +203,46 @@ function everySlotGiven(
 }
 
 /**
+ * The one place the door to the stand-ins is loaded: on demand, never statically (decision 0028,
+ * D5), so that a build without that file still starts when no stand-in is in use.
+ */
+const loadDoor = () => import('./connections/factories.mock.js');
+
+/**
+ * The made-up people of the sign-in in use. They belong to the stand-in sign-in, whoever built
+ * it: the door's own list when the door built it, the given one's own list when a caller gave a
+ * stand-in sign-in, and none when sign-in is anything else.
+ */
+async function madeUpPeople(
+  identity: IdentityProvider,
+  standIns: StandIns | undefined,
+): Promise<readonly MockUser[]> {
+  if (identity.info.kind !== 'mock') return [];
+  if (standIns?.adapters.identity === identity) return standIns.mockUsers;
+  return (await loadDoor()).madeUpPeopleOf(identity);
+}
+
+/**
+ * The recorded truths, with the prototype models registered on the AI client in use when it is
+ * the stand-in, whoever built it. With no stand-in client there is nothing to load them for.
+ */
+async function prototypeTruths(
+  config: ApiConfig,
+  ai: AdapterSet['ai'],
+  standIns: StandIns | undefined,
+): Promise<ReadonlyMap<string, Truth>> {
+  if (standIns !== undefined) return standIns.prototypeModels(ai);
+  if (ai.info.kind !== 'mock') return new Map<string, Truth>();
+  return (await loadDoor()).prototypeModelsFor(config, ai);
+}
+
+/**
  * Builds everything the Nest module needs. In the prototype every adapter is a stand-in, and the
  * stand-ins come through one door (connections/factories.mock.ts, decision 0028 D5): it is
- * loaded on demand, only when a slot is left to a stand-in, and this file never imports it or
- * the mock entry point of the adapter package statically. The production guard runs before
- * anything else is done with the set, so a misconfigured deployment stops here (SEC-17.6).
+ * loaded on demand, only when a slot is left to a stand-in or a caller gave one, and this file
+ * never imports it or the mock entry point of the adapter package statically. The production
+ * guard runs before anything else is done with the set, so a misconfigured deployment stops here
+ * (SEC-17.6).
  */
 export async function buildRuntime(
   config: ApiConfig,
@@ -219,8 +255,7 @@ export async function buildRuntime(
   if (everySlotGiven(overrides.adapters)) {
     adapters = { clock, ...overrides.adapters };
   } else {
-    const door = await import('./connections/factories.mock.js');
-    standIns = door.openStandIns(config, overrides.mockUsers);
+    standIns = (await loadDoor()).openStandIns(config, overrides.mockUsers);
     adapters = { clock, ...standIns.adapters, ...overrides.adapters };
   }
   assertProductionSafe(adapters, {
@@ -230,8 +265,7 @@ export async function buildRuntime(
   // The wire register's field key is part of the same guard: production without PB_FIELD_KEY_HEX
   // would encrypt bank details with the public prototype key, so it refuses to start (SEC-12.2).
   const fieldCipher = fieldCipherFor(config.NODE_ENV, overrides.env ?? process.env);
-  const truths: ReadonlyMap<string, Truth> =
-    standIns?.prototypeModels(adapters.ai) ?? new Map<string, Truth>();
+  const truths = await prototypeTruths(config, adapters.ai, standIns);
   logger.info({ truths: truths.size }, 'document truths loaded');
 
   let db = overrides.db;
@@ -253,6 +287,7 @@ export async function buildRuntime(
       'no mock users found; run pnpm synth and pnpm db:seed:synthetic',
     );
   }
+  const mockUsers = await madeUpPeople(adapters.identity, standIns);
   const definitions = loadDefinitions(config.PB_CONFIG_DIR);
   // The document hub and the extraction engine read their blocks at every request; a bad block
   // is refused here, before anything is served (rule 9), with the same readers.
@@ -269,8 +304,7 @@ export async function buildRuntime(
     db,
     adapters,
     raw: adapters,
-    // The made-up people belong to the stand-in sign-in: when a caller gives another sign-in, none do.
-    mockUsers: standIns?.adapters.identity === adapters.identity ? standIns.mockUsers : [],
+    mockUsers,
     logger,
     definitions,
     accountingLayout: loadAccountingLayout(config.PB_CONFIG_DIR),
