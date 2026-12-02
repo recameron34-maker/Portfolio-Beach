@@ -392,6 +392,10 @@ export function settledDetailFixture(): CapitalNoticeDetail {
   };
 }
 
+export function commitmentFixture(overrides: Partial<FundCommitmentRow> = {}): FundCommitmentRow {
+  return commitment(overrides);
+}
+
 function commitment(overrides: Partial<FundCommitmentRow>): FundCommitmentRow {
   return {
     id: COMMITMENT_ID.kelpwood,
@@ -423,6 +427,9 @@ function commitment(overrides: Partial<FundCommitmentRow>): FundCommitmentRow {
 /**
  * Five commitments: one over-called (negative unfunded), one client-directed with no recorded cash
  * flow, and one sponsor fund committed to from two accounts. Totals are what the API reports.
+ * Each way a commitment shows a value or says why not: the credit fund's has a position with a
+ * Locked mark, the growth fund's a position with no Locked mark yet, two have no position, and no
+ * mark is kept for the client's own.
  */
 export function commitmentListFixture(): CommitmentList {
   return {
@@ -443,6 +450,11 @@ export function commitmentListFixture(): CommitmentList {
         recallable: '1000000',
         unfunded: '-427000',
         commitmentDate: '2016-03-31',
+        positionId: '00000000-0000-4000-8000-000000000a21',
+        investmentNumber: 'INV-0021',
+        nav: '30100000',
+        navDate: '2025-03-31',
+        markReason: null,
       }),
       commitment({
         id: COMMITMENT_ID.seagrass,
@@ -458,6 +470,9 @@ export function commitmentListFixture(): CommitmentList {
         recallable: '0',
         unfunded: '496000',
         commitmentDate: '2018-09-30',
+        positionId: '00000000-0000-4000-8000-000000000a22',
+        investmentNumber: 'INV-0022',
+        markReason: 'no_locked_mark',
       }),
       commitment({
         id: COMMITMENT_ID.skerry,
@@ -491,6 +506,7 @@ export function commitmentListFixture(): CommitmentList {
         recallable: null,
         unfunded: null,
         commitmentDate: '2018-12-31',
+        markReason: 'client_directed',
       }),
     ],
     totals: {

@@ -107,10 +107,7 @@ export function creditFundCaseNumber(dataset: SyntheticDataset): string {
  * credit vehicle with the position's number as our reference, and no company in the file name (a
  * fund statement names a fund). Pass it to the harness as an extra document.
  */
-export function creditFundStatement(
-  dataset: SyntheticDataset,
-  shape: { reference?: string | null } = {},
-): SyntheticDocument {
+export function creditFundStatement(dataset: SyntheticDataset): SyntheticDocument {
   const number = creditFundCaseNumber(dataset);
   const { statement, fund, vehicleName } = CREDIT_FUND_CASE;
   return positionStatementDocument({
@@ -118,12 +115,8 @@ export function creditFundStatement(
     fund,
     vehicleName,
     // The truth's position id is not read by the classifier or the link; the reference is.
-    investment:
-      shape.reference === null
-        ? null
-        : { id: COMMITMENT_ID, investmentNumber: number, companyName: fund.name },
+    investment: { id: COMMITMENT_ID, investmentNumber: number, companyName: fund.name },
     fileCompany: null,
-    ...(shape.reference === undefined ? {} : { reference: shape.reference }),
     lines: { ...statement.lines },
     commitment: { ...statement.commitment },
     denomination: 'US dollars',

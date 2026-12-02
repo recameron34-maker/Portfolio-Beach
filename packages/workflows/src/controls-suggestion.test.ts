@@ -5,6 +5,7 @@ import { CalcError, SUGGESTION_BASES } from '@pb/calc';
 import type { SuggestionBasis } from '@pb/calc';
 import {
   EQUITY_DEAL_TYPES,
+  FUND_COMMITMENT_DEAL_TYPE,
   NO_SUGGESTION_REASONS,
   PERIOD_END_KEY,
   STATEMENT_LINE_KEYS,
@@ -297,24 +298,44 @@ describe('suggestionBar: when no suggestion applies', () => {
       'dismissed',
       'on_valuation',
     ]);
+    // The equity deal types and the position of a fund commitment (decision 0027).
     expect(SUGGESTION_DEAL_TYPES).toEqual([
       'deal_type.co_invest_equity',
       'deal_type.cv_single_asset',
       'deal_type.cv_multi_asset',
+      'deal_type.primary_fund',
     ]);
   });
 
-  it('passes an equity co-investment or a continuation vehicle held in dollars with no mark for the quarter', () => {
+  it('passes an equity co-investment, a continuation vehicle or a fund position held in dollars with no mark for the quarter', () => {
     for (const dealType of SUGGESTION_DEAL_TYPES)
       expect(suggestionBar(position({ dealType }), Q2, [locked(Q1)], 7)).toBeNull();
     expect(suggestionBar(position(), Q2, [], 7)).toBeNull();
   });
 
-  it('bars a statement with no position and a primary fund position as our account in a fund', () => {
+  it('bars a statement linked to no position as our account in a fund commitment, and only that', () => {
     expect(suggestionBar(null, Q2, [], 7)).toBe('fund_commitment');
-    expect(suggestionBar(position({ dealType: 'deal_type.primary_fund' }), Q2, [], 7)).toBe(
-      'fund_commitment',
+    // A fund commitment is valued through its position: the statement linked to it passes, and
+    // the later rules judge it as they judge any position.
+    const fund = position({ dealType: FUND_COMMITMENT_DEAL_TYPE });
+    expect(FUND_COMMITMENT_DEAL_TYPE).toBe('deal_type.primary_fund');
+    expect(suggestionBar(fund, Q2, [], 7)).toBeNull();
+    expect(suggestionBar(fund, Q2, [locked(Q1)], 7)).toBeNull();
+    expect(suggestionBar(fund, Q2, [locked(Q2)], 7)).toBe('mark_locked');
+    expect(suggestionBar({ ...fund, currency: 'EUR' }, Q2, [], 7)).toBe('not_usd');
+    expect(suggestionBar({ ...fund, entryDate: '2025-07-01' }, Q2, [], 7)).toBe('not_held');
+    // No position of any deal type answers it.
+    for (const dealType of [...SUGGESTION_DEAL_TYPES, 'deal_type.private_credit', 'deal_type.x'])
+      for (const marks of [[], [locked(Q2)]])
+        expect(suggestionBar(position({ dealType }), Q2, marks, 7)).not.toBe('fund_commitment');
+  });
+
+  it('bars a direct loan, and any position of a deal type no suggestion is worked out for, as a loan is barred', () => {
+    expect(suggestionBar(position({ dealType: 'deal_type.private_credit' }), Q2, [], 7)).toBe(
+      'private_credit',
     );
+    // The taxonomy has no sixth deal type; one the rules do not list is never given a value.
+    expect(suggestionBar(position({ dealType: 'deal_type.x' }), Q2, [], 7)).toBe('private_credit');
   });
 
   it('gives the first reason that applies', () => {
@@ -327,7 +348,7 @@ describe('suggestionBar: when no suggestion applies', () => {
     expect(suggestionBar(everything, Q2, marked, 7)).toBe('private_credit');
     expect(
       suggestionBar({ ...everything, dealType: 'deal_type.primary_fund' }, Q2, marked, 7),
-    ).toBe('fund_commitment');
+    ).toBe('not_usd');
     expect(
       suggestionBar({ ...everything, dealType: 'deal_type.cv_single_asset' }, Q2, marked, 7),
     ).toBe('not_usd');
@@ -549,7 +570,9 @@ describe('reading an approved run: what its approval stands behind', () => {
   });
 
   it('names the equity deal types and the states in flight once', () => {
-    expect(SUGGESTION_DEAL_TYPES).toBe(EQUITY_DEAL_TYPES);
+    // A suggestion is worked out for the equity deal types and a fund position; the tracker
+    // still expects a company's quarterly report for the equity deal types alone.
+    expect(SUGGESTION_DEAL_TYPES).toEqual([...EQUITY_DEAL_TYPES, FUND_COMMITMENT_DEAL_TYPE]);
     expect(EQUITY_DEAL_TYPES).toEqual([
       'deal_type.co_invest_equity',
       'deal_type.cv_single_asset',

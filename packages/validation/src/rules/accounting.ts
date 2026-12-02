@@ -9,7 +9,7 @@ import {
   yearOf,
 } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
-import { EQUITY_DEAL_TYPES } from '@pb/workflows';
+import { EQUITY_DEAL_TYPES, FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import type { CurrentQuarter } from '../diff.js';
 import { FIGURE_FIELDS } from '../layout.js';
 import type { AccountingRow, FigureField } from '../layout.js';
@@ -817,13 +817,11 @@ const XREF_04: AccountingRule = {
         );
   },
 };
-/** The deal type of the position that carries a fund commitment's mark (docs/03 section 2, decision 0027). */
-export const FUND_POSITION_DEAL_TYPE = 'deal_type.primary_fund';
 const LOAN_DEAL_TYPE = 'deal_type.private_credit';
 
-/** True for the position of a commitment to an outside fund. */
+/** True for the position of a commitment to an outside fund (docs/03 section 2, decision 0027). */
 export const isFundPosition = (investment: { dealType: string }): boolean =>
-  investment.dealType === FUND_POSITION_DEAL_TYPE;
+  investment.dealType === FUND_COMMITMENT_DEAL_TYPE;
 
 /**
  * Why a figure typed or imported for a fund position is refused: its value is the manager's

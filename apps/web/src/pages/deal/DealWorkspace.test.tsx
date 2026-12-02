@@ -3,11 +3,14 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import type { MockResponse } from '../../test/api-mock.js';
+import { commitmentFixture, commitmentListFixture } from '../../test/fixtures-capital.js';
 import {
   creditDetailFixture,
   DEAL_ID,
   DEAL_PATHS,
   dealDetailFixture,
+  FUND_COMMITMENT_ID,
+  fundDetailFixture,
 } from '../../test/fixtures-deal.js';
 import { renderWithQuery } from '../../test/render.js';
 import { InvestmentDetailPage } from '../InvestmentDetail.js';
@@ -20,6 +23,46 @@ vi.mock('@tanstack/react-router', async () => {
 });
 
 const EM_DASH = String.fromCharCode(0x2014);
+
+const COMMITMENTS = '/api/v1/commitments';
+
+/** The commitments list with the fund position's own commitment in it: 40.0 committed, 23.5 called. */
+const withFundCommitment = () => {
+  const list = commitmentListFixture();
+  return {
+    ...list,
+    items: [
+      ...list.items,
+      commitmentFixture({
+        id: FUND_COMMITMENT_ID,
+        vehicleName: 'Beach Credit Partners I',
+        vehicleType: 'vehicle_type.private_credit',
+        sponsorName: 'Samphire Credit Advisers',
+        sponsorFundName: 'Samphire Direct Lending Fund II',
+        vintage: 2024,
+        strategy: 'strategy.credit',
+        amount: '40000000.00',
+        called: '23500000',
+        distributed: '3315000',
+        recallable: '800000',
+        unfunded: '17300000',
+        commitmentDate: '2024-03-15',
+        positionId: DEAL_ID,
+        investmentNumber: 'INV-0021',
+        nav: '22180000',
+        navDate: '2025-06-30',
+        markReason: null,
+      }),
+    ],
+  };
+};
+
+/** The paths asked of the API so far. */
+const requested = (): string[] =>
+  vi.mocked(globalThis.fetch).mock.calls.map(([input]) => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    return new URL(raw, 'http://test.local').pathname;
+  });
 
 const serverError = (): MockResponse => ({
   status: 500,
@@ -112,6 +155,86 @@ describe('deal workspace', () => {
       '$9.9MAs of Jun 30, 2025',
     );
     expect(within(tiles).getByRole('group', { name: 'Current yield' })).toHaveTextContent('11.23%');
+  });
+
+  it('shows a fund position by its commitment: committed, called, unfunded and NAV, and no company or loan tile', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+      [COMMITMENTS]: ok(withFundCommitment()),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const banner = await screen.findByTestId('detail-banner');
+    expect(
+      within(banner).getByRole('heading', { level: 1, name: 'Samphire Direct Lending Fund II' }),
+    ).toBeInTheDocument();
+    expect(banner).toHaveTextContent('INV-0021');
+    expect(banner).toHaveTextContent('As of Jun 30, 2025');
+    const tiles = screen.getByTestId('deal-tiles');
+    const names = within(tiles)
+      .getAllByRole('group')
+      .map((g) => g.getAttribute('aria-label'));
+    expect(names).toEqual(['Committed', 'Called', 'Unfunded', 'NAV']);
+    // The three figures are the commitment's own row; the NAV is the position's Locked mark.
+    expect(within(tiles).getByRole('group', { name: 'Committed' })).toHaveTextContent(
+      '$40.0MDated Mar 15, 2024',
+    );
+    expect(within(tiles).getByRole('group', { name: 'Called' })).toHaveTextContent(
+      '$23.5MContributions to date',
+    );
+    expect(within(tiles).getByRole('group', { name: 'Unfunded' })).toHaveTextContent(
+      '$17.3MCommitted less called, plus recallable',
+    );
+    expect(within(tiles).getByRole('group', { name: 'NAV' })).toHaveTextContent(
+      '$22.2MLocked Jun 30, 2025',
+    );
+    expect(requested()).toContain(COMMITMENTS);
+    // Every tab of the workspace is still there.
+    expect(
+      within(screen.getByRole('navigation', { name: 'Deal workspace' })).getAllByRole('link'),
+    ).toHaveLength(10);
+    expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('shows the placeholder, never a zero, when the commitment of a fund position cannot be read', async () => {
+    // The list answers without the position's commitment (a reader who may not see it).
+    mockApi({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture({ nav: null, navDate: null })),
+      [COMMITMENTS]: ok(commitmentListFixture()),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const tiles = await screen.findByTestId('deal-tiles');
+    for (const name of ['Committed', 'Called', 'Unfunded']) {
+      const tile = within(tiles).getByRole('group', { name });
+      expect(tile).toHaveTextContent(`${name}-Its commitment is not in the list you can read`);
+      expect(tile).not.toHaveTextContent('$');
+    }
+    expect(within(tiles).getByRole('group', { name: 'NAV' })).toHaveTextContent(
+      'NAV-No Locked valuation',
+    );
+    cleanup();
+    // The list itself fails: the same placeholders, with the reason.
+    mockApi({
+      [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+      [COMMITMENTS]: serverError(),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const failed = await screen.findByTestId('deal-tiles');
+    for (const name of ['Committed', 'Called', 'Unfunded'])
+      expect(within(failed).getByRole('group', { name })).toHaveTextContent(
+        `${name}-Commitments could not load`,
+      );
+    expect(within(failed).getByRole('group', { name: 'NAV' })).toHaveTextContent('$22.2M');
+  });
+
+  it('asks for the commitments only for a fund position', async () => {
+    for (const detail of [dealDetailFixture(), creditDetailFixture()]) {
+      mockApi({ [DEAL_PATHS.detail]: ok(detail) });
+      renderWithQuery(<DealWorkspace />);
+      await screen.findByTestId('deal-tiles');
+      expect(requested()).not.toContain(COMMITMENTS);
+      cleanup();
+      vi.restoreAllMocks();
+    }
   });
 
   it('says NM with the reason when the IRR is not meaningful, and when no valuation is Locked', async () => {
@@ -225,6 +348,51 @@ describe('overview tab (the one-pager body)', () => {
     expect(screen.getByRole('table', { name: 'Cash flows' })).toHaveTextContent('-$6.9M');
     expect(screen.queryByTestId('detail-banner')).not.toBeInTheDocument();
     expect(screen.queryByTestId('deal-tiles')).not.toBeInTheDocument();
+  });
+
+  it('shows a fund position with its fund, manager and strategy, and no company or loan section', async () => {
+    mockApi({ [DEAL_PATHS.detail]: ok(fundDetailFixture()) });
+    renderWithQuery(<InvestmentDetailPage />);
+    const details = await screen.findByRole('table', { name: 'Deal details' });
+    // Each label with the value beside it, in the order the page shows them.
+    expect(
+      within(details)
+        .getAllByRole('rowheader')
+        .map((th) => [th.textContent, th.nextElementSibling?.textContent]),
+    ).toEqual([
+      ['Fund', 'Samphire Direct Lending Fund II'],
+      ['Manager', 'Samphire Credit Advisers'],
+      ['Strategy', 'Credit'],
+      ['Investment number', 'INV-0021'],
+    ]);
+    // Nothing of a company (sector, country, operating figures) and nothing of a loan.
+    expect(within(details).queryByText('Sector')).not.toBeInTheDocument();
+    expect(within(details).queryByText('Geography')).not.toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Financial performance' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Financial performance')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('No approved quarterly financials for this position.'),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Credit terms' })).not.toBeInTheDocument();
+    // Its marks and its commitment's cash flows read as for any position.
+    const valuations = screen.getByRole('table', { name: 'Valuations' });
+    expect(within(valuations).getAllByRole('row')[1]).toHaveTextContent('Jun 30, 2025');
+    expect(within(valuations).getAllByRole('row')[1]).toHaveTextContent('$22.2M');
+    expect(screen.getByRole('table', { name: 'Cash flows' })).toHaveTextContent('-$6.0M');
+    expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('keeps the company rows and the financial performance of an equity position', async () => {
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
+    renderWithQuery(<InvestmentDetailPage />);
+    const details = await screen.findByRole('table', { name: 'Deal details' });
+    expect(
+      within(details)
+        .getAllByRole('rowheader')
+        .map((th) => th.textContent),
+    ).toEqual(['Sponsor', 'Sponsor fund', 'Sector', 'Geography', 'Investment number']);
+    expect(screen.getByRole('table', { name: 'Financial performance' })).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Credit terms' })).not.toBeInTheDocument();
   });
 
   it('shows the credit terms in place of financial performance for a credit position', async () => {

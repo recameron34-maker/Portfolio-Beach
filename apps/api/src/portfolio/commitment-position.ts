@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { ProblemError } from '../common/problem.js';
 import type { AuditEntry } from '../db/db.service.js';
 import { nextInvestmentNumber } from './investment-number.js';
@@ -28,7 +29,8 @@ import { nextInvestmentNumber } from './investment-number.js';
 /** The description every stand-in company carries; readers know a fund position by its deal type, not by this text. */
 export const FUND_STAND_IN_DESCRIPTION = 'Stands for the fund in a fund commitment.';
 
-export const FUND_COMMITMENT_DEAL_TYPE = 'deal_type.primary_fund';
+/** The deal type of a fund position: named once, in @pb/workflows, and passed on to this module's readers. */
+export { FUND_COMMITMENT_DEAL_TYPE };
 
 export interface CommitmentPosition {
   commitmentId: string;

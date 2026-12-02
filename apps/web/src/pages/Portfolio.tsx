@@ -26,6 +26,7 @@ import { investmentsQuery } from '../app/queries.js';
 import { derived, tokens } from '../app/theme.js';
 import { Badge, ErrorState, PageHeader, TabNav } from '../components/ui.js';
 import { gridThemes } from '../lib/grid.js';
+import { POSITION_DEAL_TYPES } from '../lib/labels.js';
 import { useNarrowScreen } from '../lib/media.js';
 import {
   formatDate,
@@ -37,13 +38,7 @@ import {
   plural,
 } from '../lib/format.js';
 
-const DEAL_TYPES = [
-  { value: '', label: 'All deal types' },
-  { value: 'deal_type.co_invest_equity', label: 'Co-investment (equity)' },
-  { value: 'deal_type.cv_single_asset', label: 'CV single asset' },
-  { value: 'deal_type.cv_multi_asset', label: 'CV multi asset' },
-  { value: 'deal_type.private_credit', label: 'Private credit' },
-];
+const DEAL_TYPES = [{ value: '', label: 'All deal types' }, ...POSITION_DEAL_TYPES];
 
 type DecimalField = 'invested' | 'distributions' | 'nav' | 'grossMoic' | 'grossIrr';
 

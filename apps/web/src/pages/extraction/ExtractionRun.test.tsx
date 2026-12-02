@@ -669,7 +669,7 @@ describe('extraction run review', () => {
     );
     renderWithQuery(<ExtractionRunPage />);
     expect(await screen.findByTestId('run-suggestion')).toHaveTextContent(
-      'No mark suggested: this is our account in a fund commitment, which has no valuation record yet.',
+      'No mark suggested: this statement is linked to no position. A fund commitment is valued through its position.',
     );
     expect(screen.getByTestId('run-relink-note')).toBeInTheDocument();
   });
