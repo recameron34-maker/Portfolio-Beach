@@ -1,4 +1,5 @@
 import type { FitMeasure, FitMeasureKey, OpportunityFit } from '@pb/contracts';
+import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import {
   formatMoic,
   formatMoneyM,
@@ -112,6 +113,15 @@ function basisOf(measure: FitMeasure, fit: OpportunityFit, deal: FitDeal): strin
     case 'size_fit': {
       if (i.targetCommitment === null) return 'No target commitment is recorded on the deal.';
       const target = formatMoneyMIn(i.targetCommitment, i.currency);
+      // A fund commitment deal is set against what we commit to funds, not against what a
+      // position has paid in (decision 0027): the figures are the same fields, the words differ.
+      if (deal.dealType === FUND_COMMITMENT_DEAL_TYPE) {
+        if (measure.missing === 'no_target_commitment')
+          return `The target of ${target} is not in the currency our fund commitments are in, and nothing is converted.`;
+        if (i.medianPosition === null || i.sizeRatio === null)
+          return 'Not calculable: no fund commitment with a position yet.';
+        return `Against the median of our fund commitments. The target of ${target} is ${formatMoic(i.sizeRatio)} that median (${formatMoneyM(i.medianPosition)} across ${plural(i.comparablePositions, 'commitment')}).`;
+      }
       if (measure.missing === 'no_target_commitment')
         return `The target of ${target} is not in the currency the positions are held in, and nothing is converted.`;
       const type = labelOf(deal.dealType);

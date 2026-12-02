@@ -218,6 +218,63 @@ describe('deal fit: what the card says about each measure', () => {
     );
   });
 
+  it('sets the size of a fund commitment deal against our fund commitments, in those words', () => {
+    const FUND_DEAL: FitDeal = { ...DEAL, dealType: 'deal_type.primary_fund' };
+    const none = (key: (typeof FIT_MEASURE_KEYS)[number], missing: string) =>
+      opportunityFitFixture().measures.map((m) =>
+        m.key === key ? { key, score: null, missing: missing as never } : m,
+      );
+    const sized = fitRows(
+      opportunityFitFixture({
+        inputs: {
+          targetCommitment: '20000000.00',
+          comparablePositions: 3,
+          medianPosition: '40000000',
+          sizeRatio: '0.5',
+        },
+      }),
+      FUND_DEAL,
+    );
+    expect(row(sized, 'size_fit').basis).toBe(
+      'Against the median of our fund commitments. The target of $20.0M is 0.50x that median ($40.0M across 3 commitments).',
+    );
+    const one = fitRows(
+      opportunityFitFixture({
+        inputs: {
+          targetCommitment: '20000000.00',
+          comparablePositions: 1,
+          medianPosition: '40000000',
+          sizeRatio: '0.5',
+        },
+      }),
+      FUND_DEAL,
+    );
+    expect(row(one, 'size_fit').basis).toContain('across 1 commitment).');
+    const noPeers = fitRows(
+      opportunityFitFixture({
+        measures: none('size_fit', 'no_comparable_position'),
+        inputs: { comparablePositions: 0, medianPosition: null, sizeRatio: null },
+      }),
+      FUND_DEAL,
+    );
+    expect(row(noPeers, 'size_fit').basis).toBe(
+      'Not calculable: no fund commitment with a position yet.',
+    );
+    const otherCurrency = fitRows(
+      opportunityFitFixture({
+        measures: none('size_fit', 'no_target_commitment'),
+        inputs: { currency: 'EUR', sizeRatio: null },
+      }),
+      FUND_DEAL,
+    );
+    expect(row(otherCurrency, 'size_fit').basis).toBe(
+      'The target of EUR 15.0M is not in the currency our fund commitments are in, and nothing is converted.',
+    );
+    // No sentence of a fund commitment deal speaks of a held position's invested capital.
+    for (const rows of [sized, noPeers, otherCurrency])
+      expect(row(rows, 'size_fit').basis).not.toMatch(/held|position has|invested/);
+  });
+
   it('words the fund relationship by what the firm is committed to', () => {
     const basis = (commitment: 'fund' | 'otherFund' | 'none', fundName: string | null) =>
       row(
