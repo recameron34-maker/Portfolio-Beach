@@ -52,6 +52,7 @@ import {
   yieldToMaturity,
   yoyGrowth,
 } from './index.js';
+import { travels } from './decimal.js';
 import type {
   CashFlow,
   DistributionCharacter,
@@ -872,7 +873,9 @@ describe('fund commitments (docs/08 section 13)', () => {
         money(0, 90_000_000),
         (begin, end, paidIn, paidOut) => {
           const still = netValueChange({ end, begin, contributions: '0', distributions: '0' });
-          expect(still.change).toBe(toDecimalString(valueChange(end, begin)));
+          // The plain change as it travels (docs/08 section 1), as the Python twin of this
+          // property compares it: a fall too small for ten places is a plain zero.
+          expect(still.change).toBe(travels(valueChange(end, begin)));
           // The mark moved by exactly the cash: called in and paid out, nothing gained or lost.
           const moved = D(begin).plus(paidIn).minus(paidOut).toFixed(2);
           const flat = netValueChange({
@@ -886,5 +889,35 @@ describe('fund commitments (docs/08 section 13)', () => {
       ),
       { numRuns: 300 },
     );
+  });
+
+  it('net of cash, a move too small for ten places is a plain zero, whichever way the mark moved', () => {
+    // Two cents on 900,000,000.00 is 0.0000000000222: nothing at ten places. The gain or loss
+    // keeps its sign and its cents; the change is "0" and never "-0", which the plain change
+    // rendered without being held first would be for the fall.
+    const fall = { end: '899999999.98', begin: '900000000.00' };
+    expect(netValueChange({ ...fall, contributions: '0', distributions: '0' })).toEqual({
+      gainLoss: '-0.02',
+      change: '0',
+    });
+    expect(toDecimalString(valueChange(fall.end, fall.begin))).toBe('-0');
+    expect(travels(valueChange(fall.end, fall.begin))).toBe('0');
+    expect(
+      netValueChange({
+        end: '900000000.00',
+        begin: '899999999.98',
+        contributions: '0',
+        distributions: '0',
+      }),
+    ).toEqual({ gainLoss: '0.02', change: '0' });
+    // Five cents is the first fall that shows: 0.0000000000556 is 0.0000000001 at ten places.
+    expect(
+      netValueChange({
+        end: '899999999.95',
+        begin: '900000000.00',
+        contributions: '0',
+        distributions: '0',
+      }),
+    ).toEqual({ gainLoss: '-0.05', change: '-0.0000000001' });
   });
 });
