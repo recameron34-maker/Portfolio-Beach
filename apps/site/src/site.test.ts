@@ -246,6 +246,25 @@ describe('the page', () => {
     }
   });
 
+  it('gives the first of an odd number of smaller shots the whole row, and the sizes to match', () => {
+    expect(SITE_CSS).toMatch(
+      /\.feature-more > :first-child:nth-last-child\(odd\) \{\s*grid-column: 1 \/ -1;/,
+    );
+    const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const features: readonly content.Feature[] = content.TOUR.features;
+    let wide = 0;
+    for (const feature of features)
+      (feature.more ?? []).forEach((extra, at, all) => {
+        const whole = at === 0 && all.length % 2 === 1;
+        if (whole) wide += 1;
+        const sizes = whole ? '(min-width: 1000px) 680px, 94vw' : '(min-width: 1000px) 330px, 46vw';
+        expect(page).toMatch(
+          new RegExp(`${escape(extra.shot)}-2x\\.webp 2880w"\\s+sizes="${escape(sizes)}"`),
+        );
+      });
+    expect(wide).toBeGreaterThan(0);
+  });
+
   it('gives a video a poster, a WebM source, its length and its steps as escaped text, and never autoplay', () => {
     expect(page).toContain('poster="media/videos/tour.webp"');
     expect(page).toContain('<source src="media/videos/tour.webm" type="video/webm" />');

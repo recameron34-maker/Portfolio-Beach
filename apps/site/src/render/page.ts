@@ -240,10 +240,14 @@ function feature(media: Media, item: Feature, index: number): Markup {
           ? null
           : html`<div class="feature-more">
               ${item.more.map(
-                (extra) =>
+                (extra, at, all) =>
                   html`<figure class="feature-shot">
                     ${screenshot(media, extra.shot, extra.alt, {
-                      sizes: '(min-width: 1000px) 330px, 46vw',
+                      // With an odd number the first takes the whole row (site.css).
+                      sizes:
+                        at === 0 && all.length % 2 === 1
+                          ? '(min-width: 1000px) 680px, 94vw'
+                          : '(min-width: 1000px) 330px, 46vw',
                     })}
                     <figcaption>${extra.caption}</figcaption>
                   </figure>`,

@@ -454,15 +454,17 @@ const DEMOS = [
       const deal = await p.read('deal.one', path);
       const documentId = (await p.read('ops.one', '/api/v1/documents?limit=200')).items[0].id;
       const status = page.getByTestId('opportunity-action-status');
-      const advance = page.getByRole('button', { name: `Advance, ${deal.name}`, exact: true });
+      // The stage commands sit in the opportunity's header, each named by the stage it moves to.
+      const advance = (to) =>
+        page.getByRole('button', { name: `Advance to ${to}, ${deal.name}`, exact: true });
       const gates = page.getByTestId('opportunity-gates');
       const openDeal = async () => {
         await p.go(`/pipeline/${deal.id}`);
         await page.getByTestId('opportunity-banner').waitFor();
         await p.settle();
       };
-      const advanceTo = async (stage) => {
-        await d.click(advance, 250);
+      const advanceTo = async (to, stage = to) => {
+        await d.click(advance(to), 250);
         await status.filter({ hasText: `${deal.name} is now ${stage}` }).waitFor();
         await p.settle();
         await d.wait(250);
@@ -512,7 +514,7 @@ const DEMOS = [
       await d.caption('Operations opens the closing with one close date.');
       await switchOnCamera({ page, d, p }, 'ops.one');
       await openDeal();
-      await d.click(advance, 420);
+      await d.click(advance('Closing'), 420);
       const closingDialog = page.getByRole('dialog');
       await d.fill(closingDialog.getByLabel('Close date'), asOf, 500);
       await d.click(closingDialog.getByRole('button', { name: 'Open closing', exact: true }));
@@ -578,12 +580,8 @@ const DEMOS = [
         'The deal closes and becomes a position. It carries no figure yet: nothing is invented.',
       );
       await openDeal();
-      await advanceTo('Closed and converted into a position');
-      await d.click(
-        page
-          .getByTestId('opportunity-workflow')
-          .getByRole('link', { name: 'open the deal workspace' }),
-      );
+      await advanceTo('Closed', 'Closed and converted into a position');
+      await d.click(gates.getByRole('link', { name: 'open the deal workspace' }));
       await page.getByTestId('detail-banner').waitFor();
       await p.settle();
       await d.ring(page.getByTestId('detail-banner'));
@@ -768,7 +766,13 @@ const DEMOS = [
       await d.finishCaption();
       await d.unring();
       await d.caption('A switch opens EBITDA growth into revenue growth and margin change.');
-      await d.click(page.getByRole('switch', { name: /^Open EBITDA growth/ }), 300);
+      await d.click(
+        page.getByRole('switch', {
+          name: 'Split EBITDA growth into revenue and margin',
+          exact: true,
+        }),
+        300,
+      );
       await d.ring(bridge);
       await d.poster();
       await d.finishCaption();

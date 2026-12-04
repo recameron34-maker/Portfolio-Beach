@@ -670,11 +670,15 @@ figcaption {
   gap: clamp(20px, 2.4vw, 28px);
   min-width: 0;
 }
-/* Further screenshots of the same area: two smaller ones side by side under the first. */
+/* Further screenshots of the same area: two smaller ones side by side under the first. With an
+   odd number the first of them takes the whole row, so no cell is left empty. */
 .feature-more {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(16px, 2vw, 24px);
+}
+.feature-more > :first-child:nth-last-child(odd) {
+  grid-column: 1 / -1;
 }
 .feature-more .shot {
   border-radius: var(--radius-sm);

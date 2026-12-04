@@ -4,8 +4,8 @@
 // with a manifest beside them. Output: media/screens/, which is committed (the host's build cannot
 // run a browser), so only shots that the page or a brochure shows are taken.
 //
-//   node scripts/capture-screens.mjs [--only name,name]
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+//   node scripts/capture-screens.mjs [--only name,name]   (a partial run keeps the other entries)
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchChromium } from './lib/browser.mjs';
 import {
@@ -41,9 +41,12 @@ const quarter = quarterEndOnOrBefore(asOf);
 
 /** @type {{ name: string, png: Buffer }[]} */
 const shots = [];
+/** Every shot the walk passes, taken or not: the manifest lists them in this order. */
+const walked = [];
 
 /** Screenshots the viewport once the page is quiet. `top` scrolls an element to the top first. */
 async function shoot(name, options = {}) {
+  walked.push(name);
   if (only !== null && !only.has(name)) return;
   await p.settle();
   if (options.top !== undefined) {
@@ -89,6 +92,31 @@ await shoot('deal-value-creation', {
   offset: 115,
 });
 
+// The base case card of a position whose sponsor case stands: the approved quarters against the
+// plan, the drivers against the planned bridge, and the case itself. Of the positions whose plan
+// grows EBITDA and which have grown it so far, the one furthest along its planned bridge. Number
+// orders the positions here; no figure is derived from it.
+const underwritten = [];
+for (const position of investments.filter((i) => i.isActive)) {
+  const answer = await p.api('head.one', 'GET', `/api/v1/investments/${position.id}/underwriting`);
+  const comparison = answer.json?.comparison ?? null;
+  if (answer.status !== 200 || answer.json.form !== 'equity') continue;
+  if (comparison === null || comparison.headline === null) continue;
+  const bridge = comparison.valueCreation;
+  if (bridge === null || bridge.planned === null || bridge.actual === null) continue;
+  if (Number(bridge.planned.ebitdaGrowth) <= 0 || Number(bridge.actual.ebitdaGrowth) <= 0) continue;
+  underwritten.push({
+    position,
+    along: Number(bridge.actual.total) / Number(bridge.planned.total),
+  });
+}
+const caseShown = underwritten.sort((a, b) => b.along - a.along)[0]?.position;
+if (caseShown === undefined)
+  throw new Error('the preview has no position compared with a base case');
+await p.go(`/portfolio/${caseShown.id}/performance`);
+await page.getByTestId('deal-underwriting-tiles').waitFor();
+await shoot('base-case', { top: page.getByTestId('deal-underwriting'), offset: 72 });
+
 await p.go('/analytics');
 await page.getByRole('heading', { level: 1, name: 'Analytics' }).waitFor();
 await shoot('analytics');
@@ -105,6 +133,55 @@ await shoot('value-creation', { top: page.getByTestId('value-creation-tiles'), o
 await p.go('/analytics/entry-metrics');
 await page.getByTestId('entry-multiple-bars').waitFor();
 await shoot('entry-metrics');
+// The co-investment map on the part of the world with the most cities, its busiest marker chosen
+// so the panel beside the map lists the positions headquartered there. Choosing a marker flies to
+// it; the region's button then brings the whole region back and the choice stays. Reduced motion:
+// the map moves at once.
+await p.go('/analytics/map');
+await page.getByTestId('map-card').waitFor();
+const regionButton = (name) =>
+  page.getByRole('group', { name: 'Jump to a region' }).getByRole('button', { name, exact: true });
+/** The markers drawn inside the map's frame, with the number of positions each one holds. */
+async function markersInView() {
+  const frame = await page.locator('.pb-map-stage').boundingBox();
+  const all = await page
+    .getByRole('group', { name: /^\d+ markers? on the map$/ })
+    .locator('[role="button"]')
+    .evaluateAll((markers) =>
+      markers.map((m, index) => {
+        const box = m.getBoundingClientRect();
+        const label = m.getAttribute('aria-label') ?? '';
+        return { index, label, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }),
+    );
+  return all
+    .filter(
+      (m) =>
+        frame !== null &&
+        m.x > frame.x &&
+        m.x < frame.x + frame.width &&
+        m.y > frame.y &&
+        m.y < frame.y + frame.height,
+    )
+    .map((m) => ({ ...m, count: Number(/(\d+) positions?$/.exec(m.label)?.[1] ?? 0) }));
+}
+let region = { name: '', markers: [] };
+for (const name of ['North America', 'Europe', 'Asia Pacific']) {
+  await regionButton(name).click();
+  const markers = await markersInView();
+  if (markers.length > region.markers.length) region = { name, markers };
+}
+const busiest = [...region.markers].sort((a, b) => b.count - a.count || a.index - b.index)[0];
+if (busiest === undefined) throw new Error('the map has no marker to choose');
+await regionButton(region.name).click();
+await page
+  .getByRole('group', { name: /^\d+ markers? on the map$/ })
+  .locator('[role="button"]')
+  .nth(busiest.index)
+  .click();
+await page.getByTestId('map-panel').waitFor();
+await regionButton(region.name).click();
+await shoot('map');
 
 // ---- Operations: intake, the document hub, extraction ------------------------------------------
 await p.switchUser('ops.one');
@@ -218,12 +295,120 @@ await p.go('/pipeline');
 await page.getByTestId('pipeline-column-Sourced').waitFor();
 await shoot('pipeline');
 
+// The portfolio fit of a deal still in play whose every measure has a score.
+let fitDeal = null;
+for (const deal of opportunities.filter((o) =>
+  ['Diligence', 'IC', 'Prescreen'].includes(o.stage),
+)) {
+  const answer = await p.api('deal.one', 'GET', `/api/v1/opportunities/${deal.id}/fit`);
+  if (answer.status === 200 && answer.json.measures.every((m) => m.score !== null)) {
+    fitDeal = deal;
+    break;
+  }
+}
+if (fitDeal === null) throw new Error('the preview has no deal in play with every fit measure');
+await p.go(`/pipeline/${fitDeal.id}`);
+await page.getByTestId('opportunity-fit-chart').waitFor();
+await shoot('deal-fit', { top: page.getByTestId('opportunity-fit'), offset: 72 });
+
 // ---- A viewer: the same deal's totals, and the count of the client lines not shown ----------------
 await p.switchUser('viewer.one');
 await p.go(`/pipeline/${closingDeal.id}`);
 await page.getByTestId('opportunity-banner').waitFor();
 await page.getByTestId('allocations-hidden-lines').waitFor();
 await shoot('allocations-viewer', { top: page.getByTestId('allocations-lead'), offset: 420 });
+
+// ---- Investor relations: a client's quarterly package, generated and checked --------------------
+// The book seeds no package: investor relations starts one for the first client they read and
+// generates it, as the Packages pages do, and the page shows its release gate and its checks.
+await p.switchUser('ir.one');
+const client = (await p.read('ir.one', '/api/v1/clients')).items[0];
+if (client === undefined) throw new Error('the investor relations user reads no client');
+const started = await p.send('ir.one', 'POST', '/api/v1/report-packages', {
+  clientId: client.id,
+  periodEnd: quarter,
+  basis: 'gross',
+  label: 'final',
+});
+await p.send(
+  'ir.one',
+  'POST',
+  `/api/v1/report-packages/${started.id}/commands`,
+  { command: 'generate' },
+  { 'if-match': `"${started.rowVersion}"` },
+);
+await p.go(`/reporting/packages/${started.id}`);
+await page.getByTestId('package-checks').waitFor();
+await shoot('package');
+
+// ---- Valuation suggestions, in a session of their own ------------------------------------------
+// A suggestion exists only once somebody approves a source in the session (nothing is recorded),
+// and only for a position with no Locked mark for the quarter; the walk above locked the one such
+// position. So the page is loaded again, which starts the preview from its recorded state, and
+// the sequence the preview's walkthrough names is followed: operations approves the sponsor
+// report of a position with no mark for the quarter, the deal team its capital account statement,
+// each run decided value by value as a reviewer would. The statement's ending balance is then
+// suggested, with the report's indication beside it.
+await page.reload();
+await p.open();
+await p.signIn('ops.one');
+await p.send('ops.one', 'POST', '/api/v1/documents/index');
+await p.send('admin.one', 'PATCH', '/api/v1/flags/ai.extraction', {
+  enabled: true,
+  reason: 'Enabled for the site screenshots',
+});
+/** Decides every value of a run (clean and flagged accepted, the rest rejected) and approves it. */
+async function approveRun(who, runId) {
+  const commands = `/api/v1/extraction/runs/${runId}/commands`;
+  const before = await p.read(who, `/api/v1/extraction/runs/${runId}`);
+  for (const value of before.values) {
+    if (value.decision !== null || value.validationState === 'clean') continue;
+    await p.send(
+      who,
+      'POST',
+      commands,
+      value.validationState === 'flagged'
+        ? { command: 'accept', field: value.field }
+        : { command: 'reject', field: value.field, reason: 'Not read from the synthetic report' },
+    );
+  }
+  await p.send(who, 'POST', commands, { command: 'acceptClean' });
+  await p.send(who, 'POST', commands, {
+    command: 'approve',
+    reason: 'Reviewed against the synthetic report',
+  });
+}
+/** A run of one document, as operations queue it (a batch covers the documents it names). */
+async function runOf(document) {
+  const batch = await p.send('ops.one', 'POST', '/api/v1/extraction/batches', {
+    documentIds: [document.id],
+  });
+  const made = (
+    await p.read('ops.one', `/api/v1/extraction/runs?limit=200&batchId=${batch.id}`)
+  ).items.find((r) => r.documentId === document.id);
+  if (made === undefined) throw new Error(`no extraction run for ${document.fileName}`);
+  return made.id;
+}
+for (const candidate of (await p.read('ops.one', '/api/v1/investments?limit=200')).items.filter(
+  (i) => i.isActive && i.navDate !== quarter,
+)) {
+  const documents = (
+    await p.read('ops.one', `/api/v1/documents?limit=200&investmentId=${candidate.id}`)
+  ).items.filter((x) => x.periodEnd === quarter && x.reviewStatus === 'Classified');
+  const report = documents.find((x) => x.docType === 'doc_type.quarterly_financials');
+  const statement = documents.find((x) => x.docType === 'doc_type.capital_account_statement');
+  if (report === undefined || statement === undefined) continue;
+  await approveRun('ops.one', await runOf(report));
+  await approveRun('deal.one', await runOf(statement));
+}
+const suggestion = (await p.read('ops.one', '/api/v1/valuation-suggestions?limit=200')).items[0];
+if (suggestion === undefined)
+  throw new Error('approving the sources opened no valuation suggestion');
+// The Suggestions tab with the open suggestion chosen: the list, and under it the suggestion set
+// against the mark on record, with its workings.
+await p.go(`/valuations/suggestions?id=${suggestion.id}`);
+await page.getByTestId('suggestion-detail').waitFor();
+await shoot('valuation-suggestions');
 
 if (pageErrors.length > 0)
   throw new Error(`page errors while capturing: ${pageErrors.join(' | ')}`);
@@ -253,9 +438,18 @@ async function toWebp(png, width, quality) {
   return Buffer.from(base64, 'base64');
 }
 
+// A partial run (--only) keeps the entries of the shots it did not take again.
+const previous = (() => {
+  if (only === null) return [];
+  try {
+    return JSON.parse(readFileSync(join(OUT, 'manifest.json'), 'utf8')).shots ?? [];
+  } catch {
+    return [];
+  }
+})();
+const entries = new Map(previous.map((entry) => [entry.name, entry]));
 if (only === null) rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
-const manifest = { generatedFrom: 'apps/web/dist-preview', asOf, viewport: VIEWPORT, shots: [] };
 for (const shot of shots) {
   // The large file is shown at half its size or in the lightbox: a lower quality still reads
   // cleanly there and keeps the committed folder small.
@@ -263,7 +457,7 @@ for (const shot of shots) {
   const small = await toWebp(shot.png, VIEWPORT.width, 0.9);
   writeFileSync(join(OUT, `${shot.name}-2x.webp`), large);
   writeFileSync(join(OUT, `${shot.name}.webp`), small);
-  manifest.shots.push({
+  entries.set(shot.name, {
     name: shot.name,
     width: VIEWPORT.width,
     height: VIEWPORT.height,
@@ -273,8 +467,13 @@ for (const shot of shots) {
     bytes2x: large.length,
   });
 }
-if (only === null)
-  writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+const manifest = {
+  generatedFrom: 'apps/web/dist-preview',
+  asOf,
+  viewport: VIEWPORT,
+  shots: walked.map((name) => entries.get(name)).filter((entry) => entry !== undefined),
+};
+writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 await browser.close();
 await server.close();
 log(`capture-screens: ${shots.length} screenshots in ${OUT}`);
