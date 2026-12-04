@@ -2,7 +2,9 @@
 # Cloudflare's own build, connected to this repository by the owner, runs "npx wrangler deploy"
 # from the repository root on every push to main and reads this file. Nothing else publishes.
 # Checked against wrangler 4.146.0 (its config schema, "deploy --help" and a dry run), not written
-# from memory. See apps/site/README.md, "Publishing", and docs/decisions/0015.
+# from memory; main, assets.binding and assets.run_worker_first checked against 4.161.0, the
+# version the site pins, on 2026-12-04. See apps/site/README.md, "Publishing", and
+# docs/decisions/0015.
 #
 # The name is the Worker's name in Cloudflare. Inside Cloudflare's build wrangler uses the name
 # of the connected Worker whatever this says, so a different name there is not an error.
@@ -10,6 +12,13 @@ name = "portfolio-beach"
 compatibility_date = "2026-10-01"
 # No usage metrics from this project, on any machine.
 send_metrics = false
+
+# A small Worker in front of the files (since 2026-12-04): plain http gets a redirect to the same
+# address on https (301, or 308 for a method other than GET and HEAD), and every https answer gets
+# Strict-Transport-Security for 180 days. The domain served plain http with no redirect, and the
+# zone's "Always Use HTTPS" setting did not change that, so the Worker does it. Its tests are in
+# apps/site/src/worker/index.test.ts. The path is from this file's folder; wrangler bundles it.
+main = "apps/site/src/worker/index.ts"
 
 # The one place the site's domain is written. A deploy from Cloudflare's build moves this domain
 # to this Worker from whichever Worker holds it, without asking. To change domains, change this
@@ -20,6 +29,12 @@ routes = [
 
 [assets]
 directory = "./apps/site/dist"
+# The Worker reaches the files as env.ASSETS. html_handling and not_found_handling still apply.
+binding = "ASSETS"
+# Every request goes to the Worker first. A route pattern cannot match on http against https, so
+# the Worker has to see them all. The cost: each request now counts as a Worker request against
+# Cloudflare's daily allowance, where a request served from the files alone does not.
+run_worker_first = true
 # /demo/index.html is served at /demo/, so the demo's relative asset paths keep resolving.
 html_handling = "auto-trailing-slash"
 # apps/site/dist/404.html, with status 404, for an address that matches no file.

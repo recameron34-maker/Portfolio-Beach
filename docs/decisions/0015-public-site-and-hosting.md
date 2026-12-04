@@ -62,3 +62,28 @@ While the site was being built, the owner connected this repository to the host'
 - Until the log is read, the choice is the owner's: paste the log of a failed branch build so the cause can be found, or switch off builds for branches other than `main` in the host's settings. Branch previews are not needed for anything: the site publishes from `main` only.
 - These checks are the host's and are not part of the repository's gate (guard, security, ci, e2e).
 
+## Amendment, 2026-12-04: plain http is redirected to https by a Worker
+
+**What was seen.** On 2026-12-04 the domain answered `http://` with the page itself: status 200 and no redirect. Turning on the zone's "Always Use HTTPS" setting did not change that (ten requests over five minutes, all still the page over plain http). Why the setting had no effect on a Worker's custom domain was not established. The site was a Worker with static files only, so nothing in it could answer differently.
+
+**What was built.** A small Worker in front of the static files, in code and tested:
+
+- `apps/site/src/worker/handler.ts` holds the logic. A request over plain http gets a redirect to the same host name, path and query on https: 301 for GET and HEAD, 308 for any other method so the method and body are kept, with an empty body. The target is built from the request's own URL only, so it can never name another host; a non-standard port is dropped, so the redirect goes to the standard https port. A request over https goes to the static files (`env.ASSETS.fetch`) unchanged, and their answer comes back with its status and every header as they were, plus `Strict-Transport-Security: max-age=15552000` (180 days). There is no `includeSubDomains` and no `preload`: the owner will change the domain later, and other hosts may live under it. The 404 page stays a 404.
+- `apps/site/src/worker/index.ts` is the entry module and exports the handler object and nothing else (see "Checked" below for why).
+- No dependency was added: a two-line local interface types `env.ASSETS`, and the site's TypeScript settings already know `Request` and `Response`.
+- `wrangler.toml` gains `main` (the entry module), `binding = "ASSETS"` and `run_worker_first = true` under `[assets]`, so the Worker sees every request: a route pattern cannot tell http from https. The build command, the asset folder, `html_handling`, `not_found_handling` and the `routes` line are unchanged.
+
+**Checked** (not written from memory):
+
+- Against **wrangler 4.161.0**, the version `@pb/site` pins: `config-schema.json` (`main` is a path; the `Assets` object takes `binding`, and `run_worker_first` as a boolean or a list of patterns) and the source (`main` is resolved from the configuration file's folder; `run_worker_first` without `main` is an error; `run_worker_first = true` without a binding is a warning; the name `ASSETS` is reserved only in a Pages configuration). The `Assets` part of the schema of wrangler 4.171.0, the newest release on 2026-12-04, is the same, in case the host's build runs a newer wrangler than the one pinned.
+- Tests first: `apps/site/src/worker/index.test.ts` (17 tests). Against a stand-in that passed every request straight to the files, as the site did before, 15 of the 16 tests written first failed; with the code, all pass. The seventeenth was added after the local run below.
+- `pnpm --filter @pb/site deploy:dry-run`: wrangler still runs the build and reads the 188 files of `apps/site/dist`, and now also bundles the Worker (1.18 KiB) with the one binding `env.ASSETS`. No warning beyond the proxy notice.
+- A local run with `wrangler dev` (workerd 1.20261110.1, a scratch copy of the configuration with no build and no route, nothing authenticated): over http, GET and HEAD got 301 to the https address, POST got 308, and `//evil.example/x` stayed a path on the request's own host; over https, the landing page came back 200 with the header, `/demo` got the asset handling's 307 to `/demo/` and an unknown address got the 404 page with status 404 and the header. So `html_handling` and `not_found_handling` still apply to what the Worker fetches. The first local run failed to start: the runtime reads every export of the entry module as a handler, and an exported constant stopped it ("Incorrect type for map entry"). The dry run does not catch this, so the logic moved to `handler.ts` and a test checks that the entry module exports only its default.
+
+**Cost.** Every request now runs the Worker, so every request counts against Cloudflare's daily allowance of Worker requests, where a request served from the static files alone does not. What happens past the allowance depends on the owner's plan and was not checked here.
+
+**Set aside.** A Redirect Rule (or another zone setting) in the Cloudflare dashboard: it is outside the repository, so it cannot be reviewed, tested or kept as code, and the zone setting already failed to do the job. The owner may still add one: it does no harm beside the Worker, which redirects plain http itself and adds the header on https either way.
+
+**SEC IDs.** SEC-6.1 (encryption in transit, HSTS): the site now sends HSTS and sends no page over plain http.
+
+**When it takes effect.** Only when the owner merges pull request 26 into `main`; the host's build then publishes it. Nothing was deployed from this session.

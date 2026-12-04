@@ -23,6 +23,7 @@ pnpm --filter @pb/site start            # Vite dev server for the page (media mu
 | Colours and fonts | `scripts/lib/tokens.mjs` derives every colour from `config/brand.json`, light and dark, with the same kind of formulas as the web app's theme. The stylesheet, the brochures and the video captions read those custom properties and write no colour of their own. |
 | The 404 page | `src/render/not-found.ts`: one self-contained file, since a host serves it at whatever address was not found. It carries the two weights of the bundled face it sets inside itself, as data, so it is in the product's type without asking for a file. Its link goes to `/`; set `PB_SITE_BASE=/some/path/` at build time when the site lives under a sub-path. |
 | The demo | The interactive preview of the web app (`apps/web/dist-preview`), copied to `dist/demo/` at build time. "Open the demo" goes to `demo/index.html` in a new tab (`target="_blank" rel="noopener"`), so the site stays open behind it. |
+| The Worker | `src/worker/`: on Cloudflare only, it sends plain http to https and adds the HSTS header (see "Publishing"). `handler.ts` is the logic, `index.ts` the entry module, `index.test.ts` the tests. It is not part of `dist`. |
 
 Sections of the page: hero, overview (what it brings together, who uses it, how the work flows), feature tour (nine areas and the roadmap), controls and security, demo videos, brochures, the demo, footer.
 
@@ -74,6 +75,7 @@ The repository's own gates cover the source: `pnpm typecheck`, `pnpm lint`, `bas
 - Serve `404.html` with status 404 for an address that matches no file, if the host offers that.
 - No rewrite rule is needed. The demo routes by the URL hash, so it works from a plain file server.
 - The largest files are the brochures and the recordings, a few megabytes each; no file is over 12 MB.
+- The redirect from http to https and the HSTS header come from the Cloudflare Worker (see "Publishing"). Another host needs its own setting for them.
 
 ## Search engines
 
@@ -101,6 +103,7 @@ The owner connected this repository to Cloudflare's own build, so publishing is 
 What `wrangler.toml` at the repository root says:
 
 - **The folder:** `apps/site/dist`, served as static files.
+- **The Worker** (since 2026-12-04): `src/worker/index.ts` sees every request first (`run_worker_first = true`) and reaches the folder through the binding `ASSETS`. Plain http gets a redirect to the same address on https (301 for GET and HEAD, 308 for anything else). Every https answer comes from the folder with its status and headers unchanged, plus `Strict-Transport-Security: max-age=15552000` (180 days, no subdomains, no preload, since the domain will change). The cost: every request now counts as a Worker request on Cloudflare's daily allowance. Why, and what was checked: decision 0015, amendment of 2026-12-04.
 - **The build:** before it reads that folder, wrangler runs `pnpm --filter @pb/site build:site-only`: the interactive preview (recorded from the synthetic dataset, no browser needed), then the pages with the media that is committed under `apps/site/media`.
 - **The domain:** one `routes` line. A publish moves that domain to this site's Worker from whichever Worker holds it, without asking. To change domains, change that line. To publish to the Worker's own workers.dev address only, set `routes = []`.
 - **The name:** inside Cloudflare's build, wrangler uses the name of the connected Worker whatever the file says.
@@ -113,4 +116,4 @@ What to expect:
 - The pages carry `<meta name="robots" content="noindex">` until `SITE.findable` is set in `src/content/site.ts` (see "Search engines"), so search engines are asked not to list them.
 - `.github/workflows/site.yml` only builds and checks the site (links, media, accessibility, no request to another origin) when a person starts it; it publishes nothing.
 
-To check the configuration on a machine without credentials: `pnpm --filter @pb/site deploy:dry-run` (after a full build). It builds the pages, reads `dist`, uploads nothing and needs no account.
+To check the configuration on a machine without credentials: `pnpm --filter @pb/site deploy:dry-run` (after a full build). It builds the pages, reads `dist`, bundles the Worker, uploads nothing and needs no account. The Worker's own tests run with `pnpm --filter @pb/site test`.
