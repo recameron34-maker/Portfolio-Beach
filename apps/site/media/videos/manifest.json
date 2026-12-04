@@ -182,44 +182,44 @@
       "poster": "deal.webp",
       "width": 1280,
       "height": 720,
-      "seconds": 55.2,
-      "bytes": 2441193,
+      "seconds": 54.2,
+      "bytes": 2048729,
       "narrated": true,
       "steps": [
         {
-          "at": 4.1,
+          "at": 3.5,
           "text": "The pipeline: every deal by stage. This one is in diligence."
         },
         {
-          "at": 8.2,
+          "at": 7.7,
           "text": "The gate: no investment committee while a required task is open."
         },
         {
-          "at": 12.2,
+          "at": 11.7,
           "text": "The deal team completes the required tasks."
         },
         {
-          "at": 15,
+          "at": 14.6,
           "text": "An approver takes it to committee and records the decision."
         },
         {
-          "at": 26.1,
+          "at": 26,
           "text": "Operations opens the closing with one close date."
         },
         {
-          "at": 34.5,
+          "at": 33.3,
           "text": "The allocation leads with the commitment and the amount received against it."
         },
         {
-          "at": 38.9,
+          "at": 37.8,
           "text": "Client lines sit beneath their vehicle, in a breakdown that opens on request."
         },
         {
-          "at": 43.8,
+          "at": 42.7,
           "text": "Documents received, allocations tied: operations confirms the closing."
         },
         {
-          "at": 48.6,
+          "at": 47.6,
           "text": "The deal closes and becomes a position. It carries no figure yet: nothing is invented."
         }
       ]
@@ -290,8 +290,8 @@
       "poster": "value-creation.webp",
       "width": 1280,
       "height": 720,
-      "seconds": 54.8,
-      "bytes": 2186947,
+      "seconds": 55.9,
+      "bytes": 2066005,
       "narrated": true,
       "steps": [
         {
@@ -303,35 +303,35 @@
           "text": "The tiles split it by driver: EBITDA growth, multiple expansion, debt paydown, and mark and timing."
         },
         {
-          "at": 15.6,
+          "at": 15.7,
           "text": "A bridge walks from invested capital to value now."
         },
         {
-          "at": 18.8,
+          "at": 19,
           "text": "A switch opens EBITDA growth into revenue growth and margin change."
         },
         {
-          "at": 23.4,
+          "at": 23.7,
           "text": "Each company: valuation growth against its EBITDA growth since entry."
         },
         {
-          "at": 27.8,
+          "at": 28,
           "text": "Measured here on enterprise value, the like-for-like view."
         },
         {
-          "at": 31.8,
+          "at": 32.6,
           "text": "A filter to one vehicle. Every figure is rolled up again over its positions."
         },
         {
-          "at": 36.5,
+          "at": 37.5,
           "text": "Entry metrics keeps the filter: performance by entry purchase multiple band and by entry net leverage band."
         },
         {
-          "at": 43.3,
+          "at": 44.2,
           "text": "Back on Value creation, a company in the table opens its deal."
         },
         {
-          "at": 48.4,
+          "at": 49.4,
           "text": "On the deal’s Performance tab, the value creation card shows the bridge for that one company."
         }
       ]
