@@ -176,6 +176,26 @@ describe('the words', () => {
     for (const text of strings(content)) expect(text).not.toMatch(/in progress/i);
   });
 
+  it('no longer list reporting packages as unbuilt, and keep the reports from templates planned', () => {
+    // The package, its checks and its release gate are built (decision 0024); the reports made
+    // from templates are not (docs/09, Phase 4).
+    for (const text of sources) {
+      expect(text).not.toMatch(/report quality gate/i);
+      expect(text).not.toMatch(/reporting packages? (?:are|is) (?:planned|on the roadmap)/i);
+      expect(text).not.toMatch(/reporting packages for clients are planned/i);
+      expect(text).not.toContain('<h3>Reporting packages</h3>');
+    }
+    const items: readonly content.RoadmapItem[] = content.TOUR.roadmap.items;
+    expect(items.map((item) => item.name)).not.toContain('Reporting packages');
+    const reports = items.find((item) => /template/i.test(`${item.name} ${item.text}`));
+    expect(reports?.status).toBe('Planned');
+    expect(reports?.text).toMatch(/checks and release gate/);
+    const relations = content.OVERVIEW.roles.items.find(
+      (role) => role.name === 'Investor relations',
+    );
+    expect(relations?.text).toMatch(/reporting package/);
+  });
+
   it('keep the site unlisted by search engines until the one switch is turned', () => {
     expect(content.SITE.findable).toBe(false);
   });

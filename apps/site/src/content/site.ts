@@ -98,7 +98,7 @@ export const OVERVIEW = {
       {
         icon: 'people',
         name: 'Investor relations',
-        text: 'Reads the look-through for the clients they are entitled to. Client reporting packages are on the roadmap.',
+        text: 'Reads the look-through for the clients they are entitled to, and prepares each client’s quarterly reporting package for an approver.',
       },
       {
         icon: 'ledger',
@@ -133,7 +133,7 @@ export const OVERVIEW = {
       },
       {
         name: 'Analytics',
-        text: 'Exposure, performance, value creation, entry metrics, credit and client views read approved records. Reporting packages are planned.',
+        text: 'Exposure, performance, value creation, entry metrics, credit and client views read approved records. A client’s reporting package is checked and approved before it is released.',
       },
     ],
   },
@@ -338,8 +338,8 @@ export const TOUR = {
     items: [
       {
         status: 'Planned',
-        name: 'Reporting packages',
-        text: 'A report quality gate, then weekly and client reports generated from templates. Today the prototype has an on-screen weekly report only.',
+        name: 'Reports from templates',
+        text: 'Weekly and client reports made from templates as slides, documents and spreadsheets. Today the prototype has an on-screen weekly report and reporting packages, each with its checks and release gate. No files are made from them yet.',
       },
       {
         status: 'Planned',
