@@ -156,7 +156,7 @@ describe('rendered page copy', () => {
     expect([...keys].filter((k) => text.includes(k))).toEqual([]);
   });
 
-  it("the assistant's answer says who answered in words, not the library's line", async () => {
+  it("the assistant's answer says who answered in words, with no configuration key", async () => {
     mockApi({
       '/api/v1/flags': ok(flags),
       '/api/v1/analytics/summary': ok(analyticsFixture()),
