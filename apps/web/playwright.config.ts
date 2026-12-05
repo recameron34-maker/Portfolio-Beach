@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,7 +7,15 @@ import { join } from 'node:path';
  * End-to-end tests (docs/12 section 3) run the real API over an in-process database seeded with
  * the small synthetic profile, and the web app through Vite with the API proxied.
  */
-const scratch = process.env.PB_E2E_DIR ?? mkdtempSync(join(tmpdir(), 'pb-e2e-'));
+// The run's scratch folder (the API's dataset, documents and drop folders), unless PB_E2E_DIR
+// names one, which is the caller's to keep. Playwright reads this file in the runner and again in
+// each worker it starts, and each makes a folder; the servers, and the journeys through metadata,
+// use the runner's. Each process removes the one it made when it exits, the runner after it has
+// stopped the servers.
+const givenScratch = process.env.PB_E2E_DIR;
+const scratch = givenScratch ?? mkdtempSync(join(tmpdir(), 'pb-e2e-'));
+if (givenScratch === undefined)
+  process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
 // Overridable so several checkouts (agent worktrees) can run the journeys side by side.
 const apiPort = Number(process.env.PB_E2E_API_PORT ?? 3101);
 const webPort = Number(process.env.PB_E2E_WEB_PORT ?? 5174);
