@@ -1,0 +1,50 @@
+/* The marks of record (decision 0029). Motion follows decision 0026: decelerating, never overshooting,
+   played once, and nothing under the reduced motion setting. */
+.pb-mark {
+  display: block;
+  flex: none;
+}
+
+.pb-lake {
+  width: 100%;
+  height: auto;
+}
+
+.pb-mark-press {
+  transform-origin: 50% 50%;
+  animation: pb-mark-press var(--pb-dur-enter) var(--pb-ease) both;
+}
+
+@keyframes pb-mark-press {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* A fresh postmark's cancellation lines draw left to right once it has landed. The dash is longer
+   than a line (about 115 units), so a drawn line ends where an undrawn one does. */
+.pb-postmark-draw .pb-postmark-line {
+  stroke-dasharray: 120;
+  animation: pb-postmark-line var(--pb-dur-draw) var(--pb-ease-inout) var(--pb-dur-enter) both;
+}
+
+@keyframes pb-postmark-line {
+  from {
+    stroke-dashoffset: 120;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce), (update: slow) {
+  .pb-mark-press,
+  .pb-postmark-draw .pb-postmark-line {
+    animation: none;
+  }
+}

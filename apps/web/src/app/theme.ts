@@ -4,6 +4,8 @@ import brand from '../../../../config/brand.json';
 
 /** Tokens come from config/brand.json (docs/06). Nothing in the UI hard-codes a color. */
 export const tokens = brand.colors;
+/** The marks' own colours and light (decision 0029). Only components/marks paints with them. */
+export const marks = brand.marks;
 
 function hexToRgb(hex: string): [number, number, number] {
   const h = hex.replace('#', '');
