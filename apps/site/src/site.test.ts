@@ -8,6 +8,7 @@ import { contrast, tokenSets, tokensCss } from '../scripts/lib/tokens.mjs';
 import * as content from './content/site.js';
 import { demoAddress, fragmentFiles, toFragment } from './render/artifact.js';
 import { renderFavicon } from './render/favicon.js';
+import { openingFonts, siteHead } from './render/head.js';
 import { escapeHtml, html, trusted } from './render/html.js';
 import { isIconName } from './render/icons.js';
 import { lengthText, sizeText } from './render/media.js';
@@ -452,6 +453,66 @@ describe('the 404 page', () => {
       );
     expect(icon).not.toBeNull();
     expect(Buffer.from(icon?.[1] ?? '', 'base64').toString('utf8')).toBe(renderFavicon());
+  });
+});
+
+describe('the head of the landing page (src/render/head.ts)', () => {
+  const built = [
+    'assets/index-Co9PAHr4.css',
+    'assets/IBMPlexSans-Regular-Latin1-BUjEsRx4.woff2',
+    'assets/IBMPlexSans-Regular-Latin2-DVrf9P05.woff2',
+    'assets/IBMPlexSans-Medium-Latin1-B2CuUu4P.woff2',
+    'assets/IBMPlexSans-SemiBold-Latin1-C_hZ-yK.woff2',
+    'assets/IBMPlexMono-Regular-Latin1-BsnL3gsb.woff2',
+  ];
+
+  it('preloads the regular and the semibold face the opening is set in, and no other', () => {
+    expect(openingFonts(built)).toEqual([
+      'assets/IBMPlexSans-Regular-Latin1-BUjEsRx4.woff2',
+      'assets/IBMPlexSans-SemiBold-Latin1-C_hZ-yK.woff2',
+    ]);
+    const preloads = siteHead(openingFonts(built)).match(/<link rel="preload"[^>]*>/g) ?? [];
+    expect(preloads).toHaveLength(2);
+    for (const link of preloads) {
+      expect(link).toMatch(/ href="\.\/assets\/IBMPlexSans-[A-Za-z]+-Latin1-[\w-]+\.woff2"/);
+      expect(link).toContain(' as="font" type="font/woff2"');
+      // A font is fetched without credentials: a preload without crossorigin is not used, and the
+      // face downloads twice.
+      expect(link).toMatch(/ crossorigin(?=[ />])/);
+    }
+  });
+
+  it('fails a build whose stylesheet no longer sets a face it preloads', () => {
+    expect(() => openingFonts(built.filter((file) => !file.includes('SemiBold')))).toThrow(
+      /IBMPlexSans-SemiBold-Latin1/,
+    );
+  });
+
+  it('keeps the tab icon and colours the browser bar with the page background of each theme', () => {
+    const { light, dark } = tokenSets();
+    const head = siteHead([]);
+    expect(head).toContain('<link rel="icon" href="favicon.svg" type="image/svg+xml" />');
+    expect(head).toContain(
+      `<meta name="theme-color" content="${light.bg}" media="(prefers-color-scheme: light)" />`,
+    );
+    expect(head).toContain(
+      `<meta name="theme-color" content="${dark.bg}" media="(prefers-color-scheme: dark)" />`,
+    );
+  });
+
+  it("gives a link preview the page's own title and description, and no address", () => {
+    const document = readFileSync(join(site, 'index.html'), 'utf8').replace(/\s+/g, ' ');
+    expect(document).toContain(`<title>${content.SITE.name}</title>`);
+    expect(document).toContain(`name="description" content="${content.SITE.description}"`);
+    const head = siteHead([]);
+    expect(head).toContain('<meta property="og:type" content="website" />');
+    expect(head).toContain(`<meta property="og:site_name" content="${content.SITE.name}" />`);
+    expect(head).toContain(`<meta property="og:title" content="${content.SITE.name}" />`);
+    expect(head).toContain(
+      `<meta property="og:description" content="${escapeHtml(content.SITE.description)}" />`,
+    );
+    // An image or an address would have to be absolute, and the site's address is not settled.
+    expect(head).not.toMatch(/og:(image|url)|https?:/);
   });
 });
 

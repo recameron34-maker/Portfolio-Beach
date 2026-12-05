@@ -16,6 +16,7 @@ import { tokensCss } from './scripts/lib/tokens.mjs';
 import { SITE } from './src/content/site.js';
 import { demoAddress, fragmentFiles, toFragment } from './src/render/artifact.js';
 import { renderFavicon } from './src/render/favicon.js';
+import { openingFonts, siteHead } from './src/render/head.js';
 import { readMedia } from './src/render/media.js';
 import { renderNotFound } from './src/render/not-found.js';
 import { renderPage } from './src/render/page.js';
@@ -80,15 +81,18 @@ function site(): Plugin {
     },
     transformIndexHtml: {
       order: 'post',
-      handler(document) {
+      handler(document, ctx) {
         page = renderPage(
           readMedia(MEDIA_DIR),
           ARTIFACT ? { demoHref: demoAddress(process.env.SITE_DEMO_URL) } : {},
         );
-        const icon = ARTIFACT ? '' : '<link rel="icon" href="favicon.svg" type="image/svg+xml" />';
+        // The built font files are named only in a build; the development server preloads none.
+        const head = ARTIFACT
+          ? ''
+          : siteHead(ctx.bundle === undefined ? [] : openingFonts(Object.keys(ctx.bundle)));
         return document
           .replace('<!--pb:robots-->', SITE.findable || ARTIFACT ? '' : NOINDEX)
-          .replace('<!--pb:head-->', `${icon}<style>${tokensCss()}</style>`)
+          .replace('<!--pb:head-->', `${head}<style>${tokensCss()}</style>`)
           .replace('<!--pb:page-->', page);
       },
     },
