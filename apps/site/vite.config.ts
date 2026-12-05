@@ -39,14 +39,17 @@ const PREVIEW_ONLY = new Set(['artifact.html', 'publish.json']);
  */
 const NOINDEX = '<meta name="robots" content="noindex" />';
 
-/** The demo's entry page is the preview's own file: it gets the same tag as the site's pages. */
-function noindexDemo(file: string): void {
+/**
+ * The demo's entry page is the preview's own file: the copy gets a tag the site's pages carry,
+ * after its <meta charset>, unless it has one already.
+ */
+function addToDemoHead(file: string, tag: string, present: RegExp): void {
   const document = readFileSync(file, 'utf8');
-  if (/<meta\s+name="robots"/i.test(document)) return;
+  if (present.test(document)) return;
   const at = document.search(/<meta\s+charset=[^>]*>/i);
-  if (at === -1) throw new Error(`${file}: no <meta charset> to put the robots tag after`);
+  if (at === -1) throw new Error(`${file}: no <meta charset> to put ${tag} after`);
   const end = document.indexOf('>', at) + 1;
-  writeFileSync(file, `${document.slice(0, end)}\n    ${NOINDEX}${document.slice(end)}`);
+  writeFileSync(file, `${document.slice(0, end)}\n    ${tag}${document.slice(end)}`);
 }
 
 /** Every file under a folder, as paths relative to it with forward slashes, sorted. */
@@ -151,7 +154,14 @@ function site(): Plugin {
         recursive: true,
         filter: (source) => !PREVIEW_ONLY.has(source.slice(PREVIEW_DIR.length + 1)),
       });
-      if (!SITE.findable) noindexDemo(join(outDir, 'demo', 'index.html'));
+      const demoPage = join(outDir, 'demo', 'index.html');
+      if (!SITE.findable) addToDemoHead(demoPage, NOINDEX, /<meta\s+name="robots"/i);
+      // The site's tab icon: without one the browser asks for /favicon.ico, which is not there.
+      addToDemoHead(
+        demoPage,
+        '<link rel="icon" href="../favicon.svg" type="image/svg+xml" />',
+        /<link\b[^>]*\brel="icon"/i,
+      );
     },
   };
 }
