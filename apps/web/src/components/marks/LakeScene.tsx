@@ -1,4 +1,5 @@
-import { useId, type ReactNode } from 'react';
+import { useId } from 'react';
+import type { ReactNode } from 'react';
 import { lakeLight, lakePhase, sunPosition, viewerLongitude, wavePath } from './geometry.js';
 import { MARK, SKY, SUN_LATITUDE } from './palette.js';
 import './marks.css';
@@ -21,7 +22,11 @@ export interface LakeSceneProps {
  * the south and is behind the viewer by afternoon, when the water carries the light. Drawn from the
  * sun's real position; it changes only as the real light does.
  */
-export function LakeScene({ at, latitude = SUN_LATITUDE, longitude = viewerLongitude(at) }: LakeSceneProps): ReactNode {
+export function LakeScene({
+  at,
+  latitude = SUN_LATITUDE,
+  longitude = viewerLongitude(at),
+}: LakeSceneProps): ReactNode {
   const id = `pb-lake${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const { elevation: el, azimuth: az } = sunPosition(at, latitude, longitude);
   const light = lakeLight(el, SKY);
@@ -32,7 +37,10 @@ export function LakeScene({ at, latitude = SUN_LATITUDE, longitude = viewerLongi
   const inView = Math.abs(dx) <= 1.15 && el > -3;
   const glow = Math.max(0, 1 - Math.abs(el + 1) / 4) * 0.8;
   const rayStrength = Math.min(1, (el + 1.5) / 6);
-  const skyLines = Array.from({ length: Math.floor((HZ - 1.6) / 2.4) + 1 }, (_, i) => `M0 ${r2(1.6 + i * 2.4)}H${W}`).join('');
+  const skyLines = Array.from(
+    { length: Math.floor((HZ - 1.6) / 2.4) + 1 },
+    (_, i) => `M0 ${r2(1.6 + i * 2.4)}H${W}`,
+  ).join('');
   const rays = Array.from({ length: 27 }, (_, i) => {
     const a = ((192 + i * 6) * Math.PI) / 180;
     return `M${r2(sx + 26 * Math.cos(a))} ${r2(sy + 26 * Math.sin(a))}L${r2(sx + 140 * Math.cos(a))} ${r2(sy + 140 * Math.sin(a))}`;
@@ -42,7 +50,13 @@ export function LakeScene({ at, latitude = SUN_LATITUDE, longitude = viewerLongi
     return { i, t, y: HZ + 3 + (H - HZ - 8) * t ** 1.35 };
   });
   return (
-    <svg className="pb-mark pb-lake" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${phase} over the water`} focusable="false">
+    <svg
+      className="pb-mark pb-lake"
+      viewBox={`0 0 ${W} ${H}`}
+      role="img"
+      aria-label={`${phase} over the water`}
+      focusable="false"
+    >
       <defs>
         <clipPath id={`${id}-sky`}>
           <rect width={W} height={HZ} />
@@ -56,15 +70,36 @@ export function LakeScene({ at, latitude = SUN_LATITUDE, longitude = viewerLongi
       <path d={skyLines} stroke={light.skyLine} strokeWidth={0.5} strokeOpacity={0.55} />
       {glow > 0
         ? Array.from({ length: 20 }, (_, j) => (
-            <path key={j} d={`M0 ${r2(HZ - 1.2 - j * 2.4)}H${W}`} stroke={MARK.brassLight} strokeWidth={0.6} strokeOpacity={r2(glow * (1 - j / 20))} />
+            <path
+              key={j}
+              d={`M0 ${r2(HZ - 1.2 - j * 2.4)}H${W}`}
+              stroke={MARK.brassLight}
+              strokeWidth={0.6}
+              strokeOpacity={r2(glow * (1 - j / 20))}
+            />
           ))
         : null}
       {inView ? (
         <g clipPath={`url(#${id}-sky)`}>
-          {el > -1.5 ? <path d={rays} stroke={MARK.brass} strokeWidth={0.55} strokeOpacity={r2(0.5 * rayStrength)} /> : null}
+          {el > -1.5 ? (
+            <path
+              d={rays}
+              stroke={MARK.brass}
+              strokeWidth={0.55}
+              strokeOpacity={r2(0.5 * rayStrength)}
+            />
+          ) : null}
           <circle cx={r2(sx)} cy={r2(sy)} r={19} fill={MARK.brass} />
           {[5, 9, 13, 17].map((r) => (
-            <circle key={r} cx={r2(sx)} cy={r2(sy)} r={r} fill="none" stroke={light.skyTop} strokeWidth={0.6} />
+            <circle
+              key={r}
+              cx={r2(sx)}
+              cy={r2(sy)}
+              r={r}
+              fill="none"
+              stroke={light.skyTop}
+              strokeWidth={0.6}
+            />
           ))}
         </g>
       ) : null}

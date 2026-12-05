@@ -1,12 +1,31 @@
-import { useId, type ReactNode } from 'react';
-import { bandParams, bandStrands, isSha256, rimTicks, ringPath, ringStart, teethPath } from './geometry.js';
+import { useId } from 'react';
+import type { ReactNode } from 'react';
+import {
+  bandParams,
+  bandStrands,
+  isSha256,
+  rimTicks,
+  ringPath,
+  ringStart,
+  teethPath,
+} from './geometry.js';
 import { MARK } from './palette.js';
 import './marks.css';
 
 const RING = 'LOCKED · SEALED · PORTFOLIO BEACH · ';
 const FONT = { fontFamily: 'var(--pb-font-ui)' } as const;
 
-function SandDollar({ c, r, disc, cut }: { c: number; r: number; disc: string; cut: string }): ReactNode {
+function SandDollar({
+  c,
+  r,
+  disc,
+  cut,
+}: {
+  c: number;
+  r: number;
+  disc: string;
+  cut: string;
+}): ReactNode {
   const s = r / 30;
   const star = Array.from({ length: 10 }, (_, i) => {
     const a = -Math.PI / 2 + (i * Math.PI) / 5;
@@ -18,7 +37,11 @@ function SandDollar({ c, r, disc, cut }: { c: number; r: number; disc: string; c
       <circle cx={c} cy={c} r={r} fill={disc} />
       <circle cx={c} cy={c} r={r * 0.91} fill="none" stroke={cut} strokeWidth={0.9 * s} />
       {[0, 1, 2, 3, 4].map((i) => (
-        <g key={i} transform={`translate(${c} ${c}) scale(${s.toFixed(4)}) rotate(${72 * i})`} fill={cut}>
+        <g
+          key={i}
+          transform={`translate(${c} ${c}) scale(${s.toFixed(4)}) rotate(${72 * i})`}
+          fill={cut}
+        >
           <path d="M-.55 -5.2C-5.1 -8.8 -5.5 -16.4 -2.3 -21.4L-1.05 -20.9C-2.2 -16.6 -1.95 -10.6 -.55 -8.1Z" />
           <path d="M.55 -5.2C5.1 -8.8 5.5 -16.4 2.3 -21.4L1.05 -20.9C2.2 -16.6 1.95 -10.6 .55 -8.1Z" />
         </g>

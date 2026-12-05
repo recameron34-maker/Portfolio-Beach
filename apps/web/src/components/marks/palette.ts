@@ -23,10 +23,19 @@ export interface SkyStop {
   seaLine: string;
 }
 
+/** A row of config/brand.json "marks", "sky" as a stop. A row of another shape stops the app as it loads. */
 function toStop(row: readonly (string | number)[]): SkyStop {
   const [elevation, skyTop, skyLow, skyLine, sea, seaLine] = row;
-  if (typeof elevation !== 'number' || typeof skyTop !== 'string' || typeof skyLow !== 'string' || typeof skyLine !== 'string' || typeof sea !== 'string' || typeof seaLine !== 'string') {
-    throw new Error('config/brand.json marks.sky: each stop is [elevation, five colours]');
+  if (
+    typeof elevation !== 'number' ||
+    typeof skyTop !== 'string' ||
+    typeof skyLow !== 'string' ||
+    typeof skyLine !== 'string' ||
+    typeof sea !== 'string' ||
+    typeof seaLine !== 'string'
+  ) {
+    // No file name in the message: the copy guard (lib/copy-guard.test.ts) allows one only in a comment.
+    throw new Error('The light over the water: each stop is [elevation, five colours]');
   }
   return { elevation, skyTop, skyLow, skyLine, sea, seaLine };
 }

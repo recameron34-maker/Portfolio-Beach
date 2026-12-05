@@ -32,7 +32,12 @@ export interface BandParams {
 const LOBES = [9, 11, 12, 14, 16, 18, 20, 23, 26, 30] as const;
 const STRANDS = [4, 5, 6, 8, 10] as const;
 const FAMILIES = ['braid', 'rope', 'chain', 'lattice'] as const;
-const SPREAD: Readonly<Record<BandFamily, number>> = { braid: 1, rope: 0.2, chain: 0.5, lattice: 1 };
+const SPREAD: Readonly<Record<BandFamily, number>> = {
+  braid: 1,
+  rope: 0.2,
+  chain: 0.5,
+  lattice: 1,
+};
 
 function pick<T>(list: readonly T[], byte: number): T {
   const item = list[byte % list.length];
@@ -59,7 +64,13 @@ export function bandParams(hex: string, offset = 0): BandParams {
 }
 
 /** One closed path per strand of the band: r(t) = radius + amplitude * g(t), g mixing two harmonics. */
-export function bandStrands(cx: number, cy: number, radius: number, amplitude: number, p: BandParams): string[] {
+export function bandStrands(
+  cx: number,
+  cy: number,
+  radius: number,
+  amplitude: number,
+  p: BandParams,
+): string[] {
   const points = Math.max(240, p.lobes * 14);
   const out: string[] = [];
   for (let s = 0; s < p.strands; s++) {
@@ -116,7 +127,15 @@ export function ringStart(text: string, lead: number): number {
   return -90 - (180 * lead) / Array.from(text).length;
 }
 
-export function wavePath(x0: number, x1: number, y: number, amp: number, wavelength: number, phase = 0, stepsPerWave = 16): string {
+export function wavePath(
+  x0: number,
+  x1: number,
+  y: number,
+  amp: number,
+  wavelength: number,
+  phase = 0,
+  stepsPerWave = 16,
+): string {
   const n = Math.max(8, Math.round(((x1 - x0) / wavelength) * stepsPerWave));
   const pts: string[] = [];
   for (let i = 0; i <= n; i++) {
@@ -127,8 +146,14 @@ export function wavePath(x0: number, x1: number, y: number, amp: number, wavelen
 }
 
 /** Centres of a stamp's perforation holes around the rectangle (x, y, w, h), about `step` apart. */
-export function perforationHoles(x: number, y: number, w: number, h: number, step: number): Array<[number, number]> {
-  const holes: Array<[number, number]> = [];
+export function perforationHoles(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  step: number,
+): [number, number][] {
+  const holes: [number, number][] = [];
   const nx = Math.round(w / step);
   const ny = Math.round(h / step);
   for (let i = 0; i <= nx; i++) {
@@ -203,7 +228,11 @@ export function freshness(asOf: string, today: string, lagDays = 60): Freshness 
   const ageDays = Math.max(0, Math.round((now - noonOf(asOf)) / DAY));
   const state: FreshnessState = daysToDue > 30 ? 'fresh' : daysToDue > 0 ? 'due' : 'overdue';
   const wear =
-    state === 'fresh' ? 0 : state === 'due' ? ((30 - daysToDue) / 30) * 0.45 : Math.min(1, 0.45 + (-daysToDue / 45) * 0.55);
+    state === 'fresh'
+      ? 0
+      : state === 'due'
+        ? ((30 - daysToDue) / 30) * 0.45
+        : Math.min(1, 0.45 + (-daysToDue / 45) * 0.55);
   return { state, ageDays, due: isoOf(due), daysToDue, wear };
 }
 
@@ -228,7 +257,10 @@ export function sunPosition(at: Date, latitude: number, longitude: number): SunP
     Math.sin(3 * M * rad) * 0.000289;
   const omega = 125.04 - 1934.136 * T;
   const lambda = L0 + C - 0.00569 - 0.00478 * Math.sin(omega * rad);
-  const eps = 23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60 + 0.00256 * Math.cos(omega * rad);
+  const eps =
+    23 +
+    (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60 +
+    0.00256 * Math.cos(omega * rad);
   const decl = Math.asin(Math.sin(eps * rad) * Math.sin(lambda * rad));
   const y = Math.tan((eps * rad) / 2) ** 2;
   const eqTime =
@@ -241,9 +273,13 @@ export function sunPosition(at: Date, latitude: number, longitude: number): SunP
   const minutes = at.getUTCHours() * 60 + at.getUTCMinutes() + at.getUTCSeconds() / 60;
   const solarMinutes = (((minutes + eqTime + 4 * longitude) % 1440) + 1440) % 1440;
   const hourAngle = solarMinutes / 4 - 180;
-  const cosZen = Math.sin(latitude * rad) * Math.sin(decl) + Math.cos(latitude * rad) * Math.cos(decl) * Math.cos(hourAngle * rad);
+  const cosZen =
+    Math.sin(latitude * rad) * Math.sin(decl) +
+    Math.cos(latitude * rad) * Math.cos(decl) * Math.cos(hourAngle * rad);
   const zen = Math.acos(Math.max(-1, Math.min(1, cosZen)));
-  const cosAz = (Math.sin(latitude * rad) * Math.cos(zen) - Math.sin(decl)) / (Math.cos(latitude * rad) * Math.sin(zen));
+  const cosAz =
+    (Math.sin(latitude * rad) * Math.cos(zen) - Math.sin(decl)) /
+    (Math.cos(latitude * rad) * Math.sin(zen));
   let az = Math.acos(Math.max(-1, Math.min(1, cosAz))) / rad;
   az = hourAngle > 0 ? (az + 180) % 360 : (540 - az) % 360;
   return { elevation: 90 - zen / rad, azimuth: az };
@@ -252,14 +288,23 @@ export function sunPosition(at: Date, latitude: number, longitude: number): SunP
 /** A longitude for the viewer's own clock: their time zone's standard offset, 15 degrees an hour (summer time ignored). */
 export function viewerLongitude(at: Date): number {
   const y = at.getFullYear();
-  const standard = Math.max(new Date(y, 0, 1).getTimezoneOffset(), new Date(y, 6, 1).getTimezoneOffset());
+  const standard = Math.max(
+    new Date(y, 0, 1).getTimezoneOffset(),
+    new Date(y, 6, 1).getTimezoneOffset(),
+  );
   return -(standard / 60) * 15;
 }
 
 function mixHex(a: string, b: string, t: number): string {
   const ca = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
   const cb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
-  return `#${ca.map((v, i) => Math.round(v + ((cb[i] ?? v) - v) * t).toString(16).padStart(2, '0')).join('')}`;
+  return `#${ca
+    .map((v, i) =>
+      Math.round(v + ((cb[i] ?? v) - v) * t)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
 }
 
 export type LakeLight = Omit<SkyStop, 'elevation'>;

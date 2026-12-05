@@ -1,9 +1,23 @@
-import { useId, type ReactNode } from 'react';
+import { useId } from 'react';
+import type { ReactNode } from 'react';
 import { freshness, ringPath, ringStart, seeded, wavePath } from './geometry.js';
 import { MARK } from './palette.js';
 import './marks.css';
 
-const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'] as const;
+const MONTHS = [
+  'JAN',
+  'FEB',
+  'MAR',
+  'APR',
+  'MAY',
+  'JUN',
+  'JUL',
+  'AUG',
+  'SEP',
+  'OCT',
+  'NOV',
+  'DEC',
+] as const;
 const RING = 'PORTFOLIO BEACH · DATA AS OF · ';
 const FONT = { fontFamily: 'var(--pb-font-ui)' } as const;
 const LINES = [17, 24.5, 32, 39.5, 47, 54.5] as const;
@@ -27,7 +41,14 @@ export interface PostmarkProps {
  * The postmark: the as-of date of a page's data. The date always stays sharp; the cancellation lines
  * wear in the 30 days before the next report is due and fade once it is late.
  */
-export function Postmark({ asOf, today, label, width = 132, lagDays = 60, draw = false }: PostmarkProps): ReactNode {
+export function Postmark({
+  asOf,
+  today,
+  label,
+  width = 132,
+  lagDays = 60,
+  draw = false,
+}: PostmarkProps): ReactNode {
   const id = `pb-postmark${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const { wear } = freshness(asOf, today, lagDays);
   const [year = '', month = '1', day = '1'] = asOf.split('-');
@@ -47,17 +68,51 @@ export function Postmark({ asOf, today, label, width = 132, lagDays = 60, draw =
         <path id={`${id}-ring`} d={ringPath(36, 36, 23.4, ringStart(RING, 15))} />
       </defs>
       <g opacity={0.88}>
-        <circle cx={36} cy={36} r={32} fill="none" stroke={MARK.ink} strokeWidth={1.7} strokeOpacity={r2(1 - 0.35 * wear)} />
-        <circle cx={36} cy={36} r={18.6} fill="none" stroke={MARK.ink} strokeWidth={1} strokeOpacity={r2(1 - 0.35 * wear)} />
+        <circle
+          cx={36}
+          cy={36}
+          r={32}
+          fill="none"
+          stroke={MARK.ink}
+          strokeWidth={1.7}
+          strokeOpacity={r2(1 - 0.35 * wear)}
+        />
+        <circle
+          cx={36}
+          cy={36}
+          r={18.6}
+          fill="none"
+          stroke={MARK.ink}
+          strokeWidth={1}
+          strokeOpacity={r2(1 - 0.35 * wear)}
+        />
         <text fill={MARK.ink} fontSize={5.6} fontWeight={600} style={FONT}>
           <textPath href={`#${id}-ring`} textLength={2 * Math.PI * 23.4 - 4} lengthAdjust="spacing">
             {RING}
           </textPath>
         </text>
-        <text x={36} y={35} textAnchor="middle" fill={MARK.ink} fontSize={8.6} fontWeight={600} letterSpacing={0.34} style={FONT}>
+        <text
+          x={36}
+          y={35}
+          textAnchor="middle"
+          fill={MARK.ink}
+          fontSize={8.6}
+          fontWeight={600}
+          letterSpacing={0.34}
+          style={FONT}
+        >
           {`${Number(day)} ${MONTHS[Number(month) - 1] ?? ''}`}
         </text>
-        <text x={36} y={45.4} textAnchor="middle" fill={MARK.ink} fontSize={8.6} fontWeight={600} letterSpacing={0.34} style={FONT}>
+        <text
+          x={36}
+          y={45.4}
+          textAnchor="middle"
+          fill={MARK.ink}
+          fontSize={8.6}
+          fontWeight={600}
+          letterSpacing={0.34}
+          style={FONT}
+        >
           {year}
         </text>
         {LINES.map((y, i) => (

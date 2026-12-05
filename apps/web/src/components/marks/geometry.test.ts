@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bandParams, freshness, isSha256, lakeLight, lakePhase, nextQuarterEnd, rimTicks, ringStart, seeded, sunPosition,
+  bandParams,
+  freshness,
+  isSha256,
+  lakeLight,
+  lakePhase,
+  nextQuarterEnd,
+  rimTicks,
+  ringStart,
+  seeded,
+  sunPosition,
 } from './geometry.js';
 import type { SkyStop } from './palette.js';
 
@@ -31,9 +40,18 @@ describe('the postmark', () => {
     expect(nextQuarterEnd('2026-08-15')).toBe('2026-09-30');
   });
   it('is fresh until 30 days before the next report is due, then due, then overdue', () => {
-    expect(freshness('2026-09-30', '2026-12-05')).toMatchObject({ state: 'fresh', due: '2027-03-01', daysToDue: 86, wear: 0 });
+    expect(freshness('2026-09-30', '2026-12-05')).toMatchObject({
+      state: 'fresh',
+      due: '2027-03-01',
+      daysToDue: 86,
+      wear: 0,
+    });
     expect(freshness('2026-09-30', '2027-01-29').state).toBe('fresh');
-    expect(freshness('2026-09-30', '2027-01-30')).toMatchObject({ state: 'due', daysToDue: 30, wear: 0 });
+    expect(freshness('2026-09-30', '2027-01-30')).toMatchObject({
+      state: 'due',
+      daysToDue: 30,
+      wear: 0,
+    });
     expect(freshness('2026-09-30', '2027-02-28').state).toBe('due');
     expect(freshness('2026-09-30', '2027-03-01')).toMatchObject({ state: 'overdue', daysToDue: 0 });
     expect(freshness('2026-09-30', '2027-06-30').wear).toBe(1);
@@ -53,7 +71,10 @@ describe('the sun over the water', () => {
   });
   it('rises within two minutes of the published sunrise', () => {
     // Published sunrise at 40 N, 75 W: 09:32 UTC on 21 June 2027 and 12:19 UTC on 21 December 2026.
-    for (const [before, after] of [['2027-06-21T09:30:00Z', '2027-06-21T09:34:00Z'], ['2026-12-21T12:17:00Z', '2026-12-21T12:21:00Z']] as const) {
+    for (const [before, after] of [
+      ['2027-06-21T09:30:00Z', '2027-06-21T09:34:00Z'],
+      ['2026-12-21T12:17:00Z', '2026-12-21T12:21:00Z'],
+    ] as const) {
       expect(sunPosition(new Date(before), 40, -75).elevation).toBeLessThan(-0.833);
       expect(sunPosition(new Date(after), 40, -75).elevation).toBeGreaterThan(-0.833);
     }
@@ -63,8 +84,22 @@ describe('the sun over the water', () => {
     expect(sunPosition(new Date('2026-12-21T12:20:00Z'), 40, -75).azimuth).toBeGreaterThan(90);
   });
   const stops: SkyStop[] = [
-    { elevation: -10, skyTop: '#000000', skyLow: '#000000', skyLine: '#000000', sea: '#000000', seaLine: '#000000' },
-    { elevation: 10, skyTop: '#ffffff', skyLow: '#ffffff', skyLine: '#ffffff', sea: '#ffffff', seaLine: '#ffffff' },
+    {
+      elevation: -10,
+      skyTop: '#000000',
+      skyLow: '#000000',
+      skyLine: '#000000',
+      sea: '#000000',
+      seaLine: '#000000',
+    },
+    {
+      elevation: 10,
+      skyTop: '#ffffff',
+      skyLow: '#ffffff',
+      skyLine: '#ffffff',
+      sea: '#ffffff',
+      seaLine: '#ffffff',
+    },
   ];
   it('mixes the light between its stops and holds it beyond them', () => {
     expect(lakeLight(-30, stops).skyTop).toBe('#000000');
