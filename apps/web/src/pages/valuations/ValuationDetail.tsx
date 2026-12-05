@@ -416,6 +416,10 @@ function InputsCard({ detail }: { detail: ValuationDetail }): ReactNode {
   );
 }
 
+/** A SHA-256 beside its seal breaks at its middle when its line is too short, never into a stub. */
+const sealedHash = (hash: string | null): ReactNode =>
+  hash?.length === 64 ? [hash.slice(0, 32), <wbr key="mid" />, hash.slice(32)] : (hash ?? MISSING);
+
 /**
  * The exact text the lock hash covers and the hash itself (docs/18 section 1, SEC-5.6, SEC-9.3),
  * with the seal engraved from the hash before them (decision 0029). The seal presses in only when
@@ -461,7 +465,7 @@ function LockCard({
                 {detail.lockText}
               </pre>
               <p className="pb-meta">
-                Hash: <code className="pb-val-hash">{detail.lockHash ?? MISSING}</code>
+                Hash: <code className="pb-val-hash">{sealedHash(detail.lockHash)}</code>
               </p>
             </div>
           </div>

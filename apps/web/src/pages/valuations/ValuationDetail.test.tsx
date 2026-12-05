@@ -482,7 +482,10 @@ describe('valuation version screen', () => {
     // One row: the seal first, then the lock text and its hash line.
     expect(seal.parentElement?.firstElementChild).toBe(seal);
     expect(seal.parentElement).toContainElement(screen.getByTestId('valuation-lock-text'));
-    expect(within(lock).getByText(detail.lockHash)).toHaveClass('pb-val-hash');
+    // The hash may break at its middle only, so a line too short for it leaves no stub.
+    expect(within(lock).getByText(detail.lockHash).innerHTML).toBe(
+      `${detail.lockHash.slice(0, 32)}<wbr>${detail.lockHash.slice(32)}`,
+    );
     expect(seal).toHaveClass('pb-mark', { exact: true });
   });
 
