@@ -211,6 +211,24 @@ describe('the words', () => {
     expect(relations?.text).toMatch(/reporting package/);
   });
 
+  it('say the team commits to outside credit funds and makes a few direct loans', () => {
+    // Decision 0027: most of the team's credit work is commitments to funds run by outside
+    // managers, and a direct loan is the lesser case. The credit book's own words wait for the
+    // slice that turns its tab into Credit (S20 of the credit funds specification).
+    for (const text of sources) {
+      expect(text).not.toMatch(/lends through a private credit vehicle/i);
+      expect(text).not.toMatch(/private credit positions?/i);
+    }
+    const team = 'commits to outside credit funds and makes a few direct loans';
+    expect(content.OVERVIEW.lead).toContain(team);
+    const overview = readFileSync(join(site, 'brochures', 'product-overview.html'), 'utf8');
+    expect(overview.replace(/\s+/g, ' ')).toContain(team);
+    const portfolio = content.TOUR.features.find((f) => f.id === 'portfolio');
+    expect(portfolio?.points).toContain(
+      'Co-investments, continuation vehicles and direct loans, with credit terms shown for each loan.',
+    );
+  });
+
   it('keep SHA-256 on one line in the brochures', () => {
     const css = readFileSync(join(site, 'brochures', 'brochure.css'), 'utf8');
     expect(css).toMatch(/\.nowrap \{\s*white-space: nowrap;\s*\}/);
