@@ -380,7 +380,7 @@ function video(item: DemoVideo, wide: boolean, mirrored: boolean): Markup {
       <details class="steps">
         <summary>${VIDEOS.stepsLabel}</summary>
         <ol>
-          ${item.steps.map((step) => html`<li>${step.text}</li>`)}
+          ${item.steps.map((step) => html`<li>${unbroken(step.text, 'SHA-256')}</li>`)}
         </ol>
       </details>
     </div>

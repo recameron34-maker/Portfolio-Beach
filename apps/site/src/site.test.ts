@@ -343,6 +343,21 @@ describe('the page', () => {
     expect(page.split(`<span class="nowrap">${term}</span>`).join('')).not.toContain(term);
   });
 
+  it('keeps SHA-256 on one line in a video step too, and still escapes the step', () => {
+    const term = 'SHA-256';
+    const withHash = media();
+    const [video] = withHash.videos;
+    if (video === undefined) throw new Error('the fixture has a video');
+    withHash.videos = [
+      { ...video, steps: [{ at: 4, text: `A <lock> is a ${term} hash over the version.` }] },
+    ];
+    const rendered = renderPage(withHash);
+    expect(rendered).toContain(
+      `<li>A &lt;lock&gt; is a <span class="nowrap">${term}</span> hash over the version.</li>`,
+    );
+    expect(rendered.split(`<span class="nowrap">${term}</span>`).join('')).not.toContain(term);
+  });
+
   it('fetches the opening picture first, and offers a phone its smaller files', () => {
     const lead = content.OVERVIEW.heroShot.name;
     expect(SMALLER_WIDTHS[lead]).toEqual([720, 960]);
