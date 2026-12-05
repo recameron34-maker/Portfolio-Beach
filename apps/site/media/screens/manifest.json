@@ -13,7 +13,19 @@
       "file": "home.webp",
       "file2x": "home-2x.webp",
       "bytes": 94182,
-      "bytes2x": 185862
+      "bytes2x": 185862,
+      "smaller": [
+        {
+          "width": 720,
+          "file": "home-720.webp",
+          "bytes": 32578
+        },
+        {
+          "width": 960,
+          "file": "home-960.webp",
+          "bytes": 48490
+        }
+      ]
     },
     {
       "name": "one-pager",
