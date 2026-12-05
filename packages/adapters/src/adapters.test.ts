@@ -1,7 +1,8 @@
+import { rmSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { FixedClock } from './clock.js';
 import { AdapterError, CircuitBreaker, withResilience } from './resilience.js';
 import { assertProductionSafe, healthOf, ProductionGuardError } from './registry.js';
@@ -311,6 +312,7 @@ describe('mock adapters', () => {
 
   it('document store lists, reads, writes and hashes files inside its root only', async () => {
     const root = await mkdtemp(join(tmpdir(), 'pb-docs-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const store = new LocalFolderDocumentStore(root);
     expect(await store.list('intake')).toEqual([]);
     const ref = await store.put('intake', 'report.txt', new TextEncoder().encode('hello'));
@@ -326,6 +328,7 @@ describe('mock adapters', () => {
 
   it('accounting folders round-trip CSV files', async () => {
     const root = await mkdtemp(join(tmpdir(), 'pb-acct-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const acct = new LocalFolderAccountingSystem(root);
     expect(await acct.listExports()).toEqual([]);
     await acct.writeUpload('upload.csv', 'a,b\n1,2\n');
@@ -396,6 +399,7 @@ describe('mock adapters', () => {
 describe('drop folders and the folder look-through provider (docs/04 M2 file drops)', () => {
   it('lists only files of its kind in <root>/in, newest or not, by bare name', async () => {
     const root = await mkdtemp(join(tmpdir(), 'pb-drop-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const drop = new LocalFolderDrop('weekly', root, ['.csv']);
     expect(drop.info).toEqual({
       name: 'drop.local_folder.weekly',
@@ -421,6 +425,7 @@ describe('drop folders and the folder look-through provider (docs/04 M2 file dro
 
   it('reads nothing outside the inbox or of another kind', async () => {
     const root = await mkdtemp(join(tmpdir(), 'pb-drop-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     await mkdir(join(root, 'in'), { recursive: true });
     await writeFile(join(root, 'in', 'notes.txt'), 'not a drop');
     await writeFile(join(root, 'secret.csv'), 'outside');
@@ -440,6 +445,7 @@ describe('drop folders and the folder look-through provider (docs/04 M2 file dro
 
   it('serves one extract per as-of date and answers no rows when the date has none', async () => {
     const root = await mkdtemp(join(tmpdir(), 'pb-lt-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const provider = new LocalFolderLookThroughProvider(root);
     expect(provider.info).toEqual({
       name: 'lookthrough.local_folder',
@@ -470,6 +476,7 @@ describe('drop folders and the folder look-through provider (docs/04 M2 file dro
 
   it('refuses a date that is not a date and an extract that is not exposure rows', async () => {
     const root = await mkdtemp(join(tmpdir(), 'pb-lt-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const provider = new LocalFolderLookThroughProvider(root);
     for (const asOf of ['../2025-06-30', '2025-06-30.json', 'latest', ''])
       await expect(provider.fetchExposures(asOf), asOf).rejects.toThrow(/invalid as-of date/);

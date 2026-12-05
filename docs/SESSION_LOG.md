@@ -1966,3 +1966,30 @@ A session on another model (UI work, handoff section 11), at the owner's request
 **Open items**
 
 - The build of issue 28, in the two pull requests of the specification's section 2, then the demo republished.
+
+### A maintenance session (2026-12-05): tests remove the scratch folders they make (issue 31)
+
+Issue 31: test runs left their scratch folders under the system temp folder. The seed CLI block of `packages/db/src/seed.test.ts` alone left about 120 MB a run, and on a long-lived sandbox 95 of its folders (about 10 GB) nearly filled the disk and broke a Playwright run until they were removed by hand on 2026-12-05. Branch `pb/31-test-temp-folders`.
+
+**What changed**
+
+- `packages/db/src/seed.test.ts`, the block "the seed CLI (cli/seed.ts) hands the loader the cipher of the environment (SEC-12.2)": a new `afterAll` removes its folder (`rmSync(scratch, { recursive: true, force: true })`), and the folder is made in its `beforeAll` rather than when the file is collected. Vitest 5.1.0 runs a block's body when it collects the file but calls neither hook of a block a `-t` filter skips, so a folder made at collection would outlive such a run.
+- `apps/api/src/test/harness.ts`: `close()` removes the harness's `pb-api-` folder after it closes the app and the database.
+- A folder made inside a test is removed by `onTestFinished`, which runs when the test ends, passed or failed: in `apps/api/src/test`, the closing, composition (`usersFile`), intake-config (a new `emptyConfigDir`, which `configDirWith` uses), pipeline, stand-ins (four) and suggestions (two for each call of `startWith`) tests; and the six in `packages/adapters/src/adapters.test.ts`.
+- `apps/web/playwright.config.ts`: each process that reads the config (the runner, and every worker it starts) removes the folder it made when it exits. A folder named by `PB_E2E_DIR` is the caller's and is kept.
+- No assertion changed, and no test was added or removed. `packages/db/src/cli/seed.ts` is unchanged (open items).
+
+**What was verified**
+
+- Before the change, on `9269707` after `pnpm typecheck` (the workspace packages resolve to their built `dist/`, so a fresh clone's tests cannot import them until it runs, as in CI): `pnpm exec vitest run --project db` passed 2091 tests in 9 files and left one `pb-seed-cli-*` folder of 121 MB (`dataset.json`, `dev/`, `keyed/`). The whole `pnpm exec vitest run` passed 6364 tests in 305 files and left 107 folders, 180 MB: `pb-seed-cli-` 1 (121 MB), `pb-api-` 67 (58 MB), `pb-config-` 13, `pb-users-` 13, the four stand-ins prefixes 7 and the four adapters prefixes 6. One run of `e2e/lookthrough.spec.ts` (2 tests) left two `pb-e2e-*` folders: the runner's (1.5 MB) and an empty one from its worker.
+- After: `ls -d /tmp/pb-seed-cli-* | wc -l` read 0, then 0 after each of two runs of `pnpm exec vitest run --project db` (2091 passed in 9 files each time); a `-t` run that skips the block made none. `pnpm exec vitest run --project api --project adapters`: 700 passed in 47 files, no `pb-*` folder left. The whole suite: 6364 passed in 305 files, no `pb-*` folder left (every `mkdtemp` in the repository names its folder with a `pb-` prefix, so that listing counts every folder a test makes). `e2e/lookthrough.spec.ts`: 2 passed, no `pb-e2e-*` folder left; `playwright test --list` with `PB_E2E_DIR` set kept that folder and its file. The journeys ran with `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium`: the workspace's Playwright 1.65.0 wants Chromium build 1254 and this sandbox has 1243 (`apps/web/README.md` still says 1.56.1).
+- Every database the seed CLI block opens is closed before its folder is removed, shown by temporary probes (taken out before the commit) on PGlite's `postmaster.pid`, which exists only while a database is open: absent in `keyed/` and `dev/` once the script's import had resolved, present while `seededCiphertext` held its handle, and absent in both just before the `rmSync`; the two refusals made no folder.
+- How Playwright 1.65.0 reads its config, by a throwaway project outside the repository: the runner and each worker evaluate it (a worker that replaces a failed one too), each made its own folder, a journey's `metadata` is the runner's, and when the runner's exit handler runs, the web server is already a zombie, so nothing writes into the folder after it is removed.
+- `pnpm lint`, `pnpm typecheck`, `pnpm check:style` (1306 files) and `pnpm check:employer-data` (1307 files) pass.
+
+**Open items**
+
+- `packages/db/src/cli/seed.ts`, like `migrate.ts`, `reset.ts` and `check-classification.ts`, closes its database at its end, not in a `finally`, so a migration or load that throws leaves its handle open. In the test that happens only when a test is already failing, and an idle PGlite writes nothing, so the folder's removal cannot race it. A `finally` in all four is a change of its own.
+- `apps/site/scripts/record-demos.mjs` removes its `pb-site-videos-*` folder at the end of the script only: a take that throws (as with the missing ffmpeg build in session 19) ends the script first and leaves the recordings there. It is not a test, and not changed here.
+- `tools/synthetic/src/documents.test.ts` makes its folder when the file is collected and removes it in `afterAll`, so a `-t` run that skips that block leaves one empty folder. Not changed here.
+- Checked, and already removed, so unchanged: the infra tests (`afterEach`), `infra/scripts/check.mjs` and `apps/site/scripts/lib/narration.mjs` (`finally`), `scripts/check-python-audit.sh` and `scripts/install-bicep.sh` (`trap ... EXIT`). `apps/site/scripts/shoot-site.mjs` writes to a fixed `pb-site-shots` folder on purpose, for looking at, and reuses it.

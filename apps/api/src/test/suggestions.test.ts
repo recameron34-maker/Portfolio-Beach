@@ -1,7 +1,7 @@
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { D, heldMultipleMark, impliedStakeMark, toDecimalString, valueChange } from '@pb/calc';
 import {
   NO_SUGGESTION_REASON_CODES,
@@ -111,6 +111,7 @@ describe('the contract and the machine name the same things', () => {
       change: (definitions: Record<string, unknown>, schemas: SchemaFile) => void,
     ): Promise<unknown> => {
       const dir = mkdtempSync(join(tmpdir(), 'pb-config-'));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
       cpSync(source, dir, { recursive: true });
       const read = (name: string): unknown => JSON.parse(readFileSync(join(dir, name), 'utf8'));
       const definitions = read('definitions.json') as Record<string, unknown>;
@@ -119,6 +120,7 @@ describe('the contract and the machine name the same things', () => {
       writeFileSync(join(dir, 'definitions.json'), JSON.stringify(definitions));
       writeFileSync(join(dir, 'extraction_schema.json'), JSON.stringify(schemas));
       const scratch = mkdtempSync(join(tmpdir(), 'pb-api-'));
+      onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
       const db = await createTestDb();
       try {
         return await buildRuntime(

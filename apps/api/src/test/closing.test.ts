@@ -1,7 +1,7 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { addDays } from '@pb/calc';
 import {
   closingDetail,
@@ -512,6 +512,7 @@ describe('closing (M8, M22, docs/18 section 12): the record, its checklist, the 
       expect(new Set(checklist.items.map((i) => i.code)).size).toBe(checklist.items.length);
 
       const dir = mkdtempSync(join(tmpdir(), 'pb-config-'));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
       expect(() => loadClosingChecklist(dir)).toThrow(/missing: closing_checklist.json/);
       const marker = 'MARKER-NEVER-ECHOED-0014';
       writeFileSync(
