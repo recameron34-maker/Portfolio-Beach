@@ -183,7 +183,7 @@ p:last-child {
   padding: var(--pb-space-2) var(--pb-space-2) var(--pb-space-5);
 }
 
-/* The wordmark: the mark in the brand ink with three bars of the page colour, then the name. */
+/* The wordmark: the product's stamp (components/marks, which colour it), then the name. */
 .pb-wordmark {
   display: inline-flex;
   align-items: center;
@@ -200,15 +200,10 @@ p:last-child {
   gap: var(--pb-space-2);
   white-space: nowrap;
 }
-.pb-wordmark-mark {
-  display: block;
-  flex: none;
-}
-.pb-wordmark-tile {
-  fill: var(--pb-brand-primary);
-}
-.pb-wordmark-bar {
-  fill: var(--pb-bg);
+/* The stamp's paper starts an eighth of its box in (8 of its 64 units): drawn out by as much on
+   each side, the paper sits on the text edge and the name 8px from it. */
+.pb-wordmark-lockup > .pb-mark {
+  margin-inline: calc(var(--pb-wordmark-stamp, 20px) / -8);
 }
 .pb-wordmark-name {
   font-size: var(--pb-text-lg);

@@ -1,26 +1,19 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { Stamp } from './marks/Stamp.js';
 
 /**
- * The product's mark and name (docs/06 section 2, decision 0026): a small ink square holding three
- * bars of falling length, read as an allocation, then "Portfolio Beach". The colours come from
- * styles.css (.pb-wordmark-mark); the mark is decoration, so the name is what a reader hears.
+ * The product's mark and name (docs/06 section 2, decision 0029): the stamp's small drawing, a
+ * perforated stamp of the sun on the water, then "Portfolio Beach". The stamp is decoration, so the
+ * name is what a reader hears. 20px in the rail and the sign-in bar, 24px at phone width; styles.css
+ * reads the size (--pb-wordmark-stamp) to set the stamp's paper on the text edge.
  */
-export function Wordmark({ size = 16 }: { size?: number }): ReactNode {
+export function Wordmark({ size = 20 }: { size?: number }): ReactNode {
   return (
-    <span className="pb-wordmark-lockup">
-      <svg
-        className="pb-wordmark-mark"
-        width={size}
-        height={size}
-        viewBox="0 0 16 16"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <rect className="pb-wordmark-tile" width="16" height="16" rx="2" />
-        <rect className="pb-wordmark-bar" x="3" y="3.5" width="10" height="2" />
-        <rect className="pb-wordmark-bar" x="3" y="7" width="7" height="2" />
-        <rect className="pb-wordmark-bar" x="3" y="10.5" width="4" height="2" />
-      </svg>
+    <span
+      className="pb-wordmark-lockup"
+      style={{ '--pb-wordmark-stamp': `${size}px` } as CSSProperties}
+    >
+      <Stamp size={size} drawing="small" />
       <span className="pb-wordmark-name">Portfolio Beach</span>
     </span>
   );
