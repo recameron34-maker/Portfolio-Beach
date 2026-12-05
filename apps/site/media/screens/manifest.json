@@ -24,6 +24,11 @@
           "width": 960,
           "file": "home-960.webp",
           "bytes": 48490
+        },
+        {
+          "width": 1200,
+          "file": "home-1200.webp",
+          "bytes": 69548
         }
       ]
     },

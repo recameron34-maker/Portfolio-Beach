@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -379,7 +379,7 @@ describe('the page', () => {
 
   it('fetches the opening picture first, and offers a phone its smaller files', () => {
     const lead = content.OVERVIEW.heroShot.name;
-    expect(SMALLER_WIDTHS[lead]).toEqual([720, 960]);
+    expect(SMALLER_WIDTHS[lead]).toEqual([720, 960, 1200]);
     const withSmaller = media();
     const shot = withSmaller.screens.get(lead);
     if (shot === undefined) throw new Error('the fixture has the lead shot');
@@ -388,6 +388,7 @@ describe('the page', () => {
       smaller: [
         { width: 720, file: `${lead}-720.webp` },
         { width: 960, file: `${lead}-960.webp` },
+        { width: 1200, file: `${lead}-1200.webp` },
       ],
     });
     const rendered = renderPage(withSmaller);
@@ -395,7 +396,7 @@ describe('the page', () => {
     const opening = images.filter((img) => img.includes(`media/screens/${lead}.webp`));
     expect(opening).toHaveLength(1);
     expect(opening[0]).toContain(
-      `srcset="media/screens/${lead}-720.webp 720w, media/screens/${lead}-960.webp 960w, media/screens/${lead}.webp 1440w, media/screens/${lead}-2x.webp 2880w"`,
+      `srcset="media/screens/${lead}-720.webp 720w, media/screens/${lead}-960.webp 960w, media/screens/${lead}-1200.webp 1200w, media/screens/${lead}.webp 1440w, media/screens/${lead}-2x.webp 2880w"`,
     );
     expect(opening[0]).toContain('loading="eager"');
     expect(opening[0]).toContain('fetchpriority="high"');
@@ -406,6 +407,26 @@ describe('the page', () => {
     for (const img of others) {
       expect(img).toContain('loading="lazy"');
       expect(img).not.toContain('fetchpriority');
+    }
+  });
+
+  it('has every smaller file of a shot captured, each as large as the manifest says', () => {
+    // The committed media: a width added to shot-widths.mjs is not served until the capture
+    // writes it.
+    const screens = join(site, 'media', 'screens');
+    const manifest = JSON.parse(readFileSync(join(screens, 'manifest.json'), 'utf8')) as {
+      shots: { name: string; smaller?: { width: number; file: string; bytes: number }[] }[];
+    };
+    for (const entry of manifest.shots) {
+      const smaller = entry.smaller ?? [];
+      expect(
+        smaller.map((s) => s.width),
+        entry.name,
+      ).toEqual(SMALLER_WIDTHS[entry.name] ?? []);
+      for (const file of smaller) {
+        expect(file.file).toBe(`${entry.name}-${file.width}.webp`);
+        expect(statSync(join(screens, file.file)).size, file.file).toBe(file.bytes);
+      }
     }
   });
 
