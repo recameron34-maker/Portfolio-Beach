@@ -2655,7 +2655,8 @@ p:last-child {
 
 /* ---- Sign-in page ---- */
 /* One column at the page's gutter under a bar like the app's: the wordmark and the data rule, then
-   the title, the users in one framed list grouped by role, the Entra note and the walkthroughs. */
+   the postcard, the title, the users in one framed list grouped by role, the Entra note and the
+   walkthroughs. */
 .pb-signin-page {
   min-height: 100vh;
   min-height: 100dvh;
@@ -2680,6 +2681,26 @@ p:last-child {
 .pb-signin-picker {
   max-width: calc(640px + var(--pb-space-6) * 2);
   padding: var(--pb-space-6) var(--pb-space-6) var(--pb-space-7);
+}
+/* The postcard (decision 0029): the view over the water at the reader's time of day, as wide as the
+   column at 16:10 in a frame, and its line under it. It is still: the column settles under it. */
+.pb-signin-postcard {
+  margin: 0 0 var(--pb-space-5);
+}
+.pb-signin-postcard-picture {
+  overflow: hidden;
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius-lg);
+}
+.pb-signin-postcard-picture > .pb-lake {
+  aspect-ratio: 16 / 10;
+}
+.pb-signin-postcard-caption {
+  margin-top: var(--pb-space-2);
+  font-size: var(--pb-text-lg);
+  line-height: var(--pb-text-lg-lh);
+  font-weight: 600;
+  color: var(--pb-text);
 }
 .pb-signin-list {
   overflow: hidden;
@@ -3275,12 +3296,12 @@ p:last-child {
   animation: pb-pulse 1200ms var(--pb-ease-inout) infinite alternate;
 }
 
-/* Sign-in: the column settles, then the users in turn, all by about half a second; then nothing
-   moves. SignIn.tsx sets each row's --i. */
-.pb-signin-picker > :not(.pb-banner) {
+/* Sign-in: under the postcard and the title, which stay still, the column settles, then the users
+   in turn, all by about half a second; then nothing moves. SignIn.tsx sets each row's --i. */
+.pb-signin-picker > :not(.pb-banner, .pb-signin-postcard) {
   animation: pb-enter var(--pb-dur-enter) var(--pb-ease) backwards;
 }
-.pb-signin-picker > :nth-child(n + 3) {
+.pb-signin-picker > :nth-child(n + 4) {
   animation-delay: 40ms;
 }
 .pb-signin-row {
@@ -3308,7 +3329,7 @@ p:last-child {
   .pb-skeleton,
   .pb-main > .pb-skeleton,
   .pb-skeleton-bar,
-  .pb-signin-picker > :not(.pb-banner),
+  .pb-signin-picker > :not(.pb-banner, .pb-signin-postcard),
   .pb-signin-row,
   .fui-Spinner > .fui-Spinner__spinner,
   .fui-Spinner__spinner > .fui-Spinner__spinnerTail {
