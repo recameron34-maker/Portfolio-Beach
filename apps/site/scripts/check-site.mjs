@@ -3,8 +3,8 @@
 // requested from another origin, the demo must open in a new tab and sign in, every video must
 // play and have a poster, every brochure link must return a PDF, every page must ask search
 // engines not to list it unless the site is switched to findable, axe must find no serious or
-// critical issue on each page in the light and the dark theme, and nothing may scroll sideways on
-// a phone.
+// critical issue on each page in the light and the dark theme, nothing may scroll sideways on
+// a phone, and the header's menu button must keep its size inside the view at 390 and 360 pixels.
 // One line per check, a summary, and a non-zero exit on any failure.
 //
 // With --artifact it checks the private preview build (apps/site/dist-artifact) instead: the
@@ -33,6 +33,8 @@ const BASE =
 const NOTICE = 'Synthetic data only: no real firm, fund, company or person appears.';
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
+/** A common Android width, where the header has the least room. */
+const NARROW_PHONE = { width: 360, height: 780 };
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 if (!existsSync(join(DIST, ENTRY))) {
@@ -628,7 +630,7 @@ if (!ARTIFACT) {
   await rootServer.close();
 }
 
-// ---- Accessibility and layout: each page, both themes, a desktop and a phone ------------------------------
+// ---- Accessibility and layout: each page, both themes, a desktop and two phones -------------------------
 
 const PAGES = ARTIFACT
   ? [{ name: 'artifact', url: home }]
@@ -641,6 +643,7 @@ for (const target of PAGES)
     for (const view of [
       { name: '1440 px', viewport: DESKTOP },
       { name: '390 px', viewport: PHONE, isMobile: true, hasTouch: true },
+      { name: '360 px', viewport: NARROW_PHONE, isMobile: true, hasTouch: true },
     ]) {
       const { context, page } = await open({
         viewport: view.viewport,
@@ -669,10 +672,27 @@ for (const target of PAGES)
       );
       if (view.isMobile === true && target.url === home) {
         const menu = page.locator('[data-menu-toggle]');
-        await menu.click();
-        const shown = await page.locator('.site-nav a').first().isVisible();
+        // The only way to the section links on a phone: nothing in the header may squeeze it or
+        // push it past the edge. The body clips what runs over, so no sideways scroll shows it.
+        const box = await menu.boundingBox();
+        check(
+          `${target.name}, ${theme}, ${view.name}: the menu button keeps its 40 by 40 pixels inside the view`,
+          box !== null &&
+            box.width >= 40 &&
+            box.height >= 40 &&
+            box.x >= 0 &&
+            box.x + box.width <= view.viewport.width,
+          box === null
+            ? 'not shown'
+            : `${Math.round(box.width)} by ${Math.round(box.height)} at x ${Math.round(box.x)}`,
+        );
+        const opened = await menu.click({ timeout: 5_000 }).then(
+          () => true,
+          () => false,
+        );
+        const shown = opened && (await page.locator('.site-nav a').first().isVisible());
         const wider = await sideways(page);
-        await page.locator('.site-nav a', { hasText: 'Videos' }).click();
+        if (shown) await page.locator('.site-nav a', { hasText: 'Videos' }).click();
         check(
           `${target.name}, ${theme}, ${view.name}: the menu opens, fits and closes on a choice`,
           shown && wider <= 0 && (await menu.getAttribute('aria-expanded')) === 'false',

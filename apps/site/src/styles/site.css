@@ -1042,8 +1042,10 @@ figcaption {
   }
 }
 @media (max-width: 960px) {
+  /* The menu button never gives up its width: on a phone it is the only way to the sections. */
   .menu-toggle {
     display: inline-grid;
+    flex: none;
     order: 3;
   }
   .site-header-inner {
@@ -1193,6 +1195,18 @@ figcaption {
   .site-footer-inner {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+/* On the narrowest phones the name gives way to the mark, so the menu button keeps its room. The
+   link keeps the name for a screen reader, hidden the way .visually-hidden hides text. */
+@media (max-width: 400px) {
+  .wordmark > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
