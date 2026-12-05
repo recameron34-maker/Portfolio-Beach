@@ -80,12 +80,20 @@ test('sign-in settles once and is still under reduced motion @a11y', async ({ pa
   await page.getByTestId('mock-user-list').waitFor();
   await movingThenStill(
     page,
-    () => animationNames(page.locator('.pb-signin-picker > :not(.pb-banner), .pb-signin-row')),
+    () =>
+      animationNames(
+        page.locator('.pb-signin-picker > :not(.pb-banner, .pb-signin-postcard), .pb-signin-row'),
+      ),
     'pb-enter',
   );
-  // The page title never moves, with motion allowed or not.
+  // The postcard and the page title never move, with motion allowed or not.
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  expect(await animationNames(page.locator('.pb-signin-picker > .pb-banner'))).toEqual(['none']);
+  const still = page.locator(
+    '.pb-signin-postcard, .pb-signin-postcard *, .pb-signin-picker > .pb-banner',
+  );
+  expect((await animationNames(still)).every((n) => n === 'none')).toBe(true);
+  expect(await page.locator('.pb-signin-picker > .pb-banner').count()).toBe(1);
+  await expect(page.getByRole('figure', { name: 'Greetings from Portfolio Beach.' })).toBeVisible();
 });
 
 test('the skip link takes the keyboard past the navigation to the page @a11y', async ({ page }) => {

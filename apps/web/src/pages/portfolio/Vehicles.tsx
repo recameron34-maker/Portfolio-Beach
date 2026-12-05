@@ -12,6 +12,8 @@ import { ApiError } from '../../api/client.js';
 import { PORTFOLIO_TABS } from '../../app/nav.js';
 import { vehicleQuery, vehiclesQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
+import { pictureFor } from '../../components/marks/fund-picture.js';
+import { FundStamp } from '../../components/marks/Stamp.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -68,9 +70,12 @@ function VehiclesTable({ items }: { items: VehicleSummary[] }): ReactNode {
           {items.map((v) => (
             <tr key={v.id}>
               <td className="pb-nowrap">
-                <Link to="/portfolio/vehicles/$id" params={{ id: v.id }}>
-                  {v.name}
-                </Link>
+                <span className="pb-vehicles-name">
+                  <FundStamp picture={pictureFor(v.vehicleType)} vintage={v.vintage} size={20} />
+                  <Link to="/portfolio/vehicles/$id" params={{ id: v.id }}>
+                    {v.name}
+                  </Link>
+                </span>
               </td>
               <td className="pb-nowrap">{labelOf(v.vehicleType)}</td>
               <NumCell>{v.vintage === null ? MISSING : String(v.vintage)}</NumCell>
@@ -482,6 +487,7 @@ function VehicleUnavailable({ error }: { error: Error }): ReactNode {
 /**
  * One vehicle (M17): pooled figures and the NAV trend when it holds positions, the schedule of
  * investments, its commitments to sponsor funds and, for entitled roles, the client commitments.
+ * Its stamp (decision 0029) sits beside the title, as before its name in the list.
  */
 export function VehicleDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/portfolio/vehicles/$id' });
@@ -497,6 +503,11 @@ export function VehicleDetailPage(): ReactNode {
         testId="vehicle-banner"
         crumbs={VEHICLE_TRAIL}
         title={v.name}
+        titleAside={
+          <span className="pb-vehicles-stamp">
+            <FundStamp picture={pictureFor(v.vehicleType)} vintage={v.vintage} size={48} />
+          </span>
+        }
         meta={
           <span className="pb-meta-list">
             <span>{labelOf(v.vehicleType)}</span>

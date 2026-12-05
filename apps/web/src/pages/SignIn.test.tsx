@@ -92,4 +92,68 @@ describe('mock sign-in (prototype)', () => {
     );
     expect(screen.queryByTestId('mock-user-list')).toBeNull();
   });
+
+  // The postcard (decision 0029) is drawn for the reader's clock, so these tests fix the clock in
+  // local time: the picture follows the reader's own zone, so they hold in any zone.
+  describe('the postcard', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const page = (): HTMLElement => {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <SignInPage />
+        </QueryClientProvider>,
+      );
+      return screen.getByRole('main', { name: 'Sign in' });
+    };
+
+    /** The figure that holds the picture, found by its caption. */
+    const postcard = (): HTMLElement => {
+      const caption = screen.getByText('Greetings from Portfolio Beach.');
+      expect(caption.tagName).toBe('FIGCAPTION');
+      const figure = caption.closest('figure');
+      if (figure === null) throw new Error('the caption is not inside a figure');
+      return figure;
+    };
+
+    it('heads the page, above the title and the users, which are as they were', async () => {
+      vi.setSystemTime(new Date(2026, 5, 21, 12, 0));
+      const main = page();
+      const figure = postcard();
+      expect(main.firstElementChild).toBe(figure);
+      expect(figure.lastElementChild).toHaveTextContent('Greetings from Portfolio Beach.');
+      const title = within(main).getByRole('heading', { level: 1, name: 'Sign in' });
+      expect(title.nextElementSibling).toHaveTextContent(
+        'Choose a synthetic user. Each one holds a role, and each role sees only what it is entitled to.',
+      );
+      const list = await within(main).findByTestId('mock-user-list');
+      expect(within(list).getByRole('button', { name: 'Ops One, operations' })).toBeVisible();
+      // In reading order: the postcard, then the title, then the users.
+      expect(figure.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(title.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('shows the view over the water at midday, named for the time of day', () => {
+      vi.setSystemTime(new Date(2026, 5, 21, 12, 0));
+      page();
+      expect(within(postcard()).getByRole('img')).toHaveAccessibleName('Daylight over the water');
+    });
+
+    it('shows the night water late in the evening', () => {
+      vi.setSystemTime(new Date(2026, 5, 21, 23, 30));
+      page();
+      expect(within(postcard()).getByRole('img')).toHaveAccessibleName('Night over the water');
+    });
+
+    it('reads the clock once, when the page opens, and keeps that picture', async () => {
+      vi.setSystemTime(new Date(2026, 5, 21, 12, 0));
+      page();
+      // The clock moves to night while the users load; the page draws again, the picture does not.
+      vi.setSystemTime(new Date(2026, 5, 21, 23, 30));
+      await screen.findByTestId('mock-user-list');
+      expect(within(postcard()).getByRole('img')).toHaveAccessibleName('Daylight over the water');
+    });
+  });
 });

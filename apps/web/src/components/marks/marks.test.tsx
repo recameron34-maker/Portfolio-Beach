@@ -131,6 +131,15 @@ describe('the stamps', () => {
     expect(container).toHaveTextContent('2021');
   });
 
+  it('prints the vintage as 6px type at 48px, in the band between the picture and the frame', () => {
+    const { container } = render(<FundStamp picture="spyglass" vintage={2022} size={48} />);
+    const text = container.querySelector('text');
+    const [size, y] = [Number(text?.getAttribute('font-size')), Number(text?.getAttribute('y'))];
+    expect([size, y, text?.getAttribute('letter-spacing')]).toEqual([8, 53, '0.16']);
+    // Plex's figures stand 0.698 of the size: under the picture's tile and over the frame (53.55).
+    expect(y - 0.698 * size).toBeGreaterThan(13 + 64 * 0.5312);
+  });
+
   it('gives every vehicle type of the taxonomy and of the synthetic book a picture', () => {
     const taxonomy = taxonomyVehicleTypes();
     const book = generateDataset({ profile: 'small', seed: 42 }).vehicles.map((v) => v.vehicleType);

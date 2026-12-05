@@ -10,6 +10,7 @@ import {
   vehicleSummaryFixture,
   VS_ID,
 } from '../../test/fixtures-vehicles-sponsors.js';
+import { PICTURE_PAPER } from '../../components/marks/palette.js';
 import { renderWithQuery } from '../../test/render.js';
 import { CLIENT_DATA_VISIBILITY, NO_CASH_FLOW_NOTE } from './vehicle-ui.js';
 import { VehicleDetailPage, VehiclesPage } from './Vehicles.js';
@@ -78,6 +79,29 @@ describe('vehicles list', () => {
     ]);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it("puts each vehicle's stamp before its name, by its type, and the plain one for a type it does not know", async () => {
+    const feeder = vehicleSummaryFixture({
+      id: VS_ID.vehicleSma,
+      name: 'Beach Feeder I',
+      vehicleType: 'vehicle_type.feeder',
+    });
+    mockApi({ [VEHICLES]: ok(vehicleListFixture([...vehicleListFixture().items, feeder])) });
+    renderWithQuery(<VehiclesPage />);
+    const table = await screen.findByRole('table', { name: 'Vehicles' });
+    const paperOf = (name: string): string | null | undefined => {
+      const link = within(table).getByRole('link', { name });
+      const stamp = link.previousElementSibling;
+      expect(stamp?.tagName).toBe('svg');
+      expect(stamp).toHaveAttribute('aria-hidden', 'true');
+      expect(stamp).toHaveAttribute('width', '20');
+      return stamp?.querySelector('rect[x="8"]')?.getAttribute('fill');
+    };
+    expect(paperOf('Beach CV Opportunities I')).toBe(PICTURE_PAPER.cairn);
+    expect(paperOf('Beach Co-Invest Fund I')).toBe(PICTURE_PAPER.spyglass);
+    expect(paperOf('Beach Primary Program')).toBe(PICTURE_PAPER['sand-dollar']);
+    expect(paperOf('Beach Feeder I')).toBe(PICTURE_PAPER.plain);
   });
 
   it('keeps the LP commitments column with the placeholder and says who may see client data', async () => {
@@ -177,6 +201,14 @@ describe('vehicle detail', () => {
     ]) {
       expect(within(banner).getByText(item)).toBeInTheDocument();
     }
+    // Beside the title, the vehicle's stamp at 48px with its vintage: decoration, said in words above.
+    const stamp = banner.querySelector('.pb-vehicles-stamp > svg');
+    expect(stamp).toHaveAttribute('aria-hidden', 'true');
+    expect(stamp).toHaveAttribute('width', '48');
+    expect(stamp).toHaveTextContent('2021');
+    expect(stamp?.closest('.pb-banner-title')).toContainElement(
+      within(banner).getByRole('heading'),
+    );
     // The trail over the title leads back to the list.
     const trail = within(banner).getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(trail).getByRole('link', { name: 'Vehicles' })).toHaveAttribute(
@@ -327,6 +359,9 @@ describe('vehicle detail', () => {
     expect(
       within(await screen.findByTestId('vehicle-banner')).getByText('Vintage -'),
     ).toBeInTheDocument();
+    // The stamp is drawn and prints no year for a vintage not set.
+    expect(document.querySelector('.pb-vehicles-stamp > svg')).toBeInTheDocument();
+    expect(document.querySelector('.pb-vehicles-stamp text')).toBeNull();
     const tiles = screen.getByTestId('vehicle-tiles');
     expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
       'NMNot meaningful: held for less than the minimum period',

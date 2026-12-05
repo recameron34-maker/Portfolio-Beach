@@ -1,6 +1,6 @@
 # 0026: The ledger look (one designed visual language, with motion)
 
-- **Status:** Accepted for the prototype
+- **Status:** Accepted for the prototype; its three-bar mark and its sign-in without a picture are superseded by 0029
 - **Date:** 2026-11-18
 - **Deciders:** repo owner (the direction); the UI session (the values, from eight reviews of 174 screenshots)
 
