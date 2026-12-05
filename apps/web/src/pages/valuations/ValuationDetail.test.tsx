@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { valuationLockText } from '@pb/contracts';
@@ -137,6 +137,19 @@ function sealedDetail(overrides: Parameters<typeof valuationDetailFixture>[0] = 
       .update(detail.lockText ?? '')
       .digest('hex'),
   };
+}
+
+/** The version an approver locks: approved by the deal team, with no lock yet. */
+function approvedDetail() {
+  return valuationDetailFixture({
+    id: VAL_ID.approved,
+    state: 'DealTeamApproved',
+    lockHash: null,
+    approvedBy: null,
+    approvedAt: null,
+    approvals: [],
+    lockText: null,
+  });
 }
 
 /** The seal of a lock as a screen reader names it. */
@@ -485,15 +498,7 @@ describe('valuation version screen', () => {
     "presses the seal in once the reader's own Lock is read back, and not on coming back to the version",
     TIMEOUT,
     async () => {
-      const approved = valuationDetailFixture({
-        id: VAL_ID.approved,
-        state: 'DealTeamApproved',
-        lockHash: null,
-        approvedBy: null,
-        approvedAt: null,
-        approvals: [],
-        lockText: null,
-      });
+      const approved = approvedDetail();
       const locked = sealedDetail({ id: VAL_ID.approved });
       let lockSent = false;
       mockApi(
@@ -539,6 +544,29 @@ describe('valuation version screen', () => {
       );
     },
   );
+
+  it('leaves the seal still when a refetch finds the version Locked by another reader', async () => {
+    const locked = sealedDetail({ id: VAL_ID.approved });
+    let lockedElsewhere = false;
+    mockApi(
+      routes(['approver'], {
+        [detailPath(VAL_ID.approved)]: () => ok(lockedElsewhere ? locked : approvedDetail()),
+      }),
+    );
+    params.id = VAL_ID.approved;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ValuationDetailPage />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('button', { name: 'Lock' });
+    lockedElsewhere = true;
+    await act(() => client.invalidateQueries());
+    const seal = await screen.findByRole('img', { name: sealName(locked.lockHash) });
+    expect(seal).toHaveClass('pb-mark', { exact: true });
+    expect(sentPosts()).toEqual([]);
+  });
 
   it(
     'lets operations edit a Draft: the form starts from the stored method, value and inputs and sends only what changed, with If-Match (VAL-1)',

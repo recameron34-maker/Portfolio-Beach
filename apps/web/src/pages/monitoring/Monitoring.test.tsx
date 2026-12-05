@@ -259,6 +259,8 @@ describe('monitoring board', () => {
 
   it.each([
     ['fresh', '2025-08-15', 'Aug 15, 2025', 'are', 'pb-mark pb-mark-press pb-postmark-draw'],
+    // Due from this day but not yet worn: the postmark alone would draw, the page draws only fresh.
+    ['newly due', '2025-10-15', 'Oct 15, 2025', 'are', 'pb-mark'],
     ['wearing', '2025-10-20', 'Oct 20, 2025', 'are', 'pb-mark'],
     ['late', '2025-11-20', 'Nov 20, 2025', 'were', 'pb-mark'],
   ])(
