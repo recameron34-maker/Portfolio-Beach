@@ -57,6 +57,6 @@ test('investor relations users see only their entitled client data on Data Healt
 }) => {
   await signInAs(page, 'ir.two', d);
   await page.goto('/data/health');
-  await expect(page.getByTestId('data-health-tiles')).toBeVisible();
+  await expect(page.getByTestId('data-health-checks')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Data Health' })).toBeVisible();
 });

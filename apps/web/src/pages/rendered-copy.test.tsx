@@ -92,7 +92,9 @@ describe('rendered page copy', () => {
     renderWithQuery(<AdminFlagsPage />);
     await screen.findByRole('table', { name: 'Feature flags' });
     await userEvent.type(screen.getByLabelText('Reason for the next change'), 'ok!');
-    await userEvent.click(screen.getByRole('switch', { name: 'ai.extraction enabled' }));
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Kill switch for AI extraction calls' }),
+    );
     expect(await screen.findByTestId('flag-message')).toHaveTextContent(
       'The switch for AI extraction calls is now on',
     );
