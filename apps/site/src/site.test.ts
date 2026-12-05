@@ -428,13 +428,30 @@ describe('the artifact fragment', () => {
   });
 });
 
+/** The link elements of a page that name a file at an address rather than carry it as data. */
+const linkedFiles = (page: string): string[] =>
+  page.match(/<link\b(?![^>]*\bhref="data:)[^>]*>/g) ?? [];
+
 describe('the 404 page', () => {
   it('is self-contained, links to the base path it was built for and carries the notice', () => {
     const page = renderNotFound(':root{--pb-bg:#ffffff}', '/portfolio-beach');
     expect(page).toContain('href="/portfolio-beach/"');
     expect(renderNotFound('', '/')).toContain('href="/"');
     expect(page).toContain(content.SITE.footer);
-    expect(page).not.toMatch(/<(link|script|img)\b/);
+    expect(page).not.toMatch(/<(script|img)\b/);
+    expect(linkedFiles(page)).toEqual([]);
+  });
+
+  it('carries the tab icon as data, so the browser asks for no /favicon.ico', () => {
+    // Without an icon the browser asks for /favicon.ico, the host answers with this page again,
+    // and the console shows an error.
+    const page = renderNotFound('', '/');
+    const icon =
+      /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)" \/>/.exec(
+        page,
+      );
+    expect(icon).not.toBeNull();
+    expect(Buffer.from(icon?.[1] ?? '', 'base64').toString('utf8')).toBe(renderFavicon());
   });
 });
 
@@ -494,7 +511,8 @@ describe('the look (decision 0026)', () => {
       );
     }
     expect(lost).not.toMatch(/url\((?!data:)/);
-    expect(lost).not.toMatch(/<(link|script|img)\b/);
+    expect(lost).not.toMatch(/<(script|img)\b/);
+    expect(linkedFiles(lost)).toEqual([]);
   });
 
   it('rounds nothing into a pill: a full radius only on a dot', () => {

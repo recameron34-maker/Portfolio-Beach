@@ -1,7 +1,9 @@
 /**
  * The 404 page. A static host serves it at whatever address was not found, so it cannot rely on
  * a relative URL: it carries its own small stylesheet inline, loads nothing else, and its one link
- * goes to the site's base path (the root unless PB_SITE_BASE says otherwise at build time).
+ * goes to the site's base path (the root unless PB_SITE_BASE says otherwise at build time). Its tab
+ * icon travels inside it too: without one the browser asks for /favicon.ico, which is not there,
+ * and the host answers that with this page again.
  *
  * Its type is the product's own (decision 0026). A font file at an address would be one more
  * thing a host must serve from the right place, so the two weights the page uses travel inside
@@ -12,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NOT_FOUND, SITE } from '../content/site.js';
+import { renderFavicon } from './favicon.js';
 import { html, trusted } from './html.js';
 import { mark } from './mark.js';
 
@@ -59,6 +62,11 @@ footer{padding:24px 16px 28px;border-top:1px solid var(--pb-border);color:var(--
 footer p{margin:0 auto;max-width:70ch;color:inherit}
 `;
 
+/** The tab icon (src/render/favicon.ts) as data, so the page asks for no file. */
+function iconData(): string {
+  return `data:image/svg+xml;base64,${Buffer.from(renderFavicon()).toString('base64')}`;
+}
+
 /** The base path without the slashes at either end, cut in loops (no pattern to backtrack). */
 function withoutEdgeSlashes(path: string): string {
   let start = 0;
@@ -89,6 +97,7 @@ export function renderNotFound(tokens: string, base: string): string {
     <title>${NOT_FOUND.title}</title>
     <meta name="robots" content="noindex" />
     <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="${iconData()}" />
     <style>${trusted(tokens).value}${faces()}${CSS}</style>
   </head>
   <body>
