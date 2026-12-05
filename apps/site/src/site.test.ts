@@ -16,6 +16,7 @@ import { lengthText, sizeText } from './render/media.js';
 import type { Media } from './render/media.js';
 import { renderNotFound } from './render/not-found.js';
 import { renderPage } from './render/page.js';
+import { BAR_TAGS, PAGE_BACKGROUND, followTheme } from './theme-bar.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const site = join(here, '..');
@@ -579,11 +580,48 @@ describe('the head of the landing page (src/render/head.ts)', () => {
     const head = siteHead([]);
     expect(head).toContain('<link rel="icon" href="favicon.svg" type="image/svg+xml" />');
     expect(head).toContain(
-      `<meta name="theme-color" content="${light.bg}" media="(prefers-color-scheme: light)" />`,
+      `<meta name="theme-color" content="${light.bg}" media="(prefers-color-scheme: light)" data-theme-bar />`,
     );
     expect(head).toContain(
-      `<meta name="theme-color" content="${dark.bg}" media="(prefers-color-scheme: dark)" />`,
+      `<meta name="theme-color" content="${dark.bg}" media="(prefers-color-scheme: dark)" data-theme-bar />`,
     );
+    // Every bar tag of the head is one the theme switch keeps with the page (theme-bar.ts).
+    const tags = head.match(/<meta name="theme-color"[^>]*>/g) ?? [];
+    expect(tags).toHaveLength(2);
+    for (const tag of tags) expect(tag).toMatch(/ data-theme-bar(?=[ />])/);
+    expect(BAR_TAGS).toBe('meta[name="theme-color"][data-theme-bar]');
+  });
+
+  it('gives the browser bar the background of the theme picked with the switch', () => {
+    const { light, dark } = tokenSets();
+    const tags = () => [{ content: light.bg }, { content: dark.bg }];
+    const picked = tags();
+    followTheme(picked, 'dark', ` ${dark.bg} `);
+    expect(picked).toEqual([{ content: dark.bg }, { content: dark.bg }]);
+    followTheme(picked, 'light', light.bg);
+    expect(picked).toEqual([{ content: light.bg }, { content: light.bg }]);
+    // No theme picked: the system setting decides, so the head's two colours stay.
+    for (const theme of [null, '', 'auto']) {
+      const untouched = tags();
+      followTheme(untouched, theme, dark.bg);
+      expect(untouched).toEqual(tags());
+    }
+    // No colour from the stylesheet: nothing is written.
+    const blank = tags();
+    followTheme(blank, 'dark', '  ');
+    expect(blank).toEqual(tags());
+  });
+
+  it('reads the bar colour from the token the page background is painted with', () => {
+    // The script reads this token after the switch; the body is painted with it in both themes.
+    expect(PAGE_BACKGROUND).toBe('--pb-bg');
+    expect(SITE_CSS).toMatch(/\nbody \{[^}]*\n {2}background: var\(--pb-bg\);/);
+    const css = tokensCss();
+    const { light, dark } = tokenSets();
+    expect(css).toContain(`:root{color-scheme:light;`);
+    expect(css).toContain(`${PAGE_BACKGROUND}:${light.bg}`);
+    expect(css).toContain(`:root[data-theme="dark"]{color-scheme:dark;`);
+    expect(css).toContain(`${PAGE_BACKGROUND}:${dark.bg}`);
   });
 
   it("gives a link preview the page's own title and description, and no address", () => {
