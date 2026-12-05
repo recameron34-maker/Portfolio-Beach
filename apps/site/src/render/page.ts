@@ -26,7 +26,7 @@ function namedIcon(name: string, size = 24): Markup {
   return icon(name, size);
 }
 
-/** Keeps a hyphenated term on one line: in large type a break after its hyphen reads badly. */
+/** Keeps a hyphenated term on one line: a break after its hyphen reads badly ("SHA-" then "256"). */
 function unbroken(text: string, term: string): Markup {
   const at = text.indexOf(term);
   if (at === -1) return html`${text}`;
@@ -225,7 +225,7 @@ function feature(media: Media, item: Feature, index: number): Markup {
         ${item.kicker}
       </p>
       <h3>${item.title}</h3>
-      <p>${item.body}</p>
+      <p>${unbroken(item.body, 'SHA-256')}</p>
       <ul class="points">
         ${item.points.map((point) => html`<li>${point}</li>`)}
       </ul>

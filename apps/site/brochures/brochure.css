@@ -211,6 +211,10 @@ p + p {
 .muted {
   color: var(--pb-muted);
 }
+/* A term that must not break at its hyphen ("SHA-" then "256"). */
+.nowrap {
+  white-space: nowrap;
+}
 .small {
   font-size: 8.3pt;
   line-height: 1.45;

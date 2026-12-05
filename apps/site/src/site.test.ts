@@ -210,6 +210,19 @@ describe('the words', () => {
     expect(relations?.text).toMatch(/reporting package/);
   });
 
+  it('keep SHA-256 on one line in the brochures', () => {
+    const css = readFileSync(join(site, 'brochures', 'brochure.css'), 'utf8');
+    expect(css).toMatch(/\.nowrap \{\s*white-space: nowrap;\s*\}/);
+    let seen = 0;
+    for (const file of readdirSync(join(site, 'brochures')).filter((f) => f.endsWith('.html'))) {
+      const text = readFileSync(join(site, 'brochures', file), 'utf8');
+      const all = text.split('SHA-256').length - 1;
+      seen += all;
+      expect(text.split('<span class="nowrap">SHA-256</span>').length - 1, file).toBe(all);
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+
   it('keep the site unlisted by search engines until the one switch is turned', () => {
     expect(content.SITE.findable).toBe(false);
   });
@@ -320,6 +333,13 @@ describe('the page', () => {
   it('links a brochure to its PDF with its page count', () => {
     expect(page).toContain('href="media/brochures/portfolio-beach-product-overview.pdf"');
     expect(page).toContain('3 pages');
+  });
+
+  it('keeps SHA-256 on one line wherever the tour says it', () => {
+    const term = 'SHA-256';
+    expect(strings(content.TOUR).some((text) => text.includes(term))).toBe(true);
+    expect(page).toContain(`<span class="nowrap">${term}</span>`);
+    expect(page.split(`<span class="nowrap">${term}</span>`).join('')).not.toContain(term);
   });
 
   it('fails with the script to run when a screenshot is missing', () => {
