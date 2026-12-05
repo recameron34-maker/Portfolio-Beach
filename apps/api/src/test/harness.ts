@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
@@ -27,6 +27,7 @@ export interface Harness {
   http: () => request.Agent;
   /** Bearer credential for the first user holding a role (or the named external id). */
   as: (roleOrExternalId: string) => string;
+  /** Closes the app and the database, then removes the scratch folder under the system temp folder. */
   close: () => Promise<void>;
 }
 
@@ -141,6 +142,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     close: async () => {
       await app.close();
       await db.close();
+      rmSync(scratch, { recursive: true, force: true });
     },
   };
 }

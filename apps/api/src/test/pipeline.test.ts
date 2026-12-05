@@ -1,7 +1,7 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { daysBetween } from '@pb/calc';
 import {
   documentPage,
@@ -950,6 +950,7 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
       expect(Object.keys(templates.templates)).toContain('deal_type.private_credit');
 
       const dir = mkdtempSync(join(tmpdir(), 'pb-config-'));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
       expect(() => loadDiligenceTemplates(dir)).toThrow(/missing: diligence_templates.json/);
       const marker = 'MARKER-NEVER-ECHOED-0013';
       writeFileSync(
