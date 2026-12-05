@@ -1,4 +1,5 @@
-# Publishes the Portfolio Beach website (apps/site) as static files on a Cloudflare Worker.
+# Publishes the Portfolio Beach website (apps/site) as static files behind a small Worker (redirect to
+# https and HSTS only).
 # Cloudflare's own build, connected to this repository by the owner, runs "npx wrangler deploy"
 # from the repository root on every push to main and reads this file. Nothing else publishes.
 # Checked against wrangler 4.146.0 (its config schema, "deploy --help" and a dry run), not written
