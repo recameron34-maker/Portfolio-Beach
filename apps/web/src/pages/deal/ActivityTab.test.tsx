@@ -50,12 +50,12 @@ describe('activity tab', () => {
     await screen.findByRole('list', { name: 'Activity timeline' });
     await waitFor(() => expect(timelineTexts()).toHaveLength(9));
     expect(timelineTexts()).toEqual([
-      'Jun 30, 2025ValuationValuation Jun 30, 2025 v1: Ops prepared',
+      'Jun 30, 2025ValuationVersion 1: Ops prepared',
       'Jun 24, 2025NoticeCapital call issued, due Jul 2, 2025',
       'Jun 20, 2025NoticeCapital call issued, due Jun 28, 2025',
-      'Mar 31, 2025ValuationValuation Mar 31, 2025 v2: Locked',
-      'Mar 31, 2025ValuationValuation Mar 31, 2025 v1: Reopened',
-      'Dec 31, 2024ValuationValuation Dec 31, 2024 v1: Locked',
+      'Mar 31, 2025ValuationVersion 2: Locked',
+      'Mar 31, 2025ValuationVersion 1: Reopened',
+      'Dec 31, 2024ValuationVersion 1: Locked',
       'Jul 30, 2024Cash flowDistribution of $2.2M',
       'Jul 20, 2024NoticeDistribution issued, due Jul 30, 2024',
       'Nov 15, 2018Cash flowContribution of -$6.9M',
@@ -86,7 +86,7 @@ describe('activity tab', () => {
     renderWithQuery(<ActivityTab />);
     expect(await screen.findByText('Showing the latest 40 of 49 entries.')).toBeInTheDocument();
     expect(timelineTexts()).toHaveLength(40);
-    expect(timelineTexts()[0]).toBe('Jun 30, 2025ValuationValuation Jun 30, 2025 v1: Ops prepared');
+    expect(timelineTexts()[0]).toBe('Jun 30, 2025ValuationVersion 1: Ops prepared');
   });
 
   it('leaves notices out with a note while the notices list answers 501', async () => {
