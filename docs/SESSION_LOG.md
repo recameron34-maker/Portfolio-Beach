@@ -1846,3 +1846,21 @@ Not run after the fixes, and said here so nobody assumes it: `pnpm exec vitest r
 - **The demo copy** (F10, `apps/web`, a build session's): 8.3 MB on a first load (`preview/fixtures.json` 4.73 MB, a 2.37 MB script of which 1.85 MB is unused), a blocking time of 530 ms and 19.4 s to interactive in the mobile simulation, no description and no source map. Splitting the code and loading the recorded answers lazily would be the remedy.
 - **Closed by this part:** the controls brochure in DejaVu Sans (F6) and the motion clip (handed over). **Still open from the second part:** the HSTS header, checked once on the live domain after the merge (the redirect already works there, from the zone's setting); the Range answer of a `.webm` there; the ws override, on or after 2026-12-18; Cloudflare's daily allowance of Worker requests; Cloudflare Web Analytics.
 - Credit funds Group B (slices S6 to S11) waits for the builder model, from 2026-12-09.
+
+### A planning session (2026-12-04): the specification of issue 28, the marks of record in the web app
+
+A session on another model (UI work, handoff section 11), at the owner's request. Nothing in the app changed.
+
+**What changed**
+
+- `docs/handoff/spec-marks-of-record.md`: the specification of issue 28, the owner's direction of 2026-12-04 to bring the brand's marks into the web app (the stamp as the product's mark, the locked seal engraved from the version's lock hash, the postmark that wears as the next quarter's reports come due, fund stamps on the vehicles list, and the sign-in postcard drawn from the sun's real position), with where each goes, how it moves, the records to write and the checks.
+- `docs/handoff/marks-of-record/`: the reference code, one file per target file with `.txt` added, so nothing there is compiled, linted or tested where it sits.
+
+**What was verified**
+
+- The reference code, outside the repository: `tsc` with the repository's compiler flags against React 19 reported no error; its 15 tests passed under Vitest; every mark was rendered in Chromium with Plex and looked at, including the seal for two different hashes and for a value that is not a hash (it draws nothing).
+- `bash scripts/check-style.sh` and `bash scripts/check-employer-data.sh` on this branch.
+
+**Open items**
+
+- The build of issue 28, in the two pull requests of the specification's section 2, then the demo republished.

@@ -1,0 +1,27 @@
+{
+  "marks": {
+    "ink": "#1A2C42",
+    "inkLift": "#2B4262",
+    "paper": "#F3EFE7",
+    "brass": "#B39159",
+    "brassLight": "#D9BE86",
+    "lakeLight": "#A9C3D6",
+    "pictures": {
+      "sand-dollar": "#1A2C42",
+      "quiver": "#3D6383",
+      "spyglass": "#765A2F",
+      "cairn": "#5F6E4D",
+      "sunset": "#8E4F39",
+      "plain": "#4E5663"
+    },
+    "sky": [
+      [-14, "#0F1A29", "#1A2C42", "#22374F", "#101B2A", "#3D5A78"],
+      [-6, "#142235", "#2B4262", "#3D6383", "#15243A", "#6F93B3"],
+      [-4, "#1A2C42", "#4B6A88", "#7EA2BE", "#1A2C42", "#9DBBD3"],
+      [-2.5, "#22374F", "#C08A5A", "#D9BE86", "#1A2C42", "#D9BE86"],
+      [1, "#8FA8BF", "#E7CC98", "#D9BE86", "#1A2C42", "#F3EFE7"],
+      [8, "#F3EFE7", "#EAD7AE", "#D9BE86", "#1A2C42", "#F3EFE7"],
+      [30, "#F3EFE7", "#F3EFE7", "#BCCDDC", "#2B4262", "#F3EFE7"]
+    ],
+    "sunLatitude": 40
+  }}
