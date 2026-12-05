@@ -4,8 +4,9 @@
 // apps/web/e2e/journey*.spec.ts. Chromium records WebM (VP8); that is the format the site ships.
 // Each recording is then encoded again at a lower bitrate, because the output is committed
 // (the host's build cannot run a browser) and every regeneration adds its size to the history.
-// Output: media/videos/<name>.webm, <name>.webp (the poster frame) and manifest.json, which also
-// carries each recording's captions with their times (the site prints them as a transcript).
+// Output: media/videos/<name>.webm, <name>.webp (the poster frame, at 960 by 540) and
+// manifest.json, which also carries each recording's captions with their times (the site prints
+// them as a transcript).
 // The captions are also spoken: an open-source voice that runs on this machine reads each one
 // (lib/narration.mjs, narration.config.json) and the clips become the recording's audio track,
 // each starting when its caption appears. A caption stays up until it has been said.
@@ -39,6 +40,12 @@ import { lightTokensCss } from './lib/tokens.mjs';
 
 const OUT = join(MEDIA_DIR, 'videos');
 const SIZE = { width: 1280, height: 720 };
+/**
+ * The poster frame is smaller than the recording, and a little more compressed: a poster cannot
+ * wait to load like an image below the fold, so all six arrive with the page, and the frame they
+ * sit in is never wider than about 720 pixels.
+ */
+const POSTER = { width: 960, height: 540, quality: 0.75 };
 const MAX_BYTES = 12 * 1024 * 1024;
 const narrate = !process.argv.includes('--no-narration');
 /**
@@ -1002,18 +1009,23 @@ await probe.goto(`${media.origin}/__blank`).catch(() => undefined);
 await probe.setContent('<!doctype html><title>probe</title>');
 
 async function posterWebp(png) {
-  const base64 = await probe.evaluate(async (source) => {
-    const blob = await (await globalThis.fetch(`data:image/png;base64,${source}`)).blob();
-    const bitmap = await globalThis.createImageBitmap(blob);
-    const canvas = new globalThis.OffscreenCanvas(bitmap.width, bitmap.height);
-    canvas.getContext('2d').drawImage(bitmap, 0, 0);
-    const out = await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 });
-    const bytes = new Uint8Array(await out.arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 0x8000)
-      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return globalThis.btoa(binary);
-  }, png.toString('base64'));
+  const base64 = await probe.evaluate(
+    async ({ source, width, height, quality }) => {
+      const blob = await (await globalThis.fetch(`data:image/png;base64,${source}`)).blob();
+      const bitmap = await globalThis.createImageBitmap(blob);
+      const canvas = new globalThis.OffscreenCanvas(width, height);
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const out = await canvas.convertToBlob({ type: 'image/webp', quality });
+      const bytes = new Uint8Array(await out.arrayBuffer());
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return globalThis.btoa(binary);
+    },
+    { source: png.toString('base64'), ...POSTER },
+  );
   return Buffer.from(base64, 'base64');
 }
 
