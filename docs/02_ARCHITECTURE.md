@@ -77,7 +77,7 @@ The installer, the templates and the pipeline template are specified in decision
 |   |-- report-engine/            # template binding + QA checks (TS orchestration, Python rendering)
 |   |-- ui/                       # shared components + brand tokens
 |   `-- contracts/                # API types shared by web, add-in and Teams app
-|-- infra/                        # Bicep/Terraform per environment
+|-- infra/                        # Bicep only, one values file per installation (decision 0028, D14)
 |-- powerbi/                      # PBIP project over the reporting schema
 |-- tools/synthetic/              # synthetic data generator (docs/14); output in gitignored .synthetic/
 |-- scripts/                      # cloud-setup, check-employer-data, install-hooks
