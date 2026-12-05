@@ -22,3 +22,4 @@ Status values: Proposed, Accepted, Superseded (link the replacement).
 - 0026: The ledger look (one designed visual language, with motion; supersedes the scene and serif title of 0007 and the map palette of 0017)
 - 0027: Outside credit funds first, direct loans second (a commitment to a credit fund is a fund commitment; our account and the fund as its manager reports it; 28 decisions)
 - 0028: Easy to install, easy to connect to Microsoft and to other servers (one registry of connections, sign-in with Microsoft, installation as code; 29 decisions; accepts 0019 in part)
+- 0029: The marks of record in the app (the stamp, the locked seal, the postmark, the fund stamps and the sign-in picture, drawn from the data they stand for; once pull request 2 places them, supersedes the three-bar mark and the sign-in without a picture of 0026)
