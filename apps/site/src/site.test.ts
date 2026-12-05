@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -16,6 +16,7 @@ import { lengthText, sizeText } from './render/media.js';
 import type { Media } from './render/media.js';
 import { renderNotFound } from './render/not-found.js';
 import { renderPage } from './render/page.js';
+import { BAR_TAGS, PAGE_BACKGROUND, followTheme } from './theme-bar.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const site = join(here, '..');
@@ -211,6 +212,24 @@ describe('the words', () => {
     expect(relations?.text).toMatch(/reporting package/);
   });
 
+  it('say the team commits to outside credit funds and makes a few direct loans', () => {
+    // Decision 0027: most of the team's credit work is commitments to funds run by outside
+    // managers, and a direct loan is the lesser case. The credit book's own words wait for the
+    // slice that turns its tab into Credit (S20 of the credit funds specification).
+    for (const text of sources) {
+      expect(text).not.toMatch(/lends through a private credit vehicle/i);
+      expect(text).not.toMatch(/private credit positions?/i);
+    }
+    const team = 'commits to outside credit funds and makes a few direct loans';
+    expect(content.OVERVIEW.lead).toContain(team);
+    const overview = readFileSync(join(site, 'brochures', 'product-overview.html'), 'utf8');
+    expect(overview.replace(/\s+/g, ' ')).toContain(team);
+    const portfolio = content.TOUR.features.find((f) => f.id === 'portfolio');
+    expect(portfolio?.points).toContain(
+      'Co-investments, continuation vehicles and direct loans, with credit terms shown for each loan.',
+    );
+  });
+
   it('keep SHA-256 on one line in the brochures', () => {
     const css = readFileSync(join(site, 'brochures', 'brochure.css'), 'utf8');
     expect(css).toMatch(/\.nowrap \{\s*white-space: nowrap;\s*\}/);
@@ -360,7 +379,7 @@ describe('the page', () => {
 
   it('fetches the opening picture first, and offers a phone its smaller files', () => {
     const lead = content.OVERVIEW.heroShot.name;
-    expect(SMALLER_WIDTHS[lead]).toEqual([720, 960]);
+    expect(SMALLER_WIDTHS[lead]).toEqual([720, 960, 1200]);
     const withSmaller = media();
     const shot = withSmaller.screens.get(lead);
     if (shot === undefined) throw new Error('the fixture has the lead shot');
@@ -369,6 +388,7 @@ describe('the page', () => {
       smaller: [
         { width: 720, file: `${lead}-720.webp` },
         { width: 960, file: `${lead}-960.webp` },
+        { width: 1200, file: `${lead}-1200.webp` },
       ],
     });
     const rendered = renderPage(withSmaller);
@@ -376,7 +396,7 @@ describe('the page', () => {
     const opening = images.filter((img) => img.includes(`media/screens/${lead}.webp`));
     expect(opening).toHaveLength(1);
     expect(opening[0]).toContain(
-      `srcset="media/screens/${lead}-720.webp 720w, media/screens/${lead}-960.webp 960w, media/screens/${lead}.webp 1440w, media/screens/${lead}-2x.webp 2880w"`,
+      `srcset="media/screens/${lead}-720.webp 720w, media/screens/${lead}-960.webp 960w, media/screens/${lead}-1200.webp 1200w, media/screens/${lead}.webp 1440w, media/screens/${lead}-2x.webp 2880w"`,
     );
     expect(opening[0]).toContain('loading="eager"');
     expect(opening[0]).toContain('fetchpriority="high"');
@@ -387,6 +407,26 @@ describe('the page', () => {
     for (const img of others) {
       expect(img).toContain('loading="lazy"');
       expect(img).not.toContain('fetchpriority');
+    }
+  });
+
+  it('has every smaller file of a shot captured, each as large as the manifest says', () => {
+    // The committed media: a width added to shot-widths.mjs is not served until the capture
+    // writes it.
+    const screens = join(site, 'media', 'screens');
+    const manifest = JSON.parse(readFileSync(join(screens, 'manifest.json'), 'utf8')) as {
+      shots: { name: string; smaller?: { width: number; file: string; bytes: number }[] }[];
+    };
+    for (const entry of manifest.shots) {
+      const smaller = entry.smaller ?? [];
+      expect(
+        smaller.map((s) => s.width),
+        entry.name,
+      ).toEqual(SMALLER_WIDTHS[entry.name] ?? []);
+      for (const file of smaller) {
+        expect(file.file).toBe(`${entry.name}-${file.width}.webp`);
+        expect(statSync(join(screens, file.file)).size, file.file).toBe(file.bytes);
+      }
     }
   });
 
@@ -561,11 +601,48 @@ describe('the head of the landing page (src/render/head.ts)', () => {
     const head = siteHead([]);
     expect(head).toContain('<link rel="icon" href="favicon.svg" type="image/svg+xml" />');
     expect(head).toContain(
-      `<meta name="theme-color" content="${light.bg}" media="(prefers-color-scheme: light)" />`,
+      `<meta name="theme-color" content="${light.bg}" media="(prefers-color-scheme: light)" data-theme-bar />`,
     );
     expect(head).toContain(
-      `<meta name="theme-color" content="${dark.bg}" media="(prefers-color-scheme: dark)" />`,
+      `<meta name="theme-color" content="${dark.bg}" media="(prefers-color-scheme: dark)" data-theme-bar />`,
     );
+    // Every bar tag of the head is one the theme switch keeps with the page (theme-bar.ts).
+    const tags = head.match(/<meta name="theme-color"[^>]*>/g) ?? [];
+    expect(tags).toHaveLength(2);
+    for (const tag of tags) expect(tag).toMatch(/ data-theme-bar(?=[ />])/);
+    expect(BAR_TAGS).toBe('meta[name="theme-color"][data-theme-bar]');
+  });
+
+  it('gives the browser bar the background of the theme picked with the switch', () => {
+    const { light, dark } = tokenSets();
+    const tags = () => [{ content: light.bg }, { content: dark.bg }];
+    const picked = tags();
+    followTheme(picked, 'dark', ` ${dark.bg} `);
+    expect(picked).toEqual([{ content: dark.bg }, { content: dark.bg }]);
+    followTheme(picked, 'light', light.bg);
+    expect(picked).toEqual([{ content: light.bg }, { content: light.bg }]);
+    // No theme picked: the system setting decides, so the head's two colours stay.
+    for (const theme of [null, '', 'auto']) {
+      const untouched = tags();
+      followTheme(untouched, theme, dark.bg);
+      expect(untouched).toEqual(tags());
+    }
+    // No colour from the stylesheet: nothing is written.
+    const blank = tags();
+    followTheme(blank, 'dark', '  ');
+    expect(blank).toEqual(tags());
+  });
+
+  it('reads the bar colour from the token the page background is painted with', () => {
+    // The script reads this token after the switch; the body is painted with it in both themes.
+    expect(PAGE_BACKGROUND).toBe('--pb-bg');
+    expect(SITE_CSS).toMatch(/\nbody \{[^}]*\n {2}background: var\(--pb-bg\);/);
+    const css = tokensCss();
+    const { light, dark } = tokenSets();
+    expect(css).toContain(`:root{color-scheme:light;`);
+    expect(css).toContain(`${PAGE_BACKGROUND}:${light.bg}`);
+    expect(css).toContain(`:root[data-theme="dark"]{color-scheme:dark;`);
+    expect(css).toContain(`${PAGE_BACKGROUND}:${dark.bg}`);
   });
 
   it("gives a link preview the page's own title and description, and no address", () => {

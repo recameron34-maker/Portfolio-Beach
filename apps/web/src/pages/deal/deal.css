@@ -185,13 +185,6 @@
   gap: var(--pb-space-1);
 }
 
-/* The base case card's figure labels keep their capitals for now: the preview's probe reads the
-   first of them as rendered ("EBITDA AGAINST PLAN") and may not change during the UI pass. When it
-   can, it compares without regard to case and this rule goes (docs/SESSION_LOG.md open items). */
-.pb-deal-plan-tiles .pb-stat-label {
-  text-transform: uppercase;
-}
-
 /* Strips whose labels may wrap: each cell lays its label, figure and hint on rows it shares with
    the cells beside it, so the figures of one row line up and a row whose labels all fit on one
    line keeps no empty line for them. */

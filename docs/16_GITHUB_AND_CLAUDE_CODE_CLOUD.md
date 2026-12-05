@@ -18,7 +18,7 @@
 ## 3. Claude Code cloud environment
 - **Network:** most restrictive setting that works; allow package registries, GitHub and public docs only.
 - **Secrets:** none. If you test real model calls, use an Anthropic API key approved for this work **with synthetic data only**, stored in the environment's secret settings, with a low spending limit. Default to the mock AI client.
-- **Setup script:** `scripts/cloud-setup.sh` (tools only; no data downloads).
+- **Setup script:** `scripts/cloud-setup.sh` (tools only; no data downloads). It also fetches one pinned, checksummed tool, the Bicep command line that `pnpm check:infra` needs (`scripts/install-bicep.sh`, decision 0028). A session has that binary only when the cloud environment's own setup runs the script, which is the owner's to add (`docs/handoff/README.md`, section 8).
 - **Docker** may not be available: tests use in-process Postgres and mocks. Long suites run in GitHub Actions.
 - Check Anthropic's current Claude Code docs for network settings, secrets handling, session limits and data retention, and record what you confirmed in `docs/decisions/0003-claude-code-cloud.md`.
 

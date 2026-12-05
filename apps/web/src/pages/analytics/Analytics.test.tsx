@@ -316,10 +316,30 @@ describe('analytics tabs', () => {
     expect(within(schedule).getByText('$0.5M')).toBeInTheDocument();
   });
 
-  it('credit book: says so when there are no private credit positions', async () => {
+  it('credit book: says so when there are no direct loans', async () => {
     mockApi({ [CREDIT]: ok(investmentPageFixture([])) });
     renderWithQuery(<CreditTab />);
-    expect(await screen.findByText('No private credit positions')).toBeInTheDocument();
+    expect(await screen.findByText('No direct loans')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'A loan made directly to a borrower appears here with its terms and quarterly figures.',
+      ),
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/private credit/i);
+  });
+
+  it('credit book: a direct loan with no terms on record says so in its card', async () => {
+    mockApi({
+      [CREDIT]: ok(investmentPageFixture([creditInvestment()])),
+      [`/api/v1/investments/${ID.inv2}/performance`]: ok(performanceFixture({ credit: null })),
+    });
+    renderWithQuery(<CreditTab />);
+    const card = await screen.findByTestId('credit-INV-0013');
+    expect(await within(card).findByText('No credit terms recorded')).toBeInTheDocument();
+    expect(
+      within(card).getByText('This direct loan has no facility terms on record.'),
+    ).toBeInTheDocument();
+    expect(card).not.toHaveTextContent(/private credit/i);
   });
 
   it('realizations: realized tiles and the table with holding period and NM', async () => {

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MOCK_ASSISTANT_LINE } from '../../lib/assistant.js';
 import { AssistantsPage } from './Assistants.js';
 import {
   analyticsFixture,
@@ -68,12 +67,12 @@ describe('Ask Portfolio Beach (mock assistant)', () => {
     );
     expect(answer).toHaveTextContent('PB-0015 Tidewater Foods');
     expect(within(answer).getByText('AI draft')).toBeVisible();
-    // Who answered, in words; the library's line names a configuration key and is not shown.
+    // Who answered, in words, with no configuration file or key.
     expect(within(answer).getByTestId('assistant-mock-line')).toHaveTextContent(
       'Answered by the mock assistant: built from the recorded figures by a fixed template, not by a model.',
     );
-    expect(answer).not.toHaveTextContent(MOCK_ASSISTANT_LINE);
     expect(answer).not.toHaveTextContent('config/');
+    expect(answer).not.toHaveTextContent('agentModels');
     const sources = within(answer).getByTestId('assistant-sources');
     expect(within(sources).getByRole('link', { name: 'Weekly report' })).toHaveAttribute(
       'href',

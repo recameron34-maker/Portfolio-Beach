@@ -35,15 +35,17 @@ export function openingFonts(files: readonly string[]): string[] {
 
 /**
  * The tags, for the built files of the faces to preload (none when serving in development). The
- * colours of the browser's bar are the page background of each theme; they follow the system
- * setting, since a meta tag cannot see the page's own theme switch. The link preview repeats the
- * page's own title and description, and names no image and no address: both would have to be
- * absolute, and the site's address is not settled.
+ * colours of the browser's bar are the page background of each theme, by the system setting; a
+ * meta tag cannot see the page's own theme switch, so once the reader picks a theme the script
+ * gives both tags the background of the theme picked (src/theme-bar.ts, which changes only the
+ * tags marked here). The link preview repeats the page's own title and description, and names no
+ * image and no address: both would have to be absolute, and the site's address is not settled.
  */
 export function siteHead(fonts: readonly string[]): string {
   const { light, dark } = tokenSets();
+  const system = (scheme: string): string => `(prefers-color-scheme: ${scheme})`;
   const bar = (colour: string, scheme: string): Markup =>
-    html`<meta name="theme-color" content="${colour}" media="(prefers-color-scheme: ${scheme})" />`;
+    html`<meta name="theme-color" content="${colour}" media="${system(scheme)}" data-theme-bar />`;
   const preview = (property: string, content: string): Markup =>
     html`<meta property="og:${property}" content="${content}" />`;
   return [

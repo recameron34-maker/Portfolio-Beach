@@ -176,7 +176,7 @@ describe('deal workspace', () => {
     expect(names).toEqual(['Committed', 'Called', 'Unfunded', 'NAV']);
     // The three figures are the commitment's own row; the NAV is the position's Locked mark.
     expect(within(tiles).getByRole('group', { name: 'Committed' })).toHaveTextContent(
-      '$40.0MDated Mar 15, 2024',
+      '$40.0MCommitment of Mar 15, 2024',
     );
     expect(within(tiles).getByRole('group', { name: 'Called' })).toHaveTextContent(
       '$23.5MContributions to date',
@@ -260,7 +260,7 @@ describe('deal workspace', () => {
     renderWithQuery(<DealWorkspace />);
     const tiles = await screen.findByTestId('deal-tiles');
     expect(within(tiles).getByRole('group', { name: 'Committed' })).toHaveTextContent(
-      '$40.0MDated Mar 15, 2024',
+      '$40.0MCommitment of Mar 15, 2024',
     );
     for (const name of ['Called', 'Unfunded'])
       expect(within(tiles).getByRole('group', { name })).toHaveTextContent(

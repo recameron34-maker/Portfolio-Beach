@@ -47,7 +47,7 @@ export const HERO = {
 export const OVERVIEW = {
   eyebrow: 'Overview',
   title: 'One record, many views.',
-  lead: 'Portfolio Beach is a prototype of a portfolio management platform for an institutional team that commits to sponsor funds, co-invests alongside them, backs continuation vehicles and lends through a private credit vehicle, on behalf of several clients. It keeps the deal, the documents, the numbers and the approvals in one place. A position is stored once and read by everyone who is allowed to see it.',
+  lead: 'Portfolio Beach is a prototype of a portfolio management platform for an institutional team that commits to sponsor funds, co-invests alongside them, backs continuation vehicles, commits to outside credit funds and makes a few direct loans, on behalf of several clients. It keeps the deal, the documents, the numbers and the approvals in one place. A position is stored once and read by everyone who is allowed to see it.',
   heroShot: {
     name: 'home',
     alt: 'The home page of the tool for an approver: tiles for active positions, invested capital, current NAV, gross MOIC, DPI, TVPI and gross IRR, a list of positions that need attention with their watchlist flags, and a table of capital notices with due dates and states.',
@@ -175,7 +175,7 @@ export const TOUR = {
       title: 'Every position in one grid, and one page per deal.',
       body: 'The portfolio lists every position with filters, search and a CSV export. Opening a row shows the deal workspace: a one-pager with invested capital, NAV, gross MOIC and gross IRR, the deal details and financial performance, and tabs for performance, sponsor, valuations and capital activity.',
       points: [
-        'Co-investments, continuation vehicles and private credit positions, with credit terms shown for credit deals.',
+        'Co-investments, continuation vehicles and direct loans, with credit terms shown for each loan.',
         'A watchlist that flags positions against configured thresholds.',
         'A missing value shows a placeholder. The tool never fills a gap with a guess.',
       ],
@@ -351,7 +351,7 @@ export const TOUR = {
       points: [
         'One row of filters serves both tabs: vehicle, sponsor, sector, deal type, entry year and status. Every figure is rolled up again over the positions that pass.',
         'A sortable table of positions with entry and current multiples, the entry stake and each part of the gain, and a CSV export.',
-        'A position that cannot be split is counted and listed with the reason. Private credit positions are outside these two tabs.',
+        'A position that cannot be split is counted and listed with the reason. Direct loans are outside these two tabs.',
         'On each equity or continuation vehicle deal’s Performance tab, a value creation card shows the bridge for that one company, from equity value at entry to equity value now.',
       ],
       shot: 'value-creation',

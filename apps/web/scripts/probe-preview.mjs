@@ -181,7 +181,7 @@ check(
   ((await page.getByTestId('error-state').textContent()) ?? '').includes('Investment not found'),
 );
 await page.goto(`${origin}/#/data/health`);
-await page.getByTestId('data-health-tiles').waitFor();
+await page.getByTestId('data-health-checks').waitFor();
 check('viewer: data health renders', true);
 await page.goto(`${origin}/#/data/dictionary`);
 await page.getByRole('table', { name: 'Definitions' }).waitFor();
@@ -252,7 +252,7 @@ await page.getByTestId('current-user').filter({ hasText: admin.displayName }).wa
 await page.goto(`${origin}/#/admin/flags`);
 await page.getByText('You can change flags').waitFor();
 await page.getByLabel('Reason for the next change').fill('preview demo');
-await page.getByLabel('ai.extraction enabled').click();
+await page.getByLabel('Kill switch for AI extraction calls', { exact: true }).click();
 await page.getByTestId('flag-message').waitFor();
 check(
   'admin: simulated flag change acknowledged',
@@ -2869,7 +2869,7 @@ if (formPosition === undefined) {
   check(
     'base case form: a second person confirms on the page, and every reader then sees the position compared, with nothing to act on',
     afterConfirm.includes('Base case confirmed (simulated in this preview') &&
-      afterConfirm.includes('EBITDA AGAINST PLAN') &&
+      afterConfirm.toLowerCase().includes('ebitda against plan') &&
       (await page.getByTestId('deal-underwriting-case').innerText()).includes(
         by('deal.two').displayName,
       ) &&

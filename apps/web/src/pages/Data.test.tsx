@@ -65,7 +65,7 @@ describe('Data Health: client ownership', () => {
   it('lists the checks with their counts and links open exceptions to the queue', async () => {
     renderAs(['operations']);
     const table = await screen.findByRole('table', { name: 'Data checks' });
-    expect(screen.getByTestId('data-health-tiles')).toContainElement(table);
+    expect(screen.getByTestId('data-health-checks')).toContainElement(table);
     const row = (name: string): HTMLElement => {
       const cell = within(table).getByRole('rowheader', { name });
       const tr = cell.closest('tr');

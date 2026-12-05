@@ -5,7 +5,8 @@
 // engines not to list it unless the site is switched to findable, axe must find no serious or
 // critical issue on each page in the light and the dark theme, nothing may scroll sideways on
 // a phone, the header's menu button must keep its size inside the view at 390 and 360 pixels, and
-// the footer must still show the name there.
+// the footer must still show the name there. The theme switch must set the theme and give the
+// browser's bar the page background of the theme picked.
 // One line per check, a summary, and a non-zero exit on any failure.
 //
 // With --artifact it checks the private preview build (apps/site/dist-artifact) instead: the
@@ -514,15 +515,32 @@ check(
   (await main.page.evaluate(() => globalThis.document.activeElement?.className)) === 'skip-link',
 );
 const toggle = main.page.locator('[data-theme-toggle]');
+/** The colours of the browser's bar the page holds now: every theme-color tag of its head. */
+const barColours = () =>
+  main.page.evaluate(() =>
+    [...globalThis.document.querySelectorAll('meta[name="theme-color"]')].map((tag) => tag.content),
+  );
+const barBefore = await barColours();
 await toggle.click();
 const switched = await main.page.evaluate(() => globalThis.document.documentElement.dataset.theme);
+const barSwitched = await barColours();
 await toggle.click();
 const back = await main.page.evaluate(() => globalThis.document.documentElement.dataset.theme);
+const barBack = await barColours();
 check(
   'theme switch: sets the theme and sets it back',
   switched === 'dark' && back === 'light',
   `${switched}, ${back}`,
 );
+// The artifact has no head of its own, so no bar tag: its host's are left alone.
+if (!ARTIFACT)
+  check(
+    'theme switch: the browser bar keeps both themes by the system setting, then takes the page background of the theme picked',
+    JSON.stringify(barBefore) === JSON.stringify([sets.light.bg, sets.dark.bg]) &&
+      JSON.stringify(barSwitched) === JSON.stringify([sets.dark.bg, sets.dark.bg]) &&
+      JSON.stringify(barBack) === JSON.stringify([sets.light.bg, sets.light.bg]),
+    JSON.stringify({ barBefore, barSwitched, barBack }),
+  );
 await main.page.locator('a[data-lightbox]').first().click();
 const enlarged = main.page.locator('dialog[open] img');
 await enlarged.waitFor({ state: 'visible', timeout: 10_000 }).catch(() => undefined);

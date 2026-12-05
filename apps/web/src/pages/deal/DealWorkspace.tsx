@@ -99,7 +99,7 @@ function DealTiles({
         <StatTile
           label="Committed"
           value={formatMoneyM(row?.amount ?? null)}
-          hint={hint(`Dated ${formatDate(row?.commitmentDate ?? null)}`)}
+          hint={hint(`Commitment of ${formatDate(row?.commitmentDate ?? null)}`)}
         />
         <StatTile
           label="Called"
