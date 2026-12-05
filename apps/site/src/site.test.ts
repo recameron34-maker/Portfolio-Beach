@@ -2,6 +2,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { chooseBaseCase } from '../scripts/lib/choose-shots.mjs';
+import type { UnderwritingAnswer } from '../scripts/lib/choose-shots.mjs';
 import { contrast, tokenSets, tokensCss } from '../scripts/lib/tokens.mjs';
 import * as content from './content/site.js';
 import { demoAddress, fragmentFiles, toFragment } from './render/artifact.js';
@@ -189,7 +191,18 @@ describe('the words', () => {
     expect(items.map((item) => item.name)).not.toContain('Reporting packages');
     const reports = items.find((item) => /template/i.test(`${item.name} ${item.text}`));
     expect(reports?.status).toBe('Planned');
-    expect(reports?.text).toMatch(/checks and release gate/);
+    // The checks and the release gate belong to the packages, not to the weekly report.
+    expect(reports?.text).toMatch(/reporting packages with their checks and release gate/);
+    expect(reports?.text).not.toMatch(/, each with its checks/);
+    const overview = readFileSync(join(site, 'brochures', 'product-overview.html'), 'utf8');
+    expect(overview.replace(/\s+/g, ' ')).toContain(
+      'Reporting packages, with their checks and release gate, are already built.',
+    );
+    expect(overview).not.toContain('Package checks are built.');
+    // The packages are a tab under Reporting in the app; the tour's point says where to find them.
+    const analytics = content.TOUR.features.find((f) => f.id === 'analytics');
+    const packages = analytics?.points.find((point) => point.includes('reporting package'));
+    expect(packages).toMatch(/^Under Reporting, on the Packages tab, /);
     const relations = content.OVERVIEW.roles.items.find(
       (role) => role.name === 'Investor relations',
     );
@@ -571,5 +584,115 @@ describe('lengths and sizes', () => {
     expect(lengthText(120)).toBe('2 min');
     expect(sizeText(5_100_000)).toBe('4.9 MB');
     expect(sizeText(160_000)).toBe('156 KB');
+  });
+});
+
+describe('the base case shot (scripts/capture-screens.mjs)', () => {
+  type Status = 'ahead' | 'on_plan' | 'behind' | null;
+  /** An underwriting answer with the parts the choice reads. Figures are decimal strings. */
+  function answer(
+    statuses: { ebitda: Status; revenue: Status; netDebt: Status; irr: Status },
+    bridge: { planned: string; earned: string; plannedEbitda?: string; earnedEbitda?: string },
+    extra: { form?: string | null; irrGap?: string | null; moicGap?: string | null } = {},
+  ): UnderwritingAnswer {
+    const row = (metric: string, status: Status) => ({
+      metric,
+      status,
+      variancePct: status === null ? null : '0.1',
+    });
+    return {
+      form: extra.form === undefined ? 'equity' : extra.form,
+      comparison: {
+        headline: statuses.ebitda,
+        metrics: [
+          row('ebitda', statuses.ebitda),
+          row('revenue', statuses.revenue),
+          row('net_debt', statuses.netDebt),
+        ],
+        returns: {
+          irrStatus: statuses.irr,
+          irrGap: extra.irrGap === undefined ? '0.01' : extra.irrGap,
+          moicGap: extra.moicGap === undefined ? '0.05' : extra.moicGap,
+        },
+        valueCreation: {
+          planned: { ebitdaGrowth: bridge.plannedEbitda ?? '60', total: bridge.planned },
+          actual: { ebitdaGrowth: bridge.earnedEbitda ?? '20', total: bridge.earned },
+        },
+      },
+    };
+  }
+  const onPlan = {
+    ebitda: 'on_plan',
+    revenue: 'behind',
+    netDebt: 'behind',
+    irr: 'on_plan',
+  } as const;
+  const allBehind = {
+    ebitda: 'behind',
+    revenue: 'behind',
+    netDebt: 'behind',
+    irr: 'behind',
+  } as const;
+  const mixed = {
+    ebitda: 'behind',
+    revenue: 'behind',
+    netDebt: 'on_plan',
+    irr: 'on_plan',
+  } as const;
+
+  it('shows a position whose EBITDA is ahead of or behind plan before one on plan, however far along', () => {
+    // A tile on plan reads 0.0% against plan, which a visitor can take for a missing figure.
+    const chosen = chooseBaseCase([
+      { position: 'on plan, far along', read: answer(onPlan, { planned: '90', earned: '60' }) },
+      { position: 'behind, less far', read: answer(mixed, { planned: '90', earned: '15' }) },
+    ]);
+    expect(chosen).toBe('behind, less far');
+  });
+
+  it('then prefers every tile with a figure, then tiles that show more than one status, then the furthest along', () => {
+    const chosen = chooseBaseCase([
+      { position: 'all behind', read: answer(allBehind, { planned: '90', earned: '20' }) },
+      { position: 'mixed', read: answer(mixed, { planned: '90', earned: '16' }) },
+      { position: 'mixed, less far', read: answer(mixed, { planned: '90', earned: '6' }) },
+      {
+        position: 'mixed, no IRR gap',
+        read: answer(mixed, { planned: '90', earned: '80' }, { irrGap: null }),
+      },
+      {
+        position: 'no net debt',
+        read: answer({ ...mixed, netDebt: null }, { planned: '90', earned: '85' }),
+      },
+    ]);
+    expect(chosen).toBe('mixed');
+  });
+
+  it('falls back to the furthest along when every EBITDA is on plan', () => {
+    const chosen = chooseBaseCase([
+      { position: 'near', read: answer(onPlan, { planned: '90', earned: '10' }) },
+      { position: 'far', read: answer(onPlan, { planned: '90', earned: '50' }) },
+    ]);
+    expect(chosen).toBe('far');
+  });
+
+  it('leaves out a position with no comparison, no bridge or no EBITDA growth planned and earned', () => {
+    const none = answer(mixed, { planned: '90', earned: '50' });
+    expect(
+      chooseBaseCase([
+        { position: 'loan', read: { ...none, form: 'loan' } },
+        { position: 'no comparison', read: { ...none, comparison: null } },
+        {
+          position: 'no headline',
+          read: answer({ ...mixed, ebitda: null }, { planned: '90', earned: '50' }),
+        },
+        {
+          position: 'no plan growth',
+          read: answer(mixed, { planned: '90', earned: '50', plannedEbitda: '0' }),
+        },
+        {
+          position: 'no growth yet',
+          read: answer(mixed, { planned: '90', earned: '50', earnedEbitda: '-3' }),
+        },
+      ]),
+    ).toBeUndefined();
   });
 });

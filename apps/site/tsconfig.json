@@ -12,5 +12,11 @@
     "allowJs": true,
     "checkJs": false
   },
-  "include": ["src/**/*.ts", "vite.config.ts", "vitest.config.ts", "scripts/lib/tokens.mjs"]
+  "include": [
+    "src/**/*.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "scripts/lib/tokens.mjs",
+    "scripts/lib/choose-shots.mjs"
+  ]
 }

@@ -323,7 +323,7 @@ export const TOUR = {
         'Figures cover only the positions the signed-in user may see.',
         'NAV reads Locked valuations only.',
         'A map places each co-investment and single-asset continuation vehicle at its company’s head office, with filters, a jump to each region and the table of positions behind it.',
-        'Investor relations builds each client’s quarterly reporting package from the record, and every line is checked as it is built. A failed check is fixed and the package built again, or overridden with a reason by an approver who did not prepare it. An approver who neither prepared nor submitted the package approves it before it is released.',
+        'Under Reporting, on the Packages tab, investor relations builds each client’s quarterly reporting package from the record, and every line is checked as it is built. A failed check is fixed and the package built again, or overridden with a reason by an approver who did not prepare it. An approver who neither prepared nor submitted the package approves it before it is released.',
         'Value creation and entry metrics have tabs of their own, shown next.',
       ],
       shot: 'analytics',
@@ -378,7 +378,7 @@ export const TOUR = {
       {
         status: 'Planned',
         name: 'Reports from templates',
-        text: 'Weekly and client reports made from templates as slides, documents and spreadsheets. Today the prototype has an on-screen weekly report and reporting packages, each with its checks and release gate. No files are made from them yet.',
+        text: 'Weekly and client reports made from templates as slides, documents and spreadsheets. Today the prototype has an on-screen weekly report, and reporting packages with their checks and release gate. No files are made from either yet.',
       },
       {
         status: 'Planned',

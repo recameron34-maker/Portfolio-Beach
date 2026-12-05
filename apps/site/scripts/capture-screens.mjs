@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchChromium } from './lib/browser.mjs';
+import { chooseBaseCase } from './lib/choose-shots.mjs';
 import {
   MEDIA_DIR,
   previewAsOf,
@@ -93,26 +94,18 @@ await shoot('deal-value-creation', {
 });
 
 // The base case card of a position whose sponsor case stands: the approved quarters against the
-// plan, the drivers against the planned bridge, and the case itself. Of the positions whose plan
-// grows EBITDA and which have grown it so far, the one furthest along its planned bridge. Number
-// orders the positions here; no figure is derived from it.
+// plan, the drivers against the planned bridge, and the case itself. Which one is
+// chooseBaseCase's rule (lib/choose-shots.mjs): EBITDA off plan first, so the tiles are not a row
+// of zero gaps, then every tile with a figure, more than one status, and the furthest along.
 const underwritten = [];
 for (const position of investments.filter((i) => i.isActive)) {
   const answer = await p.api('head.one', 'GET', `/api/v1/investments/${position.id}/underwriting`);
-  const comparison = answer.json?.comparison ?? null;
-  if (answer.status !== 200 || answer.json.form !== 'equity') continue;
-  if (comparison === null || comparison.headline === null) continue;
-  const bridge = comparison.valueCreation;
-  if (bridge === null || bridge.planned === null || bridge.actual === null) continue;
-  if (Number(bridge.planned.ebitdaGrowth) <= 0 || Number(bridge.actual.ebitdaGrowth) <= 0) continue;
-  underwritten.push({
-    position,
-    along: Number(bridge.actual.total) / Number(bridge.planned.total),
-  });
+  if (answer.status === 200) underwritten.push({ position, read: answer.json });
 }
-const caseShown = underwritten.sort((a, b) => b.along - a.along)[0]?.position;
+const caseShown = chooseBaseCase(underwritten);
 if (caseShown === undefined)
   throw new Error('the preview has no position compared with a base case');
+log(`base case: ${caseShown.companyName ?? caseShown.id}`);
 await p.go(`/portfolio/${caseShown.id}/performance`);
 await page.getByTestId('deal-underwriting-tiles').waitFor();
 await shoot('base-case', { top: page.getByTestId('deal-underwriting'), offset: 72 });
