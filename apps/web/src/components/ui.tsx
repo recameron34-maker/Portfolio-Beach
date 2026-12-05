@@ -217,13 +217,15 @@ export function Breadcrumbs({
  * earlier step a link); the title, with the page's actions on the right; and one meta line (the
  * as-of date, whose view it is), which wraps rather than hides anything. `titleAside` sits on the
  * title's line after the heading, outside it (a record's identifier and its state), so the
- * heading's name stays the record's name.
+ * heading's name stays the record's name. `mark` (the monitoring board's postmark, decision 0029)
+ * sits at the far right, after the actions, and under the meta line on a phone.
  */
 export function PageHeader({
   title,
   titleAside,
   meta,
   actions,
+  mark,
   crumbs,
   testId,
 }: {
@@ -231,6 +233,7 @@ export function PageHeader({
   titleAside?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
+  mark?: ReactNode;
   crumbs?: { label: string; to?: string }[] | undefined;
   testId?: string | undefined;
 }): ReactNode {
@@ -247,6 +250,7 @@ export function PageHeader({
       )}
       {meta !== undefined ? <span className="pb-meta">{meta}</span> : null}
       {actions !== undefined ? <span className="pb-banner-actions">{actions}</span> : null}
+      {mark !== undefined ? <span className="pb-banner-mark">{mark}</span> : null}
     </div>
   );
 }

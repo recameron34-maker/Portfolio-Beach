@@ -518,6 +518,16 @@ p:last-child {
   align-items: center;
   gap: var(--pb-space-2);
 }
+/* A page's mark (the monitoring board's postmark) at the far right, across title and meta: a
+   little taller than the two, it overhangs them by 2px rather than push the page down. */
+.pb-banner:has(> .pb-banner-mark) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: 'crumbs crumbs crumbs' 'title actions mark' 'meta actions mark';
+}
+.pb-banner-mark {
+  grid-area: mark;
+  margin-block: -2px;
+}
 /* What follows a record's name inside its title (a version's quarter and number): lighter, in
    even figures, set off by a gap; the colon a screen reader hears is hidden from sight. */
 .pb-title-suffix {
@@ -2831,7 +2841,7 @@ p:last-child {
   .pb-main {
     padding: var(--pb-space-4) var(--pb-space-4) var(--pb-space-6);
   }
-  /* The page header in one column: the actions under the meta line, from the left. */
+  /* The page header in one column: a mark, then the actions, under the meta line, from the left. */
   .pb-banner {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'crumbs' 'title' 'meta' 'actions';
@@ -2839,6 +2849,14 @@ p:last-child {
   .pb-banner-actions {
     justify-self: start;
     margin-top: var(--pb-space-2);
+  }
+  .pb-banner-mark {
+    justify-self: start;
+    margin-block: var(--pb-space-2) 0;
+  }
+  .pb-banner:has(> .pb-banner-mark) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'crumbs' 'title' 'meta' 'mark' 'actions';
   }
   /* A table that scrolls sideways keeps its first column in view, with a hairline at its edge only
      while the table is wider than its frame (TableWrap marks data-overflow-x), so a table that fits

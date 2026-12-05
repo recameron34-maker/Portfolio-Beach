@@ -257,6 +257,49 @@ describe('monitoring board', () => {
     expect(dateInput()).toHaveValue('');
   });
 
+  it.each([
+    ['fresh', '2025-08-15', 'Aug 15, 2025', 'are', 'pb-mark pb-mark-press pb-postmark-draw'],
+    ['wearing', '2025-10-20', 'Oct 20, 2025', 'are', 'pb-mark'],
+    ['late', '2025-11-20', 'Nov 20, 2025', 'were', 'pb-mark'],
+  ])(
+    'postmarks a %s board with its quarter, as of its own day, due 45 days after the next quarter ends',
+    async (_state, asOf, shown, verb, drawn) => {
+      mockApi(routes(undefined, { [BOARD]: ok(boardFixture(undefined, { asOf })) }));
+      renderWithQuery(<MonitoringPage />);
+      const name = `Reports for the quarter ended Jun 30, 2025, as of ${shown}. The next quarter's reports ${verb} due Nov 14, 2025.`;
+      // A first load draws a fresh postmark in; a worn one lands still.
+      expect(await screen.findByRole('img', { name })).toHaveClass(drawn, { exact: true });
+    },
+  );
+
+  it('draws the postmark in on the first load alone, not for an as-of day or a quarter picked', async () => {
+    const postmark = (quarter: string, asOf: string, due: string): Promise<HTMLElement> =>
+      screen.findByRole('img', {
+        name: `Reports for the quarter ended ${quarter}, as of ${asOf}. The next quarter's reports are due ${due}.`,
+      });
+    const drawn = 'pb-mark pb-mark-press pb-postmark-draw';
+    mockApi(routes());
+    const first = renderWithQuery(<MonitoringPage />);
+    expect(await postmark('Jun 30, 2025', 'Jun 30, 2025', 'Nov 14, 2025')).toHaveClass(drawn, {
+      exact: true,
+    });
+    fireEvent.change(dateInput(), { target: { value: '2025-07-15' } });
+    expect(await postmark('Jun 30, 2025', 'Jul 15, 2025', 'Nov 14, 2025')).toHaveClass('pb-mark', {
+      exact: true,
+    });
+    first.unmount();
+    renderWithQuery(<MonitoringPage />);
+    expect(await postmark('Jun 30, 2025', 'Jun 30, 2025', 'Nov 14, 2025')).toHaveClass(drawn, {
+      exact: true,
+    });
+    await userEvent.click(screen.getByRole('combobox', { name: 'Quarter' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Q1 2025 (Mar 31, 2025)' }));
+    // Still fresh (45 days to Aug 14), and still not drawn: only the first load draws.
+    expect(await postmark('Mar 31, 2025', 'Jun 30, 2025', 'Aug 14, 2025')).toHaveClass('pb-mark', {
+      exact: true,
+    });
+  });
+
   it('exports the board as a CSV file fetched with the credential and says how many rows it holds', async () => {
     mockApi(routes());
     mockExport(BOARD_CSV);

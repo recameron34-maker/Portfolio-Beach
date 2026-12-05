@@ -35,7 +35,12 @@
   line-height: var(--pb-text-sm-lh);
   color: var(--pb-muted-strong);
 }
+/* The postmark in the page header is 120px wide, and 96px under the meta line on a phone. */
 @media (max-width: 760px) {
+  .pb-monitoring-postmark > svg {
+    width: 96px;
+    height: auto;
+  }
   .pb-toolbar .pb-monitoring-filter,
   .pb-toolbar .pb-monitoring-date {
     width: 100%;
