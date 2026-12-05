@@ -43,6 +43,8 @@ const bookSponsorFund = z.object({
   name: z.string(),
   canonicalName: z.string(),
   aliases: z.array(z.string()),
+  /** The fund's strategy, which a fund commitment's position answers as its own (fundStrategy). */
+  strategy: z.string().nullable(),
 });
 
 /** What the expected-document generation reads beside the investments (apps/api/src/documents/expected.service.ts). */

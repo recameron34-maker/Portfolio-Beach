@@ -223,6 +223,7 @@ describe('commitments and unfunded', () => {
       'Distributed',
       'Recallable',
       'Unfunded',
+      'NAV',
       'Committed on',
     ]);
     const kelpwood = within(table).getByText('Kelpwood Fund I').closest('td')!;
@@ -242,6 +243,47 @@ describe('commitments and unfunded', () => {
     expect(screen.getByTestId('commitments-note')).toHaveTextContent(
       'Totals add the commitments whose figures are known; one with no recorded cash flow shows -. Figures use calculation rules version 0.1.0.',
     );
+  });
+
+  it('shows the NAV of a commitment with a Locked mark and its date, and says why another has none', async () => {
+    mockApi({ [COMMITMENTS]: ok(commitmentListFixture()) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const navCell = (fund: string, vehicle?: string): HTMLElement => {
+      const rows = within(table)
+        .getAllByText(fund)
+        .map((cell) => cell.closest('tr')!)
+        .filter((row) => vehicle === undefined || row.textContent.includes(vehicle));
+      expect(rows).toHaveLength(1);
+      // Sponsor fund, vehicle, committed, called, distributed, recallable, unfunded, then NAV.
+      return within(rows[0]!).getAllByRole('cell')[7]!;
+    };
+    // The latest Locked mark of the commitment's position, with the date it is for under it.
+    const marked = navCell('Oysterbed Credit Fund I');
+    expect(marked).toHaveClass('num');
+    expect(marked).toHaveTextContent(/^\$30\.1MLocked Mar 31, 2025$/);
+    expect(within(marked).getByText('Locked Mar 31, 2025')).toHaveClass('pb-cell-sub');
+    // No value: the placeholder, never a zero, with the reason for a pointer and a screen reader.
+    for (const [cell, why] of [
+      [navCell('Kelpwood Fund I'), 'This commitment has no position yet.'],
+      [navCell('Skerry Fund I'), 'This commitment has no position yet.'],
+      [navCell('Seagrass Growth Fund II', 'Beach Primary Program'), 'No Locked mark yet.'],
+      [
+        navCell('Seagrass Growth Fund II', 'Client Gamma Separate Account'),
+        'No mark is kept for a client-directed commitment yet.',
+      ],
+    ] as const) {
+      const hidden = within(cell).getByText(why);
+      expect(hidden).toHaveClass('pb-visually-hidden');
+      expect(hidden.parentElement).toHaveAttribute('title', why);
+      expect(hidden.previousElementSibling).toHaveTextContent(/^-$/);
+      expect(hidden.previousElementSibling).toHaveAttribute('aria-hidden', 'true');
+      expect(cell).toHaveClass('num');
+    }
+    // The API totals no NAV, and the page never sums money: the total row leaves the cell empty.
+    const total = within(table).getByRole('rowheader', { name: 'Total' }).closest('tr')!;
+    expect(within(total).getAllByRole('cell')[6]).toBeEmptyDOMElement();
+    expect(total).not.toHaveTextContent('$30.1M');
   });
 
   it('shows the missing placeholder for a vintage or strategy the record lacks, and no client line for a pooled vehicle', async () => {

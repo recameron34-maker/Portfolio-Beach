@@ -385,7 +385,7 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
   const LABELS: Record<string, string> = {
     [CO]: 'Co-investment (equity)',
     [CV]: 'Continuation vehicle (single asset)',
-    [CREDIT]: 'Private credit',
+    [CREDIT]: 'Direct loan',
   };
   /** Only the fields the breakdown reads; the rest of a position plays no part in it. */
   const position = (
@@ -439,7 +439,7 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
     expect(rows[0]!.segments).toEqual([
       {
         key: CREDIT,
-        label: 'Private credit',
+        label: 'Direct loan',
         count: 2,
         invested: '1',
         nav: '50',

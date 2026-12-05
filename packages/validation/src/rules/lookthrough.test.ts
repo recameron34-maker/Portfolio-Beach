@@ -62,7 +62,17 @@ const TWIN_B: InvestmentDirectoryEntry = {
   id: '30000000-0000-4000-8000-000000000022',
   investmentNumber: 'INV-0022',
 };
-const DIRECTORY = [MERIDIAN, COBALT, TWIN_A, TWIN_B];
+/** The position of a commitment to an outside fund: the company named is the fund. */
+const FUND: InvestmentDirectoryEntry = {
+  ...MERIDIAN,
+  id: '30000000-0000-4000-8000-000000000031',
+  investmentNumber: 'INV-0031',
+  companyName: 'Samphire Direct Lending Fund II',
+  canonicalName: 'samphire direct lending fund ii',
+  aliases: [],
+  dealType: 'deal_type.primary_fund',
+};
+const DIRECTORY = [MERIDIAN, COBALT, TWIN_A, TWIN_B, FUND];
 const GUARDS = [{ nameA: 'Meridian Data Partners', nameB: 'Meridian Data Partners II' }];
 
 const RECORD: LookthroughRecord = {
@@ -120,7 +130,7 @@ describe('the look-through reconcile rules (docs/04 M2, decision 0010)', () => {
       expect(rule.id).toMatch(/^LT-(REQ|TYPE|XREF|MAP|DIFF|TIE|DUP|STALE)-\d{2}$/);
       expect(rule.title.length).toBeGreaterThan(10);
     }
-    expect(LOOKTHROUGH_RULES.length).toBe(13);
+    expect(LOOKTHROUGH_RULES.length).toBe(14);
   });
 
   it('pass a well-formed row that maps and ties to the record', () => {
@@ -148,6 +158,15 @@ describe('the look-through reconcile rules (docs/04 M2, decision 0010)', () => {
       'LT-XREF-03',
       () => context({ investmentNumber: null, companyName: 'Harbor Twin Holdings' }),
       ['LT-XREF-03'],
+    ],
+    [
+      'LT-XREF-04',
+      () =>
+        context(
+          { investmentNumber: 'INV-0031', companyName: 'Samphire Direct Lending Fund II' },
+          { record: null },
+        ),
+      ['LT-XREF-04'],
     ],
     ['LT-MAP-01', () => context({ sector: 'Other' }), ['LT-MAP-01']],
     ['LT-MAP-02', () => context({ geography: 'Mars' }), ['LT-MAP-02']],
@@ -188,6 +207,7 @@ describe('the look-through reconcile rules (docs/04 M2, decision 0010)', () => {
     ['LT-XREF-01 by number', () => context()],
     ['LT-XREF-02 the guarded name is not in the file', () => context()],
     ['LT-XREF-03 by number of a twin', () => context({ investmentNumber: 'INV-0022' })],
+    ['LT-XREF-04 a position in a company', () => context()],
     ['LT-MAP-01 a listed label', () => context({ sector: 'Technology' })],
     ['LT-MAP-02 a listed label', () => context({ geography: ' North America ' })],
     ['LT-DIFF-01 no sector on record', () => context({}, { record: { ...RECORD, sector: null } })],
@@ -346,6 +366,74 @@ describe('the look-through helpers', () => {
     expect(prepared[1]!.findings.map((f) => f.ruleId)).toEqual(['LT-MAP-01']);
     expect(prepared[2]!.link.status).toBe('unmatched');
     expect(prepared[2]!.findings.map((f) => f.ruleId)).toEqual(['LT-XREF-01']);
+  });
+
+  it('leaves a fund position out of the comparison: the row is the finding LT-XREF-04 and nothing is compared (decision 0027)', () => {
+    const fundRow = row({
+      rowNo: 2,
+      investmentNumber: 'INV-0031',
+      companyName: 'Samphire Direct Lending Fund II',
+      // Figures that would differ from any record: none is read for a fund position.
+      sector: 'Healthcare',
+      exposureAtNav: '1.00',
+      exposureAtCost: '2.00',
+    });
+    const seen: string[] = [];
+    const prepared = prepareLookthroughRows(
+      linkLookthroughRows([row(), fundRow], DIRECTORY, GUARDS),
+      {
+        mapping: MAPPING,
+        recordOf: (id) => {
+          seen.push(id);
+          return RECORD;
+        },
+      },
+      '2025-06-30',
+      CONFIG,
+    );
+    // The record is read for the company position only, never for the fund position.
+    expect(seen).toEqual([MERIDIAN.id]);
+    const [company, fund] = prepared;
+    expect(company!.status).toBe('validated');
+    expect(fund!.link.status).toBe('matched');
+    expect(fund!.record).toBeNull();
+    expect(fund!.differences).toEqual([]);
+    expect(fund!.status).toBe('flagged');
+    expect(fund!.findings).toHaveLength(1);
+    expect(fund!.findings[0]).toMatchObject({
+      ruleId: 'LT-XREF-04',
+      severity: 'error',
+      field: 'investmentNumber',
+      message:
+        "The row names a fund commitment; a fund is looked through from its manager's report",
+    });
+    // One exception, medium, naming what the row named and no candidate.
+    expect(lookthroughExceptionsOpenedBy(fund!)).toEqual([
+      {
+        ruleId: 'LT-XREF-04',
+        tier: 'medium',
+        expected: 'a position in a company',
+        actual: 'INV-0031',
+        candidates: [],
+      },
+    ]);
+    // By name alone the row reads the same, on the name's field.
+    const [byName] = prepareLookthroughRows(
+      linkLookthroughRows(
+        [row({ investmentNumber: null, companyName: 'Samphire Direct Lending Fund II' })],
+        DIRECTORY,
+        GUARDS,
+      ),
+      { mapping: MAPPING, recordOf: () => RECORD },
+      '2025-06-30',
+      CONFIG,
+    );
+    expect(byName!.findings.map((f) => [f.ruleId, f.field])).toEqual([
+      ['LT-XREF-04', 'companyName'],
+    ]);
+    expect(lookthroughExceptionsOpenedBy(byName!)[0]?.actual).toBe(
+      'Samphire Direct Lending Fund II',
+    );
   });
 
   it('opens one exception per unresolved link, unmapped label and difference, tiered, with reasons only', () => {

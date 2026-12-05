@@ -71,7 +71,27 @@ const EXITED: InvestmentDirectoryEntry = {
   exitDate: '2024-12-31',
   isActive: false,
 };
-const DIRECTORY = [MERIDIAN, SILVERLINE, TWIN, TWIN_TOO, EXITED];
+/** The position of a commitment to an outside fund: the company named is the fund. */
+const FUND: InvestmentDirectoryEntry = {
+  ...MERIDIAN,
+  id: '30000000-0000-4000-8000-000000000031',
+  investmentNumber: 'INV-0031',
+  companyName: 'Samphire Direct Lending Fund II',
+  canonicalName: 'samphire direct lending fund ii',
+  aliases: [],
+  dealType: 'deal_type.primary_fund',
+};
+/** A direct loan: its value may still be reported weekly. */
+const LOAN: InvestmentDirectoryEntry = {
+  ...MERIDIAN,
+  id: '30000000-0000-4000-8000-000000000013',
+  investmentNumber: 'INV-0013',
+  companyName: 'Summit Services Co',
+  canonicalName: 'summit services co',
+  aliases: [],
+  dealType: 'deal_type.private_credit',
+};
+const DIRECTORY = [MERIDIAN, SILVERLINE, TWIN, TWIN_TOO, EXITED, FUND, LOAN];
 const GUARDS = [{ nameA: 'Meridian Data Partners', nameB: 'Meridian Data Partners II' }];
 
 const PRIOR: WeeklyPrior = { value: '27400000.00', source: 'locked_mark', date: '2025-03-31' };
@@ -376,6 +396,40 @@ describe('WK-XREF-04: the linked investment is active', () => {
     expect(byName.link.by).toBe('name');
     expect(ids(byName)).toEqual(['WK-XREF-04']);
     noEmDash(byNumber);
+  });
+});
+
+describe('WK-XREF-05: a fund commitment is never valued weekly (decision 0027)', () => {
+  it('fails a row linked to a fund position, by number or by name, in the words the accounting import uses', () => {
+    const byNumber = context({
+      investmentNumber: 'INV-0031',
+      companyName: 'Samphire Direct Lending Fund II',
+    });
+    expect(byNumber.link.status).toBe('matched');
+    expect(ids(byNumber)).toEqual(['WK-XREF-05']);
+    const [found] = runRules(WEEKLY_RULES, byNumber);
+    expect(found?.severity).toBe('error');
+    expect(found?.field).toBe('InvestmentNumber');
+    expect(found?.message).toBe(
+      'INV-0031 is a fund commitment; its value comes from its capital account statement',
+    );
+    expect(statusFromFindings(runRules(WEEKLY_RULES, byNumber))).toBe('flagged');
+    const byName = context({
+      investmentNumber: null,
+      companyName: 'Samphire Direct Lending Fund II',
+    });
+    expect(byName.link.by).toBe('name');
+    expect(ids(byName)).toEqual(['WK-XREF-05']);
+    noEmDash(byNumber);
+  });
+  it('passes an equity position and a direct loan, and says nothing of a row with no link', () => {
+    expect(ids(context())).toEqual([]);
+    expect(
+      ids(context({ investmentNumber: 'INV-0013', companyName: 'Summit Services Co' })),
+    ).toEqual([]);
+    expect(
+      ids(context({ investmentNumber: 'INV-9999', companyName: 'Nobody' }, { prior: null })),
+    ).toEqual(['WK-XREF-01']);
   });
 });
 

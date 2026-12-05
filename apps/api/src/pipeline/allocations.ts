@@ -72,12 +72,12 @@ export async function loadAllocationRows(tx: Tx, where: SQL): Promise<Allocation
 /**
  * The totals of every line of a deal, whoever asks: how many lines, how many with no received
  * amount, the requested and the received sums. Read as the system actor, the way
- * nextInvestmentNumber in convert.ts reads the highest number on record: the service role reads
- * every line (migration 0017), and nothing but these figures is returned, never a line, a client
- * or an amount of one. Row-level security stays forced on the table and no definer function is
- * involved. Call it only for a deal the caller was already shown under their own row-level
- * security (its opportunity or its closing was read first), so the figures of a walled deal reach
- * nobody outside the wall.
+ * nextInvestmentNumber (portfolio/investment-number.ts) reads the highest number on record: the
+ * service role reads every line (migration 0017), and nothing but these figures is returned,
+ * never a line, a client or an amount of one. Row-level security stays forced on the table and
+ * no definer function is involved. Call it only for a deal the caller was already shown under
+ * their own row-level security (its opportunity or its closing was read first), so the figures
+ * of a walled deal reach nobody outside the wall.
  */
 export async function loadAllocationTotals(tx: Tx, where: SQL): Promise<AllocationTotals> {
   const row = await asSystemActor(tx, async (sys) => {

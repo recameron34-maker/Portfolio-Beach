@@ -121,3 +121,6 @@ Three independent reviews of the finished feature found, and the build then fixe
 - **A whole-vehicle statement whose share nobody accepted was suggested at 100% of the vehicle.** A share that was read and left undecided, or rejected, now leaves every line of the statement off hand, and the approval of such a run is refused while one of those lines is accepted, so the reviewer corrects the share or rejects the lines.
 - **The rules that pick the reference mark had no golden fixture and no Python cross-check.** Fixture 31 and `calc_check/marks.py` now hold them.
 - Smaller: three API cases and two preview cases the test plan listed; the page says what raised a suggestion whose figures are all the record's, words the keys on the version screen, keeps the state filter in the address and its focus with the workings card, and the board asks for its own quarter and says when the read fails; four rules and lists stated twice are stated once in `@pb/workflows`.
+
+## Later decisions
+- 0027 (2026-12-02): answers the first question of "Open for the owner". A pooled commitment carries its mark as a position, so a capital account statement linked to that position raises a suggestion by rule 12.1; a statement linked to no position still raises none.

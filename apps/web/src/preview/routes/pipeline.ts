@@ -32,6 +32,7 @@ import {
   ALLOCATIONS_FIXED_REFUSAL,
   CLOSING_NOT_CONFIRMED_REFUSAL,
   CLOSING_REENTERED_REASON,
+  FUND_COMMITMENT_DEAL_TYPE,
   attempt,
   closingGate,
   closingMachine,
@@ -506,6 +507,13 @@ function convert(
     grossMoic: null,
     grossIrr: null,
     irrFlag: 'insufficient_flows',
+    // No commitment is written by this conversion, so none is linked to the position.
+    commitmentId: null,
+    // As the API answers it: the strategy of the fund, for a fund commitment's position only.
+    fundStrategy:
+      sim.row.dealType === FUND_COMMITMENT_DEAL_TYPE
+        ? (ctx.book?.sponsorFunds.find((f) => f.id === sim.row.sponsorFund?.id)?.strategy ?? null)
+        : null,
     calcVersion: 'preview',
     companyId: ctx.env.newId(),
     sponsorFundId: sim.row.sponsorFund?.id ?? null,

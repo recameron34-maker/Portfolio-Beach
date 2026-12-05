@@ -7,5 +7,6 @@
   "G3_realDocumentsAndFinancials": false,
   "G4_clientLpAndEmailData": false,
   "G5_productionGoLive": false,
-  "approvals": []
+  "approvals": [],
+  "installations": {}
 }

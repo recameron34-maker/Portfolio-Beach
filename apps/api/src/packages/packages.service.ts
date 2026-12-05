@@ -20,7 +20,12 @@ import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { buildPackageSnapshot, qaPassed, runReportQa, snapshotRequestOf } from '@pb/report-engine';
 import type { QaFinding } from '@pb/report-engine';
-import { attempt, reportingPackageMachine } from '@pb/workflows';
+import {
+  attempt,
+  packageCommandRecord,
+  packageStepIsInvestorRelations,
+  reportingPackageMachine,
+} from '@pb/workflows';
 import { configDecimal, configInteger } from '../common/definitions.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
@@ -35,10 +40,13 @@ import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
  * cash flows, as the caller may read them, stores that snapshot on the package and runs the report
  * QA rules over it; the findings are written by the system step, never by a person, and decide
  * whether the package is QAPassed or QAFailed. A failed package is regenerated once the data is
- * fixed, or an approver overrides the failed findings with a reason. The reviewer is never the
- * preparer (SEC-5.6); approval locks the content with a hash (SEC-9.3); a Released package never
- * changes, and a correction is a new version with a reason. Every command runs through
- * reportingPackageMachine and is audited. A package of a client the caller does not read is 404.
+ * fixed, or an approver overrides the failed findings with a reason. Whoever started a package
+ * or ran one of its generations neither overrides its failed findings nor approves it, and
+ * whoever submitted it does not approve it (SEC-5.6); approval locks the content with a hash
+ * (SEC-9.3); a Released package never changes, and a correction is a new version with a reason.
+ * Every command runs through reportingPackageMachine and is audited. A package of a client the
+ * caller does not read is 404, and so is a step of investor relations for a client the caller is
+ * not entitled to.
  */
 
 const pkg = schema.reportingPackage;
@@ -51,9 +59,11 @@ const overrider = alias(schema.appUser, 'qa_overrider');
 const ENTITY = 'rpt.package';
 const NOT_FOUND = 'Reporting package not found';
 const CLIENT_NOT_FOUND = 'Client not found';
+const EXPLANATION_NOT_HELD = 'An explanation names a position the package does not hold';
 
 interface Definitions {
   rollForwardToleranceUsd?: unknown;
+  priorYearPeriodEndToleranceDays?: unknown;
   reporting?: { weeklyMoversCount?: unknown };
   [key: string]: unknown;
 }
@@ -88,7 +98,10 @@ export class PackagesService {
   ) {}
 
   async list(principal: Principal, requestId: string): Promise<ReportPackageList> {
-    return this.db.run(principal, requestId, async (tx) => ({ items: await this.rows(tx) }));
+    // The row of the contract and nothing more: the stored row, with its snapshot, stays here.
+    return this.db.run(principal, requestId, async (tx) => ({
+      items: (await this.rows(tx)).map(({ record: _record, ...row }) => row),
+    }));
   }
 
   async detail(principal: Principal, requestId: string, id: string): Promise<ReportPackageDetail> {
@@ -101,7 +114,8 @@ export class PackagesService {
     requestId: string,
     body: ReportPackageCreateBody,
   ): Promise<ReportPackageDetail> {
-    const asOf = body.asOf ?? this.adapters.clock.today();
+    const today = this.adapters.clock.today();
+    const asOf = body.asOf ?? today;
     if (!isQuarterEnd(body.periodEnd))
       throw new ProblemError(400, 'validation', 'Invalid body', [
         { path: 'periodEnd', message: 'A package period is a calendar quarter end' },
@@ -110,8 +124,18 @@ export class PackagesService {
       throw new ProblemError(400, 'validation', 'Invalid body', [
         { path: 'asOf', message: 'The as-of date is on or after the period end' },
       ]);
+    // The record cannot be read as of a day that has not come: with the check above, a quarter
+    // that has not ended is never packaged, whatever as-of date the caller names.
+    if (asOf > today)
+      throw new ProblemError(400, 'validation', 'Invalid body', [
+        { path: 'asOf', message: 'The as-of date is not after today' },
+      ]);
+    // Investor relations prepare a package for a client they are entitled to, whatever a second
+    // role lets them read (the insert policy of rpt.package asks the same): any other client
+    // does not exist for this request (SEC-5.2).
+    if (!principal.clientIds.includes(body.clientId))
+      throw new ProblemError(404, 'not-found', CLIENT_NOT_FOUND);
     return this.db.run(principal, requestId, async (tx, audit) => {
-      // A client the caller is not entitled to does not exist for it (SEC-5.2).
       const client = (
         await tx
           .select({ id: schema.client.id })
@@ -187,14 +211,31 @@ export class PackagesService {
     return this.db.run(principal, requestId, async (tx, audit) => {
       const locked = (await tx.select().from(pkg).where(eq(pkg.id, id)).for('update'))[0];
       if (locked === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
-      requireFreshRow(ifMatch, locked.rowVersion, 'reporting_package');
       const from = locked.state;
+      // A step the table gives to investor relations is taken for a client they are entitled
+      // to (SEC-5.2). The update policy admits an approver or operations for every client, so
+      // a person who holds one of those beside investor relations is asked here: the package
+      // is not theirs to move as investor relations, and it is not found for that step.
+      if (
+        packageStepIsInvestorRelations(from, body.command, principal.roles) &&
+        !principal.clientIds.includes(locked.clientId)
+      )
+        throw new ProblemError(404, 'not-found', NOT_FOUND);
+      requireFreshRow(ifMatch, locked.rowVersion, 'reporting_package');
 
       const result = attempt(reportingPackageMachine, from, body.command, {
         actorId: principal.userId,
         actorRoles: principal.roles,
         ...(body.command === 'overrideQa' ? { reason: body.reason } : {}),
-        record: { preparedBy: locked.preparedBy },
+        // Who prepared the package: whoever started it, everyone who ran a generation and
+        // whoever submitted it. The machine refuses each of them where the table says (SEC-5.6).
+        record: {
+          ...packageCommandRecord({
+            preparedBy: locked.preparedBy,
+            runs: storedChangeLog.parse(locked.changeLog),
+            submittedBy: locked.submittedBy,
+          }),
+        },
       });
       if (!result.ok) throw workflowProblem(result);
 
@@ -268,7 +309,8 @@ export class PackagesService {
           releasedBy: principal.userId,
         });
       } else {
-        await this.claim(tx, locked, { state: result.to });
+        // submit: who sent the package to review stays on it, and never approves it.
+        await this.claim(tx, locked, { state: result.to, submittedBy: principal.userId });
       }
       await audit({
         action: `report_package.${body.command}`,
@@ -298,6 +340,12 @@ export class PackagesService {
     const moversCount = configInteger(
       this.definitions.reporting?.weeklyMoversCount,
       'reporting.weeklyMoversCount',
+    );
+    // How far a mark may be dated from the quarter end it reports for: the tolerance the
+    // valuation board and the weekly report match a quarter with.
+    const toleranceDays = configInteger(
+      this.definitions.priorYearPeriodEndToleranceDays,
+      'priorYearPeriodEndToleranceDays',
     );
     const kept = { ...(locked.tieOutExplanations as Record<string, string>), ...explanations };
 
@@ -334,7 +382,8 @@ export class PackagesService {
       );
 
     // What the record says becomes the request by the one rule the static preview also runs
-    // (@pb/report-engine): Locked marks only, flows to the as-of date, the shares on record.
+    // (@pb/report-engine): Locked marks only, each for the quarter it reports for, flows to the
+    // as-of date, the shares on record.
     const snapshot = buildPackageSnapshot(
       snapshotRequestOf({
         clientRef: locked.clientId,
@@ -364,8 +413,16 @@ export class PackagesService {
         }),
         explanations: kept,
         moversCount,
+        toleranceDays,
       }),
     );
+    // An explanation is for a position of this package. One for any other number is refused
+    // before anything is written, so nothing is kept for a position the package does not hold.
+    const held = new Set(snapshot.lines.map((line) => line.ref));
+    if (Object.keys(explanations).some((ref) => !held.has(ref)))
+      throw new ProblemError(400, 'validation', 'Invalid body', [
+        { path: 'explanations', message: EXPLANATION_NOT_HELD },
+      ]);
     const findings = runReportQa(snapshot, { toleranceUsd: tolerance, moversCount });
     const passed = qaPassed(findings);
     const failed = findings.filter((f) => !f.passed).length;

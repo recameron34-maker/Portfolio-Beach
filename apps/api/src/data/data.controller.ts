@@ -6,6 +6,7 @@ import { CurrentPrincipal } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
+import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 
 interface Definitions {
   watchlist?: { missingFinancialsDays?: number };
@@ -46,9 +47,11 @@ export class DataController {
       const activeInvestments = await one<number>(
         sql`select count(*)::int as n from core.investment where is_active`,
       );
+      // A fund position has no quarterly figures of a company or a loan to go stale: what its
+      // manager reports is tracked on its own, so it is not counted here (decision 0027).
       const staleInvestments = await one<number>(sql`
         select count(*)::int as n from core.investment i
-        where i.is_active and not exists (
+        where i.is_active and i.deal_type <> ${FUND_COMMITMENT_DEAL_TYPE} and not exists (
           select 1 from mon.quarterly_performance q where q.investment_id = i.id and not q.is_entry_snapshot
             and q.status = 'record_status.approved' and q.period_end >= (${asOf}::date - make_interval(days => ${staleAfterDays}))
         ) and not exists (

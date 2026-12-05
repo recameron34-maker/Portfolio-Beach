@@ -31,6 +31,7 @@ import { configDecimal, configError, configInteger } from '../common/definitions
 import { DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { ProblemError } from '../common/problem.js';
+import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import {
   enteredBy,
   heldOn,
@@ -115,6 +116,9 @@ export interface WatchInputs {
 }
 
 const OUTFLOW_TYPES = new Set(['flow_type.contribution', 'flow_type.fee', 'flow_type.expense']);
+
+/** The one bucket of fund positions in the exposure cuts by sector and by geography. */
+const FUND_COMMITMENTS_BUCKET = { key: 'fund_commitments', label: 'Fund commitments' } as const;
 
 /* ---- pure helpers ---- */
 
@@ -571,6 +575,11 @@ export class AnalyticsService {
           ? { key: 'unknown', label: 'Not recorded' }
           : { key: code, label: labels.get(code) ?? code };
       const dealTypeOf = (p: Position): { key: string; label: string } => taxonomy(p.row.dealType);
+      // A fund position has no sector and no country of its own: its NAV is one bucket in both
+      // cuts, never spread over the fund's holdings and never read as a value nobody recorded
+      // (decision 0027, D15).
+      const ofCompany = (p: Position, code: string | null): { key: string; label: string } =>
+        p.row.dealType === FUND_COMMITMENT_DEAL_TYPE ? FUND_COMMITMENTS_BUCKET : taxonomy(code);
       const dealTypes = exposures(active, activeNav, dealTypeOf);
       await audit({ action: 'analytics.read', entity: 'core.investment' });
       return {
@@ -581,8 +590,8 @@ export class AnalyticsService {
         active: pooledPositionMetrics(active.map(input), asOf),
         realized: pooledPositionMetrics(realized.map(input), asOf),
         exposures: {
-          sector: exposures(active, activeNav, (p) => taxonomy(p.row.sector)),
-          geography: exposures(active, activeNav, (p) => taxonomy(p.row.geography)),
+          sector: exposures(active, activeNav, (p) => ofCompany(p, p.row.sector)),
+          geography: exposures(active, activeNav, (p) => ofCompany(p, p.row.geography)),
           dealType: dealTypes,
           vehicle: exposures(active, activeNav, (p) => ({
             key: p.row.vehicleId,

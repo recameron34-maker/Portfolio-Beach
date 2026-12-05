@@ -11,6 +11,8 @@ export interface Screenshot {
   height: number;
   file: string;
   file2x: string;
+  /** Smaller files of the same picture, narrowest first, for phones (scripts/lib/shot-widths.mjs). */
+  smaller?: { width: number; file: string }[];
 }
 
 export interface DemoVideo {

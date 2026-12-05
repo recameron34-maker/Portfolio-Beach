@@ -482,8 +482,9 @@ type NoneReason = NonNullable<SuggestionRunOutcome['reason']>;
 
 /** Why no mark is suggested, as the sentence that follows "No mark suggested:". */
 export const NO_SUGGESTION_SENTENCE: Readonly<Record<NoneReason, string>> = {
-  fund_commitment: 'this is our account in a fund commitment, which has no valuation record yet.',
-  private_credit: 'suggestions are not built for private credit.',
+  fund_commitment:
+    'this statement is linked to no position. A fund commitment is valued through its position.',
+  private_credit: 'suggestions are not built for a direct loan.',
   not_usd: 'the position is not held in US dollars and nothing is converted.',
   not_held: 'the position was not held at this period end.',
   mark_locked: 'a mark for this quarter or a later one is Locked.',

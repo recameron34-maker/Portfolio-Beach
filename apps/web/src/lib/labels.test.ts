@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client.js';
-import { creditStatusTone, irrFlagHint, watchFlagLabel } from './labels.js';
+import {
+  creditStatusTone,
+  irrFlagHint,
+  isFundPosition,
+  noMarkTitle,
+  POSITION_DEAL_TYPES,
+  watchFlagLabel,
+} from './labels.js';
 import { isUnavailable, retryUnlessUnavailable, unavailable } from './unavailable.js';
 
 describe('labels', () => {
@@ -16,6 +23,31 @@ describe('labels', () => {
     expect(creditStatusTone('covenant_status.breach')).toBe('bad');
     expect(creditStatusTone('covenant_status.waiver')).toBe('watch');
     expect(creditStatusTone(null)).toBe('neutral');
+  });
+
+  it('names the deal types of the Positions filter: a fund commitment and a direct loan in words', () => {
+    expect(POSITION_DEAL_TYPES).toEqual([
+      { value: 'deal_type.co_invest_equity', label: 'Co-investment (equity)' },
+      { value: 'deal_type.cv_single_asset', label: 'CV single asset' },
+      { value: 'deal_type.cv_multi_asset', label: 'CV multi asset' },
+      { value: 'deal_type.primary_fund', label: 'Fund commitment' },
+      { value: 'deal_type.private_credit', label: 'Direct loan' },
+    ]);
+  });
+
+  it('knows a fund position by its deal type and by nothing else', () => {
+    expect(isFundPosition({ dealType: 'deal_type.primary_fund' })).toBe(true);
+    for (const dealType of ['deal_type.co_invest_equity', 'deal_type.private_credit'])
+      expect(isFundPosition({ dealType })).toBe(false);
+  });
+
+  it('says why a commitment shows no value, and nothing when it has one', () => {
+    expect(noMarkTitle('no_position')).toBe('This commitment has no position yet.');
+    expect(noMarkTitle('client_directed')).toBe(
+      'No mark is kept for a client-directed commitment yet.',
+    );
+    expect(noMarkTitle('no_locked_mark')).toBe('No Locked mark yet.');
+    expect(noMarkTitle(null)).toBeNull();
   });
 
   it('explains an IRR flag in plain words', () => {

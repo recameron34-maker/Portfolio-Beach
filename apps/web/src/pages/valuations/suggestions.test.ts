@@ -325,8 +325,13 @@ describe('what an approved run did (the run page)', () => {
     expect(Object.keys(NO_SUGGESTION_SENTENCE).sort()).toEqual(
       [...NO_SUGGESTION_REASON_CODES, 'nothing_on_hand'].sort(),
     );
+    // A fund commitment is valued through its position, so only a statement linked to none
+    // answers this; a direct loan has no suggestion built for it (decision 0027).
     expect(NO_SUGGESTION_SENTENCE.fund_commitment).toBe(
-      'this is our account in a fund commitment, which has no valuation record yet.',
+      'this statement is linked to no position. A fund commitment is valued through its position.',
+    );
+    expect(NO_SUGGESTION_SENTENCE.private_credit).toBe(
+      'suggestions are not built for a direct loan.',
     );
     expect(NO_SUGGESTION_SENTENCE.mark_locked).toBe(
       'a mark for this quarter or a later one is Locked.',
@@ -349,9 +354,14 @@ describe('what an approved run did (the run page)', () => {
     expect(
       runOutcomeText({ outcome: 'none', reason: 'private_credit', suggestionId: null }),
     ).toEqual({
-      text: 'No mark suggested: suggestions are not built for private credit.',
+      text: 'No mark suggested: suggestions are not built for a direct loan.',
       linked: false,
     });
+    expect(
+      runOutcomeText({ outcome: 'none', reason: 'fund_commitment', suggestionId: null }).text,
+    ).toBe(
+      'No mark suggested: this statement is linked to no position. A fund commitment is valued through its position.',
+    );
     expect(runOutcomeText({ outcome: 'none', reason: null, suggestionId: null }).text).toBe(
       'No mark suggested: none was worked out when this run was approved.',
     );

@@ -35,6 +35,7 @@
     "check:style": "bash scripts/check-style.sh",
     "check:employer-data": "bash scripts/check-employer-data.sh",
     "check:classification": "pnpm --filter @pb/db check:classification",
+    "check:infra": "node infra/scripts/check.mjs",
     "check:audit": "pnpm audit --audit-level moderate",
     "check:audit:py": "bash scripts/check-python-audit.sh",
     "check:licenses": "node tools/dependency-check/src/cli.mjs --deny GPL-2.0,GPL-3.0,AGPL-3.0",
@@ -46,7 +47,7 @@
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.6",
     "@vitest/coverage-v8": "5.1.0",
-    "eslint": "10.14.0",
+    "eslint": "10.15.0",
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-no-unsanitized": "4.1.5",
     "eslint-plugin-react-hooks": "7.1.1",
@@ -56,7 +57,7 @@
     "globals": "17.14.0",
     "prettier": "3.9.10",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.72.1",
+    "typescript-eslint": "8.73.0",
     "vitest": "5.1.0"
   },
   "pnpm": {

@@ -1,9 +1,12 @@
 /**
  * The site's small behaviours. The page is complete without this file: every section is static
- * markup, the links work, the videos have their own controls. Script adds the theme switch, the
- * menu on a small screen, the rise of a block as it enters the view, the screenshot lightbox,
- * the mark on the current section's link and a note when the browser cannot play WebM.
+ * markup, the links work, the videos have their own controls. Script adds the theme switch and
+ * the browser bar's colour for the theme picked, the menu on a small screen, the rise of a block
+ * as it enters the view, the screenshot lightbox, the mark on the current section's link and a
+ * note when the browser cannot play WebM.
  */
+import { BAR_TAGS, PAGE_BACKGROUND, followTheme } from './theme-bar.js';
+
 const root = document.documentElement;
 // The mark that script runs. The document sets it before first paint; a host that wraps the
 // page in its own document (the artifact build) has no such script, so it is set here too.
@@ -23,6 +26,15 @@ function currentTheme(): Theme {
   return prefersDark.matches ? 'dark' : 'light';
 }
 
+/** The browser's bar takes the page background of the theme the reader picked (theme-bar.ts). */
+function paintBar(): void {
+  followTheme(
+    document.querySelectorAll<HTMLMetaElement>(BAR_TAGS),
+    root.getAttribute('data-theme'),
+    getComputedStyle(root).getPropertyValue(PAGE_BACKGROUND),
+  );
+}
+
 function themeSwitch(): void {
   const button = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
   const label = document.querySelector<HTMLElement>('[data-theme-label]');
@@ -36,6 +48,7 @@ function themeSwitch(): void {
   button.addEventListener('click', () => {
     const next: Theme = currentTheme() === 'dark' ? 'light' : 'dark';
     root.setAttribute('data-theme', next);
+    paintBar();
     try {
       localStorage.setItem(THEME_KEY, next);
     } catch {
@@ -172,6 +185,8 @@ function videoSupport(): void {
   });
 }
 
+// A theme picked on an earlier visit is on the root before first paint (index.html).
+paintBar();
 themeSwitch();
 header();
 currentSection();

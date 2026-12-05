@@ -30,6 +30,7 @@ import {
   DB_HANDLE,
   DEFINITIONS,
   LOGGER,
+  MOCK_USERS,
 } from './common/tokens.js';
 import type { Runtime } from './composition.js';
 import { DataController } from './data/data.controller.js';
@@ -123,6 +124,7 @@ export class AppModule implements NestModule {
         { provide: CONFIG, useValue: runtime.config },
         { provide: DB_HANDLE, useValue: runtime.db },
         { provide: ADAPTERS, useValue: runtime.adapters },
+        { provide: MOCK_USERS, useValue: runtime.mockUsers },
         { provide: LOGGER, useValue: runtime.logger },
         { provide: DEFINITIONS, useValue: runtime.definitions },
         { provide: ACCOUNTING_LAYOUT, useValue: runtime.accountingLayout },

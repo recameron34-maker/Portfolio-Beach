@@ -922,13 +922,17 @@ function walker(f: typeof fetch) {
     extra: object = {},
   ): Promise<OpportunityDetail> =>
     detailOf(await command(who, id, { command: 'advance', ...extra }));
-  const create = async (label: string, cast: Cast = CAST): Promise<OpportunityDetail> => {
+  const create = async (
+    label: string,
+    cast: Cast = CAST,
+    dealType: string = CO_INVEST,
+  ): Promise<OpportunityDetail> => {
     const answer = await post(cast.team, '/api/v1/opportunities', {
       name: `Project ${label}`,
       companyName: `${label} Holdings Co`,
       sponsorId: IDS.sponsor,
       sponsorFundId: IDS.fund,
-      dealType: CO_INVEST,
+      dealType,
       receivedDate: AS_OF,
       targetCommitment: COMMITMENT,
     });
@@ -1358,6 +1362,44 @@ describe('a walled deal that converts (SEC-5.3)', () => {
         ).status,
         who.externalId,
       ).toBe(200);
+  });
+});
+
+describe('the position a fund commitment deal converts into (decision 0027)', () => {
+  it("answers the strategy of the deal's fund, as the API does, and no strategy for any other deal", async () => {
+    const { f } = setup();
+    const w = walker(f);
+    const convert = async (label: string, dealType: string) => {
+      const id = (await w.create(label, CAST, dealType)).id;
+      await w.toApproved(id);
+      const closingId = await w.openClosing(id);
+      await w.confirm(id, closingId);
+      const closed = await w.advance(CAST.ops, id);
+      expect(closed.stage).toBe('Closed');
+      return investmentDetail.parse(
+        (
+          await send(
+            f,
+            USERS.viewer.externalId,
+            'GET',
+            `/api/v1/investments/${closed.investmentId ?? ''}`,
+          )
+        ).json,
+      );
+    };
+    // The fund of the test book is a credit fund: its position says so on the one-pager.
+    const fund = await convert('Tidewater Fund', 'deal_type.primary_fund');
+    expect(fund).toMatchObject({
+      dealType: 'deal_type.primary_fund',
+      sponsorFundId: IDS.fund,
+      fundStrategy: 'strategy.credit',
+      // No commitment is written by the simulated conversion, so none is linked to the position.
+      commitmentId: null,
+    });
+    // The strategy is a fact of a fund position only: the same fund on a co-investment answers none.
+    const company = await convert('Tidewater Company', CO_INVEST);
+    expect(company).toMatchObject({ sponsorFundId: IDS.fund, fundStrategy: null });
+    expect(window.__pbPreviewMisses).toEqual([]);
   });
 });
 

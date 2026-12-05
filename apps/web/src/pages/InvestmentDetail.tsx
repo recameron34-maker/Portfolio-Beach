@@ -17,7 +17,7 @@ import {
   labelOf,
   MISSING,
 } from '../lib/format.js';
-import { creditStatusTone } from '../lib/labels.js';
+import { creditStatusTone, isFundPosition } from '../lib/labels.js';
 import { humanizeState, valuationTone } from '../lib/states.js';
 import { useDealDetail } from './deal/data.js';
 
@@ -120,12 +120,18 @@ function CreditTerms({ detail }: { detail: InvestmentDetail }): ReactNode {
  * Overview tab: the one-pager body (docs/06 section 2). The banner and the stat tiles sit in
  * DealWorkspace so every tab shares them; the workspace also owns the loading and not-found states
  * and renders this tab only once the position has loaded.
+ *
+ * A fund commitment's position is our account in a fund, not a holding in one company: its details
+ * name the fund, its manager and its strategy, and it has no company section (no sector, no
+ * country, no operating figures) and no loan terms. Its marks and cash flows read as for any
+ * position.
  */
 export function InvestmentDetailPage(): ReactNode {
   const q = useDealDetail();
   if (q.data === undefined) return q.isPending ? <PageSkeleton rows={6} /> : null;
   const d = q.data;
   const isCredit = d.credit !== null;
+  const isFund = isFundPosition(d);
   return (
     <>
       <Card>
@@ -134,16 +140,25 @@ export function InvestmentDetailPage(): ReactNode {
             NAV figure's hint, so the details do not repeat them. */}
         <KeyValueTable
           label="Deal details"
-          rows={[
-            { label: 'Sponsor', value: d.sponsorName },
-            { label: 'Sponsor fund', value: d.sponsorFundName ?? MISSING },
-            { label: 'Sector', value: labelOf(d.sector) },
-            { label: 'Geography', value: labelOf(d.geography) },
-            { label: 'Investment number', value: d.investmentNumber },
-          ]}
+          rows={
+            isFund
+              ? [
+                  { label: 'Fund', value: d.sponsorFundName ?? MISSING },
+                  { label: 'Manager', value: d.sponsorName },
+                  { label: 'Strategy', value: labelOf(d.fundStrategy) },
+                  { label: 'Investment number', value: d.investmentNumber },
+                ]
+              : [
+                  { label: 'Sponsor', value: d.sponsorName },
+                  { label: 'Sponsor fund', value: d.sponsorFundName ?? MISSING },
+                  { label: 'Sector', value: labelOf(d.sector) },
+                  { label: 'Geography', value: labelOf(d.geography) },
+                  { label: 'Investment number', value: d.investmentNumber },
+                ]
+          }
         />
       </Card>
-      {isCredit ? (
+      {isFund ? null : isCredit ? (
         <CreditTerms detail={d} />
       ) : (
         <Card>

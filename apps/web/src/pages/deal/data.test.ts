@@ -116,8 +116,10 @@ describe('deal tab helpers', () => {
       '2024-07-30 Cash flow',
       '2018-11-15 Cash flow',
     ]);
-    expect(entries[1]?.text).toBe('Valuation Mar 31, 2025 v2: Locked');
-    expect(entries[2]?.text).toBe('Valuation Mar 31, 2025 v1: Reopened');
+    expect(entries[1]?.text).toBe('Version 2: Locked');
+    expect(entries[2]?.text).toBe('Version 1: Reopened');
+    // The kind has its own column, so no entry's text says it again.
+    for (const e of entries) expect(e.text, e.key).not.toContain(e.kind);
     expect(new Set(entries.map((e) => e.key)).size).toBe(entries.length);
   });
 

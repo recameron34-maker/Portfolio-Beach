@@ -21,6 +21,14 @@ import {
 import { useNarrowScreen } from '../lib/media.js';
 import { withoutReferences } from '../lib/references.js';
 
+/**
+ * A flag as the result line names it: its description without the control it cites, and a kill
+ * switch as "The switch for ...". "Kill switch for AI extraction calls is now off" would read as
+ * the calls being allowed, when off is what stops them.
+ */
+const switchWords = (description: string): string =>
+  withoutReferences(description).replace(/^Kill switch for /, 'The switch for ');
+
 /** A switch the reader can change, or not yet: the reason unlocks it, the role allows it. */
 interface FlagRowProps {
   flag: FeatureFlag;
@@ -33,8 +41,9 @@ interface FlagRowProps {
 /**
  * One flag: its description without the control it cites (the key is never shown), its state as a
  * dot and a word, and the switch. On a phone the switch comes second so it stays on screen. The
- * switch keeps the key in its accessible name, which the preview's probe reads
- * (docs/SESSION_LOG.md, open items).
+ * switch is named by its row's words, so a screen reader says what the flag does and never its key
+ * (docs/06 section 6); every seeded description differs, so no two switches share a name
+ * (AdminFlags.test.tsx reads the migrations).
  */
 function FlagRow({ flag, disabled, narrow, onChange, washing }: FlagRowProps): ReactNode {
   const name = (
@@ -54,7 +63,7 @@ function FlagRow({ flag, disabled, narrow, onChange, washing }: FlagRowProps): R
     <td className="pb-col-fit pb-flag-change">
       <span className="pb-switch-cell">
         <Switch
-          aria-label={`${flag.key} enabled`}
+          aria-label={withoutReferences(flag.description)}
           checked={flag.enabled}
           disabled={disabled}
           onChange={(_e, d) => onChange(d.checked)}
@@ -84,9 +93,9 @@ export function AdminFlagsPage(): ReactNode {
     mutationFn: ({ key, enabled }: { key: string; enabled: boolean }) =>
       patchFlag({ key, enabled, reason }),
     onSuccess: (f) => {
-      // The flag by its description, as the table names it; the key stays with the switch.
+      // The flag by its description, as the table and its switch name it.
       setMessage(
-        `${withoutReferences(f.description)} is now ${f.enabled ? 'on' : 'off'} ${previewMode ? '(simulated in this preview, not audited)' : '(audited)'}.`,
+        `${switchWords(f.description)} is now ${f.enabled ? 'on' : 'off'} ${previewMode ? '(simulated in this preview, not audited)' : '(audited)'}.`,
       );
       changed.mark(f.key);
       void queryClient.invalidateQueries({ queryKey: ['flags'] });

@@ -1,6 +1,35 @@
-import type { WatchFlagCode } from '@pb/contracts';
+import type { CommitmentMarkReason, WatchFlagCode } from '@pb/contracts';
+import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import type { Tone } from '../components/ui.js';
 import { labelOf } from './format.js';
+
+/**
+ * The deal types a list of positions is filtered by, in the order the filter shows them: the
+ * three equity types, then a fund commitment's position, then a direct loan (decision 0027).
+ */
+export const POSITION_DEAL_TYPES: readonly { value: string; label: string }[] = [
+  { value: 'deal_type.co_invest_equity', label: 'Co-investment (equity)' },
+  { value: 'deal_type.cv_single_asset', label: 'CV single asset' },
+  { value: 'deal_type.cv_multi_asset', label: 'CV multi asset' },
+  { value: FUND_COMMITMENT_DEAL_TYPE, label: 'Fund commitment' },
+  { value: 'deal_type.private_credit', label: 'Direct loan' },
+];
+
+/** A fund commitment's position is known by its deal type (decision 0027), never by a flag. */
+export function isFundPosition(position: { dealType: string }): boolean {
+  return position.dealType === FUND_COMMITMENT_DEAL_TYPE;
+}
+
+/** Why a commitment row shows no value, as the title of its placeholder. */
+const NO_MARK_TITLES: Record<CommitmentMarkReason, string> = {
+  no_position: 'This commitment has no position yet.',
+  client_directed: 'No mark is kept for a client-directed commitment yet.',
+  no_locked_mark: 'No Locked mark yet.',
+};
+
+export function noMarkTitle(reason: CommitmentMarkReason | null): string | null {
+  return reason === null ? null : NO_MARK_TITLES[reason];
+}
 
 /** Short labels for the monitoring flags (docs/04 M9); the full message travels with each flag. */
 export const WATCH_FLAG_LABELS: Record<WatchFlagCode, string> = {

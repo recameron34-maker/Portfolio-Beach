@@ -59,6 +59,10 @@
   width: 1%;
   white-space: nowrap;
 }
+/* The NAV's second line, the date its mark is for, sits under the figure at the same edge. */
+.pb-cap-commitments td.num > .pb-cell-sub {
+  justify-content: flex-end;
+}
 .pb-cap-commitments tfoot :is(th, td) {
   color: var(--pb-text);
   font-weight: 600;

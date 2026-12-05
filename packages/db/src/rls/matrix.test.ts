@@ -73,7 +73,88 @@ describe('RLS access matrix', () => {
       const rows = await handle.query<{ n: number }>(
         'select count(*)::int as n from core.investment',
       );
-      expect(rows[0]?.n).toBe(2);
+      expect(rows[0]?.n).toBe(3);
+    });
+  });
+
+  /*
+   * The position of a pooled commitment (migration 0025, SEC-5.3, decision 0027). A commitment
+   * that names a walled position follows that wall, and so do the notice and the cash flow keyed
+   * by it, which are read through the commitment. Checked by id and not only by count; and once
+   * those rows are set aside, every actor counts what they counted before the migration.
+   */
+  describe('a commitment under the wall of its position', () => {
+    const idsAs = async (name: ActorName, query: string): Promise<string[]> => {
+      const actor = actorByName(name);
+      return withUserContext(
+        handle.db,
+        {
+          userId: actor.userId,
+          roles: actor.roles,
+          ...(actor.clientIds ? { clientIds: actor.clientIds } : {}),
+        },
+        async (tx) => {
+          const r = await tx.execute<{ id: string }>(sql.raw(query));
+          return r.rows.map((x) => x.id);
+        },
+      );
+    };
+    const walled = ids.commitmentFundWalled;
+    const INSIDE: readonly ActorName[] = ['wall_member(deal_team)', 'service'];
+
+    for (const name of ACTOR_NAMES) {
+      const inside = INSIDE.includes(name);
+      it(`${name} ${inside ? 'reads' : 'does not read'} the commitment whose position is walled, its notice and its cash flow`, async () => {
+        const seen = {
+          position: await idsAs(
+            name,
+            `select id from core.investment where id = '${ids.investmentFundWalled}'`,
+          ),
+          commitment: await idsAs(name, `select id from core.commitment where id = '${walled}'`),
+          notice: await idsAs(
+            name,
+            `select id from mon.capital_notice where commitment_id = '${walled}'`,
+          ),
+          cashFlow: await idsAs(
+            name,
+            `select id from mon.cash_flow where commitment_id = '${walled}'`,
+          ),
+        };
+        expect(seen).toEqual(
+          inside
+            ? {
+                position: [ids.investmentFundWalled],
+                commitment: [walled],
+                notice: [ids.capitalNoticeFundWalled],
+                cashFlow: [ids.cashFlowFundWalled],
+              }
+            : { position: [], commitment: [], notice: [], cashFlow: [] },
+        );
+      });
+    }
+
+    // What each actor counted before the migration, in the order of ACTOR_NAMES: the pooled
+    // commitment and the separate account of Client Beta, and the notices and flows of the two
+    // positions. None of these rows names a position, so the new clause leaves each as it was.
+    const BEFORE: Record<string, readonly number[]> = {
+      'core.commitment where position_id is null': [1, 2, 2, 2, 1, 1, 2, 2, 1],
+      'mon.capital_notice where commitment_id is null': [2, 2, 2, 2, 2, 2, 2, 3, 3],
+      'mon.cash_flow where commitment_id is null': [2, 2, 2, 2, 2, 2, 2, 3, 3],
+    };
+    for (const [rows, expected] of Object.entries(BEFORE)) {
+      ACTOR_NAMES.forEach((name, i) => {
+        it(`${name} still counts ${expected[i]} row(s) of ${rows}`, async () => {
+          expect(await countAs(name, rows)).toBe(expected[i]);
+        });
+      });
+    }
+
+    it('the pooled commitment with no position is read by every actor, as before', async () => {
+      for (const name of ACTOR_NAMES)
+        expect(
+          await idsAs(name, `select id from core.commitment where id = '${ids.commitmentPooled}'`),
+          name,
+        ).toEqual([ids.commitmentPooled]);
     });
   });
 

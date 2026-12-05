@@ -181,7 +181,7 @@ check(
   ((await page.getByTestId('error-state').textContent()) ?? '').includes('Investment not found'),
 );
 await page.goto(`${origin}/#/data/health`);
-await page.getByTestId('data-health-tiles').waitFor();
+await page.getByTestId('data-health-checks').waitFor();
 check('viewer: data health renders', true);
 await page.goto(`${origin}/#/data/dictionary`);
 await page.getByRole('table', { name: 'Definitions' }).waitFor();
@@ -252,7 +252,7 @@ await page.getByTestId('current-user').filter({ hasText: admin.displayName }).wa
 await page.goto(`${origin}/#/admin/flags`);
 await page.getByText('You can change flags').waitFor();
 await page.getByLabel('Reason for the next change').fill('preview demo');
-await page.getByLabel('ai.extraction enabled').click();
+await page.getByLabel('Kill switch for AI extraction calls', { exact: true }).click();
 await page.getByTestId('flag-message').waitFor();
 check(
   'admin: simulated flag change acknowledged',
@@ -2869,7 +2869,7 @@ if (formPosition === undefined) {
   check(
     'base case form: a second person confirms on the page, and every reader then sees the position compared, with nothing to act on',
     afterConfirm.includes('Base case confirmed (simulated in this preview') &&
-      afterConfirm.includes('EBITDA AGAINST PLAN') &&
+      afterConfirm.toLowerCase().includes('ebitda against plan') &&
       (await page.getByTestId('deal-underwriting-case').innerText()).includes(
         by('deal.two').displayName,
       ) &&
@@ -3318,13 +3318,15 @@ check(
     (await breakRow.getByRole('cell').nth(4).innerText()) === moneyM(breakLine.endNav),
   oneLine(await breakRow.innerText()),
 );
-const staleMarkWords = new Date(`${staleLine?.endNavPeriodEnd}T00:00:00Z`).toLocaleDateString(
+// The page names the mark by the day it is dated; the quarter it reports for is what makes it stale.
+const staleMarkWords = new Date(`${staleLine?.endNavMarkDate}T00:00:00Z`).toLocaleDateString(
   'en-US',
   { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' },
 );
 check(
   'packages: the stale position is carried at its last Locked mark and footnoted with that mark',
   staleLine?.endNavPeriodEnd < quarterEnd &&
+    typeof staleLine?.endNavMarkDate === 'string' &&
     generatedPackage.content.footnotes.some((n) => n.ref === staleRef) &&
     (await page.getByTestId('package-footnotes').innerText()).includes(
       `Carried at the mark of ${staleMarkWords}, rolled forward for cash flows since.`,
@@ -3443,6 +3445,20 @@ check(
     unexplainedVersion.status === 422,
   `${releasedPackage?.state}; regenerate ${lateRegenerate.status}; start again ${unexplainedVersion.status}`,
 );
+// The way to the corrected version: a link on the released package, for whoever may start one.
+await page.getByTestId('package-correct').getByRole('link').click();
+await startForm.getByRole('textbox', { name: 'Reason for the new version' }).waitFor();
+check(
+  'packages: a released package links investor relations to the start of its corrected version, with its client, quarter and basis filled in',
+  new URL(page.url()).hash === `#/reporting/packages?correct=${packageId}` &&
+    (await startForm.getByRole('combobox', { name: 'Client' }).innerText()) ===
+      packageCase.client.name &&
+    (await startForm.getByRole('combobox', { name: 'Quarter' }).innerText()) === quarterChosen &&
+    (await startForm.getByRole('combobox', { name: 'Basis' }).innerText()) === 'Gross' &&
+    (await page.getByTestId('packages-card').getByRole('button').count()) === 0,
+  oneLine(await startForm.innerText()),
+);
+await startForm.getByRole('button', { name: 'Cancel' }).click();
 await page.goto(`${origin}/#/reporting/packages`);
 const packageListRow = page
   .getByRole('table', { name: 'Client packages' })
@@ -3472,7 +3488,8 @@ check(
   'packages: not found for investor relations of another client, not visible to a viewer, read only for the deal team',
   viewerPackage.includes('not visible to your role') &&
     (await page.getByTestId('package-banner').innerText()).includes('Released') &&
-    (await packageActions.count()) === 0,
+    (await packageActions.count()) === 0 &&
+    (await page.getByTestId('package-correct').count()) === 0,
   oneLine(viewerPackage),
 );
 await api('viewer.one', 'POST', '/api/v1/preview/reset');

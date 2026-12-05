@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Label, Option, Spinner } from '@fluentui/react-components';
 import type {
@@ -39,7 +40,7 @@ import {
   moneyLabel,
   plural,
 } from '../../lib/format.js';
-import { creditStatusTone } from '../../lib/labels.js';
+import { creditStatusTone, isFundPosition } from '../../lib/labels.js';
 import { isReason, resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import {
@@ -927,19 +928,53 @@ function CreditPerformance({
   );
 }
 
+/* ---- Fund commitment positions (decision 0027) ---- */
+
+/**
+ * A fund commitment's position holds no company: no entry snapshot, no quarterly series and no
+ * base case. The tab says so once, points to where its account is kept, and keeps the outlook,
+ * which every position has.
+ */
+function FundPerformance({ id }: { id: string }): ReactNode {
+  return (
+    <>
+      <Card testId="deal-fund-performance">
+        <SectionHeader>Performance</SectionHeader>
+        <p>
+          A fund commitment holds no company figures: no growth since entry, no quarterly series and
+          no sponsor base case. What was called, distributed and is still unfunded is kept on its
+          commitment, and its value is on the Valuations tab.
+        </p>
+        <p className="pb-meta pb-deal-note">
+          <Link to="/capital-activity/commitments">Open commitments</Link>
+        </p>
+      </Card>
+      <OutlookCard id={id} />
+    </>
+  );
+}
+
 /**
  * Performance tab (docs/04 M9, docs/08 section 4): growth since entry, value creation (the
  * company's bridge, the indexed lines and entry against current metrics), the position against
  * the sponsor's underwritten base case, the approved quarterly series with the source of each
  * quarter, and highlights for equity and CV positions; terms, the loan against the base case it
  * was underwritten on, quarterly credit metrics and schedules for private credit; the realization
- * outlook, with its edit for the deal team, for every position.
+ * outlook, with its edit for the deal team, for every position. A fund commitment's position has
+ * none of the company sections, and its company figures are not asked for.
  */
 export function PerformanceTab(): ReactNode {
   const id = useDealId();
   const detail = useDealDetail();
-  const q = useQuery(investmentPerformanceQuery(id));
-  if (q.isPending) return <PageSkeleton tiles={5} rows={6} />;
+  const isFund = detail.data !== undefined && isFundPosition(detail.data);
+  // Which view applies is a fact of the position, so its figures wait until the position has
+  // answered (with data or with an error, which the workspace above reports).
+  const q = useQuery({
+    ...investmentPerformanceQuery(id),
+    enabled: !detail.isPending && !isFund,
+  });
+  if (isFund) return <FundPerformance id={id} />;
+  if (detail.isPending || q.isPending) return <PageSkeleton tiles={5} rows={6} />;
   if (q.isLoadingError) {
     return (
       <UnavailableState

@@ -12,6 +12,7 @@ import type {
 import { IntakeSettingsError } from '../settings.js';
 import { finding, runRules, statusFromFindings } from '../types.js';
 import type { Finding, Rule } from '../types.js';
+import { isFundPosition } from './accounting.js';
 
 /*
  * The look-through reconcile rules (docs/04 M2 lookthrough-reconcile, decision 0010): the
@@ -277,6 +278,29 @@ const LT_XREF_03: LookthroughRule = {
         )
       : null,
 };
+// A commitment to an outside fund is not one company: the provider's row for it is never
+// compared with a record (prepareLookthroughRows reads none), and the row itself is the finding
+// (decision 0027: D15). It names what the row named, never a candidate.
+const LT_XREF_04: LookthroughRule = {
+  id: 'LT-XREF-04',
+  category: 'cross_entity',
+  severity: 'error',
+  title: 'The row links to a position in a company, not to a fund commitment',
+  check: ({ link, row }) =>
+    link.investment !== null && isFundPosition(link.investment)
+      ? finding(
+          LT_XREF_04,
+          "The row names a fund commitment; a fund is looked through from its manager's report",
+          {
+            field: blank(row.investmentNumber) ? 'companyName' : 'investmentNumber',
+            expected: 'a position in a company',
+            actual: blank(row.investmentNumber)
+              ? row.companyName.trim()
+              : (row.investmentNumber ?? '').trim(),
+          },
+        )
+      : null,
+};
 
 /* ---- Cross-entity: the taxonomy ---- */
 const LT_MAP_01: LookthroughRule = {
@@ -460,6 +484,7 @@ export const LOOKTHROUGH_RULES: readonly LookthroughRule[] = [
   LT_XREF_01,
   LT_XREF_02,
   LT_XREF_03,
+  LT_XREF_04,
   LT_MAP_01,
   LT_MAP_02,
   LT_DIFF_01,
@@ -515,7 +540,11 @@ export interface LookthroughLookups {
   recordOf(investmentId: string): LookthroughRecord | null;
 }
 
-/** Every linked row of an extract mapped and checked against what is on record for the position it links to. */
+/**
+ * Every linked row of an extract mapped and checked against what is on record for the position it
+ * links to. A row that links to a fund position is checked against nothing: a fund is looked
+ * through from its manager's report, so its row carries LT-XREF-04 and no difference.
+ */
 export function prepareLookthroughRows(
   file: readonly LookthroughLinkedRow[],
   lookups: LookthroughLookups,
@@ -524,7 +553,11 @@ export function prepareLookthroughRows(
 ): PreparedLookthroughRow[] {
   return file.map(({ row, link }) => {
     const mapped = mapLabels(lookups.mapping, row);
-    const record = link.investment === null ? null : lookups.recordOf(link.investment.id);
+    // A fund position is left out of the comparison: no record is read for it.
+    const record =
+      link.investment === null || isFundPosition(link.investment)
+        ? null
+        : lookups.recordOf(link.investment.id);
     const findings = runRules(LOOKTHROUGH_RULES, {
       row,
       link,
@@ -552,7 +585,8 @@ export type LookthroughExceptionTier = 'high' | 'medium';
 /**
  * A data exception a prepared row opens: one per unresolved link, one per label the mapping does
  * not list and one per difference, each with the texts a person needs to decide. An unresolved
- * link and an exposure that does not tie are high; a label or a code that disagrees is medium.
+ * link and an exposure that does not tie are high; a label or a code that disagrees, and a row
+ * that names a fund commitment, are medium.
  * A candidate travels as its reason only, never as a number or a name (SEC-5.3); the candidates
  * themselves stay on the staged row, shown to those who may see them.
  */
@@ -574,6 +608,7 @@ const EXCEPTION_TIER: Readonly<Record<string, LookthroughExceptionTier>> = {
   [LT_XREF_01.id]: 'high',
   [LT_XREF_02.id]: 'high',
   [LT_XREF_03.id]: 'high',
+  [LT_XREF_04.id]: 'medium',
   [LT_MAP_01.id]: 'medium',
   [LT_MAP_02.id]: 'medium',
   [LT_DIFF_01.id]: 'medium',

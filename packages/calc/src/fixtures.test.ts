@@ -5,13 +5,16 @@ import {
   CalcError,
   D,
   FIT_MEASURES,
+  accountChecks,
   allInCoupon,
   bandIndexOf,
   capitalizePik,
   cashOnCash,
+  commitmentAccount,
   currentYield,
   dealFit,
   directAlpha,
+  distributionParts,
   dscr,
   ebitdaMargin,
   entryCohortBands,
@@ -22,6 +25,7 @@ import {
   hasFlowBetween,
   heldMultipleMark,
   impliedStakeMark,
+  incomeYield,
   indexedLevel,
   interestCoverage,
   ksPme,
@@ -34,17 +38,21 @@ import {
   loanToValue,
   navRollForward,
   netDebtToEbitda,
+  netValueChange,
   parRollForward,
   planHeadline,
   planMetrics,
   previousQuarterEnd,
   quartersBetween,
+  reportedBesideOurs,
+  reportedChange,
   sameQuarterPriorYear,
   sinceEntryMeasures,
   sourceCrossCheck,
   statementMark,
   statementTieTolerance,
   takahashiAlexander,
+  toDecimalString,
   toDollars,
   totalGain,
   turnBands,
@@ -59,16 +67,25 @@ import {
   yieldToMaturity,
 } from './index.js';
 import type {
+  AccountRecord,
   BridgePoint,
   CashFlow,
   Decimal,
+  DistributionPart,
+  FundFlow,
+  FundMark,
   HeldMultipleInput,
   IndexPoint,
   MarkComparisonInput,
+  NetValueChangeInput,
   OperatingFigures,
+  OurReturns,
   PaymentFrequency,
   PeriodRow,
   PlanFigures,
+  ReportedFigure,
+  ReportedReturns,
+  ReportedTolerance,
   RollupPosition,
   StakeMarkInput,
   StatementLines,
@@ -531,6 +548,220 @@ describe('golden fixtures', () => {
               ),
               `case ${i + 1}`,
             ).toEqual(results[i]!.mark);
+          });
+          break;
+        }
+        case 'fund_commitment_account': {
+          const input = fx.input as {
+            settings: {
+              toleranceDays: number;
+              incomeYieldQuarters: number;
+              reportedTolerance: ReportedTolerance;
+            };
+            parts: {
+              noticeAmount: string;
+              fundedAmount: string;
+              parts: DistributionPart[] | null;
+            }[];
+            accounts: {
+              commitment: string;
+              asOf: string;
+              flows: FundFlow[];
+              marks: FundMark[] | null;
+              exitDate: string | null;
+            }[];
+            yields: { quarterEnd: string; flows: FundFlow[]; marks: FundMark[] | null }[];
+            beside: { ours: OurReturns; reported: ReportedReturns }[];
+            changes: { current: ReportedFigure; prior: ReportedFigure | null }[];
+            netChanges: NetValueChangeInput[];
+            /** What each implementation must refuse, by the rule that refuses it. */
+            refused: (
+              | {
+                  rule: 'account';
+                  commitment: string;
+                  asOf: string;
+                  flows: FundFlow[];
+                  marks: FundMark[] | null;
+                  exitDate: string | null;
+                }
+              | { rule: 'yield'; quarterEnd: string; flows: FundFlow[]; marks: FundMark[] | null }
+              | {
+                  rule: 'parts';
+                  noticeAmount: string;
+                  fundedAmount: string;
+                  parts: DistributionPart[];
+                }
+            )[];
+          };
+          const expected = fx.expected as Record<keyof Omit<typeof input, 'settings'>, unknown[]>;
+          const { settings } = input;
+          // Each answer as it travels: the golden strings, to the letter, the IRR among them.
+          expect(
+            input.parts.map((c) => distributionParts(c.noticeAmount, c.fundedAmount, c.parts)),
+          ).toEqual(expected.parts);
+          expect(
+            input.accounts.map((c) =>
+              commitmentAccount({
+                commitment: c.commitment,
+                flows: c.flows,
+                asOf: c.asOf,
+                marks: c.marks,
+                exitDate: c.exitDate,
+              }),
+            ),
+          ).toEqual(expected.accounts);
+          expect(
+            input.yields.map((c) =>
+              incomeYield({
+                quarterEnd: c.quarterEnd,
+                flows: c.flows,
+                marks: c.marks,
+                windowQuarters: settings.incomeYieldQuarters,
+                toleranceDays: settings.toleranceDays,
+              }),
+            ),
+          ).toEqual(expected.yields);
+          expect(
+            input.beside.map((c) =>
+              reportedBesideOurs(c.ours, c.reported, settings.reportedTolerance),
+            ),
+          ).toEqual(expected.beside);
+          expect(input.changes.map((c) => reportedChange(c.current, c.prior))).toEqual(
+            expected.changes,
+          );
+          // Beside the change net of cash, the plain change of the mark it is judged in place of.
+          expect(
+            input.netChanges.map((c) => {
+              const plain = valueChange(c.end, c.begin);
+              return {
+                ...netValueChange({
+                  end: c.end,
+                  begin: c.begin,
+                  contributions: c.contributions,
+                  distributions: c.distributions,
+                }),
+                plainChange: plain === null ? null : toDecimalString(plain),
+              };
+            }),
+          ).toEqual(expected.netChanges);
+          // Each of these is refused with the library's own error, never answered.
+          const refuses = (run: () => unknown): boolean => {
+            try {
+              run();
+              return false;
+            } catch (error) {
+              if (error instanceof CalcError) return true;
+              throw error;
+            }
+          };
+          expect(
+            input.refused.map((c) =>
+              refuses(() => {
+                if (c.rule === 'account')
+                  return commitmentAccount({
+                    commitment: c.commitment,
+                    flows: c.flows,
+                    asOf: c.asOf,
+                    marks: c.marks,
+                    exitDate: c.exitDate,
+                  });
+                if (c.rule === 'yield')
+                  return incomeYield({
+                    quarterEnd: c.quarterEnd,
+                    flows: c.flows,
+                    marks: c.marks,
+                    windowQuarters: settings.incomeYieldQuarters,
+                    toleranceDays: settings.toleranceDays,
+                  });
+                return distributionParts(c.noticeAmount, c.fundedAmount, c.parts);
+              }),
+            ),
+          ).toEqual(expected.refused);
+          break;
+        }
+        case 'statement_account_checks': {
+          type Read = { value: string; unit: string } | null;
+          type LineKey =
+            Exclude<keyof StatementLines, 'share'> | 'distributionsToDate' | 'unfunded';
+          const input = fx.input as {
+            settings: TieTolerances & { contributionsTolerancePct: string };
+            cases: {
+              lines: Record<LineKey, Read>;
+              share: string | null;
+              record: AccountRecord;
+            }[];
+          };
+          const results = fx.expected.results as {
+            tieToleranceUsd: string;
+            checkToleranceUsd: string;
+            mark: unknown;
+            checks: unknown;
+          }[];
+          expect(results.length).toBe(input.cases.length);
+          const dollars = (line: Read): string | null =>
+            line === null ? null : toDollars(line.value, line.unit).toFixed();
+          const unitsOf = (lines: readonly Read[]): string[] =>
+            lines.flatMap((line) => (line === null ? [] : [line.unit]));
+          input.cases.forEach((c, i) => {
+            const { contributionsTolerancePct } = input.settings;
+            const balance = [
+              c.lines.beginningBalance,
+              c.lines.contributionsInPeriod,
+              c.lines.distributionsInPeriod,
+              c.lines.netGainLoss,
+              c.lines.endingBalance,
+            ];
+            // Rule 12.1 ties the five balance lines by their own units, as it always has.
+            const tieToleranceUsd = statementTieTolerance(unitsOf(balance), input.settings);
+            // Rule 13.5 takes the coarsest unit any line of the statement was read in.
+            const checkToleranceUsd = statementTieTolerance(
+              unitsOf([
+                ...balance,
+                c.lines.contributionsToDate,
+                c.lines.distributionsToDate,
+                c.lines.unfunded,
+              ]),
+              input.settings,
+            );
+            const mark = statementMark(
+              {
+                beginningBalance: dollars(c.lines.beginningBalance),
+                contributionsInPeriod: dollars(c.lines.contributionsInPeriod),
+                distributionsInPeriod: dollars(c.lines.distributionsInPeriod),
+                netGainLoss: dollars(c.lines.netGainLoss),
+                endingBalance: dollars(c.lines.endingBalance),
+                contributionsToDate: dollars(c.lines.contributionsToDate),
+                share: c.share,
+              },
+              c.record.paidIn,
+              { tieToleranceUsd, contributionsTolerancePct },
+            );
+            const checks = accountChecks(
+              {
+                beginningBalance: dollars(c.lines.beginningBalance),
+                contributionsToDate: dollars(c.lines.contributionsToDate),
+                distributionsToDate: dollars(c.lines.distributionsToDate),
+                unfunded: dollars(c.lines.unfunded),
+                share: c.share,
+              },
+              c.record,
+              { tieToleranceUsd: checkToleranceUsd, contributionsTolerancePct },
+            );
+            expect(
+              {
+                tieToleranceUsd: tieToleranceUsd.toFixed(),
+                checkToleranceUsd: checkToleranceUsd.toFixed(),
+                // What rule 12.1 answers stands beside the new checks, unchanged.
+                mark: {
+                  value: mark.value,
+                  reason: mark.reason,
+                  ties: mark.ties,
+                  contributionsDiffer: mark.contributionsCheck.differs,
+                },
+                checks,
+              },
+              `case ${i + 1}`,
+            ).toEqual(results[i]);
           });
           break;
         }

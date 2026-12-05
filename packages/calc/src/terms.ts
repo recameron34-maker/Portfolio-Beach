@@ -179,3 +179,101 @@ export const CONTRIBUTIONS_UNCHECKED_REASONS = [
   'no_recorded_contributions',
 ] as const;
 export type ContributionsUncheckedReason = (typeof CONTRIBUTIONS_UNCHECKED_REASONS)[number];
+
+/*
+ * The names the figures of a fund commitment share with the API contract (docs/08 section 13,
+ * decision 0027).
+ */
+
+/**
+ * What a distribution is made of, in the order the parts of a notice are booked and listed:
+ * income, a return of the capital paid in, a gain realised on it, or anything else. These are
+ * the codes the record holds, to the letter: the terms of the `distribution_character` taxonomy
+ * without their prefix, and the keys of a notice's parts (docs/03). The code of the gain is
+ * spelled `realized_gain` there and here; its label and the name of its sum
+ * (`realisedGainToDate`) keep the other spelling. A character outside this list is refused by
+ * every rule that reads one, never passed over.
+ */
+export const DISTRIBUTION_CHARACTERS = [
+  'income',
+  'return_of_capital',
+  'realized_gain',
+  'other',
+] as const;
+export type DistributionCharacter = (typeof DISTRIBUTION_CHARACTERS)[number];
+
+/**
+ * Why the parts of a distribution notice are not what is booked (rule 13.1), in the order they
+ * are decided: the parts do not add up to the notice amount to the cent (nothing is to be written
+ * from them), or the amount funded is not the notice amount (the distribution is booked whole and
+ * the parts stay on the notice).
+ */
+export const DISTRIBUTION_PARTS_REASONS = [
+  'parts_do_not_sum',
+  'funded_differs_from_notice',
+] as const;
+export type DistributionPartsReason = (typeof DISTRIBUTION_PARTS_REASONS)[number];
+
+/**
+ * Why a commitment has no NAV, and so no RVPI, TVPI or IRR (rule 13.2): it has no position to
+ * carry a mark, or its position has no Locked mark on or before the date.
+ */
+export const COMMITMENT_MARK_REASONS = ['no_position', 'no_locked_mark'] as const;
+export type CommitmentMarkReason = (typeof COMMITMENT_MARK_REASONS)[number];
+
+/**
+ * Why a commitment has no income yield of ours (rule 13.3), in the order they are decided: no
+ * Locked mark for the quarter; none for the quarter a year before (a commitment held under a year
+ * among them); a distribution in the window that was never split into its parts, so some of it may
+ * be income; an average balance at or below zero.
+ */
+export const INCOME_YIELD_REASONS = [
+  'no_closing_mark',
+  'no_opening_mark',
+  'parts_missing',
+  'non_positive_balance',
+] as const;
+export type IncomeYieldReason = (typeof INCOME_YIELD_REASONS)[number];
+
+/** Whose money a manager's performance figures are stated for: our own account, or the whole fund. */
+export const PERFORMANCE_SCOPES = ['our_account', 'whole_fund'] as const;
+export type PerformanceScope = (typeof PERFORMANCE_SCOPES)[number];
+
+/**
+ * How a manager's multiples treat an amount it returned and may call again: counted as
+ * distributed and, once recalled, as paid in again (as ours are), or netted out of both.
+ */
+export const RECALLABLES_BASES = ['gross_of_recallables', 'net_of_recallables'] as const;
+export type RecallablesBasis = (typeof RECALLABLES_BASES)[number];
+
+/**
+ * Why a manager's figure is not set against ours (rule 13.4), in the order they are decided: it
+ * is stated for the whole fund; the report does not say whose it is; it nets recalled amounts
+ * while we hold some; the report does not say how it treats them while we hold some. The last two
+ * concern the multiples only: netting a recalled amount moves no cash flow, so it changes no IRR.
+ */
+export const NOT_COMPARABLE_REASONS = [
+  'whole_fund',
+  'scope_not_stated',
+  'net_of_recallables',
+  'recallables_basis_not_stated',
+] as const;
+export type NotComparableReason = (typeof NOT_COMPARABLE_REASONS)[number];
+
+/** Why a statement is not set against our record at all (rule 13.5): our share of the vehicle is out of range. */
+export const ACCOUNT_UNCHECKED_REASONS = ['share_out_of_range'] as const;
+export type AccountUncheckedReason = (typeof ACCOUNT_UNCHECKED_REASONS)[number];
+
+/**
+ * The one answer of check (d) of rule 13.5: the statement's contributions and distributions to
+ * date are both below ours by the capital the manager returned and nets out of both.
+ */
+export const RETURNED_CAPITAL_ANSWER = 'agrees_net_of_returned_capital';
+
+/**
+ * Why a reported figure shows no change on the quarter before (rule 13.7), in the order they are
+ * decided: the two quarters state it on another basis or in other words, or the earlier report is
+ * not the quarter before (or there is none).
+ */
+export const REPORTED_CHANGE_REASONS = ['series_break', 'no_prior_quarter'] as const;
+export type ReportedChangeReason = (typeof REPORTED_CHANGE_REASONS)[number];

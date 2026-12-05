@@ -47,7 +47,7 @@ export const HERO = {
 export const OVERVIEW = {
   eyebrow: 'Overview',
   title: 'One record, many views.',
-  lead: 'Portfolio Beach is a prototype of a portfolio management platform for an institutional team that commits to sponsor funds, co-invests alongside them, backs continuation vehicles and lends through a private credit vehicle, on behalf of several clients. It keeps the deal, the documents, the numbers and the approvals in one place. A position is stored once and read by everyone who is allowed to see it.',
+  lead: 'Portfolio Beach is a prototype of a portfolio management platform for an institutional team that commits to sponsor funds, co-invests alongside them, backs continuation vehicles, commits to outside credit funds and makes a few direct loans, on behalf of several clients. It keeps the deal, the documents, the numbers and the approvals in one place. A position is stored once and read by everyone who is allowed to see it.',
   heroShot: {
     name: 'home',
     alt: 'The home page of the tool for an approver: tiles for active positions, invested capital, current NAV, gross MOIC, DPI, TVPI and gross IRR, a list of positions that need attention with their watchlist flags, and a table of capital notices with due dates and states.',
@@ -98,7 +98,7 @@ export const OVERVIEW = {
       {
         icon: 'people',
         name: 'Investor relations',
-        text: 'Reads the look-through for the clients they are entitled to. Client reporting packages are on the roadmap.',
+        text: 'Reads the look-through for the clients they are entitled to, and prepares each client’s quarterly reporting package for an approver.',
       },
       {
         icon: 'ledger',
@@ -133,7 +133,7 @@ export const OVERVIEW = {
       },
       {
         name: 'Analytics',
-        text: 'Exposure, performance, value creation, entry metrics, credit and client views read approved records. Reporting packages are planned.',
+        text: 'Exposure, performance, value creation, entry metrics, credit and client views read approved records. A client’s reporting package is checked and approved before it is released.',
       },
     ],
   },
@@ -175,7 +175,7 @@ export const TOUR = {
       title: 'Every position in one grid, and one page per deal.',
       body: 'The portfolio lists every position with filters, search and a CSV export. Opening a row shows the deal workspace: a one-pager with invested capital, NAV, gross MOIC and gross IRR, the deal details and financial performance, and tabs for performance, sponsor, valuations and capital activity.',
       points: [
-        'Co-investments, continuation vehicles and private credit positions, with credit terms shown for credit deals.',
+        'Co-investments, continuation vehicles and direct loans, with credit terms shown for each loan.',
         'A watchlist that flags positions against configured thresholds.',
         'A missing value shows a placeholder. The tool never fills a gap with a guess.',
       ],
@@ -223,10 +223,19 @@ export const TOUR = {
         'On each deal’s Performance tab: the quarterly series, prior-year comparisons, and growth and multiple change since entry.',
         'Prior year means the same fiscal quarter one year earlier, or a placeholder when it is not on record.',
         'A realization outlook that changes only by an explicit edit with a reason.',
+        'Against the sponsor’s base case: the quarter’s EBITDA, revenue and net debt beside the plan for the same date, gross MOIC and IRR beside the underwriting, and how much of the planned gain is earned. A second person confirms a base case before it is compared.',
       ],
       shot: 'monitoring',
       alt: 'The monitoring board for a quarter: tiles counting reports expected, received, late and missing, runs in review and figures approved; and a table of positions with the status of each report, its extraction run, flags and approval.',
       caption: 'The monitoring board for the latest quarter.',
+      more: [
+        {
+          shot: 'base-case',
+          alt: 'The base case card on the Performance tab of a synthetic co-investment: tiles for EBITDA, revenue, net debt and gross IRR against plan, each marked on plan or behind plan, and gross MOIC against the underwritten path; a chart of actual and planned EBITDA by quarter; and a table of EBITDA growth, multiple expansion and debt paydown, planned to exit and earned to date, with the progress of each.',
+          caption:
+            'One deal against the sponsor’s base case: the quarter beside the plan, and the gain earned so far.',
+        },
+      ],
     },
     {
       id: 'valuations',
@@ -238,10 +247,20 @@ export const TOUR = {
         'A batch bar to approve or lock several versions at once.',
         'Reports and analytics read Locked valuations only.',
         'Deal change requests are routed to operations and shown on the valuation screen.',
+        'When a person approves the figures read from a capital account statement or a sponsor’s report, the tool works out the mark they imply and sets it beside the mark on record, with each input and the page it came from.',
+        'A suggestion never writes a mark. Operations opens a draft from it or dismisses it with a reason, and whoever approved the figures behind it cannot approve that valuation.',
       ],
       shot: 'valuation-lock',
       alt: 'A Locked valuation version: the four steps Draft, Ops prepared, Deal team approved and Locked; tiles for fair value, prior fair value, change and lock date; the method inputs; the lock text with its hash; and a table of three approvals by three different people.',
       caption: 'A Locked version with its lock text, hash and approvals.',
+      more: [
+        {
+          shot: 'valuation-suggestions',
+          alt: 'The Suggestions tab of valuations, signed in as operations: a note that a suggestion is not a mark; one open suggestion for a synthetic co-investment with its suggested mark, the current mark from one quarter earlier, the change and the change net of flows; and its workings, with tiles for the same figures, a variance flag, and the ending capital balance read from page 1 of the capital account statement, beside the buttons to open a draft valuation or dismiss it.',
+          caption:
+            'A suggested mark worked out from a capital account statement, beside the mark on record.',
+        },
+      ],
     },
     {
       id: 'capital',
@@ -265,6 +284,7 @@ export const TOUR = {
       title: 'From first look to a closed position.',
       body: 'The pipeline board shows every deal by stage. Entering diligence creates the task list for the deal type. A deal cannot go to the investment committee while a required task is open, and cannot be approved without a recorded decision. The closing has one close date, a required-document checklist and allocations that must tie to the commitment exactly before operations can confirm it.',
       points: [
+        'Each opportunity shows its portfolio fit: seven draft measures from 0 to 100, worked out from recorded figures and drawn as a radar chart, each with the figure and the rule behind it. A measure with no recorded figure has no score.',
         'Passing on a deal needs a reason code.',
         'Allocations lead with the commitment and the received total. Client lines sit under their vehicle in a client breakdown, shown to readers entitled to those clients.',
         'A confirmed closing is frozen until operations reopen it with a reason.',
@@ -274,6 +294,11 @@ export const TOUR = {
       alt: 'The pipeline board: tiles counting deals in the pipeline, aging, at closing and passed; and one column per stage from Sourced to Approved, each holding cards with the deal name, company, sponsor, deal type, size, owner and days in stage.',
       caption: 'The pipeline board, one column per stage.',
       more: [
+        {
+          shot: 'deal-fit',
+          alt: 'The portfolio fit card of a synthetic opportunity, marked as draft measures: a radar chart of seven measures from 0 at the centre to 100 at the rim, for sponsor tier, track record, fund commitment, room in the sector, room with the sponsor, room in the geography and deal size; and beside it each measure with its score, the figure it rests on and the rule that turns the figure into a score.',
+          caption: 'Portfolio fit: seven draft measures, each with its figure and its rule.',
+        },
         {
           shot: 'closing',
           alt: 'The closing page of a synthetic deal, signed in as operations: the closing record with its close date, commitment and state; the allocation tie-out with tiles for commitment, allocated and difference, marked Tied out; one vehicle line with its client breakdown opened to three client lines; and the start of the checklist of closing items.',
@@ -291,17 +316,31 @@ export const TOUR = {
     {
       id: 'analytics',
       short: 'Analytics',
-      kicker: 'Analytics',
+      kicker: 'Analytics and reporting packages',
       title: 'The portfolio from several angles.',
       body: 'Exposure by sector, geography, deal type, vehicle, sponsor and vintage. Pooled performance with the NAV trend and cash flows. The credit book with terms, yield, coverage and leverage. Realizations. And each entitled client’s look-through share of every vehicle. Every chart has a table behind it.',
       points: [
         'Figures cover only the positions the signed-in user may see.',
         'NAV reads Locked valuations only.',
+        'A map places each co-investment and single-asset continuation vehicle at its company’s head office, with filters, a jump to each region and the table of positions behind it.',
+        'Under Reporting, on the Packages tab, investor relations builds each client’s quarterly reporting package from the record, and every line is checked as it is built. A failed check is fixed and the package built again, or overridden with a reason by an approver who did not prepare it. An approver who neither prepared nor submitted the package approves it before it is released.',
         'Value creation and entry metrics have tabs of their own, shown next.',
       ],
       shot: 'analytics',
       alt: 'The exposure tab of analytics: two horizontal bar charts, NAV by sector and invested capital by sector, above a table of sectors with positions, invested capital, NAV and share of NAV.',
       caption: 'Exposure by sector, with the table behind the charts.',
+      more: [
+        {
+          shot: 'map',
+          alt: 'The Map tab of analytics: tiles counting positions on the map, cities, countries and one position with no head office recorded; filters for deal type, status, vehicle and sector; a map of North America with a marker at each head office, coloured by deal type, and one marker for two positions selected; and beside it a panel for that city listing its two companies with sponsor, vehicle, deal type, NAV and MOIC.',
+          caption: 'The co-investment map, with one city’s positions opened beside it.',
+        },
+        {
+          shot: 'package',
+          alt: 'A synthetic client’s reporting package for a quarter, signed in as investor relations: the release gate from Draft to Released, stopped at QA failed; who prepared, approved and released it; the checks, with three failed lines and the reason for each and the passed ones folded away; and the start of the table of positions with begin NAV, contributions, distributions, gain or loss and end NAV.',
+          caption: 'A reporting package held at its checks, before review and release.',
+        },
+      ],
     },
     {
       id: 'value-creation',
@@ -312,7 +351,7 @@ export const TOUR = {
       points: [
         'One row of filters serves both tabs: vehicle, sponsor, sector, deal type, entry year and status. Every figure is rolled up again over the positions that pass.',
         'A sortable table of positions with entry and current multiples, the entry stake and each part of the gain, and a CSV export.',
-        'A position that cannot be split is counted and listed with the reason. Private credit positions are outside these two tabs.',
+        'A position that cannot be split is counted and listed with the reason. Direct loans are outside these two tabs.',
         'On each equity or continuation vehicle deal’s Performance tab, a value creation card shows the bridge for that one company, from equity value at entry to equity value now.',
       ],
       shot: 'value-creation',
@@ -338,8 +377,8 @@ export const TOUR = {
     items: [
       {
         status: 'Planned',
-        name: 'Reporting packages',
-        text: 'A report quality gate, then weekly and client reports generated from templates. Today the prototype has an on-screen weekly report only.',
+        name: 'Reports from templates',
+        text: 'Weekly and client reports made from templates as slides, documents and spreadsheets. Today the prototype has an on-screen weekly report, and reporting packages with their checks and release gate. No files are made from either yet.',
       },
       {
         status: 'Planned',
@@ -411,7 +450,7 @@ export const CONTROLS = {
       text: 'Imported files and extracted values land in staging first. Nothing is written to a core financial table without validation and a person’s approval.',
     },
     {
-      icon: 'shell',
+      icon: 'flask',
       name: 'Synthetic data, mock sign-in',
       text: 'The prototype runs on synthetic data and signs in with a picker of synthetic users. The application refuses to start in production mode with any mock adapter or mock identity.',
     },

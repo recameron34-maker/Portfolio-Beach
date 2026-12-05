@@ -88,3 +88,6 @@ Each is built with the default named here and can change:
 - **Timing and source:** a case is entered once the position exists, with a document or a note on where the model is held; it does not block a closing.
 - **Tolerances:** EBITDA within 5% of plan is on plan; the IRR within 2 points.
 - **MOIC before the exit:** against the underwritten IRR over our own cash flows, with no status.
+
+## Later decisions
+- 0027 (2026-12-02): the loan form of the base case is a direct loan's; a commitment to a credit fund is a fund commitment and has no base case.

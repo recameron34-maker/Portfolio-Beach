@@ -92,9 +92,11 @@ describe('rendered page copy', () => {
     renderWithQuery(<AdminFlagsPage />);
     await screen.findByRole('table', { name: 'Feature flags' });
     await userEvent.type(screen.getByLabelText('Reason for the next change'), 'ok!');
-    await userEvent.click(screen.getByRole('switch', { name: 'ai.extraction enabled' }));
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Kill switch for AI extraction calls' }),
+    );
     expect(await screen.findByTestId('flag-message')).toHaveTextContent(
-      'Kill switch for AI extraction calls is now on',
+      'The switch for AI extraction calls is now on',
     );
     expect(buildWords()).toEqual([]);
     for (const f of flags.flags) expect(visibleText()).not.toContain(f.key);
@@ -154,7 +156,7 @@ describe('rendered page copy', () => {
     expect([...keys].filter((k) => text.includes(k))).toEqual([]);
   });
 
-  it("the assistant's answer says who answered in words, not the library's line", async () => {
+  it("the assistant's answer says who answered in words, with no configuration key", async () => {
     mockApi({
       '/api/v1/flags': ok(flags),
       '/api/v1/analytics/summary': ok(analyticsFixture()),

@@ -715,7 +715,11 @@ export const opportunityFit = z.object({
     /** As recorded on the deal, in its own currency. */
     targetCommitment: s.decimalString.nullable(),
     currency: z.string(),
-    /** Held positions of the deal's type with invested capital, and the median of it. */
+    /**
+     * What the target is set against, and its median: the held positions of the deal's type with
+     * invested capital, by what each has paid in; for a fund commitment deal, the pooled
+     * commitments that have a position, by their amounts (decision 0027).
+     */
     comparablePositions: z.number().int(),
     medianPosition: s.decimalString.nullable(),
     /**

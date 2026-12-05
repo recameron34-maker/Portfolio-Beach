@@ -149,8 +149,7 @@ export function suggestionSettings(definitions: unknown): SuggestionSettings {
 /**
  * The equity deal types: an equity co-investment and the two continuation vehicles. Their
  * sponsors report a company's figures each quarter, so the expected-document tracker expects a
- * quarterly report for them, and a suggestion is worked out for them and for no other. One list,
- * for both uses.
+ * quarterly report for them and for no other.
  */
 export const EQUITY_DEAL_TYPES: readonly string[] = [
   'deal_type.co_invest_equity',
@@ -158,19 +157,29 @@ export const EQUITY_DEAL_TYPES: readonly string[] = [
   'deal_type.cv_multi_asset',
 ];
 
-/** The deal types a suggestion is worked out for: the equity deal types. */
-export const SUGGESTION_DEAL_TYPES: readonly string[] = EQUITY_DEAL_TYPES;
+/**
+ * The deal type of the position of a fund commitment: the position that carries the mark of a
+ * pooled commitment to an outside fund, whatever the fund's strategy (decision 0027).
+ */
+export const FUND_COMMITMENT_DEAL_TYPE = 'deal_type.primary_fund';
 
-const CREDIT_DEAL_TYPE = 'deal_type.private_credit';
+/**
+ * The deal types a suggestion is worked out for: the equity deal types, and the position of a
+ * fund commitment, whose capital account statement states our balance in the fund. A fund
+ * position has no quarterly record, so the statement is the one source that can be on hand.
+ */
+export const SUGGESTION_DEAL_TYPES: readonly string[] = [
+  ...EQUITY_DEAL_TYPES,
+  FUND_COMMITMENT_DEAL_TYPE,
+];
 
 /**
  * Why no mark is suggested, in the order the reasons are decided. The first five are about the
- * position and the quarter and are judged before any source is read: the statement is our account
- * in a fund commitment (no linked position, or a position that is not an equity co-investment, a
- * continuation vehicle or a loan), the position is private credit, it is not held in US dollars,
- * it was not held at the period end, or a mark for the quarter or a later one is Locked. The last
- * two are about a suggestion decided before: the same basis, value and inputs were dismissed, or
- * are already on a valuation in progress or Locked.
+ * position and the quarter and are judged before any source is read: the statement is linked to
+ * no position (a fund commitment is valued through its position), the position is a direct loan,
+ * it is not held in US dollars, it was not held at the period end, or a mark for the quarter or
+ * a later one is Locked. The last two are about a suggestion decided before: the same basis,
+ * value and inputs were dismissed, or are already on a valuation in progress or Locked.
  */
 export const NO_SUGGESTION_REASONS = [
   'fund_commitment',
@@ -205,9 +214,11 @@ export interface MarkOnRecord {
 
 /**
  * Why no suggestion applies to a position and a quarter, or null when one does. `position` is null
- * for a statement linked to no position (our account in a fund). A position is held at a period
- * end when it is active, entered on or before it and not exited by it, as the NAV series counts
- * it; a Locked mark counts for the quarter `alignedQuarterEnd` gives it.
+ * for a statement linked to no position, and only then is the answer `fund_commitment`. Of the
+ * deal types on record the one no suggestion is worked out for is the direct loan; a position of
+ * a type this list does not name is barred the same way, never given a value. A position is held
+ * at a period end when it is active, entered on or before it and not exited by it, as the NAV
+ * series counts it; a Locked mark counts for the quarter `alignedQuarterEnd` gives it.
  */
 export function suggestionBar(
   position: SuggestionPosition | null,
@@ -216,8 +227,7 @@ export function suggestionBar(
   toleranceDays: number,
 ): SuggestionBar | null {
   if (position === null) return 'fund_commitment';
-  if (position.dealType === CREDIT_DEAL_TYPE) return 'private_credit';
-  if (!SUGGESTION_DEAL_TYPES.includes(position.dealType)) return 'fund_commitment';
+  if (!SUGGESTION_DEAL_TYPES.includes(position.dealType)) return 'private_credit';
   if (position.currency !== 'USD') return 'not_usd';
   const exited = position.exitDate !== null && position.exitDate <= periodEnd;
   if (!position.isActive || position.entryDate > periodEnd || exited) return 'not_held';

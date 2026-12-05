@@ -23,6 +23,7 @@ import {
   Toolbar,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { noMarkTitle } from '../../lib/labels.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { distinctNames, isOverCalled, unfundedCaveats, unfundedChart } from './notices.js';
 import './capital.css';
@@ -37,6 +38,31 @@ function UnfundedCell({ row }: { row: FundCommitmentRow }): ReactNode {
         <Badge tone="watch">Over-called</Badge>
       </span>
       {formatMoneyM(row.unfunded)}
+    </td>
+  );
+}
+
+/**
+ * The value of a commitment: the latest Locked mark of its position, with the date the mark is
+ * for under it. A commitment with no value shows the missing placeholder, never a zero, and says
+ * why to a pointer and to a screen reader: it has no position, its position has no Locked mark,
+ * or it is client-directed and no mark is kept for it.
+ */
+function NavCell({ row }: { row: FundCommitmentRow }): ReactNode {
+  const why = row.nav === null ? (noMarkTitle(row.markReason) ?? 'No value on record.') : null;
+  if (why !== null)
+    return (
+      <td className="num is-missing">
+        <span title={why}>
+          <span aria-hidden="true">{MISSING}</span>
+          <span className="pb-visually-hidden">{why}</span>
+        </span>
+      </td>
+    );
+  return (
+    <td className="num">
+      {formatMoneyM(row.nav)}
+      <span className="pb-cell-sub">Locked {formatDate(row.navDate)}</span>
     </td>
   );
 }
@@ -101,8 +127,8 @@ function UnfundedCard({ list }: { list: CommitmentList }): ReactNode {
 
 /**
  * One row a commitment, folded to its figures: the sponsor fund with what identifies it under its
- * name, the vehicle with the client a separate account is for, then the figures and the date it
- * was committed. The total row is the API's.
+ * name, the vehicle with the client a separate account is for, then the figures, its NAV and the
+ * date it was committed. The total row is the API's, and it totals no NAV.
  */
 function CommitmentsTable({
   rows,
@@ -126,6 +152,7 @@ function CommitmentsTable({
             <th className="num">Distributed</th>
             <th className="num">Recallable</th>
             <th className="num">Unfunded</th>
+            <th className="num">NAV</th>
             <th>Committed on</th>
           </tr>
         </thead>
@@ -151,6 +178,7 @@ function CommitmentsTable({
               <NumCell>{formatMoneyM(r.distributed)}</NumCell>
               <NumCell>{formatMoneyM(r.recallable)}</NumCell>
               <UnfundedCell row={r} />
+              <NavCell row={r} />
               <td className="pb-nowrap">{formatDate(r.commitmentDate)}</td>
             </tr>
           ))}
@@ -165,6 +193,8 @@ function CommitmentsTable({
               <NumCell>{formatMoneyM(t.distributed)}</NumCell>
               <td />
               <NumCell>{formatMoneyM(t.unfunded)}</NumCell>
+              {/* The API totals no NAV, and the page never sums money. */}
+              <td />
               <td />
             </tr>
           </tfoot>

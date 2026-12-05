@@ -16,6 +16,7 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
+import { isFundPosition } from '../../lib/labels.js';
 import { dueLabel, dueTone, humanizeState, noticeTone } from '../../lib/states.js';
 import { ALERT_DAYS_BEFORE_DUE, isSettled, useDealDetail, useDealId } from './data.js';
 import './deal.css';
@@ -121,7 +122,8 @@ function CapitalLink(): ReactNode {
 
 /**
  * Capital activity tab (docs/04 M16): what went in and came out, and this position's capital
- * notices with their due dates and settlement. Read only: the funding workflow lives on the
+ * notices with their due dates and settlement; for a fund commitment's position, what was called
+ * and the notices of its commitment (decision 0027). Read only: the funding workflow lives on the
  * notice pages.
  */
 export function CapitalTab(): ReactNode {
@@ -131,11 +133,14 @@ export function CapitalTab(): ReactNode {
   const d = detail.data;
   if (d === undefined) return detail.isPending ? <PageSkeleton tiles={2} rows={4} /> : null;
   const n = q.data?.items.length ?? 0;
+  // A fund's calls and distributions are noticed on its commitment; the list asked for by the
+  // position carries them, and the words say whose they are.
+  const isFund = isFundPosition(d);
   return (
     <>
       <div className="pb-tiles pb-deal-tiles is-compact" data-testid="deal-capital-tiles">
         <StatTile
-          label={d.credit !== null ? 'Funded' : 'Invested capital'}
+          label={isFund ? 'Called' : d.credit !== null ? 'Funded' : 'Invested capital'}
           value={formatMoneyM(d.invested)}
           hint="Contributions to date"
         />
@@ -175,10 +180,17 @@ export function CapitalTab(): ReactNode {
           {q.isPending ? <RowsSkeleton rows={3} label="Loading capital notices" /> : null}
           {q.data !== undefined ? (
             n === 0 ? (
-              <EmptyState
-                title="No capital notices for this position"
-                detail="Calls, distributions and payment notices for this position appear here."
-              />
+              isFund ? (
+                <EmptyState
+                  title="No capital notices on this fund's commitment"
+                  detail="Calls and distributions on the fund's commitment appear here."
+                />
+              ) : (
+                <EmptyState
+                  title="No capital notices for this position"
+                  detail="Calls, distributions and payment notices for this position appear here."
+                />
+              )
             ) : (
               <>
                 <NoticesTable page={q.data} />

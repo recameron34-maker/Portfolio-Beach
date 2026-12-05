@@ -26,7 +26,7 @@ function namedIcon(name: string, size = 24): Markup {
   return icon(name, size);
 }
 
-/** Keeps a hyphenated term on one line: in large type a break after its hyphen reads badly. */
+/** Keeps a hyphenated term on one line: a break after its hyphen reads badly ("SHA-" then "256"). */
 function unbroken(text: string, term: string): Markup {
   const at = text.indexOf(term);
   if (at === -1) return html`${text}`;
@@ -58,7 +58,10 @@ function eyebrow(text: string): Markup {
   return html`<p class="eyebrow">${text}</p>`;
 }
 
-/** A screenshot from the media folder at two widths. A click opens the large one. */
+/**
+ * A screenshot from the media folder at two widths, and smaller ones where the manifest has them.
+ * A click opens the large one. The eager one is the opening's picture: it is fetched first.
+ */
 function screenshot(
   media: Media,
   name: string,
@@ -71,6 +74,12 @@ function screenshot(
       `the screenshot "${name}" is not in media/screens/manifest.json: run scripts/capture-screens.mjs`,
     );
   const base = 'media/screens';
+  const widths = [
+    ...(shot.smaller ?? []),
+    { width: shot.width, file: shot.file },
+    { width: shot.width * 2, file: shot.file2x },
+  ];
+  const eager = options.eager === true;
   return html`<a
     class="shot"
     href="${base}/${shot.file2x}"
@@ -79,12 +88,13 @@ function screenshot(
   >
     <img
       src="${base}/${shot.file}"
-      srcset="${base}/${shot.file} ${shot.width}w, ${base}/${shot.file2x} ${shot.width * 2}w"
+      srcset="${widths.map((w) => `${base}/${w.file} ${w.width}w`).join(', ')}"
       sizes="${options.sizes}"
       width="${shot.width}"
       height="${shot.height}"
       alt="${alt}"
-      loading="${options.eager === true ? 'eager' : 'lazy'}"
+      loading="${eager ? 'eager' : 'lazy'}"
+      ${eager ? html`fetchpriority="high"` : null}
       decoding="async"
     />
   </a>`;
@@ -225,7 +235,7 @@ function feature(media: Media, item: Feature, index: number): Markup {
         ${item.kicker}
       </p>
       <h3>${item.title}</h3>
-      <p>${item.body}</p>
+      <p>${unbroken(item.body, 'SHA-256')}</p>
       <ul class="points">
         ${item.points.map((point) => html`<li>${point}</li>`)}
       </ul>
@@ -240,10 +250,14 @@ function feature(media: Media, item: Feature, index: number): Markup {
           ? null
           : html`<div class="feature-more">
               ${item.more.map(
-                (extra) =>
+                (extra, at, all) =>
                   html`<figure class="feature-shot">
                     ${screenshot(media, extra.shot, extra.alt, {
-                      sizes: '(min-width: 1000px) 330px, 46vw',
+                      // With an odd number the first takes the whole row (site.css).
+                      sizes:
+                        at === 0 && all.length % 2 === 1
+                          ? '(min-width: 1000px) 680px, 94vw'
+                          : '(min-width: 1000px) 330px, 46vw',
                     })}
                     <figcaption>${extra.caption}</figcaption>
                   </figure>`,
@@ -366,7 +380,7 @@ function video(item: DemoVideo, wide: boolean, mirrored: boolean): Markup {
       <details class="steps">
         <summary>${VIDEOS.stepsLabel}</summary>
         <ol>
-          ${item.steps.map((step) => html`<li>${step.text}</li>`)}
+          ${item.steps.map((step) => html`<li>${unbroken(step.text, 'SHA-256')}</li>`)}
         </ol>
       </details>
     </div>

@@ -3,16 +3,21 @@ import fc from 'fast-check';
 import {
   CalcError,
   D,
+  DISTRIBUTION_CHARACTERS,
+  accountChecks,
   addDays,
   addMonths,
   capitalizePik,
+  commitmentAccount,
   compareIso,
   daysBetween,
+  distributionParts,
   dpi,
   entrySnapshot,
   flowKindOf,
   fromDayNumber,
   holdingPeriodYears,
+  incomeYield,
   indexLevelAt,
   ISO_DATE,
   isCalendarDate,
@@ -21,17 +26,22 @@ import {
   moic,
   multipleDelta,
   growthSinceEntry,
+  netValueChange,
   npv,
   paidIn,
   parseIso,
   priorReportTieOut,
   qtdGainLoss,
   quarterOf,
+  reportedBesideOurs,
+  reportedChange,
   rvpi,
+  statementTieTolerance,
   summarizeFlows,
   takahashiAlexander,
   toDayNumber,
   toDecimalString,
+  toDollars,
   trimFractionZeros,
   toSignedFlows,
   tvpi,
@@ -43,7 +53,16 @@ import {
   yieldToMaturity,
   yoyGrowth,
 } from './index.js';
-import type { CashFlow, FlowKind, TypedCashFlow } from './index.js';
+import { travels } from './decimal.js';
+import type {
+  CashFlow,
+  DistributionCharacter,
+  DistributionPart,
+  FlowKind,
+  FundFlow,
+  FundMark,
+  TypedCashFlow,
+} from './index.js';
 
 /** Unit and property tests for behavior the golden fixtures do not pin down. */
 
@@ -541,5 +560,564 @@ describe('credit', () => {
       frequency: 'semiannual',
     });
     expect(semi.flows.length).toBe(3);
+  });
+});
+
+describe('fund commitments (docs/08 section 13)', () => {
+  const CHARACTERS: readonly DistributionCharacter[] = [
+    'income',
+    'return_of_capital',
+    'realized_gain',
+    'other',
+  ];
+  /** Dollars and cents between two whole-dollar bounds. */
+  const money = (min: number, max: number): fc.Arbitrary<string> =>
+    fc.integer({ min: min * 100, max: max * 100 }).map((c) => D(String(c)).div(100).toFixed(2));
+  /** An approved flow of a commitment: a call or a fee paid, or a receipt booked whole or as a part. */
+  const fundFlow: fc.Arbitrary<FundFlow> = fc
+    .record({
+      day: fc.integer({ min: 0, max: 2500 }),
+      kind: fc.constantFrom<FlowKind>(
+        'contribution',
+        'contribution',
+        'distribution',
+        'distribution',
+        'recallable',
+        'fee',
+      ),
+      size: money(1, 40_000_000),
+      character: fc.constantFrom<DistributionCharacter | null>(null, ...CHARACTERS),
+    })
+    .map(({ day, kind, size, character }) => {
+      const received = kind === 'distribution' || kind === 'recallable';
+      return {
+        date: addDays('2018-01-01', day),
+        kind,
+        amount: received ? size : `-${size}`,
+        character: received ? character : null,
+      };
+    });
+  const total = (values: readonly (string | null)[]) =>
+    values.reduce((sum, value) => sum.plus(D(value ?? 'NaN')), D('0'));
+
+  it('the five character sums add up to what was distributed, whatever the flows', () => {
+    fc.assert(
+      fc.property(fc.array(fundFlow, { minLength: 1, maxLength: 14 }), (flows) => {
+        const account = commitmentAccount({
+          commitment: '50000000',
+          flows,
+          asOf: '2026-12-31',
+          marks: null,
+          exitDate: null,
+        });
+        const five = total([
+          account.incomeToDate,
+          account.returnOfCapitalToDate,
+          account.realisedGainToDate,
+          account.otherToDate,
+          account.notSplitToDate,
+        ]);
+        expect(five.eq(D(account.distributed ?? 'NaN'))).toBe(true);
+        expect(account.markReason).toBe('no_position');
+        expect(account.irrFlag).toBe('no_valuation');
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it('the characters are the four codes the record holds, and a flow with any other is refused, never left out of every sum', () => {
+    // The codes of the taxonomy and of a notice's parts (docs/03): one spelling, here and there.
+    expect(DISTRIBUTION_CHARACTERS).toEqual([
+      'income',
+      'return_of_capital',
+      'realized_gain',
+      'other',
+    ]);
+    const call: FundFlow = {
+      date: '2024-03-28',
+      kind: 'contribution',
+      amount: '-6000000.00',
+      character: null,
+    };
+    const marks: FundMark[] = [
+      { periodEnd: '2024-06-30', state: 'Locked', fairValue: '5900000.00' },
+      { periodEnd: '2025-06-30', state: 'Locked', fairValue: '6100000.00' },
+    ];
+    // The other spelling of the gain, a made-up code, an empty one and a label are all refused.
+    for (const unknown of ['realised_gain', 'capital_gain', '', 'Income']) {
+      const character = unknown as DistributionCharacter;
+      const flows: FundFlow[] = [
+        call,
+        { date: '2025-06-27', kind: 'distribution', amount: '120000.00', character },
+      ];
+      expect(() =>
+        commitmentAccount({
+          commitment: '40000000',
+          flows,
+          asOf: '2025-06-30',
+          marks,
+          exitDate: null,
+        }),
+      ).toThrow(CalcError);
+      expect(() =>
+        incomeYield({
+          quarterEnd: '2025-06-30',
+          flows,
+          marks,
+          windowQuarters: 4,
+          toleranceDays: 7,
+        }),
+      ).toThrow(CalcError);
+      expect(() =>
+        distributionParts('120000', '120000', [{ character, amount: '120000', recallable: '0' }]),
+      ).toThrow(CalcError);
+    }
+  });
+
+  it('whatever the flows, one character the record does not hold refuses the account and the yield', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fundFlow, { minLength: 0, maxLength: 8 }),
+        fc.integer({ min: 0, max: 8 }),
+        fc.string().filter((text) => !(CHARACTERS as readonly string[]).includes(text)),
+        fc.constantFrom<FlowKind>('distribution', 'recallable'),
+        (flows, at, unknown, kind) => {
+          const odd: FundFlow = {
+            date: '2019-06-28',
+            kind,
+            amount: '1000.00',
+            character: unknown as DistributionCharacter,
+          };
+          const withOdd = [...flows.slice(0, at), odd, ...flows.slice(at)];
+          expect(() =>
+            commitmentAccount({
+              commitment: '50000000',
+              flows: withOdd,
+              asOf: '2026-12-31',
+              marks: null,
+              exitDate: null,
+            }),
+          ).toThrow(CalcError);
+          expect(() =>
+            incomeYield({
+              quarterEnd: '2026-12-31',
+              flows: withOdd,
+              marks: [],
+              windowQuarters: 4,
+              toleranceDays: 7,
+            }),
+          ).toThrow(CalcError);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('a position realized by the date holds nothing: the value is 0, never its last mark, and the IRR ends with the cash', () => {
+    const flows: FundFlow[] = [
+      { date: '2021-01-01', kind: 'contribution', amount: '-1000000.00', character: null },
+      {
+        date: '2023-01-01',
+        kind: 'distribution',
+        amount: '1000000.00',
+        character: 'return_of_capital',
+      },
+      { date: '2023-01-01', kind: 'distribution', amount: '210000.00', character: 'realized_gain' },
+    ];
+    const marks: FundMark[] = [
+      { periodEnd: '2022-12-31', state: 'Locked', fairValue: '1150000.00' },
+    ];
+    const at = (asOf: string, exitDate: string | null, held: FundMark[] | null = marks) =>
+      commitmentAccount({ commitment: '1000000', flows, asOf, marks: held, exitDate });
+    // Realized on the as-of date and before it: 730 days at 1.21 times is 10% a year exactly.
+    for (const asOf of ['2023-01-01', '2023-03-31']) {
+      expect(at(asOf, '2023-01-01')).toMatchObject({
+        nav: '0',
+        navDate: null,
+        markReason: null,
+        dpi: '1.21',
+        rvpi: '0',
+        tvpi: '1.21',
+        irr: '0.1',
+        irrFlag: null,
+        realisedGainToDate: '210000',
+      });
+    }
+    // The day before the exit the position is held and its last Locked mark stands.
+    expect(at('2022-12-31', '2023-01-01')).toMatchObject({
+      nav: '1150000',
+      navDate: '2022-12-31',
+      markReason: null,
+      rvpi: '1.15',
+      tvpi: '1.15',
+    });
+    // Held (no exit on record): the mark stands as it always did.
+    expect(at('2023-03-31', null).nav).toBe('1150000');
+    // A realized position with no mark at all still holds nothing, with no reason to give.
+    expect(at('2023-03-31', '2023-01-01', [])).toMatchObject({ nav: '0', markReason: null });
+    // A commitment with no position has no value whatever the date says.
+    expect(at('2023-03-31', '2023-01-01', null)).toMatchObject({
+      nav: null,
+      markReason: 'no_position',
+      irrFlag: 'no_valuation',
+    });
+  });
+
+  it('a notice booked by its parts adds up to the notice, and moving what may be called again between characters moves no figure of the account', () => {
+    fc.assert(
+      fc.property(
+        fc.tuple(money(0, 9_000_000), money(0, 9_000_000), money(0, 9_000_000), money(0, 900_000)),
+        fc.integer({ min: 0, max: 3 }),
+        fc.integer({ min: 0, max: 3 }),
+        fc.integer({ min: 0, max: 100 }),
+        money(1_000_000, 60_000_000),
+        (amounts, from, to, pct, called) => {
+          const smaller = D(amounts[from] ?? '0').lt(D(amounts[to] ?? '0'))
+            ? D(amounts[from] ?? '0')
+            : D(amounts[to] ?? '0');
+          const again = smaller.times(pct).div(100).toFixed(2, 1);
+          const notice = total(amounts).toFixed(2);
+          const partsWith = (holder: number): DistributionPart[] =>
+            CHARACTERS.map((character, n) => ({
+              character,
+              amount: amounts[n] ?? '0',
+              recallable: n === holder ? again : '0',
+            }));
+          const accountOf = (holder: number) => {
+            const booked = distributionParts(notice, notice, partsWith(holder));
+            expect(booked.reason).toBeNull();
+            expect(total(booked.flows.map((f) => f.amount)).eq(D(notice))).toBe(true);
+            expect(booked.flows.every((f) => D(f.amount).gt(0) && f.character !== null)).toBe(true);
+            const flows: FundFlow[] = [
+              { date: '2023-02-01', kind: 'contribution', amount: `-${called}`, character: null },
+              ...booked.flows.map((f) => ({ date: '2024-05-15', ...f })),
+            ];
+            return commitmentAccount({
+              commitment: '75000000',
+              flows,
+              asOf: '2024-12-31',
+              marks: [],
+              exitDate: null,
+            });
+          };
+          const one = accountOf(from);
+          const other = accountOf(to);
+          for (const key of ['paidIn', 'distributed', 'recallable', 'unfunded', 'dpi'] as const)
+            expect(other[key]).toBe(one[key]);
+          expect(one.recallable).toBe(toDecimalString(D(again)));
+          expect(one.unfunded).toBe(toDecimalString(D('75000000').minus(called).plus(again)));
+          expect(one.distributed).toBe(toDecimalString(D(notice)));
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('scaling every flow and mark leaves the multiples, the IRR and the income yield where they were', () => {
+    fc.assert(
+      fc.property(
+        money(5_000_000, 40_000_000),
+        fc.array(
+          fc.record({
+            day: fc.integer({ min: 30, max: 1700 }),
+            size: money(10_000, 3_000_000),
+            character: fc.constantFrom<DistributionCharacter>(...CHARACTERS),
+            again: fc.boolean(),
+          }),
+          { maxLength: 5 },
+        ),
+        money(1_000_000, 50_000_000),
+        money(1_000_000, 50_000_000),
+        fc.integer({ min: 2, max: 900 }),
+        (called, received, opening, closing, k) => {
+          const build = (factor: number) => {
+            const by = (value: string) => D(value).times(factor).toFixed(2);
+            const flows: FundFlow[] = [
+              {
+                date: '2020-03-02',
+                kind: 'contribution',
+                amount: `-${by(called)}`,
+                character: null,
+              },
+              ...received.map(({ day, size, character, again }): FundFlow => ({
+                date: addDays('2020-03-02', day),
+                kind: again ? 'recallable' : 'distribution',
+                amount: by(size),
+                character,
+              })),
+            ];
+            const marks: FundMark[] = [
+              { periodEnd: '2023-12-31', state: 'Locked', fairValue: by(opening) },
+              { periodEnd: '2024-12-31', state: 'Locked', fairValue: by(closing) },
+            ];
+            return {
+              account: commitmentAccount({
+                commitment: by('60000000'),
+                flows,
+                asOf: '2024-12-31',
+                marks,
+                exitDate: null,
+              }),
+              income: incomeYield({
+                quarterEnd: '2024-12-31',
+                flows,
+                marks,
+                windowQuarters: 4,
+                toleranceDays: 7,
+              }),
+            };
+          };
+          const plain = build(1);
+          const scaled = build(k);
+          for (const key of ['dpi', 'rvpi', 'tvpi', 'irrFlag', 'navDate', 'markReason'] as const)
+            expect(scaled.account[key]).toBe(plain.account[key]);
+          expect(scaled.income.value).toBe(plain.income.value);
+          expect(scaled.income.reason).toBeNull();
+          expect(plain.account.irr === null).toBe(scaled.account.irr === null);
+          if (plain.account.irr !== null && scaled.account.irr !== null)
+            expect(D(plain.account.irr).minus(scaled.account.irr).abs().lte('1e-9')).toBe(true);
+          expect(scaled.account.unfunded).toBe(
+            toDecimalString(D(plain.account.unfunded ?? 'NaN').times(k)),
+          );
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  it('a statement that states our record agrees on every check, in every unit and at every share', () => {
+    const settings = {
+      rollForwardToleranceUsd: '1',
+      tieToleranceByUnit: { USD_K: '2500', USD_M: '25000', USD_B: '25000000' },
+    };
+    /** The places a statement prints in each unit: cents, whole thousands, two places, four places. */
+    const places = { USD: 2, USD_K: 0, USD_M: 2, USD_B: 4 } as const;
+    fc.assert(
+      fc.property(
+        fc.constantFrom('USD', 'USD_K', 'USD_M', 'USD_B' as const),
+        money(10_000_000, 900_000_000),
+        fc.integer({ min: 0, max: 100 }),
+        fc.integer({ min: 0, max: 100 }),
+        fc.integer({ min: 0, max: 100 }),
+        money(0, 900_000_000),
+        fc.option(fc.integer({ min: 1, max: 10_000 }), { nil: null }),
+        (unit, commitment, calledPct, backPct, againPct, priorClose, shareBp) => {
+          const paidIn = D(commitment).times(calledPct).div(100).toFixed(2);
+          const distributed = D(paidIn).times(backPct).div(100).toFixed(2);
+          const recallable = D(distributed).times(againPct).div(100).toFixed(2);
+          const ourUnfunded = D(commitment).minus(paidIn).plus(recallable);
+          const share = shareBp === null ? null : D(String(shareBp)).div(10_000).toString();
+          /** Our figure as the statement prints it: for the whole vehicle when it gives our share, in its unit. */
+          const stated = (ours: string): string => {
+            const whole = share === null ? D(ours) : D(ours).div(share);
+            const inUnit = whole.div(toDollars('1', unit)).toFixed(places[unit]);
+            return toDollars(inUnit, unit).toFixed();
+          };
+          const tieToleranceUsd = statementTieTolerance([unit], settings);
+          const checks = accountChecks(
+            {
+              beginningBalance: stated(priorClose),
+              contributionsToDate: stated(paidIn),
+              distributionsToDate: stated(distributed),
+              unfunded: stated(ourUnfunded.toFixed(2)),
+              share,
+            },
+            { commitment, paidIn, distributed, recallable, priorClose },
+            { tieToleranceUsd, contributionsTolerancePct: '0.02' },
+          );
+          expect(checks.notChecked).toBeNull();
+          expect(checks.opensAtPriorClose?.agrees).toBe(true);
+          expect(checks.distributionsToDate?.agrees).toBe(true);
+          expect(checks.unfunded?.agrees).toBe(true);
+          expect(checks.unfunded?.record).toBe(toDecimalString(ourUnfunded));
+          expect(checks.returnedCapital).toBeNull();
+        },
+      ),
+      { numRuns: 400 },
+    );
+  });
+
+  it('the percentage a statement is apart by carries the sign of the difference, also against a record below zero', () => {
+    fc.assert(
+      fc.property(
+        money(1_000_000, 90_000_000),
+        fc.integer({ min: 0, max: 130 }),
+        fc.integer({ min: -40_000_000, max: 40_000_000 }),
+        (commitment, calledPct, apartCents) => {
+          // Called up to 130% of the commitment: our unfunded runs from above zero to below it.
+          const paidIn = D(commitment).times(calledPct).div(100).toFixed(2);
+          const ours = D(commitment).minus(paidIn);
+          const stated = ours.plus(D(String(apartCents)).div(100)).toFixed(2);
+          const check = accountChecks(
+            {
+              beginningBalance: null,
+              contributionsToDate: null,
+              distributionsToDate: null,
+              unfunded: stated,
+              share: null,
+            },
+            { commitment, paidIn, distributed: '0', recallable: '0', priorClose: null },
+            { tieToleranceUsd: '1', contributionsTolerancePct: '0.02' },
+          ).unfunded;
+          expect(check).not.toBeNull();
+          const difference = D(check?.difference ?? 'NaN');
+          expect(difference.eq(D(stated).minus(ours))).toBe(true);
+          if (ours.isZero()) expect(check?.differencePct).toBeNull();
+          else {
+            const pct = D(check?.differencePct ?? 'NaN');
+            // Ten places can round a small share to nothing; it never points the other way.
+            expect(pct.isZero() || pct.isNegative() === difference.isNegative()).toBe(true);
+            expect(pct.abs().eq(D(travels(difference.div(ours).abs()) ?? 'NaN'))).toBe(true);
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+    // The over-called commitment of worked example 2: a statement that prints no unfunded
+    // commitment (0) is 427,000.00 above our record of -427,000.00, which is +100%, not -100%.
+    const over = accountChecks(
+      {
+        beginningBalance: null,
+        contributionsToDate: null,
+        distributionsToDate: null,
+        unfunded: '0',
+        share: null,
+      },
+      {
+        commitment: '31000000',
+        paidIn: '32427000',
+        distributed: '1000000',
+        recallable: '1000000',
+        priorClose: null,
+      },
+      { tieToleranceUsd: '1', contributionsTolerancePct: '0.02' },
+    ).unfunded;
+    expect(over).toMatchObject({ record: '-427000', difference: '427000', differencePct: '1' });
+  });
+
+  it('a pair is flagged exactly when it may be compared and is at or beyond the tolerance apart', () => {
+    const ratio = fc
+      .integer({ min: 0, max: 30_000 })
+      .map((n) => D(String(n)).div(10_000).toString());
+    fc.assert(
+      fc.property(
+        ratio,
+        ratio,
+        fc.constantFrom('our_account', 'whole_fund', null),
+        fc.constantFrom('gross_of_recallables', 'net_of_recallables', null),
+        fc.constantFrom('0', '125000.00', null),
+        (mine, theirs, performanceScope, recallablesBasis, recallable) => {
+          const beside = reportedBesideOurs(
+            { tvpi: mine, dpi: null, irr: mine, recallable },
+            { netTvpi: theirs, netDpi: theirs, netIrr: theirs, performanceScope, recallablesBasis },
+            { multiple: '0.02', irr: '0.01' },
+          );
+          const apart = D(mine).minus(theirs);
+          expect(beside.tvpi.difference).toBe(toDecimalString(apart));
+          expect(beside.irr.comparable).toBe(performanceScope === 'our_account');
+          expect(beside.tvpi.comparable).toBe(
+            performanceScope === 'our_account' &&
+              (recallablesBasis === 'gross_of_recallables' || recallable === '0'),
+          );
+          expect(beside.tvpi.differs).toBe(beside.tvpi.comparable ? apart.abs().gte('0.02') : null);
+          expect(beside.irr.differs).toBe(beside.irr.comparable ? apart.abs().gte('0.01') : null);
+          expect(beside.tvpi.reason === null).toBe(beside.tvpi.comparable);
+          // A figure we cannot work out is never flagged and never differenced.
+          expect(beside.dpi.difference).toBeNull();
+          expect(beside.dpi.differs).toBeNull();
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  it('a reported figure changes by current less prior, only against the quarter before on one basis', () => {
+    const quarterEnds = ['2023-12-31', '2024-03-31', '2024-06-30', '2024-09-30', '2024-12-31'];
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 4 }),
+        fc.integer({ min: 0, max: 4 }),
+        fc.integer({ min: -90_000, max: 90_000 }),
+        fc.integer({ min: -90_000, max: 90_000 }),
+        fc.constantFrom('at_cost', 'at_fair_value', null),
+        fc.constantFrom('at_cost', 'at_fair_value', null),
+        (was, now, before, after, priorBasis, basis) => {
+          const figure = (n: number, value: number, stated: string | null) => ({
+            periodEnd: quarterEnds[n] ?? '2024-12-31',
+            value: D(String(value)).div(10_000).toString(),
+            basis: stated,
+            definition: null,
+          });
+          const answer = reportedChange(figure(now, after, basis), figure(was, before, priorBasis));
+          if (basis !== priorBasis)
+            expect(answer).toEqual({ change: null, reason: 'series_break' });
+          else if (now - was !== 1)
+            expect(answer).toEqual({ change: null, reason: 'no_prior_quarter' });
+          else {
+            expect(answer.reason).toBeNull();
+            const rebuilt = D(answer.change ?? 'NaN').plus(D(String(before)).div(10_000));
+            expect(rebuilt.eq(D(String(after)).div(10_000))).toBe(true);
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  it('net of cash, a quarter with no cash is the plain change, and cash alone is no gain or loss', () => {
+    fc.assert(
+      fc.property(
+        money(1, 900_000_000),
+        money(0, 900_000_000),
+        money(0, 90_000_000),
+        money(0, 90_000_000),
+        (begin, end, paidIn, paidOut) => {
+          const still = netValueChange({ end, begin, contributions: '0', distributions: '0' });
+          // The plain change as it travels (docs/08 section 1), as the Python twin of this
+          // property compares it: a fall too small for ten places is a plain zero.
+          expect(still.change).toBe(travels(valueChange(end, begin)));
+          // The mark moved by exactly the cash: called in and paid out, nothing gained or lost.
+          const moved = D(begin).plus(paidIn).minus(paidOut).toFixed(2);
+          const flat = netValueChange({
+            end: moved,
+            begin,
+            contributions: paidIn,
+            distributions: paidOut,
+          });
+          expect(flat).toEqual({ gainLoss: '0', change: '0' });
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  it('net of cash, a move too small for ten places is a plain zero, whichever way the mark moved', () => {
+    // Two cents on 900,000,000.00 is 0.0000000000222: nothing at ten places. The gain or loss
+    // keeps its sign and its cents; the change is "0" and never "-0", which the plain change
+    // rendered without being held first would be for the fall.
+    const fall = { end: '899999999.98', begin: '900000000.00' };
+    expect(netValueChange({ ...fall, contributions: '0', distributions: '0' })).toEqual({
+      gainLoss: '-0.02',
+      change: '0',
+    });
+    expect(toDecimalString(valueChange(fall.end, fall.begin))).toBe('-0');
+    expect(travels(valueChange(fall.end, fall.begin))).toBe('0');
+    expect(
+      netValueChange({
+        end: '900000000.00',
+        begin: '899999999.98',
+        contributions: '0',
+        distributions: '0',
+      }),
+    ).toEqual({ gainLoss: '0.02', change: '0' });
+    // Five cents is the first fall that shows: 0.0000000000556 is 0.0000000001 at ten places.
+    expect(
+      netValueChange({
+        end: '899999999.95',
+        begin: '900000000.00',
+        contributions: '0',
+        distributions: '0',
+      }),
+    ).toEqual({ gainLoss: '-0.05', change: '-0.0000000001' });
   });
 });

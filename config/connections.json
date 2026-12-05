@@ -1,0 +1,254 @@
+{
+  "_note": "The one registry of connections (decision 0028, D1). Every system Portfolio Beach reads from or writes to has one entry here: what it is for, the switch that stops it, the data clearance gate its real data needs, and every way it can be filled, with the settings, hosts, permissions, licence and steps of each. It holds names and words only, never a value. The contract is packages/contracts/src/connections.ts. An installation chooses an implementation with PB_CONNECTION_<KEY>; it cannot change this file.",
+  "settings": {
+    "probeTimeoutMs": 5000,
+    "checkEveryMinutes": 15,
+    "staleAfterMinutes": 45,
+    "testCooldownSeconds": 30,
+    "historyShown": 20,
+    "defaultResilience": {
+      "timeoutMs": 8000,
+      "retries": 2,
+      "breakerFailures": 5,
+      "breakerResetMs": 30000
+    },
+    "switchOffLimit": 3
+  },
+  "connections": [
+    {
+      "key": "sign_in",
+      "name": "Sign-in",
+      "purpose": "Who a person is and which roles they hold.",
+      "group": "microsoft",
+      "slot": "identity",
+      "killSwitch": "adapter.identity",
+      "critical": true,
+      "gate": "G0",
+      "check": { "sendsContent": false },
+      "whenOff": "Nobody can sign in, and every signed-in page answers that sign-in is closed.",
+      "default": "mock_picker",
+      "resilience": null,
+      "implementations": [
+        {
+          "id": "mock_picker",
+          "kind": "mock",
+          "built": true,
+          "label": "Stand-in list of made-up people",
+          "settings": [],
+          "auth": "none",
+          "hosts": [],
+          "permissions": []
+        },
+        {
+          "id": "entra",
+          "kind": "real",
+          "built": false,
+          "label": "Microsoft work accounts",
+          "notBuiltReason": "The checks of a Microsoft sign-in are not built yet.",
+          "settings": [
+            {
+              "env": "PB_ENTRA_TENANT_ID",
+              "words": "The firm's tenant, by its id",
+              "secret": false
+            },
+            {
+              "env": "PB_ENTRA_AUDIENCE",
+              "words": "The service's own registration, by its id",
+              "secret": false
+            },
+            {
+              "env": "PB_ENTRA_SCOPE",
+              "words": "The name of the product's own permission",
+              "secret": false
+            },
+            {
+              "env": "PB_ENTRA_SPA_CLIENT_ID",
+              "words": "The web app's registration, by its id",
+              "secret": false
+            }
+          ],
+          "auth": "none",
+          "hosts": ["login.microsoftonline.com"],
+          "permissions": [
+            {
+              "api": "Portfolio Beach",
+              "name": "access_as_user",
+              "type": "delegated",
+              "sentence": "Use Portfolio Beach as the person who signed in, with the roles IT gave them.",
+              "adminConsent": false,
+              "why": "The service answers only a signed-in person.",
+              "ifRefused": "The person cannot sign in."
+            },
+            {
+              "api": "Microsoft sign-in",
+              "name": "openid",
+              "type": "delegated",
+              "sentence": "Sign the person in with their work account.",
+              "adminConsent": false,
+              "why": "A Microsoft sign-in starts with it.",
+              "ifRefused": "The person cannot sign in."
+            },
+            {
+              "api": "Microsoft sign-in",
+              "name": "profile",
+              "type": "delegated",
+              "sentence": "See the person's name and the user name of their account.",
+              "adminConsent": false,
+              "why": "A person's record here is made from the name and address in their sign-in.",
+              "ifRefused": "The sign-in arrives with no name and is refused as incomplete."
+            }
+          ],
+          "connectSteps": [
+            {
+              "who": "it_admin",
+              "text": "Create the two app registrations in the firm's tenant (the identity template does this)."
+            },
+            {
+              "who": "it_admin",
+              "text": "Give each person, or their group, a role of the product (the install's access step does this for the groups in the values file). A person must be a direct member of the group: a group inside the group does not count. Giving a role to a group needs Microsoft Entra ID P1 or P2."
+            }
+          ]
+        }
+      ],
+      "licence": "Giving a role to a group, in place of to each person, needs Microsoft Entra ID P1 or P2.",
+      "delivery": null,
+      "connectSteps": [{ "who": "platform_admin", "text": "Open Connections and test Sign-in." }],
+      "runbooks": ["connection-check", "sign-in-close", "sign-in-reopen"]
+    },
+    {
+      "key": "documents",
+      "name": "Document store",
+      "purpose": "Where received documents are kept and read from.",
+      "group": "files",
+      "slot": "documents",
+      "killSwitch": "adapter.documents",
+      "critical": false,
+      "gate": "G3",
+      "check": { "sendsContent": false },
+      "whenOff": "No document can be opened, uploaded or read for extraction.",
+      "default": "stand_in",
+      "resilience": {
+        "timeoutMs": 8000,
+        "retries": 2,
+        "breakerFailures": 5,
+        "breakerResetMs": 30000
+      },
+      "implementations": [
+        {
+          "id": "stand_in",
+          "kind": "mock",
+          "built": true,
+          "label": "Stand-in on made-up files",
+          "sourceSystem": "local_folder",
+          "settings": [],
+          "auth": "none",
+          "hosts": [],
+          "permissions": []
+        },
+        {
+          "id": "mounted_folder",
+          "kind": "real",
+          "built": false,
+          "label": "Mounted file share",
+          "notBuiltReason": "Waits for Microsoft sign-in, which is built first: a real folder is never read behind a stand-in sign-in.",
+          "sourceSystem": "file_share",
+          "settings": [
+            {
+              "env": "PB_DOCUMENT_ROOT",
+              "words": "Folder of the file share",
+              "secret": false
+            }
+          ],
+          "auth": "managed_identity",
+          "hosts": [],
+          "permissions": []
+        },
+        {
+          "id": "sharepoint_site",
+          "kind": "real",
+          "built": false,
+          "label": "A SharePoint site",
+          "notBuiltReason": "Needs a tenant to build and test against.",
+          "hosts": ["graph.microsoft.com"],
+          "permissions": [
+            {
+              "api": "Microsoft Graph",
+              "name": "Sites.Selected",
+              "type": "delegated",
+              "sentence": "Read and write files in the one site IT names, and no other.",
+              "adminConsent": false,
+              "why": "Documents kept where the team already keeps them.",
+              "ifRefused": "Documents stay on the file share."
+            }
+          ],
+          "connectSteps": [
+            {
+              "who": "it_admin",
+              "text": "Grant the app the write role on the one site. This is a separate step from agreeing to the permission, and Microsoft requires whoever makes the grant to hold full control of all sites."
+            }
+          ]
+        },
+        {
+          "id": "none",
+          "kind": "absent",
+          "built": true,
+          "label": "Nothing connected",
+          "settings": [],
+          "auth": "none",
+          "hosts": [],
+          "permissions": []
+        }
+      ],
+      "licence": null,
+      "delivery": {
+        "from": "People upload in the product. The document collection service places its exports here.",
+        "signsInAs": "An identity IT gives that service, with write access to this share only.",
+        "networkPath": "The share's private endpoint, from the firm's network."
+      },
+      "connectSteps": [
+        {
+          "who": "it_admin",
+          "text": "Create the share and mount it for the service (the install does this)."
+        },
+        {
+          "who": "it_admin",
+          "text": "Give the document collection service its own identity on the share."
+        },
+        {
+          "who": "platform_admin",
+          "text": "Open Connections, test Document store, then switch it on."
+        }
+      ],
+      "runbooks": ["connection-check", "connection-switch-off"]
+    },
+    {
+      "key": "power_bi",
+      "name": "Power BI",
+      "purpose": "Reports and charts in Power BI, read from Portfolio Beach's reporting views.",
+      "group": "microsoft",
+      "slot": null,
+      "killSwitch": null,
+      "critical": false,
+      "gate": "G3",
+      "check": null,
+      "whenOff": null,
+      "default": null,
+      "resilience": null,
+      "implementations": [
+        {
+          "id": "reporting_views",
+          "kind": "real",
+          "built": false,
+          "label": "Power BI reading the reporting views",
+          "notBuiltReason": "The views Power BI would read are not built yet. Connecting it also needs the firm's Power BI licences, a data gateway into the private network and a tenant to test against.",
+          "hosts": [],
+          "permissions": []
+        }
+      ],
+      "licence": "Power BI Pro or Premium Per User for each person who opens a report, or a capacity of F64 or larger. A data gateway on the virtual network needs a capacity.",
+      "delivery": null,
+      "connectSteps": [],
+      "runbooks": []
+    }
+  ]
+}

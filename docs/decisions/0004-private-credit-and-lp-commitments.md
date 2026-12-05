@@ -21,3 +21,5 @@ Phase 0 schema and the synthetic generator include the credit tables and LP comm
 SEC-2.1 (new Restricted columns classified), SEC-5.2 (client entitlements now key off `lp_commitment`), SEC-9.6 (new calculations under golden tests)
 ## Verification
 Formulas follow standard private credit practice (current yield, YTM as XIRR of contractual flows, coverage and leverage through the tranche, LTV, DSCR). Each has a golden fixture and null-case tests in `packages/calc` and the Python cross-check.
+## Later decisions
+- 0027 (2026-12-02): most private credit work is a commitment to a credit fund run by an outside manager, which is a fund commitment (`deal_type.primary_fund` with the fund's strategy saying credit); the credit tables and the deal type of this record are kept as built, for direct loans only, and `deal_type.private_credit` is labelled "Direct loan".

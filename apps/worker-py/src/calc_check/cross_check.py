@@ -13,7 +13,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, cast
 
-from calc_check import CTX, credit, fit, marks, multiples, pme, rollup
+from calc_check import CTX, credit, fit, fund, marks, multiples, pme, rollup
 from calc_check import attribution as attr
 from calc_check import bridge as vc
 from calc_check import suggestion as sg
@@ -176,6 +176,29 @@ def check_case(case: dict[str, Any]) -> list[str]:
         problems.extend(uw.differences(before, ts["previousQuarterEnd"], "previousQuarterEnd"))
         apart = marks.quarters_between(inp["from"], inp["quarterEnd"])
         problems.extend(uw.differences(apart, ts["quartersFrom"], "quartersFrom"))
+    elif kind == "distribution_parts":
+        booked = fund.distribution_parts(inp["noticeAmount"], inp["fundedAmount"], inp["parts"])
+        problems.extend(uw.differences(booked, ts, "flows"))
+    elif kind == "fund_account":
+        # The IRR travels at ten places like every other figure and is compared to the last one.
+        problems.extend(uw.differences(fund.commitment_account(inp), ts["account"], "account"))
+        earned = fund.income_yield(inp, inp["windowQuarters"], inp["toleranceDays"])
+        problems.extend(uw.differences(earned, ts["incomeYield"], "incomeYield"))
+    elif kind == "reported_beside":
+        beside = fund.reported_beside_ours(inp["ours"], inp["reported"], inp["tolerance"])
+        problems.extend(uw.differences(beside, ts, "beside"))
+    elif kind == "account_checks":
+        settings = inp["settings"]
+        edge = sg.tie_tolerance(inp["units"], settings)
+        problems.extend(uw.differences(sg.travels(edge), ts["tieToleranceUsd"], "tie tolerance"))
+        checks = fund.account_checks(
+            inp["statement"], inp["record"], str(edge), settings["contributionsTolerancePct"]
+        )
+        problems.extend(uw.differences(checks, ts["checks"], "checks"))
+    elif kind == "fund_changes":
+        moved = fund.reported_change(inp["current"], inp["prior"])
+        problems.extend(uw.differences(moved, ts["change"], "change"))
+        problems.extend(uw.differences(fund.net_value_change(inp["net"]), ts["net"], "net"))
     else:
         problems.append(f"unknown kind {kind}")
     return problems

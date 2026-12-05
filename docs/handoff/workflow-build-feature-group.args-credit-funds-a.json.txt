@@ -1,0 +1,20 @@
+{
+ "key": "credit-funds-a",
+ "title": "Outside credit funds first, direct loans second (the owner's direction of 2026-11-25)",
+ "spec": "/home/user/Portfolio-Beach/docs/handoff/spec-credit-funds.md",
+ "base": "8a8a99c",
+ "slicesSection": "section 6 (\"Slices, in build order\")",
+ "testsSection": "section 8 (\"Risks, and how each is tested\")",
+ "scope": "Group A only, slices S1 to S5: the thin path, one commitment, one quarter, from statement to mark to page. Slices S6 to S25 (groups B to E) are NOT part of this run: nobody starts them, and their absence is not a defect. The spec asks for every gate of docs/handoff/README.md section 6 at the end of each group: the verifier runs them after the builders, and a builder runs the gates its own slices touch.",
+ "notes": "NOTES FOR THIS RUN:\n- Baselines, measured on 2026-12-02 on commit 2f3b7ca (the last commit that changes code; the commits after it change documents only): pnpm exec vitest run 292 files and 5,991 tests; pnpm test:calc 175 tests in 8 files, 59 Python tests, cross-check 680 cases with 0 mismatches; pnpm test:rls 1,811 tests; pnpm test:workflows 370 tests; pnpm test:evals 16 tests; pnpm check:classification 1,043 columns; pnpm openapi:generate 95 paths; the preview probe 239 passed; the whole browser suite 78 passed; the site 41 tests and 75 checks. Do not run the baseline again: these are the counts the spec's opening note asks for, and where a slice must leave a count unchanged, compare with these.\n- The public practice the spec rests on is in docs/handoff/practice-credit-funds.md. Every source in it was read through search summaries, never the primary document, and this session cannot fetch them. So: a field list, a transaction type or a date that the spec or the notes take from a public standard is kept in config where the spec puts it, and no code comment, document or page says the product follows a named standard's template. The decision record says once, plainly, that these names were not checked against the primary documents.\n- Decision record 0025 (the register of decided questions) is not in the repository. The spec's opening note says what to do about the questions that overlap it.\n- The session log entry, the handoff and the roadmap lines for this run are written by a later agent of this run. A builder still writes every document its own slice names (S1 names many).\n- Another agent may be reading the repository at the same time for a while (it writes nothing in it). The machine has four processors: run heavy commands one at a time.",
+ "groups": [
+  {
+   "label": "A1 (S1 to S3): the record, calculations part one, the commitment's position",
+   "slices": "slices S1, S2 and S3 (the first three of Group A)"
+  },
+  {
+   "label": "A2 (S4 and S5): a fund position read like a position, its statement suggests its mark, its page",
+   "slices": "slices S4 and S5 (the last two of Group A)"
+  }
+ ]
+}

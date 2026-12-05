@@ -206,6 +206,8 @@ export async function startSuggestionKit(
       nextQuarter: string;
     }) => Record<string, StatementSpec>;
     crafted?: readonly CraftedPosition[];
+    /** Documents a test built itself, written beside the set as they are. */
+    documents?: (dataset: SyntheticDataset) => readonly SyntheticDocument[];
   } = {},
 ): Promise<SuggestionKit> {
   const crafted = options.crafted ?? [];
@@ -222,7 +224,10 @@ export async function startSuggestionKit(
     );
   const h = await startHarness({
     enableFlags: ['ai.extraction'],
-    extraDocuments: (dataset) => [...build(dataset).values()],
+    extraDocuments: (dataset) => [
+      ...build(dataset).values(),
+      ...(options.documents?.(dataset) ?? []),
+    ],
   });
   for (const position of crafted) await writeCrafted(h, position);
   const written = build(h.dataset);

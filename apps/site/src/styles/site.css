@@ -670,11 +670,15 @@ figcaption {
   gap: clamp(20px, 2.4vw, 28px);
   min-width: 0;
 }
-/* Further screenshots of the same area: two smaller ones side by side under the first. */
+/* Further screenshots of the same area: two smaller ones side by side under the first. With an
+   odd number the first of them takes the whole row, so no cell is left empty. */
 .feature-more {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(16px, 2vw, 24px);
+}
+.feature-more > :first-child:nth-last-child(odd) {
+  grid-column: 1 / -1;
 }
 .feature-more .shot {
   border-radius: var(--radius-sm);
@@ -695,14 +699,16 @@ figcaption {
   font-size: 15px;
   line-height: 1.5;
 }
+/* A list point: a hairline in the rule colour. Not a dash in the accent, the bullet of a
+   generated landing page. */
 .points li::before {
   content: '';
   position: absolute;
   left: 2px;
-  top: 0.68em;
-  width: 12px;
-  height: 2px;
-  background: var(--pb-accent);
+  top: 0.75em;
+  width: 10px;
+  height: 1px;
+  background: var(--pb-border-strong);
 }
 /* What is planned: a list under a rule, each one a dot and its state, then its name. */
 .roadmap {
@@ -1036,8 +1042,10 @@ figcaption {
   }
 }
 @media (max-width: 960px) {
+  /* The menu button never gives up its width: on a phone it is the only way to the sections. */
   .menu-toggle {
     display: inline-grid;
+    flex: none;
     order: 3;
   }
   .site-header-inner {
@@ -1187,6 +1195,19 @@ figcaption {
   .site-footer-inner {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+/* On the narrowest phones the header's name gives way to the mark, so the menu button keeps its
+   room. The link keeps the name for a screen reader, hidden the way .visually-hidden hides text.
+   Only the header: the footer has room, so its name stays. */
+@media (max-width: 400px) {
+  .site-header .wordmark > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

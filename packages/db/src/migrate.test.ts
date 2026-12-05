@@ -677,6 +677,111 @@ describe('migrations', () => {
     expect(added[0]?.n).toBe(0);
   });
 
+  it('0024: who submitted a reporting package, and the reviewer the record refuses (decision 0024, SEC-5.6)', async () => {
+    const columns = await handle.query<{ type: string; nullable: string }>(
+      "select data_type as type, is_nullable as nullable from information_schema.columns where table_schema = 'rpt' and table_name = 'package' and column_name = 'submitted_by'",
+    );
+    // Null until the package is submitted, and on every package from before the column.
+    expect(columns).toEqual([{ type: 'uuid', nullable: 'YES' }]);
+    const checks = await handle.query<{ name: string }>(
+      "select conname as name from pg_constraint where conrelid = 'rpt.package'::regclass and contype = 'c' and conname like 'package_reviewer_%' order by 1",
+    );
+    expect(checks.map((c) => c.name)).toEqual([
+      'package_reviewer_not_generator',
+      'package_reviewer_not_submitter',
+    ]);
+    // No policy changed: who reads, prepares and moves a package is what migration 0019 said.
+    const policies = await handle.query<{ policyname: string }>(
+      "select policyname from pg_policies where schemaname = 'rpt' and tablename = 'package' order by 1",
+    );
+    expect(policies.map((p) => p.policyname)).toEqual([
+      'move_package',
+      'prepare_package',
+      'read_entitled',
+    ]);
+  });
+
+  it('0025: the position of a pooled commitment, its guard, its wall and the four labels (decision 0027)', async () => {
+    const columns = await handle.query<{ type: string; nullable: string }>(
+      "select data_type as type, is_nullable as nullable from information_schema.columns where table_schema = 'core' and table_name = 'commitment' and column_name = 'position_id'",
+    );
+    // Null on every commitment from before the column, and on one with no position.
+    expect(columns).toEqual([{ type: 'uuid', nullable: 'YES' }]);
+    // One position is named by one commitment at most, and it is a position on record.
+    const constraints = await handle.query<{ name: string; def: string }>(
+      "select conname as name, pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'core.commitment'::regclass and conname like 'commitment_position_id_%' order by 1",
+    );
+    expect(constraints).toEqual([
+      {
+        name: 'commitment_position_id_fkey',
+        def: 'FOREIGN KEY (position_id) REFERENCES core.investment(id)',
+      },
+      { name: 'commitment_position_id_key', def: 'UNIQUE (position_id)' },
+    ]);
+    // The guard runs before a commitment is written with a position, and again when the client,
+    // the vehicle or the fund of a commitment changes. It runs with the rights of the writer.
+    const triggers = await handle.query<{ def: string }>(
+      "select pg_get_triggerdef(oid) as def from pg_trigger where tgrelid = 'core.commitment'::regclass and tgname = 'commitment_position_guard'",
+    );
+    expect(triggers).toHaveLength(1);
+    expect(triggers[0]?.def).toContain(
+      'BEFORE INSERT OR UPDATE OF position_id, client_id, vehicle_id, sponsor_fund_id ON core.commitment FOR EACH ROW',
+    );
+    const guard = await handle.query<{ definer: boolean }>(
+      "select p.prosecdef as definer from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'core' and p.proname = 'commitment_position_guard'",
+    );
+    expect(guard).toEqual([{ definer: false }]);
+    // The other side of the rule: a position a commitment names keeps the three facts the guard
+    // judged. It too runs with the rights of the writer, who reads the commitment of any position
+    // the write policy admits (every table it would read as a definer is under forced security).
+    const positionSide = await handle.query<{ def: string; definer: boolean }>(
+      `select pg_get_triggerdef(t.oid) as def, p.prosecdef as definer
+       from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+       where t.tgrelid = 'core.investment'::regclass and t.tgname = 'investment_commitment_guard'`,
+    );
+    expect(positionSide).toHaveLength(1);
+    expect(positionSide[0]?.def).toContain(
+      'BEFORE UPDATE OF deal_type, vehicle_id, sponsor_fund_id ON core.investment FOR EACH ROW',
+    );
+    expect(positionSide[0]?.definer).toBe(false);
+    // The read policy keeps the client rule of migration 0006 and gains the wall of the position;
+    // the write policies are the ones migration 0006 made.
+    const policies = await handle.query<{ policyname: string; cmd: string; qual: string }>(
+      "select policyname, cmd, coalesce(qual, '') as qual from pg_policies where schemaname = 'core' and tablename = 'commitment' order by 1",
+    );
+    expect(policies.map((p) => `${p.policyname}:${p.cmd}`)).toEqual([
+      'read_visible:SELECT',
+      'write_delete:DELETE',
+      'write_insert:INSERT',
+      'write_update:UPDATE',
+    ]);
+    const read = policies.find((p) => p.policyname === 'read_visible')?.qual ?? '';
+    expect(read).toContain('pb.is_authenticated()');
+    expect(read).toContain('client_id IS NULL');
+    expect(read).toContain('pb.sees_all_clients()');
+    expect(read).toContain('pb.entitled_client(client_id)');
+    expect(read).toContain('position_id IS NULL');
+    expect(read).toContain("pb.can_see_walled('investment'::text, position_id)");
+    for (const p of policies.filter((x) => x.policyname !== 'read_visible'))
+      expect(p.qual, p.policyname).not.toContain('position_id');
+    // History keeps the whole row as an image, so it holds the column with no change of its own.
+    const history = await handle.query<{ col: string; type: string }>(
+      "select column_name as col, data_type as type from information_schema.columns where table_schema = 'core' and table_name = 'commitment_history' and column_name = 'row_image'",
+    );
+    expect(history).toEqual([{ col: 'row_image', type: 'jsonb' }]);
+    // The four labels (codes unchanged). The strategy of a credit fund keeps its own label.
+    const labels = await handle.query<{ code: string; label: string }>(
+      "select code, label from core.taxonomy_term where code in ('deal_type.primary_fund', 'deal_type.private_credit', 'vehicle_type.private_credit', 'valuation_method.par_plus_accrued', 'strategy.credit') order by code",
+    );
+    expect(labels).toEqual([
+      { code: 'deal_type.primary_fund', label: 'Fund commitment' },
+      { code: 'deal_type.private_credit', label: 'Direct loan' },
+      { code: 'strategy.credit', label: 'Private credit' },
+      { code: 'valuation_method.par_plus_accrued', label: 'Par plus accrued (direct loan)' },
+      { code: 'vehicle_type.private_credit', label: 'Credit vehicle' },
+    ]);
+  });
+
   it('0023: valuation suggestions, their method and their switch (decision 0023)', async () => {
     const enums = await handle.query<{ labels: string }>(`
       select string_agg(e.enumlabel, ',' order by e.enumsortorder) as labels

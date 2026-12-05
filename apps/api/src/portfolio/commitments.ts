@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { flowKindOf, summarizeFlows, unfunded } from '@pb/calc';
-import type { TypedCashFlow } from '@pb/calc';
+import { commitmentAccount, flowKindOf, summarizeFlows, unfunded } from '@pb/calc';
+import type { FundMark, TypedCashFlow } from '@pb/calc';
 import type { FundCommitmentRow } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -58,19 +58,51 @@ async function loadCommitmentFlows(
   return out;
 }
 
+/** Every valuation version of a set of positions, by position: the marks rule 13.2 reads the latest Locked one from. */
+async function loadPositionMarks(
+  tx: Tx,
+  positionIds: readonly string[],
+): Promise<Map<string, FundMark[]>> {
+  const out = new Map<string, FundMark[]>();
+  if (positionIds.length === 0) return out;
+  const rows = await tx
+    .select({
+      investmentId: schema.valuation.investmentId,
+      periodEnd: schema.valuation.periodEnd,
+      state: schema.valuation.state,
+      fairValue: schema.valuation.fairValue,
+    })
+    .from(schema.valuation)
+    .where(inArray(schema.valuation.investmentId, [...positionIds]))
+    .orderBy(asc(schema.valuation.periodEnd), asc(schema.valuation.version));
+  for (const { investmentId, ...mark } of rows) {
+    const list = out.get(investmentId);
+    if (list === undefined) out.set(investmentId, [mark]);
+    else list.push(mark);
+  }
+  return out;
+}
+
 /**
  * Vehicle-to-fund commitments the caller can see (core.commitment under RLS: pooled rows for
- * every authenticated user, client-directed rows for callers entitled to that client, SEC-5.2),
- * narrowed by an optional condition over the commitment, its vehicle, sponsor fund or sponsor,
- * with what the approved commitment-keyed cash flows on or before the as-of date say was called,
- * distributed and recalled, and the unfunded balance from @pb/calc (docs/08 section 2). The one
- * loader behind the vehicle detail, the commitments board and the sponsor 360.
+ * every authenticated user, client-directed rows for callers entitled to that client, SEC-5.2; a
+ * commitment that names a position only for whoever may see that position, SEC-5.3), narrowed by
+ * an optional condition over the commitment, its vehicle, sponsor fund or sponsor, with what the
+ * approved commitment-keyed cash flows on or before the as-of date say was called, distributed
+ * and recalled, and the unfunded balance from @pb/calc (docs/08 section 2). The one loader behind
+ * the vehicle detail, the commitments board and the sponsor 360.
  *
  * A commitment without an approved flow on or before the as-of date is not calculable: its four
  * figures are null, never 0 (docs/06 section 3), the same rule as a position's invested capital.
  * The numbers are shown as recorded: a commitment called beyond its amount (the equalization
  * scenario books its call to a primary commitment) reads as over-called. Ordered by vehicle,
  * sponsor, fund and client name (pooled rows first), then id, so a response is byte-stable.
+ *
+ * Our value in the fund (decision 0027: D3) is the latest Locked mark of the commitment's
+ * position on or before the as-of date, by rule 13.2 of docs/08 (commitmentAccount), and 0 once
+ * that position is realized. Where there is none the row says why: the commitment has no position yet, it is a client's separate account
+ * (no mark is kept for one yet, D4: the one reason the rule does not know, since it is a fact of
+ * the record and not of the arithmetic), or its position has no Locked mark by the date.
  */
 export async function loadCommitmentRows(
   tx: Tx,
@@ -90,20 +122,29 @@ export async function loadCommitmentRows(
       sponsorFundName: schema.sponsorFund.name,
       vintage: schema.sponsorFund.vintage,
       strategy: schema.sponsorFund.strategy,
+      clientId: c.clientId,
       clientName: schema.client.name,
       amount: c.amount,
       commitmentDate: c.commitmentDate,
+      positionId: c.positionId,
+      investmentNumber: schema.investment.investmentNumber,
+      positionExitDate: schema.investment.exitDate,
     })
     .from(c)
     .innerJoin(schema.vehicle, eq(schema.vehicle.id, c.vehicleId))
     .innerJoin(schema.sponsorFund, eq(schema.sponsorFund.id, c.sponsorFundId))
     .innerJoin(schema.sponsor, eq(schema.sponsor.id, schema.sponsorFund.sponsorId))
     .leftJoin(schema.client, eq(schema.client.id, c.clientId))
+    .leftJoin(schema.investment, eq(schema.investment.id, c.positionId))
     .where(and(lte(c.commitmentDate, asOf), where));
   const flows = await loadCommitmentFlows(
     tx,
     rows.map((r) => r.id),
     asOf,
+  );
+  const marks = await loadPositionMarks(
+    tx,
+    rows.flatMap((r) => (r.positionId === null ? [] : [r.positionId])),
   );
   return rows
     .sort(
@@ -114,10 +155,34 @@ export async function loadCommitmentRows(
         compareClientName(a.clientName, b.clientName) ||
         compareText(a.id, b.id),
     )
-    .map((r) => {
+    .map(({ clientId, positionExitDate, ...r }) => {
       const typed = flows.get(r.id);
+      // The value and why there is none are rule 13.2's; the flows play no part in either. A
+      // position realized by the date holds nothing, as its own page and every pooled NAV say.
+      const account = commitmentAccount({
+        commitment: r.amount,
+        flows: [],
+        asOf,
+        marks: r.positionId === null ? null : (marks.get(r.positionId) ?? []),
+        exitDate: positionExitDate ?? null,
+      });
+      const marked = {
+        nav: account.nav,
+        navDate: account.navDate,
+        markReason:
+          clientId !== null && r.positionId === null
+            ? ('client_directed' as const)
+            : account.markReason,
+      };
       if (typed === undefined) {
-        return { ...r, called: null, distributed: null, recallable: null, unfunded: null };
+        return {
+          ...r,
+          called: null,
+          distributed: null,
+          recallable: null,
+          unfunded: null,
+          ...marked,
+        };
       }
       const summary = summarizeFlows(typed);
       return {
@@ -126,6 +191,7 @@ export async function loadCommitmentRows(
         distributed: str(summary.distributions),
         recallable: str(summary.recallable),
         unfunded: str(unfunded(r.amount, summary.contributions, summary.recallable)),
+        ...marked,
       };
     });
 }

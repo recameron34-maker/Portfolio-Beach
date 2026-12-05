@@ -15,6 +15,12 @@ const webPort = Number(process.env.PB_E2E_WEB_PORT ?? 5174);
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
+  // An assertion waits 5 seconds by default. On a shared machine (several agents, each with its
+  // own servers) a full page load through the Vite dev server can take longer than that, and a
+  // journey then fails on the first assertion after a page.goto with nothing wrong in the app.
+  // Outside CI an assertion waits up to 15 seconds; what it asserts is unchanged, and one that
+  // holds returns at once. CI runs one suite on a runner of its own and keeps the default.
+  expect: { timeout: process.env.CI ? 5_000 : 15_000 },
   fullyParallel: false,
   workers: 1,
   retries: 0,

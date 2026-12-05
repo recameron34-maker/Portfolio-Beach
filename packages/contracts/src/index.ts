@@ -12,4 +12,6 @@ export * from './routes-underwriting.js';
 export * from './lock.js';
 export * from './row-version.js';
 export * from './idempotency.js';
+export * from './connections.js';
+export * from './clearance.js';
 export { routePathMatcher } from './route.js';
