@@ -4,7 +4,8 @@
 // play and have a poster, every brochure link must return a PDF, every page must ask search
 // engines not to list it unless the site is switched to findable, axe must find no serious or
 // critical issue on each page in the light and the dark theme, nothing may scroll sideways on
-// a phone, and the header's menu button must keep its size inside the view at 390 and 360 pixels.
+// a phone, the header's menu button must keep its size inside the view at 390 and 360 pixels, and
+// the footer must still show the name there.
 // One line per check, a summary, and a non-zero exit on any failure.
 //
 // With --artifact it checks the private preview build (apps/site/dist-artifact) instead: the
@@ -685,6 +686,16 @@ for (const target of PAGES)
           box === null
             ? 'not shown'
             : `${Math.round(box.width)} by ${Math.round(box.height)} at x ${Math.round(box.x)}`,
+        );
+        // The header's name gives way to the mark on the narrowest phones. The footer has room,
+        // so its name must still show there.
+        const footerName = await page.locator('.wordmark-footer > span').boundingBox();
+        check(
+          `${target.name}, ${theme}, ${view.name}: the footer still shows the name`,
+          footerName !== null && footerName.width >= 40 && footerName.height >= 10,
+          footerName === null
+            ? 'not shown'
+            : `${Math.round(footerName.width)} by ${Math.round(footerName.height)}`,
         );
         const opened = await menu.click({ timeout: 5_000 }).then(
           () => true,

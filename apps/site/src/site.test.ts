@@ -629,6 +629,17 @@ describe('the look (decision 0026)', () => {
     expect(linkedFiles(lost)).toEqual([]);
   });
 
+  it('hides the name only in the header on the narrowest phones, never in the footer', () => {
+    // The footer's wordmark has the same mark and name, so a bare .wordmark rule would hide its
+    // name too, where there is room for it.
+    expect(page).toContain('<p class="wordmark wordmark-footer">');
+    const narrow = /@media \(max-width: 400px\)\s*\{([\s\S]*?)\n\}/.exec(SITE_CSS)?.[1] ?? '';
+    expect(narrow).toContain('.site-header .wordmark > span');
+    const selectors = [...narrow.matchAll(/([^{}]+)\{/g)].map((m) => (m[1] ?? '').trim());
+    expect(selectors.length).toBeGreaterThan(0);
+    for (const selector of selectors) expect(selector).toMatch(/^\.site-header /);
+  });
+
   it('rounds nothing into a pill: a full radius only on a dot', () => {
     expect(SITE_CSS).not.toMatch(/border-radius\s*:\s*999px/);
     for (const [, body] of SITE_CSS.matchAll(/\{([^{}]*border-radius\s*:\s*50%[^{}]*)\}/g))
