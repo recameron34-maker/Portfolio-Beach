@@ -1,14 +1,16 @@
 // Takes the screenshots the site and the brochures show, from the interactive preview: one page
 // session walked as the mock user who holds the role for each screen, at 1440 by 900 with a device
-// scale factor of 2, light theme. Each shot is written as WebP at two widths (2880 and 1440 pixels)
-// with a manifest beside them. Output: media/screens/, which is committed (the host's build cannot
-// run a browser), so only shots that the page or a brochure shows are taken.
+// scale factor of 2, light theme. Each shot is written as WebP at two widths (2880 and 1440 pixels),
+// and the hero's lead shot at 720 and 960 pixels as well, for phones (lib/shot-widths.mjs), with a
+// manifest beside them. Output: media/screens/, which is committed (the host's build cannot run a
+// browser), so only shots that the page or a brochure shows are taken.
 //
 //   node scripts/capture-screens.mjs [--only name,name]   (a partial run keeps the other entries)
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchChromium } from './lib/browser.mjs';
 import { chooseBaseCase } from './lib/choose-shots.mjs';
+import { SMALLER_WIDTHS } from './lib/shot-widths.mjs';
 import {
   MEDIA_DIR,
   previewAsOf,
@@ -450,6 +452,14 @@ for (const shot of shots) {
   const small = await toWebp(shot.png, VIEWPORT.width, 0.9);
   writeFileSync(join(OUT, `${shot.name}-2x.webp`), large);
   writeFileSync(join(OUT, `${shot.name}.webp`), small);
+  // Smaller files for a phone, at the small file's quality (scripts/lib/shot-widths.mjs).
+  const smaller = [];
+  for (const width of SMALLER_WIDTHS[shot.name] ?? []) {
+    const file = `${shot.name}-${width}.webp`;
+    const bytes = await toWebp(shot.png, width, 0.9);
+    writeFileSync(join(OUT, file), bytes);
+    smaller.push({ width, file, bytes: bytes.length });
+  }
   entries.set(shot.name, {
     name: shot.name,
     width: VIEWPORT.width,
@@ -458,6 +468,7 @@ for (const shot of shots) {
     file2x: `${shot.name}-2x.webp`,
     bytes: small.length,
     bytes2x: large.length,
+    ...(smaller.length === 0 ? {} : { smaller }),
   });
 }
 const manifest = {

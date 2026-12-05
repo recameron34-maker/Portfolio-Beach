@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { chooseBaseCase } from '../scripts/lib/choose-shots.mjs';
 import type { UnderwritingAnswer } from '../scripts/lib/choose-shots.mjs';
+import { SMALLER_WIDTHS } from '../scripts/lib/shot-widths.mjs';
 import { contrast, tokenSets, tokensCss } from '../scripts/lib/tokens.mjs';
 import * as content from './content/site.js';
 import { demoAddress, fragmentFiles, toFragment } from './render/artifact.js';
@@ -340,6 +341,38 @@ describe('the page', () => {
     expect(strings(content.TOUR).some((text) => text.includes(term))).toBe(true);
     expect(page).toContain(`<span class="nowrap">${term}</span>`);
     expect(page.split(`<span class="nowrap">${term}</span>`).join('')).not.toContain(term);
+  });
+
+  it('fetches the opening picture first, and offers a phone its smaller files', () => {
+    const lead = content.OVERVIEW.heroShot.name;
+    expect(SMALLER_WIDTHS[lead]).toEqual([720, 960]);
+    const withSmaller = media();
+    const shot = withSmaller.screens.get(lead);
+    if (shot === undefined) throw new Error('the fixture has the lead shot');
+    withSmaller.screens.set(lead, {
+      ...shot,
+      smaller: [
+        { width: 720, file: `${lead}-720.webp` },
+        { width: 960, file: `${lead}-960.webp` },
+      ],
+    });
+    const rendered = renderPage(withSmaller);
+    const images = [...rendered.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]);
+    const opening = images.filter((img) => img.includes(`media/screens/${lead}.webp`));
+    expect(opening).toHaveLength(1);
+    expect(opening[0]).toContain(
+      `srcset="media/screens/${lead}-720.webp 720w, media/screens/${lead}-960.webp 960w, media/screens/${lead}.webp 1440w, media/screens/${lead}-2x.webp 2880w"`,
+    );
+    expect(opening[0]).toContain('loading="eager"');
+    expect(opening[0]).toContain('fetchpriority="high"');
+    // Every other picture waits until it is near, at no raised priority (the lightbox's empty
+    // image has no file until a shot is opened).
+    const others = images.filter((img) => img !== opening[0] && /\ssrc="/.test(img));
+    expect(others.length).toBeGreaterThan(10);
+    for (const img of others) {
+      expect(img).toContain('loading="lazy"');
+      expect(img).not.toContain('fetchpriority');
+    }
   });
 
   it('fails with the script to run when a screenshot is missing', () => {

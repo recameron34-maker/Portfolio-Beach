@@ -58,7 +58,10 @@ function eyebrow(text: string): Markup {
   return html`<p class="eyebrow">${text}</p>`;
 }
 
-/** A screenshot from the media folder at two widths. A click opens the large one. */
+/**
+ * A screenshot from the media folder at two widths, and smaller ones where the manifest has them.
+ * A click opens the large one. The eager one is the opening's picture: it is fetched first.
+ */
 function screenshot(
   media: Media,
   name: string,
@@ -71,6 +74,12 @@ function screenshot(
       `the screenshot "${name}" is not in media/screens/manifest.json: run scripts/capture-screens.mjs`,
     );
   const base = 'media/screens';
+  const widths = [
+    ...(shot.smaller ?? []),
+    { width: shot.width, file: shot.file },
+    { width: shot.width * 2, file: shot.file2x },
+  ];
+  const eager = options.eager === true;
   return html`<a
     class="shot"
     href="${base}/${shot.file2x}"
@@ -79,12 +88,13 @@ function screenshot(
   >
     <img
       src="${base}/${shot.file}"
-      srcset="${base}/${shot.file} ${shot.width}w, ${base}/${shot.file2x} ${shot.width * 2}w"
+      srcset="${widths.map((w) => `${base}/${w.file} ${w.width}w`).join(', ')}"
       sizes="${options.sizes}"
       width="${shot.width}"
       height="${shot.height}"
       alt="${alt}"
-      loading="${options.eager === true ? 'eager' : 'lazy'}"
+      loading="${eager ? 'eager' : 'lazy'}"
+      ${eager ? html`fetchpriority="high"` : null}
       decoding="async"
     />
   </a>`;
