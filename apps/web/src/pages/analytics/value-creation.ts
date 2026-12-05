@@ -394,7 +394,7 @@ export function nextSort(current: SortState, key: SortKey): SortState {
   return { key, direction: TEXT_KEYS.has(key) ? 'ascending' : 'descending' };
 }
 
-/** "2 private credit positions": the deal types the views leave out, as the response counts them. */
+/** "2 direct loan positions": the deal types the views leave out, as the response counts them. */
 export function leftOutText(leftOut: ValueCreation['leftOut']): string | null {
   if (leftOut.length === 0) return null;
   const parts = leftOut.map((l) => `${l.count} ${l.label.toLowerCase()}`);

@@ -25,7 +25,11 @@ import type { AppRole } from '../roles.js';
  * re-underwriting on the walled one, each with two plan points; the valuation suggestions
  * (migration 0023): an approved capital account statement for the next quarter on each
  * investment, with the Open suggestion it gave, and on the open investment the report-based
- * suggestion that one replaced. Loaded as the owner, outside RLS.
+ * suggestion that one replaced; the position of a pooled commitment (migration 0025): a second
+ * fund of the same sponsor, a credit fund, with the company that stands for it, a walled fund
+ * position in it, the pooled commitment that names that position, and one notice and one cash
+ * flow keyed by that commitment, so all four must stay inside the wall. Loaded as the owner,
+ * outside RLS.
  */
 export const ids = {
   users: {
@@ -153,6 +157,15 @@ export const ids = {
   suggestionOpenReplaced: 'e0000000-0000-4000-8000-000000000007',
   suggestionOpen: 'e0000000-0000-4000-8000-000000000008',
   suggestionWalled: 'e0000000-0000-4000-8000-000000000009',
+  // The position of a pooled commitment (migration 0025). The fund position is walled through
+  // the fixture wall, so the commitment that names it, and the notice and the cash flow keyed by
+  // that commitment, are read by the wall member and the system actor only.
+  sponsorFundCredit: 'f0000000-0000-4000-8000-000000000001',
+  companyFundStandIn: 'f0000000-0000-4000-8000-000000000002',
+  investmentFundWalled: 'f0000000-0000-4000-8000-000000000003',
+  commitmentFundWalled: 'f0000000-0000-4000-8000-000000000004',
+  capitalNoticeFundWalled: 'f0000000-0000-4000-8000-000000000005',
+  cashFlowFundWalled: 'f0000000-0000-4000-8000-000000000006',
 } as const;
 
 /** The synthetic bank details every fixture wire instruction carries, encrypted with the prototype key. */
@@ -413,5 +426,24 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
         '{"inputs": [{"key": "ending_capital_balance", "value": "31200000", "periodEnd": "2024-09-30", "source": {"kind": "document", "id": "${ids.documentWalledStatement}", "page": 1}, "edited": false}]}',
         '${ids.documentWalledStatement}', '${ids.extractionRunWalledStatement}', 1, '{${u.operations2}}', '1', 'mock', 'fixture');
     commit;
+  `);
+  // The position of a pooled commitment (migration 0025): a commitment of the vehicle to a credit
+  // fund, carried as a fund position that is walled. The company stands for the fund, as the
+  // product writes it. The notice and the cash flow name the commitment and no investment, so
+  // they are read through the commitment and follow the wall of its position.
+  await handle.exec(`
+    insert into core.sponsor_fund (id, sponsor_id, name, canonical_name, vintage, strategy) values
+      ('${ids.sponsorFundCredit}', '${ids.sponsor}', 'Harborlight Credit Fund II', 'harborlight credit fund ii', 2024, 'strategy.credit');
+    insert into core.portfolio_company (id, name, canonical_name, description) values
+      ('${ids.companyFundStandIn}', 'Harborlight Credit Fund II', 'harborlight credit fund ii', 'Stands for the fund in a fund commitment.');
+    insert into core.investment (id, investment_number, vehicle_id, portfolio_company_id, sponsor_fund_id, sponsor_id, deal_type, entry_date) values
+      ('${ids.investmentFundWalled}', 'INV-0003', '${ids.vehicle}', '${ids.companyFundStandIn}', '${ids.sponsorFundCredit}', '${ids.sponsor}', 'deal_type.primary_fund', '2024-03-28');
+    insert into core.walled_record (wall_id, entity, entity_id) values ('${ids.wall}', 'investment', '${ids.investmentFundWalled}');
+    insert into core.commitment (id, vehicle_id, sponsor_fund_id, client_id, amount, commitment_date, position_id) values
+      ('${ids.commitmentFundWalled}', '${ids.vehicle}', '${ids.sponsorFundCredit}', null, 12000000, '2024-03-28', '${ids.investmentFundWalled}');
+    insert into mon.capital_notice (id, notice_type, vehicle_id, investment_id, commitment_id, issue_date, due_date, amount) values
+      ('${ids.capitalNoticeFundWalled}', 'notice_type.capital_call', '${ids.vehicle}', null, '${ids.commitmentFundWalled}', '2024-09-10', '2024-09-24', 1200000);
+    insert into mon.cash_flow (id, investment_id, commitment_id, flow_date, flow_type, amount, status) values
+      ('${ids.cashFlowFundWalled}', null, '${ids.commitmentFundWalled}', '2024-04-15', 'flow_type.contribution', -1800000, 'record_status.approved');
   `);
 }

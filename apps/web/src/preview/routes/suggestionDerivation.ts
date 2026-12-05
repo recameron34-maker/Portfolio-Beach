@@ -56,7 +56,7 @@ import type {
 } from '@pb/workflows';
 import type { Recordings } from '../fixtures.js';
 import { ensureValuations, readAny, valuesOfRun } from '../state.js';
-import type { SimActor, SimRun, SimSuggestion } from '../state.js';
+import type { SimActor, SimNotice, SimRun, SimSuggestion } from '../state.js';
 import { SYSTEM_ACTOR, canOpen, flagEnabled, recordActivity } from './common.js';
 import type { SimContext } from './common.js';
 
@@ -78,7 +78,8 @@ import type { SimContext } from './common.js';
  * - its valuation versions from the session's valuations (every recorded version, with the
  *   Drafts, locks and reopens of the session laid over them);
  * - its approved cash flows from the recorded one-pager, with the flows a reconciled capital
- *   notice of the session wrote;
+ *   notice of the session wrote; a fund commitment's position is called and paid through its
+ *   commitment, so the notices that name the commitment of its one-pager count as its own;
  * - its approved quarters from the book, with the quarters an approved report run of the
  *   session promoted laid over them, each naming the run it came from;
  * - the approved runs and their decided values from the session.
@@ -187,40 +188,71 @@ export function versionsOf(ctx: SimContext, investmentId: string): PositionVersi
     .sort((a, b) => byText(a.periodEnd, b.periodEnd) || b.version - a.version);
 }
 
-interface ApprovedFlow {
+export interface ApprovedFlow {
   date: string;
   flowType: string;
   amount: string;
 }
 
-/** The recorded flows of each position, read once per set of recordings (they never change). */
-const recordedFlows = new WeakMap<Recordings, Map<string, ApprovedFlow[]>>();
+/** What the recorded one-pager of a position gives the derivation: its flows and its commitment. */
+interface RecordedPosition {
+  flows: ApprovedFlow[];
+  /** The commitment that names the position, for a fund commitment's position; null otherwise. */
+  commitmentId: string | null;
+}
+
+/** The recorded part of each position, read once per set of recordings (it never changes). */
+const recordedPositions = new WeakMap<Recordings, Map<string, RecordedPosition>>();
+
+/**
+ * The approved cash flows the reconciled notices of this session wrote for a position, each
+ * notice once: those keyed by the position and, for a fund commitment's position, those keyed by
+ * the commitment that names it (a notice on a commitment carries no position), as the API reads
+ * a position's flows (loadPositionFlows).
+ */
+export function sessionFlowsOf(
+  notices: Iterable<Pick<SimNotice, 'row' | 'cashFlows'>>,
+  investmentId: string,
+  commitmentId: string | null,
+): ApprovedFlow[] {
+  return [...notices]
+    .filter(
+      ({ row }) =>
+        row.investmentId === investmentId ||
+        (commitmentId !== null && row.commitmentId === commitmentId),
+    )
+    .flatMap((notice) => notice.cashFlows.filter((flow) => flow.status === APPROVED))
+    .map(({ date, flowType, amount }) => ({ date, flowType, amount }));
+}
 
 /**
  * The approved cash flows of a position: those of its recorded one-pager (the API lists the
- * approved ones), whoever recorded it, and the flow a reconciled capital notice of this session
- * wrote.
+ * approved ones, a fund position's read through its commitment), whoever recorded it, and the
+ * flows the reconciled capital notices of this session wrote for it.
  */
 function approvedFlowsOf(ctx: SimContext, investmentId: string): ApprovedFlow[] {
-  let cache = recordedFlows.get(ctx.recordings);
+  let cache = recordedPositions.get(ctx.recordings);
   if (cache === undefined) {
     cache = new Map();
-    recordedFlows.set(ctx.recordings, cache);
+    recordedPositions.set(ctx.recordings, cache);
   }
   let recorded = cache.get(investmentId);
   if (recorded === undefined) {
-    recorded =
-      readAny(
-        ctx.recordings,
-        `/api/v1/investments/${encodeURIComponent(investmentId)}`,
-        investmentDetail,
-      )?.cashFlows ?? [];
+    const onePager = readAny(
+      ctx.recordings,
+      `/api/v1/investments/${encodeURIComponent(investmentId)}`,
+      investmentDetail,
+    );
+    recorded = {
+      flows: onePager?.cashFlows ?? [],
+      commitmentId: onePager?.commitmentId ?? null,
+    };
     cache.set(investmentId, recorded);
   }
-  const session = [...(ctx.state.notices?.values() ?? [])]
-    .filter((notice) => notice.row.investmentId === investmentId)
-    .flatMap((notice) => notice.cashFlows.filter((flow) => flow.status === APPROVED));
-  return [...recorded, ...session];
+  return [
+    ...recorded.flows,
+    ...sessionFlowsOf(ctx.state.notices?.values() ?? [], investmentId, recorded.commitmentId),
+  ];
 }
 
 /** An approved quarter of the record with the run it names as its source. */

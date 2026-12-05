@@ -52,7 +52,17 @@ const REALIZED: InvestmentDirectoryEntry = {
   exitDate: '2024-09-30',
   isActive: false,
 };
-const DIRECTORY = [MERIDIAN, CREDIT, REALIZED];
+/** The position of a commitment to an outside fund: the company named is the fund. */
+const FUND: InvestmentDirectoryEntry = {
+  ...MERIDIAN,
+  id: '30000000-0000-4000-8000-000000000021',
+  investmentNumber: 'INV-0021',
+  companyName: 'Samphire Direct Lending Fund II',
+  canonicalName: 'samphire direct lending fund ii',
+  aliases: [],
+  dealType: 'deal_type.primary_fund',
+};
+const DIRECTORY = [MERIDIAN, CREDIT, REALIZED, FUND];
 const GUARDS = [{ nameA: 'Meridian Data Partners', nameB: 'Meridian Data Partners II' }];
 
 type RowOverrides = Omit<Partial<AccountingRow>, 'figures'> & {
@@ -368,6 +378,44 @@ describe('the accounting import rules (docs/04 M2)', () => {
   it('covers every rule with a failing case', () => {
     const covered = new Set(cases.map(([id]) => id));
     for (const rule of ACCOUNTING_RULES) expect(covered.has(rule.id), rule.id).toBe(true);
+  });
+
+  it('XREF-05 refuses every position that is not an equity deal type, in the words of its kind (decision 0027)', () => {
+    const fund = context({
+      investmentNumber: 'INV-0021',
+      companyName: 'Samphire Direct Lending Fund II',
+    });
+    expect(ids(fund)).toContain('XREF-05');
+    expect(messageOf(fund, 'XREF-05')).toBe(
+      'INV-0021 is a fund commitment; its value comes from its capital account statement',
+    );
+    // A direct loan reads as it always did.
+    const loan = context({ investmentNumber: 'INV-0013', companyName: 'Summit Services Co' });
+    expect(messageOf(loan, 'XREF-05')).toBe(
+      'INV-0013 is a private credit position; its figures belong in credit performance, not here',
+    );
+    // The three equity deal types pass, and so does a row that links to nothing.
+    for (const dealType of [
+      'deal_type.co_invest_equity',
+      'deal_type.cv_single_asset',
+      'deal_type.cv_multi_asset',
+    ]) {
+      const r = row();
+      const ctx = context();
+      const equity = { ...ctx, link: linkInvestment(r, [{ ...MERIDIAN, dealType }], GUARDS) };
+      expect(ids(equity)).not.toContain('XREF-05');
+    }
+    expect(ids(context({ investmentNumber: 'INV-9999', companyName: null }))).not.toContain(
+      'XREF-05',
+    );
+    // A deal type the list of equity types does not hold is refused too, in plain words.
+    const other = {
+      ...context(),
+      link: linkInvestment(row(), [{ ...MERIDIAN, dealType: 'deal_type.another' }], GUARDS),
+    };
+    expect(messageOf(other, 'XREF-05')).toBe(
+      'INV-0001 is not an equity or CV position; quarterly performance does not apply to it',
+    );
   });
 
   it('reads a sponsor closing a few days early as the quarter it reports for', () => {

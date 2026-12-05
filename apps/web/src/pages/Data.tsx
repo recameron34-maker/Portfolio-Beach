@@ -79,10 +79,10 @@ export function DataHealthPage(): ReactNode {
       <PageHeader title="Data health" meta={<>As of {formatDate(h.asOf)}</>} />
       <TabNav label="Admin" items={ADMIN_TABS} />
       <Card>
-        {/* The probe and the browser tests wait on this id, which once named a strip of tiles. */}
+        {/* The probe and the browser tests wait on this id. */}
         <CheckList
           label="Data checks"
-          testId="data-health-tiles"
+          testId="data-health-checks"
           rows={[...dataCheckRows(h), ownershipRow(h.vehiclesWithOwnershipGap, checked)]}
         />
       </Card>

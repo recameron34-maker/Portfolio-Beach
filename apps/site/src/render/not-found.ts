@@ -1,11 +1,48 @@
 /**
  * The 404 page. A static host serves it at whatever address was not found, so it cannot rely on
  * a relative URL: it carries its own small stylesheet inline, loads nothing else, and its one link
- * goes to the site's base path (the root unless PB_SITE_BASE says otherwise at build time).
+ * goes to the site's base path (the root unless PB_SITE_BASE says otherwise at build time). Its tab
+ * icon travels inside it too: without one the browser asks for /favicon.ico, which is not there,
+ * and the host answers that with this page again.
+ *
+ * Its type is the product's own (decision 0026). A font file at an address would be one more
+ * thing a host must serve from the right place, so the two weights the page uses travel inside
+ * it, as data: the regular and the semibold Latin files of the web app (apps/web/src/app/fonts,
+ * declared for the tool and the site in apps/web/src/app/fonts.css), about 43 KB before encoding.
  */
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { NOT_FOUND, SITE } from '../content/site.js';
+import { renderFavicon } from './favicon.js';
 import { html, trusted } from './html.js';
 import { mark } from './mark.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const REPO = join(here, '..', '..', '..', '..');
+const FONTS = join(REPO, 'apps', 'web', 'src', 'app', 'fonts');
+
+/** The first family of the brand's UI stack (config/brand.json): the one the bundled files are. */
+function uiFamily(): string {
+  const brand = JSON.parse(readFileSync(join(REPO, 'config', 'brand.json'), 'utf8')) as {
+    fonts: { ui: string[] };
+  };
+  return brand.fonts.ui[0] ?? 'sans-serif';
+}
+
+/** The two weights the page sets (text, and the heading, the name and the button), as data. */
+function faces(): string {
+  const family = uiFamily();
+  return [
+    { weight: 400, file: 'IBMPlexSans-Regular-Latin1.woff2' },
+    { weight: 600, file: 'IBMPlexSans-SemiBold-Latin1.woff2' },
+  ]
+    .map(
+      ({ weight, file }) =>
+        `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(data:font/woff2;base64,${readFileSync(join(FONTS, file)).toString('base64')}) format('woff2')}`,
+    )
+    .join('\n');
+}
 
 const CSS = `
 *,*::before,*::after{box-sizing:border-box}
@@ -24,6 +61,11 @@ a:focus-visible{outline:2px solid var(--pb-accent);outline-offset:2px}
 footer{padding:24px 16px 28px;border-top:1px solid var(--pb-border);color:var(--pb-muted);font-size:14px;text-align:center}
 footer p{margin:0 auto;max-width:70ch;color:inherit}
 `;
+
+/** The tab icon (src/render/favicon.ts) as data, so the page asks for no file. */
+function iconData(): string {
+  return `data:image/svg+xml;base64,${Buffer.from(renderFavicon()).toString('base64')}`;
+}
 
 /** The base path without the slashes at either end, cut in loops (no pattern to backtrack). */
 function withoutEdgeSlashes(path: string): string {
@@ -55,7 +97,8 @@ export function renderNotFound(tokens: string, base: string): string {
     <title>${NOT_FOUND.title}</title>
     <meta name="robots" content="noindex" />
     <meta name="color-scheme" content="light dark" />
-    <style>${trusted(tokens).value}${CSS}</style>
+    <link rel="icon" type="image/svg+xml" href="${iconData()}" />
+    <style>${trusted(tokens).value}${faces()}${CSS}</style>
   </head>
   <body>
     ${body.value}

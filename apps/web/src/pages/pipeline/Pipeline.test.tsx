@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { clearTaxonomyLabels, registerTaxonomyLabels } from '../../lib/format.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import {
@@ -8,6 +9,7 @@ import {
   opportunityPageFixture,
   opportunityRows,
   PIPE_PATHS,
+  taxonomyFixture,
 } from '../../test/fixtures-pipeline.js';
 import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -36,6 +38,7 @@ describe('pipeline board', () => {
     cleanup();
     vi.restoreAllMocks();
     navigate.mockClear();
+    clearTaxonomyLabels();
   });
 
   it('shows one column per live stage in docs/18 order, a card per deal, and Closed and Passed as a table', async () => {
@@ -166,12 +169,15 @@ describe('pipeline board', () => {
   });
 
   it('filters the board by deal type and deal lead over the loaded page', async () => {
+    // The shell registers the taxonomy's labels before a page renders (useTaxonomyLabels), so the
+    // filter names a deal type as the taxonomy does: a direct loan, not a label made from its code.
+    registerTaxonomyLabels(taxonomyFixture().domains.flatMap((d) => d.terms));
     mockApi(routes(['viewer']));
     renderWithQuery(<PipelinePage />);
     await screen.findByTestId('pipeline-board');
     expect(screen.getByText('9 of 9 deals')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('combobox', { name: 'Deal type' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Private credit' }, TIMEOUT));
+    await userEvent.click(await screen.findByRole('option', { name: 'Direct loan' }, TIMEOUT));
     expect(await screen.findByText('1 of 9 deals')).toBeInTheDocument();
     expect(screen.getByTestId(`opportunity-card-${OPP_ID.screening}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`opportunity-card-${OPP_ID.diligence}`)).toBeNull();

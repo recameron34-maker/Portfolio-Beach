@@ -15,6 +15,7 @@ from calc_check import bridge as vc
 from calc_check import (
     credit,
     fit,
+    fund,
     liquidity,
     marks,
     multiples,
@@ -361,6 +362,116 @@ def _statement_mark(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None
         _fail_on(uw.differences(mark, want["mark"], f"case {n}"))
 
 
+def _fund_commitment_account(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+    settings = inp["settings"]
+    answers = {
+        "parts": [
+            fund.distribution_parts(c["noticeAmount"], c["fundedAmount"], c["parts"])
+            for c in inp["parts"]
+        ],
+        "accounts": [fund.commitment_account(c) for c in inp["accounts"]],
+        "yields": [
+            fund.income_yield(c, settings["incomeYieldQuarters"], settings["toleranceDays"])
+            for c in inp["yields"]
+        ],
+        "beside": [
+            fund.reported_beside_ours(c["ours"], c["reported"], settings["reportedTolerance"])
+            for c in inp["beside"]
+        ],
+        "changes": [fund.reported_change(c["current"], c["prior"]) for c in inp["changes"]],
+        "netChanges": [_net_change(c) for c in inp["netChanges"]],
+        "refused": [_fund_refuses(c, settings) for c in inp["refused"]],
+    }
+    assert set(answers) == set(exp)
+    for name, mine in answers.items():
+        _fail_on(uw.differences(mine, exp[name], name))
+
+
+def _fund_refuses(case: dict[str, Any], settings: dict[str, Any]) -> bool:
+    """True when the rule a case names refuses it with the package's own error."""
+    try:
+        if case["rule"] == "account":
+            fund.commitment_account(case)
+        elif case["rule"] == "yield":
+            fund.income_yield(case, settings["incomeYieldQuarters"], settings["toleranceDays"])
+        else:
+            fund.distribution_parts(case["noticeAmount"], case["fundedAmount"], case["parts"])
+    except fund.FundError:
+        return True
+    return False
+
+
+def _net_change(case: dict[str, Any]) -> dict[str, Any]:
+    """The change net of cash, beside the plain change of the mark it is judged in place of."""
+    end, begin = case["end"], case["begin"]
+    plain = None
+    if end is not None and begin is not None and Fraction(begin) != 0:
+        plain = sg.travels((Fraction(end) - Fraction(begin)) / Fraction(begin))
+    return {**fund.net_value_change(case), "plainChange": plain}
+
+
+_STATEMENT_BALANCE_LINES = (
+    "beginningBalance",
+    "contributionsInPeriod",
+    "distributionsInPeriod",
+    "netGainLoss",
+    "endingBalance",
+)
+
+
+def _statement_account_checks(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+    settings = inp["settings"]
+    for n, (case, want) in enumerate(zip(inp["cases"], exp["results"], strict=True), start=1):
+        read = case["lines"]
+        dollars: dict[str, str | None] = {
+            key: None
+            if line is None
+            else str(units.to_dollars(Decimal(line["value"]), line["unit"]))
+            for key, line in read.items()
+        }
+        # Rule 12.1 ties the five balance lines by their own units; rule 13.5 takes the coarsest
+        # unit any line of the statement was read in.
+        balance_units = [
+            read[key]["unit"] for key in _STATEMENT_BALANCE_LINES if read[key] is not None
+        ]
+        every_unit = [line["unit"] for line in read.values() if line is not None]
+        edge = sg.tie_tolerance(balance_units, settings)
+        check_edge = sg.tie_tolerance(every_unit, settings)
+        mark = sg.statement_mark(
+            {
+                **{key: dollars[key] for key in (*_STATEMENT_BALANCE_LINES, "contributionsToDate")},
+                "share": case["share"],
+            },
+            case["record"]["paidIn"],
+            str(edge),
+            settings["contributionsTolerancePct"],
+        )
+        checks = fund.account_checks(
+            {
+                "beginningBalance": dollars["beginningBalance"],
+                "contributionsToDate": dollars["contributionsToDate"],
+                "distributionsToDate": dollars["distributionsToDate"],
+                "unfunded": dollars["unfunded"],
+                "share": case["share"],
+            },
+            case["record"],
+            str(check_edge),
+            settings["contributionsTolerancePct"],
+        )
+        mine = {
+            "tieToleranceUsd": sg.travels(edge),
+            "checkToleranceUsd": sg.travels(check_edge),
+            "mark": {
+                "value": mark["value"],
+                "reason": mark["reason"],
+                "ties": mark["ties"],
+                "contributionsDiffer": mark["contributionsCheck"]["differs"],
+            },
+            "checks": checks,
+        }
+        _fail_on(uw.differences(mine, want, f"case {n}"))
+
+
 def _suggested_mark(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
     flag = inp["varianceFlag"]
     answers = {
@@ -514,6 +625,8 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "plan_tracking": _plan_tracking,
     "underwriting_comparison": _underwriting,
     "statement_mark": _statement_mark,
+    "fund_commitment_account": _fund_commitment_account,
+    "statement_account_checks": _statement_account_checks,
     "suggested_mark": _suggested_mark,
     "reference_marks": _reference_marks,
     "credit_yield": _credit_yield,

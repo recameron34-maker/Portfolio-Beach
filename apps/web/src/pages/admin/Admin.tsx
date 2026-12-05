@@ -294,7 +294,7 @@ export function HealthPage(): ReactNode {
     <>
       <PageHeader
         title="Integration health"
-        meta="Readiness of the database and every adapter, with the kill switch for each integration"
+        meta="Readiness of the database and every adapter, and the integration switches"
         actions={
           ready.data !== undefined ? (
             <Badge tone={ready.data.status === 'ok' ? 'good' : 'bad'}>
@@ -367,9 +367,12 @@ export function HealthPage(): ReactNode {
             </TableWrap>
           )
         ) : null}
+        {/* True until every switch stops its adapter's calls (decision 0028, D6): nothing reads
+            these six yet. When that is built, this sentence and its test change together. */}
         <p className="pb-meta">
-          Off stops the integration at once. Platform admins change these under Flags, with a
-          reason; the switches for the assistant and AI processing are there too.
+          Switching one off is recorded and shown here, but does not stop the integration yet.
+          Platform admins change these under Flags, with a reason; the switches for the assistant
+          and AI processing are there too.
         </p>
       </Card>
     </>

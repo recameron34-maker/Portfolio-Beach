@@ -203,11 +203,12 @@ export function timelineEntries(
       text: `${labelOf(f.flowType)} of ${formatMoneyM(f.amount)}`,
       rank: i,
     })),
+    // The row's kind already says Valuation and its date is the quarter: the text says neither.
     ...detail.valuations.map((v): TimelineEntry => ({
       key: `valuation-${v.periodEnd}-${v.version}`,
       date: v.periodEnd,
       kind: 'Valuation',
-      text: `Valuation ${formatDate(v.periodEnd)} v${v.version}: ${humanizeState(v.state)}`,
+      text: `Version ${v.version}: ${humanizeState(v.state)}`,
       rank: v.version,
     })),
     ...notices.map((n, i): TimelineEntry => ({

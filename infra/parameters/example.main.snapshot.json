@@ -1,0 +1,29 @@
+{
+  "predictedResources": [
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pb-example",
+      "type": "Microsoft.Resources/resourceGroups",
+      "name": "rg-pb-example",
+      "apiVersion": "2024-03-01",
+      "location": "example-region"
+    },
+    {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pb-example/providers/Microsoft.OperationalInsights/workspaces/log-pb-example",
+      "type": "Microsoft.OperationalInsights/workspaces",
+      "name": "log-pb-example",
+      "apiVersion": "2023-09-01",
+      "location": "example-region",
+      "properties": {
+        "retentionInDays": 30,
+        "sku": {
+          "name": "PerGB2018"
+        }
+      }
+    }
+  ],
+  "diagnostics": [],
+  "outputs": {
+    "resourceGroupName": "rg-pb-example",
+    "logWorkspaceId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-pb-example/providers/Microsoft.OperationalInsights/workspaces/log-pb-example"
+  }
+}

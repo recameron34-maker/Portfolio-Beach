@@ -17,7 +17,13 @@ import type {
 } from '@pb/contracts';
 import { buildPackageSnapshot, qaPassed, runReportQa, snapshotRequestOf } from '@pb/report-engine';
 import type { PositionSource, QaSettings } from '@pb/report-engine';
-import { attempt, reportingPackageMachine } from '@pb/workflows';
+import {
+  attempt,
+  packageCommandRecord,
+  packageStepIsInvestorRelations,
+  reportingPackageMachine,
+} from '@pb/workflows';
+import type { ReportingPackageCommand } from '@pb/workflows';
 import { sha256Hex, subtleCrypto } from '../hash.js';
 import { versionsNow } from '../overlay.js';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
@@ -48,7 +54,8 @@ import type { SimContext, SimRequest } from './common.js';
  * buildPackageSnapshot of @pb/report-engine), from what the acting credential's own recordings
  * hold: the client's commitments in its recorded client list, and the one-pager of every
  * position it may open. The marks are the versions as they stand in this session, so a mark
- * locked here counts and one reopened here no longer does; the flows are the recorded ones. The
+ * locked here counts and one reopened here no longer does, each for the quarter it reports for
+ * by the tolerance the API reads; the flows are the recorded ones. The
  * QA rules then run over the snapshot and the system step states the outcome (qaPass or qaFail),
  * never the caller. Every command runs through reportingPackageMachine, and everything that can
  * refuse comes before the first change.
@@ -56,6 +63,7 @@ import type { SimContext, SimRequest } from './common.js';
 
 const NOT_FOUND = 'Reporting package not found';
 const CLIENT_NOT_FOUND = 'Client not found';
+const EXPLANATION_NOT_HELD = 'An explanation names a position the package does not hold';
 const CLIENTS_PATH = '/api/v1/clients';
 
 const notFound = (instance: string): Response =>
@@ -85,6 +93,21 @@ export function previewQaSettings(): QaSettings {
   return settingsCache;
 }
 
+/**
+ * How many days a mark may be dated from the quarter end it reports for
+ * (`priorYearPeriodEndToleranceDays`, the key the API reads): the tolerance the valuation board
+ * and the weekly report match a quarter with. A missing or malformed key throws.
+ */
+export function previewPeriodEndToleranceDays(): number {
+  const days: unknown = (definitions as { priorYearPeriodEndToleranceDays?: unknown })
+    .priorYearPeriodEndToleranceDays;
+  if (typeof days !== 'number' || !Number.isInteger(days) || days < 0)
+    throw new Error(
+      'config/definitions.json: priorYearPeriodEndToleranceDays is missing or not a whole number',
+    );
+  return days;
+}
+
 /** Whether the actor is entitled to the client; a reader whose entitlements are not known is entitled to none. */
 const entitled = (actor: SimActor, clientId: string): boolean =>
   (actor.clientIds ?? []).includes(clientId);
@@ -94,18 +117,30 @@ const visibleTo = (actor: SimActor, sim: SimReportPackage): boolean =>
   seesAllClients(actor.roles) || entitled(actor, sim.client.id);
 
 /**
- * Who may move a package (its update policy): investor relations entitled to its client, and
- * approvers and operations, who read every client. The machine then names the role each step
- * needs. For a person with one role this is the same as reading it; it differs only for
- * investor relations who read a client through a second role without being entitled to it.
+ * Who may move a package. Its update policy first: investor relations entitled to its client,
+ * and approvers and operations, who read every client. Then the step itself, as the API asks
+ * it: one the table gives to investor relations is taken for a client the person is entitled to
+ * (SEC-5.2), whatever second role lets them read or move the package. The machine then names
+ * the role each step needs. For a person with one role this is the same as reading the package;
+ * it differs only for investor relations who hold a second role without the entitlement.
  */
-const movableBy = (actor: SimActor, sim: SimReportPackage): boolean =>
-  (actor.roles.includes('investor_relations') && entitled(actor, sim.client.id)) ||
-  actor.roles.includes('approver') ||
-  actor.roles.includes('operations');
+const movableBy = (
+  actor: SimActor,
+  sim: SimReportPackage,
+  command: ReportingPackageCommand,
+): boolean => {
+  const isEntitled = entitled(actor, sim.client.id);
+  const admitted =
+    (actor.roles.includes('investor_relations') && isEntitled) ||
+    actor.roles.includes('approver') ||
+    actor.roles.includes('operations');
+  return (
+    admitted && (isEntitled || !packageStepIsInvestorRelations(sim.state, command, actor.roles))
+  );
+};
 
 /** The counts of the latest QA run, read from its findings. */
-function qaOf(sim: SimReportPackage): ReportPackageRow['qa'] {
+function qaOf(sim: Pick<SimReportPackage, 'findings'>): ReportPackageRow['qa'] {
   return {
     runNo: sim.findings[0]?.runNo ?? null,
     findings: sim.findings.length,
@@ -114,7 +149,14 @@ function qaOf(sim: SimReportPackage): ReportPackageRow['qa'] {
   };
 }
 
-const detailOf = (sim: SimReportPackage): ReportPackageDetail => ({ ...sim, qa: qaOf(sim) });
+/** The detail of the contract: the package as the session holds it, less what only the machine reads. */
+const detailOf = ({
+  submittedBy: _submittedBy,
+  ...sim
+}: SimReportPackage): ReportPackageDetail => ({
+  ...sim,
+  qa: qaOf(sim),
+});
 
 /** The list row: the package without what only its detail carries. */
 function rowOf(sim: SimReportPackage): ReportPackageRow {
@@ -178,7 +220,8 @@ export const reportPackageRoute = defineSimRoute({
  * POST /api/v1/report-packages (investor relations): a Draft for a client the caller is entitled
  * to, a quarter and a basis. One is in progress at a time for the three; once that one is
  * Released the next is a new version and needs a reason. The as-of date is the body's, else the
- * date of the recordings, which is the preview's own date as the API's clock is its own.
+ * date of the recordings, which is the preview's own date as the API's clock is its own; one
+ * after that date is refused.
  */
 export const createReportPackageRoute = defineSimRoute({
   method: 'POST',
@@ -190,7 +233,8 @@ export const createReportPackageRoute = defineSimRoute({
     const instance = req.url.pathname;
     const body = req.body;
     const refusal = { instance, simulated: true } as const;
-    const asOf = body.asOf ?? ctx.recordings.asOf;
+    const today = ctx.recordings.asOf;
+    const asOf = body.asOf ?? today;
     if (!isQuarterEnd(body.periodEnd))
       return problem(400, 'validation', 'Invalid body', {
         ...refusal,
@@ -200,6 +244,13 @@ export const createReportPackageRoute = defineSimRoute({
       return problem(400, 'validation', 'Invalid body', {
         ...refusal,
         errors: [{ path: 'asOf', message: 'The as-of date is on or after the period end' }],
+      });
+    // The record cannot be read as of a day that has not come, so a quarter that has not ended
+    // is never packaged, whatever as-of date the caller names.
+    if (asOf > today)
+      return problem(400, 'validation', 'Invalid body', {
+        ...refusal,
+        errors: [{ path: 'asOf', message: 'The as-of date is not after today' }],
       });
     // A client the caller is not entitled to does not exist for it (SEC-5.2). The database lets
     // investor relations prepare a package only for a client they are entitled to, whatever a
@@ -259,6 +310,7 @@ export const createReportPackageRoute = defineSimRoute({
       findings: [],
       tieOutExplanations: {},
       changeLog: [],
+      submittedBy: null,
     };
     packages.set(sim.id, sim);
     recordActivity(ctx, req.actor, {
@@ -368,8 +420,18 @@ function generate(
         })),
       explanations: kept,
       moversCount: previewQaSettings().moversCount,
+      toleranceDays: previewPeriodEndToleranceDays(),
     }),
   );
+  // An explanation is for a position of this package: one for any other number is refused
+  // before anything changes, in the API's words.
+  const held = new Set(snapshot.lines.map((line) => line.ref));
+  if (Object.keys(explanations).some((ref) => !held.has(ref)))
+    return problem(400, 'validation', 'Invalid body', {
+      instance,
+      simulated: true,
+      errors: [{ path: 'explanations', message: EXPLANATION_NOT_HELD }],
+    });
   const found = runReportQa(snapshot, previewQaSettings());
   const failed = found.filter((f) => !f.passed).length;
   const runNo = (sim.findings[0]?.runNo ?? 0) + 1;
@@ -429,8 +491,8 @@ function generate(
 /**
  * POST /api/v1/report-packages/{id}/commands (investor relations, approver, operations), in the
  * API's order: 404 for a package the caller cannot see or move, 412 for a stale If-Match, the
- * machine (403 role, 409 transition, 422 a missing reason or the preparer approving), then the
- * write. overrideQa stamps the reason, the approver and the time on every failed finding of the
+ * machine (403 role, 409 transition, 422 a missing reason, or someone who prepared the package
+ * overriding its failed checks or approving it), then the write. overrideQa stamps the reason, the approver and the time on every failed finding of the
  * latest run. approve locks the content with SHA-256 over its canonical JSON, the text the API
  * hashes; where the browser offers no SHA-256 the answer is 503 and nothing changes.
  */
@@ -444,7 +506,7 @@ export const reportPackageCommandRoute = defineSimRoute({
     const instance = req.url.pathname;
     const body = req.body;
     const sim = ctx.state.reportPackages.get(req.params.id ?? '');
-    if (sim === undefined || !visibleTo(req.actor, sim) || !movableBy(req.actor, sim))
+    if (sim === undefined || !visibleTo(req.actor, sim) || !movableBy(req.actor, sim, body.command))
       return notFound(instance);
     const stale = staleIfMatch(req.headers, sim.rowVersion, instance);
     if (stale !== null) return stale;
@@ -454,7 +516,15 @@ export const reportPackageCommandRoute = defineSimRoute({
       actorId: req.actor.userId,
       actorRoles: req.actor.roles,
       ...(body.command === 'overrideQa' ? { reason: body.reason } : {}),
-      record: { preparedBy: sim.preparedBy.id },
+      // Who prepared the package: whoever started it, everyone who ran a generation and whoever
+      // submitted it. The machine refuses each of them where the table says (SEC-5.6).
+      record: {
+        ...packageCommandRecord({
+          preparedBy: sim.preparedBy.id,
+          runs: sim.changeLog.map((r) => ({ by: r.by.id })),
+          submittedBy: sim.submittedBy,
+        }),
+      },
     });
     if (!result.ok) return workflowProblem(result, { instance, simulated: true });
 
@@ -486,6 +556,9 @@ export const reportPackageCommandRoute = defineSimRoute({
     } else if (body.command === 'release') {
       sim.releasedAt = now;
       sim.releasedBy = personOf(req.actor);
+    } else {
+      // submit: who sent the package to review stays on it, and never approves it.
+      sim.submittedBy = req.actor.userId;
     }
     sim.state = result.to;
     sim.rowVersion += 1;

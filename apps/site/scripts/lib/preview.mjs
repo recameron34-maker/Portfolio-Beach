@@ -66,10 +66,14 @@ export function previewDriver(page, origin) {
     throw new Error(`the preview did not settle at ${page.url()}`);
   }
 
-  /** Sends a request to the preview's API as a credential, without changing whom the page acts as. */
-  function api(credential, method, path, body) {
+  /**
+   * Sends a request to the preview's API as a credential, without changing whom the page acts as.
+   * `headers` adds to the request's own, for a command that names the row version it read
+   * (`if-match`).
+   */
+  function api(credential, method, path, body, headers) {
     return page.evaluate(
-      async ({ credential, method, path, body }) => {
+      async ({ credential, method, path, body, extra }) => {
         let signedIn = null;
         try {
           signedIn = globalThis.sessionStorage.getItem('pb.credential');
@@ -77,7 +81,11 @@ export function previewDriver(page, origin) {
         } catch {
           // Storage blocked: the header below still carries the credential.
         }
-        const headers = { accept: 'application/json', authorization: `Bearer ${credential}` };
+        const headers = {
+          ...extra,
+          accept: 'application/json',
+          authorization: `Bearer ${credential}`,
+        };
         if (body !== null) headers['content-type'] = 'application/json';
         let res;
         try {
@@ -103,7 +111,7 @@ export function previewDriver(page, origin) {
         }
         return { status: res.status, json, text };
       },
-      { credential, method, path, body: body ?? null },
+      { credential, method, path, body: body ?? null, extra: headers ?? {} },
     );
   }
 
@@ -116,8 +124,8 @@ export function previewDriver(page, origin) {
   }
 
   /** A write that must succeed. */
-  async function send(credential, method, path, body) {
-    const answer = await api(credential, method, path, body);
+  async function send(credential, method, path, body, headers) {
+    const answer = await api(credential, method, path, body, headers);
     if (answer.status < 200 || answer.status >= 300)
       throw new Error(
         `${method} ${path} as ${credential} answered ${answer.status}: ${answer.json?.detail ?? ''}`,

@@ -23,26 +23,8 @@ const SRC = [resolve('apps/web/src'), resolve('src')].find((dir) =>
 );
 if (SRC === undefined)
   throw new Error('the web source folder was not found from the working directory');
-const ROOT: string = SRC;
 const FOLDERS = ['pages', 'components', 'app', 'lib'];
 const SKIP = /\.test\.tsx?$|test-fixtures|test-support|[\\/]test[\\/]|copy-guard|references\.ts$/;
-
-/*
- * Lines the guard lets through, each named with the words that let it through. One only:
- * lib/assistant.ts keeps MOCK_ASSISTANT_LINE, which names the configuration key that picks the
- * mock model, because lib/assistant.test.ts reads it. No page shows it any more: the assistant
- * page renders its own sentence (pages/assistants/Assistants.tsx), and
- * pages/rendered-copy.test.tsx fails if the page goes back to the constant. A test below fails
- * when the line goes, so the exception cannot outlive it.
- */
-const EXCEPTIONS: { file: string; text: string }[] = [
-  { file: 'lib/assistant.ts', text: 'config/definitions.json agentModels.default' },
-];
-
-function excepted(file: string, text: string): boolean {
-  const path = relative(ROOT, file).split('\\').join('/');
-  return EXCEPTIONS.some((e) => e.file === path && text.includes(e.text));
-}
 
 function filesUnder(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -82,22 +64,11 @@ describe('page copy', () => {
     for (const folder of FOLDERS) {
       for (const file of filesUnder(join(SRC, folder))) {
         for (const { line, text } of codeLines(readFileSync(file, 'utf8'))) {
-          if (REFERENCE.test(text) && !excepted(file, text))
-            found.push(`${relative(SRC, file)}:${line}: ${text.trim()}`);
+          if (REFERENCE.test(text)) found.push(`${relative(SRC, file)}:${line}: ${text.trim()}`);
         }
       }
     }
     expect(found).toEqual([]);
-  });
-
-  it('lets through only lines that still exist, one exception at a time', () => {
-    for (const exception of EXCEPTIONS) {
-      const source = readFileSync(join(SRC, exception.file), 'utf8');
-      const matches = codeLines(source).filter(
-        ({ text }) => text.includes(exception.text) && REFERENCE.test(text),
-      );
-      expect(matches, `${exception.file}: ${exception.text}`).toHaveLength(1);
-    }
   });
 
   it('catches a configuration file, a section number, the guide and a build command', () => {

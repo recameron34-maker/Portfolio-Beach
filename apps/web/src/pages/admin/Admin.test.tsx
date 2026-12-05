@@ -175,10 +175,14 @@ describe('integration health page', () => {
     expect(rows[1]).toHaveTextContent('Mail and calendar capture adapter');
     expect(within(rows[1]!).getByText('Off')).toBeVisible();
     expect(within(rows[2]!).getByText('On')).toBeVisible();
-    // The note names the other switches in words, not by their keys.
-    expect(
-      screen.getByText(/the switches for the assistant and AI processing are there too/),
-    ).toBeVisible();
+    // The note names the other switches in words, not by their keys, and says what Off does
+    // today: nothing reads these switches yet, so it does not stop an integration.
+    const note = screen.getByText(/the switches for the assistant and AI processing are there too/);
+    expect(note).toBeVisible();
+    expect(note).toHaveTextContent(
+      /^Switching one off is recorded and shown here, but does not stop the integration yet\./,
+    );
+    expect(note).not.toHaveTextContent('at once');
     expect(document.body).not.toHaveTextContent('ai.*');
   });
 

@@ -130,6 +130,59 @@ export function dealDetailFixture(overrides: Partial<InvestmentDetail> = {}): In
   };
 }
 
+/** The commitment a fund position's page reads its committed, called and unfunded from. */
+export const FUND_COMMITMENT_ID = '00000000-0000-4000-8000-000000000506';
+
+/**
+ * The position of a commitment to an outside credit fund (decision 0027): the company that stands
+ * for the fund carries the fund's name and no sector, country or head office; the flows are the
+ * commitment's; no company figures and no loan terms.
+ */
+export function fundDetailFixture(overrides: Partial<InvestmentDetail> = {}): InvestmentDetail {
+  return dealDetailFixture({
+    companyName: 'Samphire Direct Lending Fund II',
+    investmentNumber: 'INV-0021',
+    dealType: 'deal_type.primary_fund',
+    vehicleName: 'Beach Credit Partners I',
+    sponsorName: 'Samphire Credit Advisers',
+    sponsorFundName: 'Samphire Direct Lending Fund II',
+    sector: null,
+    geography: null,
+    hq: null,
+    vintage: 2024,
+    entryDate: '2024-03-15',
+    closeDate: null,
+    closingId: null,
+    companyDescription: 'Stands for the fund in a fund commitment.',
+    invested: '23500000',
+    distributions: '3315000',
+    nav: '22180000',
+    navDate: AS_OF,
+    grossMoic: '1.084893617',
+    grossIrr: '0.1022458099',
+    latestPeriodEnd: null,
+    operating: null,
+    credit: null,
+    commitmentId: FUND_COMMITMENT_ID,
+    fundStrategy: 'strategy.credit',
+    cashFlows: [
+      { date: '2024-03-28', flowType: 'flow_type.contribution', amount: '-6000000.00' },
+      { date: '2025-06-27', flowType: 'flow_type.distribution', amount: '1100000.00' },
+    ],
+    valuations: [
+      {
+        periodEnd: '2025-03-31',
+        version: 1,
+        state: 'Locked',
+        fairValue: '22420000.00',
+        method: METHOD,
+      },
+      { periodEnd: AS_OF, version: 1, state: 'Locked', fairValue: '22180000.00', method: METHOD },
+    ],
+    ...overrides,
+  });
+}
+
 /** A private credit position: funded, fair value and the latest quarter's par and yield. */
 export function creditDetailFixture(overrides: Partial<InvestmentDetail> = {}): InvestmentDetail {
   return dealDetailFixture({

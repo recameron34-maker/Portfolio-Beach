@@ -80,6 +80,8 @@ export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): I
     grossMoic: '4.2898550725',
     grossIrr: '0.25',
     irrFlag: null,
+    commitmentId: null,
+    fundStrategy: null,
     calcVersion: '0.1.0',
     ...overrides,
   };
@@ -112,7 +114,7 @@ export const CV_BUCKET = bucket(
 );
 export const CREDIT_BUCKET = bucket(
   'deal_type.private_credit',
-  'Private credit',
+  'Direct loan',
   1,
   '18968583.11',
   '18837699.89',

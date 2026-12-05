@@ -1,16 +1,22 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { chooseBaseCase } from '../scripts/lib/choose-shots.mjs';
+import type { UnderwritingAnswer } from '../scripts/lib/choose-shots.mjs';
+import { SMALLER_WIDTHS } from '../scripts/lib/shot-widths.mjs';
 import { contrast, tokenSets, tokensCss } from '../scripts/lib/tokens.mjs';
 import * as content from './content/site.js';
 import { demoAddress, fragmentFiles, toFragment } from './render/artifact.js';
 import { renderFavicon } from './render/favicon.js';
+import { openingFonts, siteHead } from './render/head.js';
 import { escapeHtml, html, trusted } from './render/html.js';
+import { isIconName } from './render/icons.js';
 import { lengthText, sizeText } from './render/media.js';
 import type { Media } from './render/media.js';
 import { renderNotFound } from './render/not-found.js';
 import { renderPage } from './render/page.js';
+import { BAR_TAGS, PAGE_BACKGROUND, followTheme } from './theme-bar.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const site = join(here, '..');
@@ -175,6 +181,68 @@ describe('the words', () => {
     for (const text of strings(content)) expect(text).not.toMatch(/in progress/i);
   });
 
+  it('no longer list reporting packages as unbuilt, and keep the reports from templates planned', () => {
+    // The package, its checks and its release gate are built (decision 0024); the reports made
+    // from templates are not (docs/09, Phase 4).
+    for (const text of sources) {
+      expect(text).not.toMatch(/report quality gate/i);
+      expect(text).not.toMatch(/reporting packages? (?:are|is) (?:planned|on the roadmap)/i);
+      expect(text).not.toMatch(/reporting packages for clients are planned/i);
+      expect(text).not.toContain('<h3>Reporting packages</h3>');
+    }
+    const items: readonly content.RoadmapItem[] = content.TOUR.roadmap.items;
+    expect(items.map((item) => item.name)).not.toContain('Reporting packages');
+    const reports = items.find((item) => /template/i.test(`${item.name} ${item.text}`));
+    expect(reports?.status).toBe('Planned');
+    // The checks and the release gate belong to the packages, not to the weekly report.
+    expect(reports?.text).toMatch(/reporting packages with their checks and release gate/);
+    expect(reports?.text).not.toMatch(/, each with its checks/);
+    const overview = readFileSync(join(site, 'brochures', 'product-overview.html'), 'utf8');
+    expect(overview.replace(/\s+/g, ' ')).toContain(
+      'Reporting packages, with their checks and release gate, are already built.',
+    );
+    expect(overview).not.toContain('Package checks are built.');
+    // The packages are a tab under Reporting in the app; the tour's point says where to find them.
+    const analytics = content.TOUR.features.find((f) => f.id === 'analytics');
+    const packages = analytics?.points.find((point) => point.includes('reporting package'));
+    expect(packages).toMatch(/^Under Reporting, on the Packages tab, /);
+    const relations = content.OVERVIEW.roles.items.find(
+      (role) => role.name === 'Investor relations',
+    );
+    expect(relations?.text).toMatch(/reporting package/);
+  });
+
+  it('say the team commits to outside credit funds and makes a few direct loans', () => {
+    // Decision 0027: most of the team's credit work is commitments to funds run by outside
+    // managers, and a direct loan is the lesser case. The credit book's own words wait for the
+    // slice that turns its tab into Credit (S20 of the credit funds specification).
+    for (const text of sources) {
+      expect(text).not.toMatch(/lends through a private credit vehicle/i);
+      expect(text).not.toMatch(/private credit positions?/i);
+    }
+    const team = 'commits to outside credit funds and makes a few direct loans';
+    expect(content.OVERVIEW.lead).toContain(team);
+    const overview = readFileSync(join(site, 'brochures', 'product-overview.html'), 'utf8');
+    expect(overview.replace(/\s+/g, ' ')).toContain(team);
+    const portfolio = content.TOUR.features.find((f) => f.id === 'portfolio');
+    expect(portfolio?.points).toContain(
+      'Co-investments, continuation vehicles and direct loans, with credit terms shown for each loan.',
+    );
+  });
+
+  it('keep SHA-256 on one line in the brochures', () => {
+    const css = readFileSync(join(site, 'brochures', 'brochure.css'), 'utf8');
+    expect(css).toMatch(/\.nowrap \{\s*white-space: nowrap;\s*\}/);
+    let seen = 0;
+    for (const file of readdirSync(join(site, 'brochures')).filter((f) => f.endsWith('.html'))) {
+      const text = readFileSync(join(site, 'brochures', file), 'utf8');
+      const all = text.split('SHA-256').length - 1;
+      seen += all;
+      expect(text.split('<span class="nowrap">SHA-256</span>').length - 1, file).toBe(all);
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+
   it('keep the site unlisted by search engines until the one switch is turned', () => {
     expect(content.SITE.findable).toBe(false);
   });
@@ -225,6 +293,25 @@ describe('the page', () => {
     }
   });
 
+  it('gives the first of an odd number of smaller shots the whole row, and the sizes to match', () => {
+    expect(SITE_CSS).toMatch(
+      /\.feature-more > :first-child:nth-last-child\(odd\) \{\s*grid-column: 1 \/ -1;/,
+    );
+    const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const features: readonly content.Feature[] = content.TOUR.features;
+    let wide = 0;
+    for (const feature of features)
+      (feature.more ?? []).forEach((extra, at, all) => {
+        const whole = at === 0 && all.length % 2 === 1;
+        if (whole) wide += 1;
+        const sizes = whole ? '(min-width: 1000px) 680px, 94vw' : '(min-width: 1000px) 330px, 46vw';
+        expect(page).toMatch(
+          new RegExp(`${escape(extra.shot)}-2x\\.webp 2880w"\\s+sizes="${escape(sizes)}"`),
+        );
+      });
+    expect(wide).toBeGreaterThan(0);
+  });
+
   it('gives a video a poster, a WebM source, its length and its steps as escaped text, and never autoplay', () => {
     expect(page).toContain('poster="media/videos/tour.webp"');
     expect(page).toContain('<source src="media/videos/tour.webm" type="video/webm" />');
@@ -266,6 +353,81 @@ describe('the page', () => {
   it('links a brochure to its PDF with its page count', () => {
     expect(page).toContain('href="media/brochures/portfolio-beach-product-overview.pdf"');
     expect(page).toContain('3 pages');
+  });
+
+  it('keeps SHA-256 on one line wherever the tour says it', () => {
+    const term = 'SHA-256';
+    expect(strings(content.TOUR).some((text) => text.includes(term))).toBe(true);
+    expect(page).toContain(`<span class="nowrap">${term}</span>`);
+    expect(page.split(`<span class="nowrap">${term}</span>`).join('')).not.toContain(term);
+  });
+
+  it('keeps SHA-256 on one line in a video step too, and still escapes the step', () => {
+    const term = 'SHA-256';
+    const withHash = media();
+    const [video] = withHash.videos;
+    if (video === undefined) throw new Error('the fixture has a video');
+    withHash.videos = [
+      { ...video, steps: [{ at: 4, text: `A <lock> is a ${term} hash over the version.` }] },
+    ];
+    const rendered = renderPage(withHash);
+    expect(rendered).toContain(
+      `<li>A &lt;lock&gt; is a <span class="nowrap">${term}</span> hash over the version.</li>`,
+    );
+    expect(rendered.split(`<span class="nowrap">${term}</span>`).join('')).not.toContain(term);
+  });
+
+  it('fetches the opening picture first, and offers a phone its smaller files', () => {
+    const lead = content.OVERVIEW.heroShot.name;
+    expect(SMALLER_WIDTHS[lead]).toEqual([720, 960, 1200]);
+    const withSmaller = media();
+    const shot = withSmaller.screens.get(lead);
+    if (shot === undefined) throw new Error('the fixture has the lead shot');
+    withSmaller.screens.set(lead, {
+      ...shot,
+      smaller: [
+        { width: 720, file: `${lead}-720.webp` },
+        { width: 960, file: `${lead}-960.webp` },
+        { width: 1200, file: `${lead}-1200.webp` },
+      ],
+    });
+    const rendered = renderPage(withSmaller);
+    const images = [...rendered.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]);
+    const opening = images.filter((img) => img.includes(`media/screens/${lead}.webp`));
+    expect(opening).toHaveLength(1);
+    expect(opening[0]).toContain(
+      `srcset="media/screens/${lead}-720.webp 720w, media/screens/${lead}-960.webp 960w, media/screens/${lead}-1200.webp 1200w, media/screens/${lead}.webp 1440w, media/screens/${lead}-2x.webp 2880w"`,
+    );
+    expect(opening[0]).toContain('loading="eager"');
+    expect(opening[0]).toContain('fetchpriority="high"');
+    // Every other picture waits until it is near, at no raised priority (the lightbox's empty
+    // image has no file until a shot is opened).
+    const others = images.filter((img) => img !== opening[0] && /\ssrc="/.test(img));
+    expect(others.length).toBeGreaterThan(10);
+    for (const img of others) {
+      expect(img).toContain('loading="lazy"');
+      expect(img).not.toContain('fetchpriority');
+    }
+  });
+
+  it('has every smaller file of a shot captured, each as large as the manifest says', () => {
+    // The committed media: a width added to shot-widths.mjs is not served until the capture
+    // writes it.
+    const screens = join(site, 'media', 'screens');
+    const manifest = JSON.parse(readFileSync(join(screens, 'manifest.json'), 'utf8')) as {
+      shots: { name: string; smaller?: { width: number; file: string; bytes: number }[] }[];
+    };
+    for (const entry of manifest.shots) {
+      const smaller = entry.smaller ?? [];
+      expect(
+        smaller.map((s) => s.width),
+        entry.name,
+      ).toEqual(SMALLER_WIDTHS[entry.name] ?? []);
+      for (const file of smaller) {
+        expect(file.file).toBe(`${entry.name}-${file.width}.webp`);
+        expect(statSync(join(screens, file.file)).size, file.file).toBe(file.bytes);
+      }
+    }
   });
 
   it('fails with the script to run when a screenshot is missing', () => {
@@ -375,13 +537,127 @@ describe('the artifact fragment', () => {
   });
 });
 
+/** The link elements of a page that name a file at an address rather than carry it as data. */
+const linkedFiles = (page: string): string[] =>
+  page.match(/<link\b(?![^>]*\bhref="data:)[^>]*>/g) ?? [];
+
 describe('the 404 page', () => {
   it('is self-contained, links to the base path it was built for and carries the notice', () => {
     const page = renderNotFound(':root{--pb-bg:#ffffff}', '/portfolio-beach');
     expect(page).toContain('href="/portfolio-beach/"');
     expect(renderNotFound('', '/')).toContain('href="/"');
     expect(page).toContain(content.SITE.footer);
-    expect(page).not.toMatch(/<(link|script|img)\b/);
+    expect(page).not.toMatch(/<(script|img)\b/);
+    expect(linkedFiles(page)).toEqual([]);
+  });
+
+  it('carries the tab icon as data, so the browser asks for no /favicon.ico', () => {
+    // Without an icon the browser asks for /favicon.ico, the host answers with this page again,
+    // and the console shows an error.
+    const page = renderNotFound('', '/');
+    const icon =
+      /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)" \/>/.exec(
+        page,
+      );
+    expect(icon).not.toBeNull();
+    expect(Buffer.from(icon?.[1] ?? '', 'base64').toString('utf8')).toBe(renderFavicon());
+  });
+});
+
+describe('the head of the landing page (src/render/head.ts)', () => {
+  const built = [
+    'assets/index-Co9PAHr4.css',
+    'assets/IBMPlexSans-Regular-Latin1-BUjEsRx4.woff2',
+    'assets/IBMPlexSans-Regular-Latin2-DVrf9P05.woff2',
+    'assets/IBMPlexSans-Medium-Latin1-B2CuUu4P.woff2',
+    'assets/IBMPlexSans-SemiBold-Latin1-C_hZ-yK.woff2',
+    'assets/IBMPlexMono-Regular-Latin1-BsnL3gsb.woff2',
+  ];
+
+  it('preloads the regular and the semibold face the opening is set in, and no other', () => {
+    expect(openingFonts(built)).toEqual([
+      'assets/IBMPlexSans-Regular-Latin1-BUjEsRx4.woff2',
+      'assets/IBMPlexSans-SemiBold-Latin1-C_hZ-yK.woff2',
+    ]);
+    const preloads = siteHead(openingFonts(built)).match(/<link rel="preload"[^>]*>/g) ?? [];
+    expect(preloads).toHaveLength(2);
+    for (const link of preloads) {
+      expect(link).toMatch(/ href="\.\/assets\/IBMPlexSans-[A-Za-z]+-Latin1-[\w-]+\.woff2"/);
+      expect(link).toContain(' as="font" type="font/woff2"');
+      // A font is fetched without credentials: a preload without crossorigin is not used, and the
+      // face downloads twice.
+      expect(link).toMatch(/ crossorigin(?=[ />])/);
+    }
+  });
+
+  it('fails a build whose stylesheet no longer sets a face it preloads', () => {
+    expect(() => openingFonts(built.filter((file) => !file.includes('SemiBold')))).toThrow(
+      /IBMPlexSans-SemiBold-Latin1/,
+    );
+  });
+
+  it('keeps the tab icon and colours the browser bar with the page background of each theme', () => {
+    const { light, dark } = tokenSets();
+    const head = siteHead([]);
+    expect(head).toContain('<link rel="icon" href="favicon.svg" type="image/svg+xml" />');
+    expect(head).toContain(
+      `<meta name="theme-color" content="${light.bg}" media="(prefers-color-scheme: light)" data-theme-bar />`,
+    );
+    expect(head).toContain(
+      `<meta name="theme-color" content="${dark.bg}" media="(prefers-color-scheme: dark)" data-theme-bar />`,
+    );
+    // Every bar tag of the head is one the theme switch keeps with the page (theme-bar.ts).
+    const tags = head.match(/<meta name="theme-color"[^>]*>/g) ?? [];
+    expect(tags).toHaveLength(2);
+    for (const tag of tags) expect(tag).toMatch(/ data-theme-bar(?=[ />])/);
+    expect(BAR_TAGS).toBe('meta[name="theme-color"][data-theme-bar]');
+  });
+
+  it('gives the browser bar the background of the theme picked with the switch', () => {
+    const { light, dark } = tokenSets();
+    const tags = () => [{ content: light.bg }, { content: dark.bg }];
+    const picked = tags();
+    followTheme(picked, 'dark', ` ${dark.bg} `);
+    expect(picked).toEqual([{ content: dark.bg }, { content: dark.bg }]);
+    followTheme(picked, 'light', light.bg);
+    expect(picked).toEqual([{ content: light.bg }, { content: light.bg }]);
+    // No theme picked: the system setting decides, so the head's two colours stay.
+    for (const theme of [null, '', 'auto']) {
+      const untouched = tags();
+      followTheme(untouched, theme, dark.bg);
+      expect(untouched).toEqual(tags());
+    }
+    // No colour from the stylesheet: nothing is written.
+    const blank = tags();
+    followTheme(blank, 'dark', '  ');
+    expect(blank).toEqual(tags());
+  });
+
+  it('reads the bar colour from the token the page background is painted with', () => {
+    // The script reads this token after the switch; the body is painted with it in both themes.
+    expect(PAGE_BACKGROUND).toBe('--pb-bg');
+    expect(SITE_CSS).toMatch(/\nbody \{[^}]*\n {2}background: var\(--pb-bg\);/);
+    const css = tokensCss();
+    const { light, dark } = tokenSets();
+    expect(css).toContain(`:root{color-scheme:light;`);
+    expect(css).toContain(`${PAGE_BACKGROUND}:${light.bg}`);
+    expect(css).toContain(`:root[data-theme="dark"]{color-scheme:dark;`);
+    expect(css).toContain(`${PAGE_BACKGROUND}:${dark.bg}`);
+  });
+
+  it("gives a link preview the page's own title and description, and no address", () => {
+    const document = readFileSync(join(site, 'index.html'), 'utf8').replace(/\s+/g, ' ');
+    expect(document).toContain(`<title>${content.SITE.name}</title>`);
+    expect(document).toContain(`name="description" content="${content.SITE.description}"`);
+    const head = siteHead([]);
+    expect(head).toContain('<meta property="og:type" content="website" />');
+    expect(head).toContain(`<meta property="og:site_name" content="${content.SITE.name}" />`);
+    expect(head).toContain(`<meta property="og:title" content="${content.SITE.name}" />`);
+    expect(head).toContain(
+      `<meta property="og:description" content="${escapeHtml(content.SITE.description)}" />`,
+    );
+    // An image or an address would have to be absolute, and the site's address is not settled.
+    expect(head).not.toMatch(/og:(image|url)|https?:/);
   });
 });
 
@@ -408,6 +684,52 @@ describe('the look (decision 0026)', () => {
       const em = /^(-?[\d.]+)em$/.exec(value);
       expect(value === '0' || (em !== null && Number(em[1]) <= 0.01), value).toBe(true);
     }
+  });
+
+  it('keeps no beach in its small marks: no shell for an icon, no accent dash for a list point', () => {
+    // The scene and the waves went; the shell that marked the synthetic data went with them.
+    expect(isIconName('shell')).toBe(false);
+    const icons: string[] = [
+      ...content.CONTROLS.items.map((item) => item.icon),
+      ...content.OVERVIEW.roles.items.map((role) => role.icon),
+    ];
+    expect(icons).not.toContain('shell');
+    for (const name of icons) expect(isIconName(name), name).toBe(true);
+    // A list point is marked by a hairline in the rule colour, never by a dash in the accent,
+    // which is the bullet of a generated landing page.
+    const marker = /\.points li::before\s*\{([^}]*)\}/.exec(SITE_CSS)?.[1] ?? '';
+    expect(marker).toMatch(/background\s*:\s*var\(--pb-border-strong\)/);
+    expect(marker).toMatch(/height\s*:\s*1px/);
+    expect(marker).not.toContain('--pb-accent');
+  });
+
+  it('sets the 404 page in the product face, carried in the page itself', () => {
+    // The page is served at any address, so it can ask for no file: the two weights it uses
+    // travel inside it, and it still names no other file.
+    const faces = [...lost.matchAll(/@font-face\{([^}]*)\}/g)].map((m) => m[1] ?? '');
+    expect(faces).toHaveLength(2);
+    expect(faces.map((face) => /font-weight:(\d+)/.exec(face)?.[1])).toEqual(['400', '600']);
+    const family = tokenSets().fonts.ui.split(',')[0]?.trim().replace(/"/g, '') ?? '';
+    for (const face of faces) {
+      expect(face).toContain(`font-family:'${family}'`);
+      expect(face).toMatch(
+        /src:url\(data:font\/woff2;base64,[A-Za-z0-9+/=]{20000,}\) format\('woff2'\)/,
+      );
+    }
+    expect(lost).not.toMatch(/url\((?!data:)/);
+    expect(lost).not.toMatch(/<(script|img)\b/);
+    expect(linkedFiles(lost)).toEqual([]);
+  });
+
+  it('hides the name only in the header on the narrowest phones, never in the footer', () => {
+    // The footer's wordmark has the same mark and name, so a bare .wordmark rule would hide its
+    // name too, where there is room for it.
+    expect(page).toContain('<p class="wordmark wordmark-footer">');
+    const narrow = /@media \(max-width: 400px\)\s*\{([\s\S]*?)\n\}/.exec(SITE_CSS)?.[1] ?? '';
+    expect(narrow).toContain('.site-header .wordmark > span');
+    const selectors = [...narrow.matchAll(/([^{}]+)\{/g)].map((m) => (m[1] ?? '').trim());
+    expect(selectors.length).toBeGreaterThan(0);
+    for (const selector of selectors) expect(selector).toMatch(/^\.site-header /);
   });
 
   it('rounds nothing into a pill: a full radius only on a dot', () => {
@@ -497,5 +819,115 @@ describe('lengths and sizes', () => {
     expect(lengthText(120)).toBe('2 min');
     expect(sizeText(5_100_000)).toBe('4.9 MB');
     expect(sizeText(160_000)).toBe('156 KB');
+  });
+});
+
+describe('the base case shot (scripts/capture-screens.mjs)', () => {
+  type Status = 'ahead' | 'on_plan' | 'behind' | null;
+  /** An underwriting answer with the parts the choice reads. Figures are decimal strings. */
+  function answer(
+    statuses: { ebitda: Status; revenue: Status; netDebt: Status; irr: Status },
+    bridge: { planned: string; earned: string; plannedEbitda?: string; earnedEbitda?: string },
+    extra: { form?: string | null; irrGap?: string | null; moicGap?: string | null } = {},
+  ): UnderwritingAnswer {
+    const row = (metric: string, status: Status) => ({
+      metric,
+      status,
+      variancePct: status === null ? null : '0.1',
+    });
+    return {
+      form: extra.form === undefined ? 'equity' : extra.form,
+      comparison: {
+        headline: statuses.ebitda,
+        metrics: [
+          row('ebitda', statuses.ebitda),
+          row('revenue', statuses.revenue),
+          row('net_debt', statuses.netDebt),
+        ],
+        returns: {
+          irrStatus: statuses.irr,
+          irrGap: extra.irrGap === undefined ? '0.01' : extra.irrGap,
+          moicGap: extra.moicGap === undefined ? '0.05' : extra.moicGap,
+        },
+        valueCreation: {
+          planned: { ebitdaGrowth: bridge.plannedEbitda ?? '60', total: bridge.planned },
+          actual: { ebitdaGrowth: bridge.earnedEbitda ?? '20', total: bridge.earned },
+        },
+      },
+    };
+  }
+  const onPlan = {
+    ebitda: 'on_plan',
+    revenue: 'behind',
+    netDebt: 'behind',
+    irr: 'on_plan',
+  } as const;
+  const allBehind = {
+    ebitda: 'behind',
+    revenue: 'behind',
+    netDebt: 'behind',
+    irr: 'behind',
+  } as const;
+  const mixed = {
+    ebitda: 'behind',
+    revenue: 'behind',
+    netDebt: 'on_plan',
+    irr: 'on_plan',
+  } as const;
+
+  it('shows a position whose EBITDA is ahead of or behind plan before one on plan, however far along', () => {
+    // A tile on plan reads 0.0% against plan, which a visitor can take for a missing figure.
+    const chosen = chooseBaseCase([
+      { position: 'on plan, far along', read: answer(onPlan, { planned: '90', earned: '60' }) },
+      { position: 'behind, less far', read: answer(mixed, { planned: '90', earned: '15' }) },
+    ]);
+    expect(chosen).toBe('behind, less far');
+  });
+
+  it('then prefers every tile with a figure, then tiles that show more than one status, then the furthest along', () => {
+    const chosen = chooseBaseCase([
+      { position: 'all behind', read: answer(allBehind, { planned: '90', earned: '20' }) },
+      { position: 'mixed', read: answer(mixed, { planned: '90', earned: '16' }) },
+      { position: 'mixed, less far', read: answer(mixed, { planned: '90', earned: '6' }) },
+      {
+        position: 'mixed, no IRR gap',
+        read: answer(mixed, { planned: '90', earned: '80' }, { irrGap: null }),
+      },
+      {
+        position: 'no net debt',
+        read: answer({ ...mixed, netDebt: null }, { planned: '90', earned: '85' }),
+      },
+    ]);
+    expect(chosen).toBe('mixed');
+  });
+
+  it('falls back to the furthest along when every EBITDA is on plan', () => {
+    const chosen = chooseBaseCase([
+      { position: 'near', read: answer(onPlan, { planned: '90', earned: '10' }) },
+      { position: 'far', read: answer(onPlan, { planned: '90', earned: '50' }) },
+    ]);
+    expect(chosen).toBe('far');
+  });
+
+  it('leaves out a position with no comparison, no bridge or no EBITDA growth planned and earned', () => {
+    const none = answer(mixed, { planned: '90', earned: '50' });
+    expect(
+      chooseBaseCase([
+        { position: 'loan', read: { ...none, form: 'loan' } },
+        { position: 'no comparison', read: { ...none, comparison: null } },
+        {
+          position: 'no headline',
+          read: answer({ ...mixed, ebitda: null }, { planned: '90', earned: '50' }),
+        },
+        {
+          position: 'no plan growth',
+          read: answer(mixed, { planned: '90', earned: '50', plannedEbitda: '0' }),
+        },
+        {
+          position: 'no growth yet',
+          read: answer(mixed, { planned: '90', earned: '50', earnedEbitda: '-3' }),
+        },
+      ]),
+    ).toBeUndefined();
   });
 });

@@ -36,6 +36,23 @@
 - **Caching:** no answer is stored and no read is conditional. Every response carries `Cache-Control: no-store` (answers hold restricted data), and the API ignores `If-None-Match` and `If-Modified-Since`, so it never answers 304: the ETag of a record is its row version, a concurrency token for `If-Match`, and a detail carries child rows that tag does not cover.
 - **Validation:** Zod at every boundary; reject unknown fields. A refusal is 400 `validation` with one `errors` entry per issue (`path` and `message`, never the value); the web shows each field and its message. A body the server cannot read is answered in fixed words (400 `validation`, "The body is not valid JSON"; 413 for one over the size limit), after the request has its id and its log line: the parser's own message spells out the body and is never passed on.
 - **Versioning:** `/api/v1`; breaking changes need a new version.
+- **Problem codes for connections and sign-in** (decision 0028). Specified here; each is built in the slice of that decision named in the last column, and until then the API does not answer it, except `kill-switch`, which the extraction runner and the valuation suggestions already answer for their own switches. The `detail` is written by the API in words from the connection's name in the registry, for example "The Document store connection is switched off."; the precise cause of a refused token goes to the log event only, never to the caller.
+
+| Status and code | When | Built in |
+|---|---|---|
+| 409 `kill-switch` | A call through a connection whose switch is off. Nothing is sent to the other system | S8, S21 |
+| 409 `not-connected` | A call through a connection where nothing is connected (its implementation is `none`) | S8 |
+| 503 `connection-unavailable` | The other system timed out, the breaker is open or the retries ran out. Carries `Retry-After` | S8 |
+| 409 `not-built` | "Test connection" on an entry that has nothing built | S9 |
+| 429 `too-many-tests` | A second test of the same connection inside the cooldown. Carries `Retry-After` | S9 |
+| 409 `critical-connection` | Switching a critical connection (sign-in is the only one) from the page; answered before the state machine (`docs/18` section 16) | S10 |
+| 503 `sign-in-closed` | Any request that needs a signed-in person while sign-in is switched off. The health endpoints, the sign-in configuration and sign-out keep answering | S10 |
+| 401 `token-invalid` | A token that fails any check | S15, S16 |
+| 401 `token-expired` | An expired token; the browser fetches a fresh one and tries once more | S15, S16 |
+| 401 `token-too-large` | A credential longer than the sign-in connection's limit | S15, S16 |
+| 403 `no-role`, `account-inactive`, `account-incomplete`, `account-conflict` | A valid token that is refused (`docs/05` SEC-4.9; `docs/18` section 17). Audited as `signin.refused`, at most once per person per reason per day | S16 |
+
+  An adapter failure that is a programming error (a write sent for retry) stays a 500. Today any adapter failure is an unexplained 500; slice S8 maps them as above.
 
 ## 4. Money, numbers and time
 - Money and ratios use a decimal library (for example `decimal.js` in TS, `Decimal` in Python). JS `number` is forbidden for money (lint rule).
@@ -44,15 +61,29 @@
 
 ## 5. Resilience patterns
 - Every adapter call has a **timeout**, **retry with exponential backoff and jitter** (only for idempotent operations), and a **circuit breaker**.
+  - **Applied in composition, in one place** (decision 0028, D6; built in slices S8 and S21). Composition wraps each adapter in a guard that runs every method of its slot through `withResilience`, with that connection's switch, timeout, retries and breaker settings from the connection registry. Each slot's methods are listed once, each marked a read or a write: reads are retried, writes are not. An adapter a test gives as an override is wrapped like any other. Until those slices land, `withResilience` and the breaker in `packages/adapters/src/resilience.ts` are tested and called by nothing, and only the AI features check their switch.
 - **Outbox pattern** for events: DB change and event row commit together; a relay publishes.
 - **Dead-letter** queue for jobs failing after retries, surfaced on the exceptions page.
 - **Kill switch** (feature flag) per adapter and per AI feature, checked on every call.
+  - **Off stops the call, and never falls back** (decision 0028). A call through a connection that is off, or where nothing is connected, is refused at once and never reaches the other system (section 3). Nothing answers in its place: not a stand-in, not the last good answer, not another period (`CLAUDE.md` rule 10).
+  - **The one exception to "checked on every call"** (decision 0028, D25; built in slice S9). "Test connection" may run while a switch is off, and only for a connection whose check sends no content to anyone, which the registry states per entry. It is manual, by a platform admin, audited, limited to one per connection per cooldown, and takes nothing from the browser but the connection's key (`docs/05` SEC-10.8). It exists so that a person can test a connection before switching it on. A connection whose check does send content (the AI endpoint) answers 409 `kill-switch` to a test while it is off.
+  - **Checks never write, and there are two kinds** (D25). A *local* check never leaves the process or its mounts; readiness and the rows written at start use it, so nothing outside the process can make the service unready. A *reach* check goes as far as the other system; "Test connection" and the scheduled check use it.
 - **Rate and cost limits** for AI calls: per-job token budget, per-day budget; exceeding pauses the job and alerts.
 - **Graceful degradation:** if AI is unavailable, intake continues and items queue for later extraction.
+- **Migrations a release behind can live with** (decision 0028, D17; `docs/05` SEC-14.5). In a real installation the migration job runs before the new image is started, so for a while the release before runs against the new schema. A migration is therefore written so that the release before still works: add first, and remove only in a later release, once nothing reads what is removed. In production the API never migrates itself; when the schema is behind the code it answers "not ready" with the reason, and it neither migrates nor crashes in a loop (built in slices S11 and S34).
 
 ## 6. Mock adapters must never reach production
 - Mocks live in `packages/adapters/*/mock` and are excluded from production builds by a build-time flag.
 - The API refuses to start if `NODE_ENV=production` and any adapter resolves to a mock, or if mock identity is enabled (startup assertion + test).
+
+As built today, and as decision 0028 changes it. Today only the second line is true: the start-up assertion exists and is tested. The mocks are one entry point of the adapters package (`@pb/adapters/mocks`). Since slice S4 of decision 0028, composition no longer imports that entry point statically: the stand-ins come through one door, loaded by dynamic import, and a source scan holds every other file to that. What is still untrue until slice S36 is the first line: nothing leaves the door or the mock entry point out of a build. Decision 0028 makes both lines true and adds four rules. Each is specified here and built in the slice named.
+
+- **Absent adapters** (D3; S5). Every slot except sign-in has an implementation `none` of a third kind, `absent`, beside `mock` and `real`: it holds no data, every method refuses with `not_connected`, and its health check says so. A real installation can therefore start with a connection honestly not connected, instead of with a stand-in. An absent adapter returns nothing by construction, and the guard's tests name kinds, so a mock relabelled `absent` fails.
+- **Build exclusion** (D5; S4, S36). Stand-ins live behind one door, `apps/api/src/connections/factories.mock.ts`, loaded by dynamic import only when a stand-in is selected. Composition keeps no static import of the mock entry point, a source scan fails if any other file under `apps/api/src` (tests aside) imports it, and the production image is built without that file and without the mock entry point. Selection is checked against the registry before anything is imported, so a refusal still names every offender.
+- **The two-lock rule for sign-in** (D4; S5). Which sign-in runs is chosen from the registry like any connection, and `PB_MOCK_IDENTITY` stays the guard's second lock, exactly as built: start is refused anywhere when the flag and the selection disagree, and in production unless the flag is `false`. A real installation cannot select the stand-in list of people, and the product never falls back to it.
+- **The clearance refusals** (D24; S6). Start is refused, naming the connection and the gate in words, when a real implementation is selected while gate G0 of `docs/10` is false for the installation; when a real implementation's own gate is false and the installation is not marked synthetic only; when a real data connection is selected while sign-in is a stand-in; and when a real implementation is selected with the prototype's field key (or, from S34, on the in-process database).
+- **Every refusal names every offender.** The order of the start checks is fixed and tested: the production refusals first, as today's `ProductionGuardError`; then the rest, as a `StartRefusedError`. Each lists every offender in words, not the first one found.
+- **Production mode is set where it cannot be forgotten.** The image and the app template both set it, and a structural test of each proves it (S32, S36), so a real installation cannot be started in a mode where the production refusals do not apply.
 
 ## 7. Logging and telemetry
 - Structured JSON logs with `request_id`, `user_id` (internal ID only), `action`, `entity`, `entity_id`, `status`, `duration_ms`.

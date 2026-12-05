@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
+import { addDays, addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
   canonicalJson,
   reportPackageDetail,
   reportPackageList,
+  reportPackageRow,
   seesAllClients,
   valuationRow,
 } from '@pb/contracts';
@@ -62,6 +63,8 @@ const SETTINGS = {
   toleranceUsd: String(definitions.rollForwardToleranceUsd),
   moversCount: definitions.reporting.weeklyMoversCount,
 };
+/** How far a mark may be dated from the quarter end it reports for: the key the API reads. */
+const TOLERANCE_DAYS = definitions.priorYearPeriodEndToleranceDays;
 
 /* ---- The generator's world ---- */
 
@@ -246,6 +249,7 @@ function snapshotFromDataset(
       released: [],
       explanations: {},
       moversCount: SETTINGS.moversCount,
+      toleranceDays: TOLERANCE_DAYS,
       ...request,
     }),
   );
@@ -429,6 +433,35 @@ describe('reporting packages in the preview: who starts and who reads', () => {
     expect(window.__pbPreviewMisses).toEqual([]);
   });
 
+  it("refuses an as-of date after the preview's own date, so a quarter that has not ended is never packaged", async () => {
+    const { f } = session();
+    // The preview's date is the date of its recordings, as the API's is its clock's.
+    const today = dataset.asOf;
+    const tomorrow = addDays(today, 1);
+    // The quarter tomorrow is in has not ended.
+    const nextQuarter = containingQuarterEnd(tomorrow);
+    const body = { clientId: clientB, basis: 'net', label: 'preliminary' };
+    for (const [periodEnd, asOf] of [
+      [nextQuarter, nextQuarter],
+      [period, tomorrow],
+      ['2031-12-31', '2031-12-31'],
+    ] as const) {
+      const refused = await create(f, 'ir.one', { ...body, periodEnd, asOf });
+      expect(refused.status, `${periodEnd} ${asOf}`).toBe(400);
+      expect(refused.json).toMatchObject({
+        detail: 'Invalid body',
+        errors: [{ path: 'asOf', message: 'The as-of date is not after today' }],
+      });
+    }
+    // Without an as-of date a quarter that has not ended is refused as before.
+    expect((await create(f, 'ir.one', { ...body, periodEnd: nextQuarter })).status).toBe(400);
+    expect(reportPackageList.parse((await send(f, 'ops.one', 'GET', BASE)).json).items).toEqual([]);
+    // Today itself is an as-of date like any earlier one.
+    expect((await started(f, 'ir.one', clientB, period, { basis: 'net', asOf: today })).asOf).toBe(
+      today,
+    );
+  });
+
   it('lists the packages a reader may see, newest period first, with the counts of the latest run', async () => {
     const { f } = session();
     const a = await started(f, 'ir.one', clientA, prior);
@@ -446,9 +479,9 @@ describe('reporting packages in the preview: who starts and who reads', () => {
     const row = all.find((p) => p.id === a.id);
     expect(row?.qa).toEqual(generatedA.qa);
     expect(row).toMatchObject({ state: generatedA.state, rowVersion: generatedA.rowVersion });
-    // A row carries no content and no findings: those are the detail's.
-    expect(Object.keys(row ?? {})).not.toContain('content');
-    expect(Object.keys(row ?? {})).not.toContain('findings');
+    // A row is the row of the contract and nothing more: the content and the findings are the
+    // detail's.
+    expect(Object.keys(row ?? {}).sort()).toEqual(Object.keys(reportPackageRow.shape).sort());
 
     const one = reportPackageList.parse((await send(f, 'ir.one', 'GET', BASE)).json).items;
     expect(one.map((p) => p.id).sort()).toEqual([a.id, b.id].sort());
@@ -553,6 +586,84 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     expect(seen).toBeGreaterThanOrEqual(3);
   });
 
+  it("reads a sponsor's early close as the quarter's mark: a begin NAV, a gain, no footnote and no failed check (period_end_shift)", async () => {
+    // The position whose sponsor closes its books a few days before each quarter end.
+    const shifted = dataset.investments.find(
+      (i) => i.id === dataset.scenarios.period_end_shift?.[0],
+    );
+    if (shifted === undefined) throw new Error('the book has a period_end_shift position');
+    const ref = shifted.investmentNumber;
+    const locked = dataset.valuations
+      .filter((v) => v.investmentId === shifted.id && v.state === 'Locked')
+      .sort((a, b) => (a.periodEnd < b.periodEnd ? 1 : -1));
+    const markFor = (quarterEnd: string) =>
+      locked.find(
+        (v) => v.periodEnd < quarterEnd && v.periodEnd >= addDays(quarterEnd, -TOLERANCE_DAYS),
+      );
+    const [begin, end] = [markFor(prior), markFor(period)];
+    if (begin === undefined || end === undefined)
+      throw new Error('the shifted position is marked for both quarters');
+    // No mark of it is dated on a quarter end: only the quarter rule finds one.
+    expect(locked.filter((v) => v.periodEnd === prior || v.periodEnd === period)).toEqual([]);
+
+    // A client committed to its vehicle, and investor relations entitled to that client.
+    const committed = new Set(
+      dataset.lpCommitments.filter((l) => l.vehicleId === shifted.vehicleId).map((l) => l.clientId),
+    );
+    const who = dataset.users.find(
+      (u) =>
+        u.roles.length === 1 &&
+        u.roles[0] === 'investor_relations' &&
+        u.clientIds.some((id) => committed.has(id)),
+    );
+    const clientId = who?.clientIds.find((id) => committed.has(id));
+    if (who === undefined || clientId === undefined)
+      throw new Error('investor relations are entitled to a client that holds the position');
+
+    const { f } = session();
+    const draft = await started(f, who.externalId, clientId, period, { label: 'final' });
+    const d = await run(f, who.externalId, draft.id, { command: 'generate' });
+    const content = contentOf(d);
+    const line = content.lines.find((l) => l.ref === ref);
+    expect(line).toMatchObject({
+      enteredInPeriod: false,
+      // The quarter the mark reports for, and the day the sponsor closed its books.
+      endNavPeriodEnd: period,
+      endNavMarkDate: end.periodEnd,
+    });
+    // The gain is what the two marks and the flows between the two closes give: the API's own
+    // test works it out from the dataset, and the shared rule gives the same line here.
+    expect(line).toEqual(
+      snapshotFromDataset(who.externalId, {
+        clientRef: clientId,
+        periodEnd: period,
+        label: 'final',
+        basis: 'gross',
+      }).lines.find((l) => l.ref === ref),
+    );
+    expect(Number(line?.beginNav)).toBe(Number(begin.fairValue));
+    expect(Number(line?.endNav)).toBe(Number(end.fairValue));
+    expect(line?.gainLoss).not.toBeNull();
+    // Not stale: no footnote, and no check fails on it, labelled final as it is.
+    expect(content.footnotes.filter((n) => n.ref === ref)).toEqual([]);
+    expect(
+      d.findings.filter(
+        (x) => !x.passed && (x.entityRef === ref || x.entityRef.endsWith(`:${ref}`)),
+      ),
+    ).toEqual([]);
+    expect(d.findings.find((x) => x.rule === 'QA-STALE-01' && x.entityRef === ref)).toMatchObject({
+      passed: true,
+      expected: period,
+      actual: period,
+    });
+    // Labelled preliminary, this client's package passes every check: nothing is left to override.
+    const preliminary = await started(f, who.externalId, clientId, period, { basis: 'net' });
+    expect(await run(f, who.externalId, preliminary.id, { command: 'generate' })).toMatchObject({
+      state: 'QAPassed',
+      qa: { failed: 0, overridden: 0 },
+    });
+  });
+
   it('fails the gate for the package the generator names as failing, on the position it names', async () => {
     const found = failingPackageCase(dataset);
     if (found === null) throw new Error('the book has no failing package case');
@@ -605,6 +716,7 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
         released: [],
         explanations: {},
         moversCount: SETTINGS.moversCount,
+        toleranceDays: TOLERANCE_DAYS,
       }),
     );
     expect(asMember.lines.map((l) => l.ref)).toContain(WALLED);
@@ -873,6 +985,91 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
   });
 });
 
+describe('reporting packages in the preview: what a person writes on a package', () => {
+  it('refuses a reason of spaces for a new version and starts nothing, and keeps a real one trimmed', async () => {
+    const { f } = session();
+    const first = await started(f, 'ir.one', clientA, prior);
+    expect((await released(f, TEAM, first.id)).state).toBe('Released');
+    const body = { clientId: clientA, periodEnd: prior, basis: 'gross', label: 'preliminary' };
+    // Text of spaces is no reason: 400 at the boundary, as the API answers, and no version 2.
+    for (const correctionReason of ['    ', ' ab ']) {
+      const refused = await create(f, 'ir.one', { ...body, correctionReason });
+      expect(refused.status, correctionReason).toBe(400);
+      expect(refused.json).toMatchObject({ errors: [{ path: 'correctionReason' }] });
+    }
+    const listed = reportPackageList.parse((await send(f, 'ops.one', 'GET', BASE)).json).items;
+    expect(listed.map((p) => `${p.version} ${p.state}`)).toEqual(['1 Released']);
+    const v2 = detailOf(
+      await create(f, 'ir.one', { ...body, correctionReason: '  Corrected figures  ' }),
+      201,
+    );
+    expect(v2).toMatchObject({ version: 2, state: 'Draft', correctionReason: 'Corrected figures' });
+  });
+
+  it('keeps an explanation only for a position the package holds, never a blank one, and trims what it keeps', async () => {
+    const { f } = session();
+    // Labelled final over the stale position, so the gate fails and the package can be run again.
+    const draft = await started(f, 'ir.one', clientA, period, { label: 'final' });
+    let d = await run(f, 'ir.one', draft.id, { command: 'generate' });
+    expect(d.state).toBe('QAFailed');
+    const ref = contentOf(d).lines[0]?.ref;
+    if (ref === undefined) throw new Error('the package holds a position');
+
+    // A position the package does not hold: refused, and nothing is run or kept.
+    for (const unknown of ['INV-9999', 'constructor']) {
+      const refused = await command(f, 'ir.one', draft.id, {
+        command: 'regenerate',
+        explanations: { [unknown]: 'Not a position of this package' },
+      });
+      expect(refused.status, unknown).toBe(400);
+      expect(refused.json).toMatchObject({
+        detail: 'Invalid body',
+        errors: [
+          {
+            path: 'explanations',
+            message: 'An explanation names a position the package does not hold',
+          },
+        ],
+      });
+    }
+    // Text of spaces is no explanation.
+    expect(
+      (
+        await command(f, 'ir.one', draft.id, {
+          command: 'regenerate',
+          explanations: { [ref]: '     ' },
+        })
+      ).status,
+    ).toBe(400);
+    expect(detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`))).toEqual(d);
+
+    d = await run(f, 'ir.one', draft.id, {
+      command: 'regenerate',
+      explanations: { [ref]: '  Restated by the sponsor  ' },
+    });
+    expect(d.tieOutExplanations).toEqual({ [ref]: 'Restated by the sponsor' });
+    // A blank one sent later is refused, so the one on record stays.
+    expect(
+      (
+        await command(f, 'ir.one', draft.id, {
+          command: 'regenerate',
+          explanations: { [ref]: '   ' },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`)).tieOutExplanations,
+    ).toEqual({ [ref]: 'Restated by the sponsor' });
+
+    // An override reason is kept without the spaces around it too.
+    d = await run(f, 'head.one', draft.id, {
+      command: 'overrideQa',
+      reason: '  agreed with ops  ',
+    });
+    expect(d.findings.find((x) => x.override !== null)?.override?.reason).toBe('agreed with ops');
+  });
+});
+
 describe('reporting packages in the preview: which release a package ties to', () => {
   it('picks the latest earlier quarter released to the same client on the same basis, and nothing else', async () => {
     const { f } = session();
@@ -1020,11 +1217,25 @@ const IR_HEAD = person(22, 'ir.head', 'Test Preparer And Approver', [
 ]);
 /** Reads every client through a second role, and is entitled to none. */
 const IR_DEAL = person(23, 'ir.deal', 'Test Unentitled', ['investor_relations', 'deal_team']);
+/** A second investor relations user entitled to the client. */
+const IR_TWO = person(24, 'ir.second', 'Test Second Investor Relations', ['investor_relations']);
+/** Investor relations and approver, entitled to no client: reads every client as an approver. */
+const IR_HEAD_OUT = person(25, 'ir.head.out', 'Test Unentitled Approver', [
+  'investor_relations',
+  'approver',
+]);
+/** Investor relations and operations, entitled to no client. */
+const IR_OPS = person(26, 'ir.ops', 'Test Unentitled Operations', [
+  'investor_relations',
+  'operations',
+]);
+const UNENTITLED = [IR_DEAL, IR_HEAD_OUT, IR_OPS];
+const ADDED = [IR, IR_HEAD, IR_TWO, ...UNENTITLED];
 const Q2 = '2025-06-30';
 const Q1 = '2025-03-31';
 
 /**
- * The hand-built world of the other preview tests, with three investor relations users added:
+ * The hand-built world of the other preview tests, with six investor relations users added:
  * their sign-ins, the one client (a fifth of the one vehicle every position is in) and the
  * one-pagers they may open, which is every position but the walled one.
  */
@@ -1032,7 +1243,7 @@ function handBuilt(): { fixtures: PreviewFixtures; book: PreviewBook } {
   const world = buildWorld();
   const fixtures: PreviewFixtures = {
     ...world.fixtures,
-    users: [...world.fixtures.users, IR, IR_HEAD, IR_DEAL],
+    users: [...world.fixtures.users, ...ADDED],
     bodies: { ...world.fixtures.bodies },
     responses: { ...world.fixtures.responses },
   };
@@ -1080,14 +1291,14 @@ function handBuilt(): { fixtures: PreviewFixtures; book: PreviewBook } {
       },
     ],
   };
-  for (const user of [IR, IR_HEAD, IR_DEAL]) {
+  for (const user of ADDED) {
     const c = user.externalId;
     add(c, '/api/v1/auth/me', {
       userId: user.userId,
       externalId: c,
       displayName: user.displayName,
       roles: user.roles,
-      clientIds: user === IR_DEAL ? [] : [IDS.client],
+      clientIds: UNENTITLED.includes(user) ? [] : [IDS.client],
       mockIdentity: true,
     });
     add(c, '/api/v1/clients', clients);
@@ -1266,6 +1477,106 @@ describe('reporting packages in the preview: the record as the session leaves it
     expect(detailOf(await send(f, IR.externalId, 'GET', `${BASE}/${draft.id}`))).toEqual(d);
     d = await run(f, USERS.head.externalId, draft.id, { command: 'approve' });
     expect(d).toMatchObject({ state: 'Approved', reviewer: { id: USERS.head.userId } });
+  });
+
+  const refusalOf = async (
+    f: typeof fetch,
+    who: PreviewUser,
+    id: string,
+    body: Record<string, unknown>,
+    status: number,
+  ): Promise<string | undefined> => {
+    const answer = await command(f, who.externalId, id, body);
+    expect(answer.status, `${String(body.command)} as ${who.externalId}`).toBe(status);
+    return problemOf(answer).detail;
+  };
+  const overridden = (f: typeof fetch, id: string): Promise<ReportPackageDetail> =>
+    run(f, USERS.head.externalId, id, { command: 'overrideQa', reason: 'Agreed' });
+
+  it('refuses the override and the approval of whoever ran a generation of the package, whoever started it (SEC-5.6)', async () => {
+    const { f } = handSession();
+    // The investor relations user starts it; a second person, also an approver, generates it.
+    const draft = await started(f, IR.externalId, IDS.client, Q2);
+    let d = await run(f, IR_HEAD.externalId, draft.id, { command: 'generate' });
+    expect(d.state).toBe('QAFailed');
+    expect(d.changeLog.map((r) => r.by.id)).toEqual([IR_HEAD.userId]);
+    // The figures are that person's reading: they do not override the checks that failed on it.
+    expect(
+      await refusalOf(f, IR_HEAD, draft.id, { command: 'overrideQa', reason: 'Fine' }, 422),
+    ).toBe(
+      'reporting_package: whoever ran a generation of the package cannot override its failed checks (SEC-5.6)',
+    );
+    expect(detailOf(await send(f, IR.externalId, 'GET', `${BASE}/${draft.id}`))).toEqual(d);
+    await overridden(f, draft.id);
+    await run(f, IR.externalId, draft.id, { command: 'submit' });
+    expect(await refusalOf(f, IR_HEAD, draft.id, { command: 'approve' }, 422)).toBe(
+      'reporting_package: whoever ran a generation of the package cannot approve it (SEC-5.6)',
+    );
+    d = await run(f, USERS.head.externalId, draft.id, { command: 'approve' });
+    expect(d).toMatchObject({ state: 'Approved', reviewer: { id: USERS.head.userId } });
+  });
+
+  it('refuses the override of whoever started the package, though somebody else generated it (SEC-5.6)', async () => {
+    const { f } = handSession();
+    const draft = await started(f, IR_HEAD.externalId, IDS.client, Q2);
+    const d = await run(f, IR_TWO.externalId, draft.id, { command: 'generate' });
+    expect(d.state).toBe('QAFailed');
+    expect(
+      await refusalOf(f, IR_HEAD, draft.id, { command: 'overrideQa', reason: 'Fine' }, 422),
+    ).toBe('reporting_package: the package preparer cannot override its failed checks (SEC-5.6)');
+    expect(detailOf(await send(f, IR.externalId, 'GET', `${BASE}/${draft.id}`))).toEqual(d);
+    expect((await overridden(f, draft.id)).state).toBe('QAPassed');
+  });
+
+  it('keeps who submitted a package, and refuses that person its approval (SEC-5.6)', async () => {
+    const { f, state } = handSession();
+    const draft = await started(f, IR.externalId, IDS.client, Q2);
+    await run(f, IR.externalId, draft.id, { command: 'generate' });
+    await overridden(f, draft.id);
+    // A third person, entitled to the client and also an approver, submits it for review.
+    let d = await run(f, IR_HEAD.externalId, draft.id, { command: 'submit' });
+    expect(d.state).toBe('InReview');
+    expect(state.reportPackages.get(draft.id)?.submittedBy).toBe(IR_HEAD.userId);
+    // The session keeps it for the machine; an answer is the detail of the contract and nothing more.
+    const answer = await send(f, IR.externalId, 'GET', `${BASE}/${draft.id}`);
+    expect(Object.keys(answer.json as object).sort()).toEqual(
+      Object.keys(reportPackageDetail.shape).sort(),
+    );
+    expect(await refusalOf(f, IR_HEAD, draft.id, { command: 'approve' }, 422)).toBe(
+      'reporting_package: whoever submitted the package for review cannot approve it (SEC-5.6)',
+    );
+    expect(detailOf(await send(f, IR.externalId, 'GET', `${BASE}/${draft.id}`))).toEqual(d);
+    d = await run(f, USERS.head.externalId, draft.id, { command: 'approve' });
+    expect(d.state).toBe('Approved');
+  });
+
+  it('holds the steps of investor relations to the clients they are entitled to, whatever second role they hold (SEC-5.2)', async () => {
+    const { f } = handSession();
+    const draft = await started(f, IR.externalId, IDS.client, Q2);
+    // Each reads the package through the second role, and is entitled to no client: the steps
+    // the table gives to investor relations are not theirs to take for this client.
+    for (const who of UNENTITLED) {
+      expect(detailOf(await send(f, who.externalId, 'GET', `${BASE}/${draft.id}`))).toEqual(draft);
+      expect(await refusalOf(f, who, draft.id, { command: 'generate' }, 404)).toBe(
+        'Reporting package not found',
+      );
+    }
+    expect(detailOf(await send(f, IR.externalId, 'GET', `${BASE}/${draft.id}`))).toEqual(draft);
+    let d = await run(f, IR.externalId, draft.id, { command: 'generate' });
+    expect(d.state).toBe('QAFailed');
+    await refusalOf(f, IR_OPS, draft.id, { command: 'regenerate' }, 404);
+    // An approver overrides for every client: that step is the approver's, not investor relations'.
+    d = await run(f, IR_HEAD_OUT.externalId, draft.id, { command: 'overrideQa', reason: 'Agreed' });
+    expect(d.state).toBe('QAPassed');
+    for (const who of [IR_HEAD_OUT, IR_OPS])
+      await refusalOf(f, who, draft.id, { command: 'submit' }, 404);
+    await run(f, IR.externalId, draft.id, { command: 'submit' });
+    d = await run(f, IR_HEAD_OUT.externalId, draft.id, { command: 'approve' });
+    expect(d).toMatchObject({ state: 'Approved', reviewer: { id: IR_HEAD_OUT.userId } });
+    // Release is investor relations' for their clients and operations' for every client.
+    await refusalOf(f, IR_HEAD_OUT, draft.id, { command: 'release' }, 404);
+    d = await run(f, IR_OPS.externalId, draft.id, { command: 'release' });
+    expect(d).toMatchObject({ state: 'Released', releasedBy: { id: IR_OPS.userId } });
   });
 
   it('holds investor relations to their own clients, even one who reads every client through another role', async () => {

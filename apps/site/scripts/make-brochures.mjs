@@ -1,10 +1,13 @@
 // Renders the brochures: the HTML templates in brochures/ become Letter-size PDFs with Playwright's
 // page.pdf() (print backgrounds on), in the site's style and with the screenshots the capture
 // script took. Each brochure also gets a cover thumbnail and an entry in the manifest with its
-// page count. Output: media/brochures/ (generated, never committed).
+// page count. Output: media/brochures/, which is committed (the host's build cannot run a browser).
 //
-//   node scripts/make-brochures.mjs
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+//   node scripts/make-brochures.mjs [--pages <dir>] [--ui-font <family>]
+//
+// With --ui-font it only checks: it renders, measures and reports as usual, and writes nothing
+// into media/brochures (the sheets as PNGs still go to --pages when that is given).
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launchChromium } from './lib/browser.mjs';
@@ -21,12 +24,13 @@ const log = (line) => process.stdout.write(`${line}\n`);
 const pagesAt = process.argv.indexOf('--pages');
 const pagesDir = pagesAt === -1 ? null : (process.argv[pagesAt + 1] ?? null);
 /**
- * --ui-font <family> renders with another font in place of the system UI font. The brochures use
- * the system font stack, so their line breaks differ from one machine to the next; this is how to
- * see that every sheet still fits with a wider font than the one installed here.
+ * --ui-font <family> renders with another font in place of the bundled face, to see that every
+ * sheet would still fit in a wider one. What it renders is not the brochure, so nothing of it is
+ * written to the media folder, whether the sheets fit or not.
  */
 const fontAt = process.argv.indexOf('--ui-font');
 const uiFont = fontAt === -1 ? null : (process.argv[fontAt + 1] ?? null);
+const write = uiFont === null;
 
 /** The brochures, in the order the site lists them. `pages` is what each template must render to. */
 const BROCHURES = [
@@ -77,8 +81,10 @@ const context = await browser.newContext({
 });
 const page = await context.newPage();
 const tokens = lightTokensCss();
-rmSync(OUT, { recursive: true, force: true });
-mkdirSync(OUT, { recursive: true });
+if (write) {
+  rmSync(OUT, { recursive: true, force: true });
+  mkdirSync(OUT, { recursive: true });
+}
 
 const manifest = { brochures: [] };
 let failed = false;
@@ -142,7 +148,7 @@ for (const brochure of BROCHURES) {
       binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return globalThis.btoa(binary);
   }, cover.toString('base64'));
-  writeFileSync(join(OUT, `${brochure.name}.webp`), Buffer.from(coverWebp, 'base64'));
+  if (write) writeFileSync(join(OUT, `${brochure.name}.webp`), Buffer.from(coverWebp, 'base64'));
 
   await page.emulateMedia({ media: 'print' });
   const pdf = await page.pdf({
@@ -152,9 +158,9 @@ for (const brochure of BROCHURES) {
     margin: { top: '0', right: '0', bottom: '0', left: '0' },
   });
   await page.emulateMedia({ media: 'screen' });
-  writeFileSync(join(OUT, brochure.file), pdf);
+  if (write) writeFileSync(join(OUT, brochure.file), pdf);
   const pages = pageCount(pdf);
-  const bytes = statSync(join(OUT, brochure.file)).size;
+  const bytes = pdf.length;
   manifest.brochures.push({
     name: brochure.name,
     title: brochure.title,
@@ -176,7 +182,11 @@ for (const brochure of BROCHURES) {
     failed = true;
   }
 }
-writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+if (write) writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 await browser.close();
-log(`make-brochures: ${manifest.brochures.length} brochures in ${OUT}`);
+log(
+  write
+    ? `make-brochures: ${manifest.brochures.length} brochures in ${OUT}`
+    : `make-brochures: ${manifest.brochures.length} brochures checked in "${uiFont}"; nothing written to ${OUT}`,
+);
 process.exit(failed ? 1 : 0);

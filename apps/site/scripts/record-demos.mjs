@@ -4,8 +4,9 @@
 // apps/web/e2e/journey*.spec.ts. Chromium records WebM (VP8); that is the format the site ships.
 // Each recording is then encoded again at a lower bitrate, because the output is committed
 // (the host's build cannot run a browser) and every regeneration adds its size to the history.
-// Output: media/videos/<name>.webm, <name>.webp (the poster frame) and manifest.json, which also
-// carries each recording's captions with their times (the site prints them as a transcript).
+// Output: media/videos/<name>.webm, <name>.webp (the poster frame, at 960 by 540) and
+// manifest.json, which also carries each recording's captions with their times (the site prints
+// them as a transcript).
 // The captions are also spoken: an open-source voice that runs on this machine reads each one
 // (lib/narration.mjs, narration.config.json) and the clips become the recording's audio track,
 // each starting when its caption appears. A caption stays up until it has been said.
@@ -39,6 +40,12 @@ import { lightTokensCss } from './lib/tokens.mjs';
 
 const OUT = join(MEDIA_DIR, 'videos');
 const SIZE = { width: 1280, height: 720 };
+/**
+ * The poster frame is smaller than the recording, and a little more compressed: a poster cannot
+ * wait to load like an image below the fold, so all six arrive with the page, and the frame they
+ * sit in is never wider than about 720 pixels.
+ */
+const POSTER = { width: 960, height: 540, quality: 0.75 };
 const MAX_BYTES = 12 * 1024 * 1024;
 const narrate = !process.argv.includes('--no-narration');
 /**
@@ -454,15 +461,17 @@ const DEMOS = [
       const deal = await p.read('deal.one', path);
       const documentId = (await p.read('ops.one', '/api/v1/documents?limit=200')).items[0].id;
       const status = page.getByTestId('opportunity-action-status');
-      const advance = page.getByRole('button', { name: `Advance, ${deal.name}`, exact: true });
+      // The stage commands sit in the opportunity's header, each named by the stage it moves to.
+      const advance = (to) =>
+        page.getByRole('button', { name: `Advance to ${to}, ${deal.name}`, exact: true });
       const gates = page.getByTestId('opportunity-gates');
       const openDeal = async () => {
         await p.go(`/pipeline/${deal.id}`);
         await page.getByTestId('opportunity-banner').waitFor();
         await p.settle();
       };
-      const advanceTo = async (stage) => {
-        await d.click(advance, 250);
+      const advanceTo = async (to, stage = to) => {
+        await d.click(advance(to), 250);
         await status.filter({ hasText: `${deal.name} is now ${stage}` }).waitFor();
         await p.settle();
         await d.wait(250);
@@ -512,7 +521,7 @@ const DEMOS = [
       await d.caption('Operations opens the closing with one close date.');
       await switchOnCamera({ page, d, p }, 'ops.one');
       await openDeal();
-      await d.click(advance, 420);
+      await d.click(advance('Closing'), 420);
       const closingDialog = page.getByRole('dialog');
       await d.fill(closingDialog.getByLabel('Close date'), asOf, 500);
       await d.click(closingDialog.getByRole('button', { name: 'Open closing', exact: true }));
@@ -578,12 +587,8 @@ const DEMOS = [
         'The deal closes and becomes a position. It carries no figure yet: nothing is invented.',
       );
       await openDeal();
-      await advanceTo('Closed and converted into a position');
-      await d.click(
-        page
-          .getByTestId('opportunity-workflow')
-          .getByRole('link', { name: 'open the deal workspace' }),
-      );
+      await advanceTo('Closed', 'Closed and converted into a position');
+      await d.click(gates.getByRole('link', { name: 'open the deal workspace' }));
       await page.getByTestId('detail-banner').waitFor();
       await p.settle();
       await d.ring(page.getByTestId('detail-banner'));
@@ -768,7 +773,13 @@ const DEMOS = [
       await d.finishCaption();
       await d.unring();
       await d.caption('A switch opens EBITDA growth into revenue growth and margin change.');
-      await d.click(page.getByRole('switch', { name: /^Open EBITDA growth/ }), 300);
+      await d.click(
+        page.getByRole('switch', {
+          name: 'Split EBITDA growth into revenue and margin',
+          exact: true,
+        }),
+        300,
+      );
       await d.ring(bridge);
       await d.poster();
       await d.finishCaption();
@@ -998,18 +1009,23 @@ await probe.goto(`${media.origin}/__blank`).catch(() => undefined);
 await probe.setContent('<!doctype html><title>probe</title>');
 
 async function posterWebp(png) {
-  const base64 = await probe.evaluate(async (source) => {
-    const blob = await (await globalThis.fetch(`data:image/png;base64,${source}`)).blob();
-    const bitmap = await globalThis.createImageBitmap(blob);
-    const canvas = new globalThis.OffscreenCanvas(bitmap.width, bitmap.height);
-    canvas.getContext('2d').drawImage(bitmap, 0, 0);
-    const out = await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 });
-    const bytes = new Uint8Array(await out.arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 0x8000)
-      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return globalThis.btoa(binary);
-  }, png.toString('base64'));
+  const base64 = await probe.evaluate(
+    async ({ source, width, height, quality }) => {
+      const blob = await (await globalThis.fetch(`data:image/png;base64,${source}`)).blob();
+      const bitmap = await globalThis.createImageBitmap(blob);
+      const canvas = new globalThis.OffscreenCanvas(width, height);
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const out = await canvas.convertToBlob({ type: 'image/webp', quality });
+      const bytes = new Uint8Array(await out.arrayBuffer());
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return globalThis.btoa(binary);
+    },
+    { source: png.toString('base64'), ...POSTER },
+  );
   return Buffer.from(base64, 'base64');
 }
 

@@ -13,13 +13,7 @@ import {
   watchlistFixture,
   weeklyReportFixture,
 } from '../pages/assistants/test-support.js';
-import {
-  answerQuestion,
-  matchQuestion,
-  MOCK_ASSISTANT_LINE,
-  QUESTIONS,
-  tokenize,
-} from './assistant.js';
+import { answerQuestion, matchQuestion, QUESTIONS, tokenize } from './assistant.js';
 import type { AssistantInputs, QuestionId } from './assistant.js';
 
 const EM_DASH = String.fromCharCode(0x2014);
@@ -254,7 +248,7 @@ describe('answers assembled from the recorded figures', () => {
   });
 
   it('never writes an em dash and never invents a number for a missing input', () => {
-    const texts: string[] = [MOCK_ASSISTANT_LINE];
+    const texts: string[] = [];
     for (const q of QUESTIONS) {
       texts.push(...answerQuestion(q.id, inputs()).paragraphs);
       texts.push(...answerQuestion(q.id, empty).paragraphs);

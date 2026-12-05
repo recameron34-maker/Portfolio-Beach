@@ -30,6 +30,7 @@ export * from './liquidity.js';
 export * from './credit.js';
 export * from './underwriting.js';
 export * from './suggestion.js';
+export * from './fund.js';
 export { FIT_MEASURES, dealFit, linearScore, median, sizeScore } from './fit.js';
 export type {
   FitInputs,

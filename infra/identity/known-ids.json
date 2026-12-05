@@ -1,0 +1,9 @@
+{
+  "description": "Every identifier of the shape of a GUID that a file under infra/ may hold, each with its meaning (decision 0028, D14). The structural scan fails on any other, and on an entry here that nothing uses any more. A tenant id or a subscription id never belongs on this list: neither is ever written in this repository.",
+  "ids": [
+    {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "meaning": "The nil identifier. It stands in for a subscription when the golden snapshot is made and compared, because no subscription exists here, so the golden snapshot holds it too. It names nothing real."
+    }
+  ]
+}

@@ -254,7 +254,7 @@ function CreditPositionCard({ item }: { item: InvestmentSummary }): ReactNode {
     body = (
       <EmptyState
         title="No credit terms recorded"
-        detail="This position has the private credit deal type but no facility terms on record."
+        detail="This direct loan has no facility terms on record."
       />
     );
   } else {
@@ -299,12 +299,15 @@ export function CreditTab(): ReactNode {
   const items = q.data.items;
   return (
     <>
-      <PageContext items={[`As of ${formatDate(q.data.asOf)}`, plural(items.length, 'position')]} />
+      <PageContext
+        heading="Credit book"
+        items={[`As of ${formatDate(q.data.asOf)}`, plural(items.length, 'position')]}
+      />
       <Card>
         {items.length === 0 ? (
           <EmptyState
-            title="No private credit positions"
-            detail="Positions with the private credit deal type appear here with their terms and quarterly metrics."
+            title="No direct loans"
+            detail="A loan made directly to a borrower appears here with its terms and quarterly figures."
           />
         ) : (
           <BookTable items={items} />

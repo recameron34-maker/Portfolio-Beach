@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { daysBetween } from '@pb/calc';
 import type { CapitalNoticeRow } from '@pb/contracts';
@@ -37,6 +37,20 @@ function splitOf(text: string | null): Record<string, string> {
     if (typeof value === 'string' && DECIMAL_PATTERN.test(value)) out[key] = value;
   }
   return out;
+}
+
+/**
+ * The notices of a position, as a condition for buildNoticeRows (it reads the commitment that
+ * query joins): those keyed by the position and, for a fund commitment's position, those keyed by
+ * the commitment that names it and by no position of their own. The notices of a fund are keyed
+ * by its commitment (decision 0027), so its position lists them the way it reads its flows
+ * (loadPositionFlows); a notice keyed by a position is that position's and no other's.
+ */
+export function noticesOfPosition(investmentId: string): SQL | undefined {
+  return or(
+    eq(notice.investmentId, investmentId),
+    and(isNull(notice.investmentId), eq(schema.commitment.positionId, investmentId)),
+  );
 }
 
 export interface NoticeRowOptions {

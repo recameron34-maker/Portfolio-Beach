@@ -27,6 +27,11 @@ test-results/
 .bundle/
 # local databases and tool caches
 .pglite/
+# the pinned Bicep binary (scripts/install-bicep.sh puts it here)
+.tools/
+# an installation's own values and parameter files: only the examples are committed
+infra/parameters/*
+!infra/parameters/example.*
 *.tsbuildinfo
 .eslintcache
 .cross-check/

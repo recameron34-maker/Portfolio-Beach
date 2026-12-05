@@ -37,6 +37,11 @@ describe('the preview book: the system actor view of a generated dataset', () =>
       expect(fund.aliases).toEqual(
         dataset.fundAliases.filter((a) => a.sponsorFundId === fund.id).map((a) => a.alias),
       );
+    // The strategy a fund commitment's position answers as its own, as the record holds it.
+    expect(book.sponsorFunds.map((f) => f.strategy)).toEqual(
+      dataset.sponsorFunds.map((f) => f.strategy ?? null),
+    );
+    expect(book.sponsorFunds.some((f) => f.strategy !== null)).toBe(true);
     expect(book.expectedDocumentDefaults.reportingDealTypes).toEqual([
       ...QUARTERLY_REPORTING_DEAL_TYPES,
     ]);

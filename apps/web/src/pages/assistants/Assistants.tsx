@@ -34,9 +34,8 @@ interface Asked {
 }
 
 /**
- * Under every answer: who answered, in the reader's words. The same facts as the library's
- * MOCK_ASSISTANT_LINE (lib/assistant.ts), which also names the configuration key that picks the
- * mock; a page never names one (docs/06 section 6).
+ * Under every answer: who answered, in the reader's words. It never names the configuration key
+ * that picks the mock model; a page never names one (docs/06 section 6).
  */
 const MOCK_LINE =
   'Answered by the mock assistant: built from the recorded figures by a fixed template, not by a model.';

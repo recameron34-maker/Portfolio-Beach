@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -44,23 +44,27 @@ import './packages.css';
  * ended, a basis and a label. There is no as-of field: the API reads the record as of its own
  * date. One package is in progress at a time for a client, quarter and basis, so the form reads
  * the list for the standing of the three: with one in progress it links to it and sends nothing,
- * and with a released one it asks why the new version is needed. The body is checked against the
+ * and with a released one it asks why the new version is needed. Opened from a released package
+ * it starts with that package's client, quarter and basis. The body is checked against the
  * contract before it is sent, and the API judges again.
  */
 export function StartPackageForm({
   packages,
+  initial,
   onLog,
   onDone,
 }: {
   /** The packages the reader sees: what tells whether one is already in progress or released. */
   packages: readonly ReportPackageRow[];
+  /** What the form opens with: the client, quarter and basis of a released package being corrected. */
+  initial?: StartForm;
   onLog: ActionLog;
   onDone: () => void;
 }): ReactNode {
   const start = useStartPackage();
   const navigate = useNavigate();
   const clients = useQuery(clientsQuery);
-  const [form, setForm] = useState<StartForm>(EMPTY_START_FORM);
+  const [form, setForm] = useState<StartForm>(initial ?? EMPTY_START_FORM);
   const [touched, setTouched] = useState(false);
   const asOf = clients.data?.asOf;
   const quarters = asOf === undefined ? [] : quarterChoices(asOf);
@@ -78,6 +82,12 @@ export function StartPackageForm({
     chosen.basis !== '' &&
     !basisOnRecord(client.reportingBases, chosen.basis);
   const set = (patch: Partial<StartForm>): void => setForm((f) => ({ ...f, ...patch }));
+  // The form replaces the button that opened it, so its first field takes focus: a keyboard or
+  // screen reader user is in the form, not back at the top of the page.
+  const formRef = useRef<HTMLFormElement | null>(null);
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+  }, []);
   const error = (key: StartField): object =>
     touched && problems[key] !== undefined
       ? { validationState: 'error' as const, validationMessage: problems[key] }
@@ -90,6 +100,7 @@ export function StartPackageForm({
         check.
       </p>
       <form
+        ref={formRef}
         // The form says what each field needs in its own words, for every field at once.
         noValidate
         onSubmit={(e) => {

@@ -44,6 +44,27 @@ jobs:
       - run: pnpm test:calc # golden + property + Python cross-check
       - run: pnpm test:evals # the gold-set eval with the fixture-backed models (vitest takes no --mock flag)
       - run: pnpm check:classification
+  infra:
+    name: infrastructure templates
+    # The proof a session cannot give (decision 0028, D14): it has no Bicep binary and may not
+    # fetch one. This job installs the pinned binary, which refuses a wrong checksum, and builds,
+    # lints and compares the templates. No Azure sign-in exists here and nothing is deployed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4 # pin to SHA
+      - uses: pnpm/action-setup@v4 # pin to SHA
+        with: { version: '${{ env.PNPM_VERSION }}' }
+      - uses: actions/setup-node@v4 # pin to SHA
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: bash scripts/install-bicep.sh
+      # The structural tests; then restore the extension, build, lint, build-params, snapshot.
+      - run: pnpm check:infra
+      # After a failure only: what the snapshot would be now, printed for a person to read and
+      # commit. The checkout is thrown away; nothing here commits it.
+      - run: node infra/scripts/check.mjs --binary-steps --show-snapshot
+        if: failure()
   e2e:
     needs: ci
     if: github.event_name == 'pull_request'
