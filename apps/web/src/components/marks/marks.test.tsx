@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { Fragment } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { generateDataset } from '@pb/synthetic';
@@ -23,6 +24,12 @@ const MIGRATIONS = [
   resolve('packages/db/migrations'),
   resolve('../../packages/db/migrations'),
 ].find((dir) => existsSync(join(dir, '0002_core.sql')));
+
+/** The marks' stylesheet, found the same way. */
+const MARKS_CSS = [
+  resolve('apps/web/src/components/marks/marks.css'),
+  resolve('src/components/marks/marks.css'),
+].find((path) => existsSync(path));
 
 /** Every vehicle type the migrations seed into the taxonomy, read as AdminFlags.test.tsx reads the seeded flags. */
 function taxonomyVehicleTypes(): string[] {
@@ -102,6 +109,13 @@ describe('the stamps', () => {
     expect(screen.getByRole('img')).toHaveAccessibleName('Portfolio Beach');
   });
 
+  it('leaves a fund stamp to decoration unless it is given a name', () => {
+    const { container } = render(<FundStamp picture="cairn" vintage={2021} size={20} />);
+    expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    render(<FundStamp picture="cairn" vintage={2021} label="A fund of 2021" />);
+    expect(screen.getByRole('img')).toHaveAccessibleName('A fund of 2021');
+  });
+
   it('prints a fund stamp vintage from 48px, and draws the plain paper for a type it does not know', () => {
     const cairn = pictureFor('vehicle_type.cv');
     const { container, rerender } = render(<FundStamp picture={cairn} vintage={2021} size={48} />);
@@ -175,24 +189,100 @@ describe('the postmark', () => {
     expect(faded).toBeLessThan(wearing!);
     expect(seen.map((s) => s.date)).toEqual(['30 JUN 2025', '30 JUN 2025', '30 JUN 2025']);
   });
+
+  it('draws whole lines: the dash covers a cancellation line, so none shows early or ends short', () => {
+    if (MARKS_CSS === undefined)
+      throw new Error('the marks stylesheet was not found from the working directory');
+    const css = readFileSync(MARKS_CSS, 'utf8');
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    const dash = Number(/stroke-dasharray:\s*(\d+)/.exec(rules)?.[1]);
+    const start = Number(/stroke-dashoffset:\s*(\d+)/.exec(rules)?.[1]);
+    const { container } = render(<Postmark asOf={AS_OF} today={from(-45)} label={LABEL} draw />);
+    const lengths = [...container.querySelectorAll('.pb-postmark-line')].map((line) => {
+      const points = (line.getAttribute('d') ?? '')
+        .slice(1)
+        .split('L')
+        .map((p) => p.split(' ').map(Number));
+      return points.slice(1).reduce((sum, [x = 0, y = 0], i) => {
+        const [px = 0, py = 0] = points[i] ?? [];
+        return sum + Math.hypot(x - px, y - py);
+      }, 0);
+    });
+    expect(lengths).toHaveLength(6);
+    expect(Math.min(...lengths)).toBeGreaterThan(100);
+    expect(dash).toBeGreaterThanOrEqual(Math.max(...lengths));
+    expect(start).toBe(dash);
+  });
 });
 
 describe('the sign-in picture', () => {
-  const drawn = (at: Date): { name: string | null; html: string } => {
+  const drawn = (at: Date): { name: string | null; sun: boolean; html: string } => {
     const { container, unmount } = render(<LakeScene at={at} longitude={0} />);
     const shown = {
       name: container.querySelector('svg')!.getAttribute('aria-label'),
+      // The sun's disc, drawn only while the sun is in the view east.
+      sun: container.querySelector('circle[r="19"]') !== null,
       html: markup(container),
     };
     unmount();
     return shown;
   };
+  const midsummer = (time: string): Date => new Date(`2026-06-21T${time}:00Z`);
 
   it('draws the same picture for the same moment, and night differs from noon', () => {
-    const noon = drawn(new Date('2026-06-21T12:00:00Z'));
-    expect(drawn(new Date('2026-06-21T12:00:00Z'))).toEqual(noon);
-    const night = drawn(new Date('2026-06-21T00:00:00Z'));
+    const noon = drawn(midsummer('12:00'));
+    expect(drawn(midsummer('12:00'))).toEqual(noon);
+    const night = drawn(midsummer('00:00'));
     expect(night.html).not.toBe(noon.html);
     expect([night.name, noon.name]).toEqual(['Night over the water', 'Daylight over the water']);
+  });
+
+  it('shows the sun over the water in the morning, and not once it is behind the viewer', () => {
+    expect(drawn(midsummer('09:00')).sun).toBe(true);
+    expect(drawn(midsummer('15:00')).sun).toBe(false);
+  });
+
+  it('names a low sun by the side of the sky it is on, so an evening is never called a morning', () => {
+    const names = ['05:00', '05:45', '18:30', '19:15'].map((time) => drawn(midsummer(time)).name);
+    expect(names).toEqual([
+      'Sunrise light over the water',
+      'Morning light over the water',
+      'Afternoon light over the water',
+      'Sunset light over the water',
+    ]);
+  });
+});
+
+describe('marks on one page', () => {
+  it('take ids of their own, and every reference resolves inside its own drawing', () => {
+    const { container } = render(
+      <>
+        {[1, 2].map((n) => (
+          <Fragment key={n}>
+            <Stamp />
+            <Stamp size={48} />
+            <FundStamp picture="cairn" vintage={2021} size={48} />
+            <LockedSeal hash={A} />
+            <Postmark asOf="2025-06-30" today="2025-08-15" label={`Postmark ${n}`} />
+            <LakeScene at={new Date('2026-06-21T09:00:00Z')} longitude={0} />
+          </Fragment>
+        ))}
+      </>,
+    );
+    const ids = [...container.querySelectorAll('[id]')].map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const drawings = [...container.querySelectorAll('svg')];
+    expect(drawings).toHaveLength(12);
+    for (const svg of drawings) {
+      // Every "#id" and "url(#id)" its attributes hold: masks, clips, the gradient, the rings for text.
+      const refs = [...svg.querySelectorAll('*')].flatMap((el) =>
+        [...el.attributes].flatMap(
+          ({ name, value }) =>
+            (name === 'href' ? /^#(.+)$/ : /^url\(#(.+)\)$/).exec(value)?.[1] ?? [],
+        ),
+      );
+      expect(refs.length).toBeGreaterThan(0);
+      for (const ref of refs) expect(svg.querySelector(`[id="${ref}"]`), ref).not.toBeNull();
+    }
   });
 });

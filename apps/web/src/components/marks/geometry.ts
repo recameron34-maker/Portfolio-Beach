@@ -213,7 +213,7 @@ export function nextQuarterEnd(iso: string): string {
   const y = d.getUTCFullYear();
   const q = Math.floor(d.getUTCMonth() / 3);
   let end = Date.UTC(y, q * 3 + 3, 0, 12);
-  if (end <= t + DAY) end = Date.UTC(y, q * 3 + 6, 0, 12);
+  if (end <= t) end = Date.UTC(y, q * 3 + 6, 0, 12);
   return isoOf(end);
 }
 
@@ -334,12 +334,25 @@ export function lakeLight(elevation: number, stops: readonly SkyStop[]): LakeLig
   return strip(last);
 }
 
-export type LakePhase = 'Night' | 'Twilight' | 'Sunrise light' | 'Morning light' | 'Daylight';
-export function lakePhase(elevation: number): LakePhase {
+export type LakePhase =
+  | 'Night'
+  | 'Twilight'
+  | 'Sunrise light'
+  | 'Morning light'
+  | 'Daylight'
+  | 'Afternoon light'
+  | 'Sunset light';
+
+/**
+ * The light's name, by the sun's elevation and by the side of the sky it is on: an azimuth under 180
+ * degrees is before solar noon at any latitude, so a low sun after noon is never called a sunrise.
+ */
+export function lakePhase(elevation: number, azimuth: number): LakePhase {
+  const morning = azimuth < 180;
   if (elevation < -6) return 'Night';
   if (elevation < -0.83) return 'Twilight';
-  if (elevation < 6) return 'Sunrise light';
-  if (elevation < 20) return 'Morning light';
+  if (elevation < 6) return morning ? 'Sunrise light' : 'Sunset light';
+  if (elevation < 20) return morning ? 'Morning light' : 'Afternoon light';
   return 'Daylight';
 }
 

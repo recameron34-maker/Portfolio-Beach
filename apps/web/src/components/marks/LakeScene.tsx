@@ -30,7 +30,7 @@ export function LakeScene({
   const id = `pb-lake${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const { elevation: el, azimuth: az } = sunPosition(at, latitude, longitude);
   const light = lakeLight(el, SKY);
-  const phase = lakePhase(el);
+  const phase = lakePhase(el, az);
   const dx = (az - 90) / 72;
   const sx = W / 2 + dx * 150;
   const sy = HZ - (Math.max(-30, Math.min(el, 45)) / 45) * 96;

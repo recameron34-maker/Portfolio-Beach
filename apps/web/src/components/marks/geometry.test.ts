@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   bandParams,
   freshness,
@@ -10,6 +10,7 @@ import {
   ringStart,
   seeded,
   sunPosition,
+  viewerLongitude,
 } from './geometry.js';
 import type { SkyStop } from './palette.js';
 
@@ -35,9 +36,11 @@ describe('the seal', () => {
 });
 
 describe('the postmark', () => {
-  it('counts a quarter end as its own quarter', () => {
+  it('counts a quarter end as its own quarter, and the day before it as the quarter it ends', () => {
     expect(nextQuarterEnd('2026-09-30')).toBe('2026-12-31');
+    expect(nextQuarterEnd('2026-09-29')).toBe('2026-09-30');
     expect(nextQuarterEnd('2026-08-15')).toBe('2026-09-30');
+    expect(nextQuarterEnd('2026-12-30')).toBe('2026-12-31');
   });
   it('is fresh until 30 days before the next report is due, then due, then overdue', () => {
     expect(freshness('2026-09-30', '2026-12-05')).toMatchObject({
@@ -106,11 +109,27 @@ describe('the sun over the water', () => {
     expect(lakeLight(0, stops).skyTop).toBe('#808080');
     expect(lakeLight(40, stops).sea).toBe('#ffffff');
   });
-  it('names the light', () => {
-    expect(lakePhase(-10)).toBe('Night');
-    expect(lakePhase(-3)).toBe('Twilight');
-    expect(lakePhase(2)).toBe('Sunrise light');
-    expect(lakePhase(12)).toBe('Morning light');
-    expect(lakePhase(40)).toBe('Daylight');
+  it('names the light by the height of the sun and the side of the sky it is on', () => {
+    expect(lakePhase(-10, 90)).toBe('Night');
+    expect(lakePhase(-3, 90)).toBe('Twilight');
+    expect(lakePhase(-3, 270)).toBe('Twilight');
+    expect(lakePhase(2, 70)).toBe('Sunrise light');
+    expect(lakePhase(12, 110)).toBe('Morning light');
+    expect(lakePhase(40, 150)).toBe('Daylight');
+    expect(lakePhase(40, 210)).toBe('Daylight');
+    expect(lakePhase(12, 250)).toBe('Afternoon light');
+    expect(lakePhase(2, 290)).toBe('Sunset light');
+  });
+  it('takes the longitude from the standard offset of the time zone', () => {
+    // Zones of a fixed offset, which name no place: Etc/GMT+5 is five hours behind UTC, Etc/GMT-10 ten ahead.
+    try {
+      vi.stubEnv('TZ', 'Etc/GMT+5');
+      expect(viewerLongitude(new Date('2026-01-15T12:00:00Z'))).toBe(-75);
+      expect(viewerLongitude(new Date('2026-07-15T12:00:00Z'))).toBe(-75);
+      vi.stubEnv('TZ', 'Etc/GMT-10');
+      expect(viewerLongitude(new Date('2026-07-15T12:00:00Z'))).toBe(150);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
