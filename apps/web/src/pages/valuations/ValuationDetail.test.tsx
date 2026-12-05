@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
+import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { valuationLockText } from '@pb/contracts';
 import { suggestionDraftKeys } from '@pb/workflows';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
@@ -124,6 +127,21 @@ function draftRoutes(
     ...overrides,
   };
 }
+
+/** A Locked version whose hash is the SHA-256 of its lock text, as the API writes it. */
+function sealedDetail(overrides: Parameters<typeof valuationDetailFixture>[0] = {}) {
+  const detail = valuationDetailFixture(overrides);
+  return {
+    ...detail,
+    lockHash: createHash('sha256')
+      .update(detail.lockText ?? '')
+      .digest('hex'),
+  };
+}
+
+/** The seal of a lock as a screen reader names it. */
+const sealName = (hash: string | null): string =>
+  `Seal of the lock, drawn from its hash, which begins ${(hash ?? '').slice(0, 8)}`;
 
 /** The PATCH requests the page sent, as [path, parsed body, the If-Match header]. */
 function sentEdits(): [string, unknown, string | null][] {
@@ -441,6 +459,86 @@ describe('valuation version screen', () => {
     expect(within(lock).getByText('h-00000104')).toHaveClass('pb-val-hash');
     expect(within(lock).queryByText('Not locked')).not.toBeInTheDocument();
   });
+
+  it('engraves a seal from a SHA-256 lock hash before the lock text, and a plain load leaves it still', async () => {
+    const detail = sealedDetail();
+    mockApi(routes(['viewer'], { [detailPath(VAL_ID.locked)]: ok(detail) }));
+    renderWithQuery(<ValuationDetailPage />);
+    const lock = await screen.findByTestId('valuation-lock');
+    const seal = within(lock).getByRole('img', { name: sealName(detail.lockHash) });
+    // One row: the seal first, then the lock text and its hash line.
+    expect(seal.parentElement?.firstElementChild).toBe(seal);
+    expect(seal.parentElement).toContainElement(screen.getByTestId('valuation-lock-text'));
+    expect(within(lock).getByText(detail.lockHash)).toHaveClass('pb-val-hash');
+    expect(seal).toHaveClass('pb-mark', { exact: true });
+  });
+
+  it('draws no seal for a hash that is not a SHA-256', async () => {
+    mockApi(routes(['viewer']));
+    renderWithQuery(<ValuationDetailPage />);
+    const lock = await screen.findByTestId('valuation-lock');
+    expect(within(lock).getByText('h-00000104')).toHaveClass('pb-val-hash');
+    expect(within(lock).queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it(
+    "presses the seal in once the reader's own Lock is read back, and not on coming back to the version",
+    TIMEOUT,
+    async () => {
+      const approved = valuationDetailFixture({
+        id: VAL_ID.approved,
+        state: 'DealTeamApproved',
+        lockHash: null,
+        approvedBy: null,
+        approvedAt: null,
+        approvals: [],
+        lockText: null,
+      });
+      const locked = sealedDetail({ id: VAL_ID.approved });
+      let lockSent = false;
+      mockApi(
+        routes(['approver'], {
+          [detailPath(VAL_ID.approved)]: () => ok(lockSent ? locked : approved),
+          [commandsPath(VAL_ID.approved)]: () => {
+            lockSent = true;
+            return ok(valuationRowFixture({ id: VAL_ID.approved, lockHash: locked.lockHash }));
+          },
+        }),
+      );
+      // One query client for the visit, so a version read once opens from the cache and the page
+      // stays mounted while its version changes, as it does under the router.
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const page = (): ReactElement => (
+        <QueryClientProvider client={client}>
+          <ValuationDetailPage />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(page());
+      expect(await screen.findByText('h-00000104')).toHaveClass('pb-val-hash');
+      params.id = VAL_ID.approved;
+      rerender(page());
+      await userEvent.click(await screen.findByRole('button', { name: 'Lock' }));
+      expect(
+        await within(status()).findByText(
+          'Meridian Data Partners, Jun 30, 2025 v1 is now Locked (audited)',
+        ),
+      ).toHaveClass('pb-notice-good');
+      const seal = await screen.findByRole('img', { name: sealName(locked.lockHash) });
+      expect(seal).toHaveClass('pb-mark pb-mark-press', { exact: true });
+      expect(sentPosts()).toEqual([[commandsPath(VAL_ID.approved), { command: 'lock' }]]);
+
+      // Away to another version and back: both open from the cache, and the seal stays still.
+      params.id = VAL_ID.locked;
+      rerender(page());
+      expect(await screen.findByText('h-00000104')).toHaveClass('pb-val-hash');
+      params.id = VAL_ID.approved;
+      rerender(page());
+      expect(await screen.findByRole('img', { name: sealName(locked.lockHash) })).toHaveClass(
+        'pb-mark',
+        { exact: true },
+      );
+    },
+  );
 
   it(
     'lets operations edit a Draft: the form starts from the stored method, value and inputs and sends only what changed, with If-Match (VAL-1)',
