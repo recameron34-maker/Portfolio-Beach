@@ -15,16 +15,19 @@
 /* A vehicle's stamp (decision 0029), before its name in the list and 48px beside the title on its
    page; decoration, since the type and the vintage are in words. The paper starts an eighth of the
    box in, so the stamp is drawn out by as much on each side: the paper on the text edge, and the
-   name 8px from it. */
+   name 8px from it (20 and 48 are Vehicles.tsx's sizes, held by e2e/vehicles-sponsors.spec.ts).
+   The name's box is top-aligned like its text, so rows stay 32px; long titles wrap beside it. */
 .pb-vehicles-name {
   display: inline-flex;
   align-items: center;
   gap: var(--pb-space-2);
+  vertical-align: top;
 }
 .pb-vehicles-name > .pb-mark {
   margin-inline: calc(20px / -8);
 }
 .pb-banner-title:has(.pb-vehicles-stamp) {
+  flex-wrap: nowrap;
   align-items: center;
 }
 .pb-vehicles-stamp > .pb-mark {
