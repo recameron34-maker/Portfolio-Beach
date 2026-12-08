@@ -82,6 +82,30 @@ test('a viewer sees who may read client commitments instead of the table', async
   await expect(page.getByRole('table', { name: 'Schedule of investments' })).toBeVisible();
 });
 
+test("a vehicle's stamp keeps rows 32px and its paper lined up on both pages", async ({ page }) => {
+  await signInAs(page, 'viewer.one', d);
+  await page.goto('/portfolio/vehicles');
+  const rows = page.getByRole('table', { name: 'Vehicles' }).locator('tbody tr');
+  await rows.first().waitFor();
+  // Row heights (a hairline under all but the last) and each paper's offset from the text edge.
+  const measured = await rows.evaluateAll((trs) =>
+    trs.map((tr) => {
+      const [cell, stamp] = [tr.querySelector('td'), tr.querySelector('td svg')];
+      if (cell === null || stamp === null) return [0, Number.NaN];
+      const x = cell.getBoundingClientRect().left + parseFloat(getComputedStyle(cell).paddingLeft);
+      const box = stamp.getBoundingClientRect();
+      return [tr.getBoundingClientRect().height, Math.round(box.left + box.width / 8 - x)];
+    }),
+  );
+  expect(measured.length).toBeGreaterThan(1);
+  expect(measured).toEqual(measured.map((_, i) => [i < measured.length - 1 ? 33 : 32, 0]));
+  await openVehicleFromList(page, CV_FUND);
+  const title = await page.getByTestId('vehicle-banner').getByRole('heading').boundingBox();
+  const stamp = await page.locator('.pb-vehicles-stamp > svg').boundingBox();
+  const paper = (stamp?.x ?? 0) + (stamp?.width ?? 0) / 8;
+  expect(Math.round(paper - (title?.x ?? 0) - (title?.width ?? 0))).toBe(12);
+});
+
 test('a sponsor opens from the Sponsors list', async ({ page }) => {
   const sponsor = busiestSponsor();
   await signInAs(page, 'viewer.one', d);

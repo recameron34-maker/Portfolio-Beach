@@ -18,6 +18,7 @@ import { previewMode } from '../../app/env.js';
 import { SUGGESTIONS_PATH } from '../../app/nav.js';
 import { useValuationCommand } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
+import { LockedSeal } from '../../components/marks/Seal.js';
 import { plainWords } from '../../components/plain-words.js';
 import { StepStrip } from '../../components/StepStrip.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -180,15 +181,18 @@ function Tiles({ detail }: { detail: ValuationDetail }): ReactNode {
  * leads, a step back is quiet, the edit of a Draft sits beside them, and why a command is blocked
  * reads under the buttons. The result line, the reopened version, the last-step sentence and the
  * notes follow as quiet lines, so everything about what can be done next stays in one block.
+ * `onLocked` hears of a Lock the moment its result line is written, with the version locked.
  */
 function CommandBlock({
   detail,
   roles,
   log,
+  onLocked,
 }: {
   detail: ValuationDetail;
   roles: readonly string[];
   log: ActionLog;
+  onLocked: (id: string) => void;
 }): ReactNode {
   const command = useValuationCommand();
   const edit = useEditValuation();
@@ -243,6 +247,7 @@ function CommandBlock({
               `${subject} is now Reopened; the new Draft version is ${versionLabel(updated)} ${resultSuffix()}`,
             );
           } else {
+            if (option.command === 'lock') onLocked(updated.id);
             log.record(
               'good',
               `${versionLabel(updated)} is now ${humanizeState(updated.state)} ${resultSuffix()}`,
@@ -411,8 +416,23 @@ function InputsCard({ detail }: { detail: ValuationDetail }): ReactNode {
   );
 }
 
-/** The exact text the lock hash covers and the hash itself (docs/18 section 1, SEC-5.6, SEC-9.3). */
-function LockCard({ detail }: { detail: ValuationDetail }): ReactNode {
+/** A SHA-256 beside its seal breaks at its middle when its line is too short, never into a stub. */
+const sealedHash = (hash: string | null): ReactNode =>
+  hash?.length === 64 ? [hash.slice(0, 32), <wbr key="mid" />, hash.slice(32)] : (hash ?? MISSING);
+
+/**
+ * The exact text the lock hash covers and the hash itself (docs/18 section 1, SEC-5.6, SEC-9.3),
+ * with the seal engraved from the hash before them (decision 0029). The seal presses in only when
+ * `justLocked`, right after the reader's own Lock succeeded here; a hash that is not a SHA-256
+ * draws none.
+ */
+function LockCard({
+  detail,
+  justLocked,
+}: {
+  detail: ValuationDetail;
+  justLocked: boolean;
+}): ReactNode {
   return (
     <Card testId="valuation-lock">
       <SectionHeader>Lock</SectionHeader>
@@ -438,12 +458,17 @@ function LockCard({ detail }: { detail: ValuationDetail }): ReactNode {
             and the fair value. A Locked version never changes in place; a correction reopens it
             into a new version.
           </p>
-          <pre className="pb-val-lock" data-testid="valuation-lock-text">
-            {detail.lockText}
-          </pre>
-          <p className="pb-meta">
-            Hash: <code className="pb-val-hash">{detail.lockHash ?? MISSING}</code>
-          </p>
+          <div className="pb-val-sealed">
+            <LockedSeal hash={detail.lockHash} size={96} press={justLocked} />
+            <div className="pb-val-sealed-text">
+              <pre className="pb-val-lock" data-testid="valuation-lock-text">
+                {detail.lockText}
+              </pre>
+              <p className="pb-meta">
+                Hash: <code className="pb-val-hash">{sealedHash(detail.lockHash)}</code>
+              </p>
+            </div>
+          </div>
         </>
       )}
     </Card>
@@ -664,6 +689,15 @@ function DetailBody({
   roles: readonly string[];
 }): ReactNode {
   const log = useActionLog();
+  // The version the reader locked here, so its seal presses in once its lock is read back. The
+  // router keeps this page when another version opens, so showing one forgets it: coming back to
+  // a version is a plain load, and a plain load or a refetch never presses.
+  const [lockedHere, setLockedHere] = useState<string | null>(null);
+  const [shown, setShown] = useState(detail.id);
+  if (shown !== detail.id) {
+    setShown(detail.id);
+    setLockedHere(null);
+  }
   return (
     <div data-testid="valuation-detail">
       <PageHeader
@@ -694,13 +728,13 @@ function DetailBody({
           </span>
         }
       />
-      <CommandBlock detail={detail} roles={roles} log={log} />
+      <CommandBlock detail={detail} roles={roles} log={log} onLocked={setLockedHere} />
       <ProgressStrip state={detail.state} />
       <Tiles detail={detail} />
       <SuggestionNotes detail={detail} roles={roles} />
       <div className="pb-two-col">
         <InputsCard detail={detail} />
-        <LockCard detail={detail} />
+        <LockCard detail={detail} justLocked={lockedHere === detail.id} />
       </div>
       <div className="pb-two-col">
         <ApprovalsCard detail={detail} />

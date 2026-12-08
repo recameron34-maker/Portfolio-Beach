@@ -24,6 +24,9 @@ export const MONITORING_META =
 /** docs/04 M3: a report is late this many days after its due date, and missing after this many. */
 export const LATE_AFTER_DAYS: number = definitions.documents.lateAfterDays;
 export const MISSING_AFTER_DAYS: number = definitions.documents.missingAfterDays;
+/** docs/04 M3: a quarter's reports are due this many days after it ends (the postmark's due day too). */
+export const DUE_DAYS_AFTER_QUARTER_END: number =
+  definitions.documents.expectedDueDaysAfterQuarterEnd;
 
 /** What the thresholds line under the board says, from config, never a copy of the numbers. */
 export function thresholdsLine(): string {

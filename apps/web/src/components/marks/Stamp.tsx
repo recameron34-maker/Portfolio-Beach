@@ -182,14 +182,15 @@ export function FundStamp({ picture, vintage, size = 24, label }: FundStampProps
           stroke={MARK.brassLight}
           strokeWidth={0.9}
         />
+        {/* The value fills the band under the picture: 6px at 48px (decision 0029). */}
         {vintage !== null && size >= 48 ? (
           <text
             x={49.2}
-            y={51.6}
+            y={53}
             textAnchor="end"
-            fontSize={5.4}
+            fontSize={8}
             fontWeight={600}
-            letterSpacing={0.11}
+            letterSpacing={0.16}
             fill={MARK.paper}
             style={{ fontFamily: 'var(--pb-font-ui)' }}
           >

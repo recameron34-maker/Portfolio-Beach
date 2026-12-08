@@ -291,7 +291,7 @@ export function AppShell(): ReactNode {
               onClick={() => showDrawer(true)}
             />
             <Link to="/" className="pb-wordmark">
-              <Wordmark />
+              <Wordmark size={24} />
             </Link>
           </>
         ) : null}
@@ -350,7 +350,7 @@ export function AppShell(): ReactNode {
         >
           <DrawerHeader className="pb-drawer-head">
             <Link to="/" className="pb-wordmark" onClick={closeDrawer}>
-              <Wordmark />
+              <Wordmark size={24} />
             </Link>
             <Button
               className="pb-topbar-icon"

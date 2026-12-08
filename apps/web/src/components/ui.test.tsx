@@ -217,6 +217,16 @@ describe('page header', () => {
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   });
 
+  it('puts a mark last, after the actions, and no slot for it when a page has none', () => {
+    const { container, rerender } = render(
+      <PageHeader title="Monitoring" actions={<button>Export</button>} mark={<i>mark</i>} />,
+    );
+    expect(container.querySelector('.pb-banner')?.lastElementChild).toHaveClass('pb-banner-mark');
+    expect(screen.getByText('mark').parentElement).toHaveClass('pb-banner-mark');
+    rerender(<PageHeader title="Monitoring" actions={<button>Export</button>} />);
+    expect(container.querySelector('.pb-banner-mark')).toBeNull();
+  });
+
   it("sets a record's identifier and state on the title's line, outside the heading", () => {
     render(
       <PageHeader
