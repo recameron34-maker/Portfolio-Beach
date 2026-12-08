@@ -1,0 +1,8 @@
+- name: ollama_chat/qwen2.5-coder:7b
+  edit_format: diff
+  weak_model_name: ollama_chat/qwen2.5-coder:7b
+  use_repo_map: true
+  extra_params:
+    num_ctx: 16384
+    num_predict: 2048
+    temperature: 0

@@ -1,0 +1,10 @@
+{
+  "ollama_chat/qwen2.5-coder:7b": {
+    "litellm_provider": "ollama_chat",
+    "mode": "chat",
+    "max_input_tokens": 16384,
+    "max_output_tokens": 2048,
+    "input_cost_per_token": 0,
+    "output_cost_per_token": 0
+  }
+}
