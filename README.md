@@ -37,3 +37,7 @@ Start with `CLAUDE.md` (doc map). Roadmap with exit criteria: `docs/09`. Complet
 `docs/` is the source of truth. To share the guide as one file (for IT, Legal or a reviewer), run `bash scripts/bundle-guide.sh`; the output lands in the gitignored `.bundle/` folder and is never committed, so it cannot drift from `docs/`.
 
 No employer information of any kind in this repo or any session.
+
+## Optional offline coding workflow
+
+For supervised local development on an approved Mac, see [Local AI development](docs/19_LOCAL_AI_DEVELOPMENT.md). The synthetic-only policy, designated cloud builder and runtime mock defaults are unchanged. Verify private repository visibility and device approval first.

@@ -2049,3 +2049,7 @@ Not run after the verifier, and said here so nobody assumes it: the gates that r
 - **The handoff's section 10**, which this session leaves alone, says one thing that is now out of date: install and connect's slices S30 to S34 and the pipeline template of S39 "wait for pull request 26", which is merged.
 - **The website's mark** (`apps/site/src/render/mark.ts`) still draws the three bars. The website's redesign, issue 33, takes up the owner's ask above; it names decision record 0030 for the ideas it takes and sets aside.
 - Credit funds Group B (slices S6 to S11) waits for the builder model, from 2026-12-09.
+
+## Local AI development (2026-12-08)
+
+Branch: local-ai-development. Added an optional Ollama and Aider workflow, isolated local state, offline preflight, dummy-repo smoke test, supervised branch and review rules, and setup guide (docs/19). Existing runtime adapters, cloud builder, CI and production design unchanged. Static checks provided; macOS installation, model edit smoke test, network containment and full CI remain to be verified. Repository visibility and approved-device requirements remain owner prerequisites. No deployment or merge.
