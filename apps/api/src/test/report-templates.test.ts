@@ -41,6 +41,7 @@ describe('the report templates file at start', () => {
     const file = loadReportTemplates(CONFIG_DIR);
     expect(file.templates.map((t) => [t.code, t.version, t.format])).toEqual([
       ['client_quarterly_workbook', 1, 'xlsx'],
+      ['weekly_workbook', 1, 'xlsx'],
     ]);
   });
 

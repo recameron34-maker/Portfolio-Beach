@@ -1,6 +1,7 @@
 import { STYLE_NAMES, TEXT_STYLES, sheetNameProblem } from '@pb/xlsx';
 import type { StyleName } from '@pb/xlsx';
 import { PACKAGE_NOTE_CODES, STALE_NOTE } from './content.js';
+import { PDF_FACES, PDF_MAX_CHARACTERS, pdfColumnRoom, pdfWidth } from './pdf-page.js';
 import { WEEKLY_NOTE_CODES } from './weekly.js';
 import { WEEKLY_TOKENS } from './weekly-tokens.js';
 
@@ -239,6 +240,14 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
       if (names.has(sheet.name.toLowerCase()))
         problems.push(`${onSheet}: two sheets share the name`);
       names.add(sheet.name.toLowerCase());
+      if (template.format === 'pdf') {
+        // A section of a PDF is as wide as its page at most: nothing is set past the margin.
+        const characters = sheet.columnWidths.reduce((sum, width) => sum + width, 0);
+        if (characters > PDF_MAX_CHARACTERS)
+          problems.push(
+            `${onSheet}: the widths add up to ${characters} characters and a PDF page holds ${PDF_MAX_CHARACTERS}`,
+          );
+      }
       let tableSeen = false;
       sheet.blocks.forEach((block, index) => {
         const at = `${onSheet}, block ${index + 1}`;
@@ -248,10 +257,35 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
         }
         tableSeen = block.kind === 'table';
         problems.push(...blockProblems(block, max, sheet, vocabulary).map((p) => `${at}${p}`));
+        if (template.format === 'pdf')
+          problems.push(...pdfLabelProblems(block, sheet).map((p) => `${at}${p}`));
       });
     }
   }
   return problems;
+}
+
+/**
+ * What a PDF asks of a block's labels beyond a workbook: a label is one line in its column, in
+ * characters its writer can write. A label is never wrapped and never cut.
+ */
+function pdfLabelProblems(block: TemplateBlock, sheet: TemplateSheet): string[] {
+  const problem = (label: string, face: keyof typeof PDF_FACES, column: number): string | null => {
+    const width = pdfWidth(label, PDF_FACES[face]);
+    if (typeof width !== 'number') return 'the label holds a character a PDF cannot write';
+    return width > pdfColumnRoom(sheet.columnWidths[column] ?? 0)
+      ? 'the label is wider than its column'
+      : null;
+  };
+  if (block.kind === 'field') {
+    const found = problem(block.label, 'label', 0);
+    return found === null ? [] : [`: ${found}`];
+  }
+  if (block.kind !== 'table') return [];
+  return block.columns.flatMap((column, index) => {
+    const found = problem(column.label, 'header', index);
+    return found === null ? [] : [`, column ${index + 1}: ${found}`];
+  });
 }
 
 /** The problems of one block, each starting with what joins it to the block's place. */

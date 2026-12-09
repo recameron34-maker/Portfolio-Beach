@@ -1,8 +1,11 @@
 import { dateWords } from '@pb/calc';
+import { writePdf } from '@pb/pdf';
 import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
 import type { StyledWorkbookInput } from '@pb/xlsx';
 import { bindBlocks, cellOf } from './bind.js';
 import type { FileWords, Value } from './bind.js';
+import { bindPdf } from './pdf.js';
+import { PDF_MEDIA_TYPE } from './pdf-page.js';
 import { FileNotWritableError, XLSX_MEDIA_TYPE } from './render.js';
 import type { RenderSettings, RenderedFile } from './render.js';
 import { templateContentOf, templateKey } from './template.js';
@@ -241,7 +244,10 @@ function tokenOf<R extends WeeklyRows>(token: string, rows: R): WeeklyTokensOf<R
   return token as WeeklyTokensOf<R>;
 }
 
-/** The workbook a template makes of an issue's content and the lock of its file. */
+/**
+ * The cells a template makes of an issue's content and the lock of its file: the sheets of a
+ * workbook, or the sections of a PDF, which the PDF binder sets on pages.
+ */
 export function bindWeeklyTemplate(
   template: ReportTemplate,
   content: WeeklyFileContent,
@@ -288,22 +294,26 @@ export type WeeklyFileRenderer = (
 /** A renderer with its settings from config. The as-of date and the version name the file. */
 export function weeklyFileRenderer(settings: RenderSettings): WeeklyFileRenderer {
   return (content, template, lock) => {
-    if (template.format !== 'xlsx')
-      throw new Error(`${templateKey(template)}: no writer makes a ${template.format} of an issue`);
-    const workbook = bindWeeklyTemplate(template, content, lock, settings);
+    const cells = bindWeeklyTemplate(template, content, lock, settings);
     let bytes: Uint8Array;
-    try {
-      bytes = writeStyledWorkbook(workbook);
-    } catch (error) {
-      // A cell the writer refuses is the content's, and is told by its place alone.
-      if (error instanceof WorkbookError && error.at !== undefined)
-        throw new FileNotWritableError(error.at, { cause: error });
-      throw error;
+    if (template.format === 'pdf') {
+      // The binder refuses what a PDF cannot hold by its place; the day of the issue is the
+      // only date the document carries.
+      bytes = writePdf(bindPdf(template, cells, lock.issuedOn));
+    } else {
+      try {
+        bytes = writeStyledWorkbook(cells);
+      } catch (error) {
+        // A cell the writer refuses is the content's, and is told by its place alone.
+        if (error instanceof WorkbookError && error.at !== undefined)
+          throw new FileNotWritableError(error.at, { cause: error });
+        throw error;
+      }
     }
     if (bytes.length > settings.maxBytes) return { refused: 'too_large' };
     return {
       fileName: `weekly-report-${content.report.asOf}-v${lock.version}.${template.format}`,
-      mediaType: XLSX_MEDIA_TYPE,
+      mediaType: template.format === 'pdf' ? PDF_MEDIA_TYPE : XLSX_MEDIA_TYPE,
       bytes,
     };
   };

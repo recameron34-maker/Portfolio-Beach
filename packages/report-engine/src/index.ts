@@ -70,6 +70,9 @@ export type {
 export { bindTemplate, fileNotes } from './bind.js';
 export type { FileContent, FileLock, FileNote, FileWords } from './bind.js';
 export { BASIS_WORDS, HELD_WORDS, LABEL_WORDS, codeWords } from './words.js';
+export { PDF_MEDIA_TYPE, PDF_PAGE } from './pdf-page.js';
+export { pdfGeometry, pdfSections } from './pdf-geometry.js';
+export type { PdfGeometry, PdfSectionGeometry, PdfSectionRuns, PlacedRun } from './pdf-geometry.js';
 export { workbookGeometry } from './geometry.js';
 export type { GeometryCell, SheetGeometry, TableGeometry, WorkbookGeometry } from './geometry.js';
 export {
