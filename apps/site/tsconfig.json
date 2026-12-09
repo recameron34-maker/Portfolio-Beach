@@ -17,6 +17,7 @@
     "vite.config.ts",
     "vitest.config.ts",
     "scripts/lib/tokens.mjs",
+    "scripts/lib/stamp.mjs",
     "scripts/lib/choose-shots.mjs",
     "scripts/lib/shot-widths.mjs"
   ]
