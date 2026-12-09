@@ -64,6 +64,7 @@ describe('the report templates contract', () => {
     });
     expect(reportTemplates.safeParse(paragraph).success).toBe(false);
     expect(reportTemplates.safeParse(withTemplate((t) => (t.format = 'odt'))).success).toBe(false);
+    expect(reportTemplates.safeParse(withTemplate((t) => (t.format = 'pdf'))).success).toBe(true);
   });
 
   it('refuses a version that is not a whole number from 1, and a basis that is none', () => {

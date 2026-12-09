@@ -44,7 +44,8 @@ export type TemplateContent = 'package' | 'weekly_issue';
 export interface ReportTemplate {
   code: string;
   version: number;
-  format: 'xlsx';
+  /** A workbook, or a PDF (of a weekly issue only: decision 0031, D29). */
+  format: 'xlsx' | 'pdf';
   /** The content the template's tokens and notes are drawn from; a package's when none is named. */
   content?: TemplateContent | undefined;
   title: string;
@@ -223,6 +224,8 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
       continue;
     }
     const vocabulary = VOCABULARIES[content];
+    if (content === 'package' && template.format !== 'xlsx')
+      problems.push(`${where}: a template of a package is a workbook`);
     template.bases.forEach((basis, i) => {
       if (template.bases.indexOf(basis) !== i)
         problems.push(`${where}: the basis ${basis} is listed twice`);

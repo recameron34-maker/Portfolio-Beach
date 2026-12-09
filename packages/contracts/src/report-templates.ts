@@ -11,7 +11,7 @@ import { reportPackageBasis } from './reporting.js';
  */
 
 /** The formats a writer exists for. */
-export const REPORT_TEMPLATE_FORMATS = ['xlsx'] as const;
+export const REPORT_TEMPLATE_FORMATS = ['xlsx', 'pdf'] as const;
 
 /** What a template's tokens and notes are drawn from: the content of a package or of a weekly issue. */
 export const REPORT_TEMPLATE_CONTENTS = ['package', 'weekly_issue'] as const;

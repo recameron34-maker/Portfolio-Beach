@@ -288,6 +288,8 @@ export type WeeklyFileRenderer = (
 /** A renderer with its settings from config. The as-of date and the version name the file. */
 export function weeklyFileRenderer(settings: RenderSettings): WeeklyFileRenderer {
   return (content, template, lock) => {
+    if (template.format !== 'xlsx')
+      throw new Error(`${templateKey(template)}: no writer makes a ${template.format} of an issue`);
     const workbook = bindWeeklyTemplate(template, content, lock, settings);
     let bytes: Uint8Array;
     try {

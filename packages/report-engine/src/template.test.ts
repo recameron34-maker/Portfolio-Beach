@@ -277,6 +277,12 @@ describe('lintTemplates, a template of a weekly issue', () => {
     ]);
   });
 
+  it('refuses a PDF of a package: only a weekly issue has a PDF', () => {
+    expect(lint([FIELD], { format: 'pdf' })).toEqual([
+      'sample_workbook v1: a template of a package is a workbook',
+    ]);
+  });
+
   it('refuses a template bound to a kind of content it does not know', () => {
     expect(lint([FIELD], { content: 'client_letter' as never })).toEqual([
       expect.stringContaining('sample_workbook v1: "client_letter" is not a kind of content'),

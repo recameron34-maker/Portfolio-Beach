@@ -191,7 +191,10 @@ export type ReportFileRefusal = z.infer<typeof reportFileRefusal>;
 export const reportPackageFile = s.reportFile;
 export type ReportPackageFile = s.ReportFile;
 
-/** The body of the file route: the kept bytes of a workbook, as they were made. */
+/**
+ * The body of a file route: the kept bytes, as they were made. A workbook on a package's route;
+ * a workbook or a PDF on a weekly issue's, where the route names both media types.
+ */
 export const reportFileBytes = z
   .instanceof(Uint8Array)
   .meta({ contentMediaType: WORKBOOK_MEDIA_TYPE });
