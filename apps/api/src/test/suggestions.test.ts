@@ -172,6 +172,13 @@ describe('the contract and the machine name the same things', () => {
       ],
       [(d) => delete d.rollForwardToleranceUsd, 'rollForwardToleranceUsd'],
       [(d) => delete d.valuationVarianceFlag, 'valuationVarianceFlag'],
+      // The pipeline reads two groups at every board list and every IC decision (decision 0033):
+      // a file without either is refused at the same door, not at the first request.
+      [(d) => delete (d.dealFit as Record<string, unknown>).flagAtOrBelow, 'dealFit.flagAtOrBelow'],
+      [
+        (d) => delete (d.pipeline as Record<string, unknown>).icConditionTask,
+        'pipeline.icConditionTask.workstream',
+      ],
     ];
     for (const [change, key] of cases) {
       const refused = await startWith(change);

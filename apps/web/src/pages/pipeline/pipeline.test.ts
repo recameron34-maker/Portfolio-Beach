@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FIT_MEASURES } from '@pb/calc';
 import { MISSING } from '../../lib/format.js';
 import {
   allocationFixture,
@@ -110,13 +111,13 @@ describe('stages and aging', () => {
 });
 
 describe('the fund-fit flag in words', () => {
-  it('names each flagged measure plainly, in the order answered', () => {
-    expect(fitFlagText(['fund_relationship'])).toBe(
-      'Draft fit flag: no fund commitment with the sponsor',
-    );
+  it('names each flagged measure as at its floor, whatever score config sets the floor at, in the order answered', () => {
+    // The floors are config: the words say only what holds at any floor, never what a floor of 0 means.
+    expect(fitFlagText(['fund_relationship'])).toBe('Draft fit flag: fund commitment at its floor');
     expect(fitFlagText(['sector_room', 'sponsor_room', 'geography_room', 'size_fit'])).toBe(
-      'Draft fit flag: no room left in the sector; no room left with the sponsor; no room left in the geography; target outside the size range',
+      'Draft fit flag: sector room at its floor; sponsor room at its floor; geography room at its floor; deal size at its floor',
     );
+    for (const key of FIT_MEASURES) expect(fitFlagText([key])).toMatch(/ at its floor$/);
     expect(fitFlagText(['sponsor_relationship', 'track_record'])).toBe(
       'Draft fit flag: sponsor tier at its floor; track record at its floor',
     );

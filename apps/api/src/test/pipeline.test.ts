@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { daysBetween } from '@pb/calc';
 import {
+  diligenceTaskCreateBody,
   documentPage,
   investmentDetail,
   opportunityDetail,
@@ -11,7 +12,12 @@ import {
   problemDetails,
 } from '@pb/contracts';
 import type { OpportunityDetail, OpportunityRow } from '@pb/contracts';
-import { dealStageMachine, forbiddenPairs, opportunityMatches } from '@pb/workflows';
+import {
+  DILIGENCE_TASK_TITLE_MAX,
+  dealStageMachine,
+  forbiddenPairs,
+  opportunityMatches,
+} from '@pb/workflows';
 import type { OpportunitySearch } from '@pb/workflows';
 import type { Response } from 'supertest';
 import { loadDiligenceTemplates } from '../composition.js';
@@ -910,6 +916,13 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
         409,
         'conflict',
       );
+    });
+
+    it('holds the title bound of a condition task equal to the bound of the task contract', () => {
+      // The shared rule cuts a long condition's title at this bound; the contract refuses past it.
+      const title = diligenceTaskCreateBody.shape.title;
+      expect(title.safeParse('x'.repeat(DILIGENCE_TASK_TITLE_MAX)).success).toBe(true);
+      expect(title.safeParse('x'.repeat(DILIGENCE_TASK_TITLE_MAX + 1)).success).toBe(false);
     });
 
     it('makes each condition of an approval an open diligence task, once only, through the task path', async () => {

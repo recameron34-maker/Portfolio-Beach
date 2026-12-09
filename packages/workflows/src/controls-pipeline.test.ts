@@ -3,6 +3,7 @@ import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
 import {
   fitFlagApplies,
   fundFitFlags,
+  DILIGENCE_TASK_TITLE_MAX,
   icConditionTasks,
   opportunityMatches,
 } from './controls-pipeline.js';
@@ -142,6 +143,20 @@ describe('IC conditions become diligence tasks (docs/04 M7, decision 0033)', () 
       { condition: 0, title: 'IC condition: Side letter agreed' },
       { condition: 1, title: 'IC condition: Key person terms confirmed' },
     ]);
+  });
+
+  it('keeps a task title within the bound the task contract sets, cutting a long condition there', () => {
+    const room = DILIGENCE_TASK_TITLE_MAX - config.titlePrefix.length;
+    const fits = 'a'.repeat(room);
+    const long = 'b'.repeat(500);
+    const made = icConditionTasks(approved([fits, long]), [], config);
+    // At the edge the title is the whole condition; one character more and it is cut.
+    expect(made[0]).toEqual({ condition: 0, title: `${config.titlePrefix}${fits}` });
+    expect(made[0]!.title).toHaveLength(DILIGENCE_TASK_TITLE_MAX);
+    expect(made[1]!.title).toHaveLength(DILIGENCE_TASK_TITLE_MAX);
+    expect(made[1]!.title).toBe(`${config.titlePrefix}${'b'.repeat(room - 3)}...`);
+    // The same long condition again is the same title, so it is still made once only.
+    expect(icConditionTasks(approved([long]), [made[1]!.title], config)).toEqual([]);
   });
 
   it('makes none of a decision that is not an approval, whatever it lists', () => {

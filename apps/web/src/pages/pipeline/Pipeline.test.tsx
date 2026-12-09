@@ -49,11 +49,11 @@ describe('pipeline board', () => {
     const board = await screen.findByTestId('pipeline-board');
     const one = within(board).getByTestId(`opportunity-card-${OPP_ID.diligence}`);
     expect(within(one).getByTestId('fit-flag').textContent).toBe(
-      'Draft fit flag: no fund commitment with the sponsor',
+      'Draft fit flag: fund commitment at its floor',
     );
     const two = within(board).getByTestId(`opportunity-card-${OPP_ID.sourced}`);
     expect(within(two).getByTestId('fit-flag').textContent).toBe(
-      'Draft fit flag: no room left in the sector; no room left with the sponsor',
+      'Draft fit flag: sector room at its floor; sponsor room at its floor',
     );
     // A deal in flight with no measure at its floor carries no flag line at all.
     const clear = within(board).getByTestId(`opportunity-card-${OPP_ID.ic}`);

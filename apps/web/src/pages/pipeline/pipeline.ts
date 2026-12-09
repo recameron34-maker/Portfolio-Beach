@@ -80,15 +80,20 @@ export function agingHint(stage: DealStage, daysInStage: number): string | null 
   return `Over the ${limit}-day guide for ${stage}`;
 }
 
-/** Each fit measure at its floor, in the plain words a card can carry (decision 0033). */
+/**
+ * Each fit measure at its floor, in the words a card can carry (decision 0033), named as the fit
+ * chart names its axes. The floors are config (dealFit.flagAtOrBelow), so the words say only what
+ * holds at any floor: never what a floor of 0 would mean ("no room left"), which a raised floor
+ * would make false.
+ */
 const FIT_FLAG_WORDS: Record<FitMeasureKey, string> = {
   sponsor_relationship: 'sponsor tier at its floor',
   track_record: 'track record at its floor',
-  fund_relationship: 'no fund commitment with the sponsor',
-  sector_room: 'no room left in the sector',
-  sponsor_room: 'no room left with the sponsor',
-  geography_room: 'no room left in the geography',
-  size_fit: 'target outside the size range',
+  fund_relationship: 'fund commitment at its floor',
+  sector_room: 'sector room at its floor',
+  sponsor_room: 'sponsor room at its floor',
+  geography_room: 'geography room at its floor',
+  size_fit: 'deal size at its floor',
 };
 
 /** What the flag is, once, under the board: a draft, like the scores it reads. */

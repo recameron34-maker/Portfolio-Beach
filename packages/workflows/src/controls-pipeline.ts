@@ -94,6 +94,12 @@ export interface IcConditionTaskConfig {
   titlePrefix: string;
 }
 
+/**
+ * The longest title a diligence task carries: the bound the task contract sets
+ * (diligenceTaskCreateBody in @pb/contracts; a test holds the two equal).
+ */
+export const DILIGENCE_TASK_TITLE_MAX = 200;
+
 /** A task an approval makes of one of its conditions: the title, and which condition by its place in the list. */
 export interface IcConditionTask {
   condition: number;
@@ -105,8 +111,9 @@ export interface IcConditionTask {
  * any: the conditions of a decision that declines or defers are a record, not work. Each condition
  * is made once only: not again when a task of the deal already carries its title, whatever that
  * task's status (a later approval that repeats a condition leaves the first task as it stands),
- * and not twice from one list. The caller creates what this answers through the task path, in the
- * same write as the decision.
+ * and not twice from one list. A condition may be longer than a task title: its whole text stays
+ * on the decision, and the title is cut at the task's bound and ends in three periods. The caller
+ * creates what this answers through the task path, in the same write as the decision.
  */
 export function icConditionTasks(
   decision: { decision: string; conditions: readonly string[] },
@@ -118,7 +125,12 @@ export function icConditionTasks(
   const made: IcConditionTask[] = [];
   decision.conditions.forEach((text, condition) => {
     const words = text.trim();
-    const title = `${config.titlePrefix}${words}`;
+    const whole = `${config.titlePrefix}${words}`;
+    const title =
+      whole.length <= DILIGENCE_TASK_TITLE_MAX
+        ? whole
+        : // Never half of a two-unit character at the cut.
+          `${whole.slice(0, DILIGENCE_TASK_TITLE_MAX - 3).replace(/[\uD800-\uDBFF]$/, '')}...`;
     if (words === '' || taken.has(title)) return;
     taken.add(title);
     made.push({ condition, title });

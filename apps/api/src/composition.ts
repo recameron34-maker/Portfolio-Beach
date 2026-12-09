@@ -29,6 +29,8 @@ import type { Logger } from './common/logging.js';
 import { zodIssues } from './common/problem.js';
 import type { MockUser, StandIns } from './connections/factories.mock.js';
 import { documentSettingsOf, extractionSettingsOf } from './documents/settings.js';
+import { fitFlagFloorsOf } from './pipeline/fit.js';
+import { icConditionTaskConfigOf } from './pipeline/ic.js';
 import { captureSettingsOf } from './relationships/settings.js';
 import { suggestionSchemasOf, suggestionSettingsOf } from './suggestions/settings.js';
 
@@ -309,6 +311,10 @@ export async function buildRuntime(
   suggestionSettingsOf(definitions);
   // Mail capture reads its lookback and its two exclusion lists at every run (docs/04 M6).
   captureSettingsOf(definitions);
+  // The pipeline board reads the floors of its fit flag at every list, and an IC decision reads
+  // where its conditions are filed as tasks (decision 0033).
+  fitFlagFloorsOf(definitions);
+  icConditionTaskConfigOf(definitions);
   const extractionSchemas = loadExtractionSchemaConfig(config.PB_CONFIG_DIR);
   suggestionSchemasOf(extractionSchemas);
   return {
