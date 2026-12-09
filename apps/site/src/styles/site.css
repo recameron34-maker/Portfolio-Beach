@@ -299,11 +299,11 @@ figcaption {
   width: 100%;
   max-width: 820px;
   border-collapse: collapse;
-  text-align: left;
 }
 .ledger th,
 .ledger td {
   padding: 16px 0;
+  text-align: left;
   border-bottom: 1px solid var(--pb-border);
   vertical-align: baseline;
 }

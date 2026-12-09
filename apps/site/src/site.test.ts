@@ -491,6 +491,7 @@ describe('the calmer page (issue 33)', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // One column: the words are centred, and no rule of the opening sets columns or a float.
     expect(declarations('.hero-inner')).toMatch(/text-align:\s*center/);
+    expect(declarations('.hero-lead')).toMatch(/margin:\s*20px auto 0/);
     for (const part of ['.chip', '.actions'])
       expect(declarations(part), part).toMatch(/justify-content:\s*center/);
     const opens = rules.filter((rule) =>
@@ -522,9 +523,18 @@ describe('the calmer page (issue 33)', () => {
     expect(block).not.toMatch(/<svg|class="(scatter|ticks)"|together-(arrow|from|to)\b/);
     // No chip, no card, no arrow: the lists carry no fill, frame or corner, only the one rule.
     expect(SITE_CSS).not.toMatch(/\.scatter\b|\.together-(arrow|from|to|boundary)\b/);
+    // Side by side, the one rule between them; on a phone they stack and the rule lies flat.
+    expect(declarations('.together')).toMatch(
+      /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/,
+    );
     expect(declarations('.together-list + .together-list')).toMatch(
       /border-left:\s*1px solid var\(--pb-border\)/,
     );
+    const narrow = (
+      /@media \(max-width: 640px\)\s*\{([\s\S]*?)\n\}/.exec(SITE_CSS)?.[1] ?? ''
+    ).replace(/\s+/g, ' ');
+    expect(narrow).toContain('.together { grid-template-columns: minmax(0, 1fr); }');
+    expect(narrow).toMatch(/\.together-list \+ \.together-list \{[^}]*border-left:\s*0/);
     expect(`${declarations('.together')}${declarations('.together-list')}`).not.toMatch(
       /background|border|shadow/,
     );
@@ -561,6 +571,8 @@ describe('the calmer page (issue 33)', () => {
       /border-bottom-color:\s*var\(--pb-border-strong\)/,
     );
     expect(declarations('.ledger th')).toMatch(/border-bottom:\s*1px solid var\(--pb-border\)/);
+    // Every cell says where its text starts, a header cell too: a browser centres one otherwise.
+    expect(declarations('.ledger th')).toMatch(/text-align:\s*left/);
     const drawn = rules.filter((rule) => rule.selectors.some((s) => /^\.ledger\b/.test(s)));
     expect(drawn.length).toBeGreaterThan(6);
     for (const rule of drawn)
