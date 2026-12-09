@@ -59,6 +59,35 @@ function eyebrow(text: string): Markup {
 }
 
 /**
+ * A quiet table of two columns, as the tool sets one: a name, and what is said about it. Every
+ * part also names its role, because on a phone each row stacks, and a browser may drop the role
+ * of a table part whose display a stylesheet changes.
+ */
+function ledger(
+  label: string,
+  columns: readonly [string, string],
+  rows: readonly { name: string; text: string }[],
+): Markup {
+  return html`<table class="ledger" role="table" aria-label="${label}">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th role="columnheader" scope="col">${columns[0]}</th>
+        <th role="columnheader" scope="col">${columns[1]}</th>
+      </tr>
+    </thead>
+    <tbody role="rowgroup">
+      ${rows.map(
+        (row) =>
+          html`<tr role="row">
+            <th role="rowheader" scope="row">${row.name}</th>
+            <td role="cell">${row.text}</td>
+          </tr>`,
+      )}
+    </tbody>
+  </table>`;
+}
+
+/**
  * A screenshot from the media folder at two widths, and smaller ones where the manifest has them.
  * A click opens the large one. The eager one is the opening's picture: it is fetched first.
  */
@@ -198,16 +227,7 @@ function overview(): Markup {
 
       <div class="subsection" data-reveal>
         <h3 class="subhead">${roles.title}</h3>
-        <ul class="roles">
-          ${roles.items.map(
-            (role) =>
-              html`<li class="role">
-                <span class="role-icon">${namedIcon(role.icon)}</span>
-                <h4>${role.name}</h4>
-                <p>${role.text}</p>
-              </li>`,
-          )}
-        </ul>
+        ${ledger(roles.title, roles.columns, roles.items)}
         <p class="fine">${roles.also}</p>
       </div>
 

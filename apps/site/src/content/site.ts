@@ -79,6 +79,8 @@ export const OVERVIEW = {
   },
   roles: {
     title: 'Who uses it',
+    /** The headers of the table's two columns. */
+    columns: ['Role', 'What they do'],
     items: [
       {
         icon: 'compass',

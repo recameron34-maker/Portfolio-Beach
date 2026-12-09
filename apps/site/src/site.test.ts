@@ -451,6 +451,29 @@ describe('the calmer page (issue 33)', () => {
       .filter((rule) => rule.selectors.includes(selector))
       .map((rule) => rule.body)
       .join('\n');
+  /** The table with this label: its markup, column headers, rows as [name, text], and what follows it. */
+  function table(label: string): {
+    markup: string;
+    columns: string[];
+    rows: string[][];
+    after: string;
+  } {
+    const from = page.indexOf(`<table class="ledger" role="table" aria-label="${label}">`);
+    const to = from === -1 ? -1 : page.indexOf('</table>', from);
+    const markup = to === -1 ? '' : page.slice(from, to);
+    const cells = (pattern: RegExp): string[][] =>
+      [...markup.matchAll(pattern)].map((found) => found.slice(1));
+    return {
+      markup,
+      columns: cells(/<th role="columnheader" scope="col">([^<]*)<\/th>/g).flat(),
+      rows: cells(
+        /<tr role="row">\s*<th role="rowheader" scope="row">([^<]*)<\/th>\s*<td role="cell">([^<]*)<\/td>\s*<\/tr>/g,
+      ),
+      after: to === -1 ? '' : page.slice(to + '</table>'.length).trimStart(),
+    };
+  }
+  const named = (items: readonly { name: string; text: string }[]): string[][] =>
+    items.map((item) => [escapeHtml(item.name), escapeHtml(item.text)]);
 
   it('sets the opening in one centred column, the picture under the words on a flat band of panel grey', () => {
     const opening = page.slice(page.indexOf('<section class="hero"'), page.indexOf('</section>'));
@@ -515,6 +538,44 @@ describe('the calmer page (issue 33)', () => {
     const dot = declarations('.notice::before');
     expect(dot).toMatch(/width:\s*6px/);
     expect(dot).toMatch(/border-radius:\s*50%/);
+  });
+
+  it('lists who uses it in a quiet table: a header for each column and each row, no icon, the last roles in a line under it', () => {
+    const { roles } = content.OVERVIEW;
+    const { markup, columns, rows, after } = table(roles.title);
+    expect(columns).toEqual([...roles.columns]);
+    expect(rows).toEqual(named(roles.items));
+    // One header row, and no cell outside the rows read above.
+    expect(markup.split('<tr').length - 1).toBe(roles.items.length + 1);
+    expect(markup.split(/<t[hd]\b/).length - 1).toBe(2 + 2 * roles.items.length);
+    expect(markup).not.toMatch(/<svg|<img|class="icon"/);
+    expect(after.startsWith(`<p class="fine">${escapeHtml(roles.also)}</p>`)).toBe(true);
+    expect(page).not.toMatch(/class="role(s|-icon)?"/);
+    expect(SITE_CSS).not.toMatch(/\.role(s|-icon)?\b/);
+  });
+
+  it('draws a table as the tool draws a quiet one, and stacks its rows on a phone', () => {
+    // Small secondary words over a stronger rule, a hairline under each row; no fill, no frame
+    // around it, no rule between columns, no corner, no shadow.
+    expect(declarations('.ledger thead th')).toMatch(
+      /border-bottom-color:\s*var\(--pb-border-strong\)/,
+    );
+    expect(declarations('.ledger th')).toMatch(/border-bottom:\s*1px solid var\(--pb-border\)/);
+    const drawn = rules.filter((rule) => rule.selectors.some((s) => /^\.ledger\b/.test(s)));
+    expect(drawn.length).toBeGreaterThan(6);
+    for (const rule of drawn)
+      expect(rule.body, rule.selectors.join()).not.toMatch(
+        /background|border-(left|right|radius)|shadow|overflow-x|white-space/,
+      );
+    // On a phone every part of the table is a block, so a row reads name first, then the text,
+    // and nothing scrolls sideways. The header row leaves the view but stays in the table.
+    const phone = /@media \(max-width: 640px\)\s*\{([\s\S]*?)\n\}/.exec(SITE_CSS)?.[1] ?? '';
+    expect(phone.replace(/\s+/g, ' ')).toContain(
+      '.ledger, .ledger tbody, .ledger tr, .ledger th, .ledger td { display: block; }',
+    );
+    const head = /\.ledger thead\s*\{([^}]*)\}/.exec(phone)?.[1] ?? '';
+    expect(head).toMatch(/clip-path:\s*inset\(50%\)/);
+    expect(head).not.toMatch(/display\s*:/);
   });
 });
 
