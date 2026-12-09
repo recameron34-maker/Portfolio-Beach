@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   canonicalJson,
@@ -8,7 +10,17 @@ import {
   weeklyReport,
 } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
-import { buildWeeklyIssueContent, parseWeeklyNotes } from '@pb/report-engine';
+import {
+  XLSX_MEDIA_TYPE,
+  buildWeeklyIssueContent,
+  issueLockOf,
+  parseFileMaxBytes,
+  parseWeeklyNotes,
+  weeklyFileRenderer,
+  weeklyTemplatesOf,
+} from '@pb/report-engine';
+import { readWorkbook } from '@pb/xlsx';
+import { nodeInflateRaw } from '@pb/xlsx/node';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -39,6 +51,15 @@ describe('weekly issues', () => {
       .send(body);
   const listed = async (who: string): Promise<string[]> =>
     weeklyIssueList.parse((await get(who, ISSUES).expect(200)).body).items.map((i) => i.id);
+  const download = (who: string, id: string, format = 'xlsx') =>
+    get(who, `${ISSUES}/${id}/files/${format}`).responseType('blob');
+  const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  const missing = (): string =>
+    (
+      JSON.parse(readFileSync(join(h.runtime.config.PB_CONFIG_DIR, 'brand.json'), 'utf8')) as {
+        missingValue: string;
+      }
+    ).missingValue;
   const count = async (statement: string, params: unknown[] = []): Promise<number> =>
     (await h.runtime.db.query<{ n: number }>(statement, params))[0]?.n ?? -1;
 
@@ -152,7 +173,163 @@ describe('weekly issues', () => {
       positionsHeld: first.positionsHeld,
       positionsOnRecord: first.positionsOnRecord,
       state: { before: 'NotIssued', after: 'Issued' },
+      // The files made at the issue, by template: never what they hold.
+      files: first.files.map((f) => ({
+        code: f.code,
+        templateVersion: f.templateVersion,
+        sha256: f.sha256,
+        bytes: f.bytes,
+      })),
     });
+  });
+
+  it('keeps its workbook: made once at the issue, from the stored content, the template and the lock', async () => {
+    expect(first.files).toEqual([
+      {
+        code: 'weekly_workbook',
+        templateVersion: 1,
+        format: 'xlsx',
+        title: 'Weekly report',
+        fileName: `weekly-report-${first.asOf}-v1.xlsx`,
+        mediaType: XLSX_MEDIA_TYPE,
+        bytes: expect.any(Number) as number,
+        sha256: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
+      },
+    ]);
+    const file = first.files[0]!;
+    // The list names the file too, so a reader reaches it from the list.
+    const row = weeklyIssueList
+      .parse((await get('ops.one', ISSUES).expect(200)).body)
+      .items.find((i) => i.id === first.id);
+    expect(row?.files).toEqual(first.files);
+    // The row is the issue's own: its content hash and its issue time, and no package.
+    const kept = await h.runtime.db.query<Record<string, unknown>>(
+      `select f.package_id, f.content_hash, f.byte_size, f.sha256, f.locked_at = w.issued_at as at_issue
+         from rpt.report_file f join rpt.weekly_issue w on w.id = f.weekly_issue_id where w.id = $1`,
+      [first.id],
+    );
+    expect(kept).toEqual([
+      {
+        package_id: null,
+        content_hash: first.contentHash,
+        byte_size: file.bytes,
+        sha256: file.sha256,
+        at_issue: true,
+      },
+    ]);
+    // Same bytes twice: the shared renderer gives the hash on record for the same three inputs.
+    const reporting = (
+      h.runtime.definitions as { reporting: { fileMaxBytes?: unknown; weeklyNotes?: unknown } }
+    ).reporting;
+    const render = weeklyFileRenderer({
+      maxBytes: parseFileMaxBytes(reporting.fileMaxBytes),
+      missing: missing(),
+    });
+    const again = render(
+      buildWeeklyIssueContent(first.report, { notes: parseWeeklyNotes(reporting.weeklyNotes) }),
+      weeklyTemplatesOf(h.runtime.reportTemplates)[0]!,
+      issueLockOf(first),
+    );
+    expect('refused' in again ? again.refused : sha256(again.bytes)).toBe(file.sha256);
+  });
+
+  it('the file route answers the kept bytes as an attachment, never cached, and audits each download', async () => {
+    const file = first.files[0]!;
+    const before = await count(
+      "select count(*)::int as n from audit.event where action = 'weekly_report.file_download'",
+    );
+    for (const who of ['ops.one', 'viewer', 'audit.one']) {
+      const res = await download(who, first.id).expect(200);
+      expect(res.headers['content-type'], who).toBe(XLSX_MEDIA_TYPE);
+      expect(res.headers['content-disposition'], who).toBe(
+        `attachment; filename="${file.fileName}"`,
+      );
+      expect(res.headers['cache-control'], who).toBe('no-store');
+      expect(sha256(res.body as Buffer), who).toBe(file.sha256);
+    }
+    const events = await h.runtime.db.query<{ details: unknown; entity: string; actor_id: string }>(
+      "select details, entity, actor_id from audit.event where action = 'weekly_report.file_download' and entity_id = $1 order by id",
+      [first.id],
+    );
+    expect(events).toHaveLength(before + 3);
+    // Which file left the product, for whom: never what it holds (SEC-11.4).
+    expect(events.at(-1)).toEqual({
+      entity: 'weekly_issue',
+      actor_id: h.dataset.users.find((u) => u.externalId === 'audit.one')?.id,
+      details: { code: file.code, format: 'xlsx', sha256: file.sha256, bytes: file.bytes },
+    });
+    // A format the issue keeps no file of, and an issue that does not exist, are not found.
+    for (const path of [
+      `${ISSUES}/${first.id}/files/pdf`,
+      `${ISSUES}/00000000-0000-4000-8000-000000000000/files/xlsx`,
+      `${ISSUES}/not-an-id/files/xlsx`,
+    ])
+      expect(problemDetails.parse((await get('ops.one', path).expect(404)).body).detail).toBe(
+        'Report file not found',
+      );
+    await h.http().get(`${ISSUES}/${first.id}/files/xlsx`).expect(401);
+  });
+
+  it("every figure in the file equals the issue's content (the tie-out of M12)", async () => {
+    const bytes = (await download('ops.one', first.id).expect(200)).body as Buffer;
+    const { sheets } = await readWorkbook(new Uint8Array(bytes), { inflateRaw: nodeInflateRaw });
+    const rows = (name: string): string[][] => sheets.find((s) => s.name === name)?.rows ?? [];
+    const under = (name: string): string[][] => rows(name).slice(1);
+    const figure = (value: string | null): string => value ?? missing();
+    const { summary, byVehicle, movers, capitalActivity, staleValuations } = first.report;
+    const fields = new Map(rows('Summary').map((row) => [row[0], row[1]]));
+    expect(fields.get('Positions held')).toBe(String(first.positionsHeld));
+    expect(fields.get('Positions on record')).toBe(String(first.positionsOnRecord));
+    expect(fields.get('Content hash (SHA-256)')).toBe(first.contentHash);
+    const shownIrr =
+      summary.irrFlag === 'short_period' || summary.irrFlag === 'multiple_irr'
+        ? null
+        : summary.grossIrr;
+    expect(under('Totals')).toEqual([
+      [
+        String(summary.activeInvestments),
+        figure(summary.invested),
+        figure(summary.distributions),
+        figure(summary.nav),
+        figure(summary.dpi),
+        figure(summary.rvpi),
+        figure(summary.tvpi),
+        figure(summary.grossMoic),
+        figure(shownIrr),
+      ],
+    ]);
+    // The seeded book gives every table rows to tie: none of the checks below runs over nothing.
+    expect(byVehicle.length).toBeGreaterThan(0);
+    expect(movers.length).toBeGreaterThan(0);
+    expect(under('Vehicles')).toEqual(
+      byVehicle.map((v) => [
+        v.vehicleName,
+        String(v.count),
+        figure(v.invested),
+        figure(v.distributions),
+        figure(v.nav),
+        figure(v.grossMoic),
+      ]),
+    );
+    expect(under('Movers').map((row) => [row[0], ...row.slice(3)])).toEqual(
+      movers.map((m) => [
+        m.investmentNumber,
+        figure(m.priorFairValue),
+        m.fairValue,
+        figure(m.changePct),
+      ]),
+    );
+    expect(under('Capital activity').map((row) => [row[8], row[9], row[10]])).toEqual(
+      capitalActivity.map((n) => [n.amount, n.currency, figure(n.settledAmount)]),
+    );
+    expect(under('Stale valuations').map((row) => row[0])).toEqual(
+      staleValuations.map((v) => v.investmentNumber),
+    );
+    expect(under('Positions').map((row) => row[0])).toEqual(
+      first.report.positions.map((p) => p.ref),
+    );
+    // No person is in the file: not the issuer, who is the one the page was prepared for.
+    expect(JSON.stringify(sheets)).not.toContain(first.report.preparedFor);
   });
 
   it('an unknown issue is not found', async () => {
@@ -184,6 +361,20 @@ describe('weekly issues', () => {
         const live = weeklyReport.parse((await get(who, LIVE).expect(200)).body);
         expect(live.summary.activeInvestments).toBe(first.positionsHeld - 1);
       }
+    });
+
+    it('the file of the issue is not found for a reader outside the wall, and no download is audited', async () => {
+      const downloads =
+        "select count(*)::int as n from audit.event where action = 'weekly_report.file_download'";
+      const before = await count(downloads);
+      for (const who of ['ops.one', 'viewer', 'audit.one', 'ir.one']) {
+        const refused = await download(who, first.id).expect(404);
+        expect(refused.headers['content-type'], who).toContain('application/problem+json');
+      }
+      expect(await count(downloads)).toBe(before);
+      // A member of the wall takes the same bytes as before.
+      const res = await download('head.one', first.id).expect(200);
+      expect(sha256(res.body as Buffer)).toBe(first.files[0]?.sha256);
     });
 
     it('a reader inside the wall reads the issue as it was issued, whatever the live page shows now', async () => {

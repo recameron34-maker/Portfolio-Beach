@@ -32,6 +32,7 @@ const summary = (over: Partial<WeeklyIssueSummary> = {}): WeeklyIssueSummary => 
   positionsOnRecord: 5,
   issuedBy: 'Ops One',
   issuedAt: '2025-07-01T15:30:00.000Z',
+  files: [],
   ...over,
 });
 

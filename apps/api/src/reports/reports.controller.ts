@@ -1,4 +1,15 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Query,
+  Req,
+  StreamableFile,
+} from '@nestjs/common';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { weeklyIssueBody } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyIssueList, WeeklyReport } from '@pb/contracts';
@@ -63,5 +74,26 @@ export class ReportsController {
     @Req() req: RequestWithPrincipal,
   ): Promise<WeeklyIssueDetail> {
     return this.service.detail(principal, req.id ?? 'unknown', id);
+  }
+
+  /**
+   * The kept file of an issue, by its format: the bytes as they were made at the issue, as an
+   * attachment (the contract names the media type). Every answer of the API is no-store
+   * (app.ts). Any signed-in role, as the issue itself; the service answers 404 for an issue, a
+   * file or a position that is not the caller's.
+   */
+  @Get('reports/weekly/issues/:id/files/:format')
+  async issuedFile(
+    @Param('id') id: string,
+    @Param('format') format: string,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<StreamableFile> {
+    const kept = await this.service.fileOf(principal, req.id ?? 'unknown', id, format);
+    return new StreamableFile(kept.bytes, {
+      type: kept.mediaType,
+      disposition: `attachment; filename="${kept.fileName}"`,
+      length: kept.bytes.length,
+    });
   }
 }

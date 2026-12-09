@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import {
   CALC_VERSION,
@@ -10,10 +10,12 @@ import {
   latestQuarterEndOnOrBefore,
   lockedNear,
 } from '@pb/calc';
-import { canonicalJson, weeklyIssueContent } from '@pb/contracts';
+import { canonicalJson, reportFile, weeklyIssueContent } from '@pb/contracts';
 import type {
   CapitalNoticeRow,
   PooledMetrics,
+  ReportFile,
+  ReportTemplates,
   WeeklyIssueDetail,
   WeeklyIssueList,
   WeeklyIssueSummary,
@@ -23,13 +25,16 @@ import type {
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
+  FileNotWritableError,
   buildWeeklyIssueContent,
+  issueLockOf,
   parseWeeklyNotes,
   positionsHeld,
   rankMovers,
   weeklyReportOf,
+  weeklyTemplatesOf,
 } from '@pb/report-engine';
-import type { WeeklyNotes } from '@pb/report-engine';
+import type { WeeklyFileRenderer, WeeklyNotes } from '@pb/report-engine';
 import { attempt, weeklyIssueMachine } from '@pb/workflows';
 import { DUE_ORDER, buildNoticeRows } from '../capital/notices.js';
 import { fmtDate } from '../common/dates.js';
@@ -37,7 +42,13 @@ import { configError, configInteger, configString } from '../common/definitions.
 import type { Logger } from '../common/logging.js';
 import { pgErrorCode } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
-import { ADAPTERS, DEFINITIONS, LOGGER } from '../common/tokens.js';
+import {
+  ADAPTERS,
+  DEFINITIONS,
+  LOGGER,
+  REPORT_TEMPLATES,
+  WEEKLY_FILE_RENDERER,
+} from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import { heldOn, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
@@ -75,8 +86,27 @@ const IRR_FLAG_LABEL: Record<NonNullable<PooledMetrics['irrFlag']>, string> = {
 };
 
 const issue = schema.weeklyIssue;
+const file = schema.reportFile;
 const ISSUE_ENTITY = 'weekly_issue';
 const ISSUE_NOT_FOUND = 'Issued report not found';
+// One answer whether the issue, the file or a position in the issue is not the caller's (D11).
+const FILE_NOT_FOUND = 'Report file not found';
+
+type IssueRecord = typeof issue.$inferSelect;
+/** What the audit event of an issue says of a file made at it: never what the file holds. */
+interface MadeFile {
+  code: string;
+  templateVersion: number;
+  sha256: string;
+  bytes: number;
+}
+
+/** The bytes of a kept file with what the response says about them. */
+export interface KeptIssueFile {
+  fileName: string;
+  mediaType: string;
+  bytes: Uint8Array;
+}
 
 /** The settings the report is assembled with, read from config before the database is touched. */
 interface ReportSettings {
@@ -94,6 +124,8 @@ export class ReportsService {
     private readonly db: DbService,
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
+    @Inject(REPORT_TEMPLATES) private readonly templates: ReportTemplates,
+    @Inject(WEEKLY_FILE_RENDERER) private readonly renderFile: WeeklyFileRenderer,
     @Inject(LOGGER) private readonly logger: Logger,
   ) {}
 
@@ -286,6 +318,8 @@ export class ReportsService {
             .returning()
         )[0];
         if (kept === undefined) throw new Error('the weekly issue was not kept');
+        // The same transaction: a file that cannot be written leaves no issue behind.
+        const files = await this.keepFiles(tx, kept);
         await audit({
           action: 'weekly_report.issue',
           entity: ISSUE_ENTITY,
@@ -297,10 +331,14 @@ export class ReportsService {
             positionsHeld: held,
             positionsOnRecord: onRecord,
             state: { before: 'NotIssued', after: step.to },
+            files,
           },
         });
         this.logger.info({ event: 'weekly.issued', version }, 'weekly report issued');
-        return { ...this.summaryOf(kept, principal.displayName), report: weeklyReportOf(content) };
+        return {
+          ...this.summaryOf(kept, principal.displayName, await this.filesOf(tx, [kept.id])),
+          report: weeklyReportOf(content),
+        };
       });
     } catch (error) {
       // Two issues of one date at the same moment took the same version: the second asks again.
@@ -330,7 +368,11 @@ export class ReportsService {
   issues(principal: Principal, requestId: string): Promise<WeeklyIssueList> {
     return this.db.run(principal, requestId, async (tx) => {
       const rows = await this.issueRows(tx).orderBy(desc(issue.asOf), desc(issue.version));
-      return { items: rows.map((r) => this.summaryOf(r.row, r.issuedBy)) };
+      const files = await this.filesOf(
+        tx,
+        rows.map((r) => r.row.id),
+      );
+      return { items: rows.map((r) => this.summaryOf(r.row, r.issuedBy, files)) };
     });
   }
 
@@ -341,8 +383,165 @@ export class ReportsService {
       const found = (await this.issueRows(tx).where(eq(issue.id, id)))[0];
       if (found === undefined) throw new ProblemError(404, 'not-found', ISSUE_NOT_FOUND);
       const content = weeklyIssueContent.parse(found.row.content);
-      return { ...this.summaryOf(found.row, found.issuedBy), report: weeklyReportOf(content) };
+      return {
+        ...this.summaryOf(found.row, found.issuedBy, await this.filesOf(tx, [id])),
+        report: weeklyReportOf(content),
+      };
     });
+  }
+
+  /**
+   * The kept file of an issue, by its format. The row is read under the caller's own row-level
+   * security, so an issue that holds a position behind a wall the caller is outside has no
+   * file for this request (SEC-5.3, SEC-5.5). Which file left the product, for whom and when,
+   * is audited: never what it holds (SEC-11.1, SEC-11.4).
+   */
+  fileOf(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    format: string,
+  ): Promise<KeptIssueFile> {
+    requireUuid(id, FILE_NOT_FOUND);
+    return this.db.run(principal, requestId, async (tx, audit) => {
+      const kept = (
+        await tx
+          .select()
+          .from(file)
+          .where(and(eq(file.weeklyIssueId, id), eq(file.format, format)))
+      )[0];
+      if (kept === undefined) throw new ProblemError(404, 'not-found', FILE_NOT_FOUND);
+      await audit({
+        action: 'weekly_report.file_download',
+        entity: ISSUE_ENTITY,
+        entityId: id,
+        details: {
+          code: kept.code,
+          format: kept.format,
+          sha256: kept.sha256,
+          bytes: kept.byteSize,
+        },
+      });
+      this.logger.info(
+        {
+          event: 'report_file.downloaded',
+          format: kept.format,
+          code: kept.code,
+          template_version: kept.templateVersion,
+        },
+        'report file downloaded',
+      );
+      return { fileName: kept.fileName, mediaType: kept.mediaType, bytes: kept.bytes };
+    });
+  }
+
+  /**
+   * The system step of an issue (docs/18 section 23): renders one file for each weekly
+   * template, at its highest version, from the stored content, that template and the lock, and
+   * keeps it with the issue's hash and issue time. A file over the size limit is not kept and
+   * the issue stands without it; a figure a file cannot hold ends the issue with a 422 that
+   * names the cell and never its value.
+   */
+  private async keepFiles(tx: Tx, kept: IssueRecord): Promise<MadeFile[]> {
+    const content = weeklyIssueContent.parse(kept.content);
+    const lock = issueLockOf({
+      version: kept.version,
+      contentHash: kept.contentHash,
+      issuedAt: kept.issuedAt.toISOString(),
+      positionsOnRecord: kept.positionsOnRecord,
+    });
+    const made: MadeFile[] = [];
+    for (const template of weeklyTemplatesOf(this.templates)) {
+      const started = performance.now();
+      let rendered;
+      try {
+        rendered = this.renderFile(content, template, lock);
+      } catch (error) {
+        if (error instanceof FileNotWritableError)
+          throw new ProblemError(422, error.problem, error.message);
+        throw error;
+      }
+      const telemetry = {
+        format: template.format,
+        code: template.code,
+        template_version: template.version,
+      };
+      if ('refused' in rendered) {
+        this.logger.info(
+          { event: 'report_file.refused', reason: rendered.refused, ...telemetry },
+          'report file not made',
+        );
+        continue;
+      }
+      const { bytes, fileName, mediaType } = rendered;
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      await asSystemActor(tx, async (stx) => {
+        await stx.insert(file).values({
+          weeklyIssueId: kept.id,
+          code: template.code,
+          templateVersion: template.version,
+          format: template.format,
+          fileName,
+          mediaType,
+          byteSize: bytes.length,
+          sha256,
+          contentHash: kept.contentHash,
+          bytes,
+          lockedAt: kept.issuedAt,
+        });
+      });
+      this.logger.info(
+        {
+          event: 'report_file.made',
+          ...telemetry,
+          duration_ms: Math.round(performance.now() - started),
+        },
+        'report file made',
+      );
+      made.push({
+        code: template.code,
+        templateVersion: template.version,
+        sha256,
+        bytes: bytes.length,
+      });
+    }
+    return made;
+  }
+
+  /** The files kept for some issues, by issue and then by code; never their bytes. */
+  private async filesOf(tx: Tx, ids: readonly string[]): Promise<Map<string, ReportFile[]>> {
+    const out = new Map<string, ReportFile[]>();
+    if (ids.length === 0) return out;
+    const rows = await tx
+      .select({
+        issueId: file.weeklyIssueId,
+        code: file.code,
+        templateVersion: file.templateVersion,
+        format: file.format,
+        fileName: file.fileName,
+        mediaType: file.mediaType,
+        byteSize: file.byteSize,
+        sha256: file.sha256,
+      })
+      .from(file)
+      .where(inArray(file.weeklyIssueId, [...ids]))
+      .orderBy(asc(file.code));
+    for (const { issueId, byteSize, format, ...row } of rows) {
+      if (issueId === null) continue;
+      const title = this.templates.templates.find(
+        (t) => t.code === row.code && t.version === row.templateVersion,
+      )?.title;
+      const list = out.get(issueId) ?? [];
+      list.push({
+        ...row,
+        format: reportFile.shape.format.parse(format),
+        // The template's title; its code when the templates file no longer holds that version.
+        title: title ?? row.code,
+        bytes: byteSize,
+      });
+      out.set(issueId, list);
+    }
+    return out;
   }
 
   private issueRows(tx: Tx) {
@@ -353,7 +552,11 @@ export class ReportsService {
       .$dynamic();
   }
 
-  private summaryOf(row: typeof issue.$inferSelect, issuedBy: string): WeeklyIssueSummary {
+  private summaryOf(
+    row: IssueRecord,
+    issuedBy: string,
+    files: ReadonlyMap<string, ReportFile[]>,
+  ): WeeklyIssueSummary {
     return {
       id: row.id,
       asOf: row.asOf,
@@ -364,6 +567,7 @@ export class ReportsService {
       positionsOnRecord: row.positionsOnRecord,
       issuedBy,
       issuedAt: row.issuedAt.toISOString(),
+      files: files.get(row.id) ?? [],
     };
   }
 

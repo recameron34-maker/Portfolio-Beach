@@ -98,7 +98,12 @@ import {
   valuationCommandRoute,
   valuationDetailRoute,
 } from './valuations.js';
-import { issueWeeklyReportRoute, weeklyIssueRoute, weeklyIssuesRoute } from './weeklyIssues.js';
+import {
+  issueWeeklyReportRoute,
+  weeklyIssueFileRoute,
+  weeklyIssueRoute,
+  weeklyIssuesRoute,
+} from './weeklyIssues.js';
 import {
   weeklyCommandRoute,
   weeklyDropsRoute,
@@ -210,6 +215,7 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   issueWeeklyReportRoute,
   weeklyIssuesRoute,
   weeklyIssueRoute,
+  weeklyIssueFileRoute,
   resetRoute,
 ];
 

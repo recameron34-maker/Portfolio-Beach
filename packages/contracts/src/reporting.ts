@@ -183,27 +183,13 @@ export const reportFileRefusal = z.enum([
 ]);
 export type ReportFileRefusal = z.infer<typeof reportFileRefusal>;
 
-const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
-
 /**
  * One kept file of a package (rpt.report_file, decision 0031 D10): made at the approval, from
- * the template the content names, and never changed. The bytes come from the file route.
+ * the template the content names, and never changed. The bytes come from the file route; the
+ * template's code is the last part of that route's path. The shape is every kept file's.
  */
-export const reportPackageFile = z.object({
-  /** The template's code: the last part of the file route's path. */
-  code: z.string(),
-  templateVersion: z.number().int(),
-  format: z.enum(['xlsx']),
-  /** The template's title; its code when the templates file no longer holds that version. */
-  title: z.string(),
-  fileName: z.string(),
-  mediaType: z.string(),
-  /** The size of the file in bytes. */
-  bytes: z.number().int().positive(),
-  /** SHA-256 of the bytes, hex. */
-  sha256: sha256Hex,
-});
-export type ReportPackageFile = z.infer<typeof reportPackageFile>;
+export const reportPackageFile = s.reportFile;
+export type ReportPackageFile = s.ReportFile;
 
 /** The body of the file route: the kept bytes of a workbook, as they were made. */
 export const reportFileBytes = z

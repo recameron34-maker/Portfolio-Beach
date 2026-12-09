@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, weeklyIssueDetail, weeklyIssueList, weeklyReport } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
-import { buildWeeklyIssueContent } from '@pb/report-engine';
+import { WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
+import {
+  buildWeeklyIssueContent,
+  issueLockOf,
+  parseFileMaxBytes,
+  weeklyFileRenderer,
+  weeklyTemplatesOf,
+} from '@pb/report-engine';
+import { readWorkbook } from '@pb/xlsx';
+import brand from '../../../../../config/brand.json';
+import definitions from '../../../../../config/definitions.json';
+import { browserInflateRaw } from '../../lib/inflate.js';
+import { previewReportTemplates } from './reportPackages.js';
 import { previewWeeklyNotes } from './weeklyIssues.js';
 import { generateDataset, previewBook } from '@pb/synthetic';
 import { parseBook } from '../book.js';
@@ -113,6 +125,27 @@ const read = (f: typeof fetch, who: string, id: string): Promise<Answer> =>
   send(f, who, 'GET', `${ISSUES}/${id}`);
 const listed = async (f: typeof fetch, who: string): Promise<string[]> =>
   weeklyIssueList.parse((await send(f, who, 'GET', ISSUES)).json).items.map((i) => i.id);
+/** The renderer as the API makes it at start: the size limit and the placeholder of config. */
+const renderAsTheApi = weeklyFileRenderer({
+  maxBytes: parseFileMaxBytes(definitions.reporting.fileMaxBytes),
+  missing: brand.missingValue,
+});
+const filePath = (id: string, format = 'xlsx'): string => `${ISSUES}/${id}/files/${format}`;
+/** One read of the file route, with the body as bytes. */
+async function fileOf(
+  f: typeof fetch,
+  who: string,
+  path: string,
+): Promise<{ status: number; headers: Headers; bytes: Uint8Array }> {
+  const res = await f(path, {
+    headers: { accept: WORKBOOK_MEDIA_TYPE, authorization: `Bearer ${who}` },
+  });
+  return {
+    status: res.status,
+    headers: res.headers,
+    bytes: new Uint8Array(await res.arrayBuffer()),
+  };
+}
 const issued = (answer: Answer): WeeklyIssueDetail => {
   expect(answer.status).toBe(201);
   return weeklyIssueDetail.parse(answer.json);
@@ -215,7 +248,85 @@ describe('weekly issues in the preview', () => {
         contentHash: first.contentHash,
         positionsHeld: first.positionsHeld,
         positionsOnRecord: first.positionsOnRecord,
+        files: 1,
       },
+    });
+  });
+
+  it('an issue keeps its workbook: the bytes the API keeps for the same content and lock', async () => {
+    const { f } = session();
+    const ops = USERS.ops.externalId;
+    const first = issued(await issue(f, ops));
+    const [template] = weeklyTemplatesOf(previewReportTemplates());
+    if (template === undefined) throw new Error('the templates file holds no weekly template');
+    const rendered = renderAsTheApi(
+      buildWeeklyIssueContent(first.report, { notes: previewWeeklyNotes() }),
+      template,
+      issueLockOf(first),
+    );
+    if ('refused' in rendered) throw new Error('the fixture renders');
+    expect(first.files).toEqual([
+      {
+        code: 'weekly_workbook',
+        templateVersion: 1,
+        format: 'xlsx',
+        title: 'Weekly report',
+        fileName: `weekly-report-${AS_OF}-v1.xlsx`,
+        mediaType: WORKBOOK_MEDIA_TYPE,
+        bytes: rendered.bytes.length,
+        sha256: await sha256Hex(rendered.bytes),
+      },
+    ]);
+    // The list row and a later read carry the same file; a second issue keeps its own.
+    expect(weeklyIssueList.parse((await send(f, ops, 'GET', ISSUES)).json).items[0]?.files).toEqual(
+      first.files,
+    );
+    const second = issued(await issue(f, ops));
+    expect(second.files[0]?.fileName).toBe(`weekly-report-${AS_OF}-v2.xlsx`);
+    expect(weeklyIssueDetail.parse((await read(f, ops, first.id)).json).files).toEqual(first.files);
+
+    const got = await fileOf(f, ops, filePath(first.id));
+    expect(got.status).toBe(200);
+    expect(got.headers.get('content-type')).toBe(WORKBOOK_MEDIA_TYPE);
+    expect(got.headers.get('content-disposition')).toBe(
+      `attachment; filename="weekly-report-${AS_OF}-v1.xlsx"`,
+    );
+    expect(got.headers.get('cache-control')).toBe('no-store');
+    expect(got.bytes).toEqual(rendered.bytes);
+    // A figure in the file is the content's own decimal string: the pooled totals, read back.
+    const book = await readWorkbook(got.bytes, { inflateRaw: browserInflateRaw });
+    const totals = book.sheets.find((sheet) => sheet.name === 'Totals');
+    expect(totals?.rows[1]?.slice(0, 4)).toEqual([
+      String(first.report.summary.activeInvestments),
+      first.report.summary.invested,
+      brand.missingValue,
+      first.report.summary.nav,
+    ]);
+  });
+
+  it('the file is not found for another format, an unknown issue or a reader outside the wall, and a download is recorded', async () => {
+    const { f, state } = session();
+    const inside = issued(await issue(f, USERS.all.externalId));
+    for (const [who, path] of [
+      [USERS.all, filePath(inside.id, 'pdf')],
+      [USERS.all, filePath('00000000-0000-4000-8000-00000000abcd')],
+      [USERS.ops, filePath(inside.id)],
+      [USERS.viewer, filePath(inside.id)],
+    ] as const) {
+      const refused = await send(f, who.externalId, 'GET', path);
+      expect(refused.status, path).toBe(404);
+      expect(problemOf(refused)).toEqual({ code: 'not-found', detail: 'Report file not found' });
+    }
+    expect(state.audit).toHaveLength(1);
+    expect((await fileOf(f, USERS.dealWall.externalId, filePath(inside.id))).status).toBe(200);
+    expect(state.audit).toHaveLength(2);
+    const file = inside.files[0];
+    expect(state.audit[1]).toMatchObject({
+      action: 'weekly_report.file_download',
+      entity: 'weekly_issue',
+      entityId: inside.id,
+      actorId: USERS.dealWall.userId,
+      details: { code: file?.code, format: 'xlsx', sha256: file?.sha256, bytes: file?.bytes },
     });
   });
 });

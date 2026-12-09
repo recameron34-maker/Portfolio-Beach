@@ -688,8 +688,15 @@ export interface SimSuggestion {
   rowVersion: number;
 }
 
-/** An issue of the weekly report with the content it froze (rpt.weekly_issue). */
-export type SimWeeklyIssue = WeeklyIssueSummary & { content: WeeklyIssueContent };
+/**
+ * An issue of the weekly report with the content it froze (rpt.weekly_issue) and the files kept
+ * when it was issued (rpt.report_file, decision 0031 D29), each with its bytes, held as a
+ * package's are.
+ */
+export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files'> & {
+  content: WeeklyIssueContent;
+  files: SimReportFile[];
+};
 
 /**
  * A reporting package (rpt.package, docs/18 section 5, decision 0024) as the session holds it,

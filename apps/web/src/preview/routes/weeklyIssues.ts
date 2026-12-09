@@ -1,19 +1,24 @@
 import { canonicalJson, weeklyIssueBody, weeklyReport } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyIssueList, WeeklyIssueSummary } from '@pb/contracts';
 import {
+  FileNotWritableError,
   buildWeeklyIssueContent,
+  issueLockOf,
   parseWeeklyNotes,
   positionsHeld,
+  weeklyFileRenderer,
   weeklyReportOf,
+  weeklyTemplatesOf,
 } from '@pb/report-engine';
-import type { WeeklyNotes } from '@pb/report-engine';
+import type { WeeklyFileRenderer, WeeklyNotes } from '@pb/report-engine';
 import definitions from '../../../../../config/definitions.json';
 import { attempt, weeklyIssueMachine } from '@pb/workflows';
 import { sha256Hex } from '../hash.js';
-import { jsonResponse, problem, workflowProblem } from '../problems.js';
-import type { SimWeeklyIssue } from '../state.js';
+import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
+import type { SimReportFile, SimWeeklyIssue } from '../state.js';
 import { canOpen, defineSimRoute, noBook, recordActivity } from './common.js';
 import type { SimContext } from './common.js';
+import { previewRenderSettings, previewReportTemplates } from './reportPackages.js';
 
 /**
  * The weekly issue (docs/04 M12, docs/18 section 23, decision 0031 D29) simulated in the
@@ -23,11 +28,15 @@ import type { SimContext } from './common.js';
  * canonical JSON of the contracts and goes through the machine, so content, hash and refusals
  * are the API's. The count on record is the book's, which is the system actor's view. Nothing
  * is recorded: an issue lives in the session. A reader who cannot open every position an issue
- * lists gets 404, by the rule the other simulated routes ask a wall with (canOpen).
+ * lists gets 404, by the rule the other simulated routes ask a wall with (canOpen). The files of
+ * an issue are rendered when it is issued by the engine's renderer, with the templates and the
+ * settings the simulated packages use, so the bytes are the ones the API keeps for the same
+ * content and lock; they are held in the page's memory and gone with the session.
  */
 
 const LIVE = '/api/v1/reports/weekly';
 const NOT_FOUND = 'Issued report not found';
+const FILE_NOT_FOUND = 'Report file not found';
 
 let notesCache: WeeklyNotes | null = null;
 /**
@@ -41,6 +50,39 @@ export function previewWeeklyNotes(): WeeklyNotes {
   return notesCache;
 }
 
+let rendererCache: WeeklyFileRenderer | null = null;
+/** The renderer as the API makes it at start (apps/api/src/composition.ts). */
+function previewWeeklyFileRenderer(): WeeklyFileRenderer {
+  rendererCache ??= weeklyFileRenderer(previewRenderSettings());
+  return rendererCache;
+}
+
+/**
+ * The system step of an issue as the API takes it (reports.service.ts, keepFiles): one file for
+ * each weekly template at its highest version, from the content, that template and the lock.
+ * A file over the size limit is not kept and the issue stands without it.
+ */
+async function renderFiles(sim: Omit<SimWeeklyIssue, 'files'>): Promise<SimReportFile[]> {
+  const lock = issueLockOf(sim);
+  const files: SimReportFile[] = [];
+  for (const template of weeklyTemplatesOf(previewReportTemplates())) {
+    const rendered = previewWeeklyFileRenderer()(sim.content, template, lock);
+    if ('refused' in rendered) continue;
+    files.push({
+      code: template.code,
+      templateVersion: template.version,
+      format: template.format,
+      title: template.title,
+      fileName: rendered.fileName,
+      mediaType: rendered.mediaType,
+      bytes: rendered.bytes.length,
+      sha256: await sha256Hex(rendered.bytes),
+      body: rendered.bytes,
+    });
+  }
+  return files;
+}
+
 const summaryOf = (sim: SimWeeklyIssue): WeeklyIssueSummary => ({
   id: sim.id,
   asOf: sim.asOf,
@@ -51,6 +93,8 @@ const summaryOf = (sim: SimWeeklyIssue): WeeklyIssueSummary => ({
   positionsOnRecord: sim.positionsOnRecord,
   issuedBy: sim.issuedBy,
   issuedAt: sim.issuedAt,
+  // The files as the API lists them: never their bytes.
+  files: sim.files.map(({ body: _body, ...listed }) => listed),
 });
 
 const detailOf = (sim: SimWeeklyIssue): WeeklyIssueDetail => ({
@@ -100,7 +144,7 @@ export const issueWeeklyReportRoute = defineSimRoute({
     const content = buildWeeklyIssueContent(report, { notes: previewWeeklyNotes() });
     const contentHash = await sha256Hex(canonicalJson(content));
     const issues = [...ctx.state.weeklyIssues.values()].filter((i) => i.asOf === asOf);
-    const sim: SimWeeklyIssue = {
+    const issuedRow = {
       id: ctx.env.newId(),
       asOf,
       periodEnd: report.periodEnd,
@@ -116,6 +160,16 @@ export const issueWeeklyReportRoute = defineSimRoute({
       issuedAt: ctx.env.now(),
       content,
     };
+    let files: SimReportFile[];
+    try {
+      files = await renderFiles(issuedRow);
+    } catch (error) {
+      // As the API: a cell the workbook cannot hold is a 422 naming the cell, never its value.
+      if (error instanceof FileNotWritableError)
+        return problem(422, error.problem, error.message, { instance, simulated: true });
+      throw error;
+    }
+    const sim: SimWeeklyIssue = { ...issuedRow, files };
     ctx.state.weeklyIssues.set(sim.id, sim);
     recordActivity(ctx, req.actor, {
       action: 'weekly_report.issue',
@@ -130,6 +184,8 @@ export const issueWeeklyReportRoute = defineSimRoute({
         contentHash,
         positionsHeld: sim.positionsHeld,
         positionsOnRecord: sim.positionsOnRecord,
+        // The session's activity holds flat values: the count, where the API lists each file.
+        files: files.length,
       },
     });
     return jsonResponse(201, detailOf(sim), { simulated: true });
@@ -164,5 +220,43 @@ export const weeklyIssueRoute = defineSimRoute({
     if (sim === undefined || !linesVisible(ctx, req.credential, sim))
       return problem(404, 'not-found', NOT_FOUND, { instance: req.url.pathname, simulated: true });
     return jsonResponse(200, detailOf(sim), { simulated: true });
+  },
+});
+
+/**
+ * GET /api/v1/reports/weekly/issues/{id}/files/{format}: the kept file of an issue, by its
+ * format, as an attachment. 404 for an issue, a format or a position that is not the reader's.
+ * Each download is one event that names the file and holds nothing of it (SEC-11.1, SEC-11.4).
+ */
+export const weeklyIssueFileRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/reports/weekly/issues/{id}/files/{format}',
+  what: 'file',
+  body: null,
+  handle: (req, ctx) => {
+    const sim = ctx.state.weeklyIssues.get(req.params.id ?? '');
+    const file =
+      sim === undefined || !linesVisible(ctx, req.credential, sim)
+        ? undefined
+        : sim.files.find((f) => f.format === req.params.format);
+    if (sim === undefined || file === undefined)
+      return problem(404, 'not-found', FILE_NOT_FOUND, {
+        instance: req.url.pathname,
+        simulated: true,
+      });
+    recordActivity(ctx, req.actor, {
+      action: 'weekly_report.file_download',
+      entity: 'weekly_issue',
+      entityId: sim.id,
+      reason: null,
+      from: null,
+      to: null,
+      details: { code: file.code, format: file.format, sha256: file.sha256, bytes: file.bytes },
+    });
+    return bytesResponse(file.body, {
+      mediaType: file.mediaType,
+      fileName: file.fileName,
+      simulated: true,
+    });
   },
 });

@@ -48,6 +48,17 @@ export const REPORTING_ROUTES: readonly RouteDefinition[] = [
     responseContentType: WORKBOOK_MEDIA_TYPE,
   },
   {
+    method: 'GET',
+    path: `${API_PREFIX}/reports/weekly/issues/{id}/files/{format}`,
+    summary:
+      "The kept file of an issued weekly report, by its format: the bytes made at the issue, as an attachment that is never cached. 404 when the issue, the file or any position in the issue is not the caller's. Each download is audited",
+    tags: ['reporting'],
+    roles: [],
+    auth: true,
+    response: r.reportFileBytes,
+    responseContentType: WORKBOOK_MEDIA_TYPE,
+  },
+  {
     method: 'POST',
     path: `${API_PREFIX}/report-packages`,
     summary:

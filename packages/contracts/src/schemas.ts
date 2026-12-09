@@ -1214,6 +1214,28 @@ export const weeklyReport = z.object({
 });
 export type WeeklyReport = z.infer<typeof weeklyReport>;
 
+/* ---- Kept report files (rpt.report_file, decision 0031 D10 and D29) ---- */
+
+/**
+ * One kept file: made once, at the approval of a package or at the issue of a weekly report,
+ * from one template version, and never changed. The bytes come from a file route.
+ */
+export const reportFile = z.object({
+  /** The template's code. */
+  code: z.string(),
+  templateVersion: z.number().int(),
+  format: z.enum(['xlsx']),
+  /** The template's title; its code when the templates file no longer holds that version. */
+  title: z.string(),
+  fileName: z.string(),
+  mediaType: z.string(),
+  /** The size of the file in bytes. */
+  bytes: z.number().int().positive(),
+  /** SHA-256 of the bytes, hex. */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type ReportFile = z.infer<typeof reportFile>;
+
 /* ---- Weekly issue (M12, docs/18 section 23, decision 0031 D29) ---- */
 
 /** `rpt.weekly_issue.content`: the report as its issuer read it, its positions under `lines`. */
@@ -1243,6 +1265,8 @@ export const weeklyIssueSummary = z.object({
   positionsOnRecord: z.number().int().min(0),
   issuedBy: z.string(),
   issuedAt: z.string(),
+  /** The files made at the issue, by template code; each is read from the file route by its format. */
+  files: z.array(reportFile),
 });
 export type WeeklyIssueSummary = z.infer<typeof weeklyIssueSummary>;
 
