@@ -1,16 +1,19 @@
 import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useParams } from '@tanstack/react-router';
 import { Button } from '@fluentui/react-components';
 import { Print20Regular } from '@fluentui/react-icons';
-import type { WeeklyReport } from '@pb/contracts';
+import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
+import { ApiError } from '../../api/client.js';
 import { REPORTING_TABS } from '../../app/nav.js';
-import { weeklyReportQuery } from '../../app/queries.js';
+import { fetchWeeklyIssueFile, weeklyReportQuery } from '../../app/queries.js';
 import { ClientLookThrough } from '../../components/ClientLookThrough.js';
 import {
   AiDraftBadge,
   Badge,
   Card,
   EmptyLine,
+  ErrorState,
   NumCell,
   PageHeader,
   PageSkeleton,
@@ -21,6 +24,7 @@ import {
 } from '../../components/ui.js';
 import {
   formatDate,
+  formatDateTime,
   formatMoic,
   formatMoneyM,
   formatPct,
@@ -30,10 +34,15 @@ import {
   plural,
 } from '../../lib/format.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { ActionStatus } from '../../components/WorkflowActions.js';
+import { useActionLog } from '../../lib/workflow.js';
 import { dueLabel, humanizeState, noticeTone } from '../../lib/states.js';
 import { isSettled } from '../capital/notices.js';
 import { changeBadge } from './report-ui.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { IssuedReports } from './IssuedReports.js';
+import { KeptFiles } from './packages/KeptFiles.js';
+import { positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
 import './reporting.css';
 
 function SummaryTiles({ report }: { report: WeeklyReport }): ReactNode {
@@ -302,7 +311,8 @@ function Commentary({ report }: { report: WeeklyReport }): ReactNode {
   );
 }
 
-function Footnotes({ report }: { report: WeeklyReport }): ReactNode {
+/** The footnotes and whose positions the figures cover: the reader's on the live page, the issuer's in an issue. */
+function Footnotes({ report, issued }: { report: WeeklyReport; issued: boolean }): ReactNode {
   return (
     <Card>
       <SectionHeader>Footnotes</SectionHeader>
@@ -316,11 +326,42 @@ function Footnotes({ report }: { report: WeeklyReport }): ReactNode {
         </ol>
       )}
       <p className="pb-meta pb-report-source">
-        Calculation version {report.calcVersion}. Figures cover the positions you are entitled to
-        see.
-        <span className="pb-no-print"> PowerPoint, Word and Excel output is not built yet.</span>
+        Calculation version {report.calcVersion}.{' '}
+        {issued
+          ? 'Figures cover the positions its issuer was entitled to see on the as-of date.'
+          : 'Figures cover the positions you are entitled to see.'}
+        <span className="pb-no-print">
+          {' '}
+          An issued report keeps a workbook and a PDF. Word and PowerPoint files are not built.
+        </span>
       </p>
     </Card>
+  );
+}
+
+/** The report's sections in their order, for the live page and for an issue alike. */
+function ReportSections({ report, issued }: { report: WeeklyReport; issued: boolean }): ReactNode {
+  return (
+    <>
+      <SummaryTiles report={report} />
+      <ByVehicle report={report} />
+      <Movers report={report} />
+      <StaleValuations report={report} />
+      <CapitalActivity report={report} />
+      <Commentary report={report} />
+      <Footnotes report={report} issued={issued} />
+    </>
+  );
+}
+
+/** The Print button; its wrapper keeps it off paper (the kit's own display rule outranks a class on it). */
+function PrintAction(): ReactNode {
+  return (
+    <span className="pb-no-print">
+      <Button size="small" icon={<Print20Regular />} onClick={() => window.print()}>
+        Print
+      </Button>
+    </span>
   );
 }
 
@@ -368,23 +409,124 @@ export function WeeklyReportPage(): ReactNode {
             <span>Prepared for {r.preparedFor}</span>
           </span>
         }
-        actions={
-          // The wrapper keeps the button off paper: the kit's own display rule outranks a class on it.
-          <span className="pb-no-print">
-            <Button size="small" icon={<Print20Regular />} onClick={() => window.print()}>
-              Print
-            </Button>
-          </span>
-        }
+        actions={<PrintAction />}
       />
       {tabs}
-      <SummaryTiles report={r} />
-      <ByVehicle report={r} />
-      <Movers report={r} />
-      <StaleValuations report={r} />
-      <CapitalActivity report={r} />
-      <Commentary report={r} />
-      <Footnotes report={r} />
+      <ReportSections report={r} issued={false} />
+      <IssuedReports report={r} />
+    </>
+  );
+}
+
+const ISSUE_TRAIL = [{ label: 'Weekly report', to: '/reporting' }];
+
+/** What an issue is: how much of the portfolio it holds, when it was issued and its content hash. */
+function IssueRecord({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
+  return (
+    <Card testId="weekly-issue-record">
+      <SectionHeader>This issue</SectionHeader>
+      <p className="pb-issue-holds">
+        Issued {formatDateTime(issue.issuedAt)} and unchanged since. It holds{' '}
+        {positionsSentence(issue)} on that date
+        {issue.positionsHeld === issue.positionsOnRecord
+          ? '.'
+          : ': the positions its issuer was entitled to see.'}
+      </p>
+      <p className="pb-issue-hash">
+        <span className="pb-issue-hash-label">Content hash (SHA-256)</span>
+        <span className="pb-key pb-issue-hash-value" data-testid="weekly-issue-hash">
+          {issue.contentHash}
+        </span>
+      </p>
+    </Card>
+  );
+}
+
+/**
+ * The files kept when the report was issued (decision 0031, D29), listed as a package's are:
+ * Download and Look inside read the issue's own file route. The card belongs to the page, not
+ * to the report, so it never prints.
+ */
+function IssueFiles({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
+  const log = useActionLog();
+  return (
+    <div className="pb-no-print">
+      <ActionStatus latest={log.latest} testId="issue-file-status" />
+      <Card testId="weekly-issue-files">
+        <SectionHeader aside="Made once, when the report was issued">Files</SectionHeader>
+        {issue.files.length === 0 ? (
+          <EmptyLine
+            title="No file"
+            detail="A file over the size limit is not kept. The report below is the issue."
+          />
+        ) : (
+          <KeptFiles
+            ownerId={issue.id}
+            files={issue.files}
+            read={(file) => fetchWeeklyIssueFile(issue.id, file.format)}
+            log={log}
+          />
+        )}
+      </Card>
+    </div>
+  );
+}
+
+/**
+ * One issued weekly report (docs/04 M12): the stored content laid out by the sections of the live
+ * page, under who issued it and its hash. An issue naming a position the reader cannot read
+ * answers 404 and reads as not found, so nothing says it exists.
+ */
+export function WeeklyIssuePage(): ReactNode {
+  const { id } = useParams({ from: '/app/reporting/issues/$id' });
+  const q = useQuery(weeklyIssueQuery(id));
+  if (q.isPending || q.isError) {
+    const missing = q.isError && q.error instanceof ApiError && q.error.status === 404;
+    return (
+      <>
+        <PageHeader
+          crumbs={ISSUE_TRAIL}
+          title="Issued weekly report"
+          testId="weekly-issue-header"
+        />
+        {q.isPending ? (
+          <PageSkeleton tiles={8} rows={6} />
+        ) : missing ? (
+          <ErrorState
+            title="Issued report not found"
+            detail="There is no issued report at this address among the positions you are entitled to see."
+          />
+        ) : (
+          <UnavailableState
+            card
+            subject="This issued report"
+            error={q.error}
+            errorTitle="Issued report unavailable"
+          />
+        )}
+      </>
+    );
+  }
+  const issue = q.data;
+  return (
+    <>
+      <PageHeader
+        crumbs={ISSUE_TRAIL}
+        title="Issued weekly report"
+        testId="weekly-issue-header"
+        meta={
+          <span className="pb-meta-list">
+            <span>Period {formatDate(issue.periodEnd)}</span>
+            <span>As of {formatDate(issue.asOf)}</span>
+            <span>Version {issue.version}</span>
+            <span>Issued by {issue.issuedBy}</span>
+          </span>
+        }
+        actions={<PrintAction />}
+      />
+      <IssueRecord issue={issue} />
+      <IssueFiles issue={issue} />
+      <ReportSections report={issue.report} issued />
     </>
   );
 }

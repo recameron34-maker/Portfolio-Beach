@@ -21,6 +21,8 @@ import { canonicalJson } from '@pb/contracts';
 import { runReportQa } from '@pb/report-engine';
 import { accountingExports, failingPackageCase, generateDataset } from '@pb/synthetic';
 import { readsRegister } from '@pb/workflows';
+import { readPdf } from '@pb/pdf';
+import { nodeInflate } from '@pb/pdf/node';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { keyFor } from './preview-plan.mjs';
@@ -748,6 +750,18 @@ const walkExtractionRunId = reviewed.id;
 // starts the gross one after a reset.
 const packageCase = failingPackageCase(d);
 const PACKAGES = '/api/v1/report-packages';
+// The book seeds no issued weekly report either: the preview makes the one its page opens on
+// (version 1), and operations issue the report here as a person does, so the issue's route opens
+// a real issue for every user who reads each position in it.
+const walkIssue = await api('ops.one', 'POST', '/api/v1/reports/weekly/issues', {});
+const walkIssueId = walkIssue.json?.id;
+check(
+  'weekly report: operations issue it for the route walk (201, version 2 after the issue the preview opens on, its hash, simulated)',
+  walkIssue.status === 201 &&
+    walkIssue.json?.version === 2 &&
+    /^[0-9a-f]{64}$/.test(walkIssue.json?.contentHash ?? ''),
+  `${walkIssue.status} ${walkIssue.json?.detail ?? ''}`,
+);
 const walkPackage = await api(packageCase.user.externalId, 'POST', PACKAGES, {
   clientId: packageCase.client.id,
   periodEnd: quarterEnd,
@@ -829,6 +843,11 @@ function visitsFor(externalId, paths) {
       // for a role that reads packages, "not visible" for the rest.
       if (walkPackageId !== undefined) visits.push(path.replace('$id', walkPackageId));
       visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f0'));
+    } else if (path === '/reporting/issues/$id') {
+      // The issue made above ("Issued report not found" for a reader outside a wall on one of
+      // its positions), and the page of an id nobody issued.
+      if (walkIssueId !== undefined) visits.push(path.replace('$id', walkIssueId));
+      visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f1'));
     } else {
       throw new Error(`the probe does not know how to fill ${path}`);
     }
@@ -3504,6 +3523,106 @@ check(
     ),
   `${new URL(page.url()).hash}; ${(await page.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}`,
 );
+// The weekly report keeps its files the same way (decision 0031, D29), and its page opens on an
+// issue as the Packages list opens on a package: after the reset the preview issues the report
+// itself, as operations, when an issue is first asked for. Nobody issues anything below.
+const PDF = 'application/pdf';
+const ISSUES = '/api/v1/reports/weekly/issues';
+const openingIssues = (await api('ops.one', 'GET', ISSUES)).json?.items ?? [];
+const shownIssue = (await api('ops.one', 'GET', `${ISSUES}/${openingIssues[0]?.id}`)).json;
+const shownPdf = shownIssue?.files?.find((file) => file.format === 'pdf');
+const shownFile = shownIssue?.files?.find((file) => file.format === 'xlsx');
+check(
+  'weekly report: after a reset the list holds one issue, the one the demo opens on: version 1, issued by operations, with its content hash, a PDF and a workbook; a viewer reads it too',
+  openingIssues.length === 1 &&
+    shownIssue?.version === 1 &&
+    /^[0-9a-f]{64}$/.test(shownIssue.contentHash ?? '') &&
+    d.users.find((u) => u.displayName === shownIssue.issuedBy)?.roles.includes('operations') &&
+    shownIssue.files.length === 2 &&
+    shownPdf?.code === 'weekly_pdf' &&
+    shownFile?.code === 'weekly_workbook' &&
+    (await api('viewer.one', 'GET', `${ISSUES}/${shownIssue.id}`)).status === 200,
+  `${openingIssues.length} listed; version ${shownIssue?.version} by ${shownIssue?.issuedBy}; ${(shownIssue?.files ?? []).map((file) => file.fileName).join(', ')}`,
+);
+const shownAnswer = await fileOf('ops.one', `${ISSUES}/${shownIssue?.id}/files/xlsx`, WORKBOOK);
+const issueBook = await sheetsOf(shownAnswer.bytes);
+const shownTotals = issueBook.sheets.find((sheet) => sheet.name === 'Totals')?.rows[1] ?? [];
+const pdfAnswer = await fileOf('ops.one', `${ISSUES}/${shownIssue?.id}/files/pdf`, PDF);
+let issuePdf = { pages: [], problem: '' };
+try {
+  issuePdf = { ...(await readPdf(pdfAnswer.bytes, { inflate: nodeInflate })), problem: '' };
+} catch (error) {
+  issuePdf.problem = error instanceof Error ? error.message : String(error);
+}
+/** A money figure as the PDF prints it: the stored decimal, its whole part in groups of three. */
+const printed = (figure) => {
+  if (figure === null || figure === undefined) return missingValue;
+  const [whole = '', fraction] = figure.replace('-', '').split('.');
+  const groups = [];
+  for (let end = whole.length; end > 0; end -= 3)
+    groups.unshift(whole.slice(Math.max(0, end - 3), end));
+  return `${figure.startsWith('-') ? '-' : ''}${groups.join(',')}${fraction === undefined ? '' : `.${fraction}`}`;
+};
+const pdfTexts = issuePdf.pages.flatMap((p) => p.runs.map((run) => run.text));
+check(
+  "weekly report: both files of the opening issue are served as their own type with the bytes and the SHA-256 the issue lists, inside reporting.fileMaxBytes; the PDF reads back, and the NAV in each file is the issue's own figure",
+  shownAnswer.status === 200 &&
+    pdfAnswer.status === 200 &&
+    [
+      [shownAnswer, shownFile, WORKBOOK],
+      [pdfAnswer, shownPdf, PDF],
+    ].every(
+      ([answer, file, type]) =>
+        answer.bytes.length === file?.bytes &&
+        answer.bytes.length <= definitions.reporting.fileMaxBytes &&
+        createHash('sha256').update(answer.bytes).digest('hex') === file.sha256 &&
+        file.mediaType === type,
+    ) &&
+    issueBook.problem === '' &&
+    issuePdf.problem === '' &&
+    issuePdf.pages.length > 0 &&
+    shownTotals[3] === shown(shownIssue.report.summary.nav) &&
+    pdfTexts.includes(printed(shownIssue.report.summary.nav)),
+  `workbook ${shownAnswer.status}, ${shownAnswer.bytes?.length} bytes; PDF ${pdfAnswer.status}, ${pdfAnswer.bytes?.length} bytes, ${issuePdf.pages.length} pages ${issuePdf.problem}; NAV ${shownTotals[3]} and ${printed(shownIssue?.report?.summary?.nav)}`,
+);
+await switchTo('ops.one');
+await page.goto(`${origin}/#/reporting`);
+await page.getByRole('table', { name: 'Issued reports' }).waitFor();
+const issueRow = page.getByRole('table', { name: 'Issued reports' }).getByRole('row').nth(1);
+const issueRowText = await issueRow.innerText();
+await issueRow.getByRole('link').click();
+await page.getByTestId('weekly-issue-files').waitFor();
+const fileRows = page.getByTestId('weekly-issue-files').getByTestId('package-file');
+const pdfRow = fileRows.filter({ hasText: shownPdf?.fileName ?? 'no PDF' });
+const bookRow = fileRows.filter({ hasText: shownFile?.fileName ?? 'no workbook' });
+await pdfRow.getByRole('button', { name: 'Look inside' }).click();
+await pdfRow.getByTestId('file-inside').getByRole('tab').first().waitFor();
+await bookRow.getByRole('button', { name: 'Look inside' }).click();
+await bookRow.getByTestId('file-inside').getByRole('tab').first().waitFor();
+check(
+  'weekly report: the page lists the opening issue with its two files and one click reaches them: Download and Look inside on each, a tab per page of the PDF with the NAV on its first page, a tab per sheet of the workbook',
+  issueRowText.includes('PDF, Excel workbook') &&
+    new URL(page.url()).hash === `#/reporting/issues/${shownIssue?.id}` &&
+    (await fileRows.count()) === 2 &&
+    (await page
+      .getByTestId('weekly-issue-files')
+      .getByRole('button', { name: 'Download' })
+      .count()) === 2 &&
+    isDeepStrictEqual(
+      await pdfRow.getByTestId('file-inside').getByRole('tab').allInnerTexts(),
+      issuePdf.pages.map((p) => `Page ${p.number}`),
+    ) &&
+    (await pdfRow
+      .getByRole('group', { name: `Page 1 of ${shownPdf?.fileName}` })
+      .getByText(printed(shownIssue?.report?.summary?.nav), { exact: true })
+      .count()) > 0 &&
+    isDeepStrictEqual(
+      await bookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts(),
+      issueBook.sheets.map((sheet) => sheet.name),
+    ),
+  `${issueRowText.replace(/\s+/g, ' ')}; ${new URL(page.url()).hash}; ${(await pdfRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}; ${(await bookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}`,
+);
+await switchTo(preparer);
 await page.goto(`${origin}/#/reporting/packages`);
 await page.getByRole('table', { name: 'Client packages' }).waitFor();
 await page.getByTestId('packages-card').getByRole('button', { name: 'Start package' }).click();

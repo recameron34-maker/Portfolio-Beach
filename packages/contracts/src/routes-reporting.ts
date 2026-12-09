@@ -1,6 +1,6 @@
 import * as r from './reporting.js';
 import type { RouteDefinition } from './route.js';
-import { API_PREFIX, WORKBOOK_MEDIA_TYPE } from './route.js';
+import { API_PREFIX, PDF_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from './route.js';
 
 /**
  * The reporting package routes (docs/04 M14, docs/18 section 5). A package is client data: the
@@ -46,6 +46,17 @@ export const REPORTING_ROUTES: readonly RouteDefinition[] = [
     auth: true,
     response: r.reportFileBytes,
     responseContentType: WORKBOOK_MEDIA_TYPE,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/reports/weekly/issues/{id}/files/{format}`,
+    summary:
+      "The kept file of an issued weekly report, by its format (xlsx or pdf): the bytes made at the issue, as an attachment that is never cached. 404 when the issue, the file or any position in the issue is not the caller's. Each download is audited",
+    tags: ['reporting'],
+    roles: [],
+    auth: true,
+    response: r.reportFileBytes,
+    responseContentType: [WORKBOOK_MEDIA_TYPE, PDF_MEDIA_TYPE],
   },
   {
     method: 'POST',

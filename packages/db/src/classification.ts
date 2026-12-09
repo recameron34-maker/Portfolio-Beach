@@ -271,6 +271,23 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       locked_at: 'internal',
     },
   },
+  // An issue of the weekly report (the weekly issue migration, SEC-2.1): its content is the portfolio's
+  // figures and names its positions and its issuer; the dates, the version, the counts and the
+  // hash say nothing of a position. Who issued it is personal.
+  'rpt.weekly_issue': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: {
+      as_of: 'internal',
+      period_end: 'internal',
+      version: 'internal',
+      content_hash: 'internal',
+      positions_held: 'internal',
+      positions_on_record: 'internal',
+      issued_by: 'confidential_personal',
+      issued_at: 'internal',
+    },
+  },
   // The document index (migration 0011): what a document is about is MNPI (its title, links,
   // period, text excerpt and search vector); where it sits in the store and how it was handled are
   // operational metadata. Who classified it is personal.

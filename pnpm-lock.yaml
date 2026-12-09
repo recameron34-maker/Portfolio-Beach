@@ -334,6 +334,9 @@ importers:
       '@pb/calc':
         specifier: workspace:*
         version: link:../calc
+      '@pb/pdf':
+        specifier: workspace:*
+        version: link:../pdf
       '@pb/xlsx':
         specifier: workspace:*
         version: link:../xlsx

@@ -36,8 +36,9 @@ export interface PreviewFetchOptions {
    */
   book?: PreviewBook | null;
   /**
-   * Whether the reporting area opens on a package the simulation makes itself (decision 0031,
-   * D34). On unless a test of the gate, which starts from no package, turns it off.
+   * Whether the reporting area opens on a package and on an issued weekly report the simulation
+   * makes itself (decision 0031, D34). On unless a test of a gate, which starts from none, turns
+   * it off.
    */
   openingPackage?: boolean;
 }

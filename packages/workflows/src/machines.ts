@@ -884,6 +884,34 @@ export const valuationSuggestionMachine: Machine<
   ],
 };
 
+// ---- 23. Weekly issue (docs/18 section 23, decision 0031 D29) --------------------------------
+export type WeeklyIssueState = 'NotIssued' | 'Issued';
+export type WeeklyIssueCommand = 'issue';
+
+/**
+ * rpt.weekly_issue. The weekly report is each reader's live page until operations issue it for
+ * an as-of date: the issue is the report as its issuer read it, frozen with its hash. NotIssued
+ * is the report before any row exists (the table's "(none)"); Issued is every row, and nothing
+ * leaves it. A second issue of a date is a new row with the next version, never a move of the
+ * first. The files of an issue are kept by its own system step (section 18).
+ */
+export const weeklyIssueMachine: Machine<WeeklyIssueState, WeeklyIssueCommand> = {
+  name: 'weekly_issue',
+  states: ['NotIssued', 'Issued'],
+  commands: ['issue'],
+  initial: 'NotIssued',
+  terminal: ['Issued'],
+  transitions: [
+    {
+      from: 'NotIssued',
+      to: 'Issued',
+      command: 'issue',
+      roles: ['operations'],
+      note: 'Freezes the report as the issuer reads it; a second issue of a date is a new version.',
+    },
+  ],
+};
+
 export const MACHINES = {
   valuation: valuationMachine,
   staging: stagingMachine,
@@ -898,4 +926,5 @@ export const MACHINES = {
   closing: closingMachine,
   underwritingCase: underwritingCaseMachine,
   valuationSuggestion: valuationSuggestionMachine,
+  weeklyIssue: weeklyIssueMachine,
 } as const;

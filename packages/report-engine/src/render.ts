@@ -29,20 +29,23 @@ export const FILE_REFUSALS = [
 export type FileRefusal = (typeof FILE_REFUSALS)[number];
 
 /**
- * A cell of the file holds a value a workbook cannot keep (a figure of more digits than a
- * spreadsheet keeps exactly, text where a number goes). The message names the cell and its
- * sheet and never the value; the API and the static preview answer it as a 422 with `problem`.
+ * A cell of the file holds a value its format cannot keep: in a workbook a figure of more
+ * digits than a spreadsheet keeps exactly or text where a number goes; in a PDF a character
+ * its writer cannot write or a figure wider than its column (the binder gives that sentence).
+ * The message names the place and never the value; the API and the static preview answer it as
+ * a 422 with `problem`.
  */
 export class FileNotWritableError extends Error {
   readonly problem = 'report-file-not-writable';
 
   constructor(
     public readonly at: { sheet: string; cell: string },
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; sentence?: string },
   ) {
     super(
-      `The file cannot be made: cell ${at.cell} on sheet ${at.sheet} holds a value a workbook cannot keep as it is stored.`,
-      options,
+      options?.sentence ??
+        `The file cannot be made: cell ${at.cell} on sheet ${at.sheet} holds a value a workbook cannot keep as it is stored.`,
+      options?.cause === undefined ? undefined : { cause: options.cause },
     );
     this.name = 'FileNotWritableError';
   }

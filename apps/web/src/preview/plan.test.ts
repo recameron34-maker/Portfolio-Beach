@@ -57,6 +57,7 @@ import {
   lookthroughRunsQuery,
 } from '../pages/lookthrough/lookthrough-queries.js';
 import { reportPackageQuery, reportPackagesQuery } from '../pages/reporting/packages/api.js';
+import { weeklyIssueQuery, weeklyIssuesQuery } from '../pages/reporting/weekly-issues.js';
 import { suggestionQuery, suggestionsQuery } from '../pages/valuations/suggestions-api.js';
 import { weeklyDropsQuery, weeklyFileQuery, weeklyFilesQuery } from '../pages/weekly/queries.js';
 import { getKey, isPublicPath, normalizeKey } from './keys.js';
@@ -266,6 +267,8 @@ describe('the recording plan', () => {
       suggestionQuery(INV),
       reportPackagesQuery(),
       reportPackageQuery(INV),
+      weeklyIssuesQuery,
+      weeklyIssueQuery(INV),
     ];
     for (const limit of [undefined, ...INVESTMENT_LIMITS])
       for (const dealType of [undefined, ...DEAL_TYPES])
@@ -331,6 +334,9 @@ describe('the recording plan', () => {
       // the list and each package from what the session started.
       '/api/v1/report-packages',
       `/api/v1/report-packages/${INV}`,
+      // Nor are the issued weekly reports: one exists only once operations issue it in the session.
+      '/api/v1/reports/weekly/issues',
+      `/api/v1/reports/weekly/issues/${INV}`,
     ]);
     // The hub's empty state, each investment's documents, its outlook and its base case are
     // recorded all the same, so the recordings hold the API's own answer before the simulation
@@ -370,6 +376,18 @@ describe('the recording plan', () => {
     // What a generate reads is recorded for every user: the clients and each position's one-pager.
     expect(planned.has(keyOf('/api/v1/clients'))).toBe(true);
     expect(planned.has(keyOf(`/api/v1/investments/${INV}`))).toBe(true);
+  });
+
+  it('records nothing for the issued weekly reports: the shim answers them from the session', () => {
+    const issues = '/api/v1/reports/weekly/issues';
+    for (const path of [issues, `${issues}/${INV}`]) {
+      expect(simulatedGet(path), path).toBe(true);
+      expect(planned.has(keyOf(path)), path).toBe(false);
+    }
+    expect(SIM_ROUTES.some((r) => r.method === 'POST' && r.match(issues) !== null)).toBe(true);
+    // What an issue freezes is recorded for every user: the weekly report as each reads it.
+    expect(planned.has(keyOf('/api/v1/reports/weekly'))).toBe(true);
+    expect(simulatedGet('/api/v1/reports/weekly')).toBe(false);
   });
 
   it('records every id for every family that takes one, and the audit trail first', () => {

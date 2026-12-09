@@ -125,6 +125,7 @@ describe('Portfolio Beach API', () => {
       const ready = await h.http().get('/health/ready').expect(200);
       expect(healthReady.parse(ready.body).reportTemplates).toEqual([
         { code: 'client_quarterly_workbook', version: 1, format: 'xlsx' },
+        { code: 'weekly_workbook', version: 1, format: 'xlsx' },
       ]);
     });
   });
