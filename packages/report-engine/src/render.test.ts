@@ -5,6 +5,7 @@ import { readLayout, readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
 import type { FileLock } from './bind.js';
+import { parseBrandColors } from './deck-page.js';
 import {
   CHANGED_CONTENT,
   CHANGED_LOCK,
@@ -41,10 +42,11 @@ const snapshot = (name: string): string =>
 const TEMPLATES = config('report_templates.json') as ReportTemplateFile;
 const V1 = TEMPLATES.templates[0]!;
 const MISSING = (config('brand.json') as { missingValue: string }).missingValue;
+const BRAND = parseBrandColors((config('brand.json') as { colors: unknown }).colors);
 const MAX_BYTES = parseFileMaxBytes(
   (config('definitions.json') as { reporting: { fileMaxBytes?: unknown } }).reporting.fileMaxBytes,
 );
-const render = packageFileRenderer({ maxBytes: MAX_BYTES, missing: MISSING });
+const render = packageFileRenderer({ maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND });
 
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const read = { inflateRaw: nodeInflateRaw };
@@ -236,9 +238,17 @@ describe('the file of a package', () => {
       refusal({ ...FIXED_CONTENT, template: { code: 'client_quarterly_workbook', version: 7 } }),
     ).toBe('template_missing');
 
-    const small = packageFileRenderer({ maxBytes: file().bytes.length - 1, missing: MISSING });
+    const small = packageFileRenderer({
+      maxBytes: file().bytes.length - 1,
+      missing: MISSING,
+      brand: BRAND,
+    });
     expect(refusal(FIXED_CONTENT, small)).toBe('too_large');
-    const exact = packageFileRenderer({ maxBytes: file().bytes.length, missing: MISSING });
+    const exact = packageFileRenderer({
+      maxBytes: file().bytes.length,
+      missing: MISSING,
+      brand: BRAND,
+    });
     expect(refusal(FIXED_CONTENT, exact)).toBeNull();
   });
 

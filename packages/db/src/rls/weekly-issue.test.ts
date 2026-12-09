@@ -271,6 +271,20 @@ describe('rpt.weekly_issue', () => {
       );
     });
 
+    it('names no vehicle: a file per vehicle is a file of a package (migration 0031)', async () => {
+      await expectDbRejection(
+        systemStep(
+          file(
+            ids.weeklyIssueOpen,
+            {},
+            `vehicle_ref, ${FILE_COLUMNS}`,
+            `'1', '${ids.weeklyIssueOpen}'`,
+          ),
+        ),
+        /check constraint/,
+      );
+    });
+
     it('is written by no person: the issuer does not write the file of an issue', async () => {
       for (const name of ACTOR_NAMES.filter((n) => n !== 'service'))
         await refused(name, file(ids.weeklyIssueOpen), /row-level security/);

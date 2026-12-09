@@ -25,12 +25,17 @@ import { APP_ROLES, createDb, dbConfigFromEnv, migrate } from '@pb/db';
 import type { DbHandle, FieldCipher } from '@pb/db';
 import {
   lintTemplates,
-  packageFileRenderer,
+  packageFilesRenderer,
+  parseBrandColors,
   parseFileMaxBytes,
   parseWeeklyNotes,
   weeklyFileRenderer,
 } from '@pb/report-engine';
-import type { PackageFileRenderer, RenderSettings, WeeklyFileRenderer } from '@pb/report-engine';
+import type {
+  PackageFilesRenderer,
+  PackageRenderSettings,
+  WeeklyFileRenderer,
+} from '@pb/report-engine';
 import { z } from 'zod';
 import type { ApiConfig } from './config.js';
 import { fieldCipherFor } from './common/fieldCipher.js';
@@ -79,7 +84,7 @@ export interface Runtime {
   /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
   reportTemplates: ReportTemplates;
   /** The renderer of a package's files, with its size limit and its missing-value placeholder from config (decision 0031, D5). */
-  packageFileRenderer: PackageFileRenderer;
+  packageFileRenderer: PackageFilesRenderer;
   /** The renderer of a weekly issue's files, with the same two settings (decision 0031, D29). */
   weeklyFileRenderer: WeeklyFileRenderer;
   /** The recorded truths of <PB_DOCUMENT_ROOT>/truth/<contentHash>.json, the prototype extractor's fixtures (decision 0012). */
@@ -212,32 +217,39 @@ export function loadReportTemplates(configDir: string): ReportTemplates {
 }
 
 /**
- * The two things a renderer takes from config and never from what it renders: the size limit
- * (`reporting.fileMaxBytes` of definitions.json) and the missing-value placeholder
- * (`missingValue` of brand.json, the one home of that character, docs/06). Either one missing
- * stops the process, naming the key.
+ * The three things a renderer takes from config and never from what it renders: the size limit
+ * (`reporting.fileMaxBytes` of definitions.json), the missing-value placeholder
+ * (`missingValue` of brand.json, the one home of that character, docs/06) and the brand's
+ * colours (`colors` of brand.json), the only colours a deck is drawn in. Any one missing stops
+ * the process, naming the key.
  */
 function loadRenderSettings(
   configDir: string,
   definitions: Record<string, unknown>,
-): RenderSettings {
+): PackageRenderSettings {
   const reporting = definitions.reporting as { fileMaxBytes?: unknown } | undefined;
   const maxBytes = parseFileMaxBytes(reporting?.fileMaxBytes);
   const fileName = 'brand.json';
   const path = join(configDir, fileName);
   if (!existsSync(path)) throw new Error(`config file is missing: ${fileName}`);
-  const brand = JSON.parse(readFileSync(path, 'utf8')) as { missingValue?: unknown };
+  const brand = JSON.parse(readFileSync(path, 'utf8')) as {
+    missingValue?: unknown;
+    colors?: unknown;
+  };
   if (typeof brand.missingValue !== 'string' || brand.missingValue.trim() === '')
     throw new Error(`config file is not valid (${fileName}): missingValue is missing or empty`);
-  return { maxBytes, missing: brand.missingValue };
+  return { maxBytes, missing: brand.missingValue, brand: parseBrandColors(brand.colors) };
 }
 
-/** The renderer a package's files are made with (decision 0031, D1 and D5). */
+/**
+ * The renderer a package's files are made with (decision 0031, D1 and D5): its workbook, its
+ * summary deck and, for each vehicle of its content, a document.
+ */
 export function loadPackageFileRenderer(
   configDir: string,
   definitions: Record<string, unknown>,
-): PackageFileRenderer {
-  return packageFileRenderer(loadRenderSettings(configDir, definitions));
+): PackageFilesRenderer {
+  return packageFilesRenderer(loadRenderSettings(configDir, definitions));
 }
 
 /**

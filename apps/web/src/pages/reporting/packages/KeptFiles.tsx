@@ -32,11 +32,14 @@ import './packages.css';
 function FileRow({
   ownerId,
   file,
+  about,
   read,
   log,
 }: {
   ownerId: string;
   file: ReportFile;
+  /** What the file is of, where its owner keeps several of one title (a vehicle's name). */
+  about: string | null;
   read: () => Promise<Uint8Array>;
   log: ActionLog;
 }): ReactNode {
@@ -55,7 +58,9 @@ function FileRow({
   return (
     <li className="pb-pkg-file" data-testid="package-file">
       <div className="pb-pkg-file-text">
-        <span className="pb-pkg-file-title">{file.title}</span>
+        <span className="pb-pkg-file-title">
+          {about === null ? file.title : `${file.title}: ${about}`}
+        </span>
         <span className="pb-meta-list">
           <span>{FILE_FORMAT_WORDS[file.format]}</span>
           <span>{fileSizeWords(file.bytes)}</span>
@@ -104,16 +109,19 @@ function FileRow({
 }
 
 /** The files of `ownerId` in the order they are listed, and what Look inside is for. */
-export function KeptFiles({
+export function KeptFiles<F extends ReportFile>({
   ownerId,
   files,
+  about,
   read,
   log,
 }: {
   ownerId: string;
-  files: readonly ReportFile[];
+  files: readonly F[];
+  /** What a file is of, said after its title; nothing for an owner that keeps one file of a title. */
+  about?: (file: F) => string | null;
   /** Reads one file's bytes from its owner's file route, with the reader's own credential. */
-  read: (file: ReportFile) => Promise<Uint8Array>;
+  read: (file: F) => Promise<Uint8Array>;
   log: ActionLog;
 }): ReactNode {
   return (
@@ -121,9 +129,11 @@ export function KeptFiles({
       <ul className="pb-pkg-files" aria-label="Files">
         {files.map((file) => (
           <FileRow
-            key={file.code}
+            // An owner keeps each file under a name of its own.
+            key={file.fileName}
             ownerId={ownerId}
             file={file}
+            about={about?.(file) ?? null}
             read={() => read(file)}
             log={log}
           />

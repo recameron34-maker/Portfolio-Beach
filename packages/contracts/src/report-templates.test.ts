@@ -27,6 +27,8 @@ describe('the report templates contract', () => {
       'client_quarterly_workbook v1 xlsx',
       'weekly_workbook v1 xlsx',
       'weekly_pdf v1 pdf',
+      'vehicle_quarterly_document v1 docx',
+      'client_summary_deck v1 pptx',
     ]);
     expect(parsed.templates[0]?.sheets.map((s) => s.name)).toEqual([
       'Cover',
@@ -39,7 +41,16 @@ describe('the report templates contract', () => {
       undefined,
       'weekly_issue',
       'weekly_issue',
+      undefined,
+      undefined,
     ]);
+    // A document names its page and its font, and says it is made for each vehicle.
+    expect(parsed.templates[3]).toMatchObject({ per: 'vehicle', font: 'Calibri' });
+    expect(parsed.templates[3]?.page).toEqual({
+      width: 15840,
+      height: 12240,
+      margins: { top: 1080, right: 1080, bottom: 1080, left: 1080 },
+    });
   });
 
   it('refuses a template bound to a kind of content it does not know', () => {

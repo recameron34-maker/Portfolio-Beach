@@ -88,7 +88,7 @@ describe('weekly report page', () => {
     expect(screen.getByTestId('footnotes').querySelectorAll('li')).toHaveLength(2);
     expect(
       screen.getByText(
-        /An issued report keeps a workbook and a PDF\. Word and PowerPoint files are not built\./,
+        /An issued report keeps a workbook and a PDF\. Word and PowerPoint files are made for a client package once it is approved\./,
       ),
     ).toHaveClass('pb-no-print');
 

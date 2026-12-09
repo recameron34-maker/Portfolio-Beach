@@ -332,7 +332,8 @@ function Footnotes({ report, issued }: { report: WeeklyReport; issued: boolean }
           : 'Figures cover the positions you are entitled to see.'}
         <span className="pb-no-print">
           {' '}
-          An issued report keeps a workbook and a PDF. Word and PowerPoint files are not built.
+          An issued report keeps a workbook and a PDF. Word and PowerPoint files are made for a
+          client package once it is approved.
         </span>
       </p>
     </Card>

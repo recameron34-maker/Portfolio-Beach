@@ -19,6 +19,10 @@
     "./package": {
       "types": "./dist/package.d.ts",
       "default": "./dist/package.js"
+    },
+    "./opc": {
+      "types": "./dist/opc.d.ts",
+      "default": "./dist/opc.js"
     }
   },
   "files": [

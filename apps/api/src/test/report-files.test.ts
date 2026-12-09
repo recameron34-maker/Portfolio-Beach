@@ -6,10 +6,14 @@ import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb
 import { REPORTING_ROUTES, problemDetails, reportPackageDetail } from '@pb/contracts';
 import type { ReportPackageDetail } from '@pb/contracts';
 import {
+  DOCX_MEDIA_TYPE,
+  PPTX_MEDIA_TYPE,
   XLSX_MEDIA_TYPE,
+  contentVehicles,
   fileLockOf,
-  packageFileRenderer,
+  packageFilesRenderer,
   parseFileMaxBytes,
+  parseBrandColors,
 } from '@pb/report-engine';
 import { loadPackageFileRenderer } from '../composition.js';
 import { startHarness } from './harness.js';
@@ -17,6 +21,8 @@ import type { Harness } from './harness.js';
 
 const BASE = '/api/v1/report-packages';
 const CODE = 'client_quarterly_workbook';
+const DOCUMENT = 'vehicle_quarterly_document';
+const DECK = 'client_summary_deck';
 const FILE_NOT_FOUND = 'Report file not found';
 
 /**
@@ -39,6 +45,12 @@ describe('reporting packages: the kept file', () => {
     h.http().get(path).set('authorization', h.as(who)).set('x-request-id', 'req-pkg-file');
   const download = (who: string, id: string, code = CODE) =>
     get(who, `${BASE}/${id}/files/${code}`).responseType('blob');
+  /** The document of one vehicle of a package: the same route, with the vehicle in the query. */
+  const documentPath = (id: string, vehicle: string) =>
+    `${BASE}/${id}/files/${DOCUMENT}?vehicle=${encodeURIComponent(vehicle)}`;
+  const downloadDocument = (who: string, id: string, vehicle: string) =>
+    get(who, documentPath(id, vehicle)).responseType('blob');
+  const documentsOf = (d: ReportPackageDetail) => d.files.filter((f) => f.code === DOCUMENT);
   const post = (who: string, path: string, body: Record<string, unknown>) =>
     h
       .http()
@@ -74,6 +86,7 @@ describe('reporting packages: the kept file', () => {
   const keptRows = (id: string) =>
     h.runtime.db.query<{
       code: string;
+      vehicle_ref: string | null;
       sha256: string;
       taken: string;
       content_hash: string;
@@ -81,8 +94,9 @@ describe('reporting packages: the kept file', () => {
       length: number;
       at_approval: boolean;
     }>(
-      `select f.code, f.sha256, encode(sha256(f.bytes), 'hex') as taken, f.content_hash, f.byte_size, octet_length(f.bytes) as length, f.locked_at = p.approved_at as at_approval
-         from rpt.report_file f join rpt.package p on p.id = f.package_id where f.package_id = $1`,
+      `select f.code, f.vehicle_ref, f.sha256, encode(sha256(f.bytes), 'hex') as taken, f.content_hash, f.byte_size, octet_length(f.bytes) as length, f.locked_at = p.approved_at as at_approval
+         from rpt.report_file f join rpt.package p on p.id = f.package_id where f.package_id = $1
+        order by f.code, f.vehicle_ref`,
       [id],
     );
   /** The telemetry lines of one event, as the logger was handed them. */
@@ -107,7 +121,7 @@ describe('reporting packages: the kept file', () => {
     await h.close();
   });
 
-  it("approving a gross package of version 2 keeps one file whose SHA-256 is that of its bytes and whose content hash is the package's", async () => {
+  it("approving a gross package of version 2 keeps its workbook and one document per vehicle, each with the SHA-256 of its bytes and the package's content hash", async () => {
     const before = await inReview('ir.one', clientA, period);
     expect(before.files).toEqual([]);
     expect(before.fileRefusal).toBeNull();
@@ -118,7 +132,15 @@ describe('reporting packages: the kept file', () => {
 
     expect(approved.state).toBe('Approved');
     expect(approved.fileRefusal).toBeNull();
-    expect(approved.files).toHaveLength(1);
+    // The workbook of the whole package first, then its summary deck, then one document for
+    // each vehicle of the content.
+    const vehicles = contentVehicles(approved.content as never);
+    expect(vehicles.length).toBeGreaterThan(1);
+    expect(approved.files.map((f) => [f.code, f.vehicleRef])).toEqual([
+      [CODE, null],
+      [DECK, null],
+      ...vehicles.map((v) => [DOCUMENT, v.ref]),
+    ]);
     const file = approved.files[0]!;
     expect(file).toMatchObject({
       code: CODE,
@@ -129,27 +151,41 @@ describe('reporting packages: the kept file', () => {
     });
     // The name tells the period, the basis and the version, and never the client (D11).
     expect(file.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1\.xlsx$/);
-    expect(await keptRows(approved.id)).toEqual([
-      {
-        code: CODE,
-        sha256: file.sha256,
-        taken: file.sha256,
+    for (const document of documentsOf(approved)) {
+      expect(document).toMatchObject({
+        templateVersion: 1,
+        format: 'docx',
+        title: 'Quarterly report',
+        mediaType: DOCX_MEDIA_TYPE,
+      });
+      // The vehicle's place, never its name.
+      expect(document.fileName).toMatch(
+        new RegExp(`^\\d{4}-q[1-4]-gross-v1-vehicle-${document.vehicleRef}\\.docx$`),
+      );
+    }
+    expect(await keptRows(approved.id)).toEqual(
+      approved.files.map((f) => ({
+        code: f.code,
+        vehicle_ref: f.vehicleRef,
+        sha256: f.sha256,
+        taken: f.sha256,
         content_hash: approved.contentHash,
-        byte_size: file.bytes,
-        length: file.bytes,
+        byte_size: f.bytes,
+        length: f.bytes,
         at_approval: true,
-      },
-    ]);
+      })),
+    );
 
     // The bytes are the shared renderer's for this content, these templates and this lock.
     const brand = JSON.parse(
       readFileSync(join(h.runtime.config.PB_CONFIG_DIR, 'brand.json'), 'utf8'),
-    ) as { missingValue: string };
+    ) as { missingValue: string; colors: unknown };
     const reporting = (h.runtime.definitions as { reporting: { fileMaxBytes?: unknown } })
       .reporting;
-    const render = packageFileRenderer({
+    const render = packageFilesRenderer({
       maxBytes: parseFileMaxBytes(reporting.fileMaxBytes),
       missing: brand.missingValue,
+      brand: parseBrandColors(brand.colors),
     });
     const again = render(
       approved.content!,
@@ -160,21 +196,89 @@ describe('reporting packages: the kept file', () => {
         approvedAt: approved.approvedAt!,
       }),
     );
-    expect('refused' in again ? again.refused : sha256(again.bytes)).toBe(file.sha256);
+    // Each file is the shared renderer's: a document for its vehicle, that vehicle's lines and
+    // no other's. The renderer makes them in the templates' order; the package lists them by code.
+    const rendered =
+      'refused' in again
+        ? []
+        : again.map((f) => [f.code, f.vehicleRef, f.fileName, sha256(f.bytes)].join(' '));
+    expect(rendered.sort()).toEqual(
+      approved.files.map((f) => [f.code, f.vehicleRef, f.fileName, f.sha256].join(' ')).sort(),
+    );
+    expect(rendered).toHaveLength(vehicles.length + 2);
 
-    // The approval's audit event lists the file made; the telemetry names the template and no more.
+    // The approval's audit event lists the files made; the telemetry names each template and no more.
     const events = await h.runtime.db.query<{ details: { files?: unknown } }>(
       `select details from audit.event where action = 'report_package.approve' and entity_id = $1`,
       [approved.id],
     );
+    // In the order they were made: the workbook, each vehicle's document, then the deck.
+    const inOrder = [
+      ...approved.files.filter((f) => f.code !== DECK),
+      ...approved.files.filter((f) => f.code === DECK),
+    ];
     expect(events.map((e) => e.details.files)).toEqual([
-      [{ code: CODE, templateVersion: 1, sha256: file.sha256, bytes: file.bytes }],
+      inOrder.map((f) => ({
+        code: f.code,
+        templateVersion: 1,
+        sha256: f.sha256,
+        bytes: f.bytes,
+        ...(f.vehicleRef === null ? {} : { vehicleRef: f.vehicleRef }),
+      })),
     ]);
-    expect(made).toHaveLength(1);
+    expect(made).toHaveLength(approved.files.length);
     expect(made[0]).toMatchObject({ format: 'xlsx', code: CODE, template_version: 1 });
-    expect(Object.keys(made[0] as object).sort()).toEqual(
-      ['code', 'duration_ms', 'event', 'format', 'template_version'].sort(),
-    );
+    expect(made[1]).toMatchObject({ format: 'docx', code: DOCUMENT, template_version: 1 });
+    expect(made.at(-1)).toMatchObject({ format: 'pptx', code: DECK, template_version: 1 });
+    for (const line of made)
+      expect(Object.keys(line as object).sort()).toEqual(
+        ['code', 'duration_ms', 'event', 'format', 'template_version'].sort(),
+      );
+  });
+
+  it('the file route answers the document of each vehicle, by its place in the query', async () => {
+    for (const document of documentsOf(approved)) {
+      const res = await downloadDocument('ir.one', approved.id, document.vehicleRef!).expect(200);
+      expect(res.headers['content-type']).toBe(DOCX_MEDIA_TYPE);
+      expect(res.headers['content-disposition']).toBe(
+        `attachment; filename="${document.fileName}"`,
+      );
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(sha256(res.body as Buffer)).toBe(document.sha256);
+      expect((res.body as Buffer).subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004');
+    }
+    // A document is of one vehicle, the workbook and the deck of none: none answers for another.
+    await download('ir.one', approved.id, DOCUMENT).expect(404);
+    await get('ir.one', `${BASE}/${approved.id}/files/${CODE}?vehicle=1`).expect(404);
+    const placed = await get('ir.one', `${BASE}/${approved.id}/files/${DECK}?vehicle=1`);
+    expect(placed.status).toBe(404);
+    expect(problemDetails.parse(placed.body).detail).toBe(FILE_NOT_FOUND);
+    // A vehicle the package does not have is a file that is not kept.
+    const absent = await get('ir.one', documentPath(approved.id, '99')).expect(404);
+    expect(problemDetails.parse(absent.body).detail).toBe(FILE_NOT_FOUND);
+    // A vehicle named in any way but its place is a query the route refuses, as every route
+    // does, before it looks for anything: the answer is the same for a package nobody holds.
+    for (const id of [approved.id, '00000000-0000-4000-8000-000000000000'])
+      for (const vehicle of ['0', '01', 'Harbor Fund', '']) {
+        const refused = await get('ir.one', documentPath(id, vehicle)).expect(400);
+        expect(problemDetails.parse(refused.body).detail, vehicle).toBe('Invalid query');
+      }
+    await get('ir.one', `${BASE}/${approved.id}/files/${CODE}?name=1`).expect(400);
+    // The download's audit event names the vehicle by its place, and nothing of the content.
+    const last = (
+      await h.runtime.db.query<{ details: unknown }>(
+        `select details from audit.event where action = 'report_package.file_download' and entity_id = $1 order by id desc limit 1`,
+        [approved.id],
+      )
+    )[0];
+    const document = documentsOf(approved).at(-1)!;
+    expect(last?.details).toEqual({
+      code: DOCUMENT,
+      format: 'docx',
+      sha256: document.sha256,
+      bytes: document.bytes,
+      vehicleRef: document.vehicleRef,
+    });
   });
 
   it('the file route answers the kept bytes with the attachment headers and no-store', async () => {
@@ -194,7 +298,40 @@ describe('reporting packages: the kept file', () => {
     expect(bytes.subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004');
     // The contract names the media type the route answers.
     const route = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}'));
-    expect(route?.responseContentType).toBe(XLSX_MEDIA_TYPE);
+    expect(route?.responseContentType).toEqual([XLSX_MEDIA_TYPE, DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE]);
+  });
+
+  it('the file route answers the one deck of the package, and its download is on the audit trail', async () => {
+    const decks = approved.files.filter((f) => f.code === DECK);
+    expect(decks.map((f) => [f.format, f.vehicleRef, f.templateVersion])).toEqual([
+      ['pptx', null, 1],
+    ]);
+    const deck = decks[0]!;
+    const info = vi.spyOn(h.runtime.logger, 'info');
+    const res = await download('audit.one', approved.id, DECK).expect(200);
+    const downloaded = telemetry(info, 'report_file.downloaded');
+    info.mockRestore();
+    expect(res.headers['content-type']).toBe(PPTX_MEDIA_TYPE);
+    expect(res.headers['content-disposition']).toBe(`attachment; filename="${deck.fileName}"`);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['content-length']).toBe(String(deck.bytes));
+    expect(sha256(res.body as Buffer)).toBe(deck.sha256);
+    expect((res.body as Buffer).subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004');
+    const last = (
+      await h.runtime.db.query<{ details: unknown }>(
+        `select details from audit.event where action = 'report_package.file_download' and entity_id = $1 order by id desc limit 1`,
+        [approved.id],
+      )
+    )[0];
+    expect(last?.details).toEqual({
+      code: DECK,
+      format: 'pptx',
+      sha256: deck.sha256,
+      bytes: deck.bytes,
+    });
+    expect(downloaded).toEqual([
+      { event: 'report_file.downloaded', format: 'pptx', code: DECK, template_version: 1 },
+    ]);
   });
 
   it('a download writes one audit event with code, format, SHA-256 and size, and no content', async () => {
@@ -242,9 +379,12 @@ describe('reporting packages: the kept file', () => {
     const waiting = await inReview('ir.two', clientC, prior);
     for (const [id, code] of [
       [waiting.id, CODE],
+      [waiting.id, DECK],
       [approved.id, 'client_quarterly_summary'],
+      [approved.id, 'client_summary_decks'],
       [approved.id, 'Not A Code'],
       ['00000000-0000-4000-8000-00000000abcd', CODE],
+      ['00000000-0000-4000-8000-00000000abcd', DECK],
       ['not-a-uuid', CODE],
     ] as const) {
       await download('head.one', id, encodeURIComponent(code)).expect(404);
@@ -255,7 +395,9 @@ describe('reporting packages: the kept file', () => {
       detail: FILE_NOT_FOUND,
     });
     await get('viewer.one', `${BASE}/${approved.id}/files/${CODE}`).expect(403);
+    await get('viewer.one', `${BASE}/${approved.id}/files/${DECK}`).expect(403);
     await h.http().get(`${BASE}/${approved.id}/files/${CODE}`).expect(401);
+    await h.http().get(`${BASE}/${approved.id}/files/${DECK}`).expect(401);
   });
 
   it('the approval and its file are one transaction: a render that throws leaves the package In review', async () => {
@@ -278,9 +420,35 @@ describe('reporting packages: the kept file', () => {
       files: [],
     });
     expect(await keptRows(waiting.id)).toEqual([]);
-    // With the template as shipped the same approval goes through, with its file.
+    // With the template as shipped the same approval goes through, with its files.
     const done = await approve(waiting.id);
-    expect(done.files.map((f) => f.code)).toEqual([CODE]);
+    expect([...new Set(done.files.map((f) => f.code))]).toEqual([CODE, DECK, DOCUMENT]);
+  });
+
+  it('a name a document cannot keep (a tab, a line break) ends the approval with a 422 naming the place and the position, and no file is kept', async () => {
+    const waiting = await inReview('ir.two', clientC, containingQuarterEnd(addMonths(prior, -6)));
+    const ref = waiting.content!.lines[0]!.ref;
+    const stored = waiting.content!.names!.lines[ref]!.company;
+    const setCompany = (company: string) =>
+      h.runtime.db.query(
+        `update rpt.package set content = jsonb_set(content, array['names','lines',$2::text,'company'], to_jsonb($3::text)) where id = $1`,
+        [waiting.id, ref, company],
+      );
+    for (const broken of [`${stored}\tLtd`, `${stored}\nLtd`]) {
+      await setCompany(broken);
+      const refused = await command('head.one', waiting.id, { command: 'approve' }).expect(422);
+      const problem = problemDetails.parse(refused.body);
+      expect(problem.type).toMatch(/report-file-not-writable$/);
+      expect(problem.detail).toBe(
+        `The document cannot be made: the row of ${ref} in the section Positions (row 1 of its table, column 2) holds text a document cannot keep as it is stored.`,
+      );
+      expect(problem.detail).not.toContain(stored);
+      // The workbook, which keeps such text, is not kept either: the files of an approval are one step.
+      expect(await read('head.one', waiting.id)).toMatchObject({ state: 'InReview', files: [] });
+      expect(await keptRows(waiting.id)).toEqual([]);
+    }
+    await setCompany(stored);
+    expect((await approve(waiting.id)).files.length).toBeGreaterThan(1);
   });
 
   it('approving a net package, or content of version 1, keeps no file and the detail says why', async () => {
@@ -325,7 +493,10 @@ describe('reporting packages: the kept file', () => {
     expect(released.files).toEqual(approved.files);
     const res = await download('ir.one', approved.id).expect(200);
     expect(sha256(res.body as Buffer)).toBe(file.sha256);
-    expect(await keptRows(approved.id)).toHaveLength(1);
+    const document = documentsOf(approved)[0]!;
+    const kept = await downloadDocument('ir.one', approved.id, document.vehicleRef!).expect(200);
+    expect(sha256(kept.body as Buffer)).toBe(document.sha256);
+    expect(await keptRows(approved.id)).toHaveLength(approved.files.length);
   });
 
   it('a client whose ownership share is not a round number gets its share of NAV to the cent, and a figure the workbook cannot hold ends the approval with a named 422', async () => {
@@ -383,7 +554,7 @@ describe('reporting packages: the kept file', () => {
     await setNav(stored);
     const done = await approve(uneven.id);
     expect(done.state).toBe('Approved');
-    expect(done.files.map((f) => f.code)).toEqual([CODE]);
+    expect(done.files[0]?.code).toBe(CODE);
     expect(done.fileRefusal).toBeNull();
   });
 
@@ -392,6 +563,13 @@ describe('reporting packages: the kept file', () => {
     await get('ir.two', `${BASE}/${approved.id}`).expect(404);
     const other = await get('ir.two', `${BASE}/${approved.id}/files/${CODE}`).expect(404);
     expect(problemDetails.parse(other.body).detail).toBe(FILE_NOT_FOUND);
+    const document = documentsOf(approved)[0]!;
+    const vehicle = document.vehicleRef!;
+    const otherDocument = await get('ir.two', documentPath(approved.id, vehicle)).expect(404);
+    expect(problemDetails.parse(otherDocument.body).detail).toBe(FILE_NOT_FOUND);
+    const deck = approved.files.find((f) => f.code === DECK)!;
+    const otherDeck = await get('ir.two', `${BASE}/${approved.id}/files/${DECK}`).expect(404);
+    expect(problemDetails.parse(otherDeck.body).detail).toBe(FILE_NOT_FOUND);
 
     // The seeded wall is placed on one position of the package, as the database owner.
     const wall = h.dataset.walls[0];
@@ -405,12 +583,24 @@ describe('reporting packages: the kept file', () => {
       await get(who, `${BASE}/${approved.id}`).expect(404);
       const refused = await get(who, `${BASE}/${approved.id}/files/${CODE}`).expect(404);
       expect(problemDetails.parse(refused.body).detail, who).toBe(FILE_NOT_FOUND);
+      // Every document of the package is behind the wall, whichever vehicle holds the position.
+      for (const kept of documentsOf(approved)) {
+        const hidden = await get(who, documentPath(approved.id, kept.vehicleRef!)).expect(404);
+        expect(problemDetails.parse(hidden.body).detail, who).toBe(FILE_NOT_FOUND);
+      }
+      // The deck names every position of the package: it is behind the wall with them.
+      const walled = await get(who, `${BASE}/${approved.id}/files/${DECK}`).expect(404);
+      expect(problemDetails.parse(walled.body).detail, who).toBe(FILE_NOT_FOUND);
     }
     // The seeded wall names a deal team member and the approver: both still read the file.
     for (const who of ['deal.three', 'head.one']) {
       expect((await read(who, approved.id)).files, who).toEqual(approved.files);
       const res = await download(who, approved.id).expect(200);
       expect(sha256(res.body as Buffer), who).toBe(approved.files[0]!.sha256);
+      const inside = await downloadDocument(who, approved.id, vehicle).expect(200);
+      expect(sha256(inside.body as Buffer), who).toBe(document.sha256);
+      const slides = await download(who, approved.id, DECK).expect(200);
+      expect(sha256(slides.body as Buffer), who).toBe(deck.sha256);
     }
   });
 });

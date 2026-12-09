@@ -21,6 +21,7 @@ import {
   type CellPosition,
 } from './cells.js';
 import { WorkbookError } from './errors.js';
+import { NS_RELATIONSHIPS_DOCUMENT, contentTypesXml, relationshipsXml } from './parts.js';
 import {
   NS_MAIN,
   NUMBER_STYLES,
@@ -72,20 +73,12 @@ export const MAX_CELL_TEXT_LENGTH = 32_767;
 const RESERVED_SHEET_NAME = 'history';
 const FORBIDDEN_IN_SHEET_NAME = /[\\/?*[\]:]/;
 
-const NS_RELATIONSHIPS_DOCUMENT =
-  'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const NS_PACKAGE_RELATIONSHIPS = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const NS_CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
-const TYPE_OFFICE_DOCUMENT = `${NS_RELATIONSHIPS_DOCUMENT}/officeDocument`;
-const TYPE_WORKSHEET = `${NS_RELATIONSHIPS_DOCUMENT}/worksheet`;
-const TYPE_STYLES = `${NS_RELATIONSHIPS_DOCUMENT}/styles`;
 const CONTENT_TYPE_WORKBOOK =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
 const CONTENT_TYPE_WORKSHEET =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
 const CONTENT_TYPE_STYLES =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml';
-const CONTENT_TYPE_RELATIONSHIPS = 'application/vnd.openxmlformats-package.relationships+xml';
 
 /** Why a sheet name cannot be used, as a plain sentence, or null when it can. */
 export function sheetNameProblem(name: string): string | null {
@@ -255,30 +248,15 @@ function sheetXml(
   return parts.join('');
 }
 
-function contentTypesXml(sheetCount: number): string {
-  const overrides: string[] = [
-    `<Override PartName="/xl/workbook.xml" ContentType="${CONTENT_TYPE_WORKBOOK}"/>`,
-    `<Override PartName="/xl/styles.xml" ContentType="${CONTENT_TYPE_STYLES}"/>`,
+function workbookContentTypesXml(sheetCount: number): string {
+  const overrides: [string, string][] = [
+    ['/xl/workbook.xml', CONTENT_TYPE_WORKBOOK],
+    ['/xl/styles.xml', CONTENT_TYPE_STYLES],
   ];
   for (let n = 1; n <= sheetCount; n += 1) {
-    overrides.push(
-      `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="${CONTENT_TYPE_WORKSHEET}"/>`,
-    );
+    overrides.push([`/xl/worksheets/sheet${n}.xml`, CONTENT_TYPE_WORKSHEET]);
   }
-  return (
-    `${XML_DECLARATION}<Types xmlns="${NS_CONTENT_TYPES}">` +
-    `<Default Extension="rels" ContentType="${CONTENT_TYPE_RELATIONSHIPS}"/>` +
-    '<Default Extension="xml" ContentType="application/xml"/>' +
-    `${overrides.join('')}</Types>`
-  );
-}
-
-function rootRelationshipsXml(): string {
-  return (
-    `${XML_DECLARATION}<Relationships xmlns="${NS_PACKAGE_RELATIONSHIPS}">` +
-    `<Relationship Id="rId1" Type="${TYPE_OFFICE_DOCUMENT}" Target="xl/workbook.xml"/>` +
-    '</Relationships>'
-  );
+  return contentTypesXml(overrides);
 }
 
 /** A sheet view names a workbook view by its place, so a styled workbook lists one. */
@@ -293,19 +271,10 @@ function workbookXml(names: readonly string[], bookViews: boolean): string {
 }
 
 function workbookRelationshipsXml(sheetCount: number): string {
-  const relationships: string[] = [];
-  for (let n = 1; n <= sheetCount; n += 1) {
-    relationships.push(
-      `<Relationship Id="rId${n}" Type="${TYPE_WORKSHEET}" Target="worksheets/sheet${n}.xml"/>`,
-    );
-  }
-  relationships.push(
-    `<Relationship Id="rId${sheetCount + 1}" Type="${TYPE_STYLES}" Target="styles.xml"/>`,
-  );
-  return (
-    `${XML_DECLARATION}<Relationships xmlns="${NS_PACKAGE_RELATIONSHIPS}">` +
-    `${relationships.join('')}</Relationships>`
-  );
+  const targets: [string, string][] = [];
+  for (let n = 1; n <= sheetCount; n += 1) targets.push(['worksheet', `worksheets/sheet${n}.xml`]);
+  targets.push(['styles', 'styles.xml']);
+  return relationshipsXml(targets);
 }
 
 function packageOf(
@@ -317,8 +286,8 @@ function packageOf(
   validateSheetNames(names);
   const entry = (name: string, xml: string): ZipWriteEntry => ({ name, data: encodeUtf8(xml) });
   const entries: ZipWriteEntry[] = [
-    entry('[Content_Types].xml', contentTypesXml(names.length)),
-    entry('_rels/.rels', rootRelationshipsXml()),
+    entry('[Content_Types].xml', workbookContentTypesXml(names.length)),
+    entry('_rels/.rels', relationshipsXml([['officeDocument', 'xl/workbook.xml']])),
     entry('xl/workbook.xml', workbookXml(names, bookViews)),
     entry('xl/_rels/workbook.xml.rels', workbookRelationshipsXml(names.length)),
     entry('xl/styles.xml', stylesXml),

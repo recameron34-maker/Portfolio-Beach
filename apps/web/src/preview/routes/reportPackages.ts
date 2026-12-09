@@ -14,6 +14,7 @@ import {
   reportPackageCommandBody,
   reportPackageContent,
   reportPackageCreateBody,
+  reportPackageFileQuery,
   reportTemplates,
   seesAllClients,
 } from '@pb/contracts';
@@ -31,7 +32,8 @@ import {
   fileLockOf,
   fileRefusalOf,
   lintTemplates,
-  packageFileRenderer,
+  packageFilesRenderer,
+  parseBrandColors,
   parseFileMaxBytes,
   parsePackageNotes,
   qaPassed,
@@ -39,8 +41,8 @@ import {
 } from '@pb/report-engine';
 import type {
   PackageContent,
-  PackageFileRenderer,
-  RenderSettings,
+  PackageFilesRenderer,
+  PackageRenderSettings,
   PackageNotes,
   PositionSource,
   QaSettings,
@@ -57,7 +59,7 @@ import { sha256Hex, subtleCrypto } from '../hash.js';
 import { versionsNow } from '../overlay.js';
 import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
 import { ensureValuations } from '../state.js';
-import type { SimActor, SimReportFile, SimReportPackage } from '../state.js';
+import type { SimActor, SimPackageFile, SimReportPackage } from '../state.js';
 import type { PreviewBook } from '../book.js';
 import {
   SYSTEM_ACTOR,
@@ -93,11 +95,12 @@ import type { SimContext, SimRequest } from './common.js';
  * never the caller. Every command runs through reportingPackageMachine, and everything that can
  * refuse comes before the first change.
  *
- * An approval keeps the package's file as the API's does (decision 0031, D10 and D13): the
- * shared renderer, made with the size limit and the placeholder of config, renders it in the
- * browser from the content, the template the content names and the lock, and the session holds
- * the bytes. Nothing is added to the recorded files. The file route answers those bytes to
- * whoever reads the package.
+ * An approval keeps the package's files as the API's does (decision 0031, D10 and D13; "As
+ * built: Group D, S21"): the shared renderer, made with the size limit and the placeholder of
+ * config, renders in the browser the workbook and a Word document for each vehicle of the
+ * content, from the content, the templates and the lock, and the session holds the bytes.
+ * Nothing is added to the recorded files. The file route answers those bytes to whoever reads
+ * the package, a document by the place of its vehicle in the query.
  *
  * A package is read by whoever reads its client and every position in it (decision 0031, D11):
  * a package that holds a position behind a wall the reader is outside is 404 with its file, by
@@ -181,13 +184,13 @@ export function previewReportTemplates(): ReportTemplateFile {
   return templatesCache;
 }
 
-let renderCache: RenderSettings | null = null;
+let renderCache: PackageRenderSettings | null = null;
 /**
  * What the API reads at start to render a file (apps/api/src/composition.ts): the size limit of
- * `reporting.fileMaxBytes` and the missing-value placeholder of config/brand.json. A missing or
- * malformed key throws, naming it; no default stands in for it.
+ * `reporting.fileMaxBytes`, and the missing-value placeholder and the colours of
+ * config/brand.json. A missing or malformed key throws, naming it; no default stands in for it.
  */
-export function previewRenderSettings(): RenderSettings {
+export function previewRenderSettings(): PackageRenderSettings {
   if (renderCache === null) {
     const maxBytes = parseFileMaxBytes(
       (definitions as { reporting?: { fileMaxBytes?: unknown } }).reporting?.fileMaxBytes,
@@ -195,15 +198,16 @@ export function previewRenderSettings(): RenderSettings {
     const missing: unknown = (brand as { missingValue?: unknown }).missingValue;
     if (typeof missing !== 'string' || missing.trim() === '')
       throw new Error('config/brand.json: missingValue is missing or empty');
-    renderCache = { maxBytes, missing };
+    const colors = parseBrandColors((brand as { colors?: unknown }).colors);
+    renderCache = { maxBytes, missing, brand: colors };
   }
   return renderCache;
 }
 
-let rendererCache: PackageFileRenderer | null = null;
-/** The package renderer as the API makes it at start, with the settings above. */
-export function previewFileRenderer(): PackageFileRenderer {
-  rendererCache ??= packageFileRenderer(previewRenderSettings());
+let rendererCache: PackageFilesRenderer | null = null;
+/** The renderer of a package's files as the API makes it at start, with the settings above. */
+export function previewFileRenderer(): PackageFilesRenderer {
+  rendererCache ??= packageFilesRenderer(previewRenderSettings());
   return rendererCache;
 }
 
@@ -276,7 +280,8 @@ function qaOf(sim: Pick<SimReportPackage, 'findings'>): ReportPackageRow['qa'] {
 /**
  * Why a package has no file, or null when it has one or may still get one, as the API tells it
  * (fileRefusalFor): before approval what the content and the templates tell without a render;
- * after an approval that kept none, the renderer's own answer for that approval's lock.
+ * after an approval that kept none, the renderer's own answer for that approval's lock. A read
+ * never fails on a render: what the templates of today cannot hold tells no reason.
  */
 function fileRefusalFor(
   sim: Pick<SimReportPackage, 'content' | 'files' | 'contentHash' | 'approvedAt' | 'version'>,
@@ -284,16 +289,21 @@ function fileRefusalFor(
   if (sim.content === null || sim.files.length > 0) return null;
   const early = fileRefusalOf(sim.content, previewReportTemplates());
   if (early !== null || sim.contentHash === null || sim.approvedAt === null) return early;
-  const again = previewFileRenderer()(
-    sim.content,
-    previewReportTemplates(),
-    fileLockOf({
-      version: sim.version,
-      contentHash: sim.contentHash,
-      approvedAt: sim.approvedAt,
-    }),
-  );
-  return 'refused' in again ? again.refused : null;
+  try {
+    const again = previewFileRenderer()(
+      sim.content,
+      previewReportTemplates(),
+      fileLockOf({
+        version: sim.version,
+        contentHash: sim.contentHash,
+        approvedAt: sim.approvedAt,
+      }),
+    );
+    return 'refused' in again ? again.refused : null;
+  } catch (error) {
+    if (error instanceof FileNotWritableError) return null;
+    throw error;
+  }
 }
 
 /** The detail of the contract: the package as the session holds it, less what only the machine reads and the bytes of its files. */
@@ -308,15 +318,16 @@ const detailOf = ({
 });
 
 /**
- * The system step of an approval (docs/18 section 18), as the API's keepFiles: the file the
- * package can have, rendered from its content, the template the content names and the lock,
- * with the SHA-256 of its bytes. A package that can have no file keeps none.
+ * The system step of an approval (docs/18 section 18), as the API's keepFiles: every file the
+ * package can have (its workbook, then a document for each vehicle of its content), rendered
+ * from its content, the templates and the lock, each with the SHA-256 of its bytes. A package
+ * that can have no file keeps none.
  */
 async function renderFiles(
   sim: SimReportPackage,
   contentHash: string,
   approvedAt: string,
-): Promise<SimReportFile[]> {
+): Promise<SimPackageFile[]> {
   if (sim.content === null) return [];
   const templates = previewReportTemplates();
   const rendered = previewFileRenderer()(
@@ -325,25 +336,33 @@ async function renderFiles(
     fileLockOf({ version: sim.version, contentHash, approvedAt }),
   );
   if ('refused' in rendered) return [];
-  const named = sim.content.template;
-  // The renderer returned a file, so the content names a template the templates file holds.
-  const template = templates.templates.find(
-    (t) => t.code === named?.code && t.version === named.version,
+  // Listed as the API lists them: by code, then by the vehicle's place, no vehicle first.
+  const place = (ref: string | null): number => (ref === null ? 0 : Number(ref));
+  const ordered = [...rendered].sort(
+    (a, b) =>
+      (a.code < b.code ? -1 : a.code > b.code ? 1 : 0) || place(a.vehicleRef) - place(b.vehicleRef),
   );
+  return Promise.all(
+    ordered.map(async (made) => ({
+      code: made.code,
+      templateVersion: made.templateVersion,
+      format: made.format,
+      vehicleRef: made.vehicleRef,
+      title: titleOfTemplate(templates, made.code, made.templateVersion),
+      fileName: made.fileName,
+      mediaType: made.mediaType,
+      bytes: made.bytes.length,
+      sha256: await sha256Hex(made.bytes),
+      body: made.bytes,
+    })),
+  );
+}
+
+/** The title of the template a file was made with: the renderer made it, so the file holds it. */
+function titleOfTemplate(templates: ReportTemplateFile, code: string, version: number): string {
+  const template = templates.templates.find((t) => t.code === code && t.version === version);
   if (template === undefined) throw new Error('a rendered file has no template on record');
-  return [
-    {
-      code: template.code,
-      templateVersion: template.version,
-      format: template.format,
-      title: template.title,
-      fileName: rendered.fileName,
-      mediaType: rendered.mediaType,
-      bytes: rendered.bytes.length,
-      sha256: await sha256Hex(rendered.bytes),
-      body: rendered.bytes,
-    },
-  ];
+  return template.title;
 }
 
 /** The list row: the package without what only its detail carries. */
@@ -408,15 +427,16 @@ export const reportPackageRoute = defineSimRoute({
 
 /**
  * GET /api/v1/report-packages/{id}/files/{code}: the kept file of the package's approval, by its
- * template code, as an attachment. 404 for a package, a file or a position that is not the
- * reader's. Each download is one event that names the file and holds nothing of it (SEC-11.1,
- * SEC-11.4).
+ * template code and, for a file of one vehicle, by the vehicle's place in the query, as an
+ * attachment. 404 for a package, a file or a position that is not the reader's. Each download is
+ * one event that names the file and holds nothing of it (SEC-11.1, SEC-11.4).
  */
 export const reportPackageFileRoute = defineSimRoute({
   method: 'GET',
   path: '/api/v1/report-packages/{id}/files/{code}',
   what: 'file',
   body: null,
+  query: reportPackageFileQuery,
   handle: async (req, ctx) => {
     await openReporting(ctx);
     const instance = req.url.pathname;
@@ -424,7 +444,10 @@ export const reportPackageFileRoute = defineSimRoute({
     const file =
       sim === undefined || !visibleTo(ctx, req, sim)
         ? undefined
-        : sim.files.find((f) => f.code === req.params.code);
+        : // A file of the whole package answers with no vehicle, a file of one vehicle with its own.
+          sim.files.find(
+            (f) => f.code === req.params.code && f.vehicleRef === (req.query.vehicle ?? null),
+          );
     if (sim === undefined || file === undefined)
       return problem(404, 'not-found', FILE_NOT_FOUND, { instance, simulated: true });
     recordActivity(ctx, req.actor, {
@@ -434,7 +457,13 @@ export const reportPackageFileRoute = defineSimRoute({
       reason: null,
       from: null,
       to: null,
-      details: { code: file.code, format: file.format, sha256: file.sha256, bytes: file.bytes },
+      details: {
+        code: file.code,
+        format: file.format,
+        sha256: file.sha256,
+        bytes: file.bytes,
+        ...(file.vehicleRef === null ? {} : { vehicleRef: file.vehicleRef }),
+      },
     });
     return bytesResponse(file.body, {
       mediaType: file.mediaType,
@@ -805,11 +834,12 @@ export const reportPackageCommandRoute = defineSimRoute({
         );
       // The hash and the file come first: a render that throws leaves the package In review.
       const contentHash = await sha256Hex(canonicalJson(sim.content));
-      let files: SimReportFile[];
+      let files: SimPackageFile[];
       try {
         files = await renderFiles(sim, contentHash, now);
       } catch (error) {
-        // As the API: a cell the workbook cannot hold is a 422 naming the cell, never its value.
+        // As the API: a cell the workbook cannot hold, or text a document cannot keep, is a 422
+        // naming the place, never the value, and the package keeps no file.
         if (error instanceof FileNotWritableError)
           return problem(422, error.problem, error.message, { instance, simulated: true });
         throw error;

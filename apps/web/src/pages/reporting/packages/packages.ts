@@ -22,7 +22,13 @@ import type {
   ReportPackageRun,
   ReportPackageState,
 } from '@pb/contracts';
-import { BASIS_WORDS, LABEL_WORDS, MARK_DATE_PLACEHOLDER, STALE_FOOTNOTE } from '@pb/report-engine';
+import {
+  BASIS_WORDS,
+  contentVehicles,
+  LABEL_WORDS,
+  MARK_DATE_PLACEHOLDER,
+  STALE_FOOTNOTE,
+} from '@pb/report-engine';
 import type { QaRule } from '@pb/report-engine';
 import { reportingPackageMachine } from '@pb/workflows';
 import type { ReportingPackageCommand } from '@pb/workflows';
@@ -493,14 +499,33 @@ export function gateSteps(pkg: Pick<ReportPackageRow, 'state' | 'qa'>): Step[] {
 export const FILE_FORMAT_WORDS: Readonly<Record<ReportPackageFile['format'], string>> = {
   xlsx: 'Excel workbook',
   pdf: 'PDF',
+  docx: 'Word document',
+  pptx: 'PowerPoint deck',
 };
+
+/**
+ * The vehicle a file of one vehicle is for, by the name the package's own content gives it: the
+ * file names the vehicle by its place among the content's vehicles (contentVehicles of
+ * @pb/report-engine, the rule the file was made by). Null for a file of the whole package. Where
+ * the content names no vehicle at that place, the place stands in, never a guessed name.
+ */
+export function fileVehicleName(
+  content: { lines: readonly { ref: string }[]; names?: ReportPackageContent['names'] } | null,
+  vehicleRef: string | null,
+): string | null {
+  if (vehicleRef === null) return null;
+  const names = content?.names;
+  const vehicles =
+    content === null || names === undefined ? [] : contentVehicles({ lines: content.lines, names });
+  return vehicles.find((v) => v.ref === vehicleRef)?.name ?? `Vehicle ${vehicleRef}`;
+}
 
 /** Why a package has no file and can have none as it stands, one sentence for each reason. */
 export const FILE_REFUSAL_WORDS: Readonly<Record<ReportFileRefusal, string>> = {
   net_basis: 'Net figures are not worked out yet, so a net package has no file.',
   content_before_files:
     'This package was generated before files existed. Start a new version to get a file.',
-  too_large: 'The file would be over the size limit, so none was made.',
+  too_large: 'One of the files would be over the size limit, so none was made.',
   template_missing: 'No file template is on record for this package, so it has no file.',
 };
 
@@ -508,8 +533,8 @@ export const FILE_REFUSAL_WORDS: Readonly<Record<ReportFileRefusal, string>> = {
 export const LOOK_INSIDE_NOTE =
   'Look inside reads the same file on this page, where a download is not possible.';
 
-/** When a package's file is made: said until the package is approved. */
-export const FILE_MADE_AT_APPROVAL = 'The file is made when the package is approved.';
+/** When a package's files are made: said until the package is approved. */
+export const FILE_MADE_AT_APPROVAL = 'The files are made when the package is approved.';
 
 /**
  * What the Files card says of a package with no file: why it can have none, else when its file
