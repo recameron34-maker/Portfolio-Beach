@@ -16,3 +16,20 @@ export interface GoldCase {
   investmentNumber?: string | null;
   companyName?: string | null;
 }
+
+/**
+ * One gold case of the interaction summary eval (docs/04 M6, docs/07 section 5): a synthetic
+ * message, the summary the prototype model answers for it, and the facts any summary must keep.
+ */
+export interface SummaryGoldCase {
+  /** What the case is there to prove. */
+  scenario: string;
+  /** The `message_key` metadata line the prototype model answers by. */
+  messageKey: string;
+  subject: string;
+  body: string;
+  /** The recorded summary: what the prototype model answers for this message. */
+  summary: string;
+  /** Words any summary of the message holds, matched without regard to case. */
+  mentions: readonly string[];
+}

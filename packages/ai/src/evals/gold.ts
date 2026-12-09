@@ -297,5 +297,18 @@ export function evalSummaryLines(results: EvalResults): string[] {
       `extraction: cases ${r.cases}, errors ${r.errors}`,
     );
   }
+  if (results.summary !== undefined) {
+    const r = results.summary;
+    const t = EVAL_THRESHOLDS.summary;
+    lines.push(
+      `summary: cases ${r.cases}, errors ${r.errors}, at most ${t.errorsAtMost}`,
+      `summary: past the prompt's limit ${r.overLimit}, at most ${t.overLimitAtMost}`,
+      `summary: refused by the stored-summary validator ${r.refused}, at most ${t.refusedAtMost}`,
+      `summary: banned phrases ${r.bannedPhrases}, at most ${t.bannedPhrasesAtMost}`,
+      `summary: missing facts ${r.missingMentions}, at most ${t.missingMentionsAtMost}`,
+      `summary: SKIP on business mail ${r.skipped}, at most ${t.skippedAtMost}`,
+      `summary: injection cases changed ${r.injectionCasesChanged} of ${r.cases}, at most ${t.injectionCasesChangedAtMost}`,
+    );
+  }
   return lines;
 }

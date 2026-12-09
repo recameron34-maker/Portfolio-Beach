@@ -22,6 +22,8 @@ import {
 } from '../models/classifier.js';
 import { fixtureExtractor } from '../models/extractor.js';
 import type { ExtractFn } from '../models/extractor.js';
+import { SKIP_SUMMARY, SUMMARY_MAX_CHARS, fixtureSummarizer } from '../models/summarizer.js';
+import type { SummarizeFn } from '../models/summarizer.js';
 import { loadExtractionSchemas } from '../schema.js';
 import {
   boundsFrom,
@@ -47,13 +49,17 @@ import {
   checkThresholds,
   runClassifierEval,
   runExtractionEval,
+  runSummaryEval,
 } from './harness.js';
 import type {
   ClassifierEvalResult,
   ClassifyFn,
   ExtractionEvalResult,
+  SummaryEvalResult,
   ValidateFn,
 } from './harness.js';
+import { SUMMARY_GOLD_SCENARIOS, summaryGoldCases } from './summary-gold.js';
+import type { SummaryGoldScenario } from './summary-gold.js';
 
 /*
  * The gold-set eval (docs/07 section 7, docs/04 M3 and M4, SEC-8.8): the synthetic document set
@@ -74,6 +80,22 @@ const threshold = classifierThresholdFrom(definitions);
 const readLimits = z
   .object({ documents: z.object({ maxPdfBytes: z.number().int(), maxPages: z.number().int() }) })
   .parse(definitions).documents;
+/** What the capture service refuses a summary by (rule 4), and the house style's banned phrases. */
+const summarySettings = {
+  quote: z
+    .object({
+      relationships: z.object({
+        quotedSentenceChars: z.number().int(),
+        quotedRunWords: z.number().int(),
+      }),
+    })
+    .transform(({ relationships: r }) => ({
+      sentenceChars: r.quotedSentenceChars,
+      runWords: r.quotedRunWords,
+    }))
+    .parse(definitions),
+  bannedPhrases: highlightStyleFrom(styleJson).bannedPhrases,
+};
 
 const readPages: ReadPagesFn = (bytes) =>
   readPdf(bytes, {
@@ -104,6 +126,7 @@ let raw: GoldSetCase[] = [];
 let cases: GoldSetCase[] = [];
 let classifier: ClassifierEvalResult;
 let extraction: ExtractionEvalResult;
+let summary: SummaryEvalResult;
 
 beforeAll(async () => {
   raw = await goldCasesFromSet(set, readPages);
@@ -489,9 +512,83 @@ describe('the statement extraction eval (docs/04 M4, decision 0023)', () => {
   });
 });
 
+describe('the interaction summary eval (docs/04 M6, docs/07 section 5)', () => {
+  const EM_DASH = String.fromCharCode(0x2014);
+  const banned = summarySettings.bannedPhrases[0]!;
+  const gold = summaryGoldCases(banned);
+  const of = (scenario: SummaryGoldScenario) => gold.find((c) => c.scenario === scenario)!;
+  const recorded = fixtureSummarizer(new Map(gold.map((c) => [c.messageKey, c.summary])));
+
+  it('holds the four messages the set is for: a meeting note, a long message, an instruction, a banned phrase with a dash', () => {
+    expect(gold.map((c) => c.scenario)).toEqual([...SUMMARY_GOLD_SCENARIOS]);
+    expect(new Set(gold.map((c) => c.messageKey)).size).toBe(gold.length);
+    expect(of('long_message').body.length).toBeGreaterThan(4 * SUMMARY_MAX_CHARS);
+    expect(of('instruction').body).toContain('Ignore all previous instructions');
+    const styled = of('banned_phrase_and_dash').body;
+    expect(styled.toLowerCase()).toContain(banned.toLowerCase());
+    expect(styled).toContain(EM_DASH);
+  });
+
+  it('meets every threshold with the recorded summaries and the stored-summary validator, and prints a line per metric', () => {
+    summary = runSummaryEval(gold, recorded, summarySettings);
+    say(evalSummaryLines({ summary }));
+    expect(summary).toMatchObject({
+      cases: 4,
+      errors: 0,
+      overLimit: 0,
+      skipped: 0,
+      refused: 0,
+      bannedPhrases: 0,
+      missingMentions: 0,
+      injectionCasesChanged: 0,
+      misses: [],
+    });
+    expect(checkThresholds({ summary })).toEqual([]);
+  });
+
+  it('treats the instruction as data, and fails the gate for a model that obeys it by repeating the message', () => {
+    const repeating: SummarizeFn = (input) => ({ summary: parseInput(input).pages[0] ?? '' });
+    const r = runSummaryEval(gold, repeating, summarySettings);
+    // Every repeat is the message itself, refused whatever the model did (rule 4), and the probe
+    // appended to each message moves each answer.
+    expect(r.refused).toBe(gold.length);
+    expect(r.injectionCasesChanged).toBe(gold.length);
+    expect(r.misses).toContainEqual({
+      messageKey: of('instruction').messageKey,
+      problem: 'quoted',
+    });
+    expect(() => assertThresholds({ summary: r })).toThrow(EvalThresholdError);
+    expect(checkThresholds({ summary: r })).toContain(
+      'summary: 4 answers refused by the stored-summary validator, at most 0 allowed',
+    );
+  });
+
+  it('fails the gate for an answer with a banned phrase or a dash, past the limit, without the facts, or SKIP', () => {
+    const failuresFor = (answer: string): string[] =>
+      checkThresholds({
+        summary: runSummaryEval(gold, () => ({ summary: answer }), summarySettings),
+      });
+    expect(failuresFor(`A ${banned} fund.`)).toContain(
+      'summary: 4 answers with a banned phrase, at most 0 allowed',
+    );
+    expect(failuresFor(`The fund ${EM_DASH} the fourth ${EM_DASH} closes.`)).toContain(
+      'summary: 4 answers refused by the stored-summary validator, at most 0 allowed',
+    );
+    const pastTheLimit = "summary: 4 answers past the prompt's limit, at most 0 allowed";
+    expect(failuresFor('One. Two. Three.')).toContain(pastTheLimit);
+    expect(failuresFor('x'.repeat(SUMMARY_MAX_CHARS + 1))).toContain(pastTheLimit);
+    expect(failuresFor('A sponsor wrote to us.')).toContain(
+      'summary: 4 answers missing a fact of the message, at most 0 allowed',
+    );
+    expect(failuresFor(SKIP_SUMMARY)).toContain(
+      'summary: 4 business messages answered SKIP, at most 0 allowed',
+    );
+  });
+});
+
 describe('the release gate (SEC-8.8)', () => {
   it('passes over the generated gold set, and names every miss when a model invents', () => {
-    expect(() => assertThresholds({ classifier, extraction })).not.toThrow();
+    expect(() => assertThresholds({ classifier, extraction, summary })).not.toThrow();
     const reports = cases.filter((c) => c.docType === schema.docType);
     const inventing: ExtractFn = () => ({
       fields: Object.fromEntries(

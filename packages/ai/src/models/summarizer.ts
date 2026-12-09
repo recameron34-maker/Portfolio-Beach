@@ -18,6 +18,9 @@ export const SKIP_SUMMARY = 'SKIP';
 /** The length `rel.interaction.ai_summary` holds (docs/03). */
 export const SUMMARY_MAX_CHARS = 1000;
 
+/** The sentences a summary may run to: one or two (docs/07 section 5, the prompt's own words). */
+export const SUMMARY_MAX_SENTENCES = 2;
+
 export const interactionSummarySchema = z.strictObject({
   summary: z.string().min(1).max(SUMMARY_MAX_CHARS),
 });
