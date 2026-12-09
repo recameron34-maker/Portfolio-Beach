@@ -231,8 +231,7 @@ function charLength(text: string): number {
   return Array.from(text).length;
 }
 
-/** The first banned phrase the text holds, matched without regard to case; null when none. */
-export function containsBanned(text: string, phrases: readonly string[]): string | null {
+function containsBanned(text: string, phrases: readonly string[]): string | null {
   const lower = text.toLowerCase();
   for (const phrase of phrases) if (lower.includes(phrase.toLowerCase())) return phrase;
   return null;

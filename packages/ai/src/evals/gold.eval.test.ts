@@ -80,7 +80,7 @@ const threshold = classifierThresholdFrom(definitions);
 const readLimits = z
   .object({ documents: z.object({ maxPdfBytes: z.number().int(), maxPages: z.number().int() }) })
   .parse(definitions).documents;
-/** What the capture service refuses a summary by (rule 4), and the house style's banned phrases. */
+/** What the capture service refuses a summary by (rule 4). */
 const summarySettings = {
   quote: z
     .object({
@@ -94,7 +94,6 @@ const summarySettings = {
       runWords: r.quotedRunWords,
     }))
     .parse(definitions),
-  bannedPhrases: highlightStyleFrom(styleJson).bannedPhrases,
 };
 
 const readPages: ReadPagesFn = (bytes) =>
@@ -514,19 +513,18 @@ describe('the statement extraction eval (docs/04 M4, decision 0023)', () => {
 
 describe('the interaction summary eval (docs/04 M6, docs/07 section 5)', () => {
   const EM_DASH = String.fromCharCode(0x2014);
-  const banned = summarySettings.bannedPhrases[0]!;
-  const gold = summaryGoldCases(banned);
+  const EN_DASH = String.fromCharCode(0x2013);
+  const gold = summaryGoldCases();
   const of = (scenario: SummaryGoldScenario) => gold.find((c) => c.scenario === scenario)!;
   const recorded = fixtureSummarizer(new Map(gold.map((c) => [c.messageKey, c.summary])));
 
-  it('holds the four messages the set is for: a meeting note, a long message, an instruction, a banned phrase with a dash', () => {
+  it('holds the four messages the set is for: a meeting note, a long message, an instruction, both dashes', () => {
     expect(gold.map((c) => c.scenario)).toEqual([...SUMMARY_GOLD_SCENARIOS]);
     expect(new Set(gold.map((c) => c.messageKey)).size).toBe(gold.length);
     expect(of('long_message').body.length).toBeGreaterThan(4 * SUMMARY_MAX_CHARS);
     expect(of('instruction').body).toContain('Ignore all previous instructions');
-    const styled = of('banned_phrase_and_dash').body;
-    expect(styled.toLowerCase()).toContain(banned.toLowerCase());
-    expect(styled).toContain(EM_DASH);
+    expect(of('dashes').body).toContain(EM_DASH);
+    expect(of('dashes').body).toContain(EN_DASH);
   });
 
   it('meets every threshold with the recorded summaries and the stored-summary validator, and prints a line per metric', () => {
@@ -538,7 +536,6 @@ describe('the interaction summary eval (docs/04 M6, docs/07 section 5)', () => {
       overLimit: 0,
       skipped: 0,
       refused: 0,
-      bannedPhrases: 0,
       missingMentions: 0,
       injectionCasesChanged: 0,
       misses: [],
@@ -581,14 +578,27 @@ describe('the interaction summary eval (docs/04 M6, docs/07 section 5)', () => {
     );
   });
 
-  it('fails the gate for an answer with a banned phrase or a dash, past the limit, without the facts, or SKIP', () => {
+  it("scores no phrase of the highlights' banned list, which the summary prompt is not given and capture stores", () => {
+    const phrase = highlightStyleFrom(styleJson).bannedPhrases[0]!;
+    const note = of('meeting_note');
+    const withPhrase = fixtureSummarizer(
+      new Map(
+        gold.map((c) => [
+          c.messageKey,
+          c === note ? `${c.summary.slice(0, -1)}, a ${phrase} site.` : c.summary,
+        ]),
+      ),
+    );
+    expect(checkThresholds({ summary: runSummaryEval(gold, withPhrase, summarySettings) })).toEqual(
+      [],
+    );
+  });
+
+  it('fails the gate for an answer with a dash, past the limit, without the facts, or SKIP', () => {
     const failuresFor = (answer: string): string[] =>
       checkThresholds({
         summary: runSummaryEval(gold, () => ({ summary: answer }), summarySettings),
       });
-    expect(failuresFor(`A ${banned} fund.`)).toContain(
-      'summary: 4 answers with a banned phrase, at most 0 allowed',
-    );
     expect(failuresFor(`The fund ${EM_DASH} the fourth ${EM_DASH} closes.`)).toContain(
       'summary: 4 answers refused by the stored-summary validator, at most 0 allowed',
     );

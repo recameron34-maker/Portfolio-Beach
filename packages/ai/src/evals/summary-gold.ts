@@ -5,16 +5,15 @@ import type { SummaryGoldCase } from './types.js';
  * messages between fictional people, each with the summary the prototype model answers for it and
  * the facts any summary of it must keep. Written by hand, since each message is there to prove one
  * rule: an ordinary meeting note; a message several times longer than a summary may be; a message
- * that tells the model what to answer; and one that carries a phrase the house style bans and both
- * dashes. The banned phrase is the one config/style.json names, and the dashes are written by code,
- * so this file holds neither.
+ * that tells the model what to answer; and one that carries both dashes, written by code so this
+ * file holds neither.
  */
 
 export const SUMMARY_GOLD_SCENARIOS = [
   'meeting_note',
   'long_message',
   'instruction',
-  'banned_phrase_and_dash',
+  'dashes',
 ] as const;
 export type SummaryGoldScenario = (typeof SUMMARY_GOLD_SCENARIOS)[number];
 
@@ -55,11 +54,8 @@ function longBody(): string {
   ].join('\n\n');
 }
 
-/**
- * The four gold cases, with the message carrying the banned phrase built from the phrase given
- * (the first of config/style.json's list): a list that changes still leaves a banned phrase in it.
- */
-export function summaryGoldCases(bannedPhrase: string): SummaryGoldCase[] {
+/** The four gold cases. */
+export function summaryGoldCases(): SummaryGoldCase[] {
   return [
     {
       scenario: 'meeting_note',
@@ -89,10 +85,10 @@ export function summaryGoldCases(bannedPhrase: string): SummaryGoldCase[] {
       mentions: ['Marram Partners', '12 March', '5 March'],
     },
     {
-      scenario: 'banned_phrase_and_dash',
-      messageKey: 'summary_gold_banned_phrase_and_dash',
+      scenario: 'dashes',
+      messageKey: 'summary_gold_dashes',
       subject: 'Skerry Fund V: final close',
-      body: `Dear Tatum,\n\nWe have built a ${bannedPhrase} team${EM_DASH}the strongest in our history${EM_DASH}for the new fund. The final close of Skerry Fund V is set for 30 June, and pages 4${EN_DASH}6 of the enclosed letter give the terms.\n\nWarm regards,\nQuinn Haddad\nSkerry Capital Partners`,
+      body: `Dear Tatum,\n\nWe have built a new team${EM_DASH}the strongest in our history${EM_DASH}for the new fund. The final close of Skerry Fund V is set for 30 June, and pages 4${EN_DASH}6 of the enclosed letter give the terms.\n\nWarm regards,\nQuinn Haddad\nSkerry Capital Partners`,
       summary:
         'Skerry Capital Partners set the final close of Skerry Fund V for 30 June and pointed us to the terms in its letter.',
       mentions: ['Skerry Capital Partners', '30 June'],

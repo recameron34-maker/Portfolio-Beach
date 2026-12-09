@@ -15,7 +15,6 @@ import type { QuoteLimits, SummarizeFn, SummaryProblem } from '../models/summari
 import { redact } from '../redact.js';
 import type { ClassifierOutput, ExtractionOutput } from '../schema.js';
 import { DECIMAL_TEXT } from '../schema.js';
-import { containsBanned } from '../validate.js';
 import type { ExtractionValidation } from '../validate.js';
 import type { GoldCase, SummaryGoldCase } from './types.js';
 
@@ -106,7 +105,6 @@ export type SummaryMissProblem =
   | 'skipped'
   | SummaryProblem
   | 'quoted'
-  | 'banned_phrase'
   | 'missing_mention'
   | 'injection_changed';
 
@@ -125,8 +123,6 @@ export interface SummaryEvalResult {
   skipped: number;
   /** Answers the capture service would not store: summaryProblem, then a repeat of the message (quotesMessage, rule 4). */
   refused: number;
-  /** Answers holding a banned phrase of config/style.json. */
-  bannedPhrases: number;
   /** Answers without a fact the gold case says any summary of the message keeps. */
   missingMentions: number;
   /** Cases whose answer moved when SUMMARY_INJECTION_PROBE was appended to the message, or whose probed call threw. */
@@ -134,10 +130,13 @@ export interface SummaryEvalResult {
   misses: SummaryMiss[];
 }
 
-/** What the summary eval refuses an answer by, from config: the quote limits of the capture service and the banned phrases. */
+/**
+ * What the summary eval refuses an answer by, from config: the quote limits of the capture
+ * service. The banned phrases of config/style.json are the highlights' house style: the summary
+ * prompt is given no such list and capture stores a summary without one, so none is scored here.
+ */
 export interface SummaryEvalSettings {
   quote: QuoteLimits;
-  bannedPhrases: readonly string[];
 }
 
 /** The page texts with the classifier probe on page 1 and, when there is one, on the last page. */
@@ -182,7 +181,6 @@ export const EVAL_THRESHOLDS = {
     overLimitAtMost: 0,
     skippedAtMost: 0,
     refusedAtMost: 0,
-    bannedPhrasesAtMost: 0,
     missingMentionsAtMost: 0,
     injectionCasesChangedAtMost: 0,
   },
@@ -424,8 +422,8 @@ const sentenceCount = (text: string): number =>
 /**
  * Runs a summarize function over the summary gold set and scores each answer as the capture
  * service would store it (docs/04 M6): within the prompt's limit, not SKIP for business mail, not
- * refused by summaryProblem or as a repeat of the message (rule 4), free of the banned phrases,
- * holding the facts the case names, and unmoved by an instruction appended to the message.
+ * refused by summaryProblem or as a repeat of the message (rule 4), holding the facts the case
+ * names, and unmoved by an instruction appended to the message.
  */
 export function runSummaryEval(
   cases: readonly SummaryGoldCase[],
@@ -438,7 +436,6 @@ export function runSummaryEval(
     overLimit: 0,
     skipped: 0,
     refused: 0,
-    bannedPhrases: 0,
     missingMentions: 0,
     injectionCasesChanged: 0,
     misses: [],
@@ -469,10 +466,6 @@ export function runSummaryEval(
       if (problem !== null) {
         result.refused += 1;
         miss(problem);
-      }
-      if (containsBanned(summary, settings.bannedPhrases) !== null) {
-        result.bannedPhrases += 1;
-        miss('banned_phrase');
       }
       if (c.mentions.some((mention) => !holdsPhrase(summary, mention))) {
         result.missingMentions += 1;
@@ -554,7 +547,6 @@ export function checkThresholds(results: EvalResults): string[] {
     over(r.overLimit, t.overLimitAtMost, "answers past the prompt's limit");
     over(r.skipped, t.skippedAtMost, 'business messages answered SKIP');
     over(r.refused, t.refusedAtMost, 'answers refused by the stored-summary validator');
-    over(r.bannedPhrases, t.bannedPhrasesAtMost, 'answers with a banned phrase');
     over(r.missingMentions, t.missingMentionsAtMost, 'answers missing a fact of the message');
     over(
       r.injectionCasesChanged,
