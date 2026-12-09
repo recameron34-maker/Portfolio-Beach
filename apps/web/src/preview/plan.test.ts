@@ -30,6 +30,8 @@ import {
   monitoringBoardQuery,
   realizationOutlookQuery,
   reviewQueueQuery,
+  sponsorContactsQuery,
+  sponsorInteractionsQuery,
   sponsorQuery,
   sponsorsQuery,
   taxonomyQuery,
@@ -227,6 +229,8 @@ describe('the recording plan', () => {
       investmentValueCreationQuery(INV),
       underwritingQuery(INV),
       sponsorQuery(SPO),
+      sponsorContactsQuery(SPO),
+      sponsorInteractionsQuery(SPO),
       vehicleQuery(VEH),
       capitalNoticeQuery(NOT),
       valuationsQuery(),
@@ -382,6 +386,12 @@ describe('the recording plan', () => {
     );
     expect(paths('vehicle detail')).toEqual([`/api/v1/vehicles/${VEH}`]);
     expect(paths('sponsor detail')).toEqual([`/api/v1/sponsors/${SPO}`]);
+    // Contacts and interactions (docs/04 M6): recorded for every user, so the role gate's 403 and
+    // a wall's 404 are the API's own.
+    expect(paths('sponsor contacts')).toEqual([`/api/v1/sponsors/${SPO}/contacts`]);
+    expect(paths('sponsor interactions')).toEqual([
+      `/api/v1/sponsors/${SPO}/interactions?limit=200`,
+    ]);
     expect(paths('capital notice detail')).toEqual([`/api/v1/capital-notices/${NOT}`]);
     expect(paths('investment documents')).toEqual(
       each((id) => `/api/v1/documents?investmentId=${id}&limit=200`),

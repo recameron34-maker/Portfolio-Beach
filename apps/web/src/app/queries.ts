@@ -28,7 +28,9 @@ import {
   principal,
   problemDetails,
   realizationOutlookDetail,
+  sponsorContactList,
   sponsorDetail,
+  sponsorInteractionPage,
   sponsorPage,
   taxonomy,
   valuationPage,
@@ -149,6 +151,26 @@ export function sponsorQuery(id: string) {
     queryFn: () => api(`/api/v1/sponsors/${encodeURIComponent(id)}`, sponsorDetail),
     retry: false,
     staleTime: AUDITED_READ_STALE_MS,
+  });
+}
+/** The contacts of a sponsor (docs/04 M6); a role that reads no personal data is answered 403. */
+export function sponsorContactsQuery(id: string) {
+  return queryOptions({
+    queryKey: ['sponsor', id, 'contacts'],
+    queryFn: () => api(`/api/v1/sponsors/${encodeURIComponent(id)}/contacts`, sponsorContactList),
+    retry: false,
+  });
+}
+/** The newest interactions of a sponsor, one page of LIST_LIMIT (docs/04 M6). */
+export function sponsorInteractionsQuery(id: string) {
+  return queryOptions({
+    queryKey: ['sponsor', id, 'interactions'],
+    queryFn: () =>
+      api(
+        `/api/v1/sponsors/${encodeURIComponent(id)}/interactions?limit=${LIST_LIMIT}`,
+        sponsorInteractionPage,
+      ),
+    retry: false,
   });
 }
 export function vehicleQuery(id: string) {
