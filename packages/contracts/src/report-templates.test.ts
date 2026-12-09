@@ -26,6 +26,7 @@ describe('the report templates contract', () => {
     expect(parsed.templates.map((t) => `${t.code} v${t.version} ${t.format}`)).toEqual([
       'client_quarterly_workbook v1 xlsx',
       'weekly_workbook v1 xlsx',
+      'weekly_pdf v1 pdf',
     ]);
     expect(parsed.templates[0]?.sheets.map((s) => s.name)).toEqual([
       'Cover',
@@ -34,7 +35,11 @@ describe('the report templates contract', () => {
       'Notes',
     ]);
     // A template is bound to a package's content unless it names a weekly issue's (D29).
-    expect(parsed.templates.map((t) => t.content)).toEqual([undefined, 'weekly_issue']);
+    expect(parsed.templates.map((t) => t.content)).toEqual([
+      undefined,
+      'weekly_issue',
+      'weekly_issue',
+    ]);
   });
 
   it('refuses a template bound to a kind of content it does not know', () => {

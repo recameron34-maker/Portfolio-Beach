@@ -42,6 +42,7 @@ describe('the report templates file at start', () => {
     expect(file.templates.map((t) => [t.code, t.version, t.format])).toEqual([
       ['client_quarterly_workbook', 1, 'xlsx'],
       ['weekly_workbook', 1, 'xlsx'],
+      ['weekly_pdf', 1, 'pdf'],
     ]);
   });
 

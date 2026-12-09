@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, weeklyIssueDetail, weeklyIssueList, weeklyReport } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
-import { WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
+import { PDF_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
 import {
   buildWeeklyIssueContent,
   issueLockOf,
@@ -248,24 +248,36 @@ describe('weekly issues in the preview', () => {
         contentHash: first.contentHash,
         positionsHeld: first.positionsHeld,
         positionsOnRecord: first.positionsOnRecord,
-        files: 1,
+        files: 2,
       },
     });
   });
 
-  it('an issue keeps its workbook: the bytes the API keeps for the same content and lock', async () => {
+  it('an issue keeps its PDF and its workbook: the bytes the API keeps for the same content and lock', async () => {
     const { f } = session();
     const ops = USERS.ops.externalId;
     const first = issued(await issue(f, ops));
-    const [template] = weeklyTemplatesOf(previewReportTemplates());
-    if (template === undefined) throw new Error('the templates file holds no weekly template');
-    const rendered = renderAsTheApi(
-      buildWeeklyIssueContent(first.report, { notes: previewWeeklyNotes() }),
-      template,
-      issueLockOf(first),
-    );
-    if ('refused' in rendered) throw new Error('the fixture renders');
+    const content = buildWeeklyIssueContent(first.report, { notes: previewWeeklyNotes() });
+    const renderedAs = (format: string) => {
+      const template = weeklyTemplatesOf(previewReportTemplates()).find((t) => t.format === format);
+      if (template === undefined) throw new Error(`the templates file holds no weekly ${format}`);
+      const made = renderAsTheApi(content, template, issueLockOf(first));
+      if ('refused' in made) throw new Error('the fixture renders');
+      return made;
+    };
+    const rendered = renderedAs('xlsx');
+    const pdf = renderedAs('pdf');
     expect(first.files).toEqual([
+      {
+        code: 'weekly_pdf',
+        templateVersion: 1,
+        format: 'pdf',
+        title: 'Weekly report',
+        fileName: `weekly-report-${AS_OF}-v1.pdf`,
+        mediaType: PDF_MEDIA_TYPE,
+        bytes: pdf.bytes.length,
+        sha256: await sha256Hex(pdf.bytes),
+      },
       {
         code: 'weekly_workbook',
         templateVersion: 1,
@@ -282,7 +294,10 @@ describe('weekly issues in the preview', () => {
       first.files,
     );
     const second = issued(await issue(f, ops));
-    expect(second.files[0]?.fileName).toBe(`weekly-report-${AS_OF}-v2.xlsx`);
+    expect(second.files.map((file) => file.fileName)).toEqual([
+      `weekly-report-${AS_OF}-v2.pdf`,
+      `weekly-report-${AS_OF}-v2.xlsx`,
+    ]);
     expect(weeklyIssueDetail.parse((await read(f, ops, first.id)).json).files).toEqual(first.files);
 
     const got = await fileOf(f, ops, filePath(first.id));
@@ -293,6 +308,14 @@ describe('weekly issues in the preview', () => {
     );
     expect(got.headers.get('cache-control')).toBe('no-store');
     expect(got.bytes).toEqual(rendered.bytes);
+    // The PDF by its own format: the same bytes, under its own media type and name.
+    const gotPdf = await fileOf(f, ops, filePath(first.id, 'pdf'));
+    expect(gotPdf.status).toBe(200);
+    expect(gotPdf.headers.get('content-type')).toBe(PDF_MEDIA_TYPE);
+    expect(gotPdf.headers.get('content-disposition')).toBe(
+      `attachment; filename="weekly-report-${AS_OF}-v1.pdf"`,
+    );
+    expect(gotPdf.bytes).toEqual(pdf.bytes);
     // A figure in the file is the content's own decimal string: the pooled totals, read back.
     const book = await readWorkbook(got.bytes, { inflateRaw: browserInflateRaw });
     const totals = book.sheets.find((sheet) => sheet.name === 'Totals');
@@ -308,7 +331,8 @@ describe('weekly issues in the preview', () => {
     const { f, state } = session();
     const inside = issued(await issue(f, USERS.all.externalId));
     for (const [who, path] of [
-      [USERS.all, filePath(inside.id, 'pdf')],
+      [USERS.all, filePath(inside.id, 'docx')],
+      [USERS.ops, filePath(inside.id, 'pdf')],
       [USERS.all, filePath('00000000-0000-4000-8000-00000000abcd')],
       [USERS.ops, filePath(inside.id)],
       [USERS.viewer, filePath(inside.id)],
@@ -320,7 +344,7 @@ describe('weekly issues in the preview', () => {
     expect(state.audit).toHaveLength(1);
     expect((await fileOf(f, USERS.dealWall.externalId, filePath(inside.id))).status).toBe(200);
     expect(state.audit).toHaveLength(2);
-    const file = inside.files[0];
+    const file = inside.files.find((kept) => kept.format === 'xlsx');
     expect(state.audit[1]).toMatchObject({
       action: 'weekly_report.file_download',
       entity: 'weekly_issue',

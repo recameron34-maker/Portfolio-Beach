@@ -10,12 +10,16 @@ import {
   weeklyReport,
 } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
+import { readPdf } from '@pb/pdf';
+import { nodeInflate } from '@pb/pdf/node';
 import {
+  PDF_MEDIA_TYPE,
   XLSX_MEDIA_TYPE,
   buildWeeklyIssueContent,
   issueLockOf,
   parseFileMaxBytes,
   parseWeeklyNotes,
+  pdfSections,
   weeklyFileRenderer,
   weeklyTemplatesOf,
 } from '@pb/report-engine';
@@ -54,6 +58,8 @@ describe('weekly issues', () => {
   const download = (who: string, id: string, format = 'xlsx') =>
     get(who, `${ISSUES}/${id}/files/${format}`).responseType('blob');
   const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  /** The workbook among the issue's files. */
+  const workbook = () => first.files.find((f) => f.format === 'xlsx')!;
   const missing = (): string =>
     (
       JSON.parse(readFileSync(join(h.runtime.config.PB_CONFIG_DIR, 'brand.json'), 'utf8')) as {
@@ -183,8 +189,18 @@ describe('weekly issues', () => {
     });
   });
 
-  it('keeps its workbook: made once at the issue, from the stored content, the template and the lock', async () => {
+  it('keeps its two files, a PDF and a workbook: made once at the issue, from the stored content, a template and the lock', async () => {
     expect(first.files).toEqual([
+      {
+        code: 'weekly_pdf',
+        templateVersion: 1,
+        format: 'pdf',
+        title: 'Weekly report',
+        fileName: `weekly-report-${first.asOf}-v1.pdf`,
+        mediaType: PDF_MEDIA_TYPE,
+        bytes: expect.any(Number) as number,
+        sha256: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
+      },
       {
         code: 'weekly_workbook',
         templateVersion: 1,
@@ -196,27 +212,27 @@ describe('weekly issues', () => {
         sha256: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
       },
     ]);
-    const file = first.files[0]!;
-    // The list names the file too, so a reader reaches it from the list.
+    // The list names the files too, so a reader reaches them from the list.
     const row = weeklyIssueList
       .parse((await get('ops.one', ISSUES).expect(200)).body)
       .items.find((i) => i.id === first.id);
     expect(row?.files).toEqual(first.files);
-    // The row is the issue's own: its content hash and its issue time, and no package.
+    // Each row is the issue's own: its content hash and its issue time, and no package.
     const kept = await h.runtime.db.query<Record<string, unknown>>(
       `select f.package_id, f.content_hash, f.byte_size, f.sha256, f.locked_at = w.issued_at as at_issue
-         from rpt.report_file f join rpt.weekly_issue w on w.id = f.weekly_issue_id where w.id = $1`,
+         from rpt.report_file f join rpt.weekly_issue w on w.id = f.weekly_issue_id where w.id = $1
+         order by f.code`,
       [first.id],
     );
-    expect(kept).toEqual([
-      {
+    expect(kept).toEqual(
+      first.files.map((file) => ({
         package_id: null,
         content_hash: first.contentHash,
         byte_size: file.bytes,
         sha256: file.sha256,
         at_issue: true,
-      },
-    ]);
+      })),
+    );
     // Same bytes twice: the shared renderer gives the hash on record for the same three inputs.
     const reporting = (
       h.runtime.definitions as { reporting: { fileMaxBytes?: unknown; weeklyNotes?: unknown } }
@@ -225,16 +241,19 @@ describe('weekly issues', () => {
       maxBytes: parseFileMaxBytes(reporting.fileMaxBytes),
       missing: missing(),
     });
-    const again = render(
-      buildWeeklyIssueContent(first.report, { notes: parseWeeklyNotes(reporting.weeklyNotes) }),
-      weeklyTemplatesOf(h.runtime.reportTemplates)[0]!,
-      issueLockOf(first),
-    );
-    expect('refused' in again ? again.refused : sha256(again.bytes)).toBe(file.sha256);
+    const content = buildWeeklyIssueContent(first.report, {
+      notes: parseWeeklyNotes(reporting.weeklyNotes),
+    });
+    for (const template of weeklyTemplatesOf(h.runtime.reportTemplates)) {
+      const again = render(content, template, issueLockOf(first));
+      expect('refused' in again ? again.refused : sha256(again.bytes), template.code).toBe(
+        first.files.find((f) => f.code === template.code)?.sha256,
+      );
+    }
   });
 
   it('the file route answers the kept bytes as an attachment, never cached, and audits each download', async () => {
-    const file = first.files[0]!;
+    const file = workbook();
     const before = await count(
       "select count(*)::int as n from audit.event where action = 'weekly_report.file_download'",
     );
@@ -258,9 +277,24 @@ describe('weekly issues', () => {
       actor_id: h.dataset.users.find((u) => u.externalId === 'audit.one')?.id,
       details: { code: file.code, format: 'xlsx', sha256: file.sha256, bytes: file.bytes },
     });
+    // The PDF is the other kept file, by its own format and media type.
+    const pdf = first.files.find((f) => f.format === 'pdf')!;
+    const res = await download('viewer', first.id, 'pdf').expect(200);
+    expect(res.headers['content-type']).toBe(PDF_MEDIA_TYPE);
+    expect(res.headers['content-disposition']).toBe(`attachment; filename="${pdf.fileName}"`);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(sha256(res.body as Buffer)).toBe(pdf.sha256);
+    expect(
+      (
+        await h.runtime.db.query<{ details: unknown }>(
+          "select details from audit.event where action = 'weekly_report.file_download' and entity_id = $1 order by id desc limit 1",
+          [first.id],
+        )
+      )[0]?.details,
+    ).toEqual({ code: 'weekly_pdf', format: 'pdf', sha256: pdf.sha256, bytes: pdf.bytes });
     // A format the issue keeps no file of, and an issue that does not exist, are not found.
     for (const path of [
-      `${ISSUES}/${first.id}/files/pdf`,
+      `${ISSUES}/${first.id}/files/docx`,
       `${ISSUES}/00000000-0000-4000-8000-000000000000/files/xlsx`,
       `${ISSUES}/not-an-id/files/xlsx`,
     ])
@@ -268,6 +302,30 @@ describe('weekly issues', () => {
         'Report file not found',
       );
     await h.http().get(`${ISSUES}/${first.id}/files/xlsx`).expect(401);
+  });
+
+  it("every figure of the PDF's vehicle table equals the issue's content, digit for digit", async () => {
+    const bytes = (await download('ops.one', first.id, 'pdf').expect(200)).body as Buffer;
+    const document = await readPdf(new Uint8Array(bytes), { inflate: nodeInflate });
+    const template = weeklyTemplatesOf(h.runtime.reportTemplates).find((t) => t.format === 'pdf')!;
+    const vehicles = pdfSections(document, template).find((s) => s.name === 'Vehicles')!;
+    /** The figures that end where a column's header ends, without their separators. */
+    const figures = (column: number): string[] => {
+      const header = vehicles.header[column]!;
+      const right = header.x + header.width;
+      return vehicles.body
+        .filter((run) => Math.abs(run.x + run.width - right) < 0.01)
+        .map((run) => run.text.replaceAll(',', ''));
+    };
+    const { byVehicle } = first.report;
+    expect(byVehicle.length).toBeGreaterThan(0);
+    expect(figures(1)).toEqual(byVehicle.map((v) => String(v.count)));
+    expect(figures(2)).toEqual(byVehicle.map((v) => v.invested ?? missing()));
+    expect(figures(4)).toEqual(byVehicle.map((v) => v.nav ?? missing()));
+    expect(figures(5)).toEqual(byVehicle.map((v) => v.grossMoic ?? missing()));
+    // The first page says what the issue holds, and its hash.
+    expect(document.pages[0]?.text).toContain(`Content hash (SHA-256) ${first.contentHash}`);
+    expect(document.info.title).toBe('Weekly report');
   });
 
   it("every figure in the file equals the issue's content (the tie-out of M12)", async () => {
@@ -367,14 +425,17 @@ describe('weekly issues', () => {
       const downloads =
         "select count(*)::int as n from audit.event where action = 'weekly_report.file_download'";
       const before = await count(downloads);
-      for (const who of ['ops.one', 'viewer', 'audit.one', 'ir.one']) {
-        const refused = await download(who, first.id).expect(404);
-        expect(refused.headers['content-type'], who).toContain('application/problem+json');
-      }
+      for (const who of ['ops.one', 'viewer', 'audit.one', 'ir.one'])
+        for (const format of ['xlsx', 'pdf']) {
+          const refused = await download(who, first.id, format).expect(404);
+          expect(refused.headers['content-type'], who).toContain('application/problem+json');
+        }
       expect(await count(downloads)).toBe(before);
-      // A member of the wall takes the same bytes as before.
-      const res = await download('head.one', first.id).expect(200);
-      expect(sha256(res.body as Buffer)).toBe(first.files[0]?.sha256);
+      // A member of the wall takes the same bytes as before, of either file.
+      for (const file of first.files) {
+        const res = await download('head.one', first.id, file.format).expect(200);
+        expect(sha256(res.body as Buffer), file.format).toBe(file.sha256);
+      }
     });
 
     it('a reader inside the wall reads the issue as it was issued, whatever the live page shows now', async () => {
