@@ -748,6 +748,17 @@ const walkExtractionRunId = reviewed.id;
 // starts the gross one after a reset.
 const packageCase = failingPackageCase(d);
 const PACKAGES = '/api/v1/report-packages';
+// The book seeds no issued weekly report either: operations issue the one the preview holds, so
+// the issue's route opens a real issue for every user who reads each position in it.
+const walkIssue = await api('ops.one', 'POST', '/api/v1/reports/weekly/issues', {});
+const walkIssueId = walkIssue.json?.id;
+check(
+  'weekly report: operations issue it for the route walk (201, version 1, its hash, simulated)',
+  walkIssue.status === 201 &&
+    walkIssue.json?.version === 1 &&
+    /^[0-9a-f]{64}$/.test(walkIssue.json?.contentHash ?? ''),
+  `${walkIssue.status} ${walkIssue.json?.detail ?? ''}`,
+);
 const walkPackage = await api(packageCase.user.externalId, 'POST', PACKAGES, {
   clientId: packageCase.client.id,
   periodEnd: quarterEnd,
@@ -829,6 +840,11 @@ function visitsFor(externalId, paths) {
       // for a role that reads packages, "not visible" for the rest.
       if (walkPackageId !== undefined) visits.push(path.replace('$id', walkPackageId));
       visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f0'));
+    } else if (path === '/reporting/issues/$id') {
+      // The issue made above ("Issued report not found" for a reader outside a wall on one of
+      // its positions), and the page of an id nobody issued.
+      if (walkIssueId !== undefined) visits.push(path.replace('$id', walkIssueId));
+      visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f1'));
     } else {
       throw new Error(`the probe does not know how to fill ${path}`);
     }

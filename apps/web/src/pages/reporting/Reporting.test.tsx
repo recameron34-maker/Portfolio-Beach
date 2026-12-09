@@ -86,9 +86,9 @@ describe('weekly report page', () => {
     );
     expect(screen.queryByText('AI draft')).toBeNull();
     expect(screen.getByTestId('footnotes').querySelectorAll('li')).toHaveLength(2);
-    expect(screen.getByText(/PowerPoint, Word and Excel output is not built yet/)).toHaveClass(
-      'pb-no-print',
-    );
+    expect(
+      screen.getByText(/The workbook and the PDF of an issued report are not built yet/),
+    ).toHaveClass('pb-no-print');
 
     const order = [
       'By vehicle',
