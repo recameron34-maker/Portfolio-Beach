@@ -1148,11 +1148,26 @@ export type WallList = z.infer<typeof wallList>;
 
 /* ---- Weekly report (M12) ---- */
 
+/** A position the weekly report names, by its number (decision 0031 D29). */
+export const weeklyPosition = z.object({
+  ref: z.string(),
+  companyName: z.string(),
+  vehicleName: z.string(),
+  /**
+   * Held on the as-of date: one of the positions the figures stand on. False for a position a
+   * capital notice names and the as-of date does not hold.
+   */
+  held: z.boolean(),
+});
+export type WeeklyPosition = z.infer<typeof weeklyPosition>;
+
 export const weeklyReport = z.object({
   asOf: isoDate,
   /** Latest quarter end on or before the as-of date. */
   periodEnd: isoDate,
   preparedFor: z.string(),
+  /** Every position the report names, by number: an issue lists them as its lines. */
+  positions: z.array(weeklyPosition),
   summary: pooledMetrics.extend({ activeInvestments: z.number().int() }),
   byVehicle: z.array(
     z.object({
@@ -1198,6 +1213,43 @@ export const weeklyReport = z.object({
   calcVersion: z.string(),
 });
 export type WeeklyReport = z.infer<typeof weeklyReport>;
+
+/* ---- Weekly issue (M12, docs/18 section 23, decision 0031 D29) ---- */
+
+/** `rpt.weekly_issue.content`: the report as its issuer read it, its positions under `lines`. */
+export const weeklyIssueContent = z.object({
+  contentVersion: z.literal(1),
+  lines: z.array(weeklyPosition),
+  report: weeklyReport.omit({ positions: true }),
+});
+export type WeeklyIssueContent = z.infer<typeof weeklyIssueContent>;
+
+/** Issue the report as the caller reads it for a date; today when none is given. */
+export const weeklyIssueBody = z.object({ asOf: isoDate.optional() }).strict();
+export type WeeklyIssueBody = z.infer<typeof weeklyIssueBody>;
+
+export const weeklyIssueSummary = z.object({
+  id: uuid,
+  asOf: isoDate,
+  periodEnd: isoDate,
+  /** A second issue of a date is version 2, and so on. */
+  version: z.number().int().min(1),
+  /** SHA-256 of the content's canonical JSON, hex (SEC-9.3). */
+  contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+  /** The positions the issue holds, of those held on the as-of date on record. */
+  positionsHeld: z.number().int().min(0),
+  positionsOnRecord: z.number().int().min(0),
+  issuedBy: z.string(),
+  issuedAt: z.string(),
+});
+export type WeeklyIssueSummary = z.infer<typeof weeklyIssueSummary>;
+
+/** The issues the caller reads (every position in each), newest first. */
+export const weeklyIssueList = z.object({ items: z.array(weeklyIssueSummary) });
+export type WeeklyIssueList = z.infer<typeof weeklyIssueList>;
+
+export const weeklyIssueDetail = weeklyIssueSummary.extend({ report: weeklyReport });
+export type WeeklyIssueDetail = z.infer<typeof weeklyIssueDetail>;
 
 /* ---- Intake: staging, validation, approval, then production (M2, SEC-9.1) ---- */
 

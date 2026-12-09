@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, gte, inArray, lte, ne, or } from 'drizzle-orm';
-import type { Principal } from '@pb/adapters';
+import { and, desc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import type { AdapterSet, Principal } from '@pb/adapters';
 import {
   CALC_VERSION,
   addDays,
@@ -9,14 +10,33 @@ import {
   latestQuarterEndOnOrBefore,
   lockedNear,
 } from '@pb/calc';
-import type { Decimal } from '@pb/calc';
-import type { CapitalNoticeRow, PooledMetrics, WeeklyReport } from '@pb/contracts';
-import { schema } from '@pb/db';
+import { canonicalJson, weeklyIssueContent } from '@pb/contracts';
+import type {
+  CapitalNoticeRow,
+  PooledMetrics,
+  WeeklyIssueDetail,
+  WeeklyIssueList,
+  WeeklyIssueSummary,
+  WeeklyPosition,
+  WeeklyReport,
+} from '@pb/contracts';
+import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import {
+  buildWeeklyIssueContent,
+  positionsHeld,
+  rankMovers,
+  weeklyReportOf,
+} from '@pb/report-engine';
+import { attempt, weeklyIssueMachine } from '@pb/workflows';
 import { DUE_ORDER, buildNoticeRows } from '../capital/notices.js';
 import { fmtDate } from '../common/dates.js';
 import { configInteger, configString } from '../common/definitions.js';
-import { DEFINITIONS } from '../common/tokens.js';
+import type { Logger } from '../common/logging.js';
+import { pgErrorCode } from '../common/pg-errors.js';
+import { ProblemError, workflowProblem } from '../common/problem.js';
+import { ADAPTERS, DEFINITIONS, LOGGER } from '../common/tokens.js';
+import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import { heldOn, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 import { latestLockedValuation, pooledPositionMetrics, str } from '../portfolio/metrics.js';
@@ -51,11 +71,27 @@ const IRR_FLAG_LABEL: Record<NonNullable<PooledMetrics['irrFlag']>, string> = {
   no_valuation: 'a position still held has no Locked valuation',
 };
 
+const issue = schema.weeklyIssue;
+const ISSUE_ENTITY = 'weekly_issue';
+const ISSUE_NOT_FOUND = 'Issued report not found';
+
+/** The settings the report is assembled with, read from config before the database is touched. */
+interface ReportSettings {
+  tolerance: number;
+  moversCount: number;
+  windowDays: number;
+  staleTemplate: string;
+  noValuationFootnote: string;
+  shortPeriodAs: string;
+}
+
 @Injectable()
 export class ReportsService {
   constructor(
     private readonly db: DbService,
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
+    @Inject(ADAPTERS) private readonly adapters: AdapterSet,
+    @Inject(LOGGER) private readonly logger: Logger,
   ) {}
 
   /**
@@ -64,35 +100,63 @@ export class ReportsService {
    * as-of date and template commentary written from those numbers (M12). Reads visible data
    * only, so nothing is audited; every number is a decimal string or null.
    */
-  async weekly(principal: Principal, requestId: string, asOf: string): Promise<WeeklyReport> {
-    // Every setting through the config readers: a missing key is a 500 'configuration' problem
-    // before the database is touched, never a default written here (CLAUDE.md rules 9 and 10).
-    const tolerance = configInteger(
-      this.definitions.priorYearPeriodEndToleranceDays,
-      'priorYearPeriodEndToleranceDays',
-    );
+  weekly(principal: Principal, requestId: string, asOf: string): Promise<WeeklyReport> {
+    const settings = this.settings();
+    return this.db.run(principal, requestId, (tx) => this.assemble(tx, principal, asOf, settings));
+  }
+
+  /**
+   * Every setting through the config readers: a missing key is a 500 'configuration' problem
+   * before the database is touched, never a default written here (CLAUDE.md rules 9 and 10).
+   */
+  private settings(): ReportSettings {
     const reporting = this.definitions.reporting;
-    const moversCount = configInteger(reporting?.weeklyMoversCount, 'reporting.weeklyMoversCount');
-    const windowDays = configInteger(
-      reporting?.capitalActivityWindowDays,
-      'reporting.capitalActivityWindowDays',
-    );
-    const staleTemplate = configString(
-      reporting?.staleValuationFootnote,
-      'reporting.staleValuationFootnote',
-    );
-    const noValuationFootnote = configString(
-      reporting?.noValuationFootnote,
-      'reporting.noValuationFootnote',
-    );
-    const shortPeriodAs = configString(
-      this.definitions.irr?.displayShortPeriodAs,
-      'irr.displayShortPeriodAs',
-    );
+    return {
+      tolerance: configInteger(
+        this.definitions.priorYearPeriodEndToleranceDays,
+        'priorYearPeriodEndToleranceDays',
+      ),
+      moversCount: configInteger(reporting?.weeklyMoversCount, 'reporting.weeklyMoversCount'),
+      windowDays: configInteger(
+        reporting?.capitalActivityWindowDays,
+        'reporting.capitalActivityWindowDays',
+      ),
+      staleTemplate: configString(
+        reporting?.staleValuationFootnote,
+        'reporting.staleValuationFootnote',
+      ),
+      noValuationFootnote: configString(
+        reporting?.noValuationFootnote,
+        'reporting.noValuationFootnote',
+      ),
+      shortPeriodAs: configString(
+        this.definitions.irr?.displayShortPeriodAs,
+        'irr.displayShortPeriodAs',
+      ),
+    };
+  }
+
+  /**
+   * The report as one reader reads it, in that reader's transaction: the one assembly behind the
+   * live page and behind an issue (decision 0031 D29), so an issue is the page its issuer read.
+   */
+  private async assemble(
+    tx: Tx,
+    principal: Principal,
+    asOf: string,
+    settings: ReportSettings,
+  ): Promise<WeeklyReport> {
+    const {
+      tolerance,
+      moversCount,
+      windowDays,
+      staleTemplate,
+      noValuationFootnote,
+      shortPeriodAs,
+    } = settings;
     const periodEnd = latestQuarterEndOnOrBefore(asOf);
     const priorPeriodEnd = latestQuarterEndOnOrBefore(addDays(periodEnd, -1));
-
-    return this.db.run(principal, requestId, async (tx) => {
+    {
       const positions = await loadInvestmentsWithMetrics(tx, asOf, heldOn(asOf));
       const asInputs = (set: readonly Position[]): Parameters<typeof pooledPositionMetrics>[0] =>
         set.map((p) => ({ flows: p.flows, valuations: p.valuations, isActive: p.row.isActive }));
@@ -140,6 +204,7 @@ export class ReportsService {
         asOf,
         periodEnd,
         preparedFor: principal.displayName,
+        positions: await this.positionsNamed(tx, positions, capitalActivity),
         summary,
         byVehicle,
         movers,
@@ -163,7 +228,124 @@ export class ReportsService {
         footnotes,
         calcVersion: CALC_VERSION,
       };
+    }
+  }
+
+  /**
+   * Issues the report (docs/18 section 23): the report as the issuer reads it for the date, its
+   * positions as the lines of the content, the content's hash, and how many positions it holds
+   * of those on record. The count on record and the next version of the date are read by the
+   * system actor, which reads every position and every issue; one number of each comes back.
+   */
+  async issue(principal: Principal, requestId: string, asOf: string): Promise<WeeklyIssueDetail> {
+    const step = attempt(weeklyIssueMachine, 'NotIssued', 'issue', {
+      actorId: principal.userId,
+      actorRoles: principal.roles,
+      record: {},
     });
+    if (!step.ok) throw workflowProblem(step);
+    const settings = this.settings();
+    try {
+      return await this.db.run(principal, requestId, async (tx, audit) => {
+        const content = buildWeeklyIssueContent(await this.assemble(tx, principal, asOf, settings));
+        // The canonical JSON of @pb/contracts: the text the static preview hashes too.
+        const contentHash = createHash('sha256').update(canonicalJson(content)).digest('hex');
+        const held = positionsHeld(content);
+        const { onRecord, version } = await asSystemActor(tx, async (stx) => {
+          const counted = await stx
+            .select({ n: sql<number>`count(*)::int` })
+            .from(schema.investment)
+            .where(heldOn(asOf));
+          const latest = await stx
+            .select({ n: sql<number>`coalesce(max(${issue.version}), 0)::int` })
+            .from(issue)
+            .where(eq(issue.asOf, asOf));
+          return { onRecord: counted[0]?.n ?? 0, version: (latest[0]?.n ?? 0) + 1 };
+        });
+        const kept = (
+          await tx
+            .insert(issue)
+            .values({
+              asOf,
+              periodEnd: content.report.periodEnd,
+              version,
+              content,
+              contentHash,
+              positionsHeld: held,
+              positionsOnRecord: onRecord,
+              issuedBy: principal.userId,
+              issuedAt: new Date(this.adapters.clock.now()),
+            })
+            .returning()
+        )[0];
+        if (kept === undefined) throw new Error('the weekly issue was not kept');
+        await audit({
+          action: 'weekly_report.issue',
+          entity: ISSUE_ENTITY,
+          entityId: kept.id,
+          details: {
+            asOf,
+            version,
+            contentHash,
+            positionsHeld: held,
+            positionsOnRecord: onRecord,
+            state: { before: 'NotIssued', after: step.to },
+          },
+        });
+        this.logger.info({ event: 'weekly.issued', version }, 'weekly report issued');
+        return { ...this.summaryOf(kept, principal.displayName), report: weeklyReportOf(content) };
+      });
+    } catch (error) {
+      // Two issues of one date at the same moment took the same version: the second asks again.
+      if (pgErrorCode(error) === '23505')
+        throw new ProblemError(
+          409,
+          'workflow-transition',
+          'The report was issued for this date a moment ago. Issue it again for the next version.',
+        );
+      throw error;
+    }
+  }
+
+  /** The issues the caller reads every position of (row-level security decides), newest first. */
+  issues(principal: Principal, requestId: string): Promise<WeeklyIssueList> {
+    return this.db.run(principal, requestId, async (tx) => {
+      const rows = await this.issueRows(tx).orderBy(desc(issue.asOf), desc(issue.version));
+      return { items: rows.map((r) => this.summaryOf(r.row, r.issuedBy)) };
+    });
+  }
+
+  /** One issue as it was issued; 404 when it, or any position in it, is not the caller's to read. */
+  detail(principal: Principal, requestId: string, id: string): Promise<WeeklyIssueDetail> {
+    requireUuid(id, ISSUE_NOT_FOUND);
+    return this.db.run(principal, requestId, async (tx) => {
+      const found = (await this.issueRows(tx).where(eq(issue.id, id)))[0];
+      if (found === undefined) throw new ProblemError(404, 'not-found', ISSUE_NOT_FOUND);
+      const content = weeklyIssueContent.parse(found.row.content);
+      return { ...this.summaryOf(found.row, found.issuedBy), report: weeklyReportOf(content) };
+    });
+  }
+
+  private issueRows(tx: Tx) {
+    return tx
+      .select({ row: issue, issuedBy: schema.appUser.displayName })
+      .from(issue)
+      .innerJoin(schema.appUser, eq(schema.appUser.id, issue.issuedBy))
+      .$dynamic();
+  }
+
+  private summaryOf(row: typeof issue.$inferSelect, issuedBy: string): WeeklyIssueSummary {
+    return {
+      id: row.id,
+      asOf: row.asOf,
+      periodEnd: row.periodEnd,
+      version: row.version,
+      contentHash: row.contentHash,
+      positionsHeld: row.positionsHeld,
+      positionsOnRecord: row.positionsOnRecord,
+      issuedBy,
+      issuedAt: row.issuedAt.toISOString(),
+    };
   }
 
   /** One row per visible vehicle holding an active position, pooled per vehicle, NAV descending. */
@@ -222,7 +404,7 @@ export class ReportsService {
     tolerance: number,
     count: number,
   ): Mover[] {
-    const ranked: { mover: Mover; size: Decimal }[] = [];
+    const candidates = new Map<string, Mover>();
     for (const p of positions) {
       // A mark that reports for the quarter but is dated after the as-of date is not known yet.
       const known = p.valuations.filter((v) => v.periodEnd <= asOf);
@@ -232,32 +414,83 @@ export class ReportsService {
       // Not calculable against a zero prior mark: that position is not a mover.
       const change = valueChange(current.fairValue, prior.fairValue);
       if (change === null) continue;
-      ranked.push({
-        mover: {
-          investmentId: p.row.id,
-          investmentNumber: p.row.investmentNumber,
-          companyName: p.row.companyName,
-          periodEnd: current.periodEnd,
-          priorFairValue: prior.fairValue,
-          fairValue: current.fairValue,
-          changePct: str(change),
-        },
-        size: change.abs(),
+      candidates.set(p.row.investmentNumber, {
+        investmentId: p.row.id,
+        investmentNumber: p.row.investmentNumber,
+        companyName: p.row.companyName,
+        periodEnd: current.periodEnd,
+        priorFairValue: prior.fairValue,
+        fairValue: current.fairValue,
+        changePct: str(change),
       });
     }
-    ranked.sort(
-      (a, b) =>
-        b.size.comparedTo(a.size) ||
-        compareText(a.mover.investmentNumber, b.mover.investmentNumber),
+    // One ranking for a package and for this report (rule 7): the engine's, by size of change.
+    const ranked = rankMovers(
+      [...candidates.values()].map((m) => ({
+        ref: m.investmentNumber,
+        beginNav: m.priorFairValue,
+        endNav: m.fairValue,
+        enteredInPeriod: false,
+      })),
+      count,
     );
     return ranked
-      .slice(0, count)
-      .map((r) => r.mover)
+      .flatMap((ref) => candidates.get(ref) ?? [])
       .sort(
         (a, b) =>
           compareDecimalDesc(a.changePct, b.changePct) ||
           compareText(a.investmentNumber, b.investmentNumber),
       );
+  }
+
+  /**
+   * Every position the report names, by number: those held on the as-of date, which the
+   * figures stand on, and beside them any a capital notice names (one exited or not yet
+   * entered, or the position that carries a fund commitment's mark, which the notice of that
+   * commitment is read through). An issue lists them as its lines, so the wall on a position
+   * is the wall on every issue that names it (SEC-5.3).
+   */
+  private async positionsNamed(
+    tx: Tx,
+    held: readonly Position[],
+    notices: readonly CapitalNoticeRow[],
+  ): Promise<WeeklyPosition[]> {
+    const out = new Map<string, WeeklyPosition>();
+    for (const p of held)
+      out.set(p.row.investmentNumber, {
+        ref: p.row.investmentNumber,
+        companyName: p.row.companyName,
+        vehicleName: p.row.vehicleName,
+        held: true,
+      });
+    const direct = notices.flatMap((n) => (n.investmentId === null ? [] : [n.investmentId]));
+    const byCommitment = notices.flatMap((n) =>
+      n.investmentId === null && n.commitmentId !== null ? [n.commitmentId] : [],
+    );
+    const carried =
+      byCommitment.length === 0
+        ? []
+        : await tx
+            .select({ id: schema.commitment.positionId })
+            .from(schema.commitment)
+            .where(inArray(schema.commitment.id, byCommitment));
+    const ids = [...new Set([...direct, ...carried.flatMap((c) => (c.id === null ? [] : [c.id]))])];
+    if (ids.length === 0) return [...out.values()];
+    const named = await tx
+      .select({
+        ref: schema.investment.investmentNumber,
+        companyName: schema.portfolioCompany.name,
+        vehicleName: schema.vehicle.name,
+      })
+      .from(schema.investment)
+      .innerJoin(
+        schema.portfolioCompany,
+        eq(schema.portfolioCompany.id, schema.investment.portfolioCompanyId),
+      )
+      .innerJoin(schema.vehicle, eq(schema.vehicle.id, schema.investment.vehicleId))
+      .where(inArray(schema.investment.id, ids));
+    for (const n of named) if (!out.has(n.ref)) out.set(n.ref, { ...n, held: false });
+    return [...out.values()].sort((a, b) => compareText(a.ref, b.ref));
   }
 
   /** Active positions whose latest Locked mark is older than the period end (beyond the tolerance) or missing. */
