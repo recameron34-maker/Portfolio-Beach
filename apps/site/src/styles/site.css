@@ -314,9 +314,11 @@ figcaption {
   white-space: nowrap;
 }
 /* The stamp's paper starts an eighth of its box in: drawn out by as much on each side, the paper
-   sits on the text edge and the name 8px from it, as in the tool. */
+   sits on the text edge and the name 8px from it, as in the tool. No max-width: where the header
+   shows the stamp alone, the link is the 18px of paper wide and would squeeze the drawing to it. */
 .wordmark > .mark {
   margin-inline: calc(24px / -8);
+  max-width: none;
 }
 .site-nav {
   margin-left: auto;

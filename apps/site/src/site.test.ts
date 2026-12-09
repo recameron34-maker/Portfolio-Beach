@@ -792,7 +792,11 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
   });
 
   it('draws the stamp out by an eighth of its box, so its paper sits on the text edge as in the tool', () => {
-    expect(SITE_CSS).toMatch(/\.wordmark > \.mark \{\s*margin-inline: calc\(24px \/ -8\);\s*\}/);
+    // Its box keeps its 24px where the header's link holds the stamp alone (up to 400px wide): the
+    // reset's max-width would otherwise squeeze the drawing to the link's 18px.
+    expect(SITE_CSS).toMatch(
+      /\.wordmark > \.mark \{\s*margin-inline: calc\(24px \/ -8\);\s*max-width: none;\s*\}/,
+    );
     expect(lost).toContain('.wordmark>.mark{margin-inline:calc(24px / -8)}');
   });
 
