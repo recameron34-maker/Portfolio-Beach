@@ -1,3 +1,4 @@
+import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
 import templatesConfig from '../../../../../config/report_templates.json';
 import { isQuarterEnd } from '@pb/calc';
@@ -13,19 +14,24 @@ import {
 } from '@pb/contracts';
 import type {
   QaFindingRow,
+  ReportFileRefusal,
   ReportPackageDetail,
   ReportPackageList,
   ReportPackageRow,
 } from '@pb/contracts';
 import {
   buildPackageContent,
+  fileLockOf,
   fileRefusalOf,
   lintTemplates,
+  packageFileRenderer,
+  parseFileMaxBytes,
   parsePackageNotes,
   qaPassed,
   runReportQa,
 } from '@pb/report-engine';
 import type {
+  PackageFileRenderer,
   PackageNotes,
   PositionSource,
   QaSettings,
@@ -40,9 +46,9 @@ import {
 import type { ReportingPackageCommand } from '@pb/workflows';
 import { sha256Hex, subtleCrypto } from '../hash.js';
 import { versionsNow } from '../overlay.js';
-import { jsonResponse, problem, workflowProblem } from '../problems.js';
+import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
 import { ensureValuations } from '../state.js';
-import type { SimActor, SimReportPackage } from '../state.js';
+import type { SimActor, SimReportFile, SimReportPackage } from '../state.js';
 import {
   SYSTEM_ACTOR,
   byText,
@@ -74,9 +80,20 @@ import type { SimContext, SimRequest } from './common.js';
  * QA rules then run over the snapshot and the system step states the outcome (qaPass or qaFail),
  * never the caller. Every command runs through reportingPackageMachine, and everything that can
  * refuse comes before the first change.
+ *
+ * An approval keeps the package's file as the API's does (decision 0031, D10 and D13): the
+ * shared renderer, made with the size limit and the placeholder of config, renders it in the
+ * browser from the content, the template the content names and the lock, and the session holds
+ * the bytes. Nothing is added to the recorded files. The file route answers those bytes to
+ * whoever reads the package.
+ *
+ * A package is read by whoever reads its client and every position in it (decision 0031, D11):
+ * a package that holds a position behind a wall the reader is outside is 404 with its file, by
+ * the rule the other simulated routes ask a wall with (canOpen).
  */
 
 const NOT_FOUND = 'Reporting package not found';
+const FILE_NOT_FOUND = 'Report file not found';
 const CLIENT_NOT_FOUND = 'Client not found';
 const EXPLANATION_NOT_HELD = 'An explanation names a position the package does not hold';
 const CLIENTS_PATH = '/api/v1/clients';
@@ -151,13 +168,53 @@ export function previewReportTemplates(): ReportTemplateFile {
   return templatesCache;
 }
 
+let rendererCache: PackageFileRenderer | null = null;
+/**
+ * The renderer as the API makes it at start (apps/api/src/composition.ts): the size limit of
+ * `reporting.fileMaxBytes` and the missing-value placeholder of config/brand.json. A missing or
+ * malformed key throws, naming it; no default stands in for it.
+ */
+export function previewFileRenderer(): PackageFileRenderer {
+  if (rendererCache === null) {
+    const maxBytes = parseFileMaxBytes(
+      (definitions as { reporting?: { fileMaxBytes?: unknown } }).reporting?.fileMaxBytes,
+    );
+    const missing: unknown = (brand as { missingValue?: unknown }).missingValue;
+    if (typeof missing !== 'string' || missing.trim() === '')
+      throw new Error('config/brand.json: missingValue is missing or empty');
+    rendererCache = packageFileRenderer({ maxBytes, missing });
+  }
+  return rendererCache;
+}
+
 /** Whether the actor is entitled to the client; a reader whose entitlements are not known is entitled to none. */
 const entitled = (actor: SimActor, clientId: string): boolean =>
   (actor.clientIds ?? []).includes(clientId);
 
-/** Who reads a package (the select policy of rpt.package): the roles that read every client, and whoever is entitled to its client. */
-const visibleTo = (actor: SimActor, sim: SimReportPackage): boolean =>
-  seesAllClients(actor.roles) || entitled(actor, sim.client.id);
+/**
+ * Whether the credential reads every position the package's content holds (the wall half of the
+ * select policy, pb.content_lines_visible): each line's position is one it may open. A number
+ * the book and the session do not know is not readable. A package with no content holds none.
+ */
+function linesVisible(ctx: SimContext, credential: string, sim: SimReportPackage): boolean {
+  const lines = sim.content?.lines ?? [];
+  if (lines.length === 0) return true;
+  const idOf = new Map<string, string>();
+  for (const inv of ctx.book?.investments ?? []) idOf.set(inv.investmentNumber, inv.id);
+  for (const [id, created] of ctx.state.investments) idOf.set(created.detail.investmentNumber, id);
+  return lines.every((line) => {
+    const id = idOf.get(line.ref);
+    return id !== undefined && canOpen(ctx, credential, id);
+  });
+}
+
+/**
+ * Who reads a package (the select policy of rpt.package): the roles that read every client and
+ * whoever is entitled to its client, each only when they read every position in it.
+ */
+const visibleTo = (ctx: SimContext, req: SimRequest<unknown>, sim: SimReportPackage): boolean =>
+  (seesAllClients(req.actor.roles) || entitled(req.actor, sim.client.id)) &&
+  linesVisible(ctx, req.credential, sim);
 
 /**
  * Who may move a package. Its update policy first: investor relations entitled to its client,
@@ -192,17 +249,78 @@ function qaOf(sim: Pick<SimReportPackage, 'findings'>): ReportPackageRow['qa'] {
   };
 }
 
-/** The detail of the contract: the package as the session holds it, less what only the machine reads. */
+/**
+ * Why a package has no file, or null when it has one or may still get one, as the API tells it
+ * (fileRefusalFor): before approval what the content and the templates tell without a render;
+ * after an approval that kept none, the renderer's own answer for that approval's lock.
+ */
+function fileRefusalFor(
+  sim: Pick<SimReportPackage, 'content' | 'files' | 'contentHash' | 'approvedAt' | 'version'>,
+): ReportFileRefusal | null {
+  if (sim.content === null || sim.files.length > 0) return null;
+  const early = fileRefusalOf(sim.content, previewReportTemplates());
+  if (early !== null || sim.contentHash === null || sim.approvedAt === null) return early;
+  const again = previewFileRenderer()(
+    sim.content,
+    previewReportTemplates(),
+    fileLockOf({
+      version: sim.version,
+      contentHash: sim.contentHash,
+      approvedAt: sim.approvedAt,
+    }),
+  );
+  return 'refused' in again ? again.refused : null;
+}
+
+/** The detail of the contract: the package as the session holds it, less what only the machine reads and the bytes of its files. */
 const detailOf = ({
   submittedBy: _submittedBy,
   ...sim
 }: SimReportPackage): ReportPackageDetail => ({
   ...sim,
   qa: qaOf(sim),
-  // The session keeps no file yet: the reason a package can have none is the shared renderer's.
-  files: [],
-  fileRefusal: sim.content === null ? null : fileRefusalOf(sim.content, previewReportTemplates()),
+  files: sim.files.map(({ body: _body, ...file }) => file),
+  fileRefusal: fileRefusalFor(sim),
 });
+
+/**
+ * The system step of an approval (docs/18 section 18), as the API's keepFiles: the file the
+ * package can have, rendered from its content, the template the content names and the lock,
+ * with the SHA-256 of its bytes. A package that can have no file keeps none.
+ */
+async function renderFiles(
+  sim: SimReportPackage,
+  contentHash: string,
+  approvedAt: string,
+): Promise<SimReportFile[]> {
+  if (sim.content === null) return [];
+  const templates = previewReportTemplates();
+  const rendered = previewFileRenderer()(
+    sim.content,
+    templates,
+    fileLockOf({ version: sim.version, contentHash, approvedAt }),
+  );
+  if ('refused' in rendered) return [];
+  const named = sim.content.template;
+  // The renderer returned a file, so the content names a template the templates file holds.
+  const template = templates.templates.find(
+    (t) => t.code === named?.code && t.version === named.version,
+  );
+  if (template === undefined) throw new Error('a rendered file has no template on record');
+  return [
+    {
+      code: template.code,
+      templateVersion: template.version,
+      format: template.format,
+      title: template.title,
+      fileName: rendered.fileName,
+      mediaType: rendered.mediaType,
+      bytes: rendered.bytes.length,
+      sha256: await sha256Hex(rendered.bytes),
+      body: rendered.bytes,
+    },
+  ];
+}
 
 /** The list row: the package without what only its detail carries. */
 function rowOf(sim: SimReportPackage): ReportPackageRow {
@@ -235,7 +353,7 @@ export const reportPackagesRoute = defineSimRoute({
   body: null,
   handle: (req, ctx) => {
     const items = [...ctx.state.reportPackages.values()]
-      .filter((sim) => visibleTo(req.actor, sim))
+      .filter((sim) => visibleTo(ctx, req, sim))
       .sort(
         (a, b) =>
           byText(b.periodEnd, a.periodEnd) ||
@@ -257,8 +375,45 @@ export const reportPackageRoute = defineSimRoute({
   body: null,
   handle: (req, ctx) => {
     const sim = ctx.state.reportPackages.get(req.params.id ?? '');
-    if (sim === undefined || !visibleTo(req.actor, sim)) return notFound(req.url.pathname);
+    if (sim === undefined || !visibleTo(ctx, req, sim)) return notFound(req.url.pathname);
     return answer(sim);
+  },
+});
+
+/**
+ * GET /api/v1/report-packages/{id}/files/{code}: the kept file of the package's approval, by its
+ * template code, as an attachment. 404 for a package, a file or a position that is not the
+ * reader's. Each download is one event that names the file and holds nothing of it (SEC-11.1,
+ * SEC-11.4).
+ */
+export const reportPackageFileRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/report-packages/{id}/files/{code}',
+  what: 'file',
+  body: null,
+  handle: (req, ctx) => {
+    const instance = req.url.pathname;
+    const sim = ctx.state.reportPackages.get(req.params.id ?? '');
+    const file =
+      sim === undefined || !visibleTo(ctx, req, sim)
+        ? undefined
+        : sim.files.find((f) => f.code === req.params.code);
+    if (sim === undefined || file === undefined)
+      return problem(404, 'not-found', FILE_NOT_FOUND, { instance, simulated: true });
+    recordActivity(ctx, req.actor, {
+      action: 'report_package.file_download',
+      entity: 'report_package',
+      entityId: sim.id,
+      reason: null,
+      from: null,
+      to: null,
+      details: { code: file.code, format: file.format, sha256: file.sha256, bytes: file.bytes },
+    });
+    return bytesResponse(file.body, {
+      mediaType: file.mediaType,
+      fileName: file.fileName,
+      simulated: true,
+    });
   },
 });
 
@@ -357,6 +512,7 @@ export const createReportPackageRoute = defineSimRoute({
       tieOutExplanations: {},
       changeLog: [],
       submittedBy: null,
+      files: [],
     };
     packages.set(sim.id, sim);
     recordActivity(ctx, req.actor, {
@@ -546,7 +702,8 @@ function generate(
  * machine (403 role, 409 transition, 422 a missing reason, or someone who prepared the package
  * overriding its failed checks or approving it), then the write. overrideQa stamps the reason, the approver and the time on every failed finding of the
  * latest run. approve locks the content with SHA-256 over its canonical JSON, the text the API
- * hashes; where the browser offers no SHA-256 the answer is 503 and nothing changes.
+ * hashes, and keeps the package's file; where the browser offers no SHA-256 the answer is 503
+ * and nothing changes.
  */
 export const reportPackageCommandRoute = defineSimRoute({
   method: 'POST',
@@ -558,7 +715,7 @@ export const reportPackageCommandRoute = defineSimRoute({
     const instance = req.url.pathname;
     const body = req.body;
     const sim = ctx.state.reportPackages.get(req.params.id ?? '');
-    if (sim === undefined || !visibleTo(req.actor, sim) || !movableBy(req.actor, sim, body.command))
+    if (sim === undefined || !visibleTo(ctx, req, sim) || !movableBy(req.actor, sim, body.command))
       return notFound(instance);
     const stale = staleIfMatch(req.headers, sim.rowVersion, instance);
     if (stale !== null) return stale;
@@ -602,7 +759,11 @@ export const reportPackageCommandRoute = defineSimRoute({
           instance,
           'This browser offers SHA-256 only on secure (https) pages, so the content hash cannot be computed here.',
         );
-      sim.contentHash = await sha256Hex(canonicalJson(sim.content));
+      // The hash and the file come first: a render that throws leaves the package In review.
+      const contentHash = await sha256Hex(canonicalJson(sim.content));
+      const files = await renderFiles(sim, contentHash, now);
+      sim.contentHash = contentHash;
+      sim.files = files;
       sim.reviewer = personOf(req.actor);
       sim.approvedAt = now;
     } else if (body.command === 'release') {

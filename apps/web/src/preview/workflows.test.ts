@@ -349,6 +349,7 @@ const packageIn = (state: ReportingPackageState, n: number): SimReportPackage =>
   tieOutExplanations: {},
   changeLog: [],
   submittedBy: null,
+  files: [],
 });
 
 /** The commands the contract lets a person send; qaPass and qaFail are the system's own. */

@@ -3,7 +3,13 @@ import { z } from 'zod';
 import { WORKFLOW_REFUSALS, problemDetails } from '@pb/contracts';
 import type { WorkflowRefusalCode } from '@pb/contracts';
 import { attempt, valuationMachine } from '@pb/workflows';
-import { jsonResponse, problem, validationProblem, workflowProblem } from './problems.js';
+import {
+  bytesResponse,
+  jsonResponse,
+  problem,
+  validationProblem,
+  workflowProblem,
+} from './problems.js';
 import type { WorkflowFailure } from './problems.js';
 
 // Compile-time: the shared mapping covers exactly the failure codes attempt() can return.
@@ -75,5 +81,26 @@ describe('preview problems', () => {
     expect(res.headers.get('etag')).toBe('"3"');
     expect(res.headers.get('x-pb-simulated')).toBe('true');
     expect(await res.json()).toEqual({ ok: 1 });
+  });
+
+  it('answers a file as the API does: the bytes as an attachment under its name, never kept by a cache', async () => {
+    const bytes = new Uint8Array([80, 75, 3, 4, 0, 255]);
+    const res = bytesResponse(bytes, {
+      mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      fileName: '2025-q2-gross-v1.xlsx',
+      simulated: true,
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    expect(res.headers.get('content-disposition')).toBe(
+      'attachment; filename="2025-q2-gross-v1.xlsx"',
+    );
+    expect(res.headers.get('content-length')).toBe('6');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('x-request-id')).toBe('preview');
+    expect(res.headers.get('x-pb-simulated')).toBe('true');
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
   });
 });

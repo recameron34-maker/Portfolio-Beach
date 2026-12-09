@@ -47,6 +47,7 @@ import type {
   QuarterSource,
   RealizationOutlookCode,
   ReportPackageDetail,
+  ReportPackageFile,
   StagingState,
   SuggestionBasis,
   SuggestionReason,
@@ -459,8 +460,11 @@ export interface SimAuditEvent {
   reason: string | null;
   from: string | null;
   to: string | null;
-  /** Counts only, never row content (the intake events). */
-  details?: Readonly<Record<string, number>> | undefined;
+  /**
+   * Counts only, never row content (the intake events); for a file that left the product, what
+   * names it beside its size (its code, format and hash).
+   */
+  details?: Readonly<Record<string, number | string>> | undefined;
 }
 
 /* ---- The document hub, the extraction engine and the monitoring board (Phase 2, decision 0012) ---- */
@@ -687,11 +691,20 @@ export interface SimSuggestion {
  * less the counts of that run, which are read from the findings each time it is answered.
  * Nothing is recorded: the synthetic book seeds no package, so one exists only once investor
  * relations start it here. submittedBy is who sent it to review (rpt.package.submitted_by):
- * the machine reads it and no answer carries it.
+ * the machine reads it and no answer carries it. files are the files kept at its approval
+ * (rpt.report_file, decision 0031 D10), each with its bytes: held in the page's memory and gone
+ * with the session, never recorded.
  */
 export type SimReportPackage = Omit<ReportPackageDetail, 'qa' | 'files' | 'fileRefusal'> & {
   submittedBy: string | null;
+  files: SimReportFile[];
 };
+
+/** A kept file as the detail lists it, with the bytes the file route answers. */
+export interface SimReportFile extends ReportPackageFile {
+  /** The file as it was rendered at the approval; `bytes` above is its size. */
+  body: Uint8Array;
+}
 
 /** The key of a promoted quarter: its investment and period end. */
 export const quarterKey = (investmentId: string, periodEnd: string): string =>

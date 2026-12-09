@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
+  WORKBOOK_MEDIA_TYPE,
   canonicalJson,
   reportPackageDetail,
   reportPackageList,
@@ -14,6 +15,9 @@ import {
   STALE_FOOTNOTE,
   buildPackageContent,
   buildPackageSnapshot,
+  fileLockOf,
+  packageFileRenderer,
+  parseFileMaxBytes,
   parsePackageNotes,
   qaPassed,
   runReportQa,
@@ -21,6 +25,7 @@ import {
 } from '@pb/report-engine';
 import type { PackageContent, QaFinding, SnapshotSource } from '@pb/report-engine';
 import { failingPackageCase, generateDataset, previewBook } from '@pb/synthetic';
+import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
 import { parseBook } from '../book.js';
 import type { PreviewBook } from '../book.js';
@@ -1634,5 +1639,179 @@ describe('reporting packages in the preview: the record as the session leaves it
       404,
     );
     expect(detailOf(await send(f, IR.externalId, 'GET', `${BASE}/${draft.id}`))).toEqual(draft);
+  });
+});
+
+/* ---- The file of an approval (decision 0031, D10, D11, D13) ---- */
+
+const FILE_NOT_FOUND = 'Report file not found';
+const WORKBOOK = 'client_quarterly_workbook';
+const filePath = (id: string, code = WORKBOOK): string => `${BASE}/${id}/files/${code}`;
+/** The renderer as the API makes it at start: the size limit and the placeholder of config. */
+const renderAsTheApi = packageFileRenderer({
+  maxBytes: parseFileMaxBytes(definitions.reporting.fileMaxBytes),
+  missing: brand.missingValue,
+});
+
+/** One read of the file route, with the body as bytes. */
+async function fileOf(
+  f: typeof fetch,
+  who: string,
+  path: string,
+): Promise<{ status: number; headers: Headers; bytes: Uint8Array }> {
+  const res = await f(path, {
+    headers: { accept: WORKBOOK_MEDIA_TYPE, authorization: `Bearer ${who}` },
+  });
+  return {
+    status: res.status,
+    headers: res.headers,
+    bytes: new Uint8Array(await res.arrayBuffer()),
+  };
+}
+
+/** Generates and takes a package to In review, an approver overriding a failed gate on the way. */
+async function inReview(f: typeof fetch, id: string): Promise<ReportPackageDetail> {
+  const d = await run(f, 'ir.one', id, { command: 'generate' });
+  if (d.state === 'QAFailed')
+    await run(f, 'head.one', id, { command: 'overrideQa', reason: 'Reviewed with operations' });
+  return run(f, 'ir.one', id, { command: 'submit' });
+}
+
+const downloadsOf = (state: PreviewState, id: string): PreviewState['audit'] =>
+  state.audit.filter((e) => e.action === 'report_package.file_download' && e.entityId === id);
+
+describe('reporting packages in the preview: the file of an approval', () => {
+  it('keeps at the approval the same bytes the API keeps for the same content, template and lock, and serves them with the headers of the API', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    const before = await inReview(f, draft.id);
+    // Nothing is made before the approval, and nothing says a package can have no file.
+    expect(before).toMatchObject({ state: 'InReview', files: [], fileRefusal: null });
+    const early = await send(f, 'ir.one', 'GET', filePath(draft.id));
+    expect(early.status).toBe(404);
+    expect(problemOf(early)).toEqual({ code: 'not-found', detail: FILE_NOT_FOUND });
+
+    const d = await run(f, 'head.one', draft.id, { command: 'approve' });
+    // What the API renders for this approval: the shared renderer, the templates and the lock.
+    const rendered = renderAsTheApi(
+      contentOf(d),
+      previewReportTemplates(),
+      fileLockOf({
+        version: d.version,
+        contentHash: d.contentHash ?? '',
+        approvedAt: d.approvedAt ?? '',
+      }),
+    );
+    if ('refused' in rendered) throw new Error(`no file: ${rendered.refused}`);
+    const template = previewReportTemplates().templates.find((t) => t.code === WORKBOOK);
+    expect(rendered.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1\.xlsx$/);
+    expect(d.files).toEqual([
+      {
+        code: WORKBOOK,
+        templateVersion: template?.version,
+        format: 'xlsx',
+        title: template?.title,
+        fileName: rendered.fileName,
+        mediaType: WORKBOOK_MEDIA_TYPE,
+        bytes: rendered.bytes.length,
+        sha256: await sha256Hex(rendered.bytes),
+      },
+    ]);
+    expect(d.fileRefusal).toBeNull();
+    expect(rendered.bytes.length).toBeLessThanOrEqual(definitions.reporting.fileMaxBytes);
+
+    const got = await fileOf(f, 'audit.one', filePath(draft.id));
+    expect(got.status).toBe(200);
+    expect(got.headers.get('content-type')).toBe(WORKBOOK_MEDIA_TYPE);
+    expect(got.headers.get('content-disposition')).toBe(
+      `attachment; filename="${rendered.fileName}"`,
+    );
+    expect(got.headers.get('cache-control')).toBe('no-store');
+    expect(got.headers.get('content-length')).toBe(String(rendered.bytes.length));
+    expect(got.headers.get('x-pb-simulated')).toBe('true');
+    expect(got.bytes).toEqual(rendered.bytes);
+
+    // A Released package serves the file of its approval, and lists it unchanged.
+    const out = await run(f, 'ops.one', draft.id, { command: 'release' });
+    expect(out.files).toEqual(d.files);
+    expect((await fileOf(f, 'ir.one', filePath(draft.id))).bytes).toEqual(rendered.bytes);
+
+    // Each download is one event that names the file and holds nothing of it (SEC-11.4).
+    const downloads = downloadsOf(state, draft.id);
+    expect(downloads.map((e) => e.actorExternalId)).toEqual(['audit.one', 'ir.one']);
+    expect(downloads[0]).toMatchObject({
+      entity: 'report_package',
+      reason: null,
+      from: null,
+      to: null,
+      details: {
+        code: WORKBOOK,
+        format: 'xlsx',
+        sha256: d.files[0]?.sha256,
+        bytes: rendered.bytes.length,
+      },
+    });
+    expect(window.__pbPreviewMisses).toEqual([]);
+  });
+
+  it('answers 404 for a file the reader does not read or the package does not have, and writes no event for it', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await inReview(f, draft.id);
+    await run(f, 'head.one', draft.id, { command: 'approve' });
+    // Investor relations of another client, a code the package has no file of, no such package.
+    for (const [who, path] of [
+      ['ir.two', filePath(draft.id)],
+      ['ir.one', filePath(draft.id, 'client_quarterly_deck')],
+      ['ir.one', filePath(NO_SUCH_ID)],
+    ] as const) {
+      const refused = await send(f, who, 'GET', path);
+      expect(refused.status, `${who} ${path}`).toBe(404);
+      expect(problemOf(refused)).toEqual({ code: 'not-found', detail: FILE_NOT_FOUND });
+    }
+    // The roles that read no package never reach the route.
+    for (const who of ['viewer.one', 'admin.one'])
+      expect((await send(f, who, 'GET', filePath(draft.id))).status, who).toBe(403);
+    expect(downloadsOf(state, draft.id)).toEqual([]);
+  });
+
+  it('keeps no file for a net package and says why, before the approval and after it', async () => {
+    const { f } = session();
+    const draft = await started(f, 'ir.one', clientB, prior, { basis: 'net' });
+    const before = await inReview(f, draft.id);
+    expect(before).toMatchObject({ files: [], fileRefusal: 'net_basis' });
+    const d = await run(f, 'head.one', draft.id, { command: 'approve' });
+    expect(d).toMatchObject({ state: 'Approved', files: [], fileRefusal: 'net_basis' });
+    expect((await send(f, 'ir.one', 'GET', filePath(draft.id))).status).toBe(404);
+  });
+
+  it('hides a package that holds a position behind a wall, and its file, from an entitled reader outside the wall', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.two', clientC, period);
+    const made = await run(f, 'ir.two', draft.id, { command: 'generate' });
+    const first = contentOf(made).lines[0];
+    const sim = state.reportPackages.get(draft.id);
+    const content = sim?.content ?? null;
+    if (sim === undefined || content === null || first === undefined)
+      throw new Error('no generated package');
+    // The package as a wall member would have generated it: one line more, the walled position.
+    sim.content = { ...content, lines: [...content.lines, { ...first, ref: WALLED }] };
+    // Outside the wall the package is not there at all, whatever the client entitlement says.
+    for (const who of ['ir.two', 'ops.one', 'audit.one']) {
+      const refused = await send(f, who, 'GET', `${BASE}/${draft.id}`);
+      expect(refused.status, who).toBe(404);
+      expect(problemOf(refused).detail).toBe('Reporting package not found');
+      expect(reportPackageList.parse((await send(f, who, 'GET', BASE)).json).items).toEqual([]);
+      expect((await send(f, who, 'GET', filePath(draft.id))).status, who).toBe(404);
+    }
+    // Nor does anyone outside the wall move it.
+    for (const who of ['ir.two', 'ops.one'])
+      expect((await command(f, who, draft.id, { command: 'regenerate' })).status, who).toBe(404);
+    // A wall member who reads the client reads it.
+    const read = detailOf(await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`));
+    expect(contentOf(read).lines.map((l) => l.ref)).toContain(WALLED);
+    expect(
+      reportPackageList.parse((await send(f, 'head.one', 'GET', BASE)).json).items,
+    ).toHaveLength(1);
   });
 });
