@@ -622,6 +622,43 @@ describe('the calmer page (issue 33)', () => {
     expect(page).not.toMatch(/class="(roadmap-list|status)\b/);
     expect(SITE_CSS).not.toMatch(/\.roadmap-list\b|\.status\b/);
   });
+
+  it('keeps only the icons the page still draws', () => {
+    const source = readFileSync(join(here, 'render', 'icons.ts'), 'utf8');
+    const kept = [...source.matchAll(/^ {2}(\w+):\s*'([^']+)',$/gm)].map((found) => ({
+      name: found[1] ?? '',
+      drawing: found[2] ?? '',
+    }));
+    expect(kept.map((icon) => icon.name)).toEqual([
+      'play',
+      'arrow',
+      'download',
+      'check',
+      'sun',
+      'moon',
+      'menu',
+      'close',
+    ]);
+    for (const { name, drawing } of kept) {
+      expect(isIconName(name), name).toBe(true);
+      expect(page, name).toContain(drawing);
+    }
+    // The eleven that stood over a role or a control went with the cards.
+    for (const name of [
+      'compass',
+      'layers',
+      'seal',
+      'people',
+      'ledger',
+      'key',
+      'wall',
+      'lock',
+      'phone',
+      'review',
+      'flask',
+    ])
+      expect(isIconName(name), name).toBe(false);
+  });
 });
 
 describe('the artifact fragment', () => {
@@ -875,13 +912,10 @@ describe('the look (decision 0026)', () => {
 
   it('keeps no beach in its small marks: no shell for an icon, no accent dash for a list point', () => {
     // The scene and the waves went; the shell that marked the synthetic data went with them.
+    // A role and a control now name no icon at all: each is a name and its text (issue 33).
     expect(isIconName('shell')).toBe(false);
-    const icons: string[] = [
-      ...content.CONTROLS.items.map((item) => item.icon),
-      ...content.OVERVIEW.roles.items.map((role) => role.icon),
-    ];
-    expect(icons).not.toContain('shell');
-    for (const name of icons) expect(isIconName(name), name).toBe(true);
+    for (const item of [...content.CONTROLS.items, ...content.OVERVIEW.roles.items])
+      expect(Object.keys(item).sort(), item.name).toEqual(['name', 'text']);
     // A list point is marked by a hairline in the rule colour, never by a dash in the accent,
     // which is the bullet of a generated landing page.
     const marker = /\.points li::before\s*\{([^}]*)\}/.exec(SITE_CSS)?.[1] ?? '';

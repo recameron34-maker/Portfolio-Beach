@@ -83,27 +83,22 @@ export const OVERVIEW = {
     columns: ['Role', 'What they do'],
     items: [
       {
-        icon: 'compass',
         name: 'Deal team',
         text: 'Works the pipeline and diligence, reads quarterly monitoring, raises deal change requests and gives the first approval on a valuation.',
       },
       {
-        icon: 'layers',
         name: 'Operations',
         text: 'Runs intake, valuations, closings and capital activity. With approvers, the only role that reads full wire details.',
       },
       {
-        icon: 'seal',
         name: 'Approvers',
         text: 'Give final approvals: they record investment committee decisions, lock valuations and approve trade tickets.',
       },
       {
-        icon: 'people',
         name: 'Investor relations',
         text: 'Reads the look-through for the clients they are entitled to, and prepares each client’s quarterly reporting package for an approver.',
       },
       {
-        icon: 'ledger',
         name: 'Auditors',
         text: 'Read-only access to the records and to the audit trail of who changed what, when and why.',
       },
@@ -414,47 +409,38 @@ export const CONTROLS = {
   lead: 'These rules are built and covered by tests in the repository. Access rules are enforced twice: by the application’s API and again by row-level security in the database.',
   items: [
     {
-      icon: 'key',
       name: 'Roles and entitlements',
       text: 'Seven roles, from viewer to auditor, each reading what its access matrix allows and nothing else. Client data is visible only to users entitled to that client: operations, the deal team and approvers read every client, investor relations its named clients, an auditor all of them for review. A viewer or a platform admin is entitled to none: a viewer who opens a deal sees its commitment, the received total and a count of the client lines not shown.',
     },
     {
-      icon: 'wall',
       name: 'Walls around restricted deals',
       text: 'A walled deal is visible only to its named members. For everyone else the record answers as not found, so its existence is not revealed. The wall follows the deal into the position it becomes.',
     },
     {
-      icon: 'people',
       name: 'The preparer never approves',
       text: 'The person who prepares a valuation cannot approve it, and the person who drafts a trade ticket cannot approve its release.',
     },
     {
-      icon: 'ledger',
       name: 'Every change is audited',
       text: 'A change to a number a client could see is written to an append-only audit trail: who, what, when and why. The financial tables keep their full history.',
     },
     {
-      icon: 'lock',
       name: 'Locked means locked',
       text: 'A Locked valuation cannot be updated in place: the database refuses it. A correction reopens it into a new version with a reason and a task for each prior approver.',
     },
     {
-      icon: 'phone',
       name: 'Wire details verified by callback',
       text: 'Bank details are never extracted from a document. A new or changed instruction is verified only by a second person’s callback to an independently sourced number, and stays masked outside operations and approvers.',
     },
     {
-      icon: 'review',
       name: 'AI output goes through a person',
       text: 'A tag below the confidence threshold waits in a review queue. Extracted values are staged with their citations and reach the record only after a reviewer approves. Each AI feature sits behind a kill switch.',
     },
     {
-      icon: 'layers',
       name: 'Staging before the record',
       text: 'Imported files and extracted values land in staging first. Nothing is written to a core financial table without validation and a person’s approval.',
     },
     {
-      icon: 'flask',
       name: 'Synthetic data, mock sign-in',
       text: 'The prototype runs on synthetic data and signs in with a picker of synthetic users. The application refuses to start in production mode with any mock adapter or mock identity.',
     },
