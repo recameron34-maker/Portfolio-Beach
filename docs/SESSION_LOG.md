@@ -2278,3 +2278,17 @@ Built by the build workflow on `pb/37-weekly-files` from `docs/handoff/spec-repo
 - S38 and groups B to F, H and I of the specification are not built.
 - The pull request adds about 9,600 lines (about 3,900 of code, 3,000 of tests, 2,600 of snapshots, fixtures and the template file), far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
 - The demo artifact is Version 27, from `main` at `cbcfb35`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
+
+### Session 27 (2026-12-09): issue 49, small follow-ups: pacing plans against the record, a gold set for the interaction summary, the tile tests under jsdom 31
+
+**What changed:** a plan of `config/pacing.json` naming a vehicle not on record stops the API at start (`0a31070`); `pnpm test:evals` scores the interaction summary over its own gold set (`3408085`); the tile tests pass under jsdom 30 and 31 (`abd156e`). `main` (`e2a1003`) was already in the branch, so no merge commit.
+
+**The review's findings, all real and fixed:**
+
+- Should fix (`054b1a4`): the start tests copied `config/local` into the temp folder and never removed it. One helper (`apps/api/src/test/config-copy.ts`) copies without it and removes the copy and the scratch roots.
+- Should fix (`ea2c5d6`): the summary set checked no discretion rule. It now takes the generated mailbox's personal message, passed only as SKIP, and a business message with a health and a compensation aside no summary may hold. The minor finding on docs/07's hand-written sets (the `/agents/evals` folder never existed) is fixed in the same commit.
+- Should fix (`1f6d57f`): a fact is matched as a whole phrase, so 19 May is not 9 May.
+- Should fix (`c3632de`): over a record with no vehicle at start, the pacing view now logs each plan off the record once vehicles are on record, at error level and by path; decision 0033 item 33 (refusing to start over an empty record set aside).
+- Minor (`dffe757`, `f799dbb`, `240a4e7`): the highlights' banned phrases are no longer scored for summaries; the probed answer is scored by the same rules and L.P. or Dr. ends no sentence; the start refusal names the path, never the vehicle.
+
+**Gates, on the final code:** `pnpm typecheck` and `pnpm lint` clean. `vitest run` ai and contracts 27 files, 405 passed; api 54 files, 753 passed; web 169 files, 1,943 passed. `pnpm test:evals` 25 passed. The preview built; its probe: 256 passed, 0 failed, 0 skipped (the pinned headless shell 1255 is not installed here, so `PW_CHROMIUM_PATH` named the installed 1243). `bash scripts/check-style.sh` OK over 1,413 files; `pnpm check:employer-data` OK over 1,414.
