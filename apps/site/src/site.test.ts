@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { chooseBaseCase } from '../scripts/lib/choose-shots.mjs';
 import type { UnderwritingAnswer } from '../scripts/lib/choose-shots.mjs';
 import { SMALLER_WIDTHS } from '../scripts/lib/shot-widths.mjs';
+import { iconHrefIn, inlineFrom, stampInline, stampSvg } from '../scripts/lib/stamp.mjs';
 import { contrast, tokenSets, tokensCss } from '../scripts/lib/tokens.mjs';
 import * as content from './content/site.js';
 import { demoAddress, fragmentFiles, toFragment } from './render/artifact.js';
@@ -24,6 +25,16 @@ const SITE_CSS = readFileSync(join(here, 'styles', 'site.css'), 'utf8').replace(
   /\/\*[\s\S]*?\*\//g,
   '',
 );
+
+/**
+ * The web app's tab icon as its index.html holds it, read here on its own: the one static copy of
+ * the stamp, which apps/web/src/components/marks/tab-icon.test.tsx holds to the Stamp component.
+ */
+const WEB_ICON_HREF =
+  /<link\s+rel="icon"\s+type="image\/svg\+xml"\s+href="([^"]+)"/.exec(
+    readFileSync(join(site, '..', 'web', 'index.html'), 'utf8'),
+  )?.[1] ?? '';
+const WEB_ICON_SVG = decodeURIComponent(WEB_ICON_HREF.replace('data:image/svg+xml,', ''));
 
 /** Every screenshot of the tour: each area's first one and the smaller ones under it. */
 function tourShots(): { shot: string; alt: string }[] {
@@ -553,14 +564,11 @@ describe('the 404 page', () => {
 
   it('carries the tab icon as data, so the browser asks for no /favicon.ico', () => {
     // Without an icon the browser asks for /favicon.ico, the host answers with this page again,
-    // and the console shows an error.
+    // and the console shows an error. The icon is the web app's own, href for href.
     const page = renderNotFound('', '/');
-    const icon =
-      /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)" \/>/.exec(
-        page,
-      );
-    expect(icon).not.toBeNull();
-    expect(Buffer.from(icon?.[1] ?? '', 'base64').toString('utf8')).toBe(renderFavicon());
+    const icon = /<link rel="icon" type="image\/svg\+xml" href="(data:[^"]+)" \/>/.exec(page);
+    expect(WEB_ICON_HREF.startsWith('data:image/svg+xml,%3Csvg')).toBe(true);
+    expect(icon?.[1]).toBe(WEB_ICON_HREF);
   });
 });
 
@@ -716,7 +724,11 @@ describe('the look (decision 0026)', () => {
         /src:url\(data:font\/woff2;base64,[A-Za-z0-9+/=]{20000,}\) format\('woff2'\)/,
       );
     }
-    expect(lost).not.toMatch(/url\((?!data:)/);
+    // No url() names a file: each carries its data, or points at the stamp's own mask, in the
+    // page (#) or inside the tab icon's data (%23).
+    expect(lost).not.toMatch(
+      /url\((?!data:|#pb-mark-perforations-lost\)|%23pb-mark-perforations\))/,
+    );
     expect(lost).not.toMatch(/<(script|img)\b/);
     expect(linkedFiles(lost)).toEqual([]);
   });
@@ -744,13 +756,139 @@ describe('the look (decision 0026)', () => {
     expect(opening).toContain(content.SITE.notice);
     expect(opening).toContain(content.SITE.noticeDetail);
   });
+});
 
-  it('draws the tab icon as the product mark, in the brand primary and the page colour', () => {
-    const { light } = tokenSets();
-    const icon = renderFavicon();
-    expect(icon).toContain(`fill="${light.primary}"`);
-    expect(icon.split(`fill="${light.bg}"`).length - 1).toBe(3);
-    expect(icon).not.toContain(light.sceneSky);
+describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
+  const page = renderPage(media());
+  const lost = renderNotFound(':root{--pb-bg:#ffffff}', '/');
+  /** The stamps set in a page, as written. */
+  const marks = (markup: string): string[] =>
+    markup.match(/<svg\b[^>]*\bclass='mark'[\s\S]*?<\/svg>/g) ?? [];
+  /** A stamp set in a page, put back as the icon has it: its size, its class and its id's ending. */
+  const asIcon = (svg: string | undefined, size: number, slot: string): string =>
+    (svg ?? '')
+      .replace(" class='mark' ", " class='pb-mark' ")
+      .replace(` width='${size}' height='${size}' `, " width='64' height='64' ")
+      .replaceAll(`pb-mark-perforations-${slot}`, 'pb-mark-perforations');
+
+  it("serves the web app's tab icon as favicon.svg, decoded and otherwise as it is", () => {
+    expect(WEB_ICON_SVG.startsWith("<svg xmlns='http://www.w3.org/2000/svg' ")).toBe(true);
+    expect(renderFavicon()).toBe(WEB_ICON_SVG);
+  });
+
+  it('sets that stamp beside the name in the header, the footer and the 404 page, changed only in size, class and id', () => {
+    const [header, footer, ...others] = marks(page);
+    expect(others).toEqual([]);
+    expect(asIcon(header, 24, 'header')).toBe(WEB_ICON_SVG);
+    expect(asIcon(footer, 24, 'footer')).toBe(WEB_ICON_SVG);
+    expect(page).toContain(`<a class="wordmark" href="#top">${header}<span>`);
+    expect(page).toContain(`<p class="wordmark wordmark-footer">${footer}<span>`);
+    const [only, ...more] = marks(lost);
+    expect(more).toEqual([]);
+    expect(asIcon(only, 24, 'lost')).toBe(WEB_ICON_SVG);
+    expect(lost).toContain(`<p class="wordmark">${only}${content.SITE.name}</p>`);
+    // Decoration beside the name: a reader hears the name, and the keyboard passes the drawing.
+    expect(WEB_ICON_SVG).toContain(" focusable='false' aria-hidden='true'>");
+  });
+
+  it('draws the stamp out by an eighth of its box, so its paper sits on the text edge as in the tool', () => {
+    // Its box keeps its 24px where the header's link holds the stamp alone (up to 400px wide): the
+    // reset's max-width would otherwise squeeze the drawing to the link's 18px.
+    expect(SITE_CSS).toMatch(
+      /\.wordmark > \.mark \{\s*margin-inline: calc\(24px \/ -8\);\s*max-width: none;\s*\}/,
+    );
+    expect(lost).toContain('.wordmark>.mark{margin-inline:calc(24px / -8)}');
+  });
+
+  it('gives every id on a page to one element, and every reference an id to find', () => {
+    for (const markup of [page, lost]) {
+      const ids = [...markup.matchAll(/\sid=["']([^"']+)["']/g)].map((m) => m[1] ?? '');
+      expect(new Set(ids).size).toBe(ids.length);
+      const refs = [...markup.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1] ?? '');
+      expect(refs).toHaveLength(marks(markup).length);
+      for (const ref of refs) expect(ids).toContain(ref);
+    }
+  });
+
+  it('keeps no three-bar mark beside the stamp, in the source or in a page', () => {
+    const sources = readdirSync(here, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.(ts|css)$/.test(file) && !file.endsWith('.test.ts'))
+      .map((file) => readFileSync(join(here, file), 'utf8'));
+    expect(sources.length).toBeGreaterThan(10);
+    for (const text of [...sources, page, lost]) expect(text).not.toMatch(/mark-(tile|bar)/);
+  });
+
+  it('sets the same stamp before the name on every brochure sheet, where no bars are drawn any more', () => {
+    const css = readFileSync(join(site, 'brochures', 'brochure.css'), 'utf8');
+    // The bars were three gradients on a square before the name.
+    expect(css).not.toMatch(/mark-(tile|bar)|\.wordmark::before|gradient/);
+    // The stamp's box is the room the bars took; the drawing is a third larger, so its paper,
+    // three quarters of the box, is as wide as that room.
+    expect(/\.wordmark > \.mark \{([^}]*)\}/.exec(css)?.[1]?.trim().split(/;\s*/)).toEqual([
+      'flex: none',
+      'width: 12pt',
+      'height: 12pt',
+      'transform: scale(calc(4 / 3))',
+      '',
+    ]);
+    // The templates draw no mark themselves: the script sets one before each name, each with
+    // an id of its own in the document.
+    const script = readFileSync(join(site, 'scripts', 'make-brochures.mjs'), 'utf8');
+    expect(script).toContain("querySelectorAll('.wordmark')");
+    expect(script).toContain('stampInline(16, `brochure-${i + 1}`)');
+    for (const file of readdirSync(join(site, 'brochures')).filter((f) => f.endsWith('.html'))) {
+      const sheets = readFileSync(join(site, 'brochures', file), 'utf8');
+      expect(sheets, file).not.toMatch(/<svg\b/);
+      expect(sheets.split('<span class="wordmark">').length - 1, file).toBe(
+        sheets.split('<section class="page').length - 1,
+      );
+    }
+  });
+
+  it("sets the recordings' title card as the site is set: flat, in the page colour, with the stamp", () => {
+    const overlay = readFileSync(join(site, 'scripts', 'lib', 'demo-overlay.mjs'), 'utf8');
+    // No scene behind the title, nothing that moves but by transition, no capitals.
+    expect(overlay).not.toMatch(/gradient|--pb-scene-|@keyframes|\banimation|text-transform/);
+    expect(overlay).toMatch(/#pbd-title \{[^}]*background: var\(--pb-bg\);/);
+    const tracking = [...overlay.matchAll(/letter-spacing\s*:\s*([^;]+);/g)].map((m) =>
+      (m[1] ?? '').trim(),
+    );
+    expect(tracking.length).toBeGreaterThan(0);
+    for (const value of tracking) {
+      const em = /^(-?[\d.]+)em$/.exec(value);
+      expect(value === '0' || (em !== null && Number(em[1]) <= 0.01), value).toBe(true);
+    }
+    // The card and the caption bar reach the frame's right edge: the page shows no scrollbar.
+    expect(overlay).toContain('html { scrollbar-width: none; }');
+    // The stamp before the name, the same one, with an id of its own, drawn out by an eighth of
+    // the size the recorder asks for.
+    expect(overlay).toContain("parseFromString(options.stamp, 'image/svg+xml')");
+    expect(overlay).toContain(
+      '.pbd-wordmark > svg { flex: none; margin-inline: calc(32px / -8); }',
+    );
+    expect(readFileSync(join(site, 'scripts', 'record-demos.mjs'), 'utf8')).toContain(
+      "stamp: stampInline(32, 'title'),",
+    );
+  });
+
+  it('fails the build when the web app has no stamp to read', () => {
+    expect(() => iconHrefIn('<html><head></head></html>')).toThrow(/0 tab icon links/);
+    expect(() => iconHrefIn('<link rel="icon" href="favicon.ico" />')).toThrow(
+      /not an SVG data URI/,
+    );
+    expect(() => stampInline(24, 'Two words')).toThrow(/cannot end an id/);
+    // An icon drawn another way: a class, a size or a use of the id the site does not expect.
+    const icon = stampSvg();
+    expect(inlineFrom(icon, 24, 'header')).toBe(stampInline(24, 'header'));
+    expect(() => inlineFrom(icon.replace("class='pb-mark'", "class='other'"), 24, 'x')).toThrow(
+      /class='pb-mark' " 0 times, not 1/,
+    );
+    expect(() => inlineFrom(icon.replace("width='64'", "width='48'"), 24, 'x')).toThrow(
+      /width='64' height='64' " 0 times, not 1/,
+    );
+    expect(() =>
+      inlineFrom(icon.replace('</svg>', '<use href="#pb-mark-perforations"/></svg>'), 24, 'x'),
+    ).toThrow(/"pb-mark-perforations" 3 times, not 2/);
   });
 });
 

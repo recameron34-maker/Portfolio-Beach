@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launchChromium } from './lib/browser.mjs';
 import { MEDIA_DIR, SITE_DIR } from './lib/preview.mjs';
+import { stampInline } from './lib/stamp.mjs';
 import { lightTokensCss } from './lib/tokens.mjs';
 
 const OUT = join(MEDIA_DIR, 'brochures');
@@ -94,6 +95,20 @@ for (const brochure of BROCHURES) {
   page.on('requestfailed', (request) => missing.push(request.url()));
   await page.goto(pathToFileURL(join(TEMPLATES, brochure.template)).href);
   await page.addStyleTag({ content: tokens });
+  // The product's mark before each name: the stamp the site shows (scripts/lib/stamp.mjs), each
+  // with an id of its own in the document. brochure.css sets its size on paper: 16 points drawn.
+  const names = await page.locator('.wordmark').count();
+  if (names === 0) throw new Error(`${brochure.template}: no .wordmark to set the stamp beside`);
+  await page.evaluate(
+    (stamps) => {
+      const parser = new globalThis.DOMParser();
+      globalThis.document.querySelectorAll('.wordmark').forEach((name, i) => {
+        const drawn = parser.parseFromString(stamps[i], 'image/svg+xml').documentElement;
+        name.prepend(globalThis.document.importNode(drawn, true));
+      });
+    },
+    Array.from({ length: names }, (_, i) => stampInline(16, `brochure-${i + 1}`)),
+  );
   if (uiFont !== null)
     await page.addStyleTag({
       content: `:root{--pb-font-ui:"${uiFont.replace(/["\\;{}]/g, '')}", sans-serif}`,

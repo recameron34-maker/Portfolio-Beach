@@ -2,8 +2,8 @@
  * The 404 page. A static host serves it at whatever address was not found, so it cannot rely on
  * a relative URL: it carries its own small stylesheet inline, loads nothing else, and its one link
  * goes to the site's base path (the root unless PB_SITE_BASE says otherwise at build time). Its tab
- * icon travels inside it too: without one the browser asks for /favicon.ico, which is not there,
- * and the host answers that with this page again.
+ * icon travels inside it too, as the data URI the web app's own icon link holds: without one the
+ * browser asks for /favicon.ico, which is not there, and the host answers that with this page again.
  *
  * Its type is the product's own (decision 0026). A font file at an address would be one more
  * thing a host must serve from the right place, so the two weights the page uses travel inside
@@ -13,8 +13,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stampIconHref } from '../../scripts/lib/stamp.mjs';
 import { NOT_FOUND, SITE } from '../content/site.js';
-import { renderFavicon } from './favicon.js';
 import { html, trusted } from './html.js';
 import { mark } from './mark.js';
 
@@ -51,8 +51,7 @@ body{margin:0;min-height:100vh;min-height:100dvh;display:grid;grid-template-rows
 main{display:grid;place-items:center;padding:72px 16px 96px;text-align:center}
 p.wordmark{display:inline-flex;align-items:center;gap:8px;margin:0 auto 32px;max-width:none;font-size:16px;font-weight:600;line-height:1;color:var(--pb-text)}
 .mark{display:block;flex:none}
-.mark-tile{fill:var(--pb-primary)}
-.mark-bar{fill:var(--pb-bg)}
+.wordmark>.mark{margin-inline:calc(24px / -8)}
 h1{margin:0 0 12px;font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.1;letter-spacing:-.02em;color:var(--pb-text);text-wrap:balance}
 p{margin:0 auto 24px;max-width:46ch;color:var(--pb-muted)}
 a.button{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:4px;background:var(--pb-primary);color:var(--pb-on-primary);font-weight:600;text-decoration:none}
@@ -61,11 +60,6 @@ a:focus-visible{outline:2px solid var(--pb-accent);outline-offset:2px}
 footer{padding:24px 16px 28px;border-top:1px solid var(--pb-border);color:var(--pb-muted);font-size:14px;text-align:center}
 footer p{margin:0 auto;max-width:70ch;color:inherit}
 `;
-
-/** The tab icon (src/render/favicon.ts) as data, so the page asks for no file. */
-function iconData(): string {
-  return `data:image/svg+xml;base64,${Buffer.from(renderFavicon()).toString('base64')}`;
-}
 
 /** The base path without the slashes at either end, cut in loops (no pattern to backtrack). */
 function withoutEdgeSlashes(path: string): string {
@@ -80,7 +74,7 @@ export function renderNotFound(tokens: string, base: string): string {
   const home = `/${withoutEdgeSlashes(base)}/`.replace('//', '/');
   const body = html`<main>
       <div>
-        <p class="wordmark">${mark()}${SITE.name}</p>
+        <p class="wordmark">${mark(24, 'lost')}${SITE.name}</p>
         <h1>${NOT_FOUND.heading}</h1>
         <p>${NOT_FOUND.text}</p>
         <a class="button" href="${home}">${NOT_FOUND.action}</a>
@@ -97,7 +91,7 @@ export function renderNotFound(tokens: string, base: string): string {
     <title>${NOT_FOUND.title}</title>
     <meta name="robots" content="noindex" />
     <meta name="color-scheme" content="light dark" />
-    <link rel="icon" type="image/svg+xml" href="${iconData()}" />
+    <link rel="icon" type="image/svg+xml" href="${stampIconHref()}" />
     <style>${trusted(tokens).value}${faces()}${CSS}</style>
   </head>
   <body>
