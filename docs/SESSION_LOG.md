@@ -2050,6 +2050,82 @@ Not run after the verifier, and said here so nobody assumes it: the gates that r
 - **The website's mark** (`apps/site/src/render/mark.ts`) still draws the three bars. The website's redesign, issue 33, takes up the owner's ask above; it names decision record 0030 for the ideas it takes and sets aside.
 - Credit funds Group B (slices S6 to S11) waits for the builder model, from 2026-12-09.
 
+### Session 20 (2026-12-09): issue 33, Part 1: the website takes the stamp, and its media is made again (decision 0030)
+
+Issue 33 is the website's redesign, on the owner's ask of 2026-12-05 after seeing two outside drafts beside the site: "Use the best ideas make sure to merge with the new design language you are building from the repo". It is two parts, each its own pull request. This entry is Part 1, on `pb/33-site-stamp` from `main` at `4af0740`. It ran as one workflow in one tree, with two passes in place of three on the owner's instruction of 2026-12-09 (handoff section 4): a builder, one adversarial review, a fixer, the media run alone on the machine, then this close, which is the final verification and the records. Nothing changed under `apps/web`, `packages/`, `apps/api`, `apps/worker-py`, `tools/` or `config/`. No dependency was added, and the site's words (`apps/site/src/content/site.ts`) are as they were.
+
+**What changed**
+
+- **The stamp is the site's mark, read and never redrawn** (`0f1a107`). `apps/site/scripts/lib/stamp.mjs` reads the web app's tab icon, the data URI in `apps/web/index.html` that `tab-icon.test.tsx` holds to the `Stamp` component, and gives it back as the 404 page's icon (the href as written), as `favicon.svg` (decoded, 4,257 bytes) and inline beside the name (`mark(size, slot)` in `src/render/mark.ts`). The inline copy differs from the icon in its size, its class and the ending of its one id, so every id on a page is its own. It sits at 24px beside the 16px name in the header, the footer and the 404 page, drawn out by an eighth of its box so its paper is on the text edge, in its own colours in both themes. The three bars are gone from `mark.ts`, `favicon.ts`, the 404 page and `site.css`. The build fails when the web app's page has no such icon or its shape has changed.
+- **The brochures take the stamp** (`1ae876c`). `scripts/make-brochures.mjs` sets it before the name at every head, and `brochures/brochure.css` drops the bars it drew with gradients. The stamp's box keeps the 12pt the bars took and the drawing is scaled by 4/3, so every sheet has the room it had.
+- **The recordings' title card takes the ledger look** (`cc5237e`): a flat card in the page colour, the stamp at 32px beside the name, "Demo video" in sentence case, the notice over a hairline at the foot, no gradient and no keyframes (the click mark grows by a transition).
+- **The one review** read `cc5237e` and made six findings, two blocking, one to fix and three minor.
+  - Blocking, fixed (`a6e4fd3`): up to 400px wide, where the header shows the stamp alone, the page's reset squeezed the drawing to the 18px of its link. The rule now says `max-width: none`, and a unit test and a new browser check at 390 and 360 wide hold the 24 by 24 pixels.
+  - Blocking, a run instruction and no defect of the code: the plain command for the recordings stops at its first take on this sandbox, after deleting the old recordings. The media run used the setup `apps/site/README.md` describes.
+  - To fix, fixed (`f01b449`): the page's scrollbar took 15px of every recorded frame, so the card and the caption bar stopped short of the right edge. In a recording the page now shows none.
+  - Minor, taken (`f01b449`): two gaps in the tests' pins, and a subtitle that left one word on its second line.
+  - Minor, a record: `docs/handoff/map-install-connect.md` still described both marks as three bars; corrected in this close.
+- **The media, made again** from a preview built on the branch, each step alone on the machine, no script changed: the 23 screenshots (`a8878d0`, 50 files), the three brochures and their covers (`9b17fe2`, 7 files) and the six recordings (`b418a91`, 13 files). The pictures now show the tool with its marks placed: the stamp in the rail of every shot, the seal beside the lock text, the postmark on the monitoring board.
+- **The records:** decision 0030 (new: the options for reading the stamp, the fifteen decisions of Part 1 with the stamp's contrast figures, what is set aside from the drafts, and a Part 2 section the second pull request completes) and its line in the index; `docs/06` section 5 (the website's mark, the brochures' and the title card's); decision 0029's line on the website's mark; decision 0026's two lines on the site's scene tokens, which nothing paints any more; the handoff (its opening and sections 1, 4, 6, 7, 8 and 11); one line of `docs/handoff/map-install-connect.md`; `apps/site/README.md` (the mark and what holds it, the title card, the brochures, both symptoms of a missing ffmpeg build, the new check); and this entry. `CLAUDE.md` is unchanged (open items).
+
+**Verified**
+
+By this close, on `b418a91` (the code and the media), one step at a time:
+
+| Step | Result |
+|---|---|
+| `pnpm --filter @pb/site typecheck` | exit 0 (`tsc -b`) |
+| `pnpm --filter @pb/site test` | Test Files 2 passed (2); Tests 85 passed (85). 78 before this change |
+| `pnpm --filter @pb/site build:site-only` | exit 0; check-employer-data: OK (84 files); 187 files, 32.4 MB; largest `demo/preview/fixtures.json` (4.5 MB) |
+| `pnpm --filter @pb/site check` | check-site: 98 passed, 0 failed (served from /portfolio-beach/). 94 before: four new checks hold the phone header's stamp |
+| `bash scripts/check-style.sh` | check-style: OK (1308 files) |
+| `pnpm check:employer-data` | check-employer-data: OK (1309 files) |
+| `pnpm lint` | exit 0; ESLint clean; All matched files use Prettier code style! |
+| `pnpm typecheck` | exit 0 |
+| `git diff --stat 4af0740..b418a91`, the media apart | 13 files changed, 309 insertions, 92 deletions |
+| The same, the media only | 70 files (67 pictures, PDFs and recordings, and 3 manifests) |
+
+- By the media run, on the same tree: `build:artifact` 71 files and 23.5 MB, and `check:artifact` 86 passed, 0 failed (82 before).
+- The media: 23 screenshots at 1440 by 900; brochures of 3, 2 and 3 pages, the room left on each sheet as before the stamp (37, 65 and 21; 51 and 69; 56, 112 and 100 px); six recordings, each on its first take, of 54.1 to 62.4 seconds and 1.9 to 2.3 MB, 1280 by 720 VP8 with a mono Opus track, each narrated. All 61 captions are the earlier text, so every spoken clip came from the cache and no voice model was fetched.
+- Looked at, in the run's scratch folder: by the media run, all 23 screenshots, the three covers and eight sheets, the first second and one frame for each caption of every recording (61 frames) and the six posters; by this close (`site-redesign/part1-final/`), the built page whole at 1440 in light and dark and at 390 in light with every picture loaded, the header at 360 in light and dark, and the 404 page. Measured at the close: the stamp 24 by 24 at every width, at x 127 beside the link at x 130 at 1440, and with its paper on the 16px gutter at 390 and 360; the menu button 40 by 40 inside the view (x 334 and x 304); no sideways scroll; the 404 page answering 404 with the stamp beside the name.
+- After the records, on this entry's own tree: `bash scripts/check-style.sh` OK (1309 files) and `pnpm check:employer-data` OK (1310 files), one more each for decision 0030.
+- Not run, and said here so nobody assumes it: `pnpm --filter @pb/web test` and the tool's browser suite, since no file of `apps/web` changed (the site only reads its `index.html`); the whole `pnpm exec vitest run`; and the gates that read only `packages/`, `apps/api` and `apps/worker-py`. The pull request's own checks run them.
+
+**Open items**
+
+- **Part 2, a calmer page,** is on `pb/33-site-calm` and goes in after Part 1. Its pull request writes its section of decision 0030, its part of `apps/site/README.md`, the handoff and this log. If its entry, or another branch's, reaches `main` first, this log conflicts at its foot: keep both entries.
+- **Part 1's pull request** is opened by the lead session from `pb/33-site-stamp`; its description is written. The live site shows the stamp and the new media once it is merged, since a push to `main` publishes. The host's preview build will show red on the branch, as on every branch; it is not a gate.
+- **`CLAUDE.md` section 4** does not yet record the owner's instructions of 2026-12-09. This close ran as a subagent, which does not change that file on another agent's word. The bullet's text is in the pull request's description, for the session that holds the owner's own message to add.
+- **For the owner:** the tour recording opens on the tool's own sign-in page, postcard included, for its first caption (about 7 seconds). It is the tool as built, not a picture the site draws. If the rule against a postcard on the site should reach into the recording, the tour's script changes and that recording is made again (handoff section 8).
+- **The recordings' overlay** keeps its caption bar, its ring and its pointer as they were. Bringing them to the ledger look is a change of its own and means recording the six again.
+- **The site's scene tokens:** nothing paints any of the fifteen now. They stay until a decision record of its own removes them, with an edit of the contrast pairs in `apps/site/scripts/check-site.mjs`, whose comment over those pairs still speaks of the hero's sky and the shore band.
+- **A trace after the title card:** for up to five seconds, about 0.3% of the pixels where the card's text stood sit 3 to 10 levels of 255 under white, from the second encoding. Measured, not seen at normal contrast, and left.
+- **Dates in the pictures:** the simulated approvals in the valuation lock, monitoring and intake shots and in the recordings carry the day of the run, Dec 9, 2026.
+- **No apple-touch-icon yet.** The stamp the site reads is the small drawing, right up to 32px.
+- **The demo artifact** was not republished: nothing of `apps/web` changed, so Version 25 stands.
+
+**After the close: the owner's later directions of the day, and what the lead session did with them**
+
+Written by the session that holds the owner's messages, in the same pull request.
+
+- **The words, as typed:** "also note that there are many things to build out for the upcoming PE portal phases, get started on those soon"; "the credit funds are a minor part of our team, youve done enough there for now (we also dont do direct loans)"; "any loan would be a granular part of a sponsors portfolio and we would get limited data on it from teh overall fund financials and quarterly report. actual credit position metrics would be much more important much further in the build when we get to the credit and portfolio management teams that feed into the greater ultimate CFO page; which is also a second priority to finishing the PE portal". Earlier in the day, on the draft branch `local-ai-development` (pull request 35): "you may make any needed changes to anything you find, it was all created in chat gpt just as brainstorming for when my usage limits reset" and "you may force push if beneficial btw".
+- **Credit funds are parked.** A worktree had been set up for Group B (slices S6 to S11, issue 36) and had no commit; it was removed, its branch deleted and issue 36 closed as not planned. Decision 0027 has a "Parked" section and a new status, `docs/09` says so on its line, and the handoff's sections 4 and 10 carry the reading and the new order. No code changed: Group A and the direct-loan pages and words from before it stay as built.
+- **`CLAUDE.md` section 4** has two new bullets: two review passes and the portal first; credit funds parked and no direct loans. Each quotes the owner and marks the builder's reading as the builder's. The open item above is closed by this.
+- **The next portal phase is started:** issue 37, the files a report package becomes (the rest of Phase 4), on `pb/37-report-files`. Its specification is being written there (`docs/handoff/spec-report-files.md`), with one adversarial review, before its Group A is built: one approved package made into one real file.
+- **The draft branch `local-ai-development`** (pull request 35, the owner's brainstorm from outside this build): an employer acronym in one README line and a new mention of the owner's web domain were reworded, and the branch's history was rebuilt so that no commit on it carries either (`docs/10` section 2). The one force push was made with a lease on that branch only, on the owner's word; the repository policy that denies a force push is unchanged. Its lint errors and a click race in one of its browser checks were fixed. On its head `3e77e95` every gating check passed (`ci`, `e2e`, `security`, the employer-data and style guard) and CodeQL; the host's preview build is red there as on every branch. That branch's own session log has the detail. The commits that were replaced may still be fetchable by their hashes on the host until it collects them; only the host's support can purge them, which is the owner's to ask for.
+- **Verified for this addendum:** `bash scripts/check-style.sh` and `pnpm check:employer-data` pass on the tree with these records (the counts are in the pull request's description). Records only: no test, build or media file changed after the final verification above.
+
+**Part 2: a calmer page (the second pull request, from `pb/33-site-calm`)**
+
+Built on `pb/33-site-calm` from `main` at `4af0740` in seven commits (`4c6e85c` to `ecdd095`): one build, one adversarial review and one fix run. Then Part 1 was merged in (`8f4df1a`, no conflict) and these records were written. Decision 0030's Part 2 section gives each decision with its reason.
+
+- **What changed** (five hand-written files under `apps/site/src`, 452 lines added and 226 removed): the opening is one centred column over the home shot on a flat band of panel grey; what it brings together is two plain lists and one quiet notice; who uses it and the roadmap are quiet tables from one helper, `ledger()`, which stack on a phone; the controls are a two-column list under hairlines in the one dark band; eleven icons the page no longer draws are removed (eight remain). The only new words are four column headers. No media, script, dependency or config changed.
+- **The review** (three findings): the tests did not hold the lists side by side, their stacking or the centred lede, fixed with five assertions (`ecdd095`); the table cells now say `text-align: left` themselves, taken; the wide name column between 641px and about 760px, left by choice.
+- **Verified on the merge of both parts** (`8f4df1a`): `pnpm --filter @pb/site typecheck` exit 0; `test` "Test Files 2 passed (2)", "Tests 92 passed (92)"; `build:site-only` "dist: 187 files, 32.4 MB", the guard over it "check-employer-data: OK (84 files)"; `check` "check-site: 98 passed, 0 failed (served from /portfolio-beach/)"; `pnpm typecheck` exit 0; `pnpm lint` "All matched files use Prettier code style!"; `bash scripts/check-style.sh` "check-style: OK (1309 files)"; `pnpm check:employer-data` "check-employer-data: OK (1310 files)". Not run: the plain `build` and every media script.
+- **Looked at once,** the built page at 1440 and 390 wide in light: the stamp 24 by 24 beside the name in the footer and in the header at 1440 (at 400px and below the header shows the stamp alone, as Part 1 built it), the calmer layout, no sideways scroll.
+- **No media was made again:** no committed picture, brochure or recording shows the site's own page; all show the tool.
+- **Open:** the pull request is opened by the lead session and goes in after Part 1's (pull request 38); until then it lists Part 1's commits too. The name column's width between 641px and about 760px. `isIconName` is exported from `icons.ts` for the tests only. `docs/06` does not yet say the website uses the tool's quiet table and notice.
+
 ### Report files, Group A (2026-12-09): the preview's built size around slice S8 (decision 0031)
 
 A short note the specification asks of slice S8; the close of Group A (slice S10) writes the full record.

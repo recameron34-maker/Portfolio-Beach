@@ -1,14 +1,9 @@
 /**
- * The browser-tab icon: the product's mark (src/render/mark.ts), the ink square with its three
- * bars, in the brand colours of config/brand.json.
+ * The browser-tab icon: the product's stamp, the web app's own tab icon as an SVG file
+ * (scripts/lib/stamp.mjs), so the site, the demo and the tool show one mark.
  */
-import { tokenSets } from '../../scripts/lib/tokens.mjs';
-import { markShapes } from './mark.js';
+import { stampSvg } from '../../scripts/lib/stamp.mjs';
 
 export function renderFavicon(): string {
-  const { light } = tokenSets();
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-  ${markShapes({ tile: light.primary, bar: light.bg })}
-</svg>
-`;
+  return stampSvg();
 }
