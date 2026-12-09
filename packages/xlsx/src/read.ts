@@ -313,15 +313,30 @@ function readSheetRows(
   return rows;
 }
 
+/** A workbook opened for one read: its parts under one byte budget, and its sheets in order. */
+export interface OpenWorkbook {
+  /** A part parsed, or null when the file does not hold it; every part read counts against the budget. */
+  readPart: (path: string) => Promise<XmlElement | null>;
+  /** The folder of the workbook part, which its relationships resolve against. */
+  baseDir: string;
+  /** The workbook's relationships. */
+  related: readonly { id: string; type: string; target: string }[];
+  /** The `sheet` elements the workbook lists, in workbook order. */
+  sheetElements: readonly XmlElement[];
+  /** The name of a listed sheet and the root of its part; refuses a sheet the workbook does not place. */
+  openSheet: (element: XmlElement) => Promise<{ name: string; root: XmlElement }>;
+  limits: ReadLimits;
+}
+
 /**
- * Reads an .xlsx (or .xlsm; macros are never run, their parts are never opened) into text cells.
- * Refuses, with a `WorkbookError`, anything that is not a zip, is encrypted, lacks a workbook
- * part, uses a compression method other than stored or deflate, or passes a read limit.
+ * Opens the workbook part and its relationships. Refuses, with a `WorkbookError`, anything that
+ * is not a zip, is encrypted, lacks a workbook part, uses a compression method other than stored
+ * or deflate, or passes a read limit. The text reader and the layout reader both start here.
  */
-export async function readWorkbook(
+export async function openWorkbook(
   bytes: Uint8Array,
   options: ReadWorkbookOptions,
-): Promise<Workbook> {
+): Promise<OpenWorkbook> {
   const limits: ReadLimits = {
     maxCells: options.maxCells ?? READ_LIMITS.maxCells,
     maxTotalCells: options.maxTotalCells ?? options.maxCells ?? READ_LIMITS.maxTotalCells,
@@ -386,24 +401,7 @@ export async function readWorkbook(
     );
   }
   const related = relationships ?? [];
-
-  const sharedRelationship = related.find((r) => r.type.endsWith('/sharedStrings'));
-  const sharedPath = sharedRelationship
-    ? resolvePartPath(baseDir, sharedRelationship.target)
-    : `${baseDir}sharedStrings.xml`;
-  const shared = await readPart(sharedPath);
-  if (sharedRelationship && !shared) {
-    throw new WorkbookError(`The file has no shared strings part (${sharedPath})`, 'missing_part');
-  }
-  const strings = shared ? readSharedStrings(shared, sharedPath) : [];
-
-  const sheets: WorkbookSheet[] = [];
-  const budget: CellBudget = {
-    maxCells: limits.maxCells,
-    maxTotalCells: limits.maxTotalCells,
-    total: 0,
-  };
-  for (const element of sheetElements) {
+  const openSheet = async (element: XmlElement): Promise<{ name: string; root: XmlElement }> => {
     const name = attribute(element, 'name');
     const relationshipId = attribute(element, 'id');
     if (name === undefined || relationshipId === undefined) {
@@ -426,6 +424,41 @@ export async function readWorkbook(
         `Sheet ${name} points at ${path}, which is not in the file`,
         'missing_part',
       );
+    return { name, root };
+  };
+  return { readPart, baseDir, related, sheetElements, openSheet, limits };
+}
+
+/**
+ * Reads an .xlsx (or .xlsm; macros are never run, their parts are never opened) into text cells.
+ * Refuses what `openWorkbook` refuses, and a sheet that is neither a worksheet nor a chart sheet.
+ */
+export async function readWorkbook(
+  bytes: Uint8Array,
+  options: ReadWorkbookOptions,
+): Promise<Workbook> {
+  const { readPart, baseDir, related, sheetElements, openSheet, limits } = await openWorkbook(
+    bytes,
+    options,
+  );
+  const sharedRelationship = related.find((r) => r.type.endsWith('/sharedStrings'));
+  const sharedPath = sharedRelationship
+    ? resolvePartPath(baseDir, sharedRelationship.target)
+    : `${baseDir}sharedStrings.xml`;
+  const shared = await readPart(sharedPath);
+  if (sharedRelationship && !shared) {
+    throw new WorkbookError(`The file has no shared strings part (${sharedPath})`, 'missing_part');
+  }
+  const strings = shared ? readSharedStrings(shared, sharedPath) : [];
+
+  const sheets: WorkbookSheet[] = [];
+  const budget: CellBudget = {
+    maxCells: limits.maxCells,
+    maxTotalCells: limits.maxTotalCells,
+    total: 0,
+  };
+  for (const element of sheetElements) {
+    const { name, root } = await openSheet(element);
     const kind = localName(root.name);
     let rows: string[][];
     if (kind === 'worksheet') rows = readSheetRows(root, name, strings, budget);

@@ -121,6 +121,12 @@ describe('Portfolio Beach API', () => {
       expect(parsed.checks.database?.ok).toBe(true);
       expect(ready.headers['x-request-id']).toBeDefined();
     });
+    it('readiness lists the report templates loaded at start, by code and version', async () => {
+      const ready = await h.http().get('/health/ready').expect(200);
+      expect(healthReady.parse(ready.body).reportTemplates).toEqual([
+        { code: 'client_quarterly_workbook', version: 1, format: 'xlsx' },
+      ]);
+    });
   });
 
   describe('authentication and problem details (docs/17 section 3)', () => {

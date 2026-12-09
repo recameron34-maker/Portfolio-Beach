@@ -20,6 +20,7 @@ const domainGlobs = [
   'packages/xlsx/src/**/*.ts',
   'packages/pdf/src/**/*.ts',
   'packages/ai/src/**/*.ts',
+  'packages/report-engine/src/**/*.ts',
 ];
 
 export default tseslint.config(

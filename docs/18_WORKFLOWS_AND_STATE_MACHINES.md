@@ -58,7 +58,7 @@ Draft > Generated > QAFailed | QAPassed; QAFailed > Generated (after fix); QAPas
 | QAFailed | Generated | Investor relations, entitled to the client | `regenerate` |
 | QAFailed | QAPassed | Approver (not whoever started the package, nor anyone who ran one of its generations) | `overrideQa`: reason required; recorded against every failed finding of the run |
 | QAPassed | InReview | Investor relations, entitled to the client | `submit`: the submitter is recorded (`rpt.package.submitted_by`) |
-| InReview | Approved | Approver (not whoever started the package, nor anyone who ran one of its generations, nor whoever submitted it) | `approve`: locks the content with its hash |
+| InReview | Approved | Approver (not whoever started the package, nor anyone who ran one of its generations, nor whoever submitted it) | `approve`: locks the content with its hash; and in the same transaction the system step makes and keeps each file the package can have (section 18) |
 | Approved | Released | Investor relations entitled to the client, or Operations | `release` |
 
 **Segregation of duties (SEC-5.6).** A package's figures are the reading of whoever generated it, so preparing a package is starting it or running any of its generations (the change log names each run's person). None of those people overrides its failed checks or approves it. Whoever submitted it does not approve it either, so the hand-over to review is always between two people. One function builds the record the machine reads, for the API and for the static preview (`packageCommandRecord` in `packages/workflows/src/controls-package.ts`: `preparedBy`, `generatedBy`, `submittedBy`), and the table row holds the reviewer apart from all three (migrations 0019 and 0024). A package from before migration 0024 has no submitter on record, and that rule bars nobody on it.
@@ -237,3 +237,14 @@ The machine: name `person_access`, states `Active` and `Inactive`, commands `swi
 Forbidden and tested, exactly two pairs: (Active, `switchPersonOn`) and (Inactive, `switchPersonOff`). Rejection tests: each pair; any other role, the auditor included; switching off yourself; switching off the system actor; no reason. One audit event, `app_user.access_changed`, with the old value, the new value and the reason. Switching a person off takes effect at their next request, because the row is read on every request; that request answers 403 `account-inactive`.
 
 This switch is the product's own and the smaller of two. Who may sign in at all, and with which role, is assigned in the firm's tenant (`docs/05` SEC-4.3) and is never edited here: switching a person on gives them nothing the tenant has not assigned.
+
+## 18. Report files (`rpt.report_file`, decision 0031)
+Designed by decision 0031 and built by the slices of `docs/handoff/spec-report-files.md`: the kept file with its Group A, the review copy with its Group B, the weekly issue and the distribution log with their own groups.
+
+- A file is made only by the system step of an approval or of a weekly issue. No person and no other step writes `rpt.report_file`.
+- A file is made only from content of version 2 or later, only for a basis its template lists, only within the size limit of config. A package that cannot have a file is still approved; the reason is shown on its page (`net_basis`, `content_before_files`, `template_missing`, `too_large`).
+- A kept file is never changed or deleted. It belongs to one approval, and is listed and served only while its content hash and approval time are the package's.
+- A review copy is rendered on request at QAPassed and InReview and is never kept.
+- The distribution log is append-only and only for a Released package's served file.
+
+Forbidden, each with a rejection test: inserting a file for a package that is not Approved, or with another content hash; inserting as any role but the service role; updating or deleting a file; a review copy at Draft, Generated, QAFailed, Approved or Released; a file or a review copy for a net package; any file route for a reader who does not read the package and every position in it (404).

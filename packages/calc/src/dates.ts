@@ -125,6 +125,35 @@ export function addYears(iso: IsoDate, years: number): IsoDate {
   return addMonths(iso, years * 12);
 }
 
+const MONTH_WORDS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/**
+ * A date in words, as a sentence, a page and a file print it (docs/06 section 3): 2025-03-31
+ * gives "Mar 31, 2025". Throws on what is not a date on the calendar; it never prints a guess.
+ */
+export function dateWords(iso: IsoDate): string {
+  const d = parseIso(iso);
+  return `${MONTH_WORDS[d.month - 1] ?? ''} ${d.day}, ${d.year}`;
+}
+
+/** The calendar quarter a date falls in, in words: 2025-06-30 gives "Q2 2025". */
+export function quarterWords(iso: IsoDate): string {
+  return `Q${quarterOf(iso)} ${yearOf(iso)}`;
+}
+
 /** Calendar quarter (1 to 4) of a date. Fiscal calendars that differ are mapped before calling calc. */
 export function quarterOf(iso: IsoDate): number {
   return Math.floor((parseIso(iso).month - 1) / 3) + 1;

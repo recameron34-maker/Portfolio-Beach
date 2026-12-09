@@ -28,6 +28,7 @@ import {
   principal,
   problemDetails,
   realizationOutlookDetail,
+  reportFileBytes,
   sponsorContactList,
   sponsorDetail,
   sponsorInteractionPage,
@@ -39,6 +40,7 @@ import {
   wallList,
   watchlist,
   weeklyReport,
+  WORKBOOK_MEDIA_TYPE,
 } from '@pb/contracts';
 import type { DocumentReviewStatus, ExpectedDocumentStatus, ProblemDetails } from '@pb/contracts';
 import { api, ApiError } from '../api/client.js';
@@ -297,19 +299,17 @@ export function monitoringBoardQuery(filters: MonitoringBoardFilters = {}) {
 }
 
 /**
- * GET /api/v1/monitoring/board/export: the same rows as text/csv, the one read of the API whose
- * body is not JSON, so it bypasses the typed client and parses nothing. The credential travels
- * in the header exactly as every other call (SEC-4.5), which is why the page fetches the text and
- * offers it as a download instead of linking the URL. A failure is the API's problem, as an
- * ApiError, so the page words it the way it words every other refusal.
+ * A read of the API whose body is not JSON (the board's CSV, a kept file), so it bypasses the
+ * typed client. The credential travels in the header exactly as every other call (SEC-4.5),
+ * which is why a page fetches the body and offers it as a download instead of linking the URL.
+ * A failure is the API's problem, as an ApiError, so the page words it the way it words every
+ * other refusal.
  */
-export async function fetchMonitoringExport(filters: MonitoringBoardFilters = {}): Promise<string> {
-  const headers = new Headers({ accept: 'text/csv' });
+async function fetchRaw(path: string, accept: string): Promise<Response> {
+  const headers = new Headers({ accept });
   const credential = getCredential();
   if (credential !== null) headers.set('authorization', `Bearer ${credential}`);
-  const res = await fetch(`/api/v1/monitoring/board/export${monitoringQueryString(filters)}`, {
-    headers,
-  });
+  const res = await fetch(path, { headers });
   if (!res.ok) {
     let problem: ProblemDetails;
     try {
@@ -324,7 +324,29 @@ export async function fetchMonitoringExport(filters: MonitoringBoardFilters = {}
     }
     throw new ApiError(problem);
   }
+  return res;
+}
+
+/** GET /api/v1/monitoring/board/export: the same rows as text/csv, parsed by nothing here. */
+export async function fetchMonitoringExport(filters: MonitoringBoardFilters = {}): Promise<string> {
+  const res = await fetchRaw(
+    `/api/v1/monitoring/board/export${monitoringQueryString(filters)}`,
+    'text/csv',
+  );
   return res.text();
+}
+
+/**
+ * GET /api/v1/report-packages/{id}/files/{code}: the kept file of a package's approval, as the
+ * bytes it was made of (decision 0031, D11). 404 for a package, a file or a position that is not
+ * the reader's.
+ */
+export async function fetchPackageFile(id: string, code: string): Promise<Uint8Array> {
+  const res = await fetchRaw(
+    `/api/v1/report-packages/${encodeURIComponent(id)}/files/${encodeURIComponent(code)}`,
+    WORKBOOK_MEDIA_TYPE,
+  );
+  return reportFileBytes.parse(new Uint8Array(await res.arrayBuffer()));
 }
 
 /* Phase 2 (docs/04 M3, M9): the documents of one position and its realization outlook. */

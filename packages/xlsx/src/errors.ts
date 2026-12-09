@@ -21,12 +21,16 @@ export type WorkbookErrorCode =
   | 'invalid_input';
 
 export class WorkbookError extends Error {
+  /** The cell a writer's refusal is about, so a caller can name it without reading the message. */
+  public readonly at: { sheet: string; cell: string } | undefined;
+
   constructor(
     message: string,
     public readonly code: WorkbookErrorCode,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; at?: { sheet: string; cell: string } },
   ) {
     super(message, options);
     this.name = 'WorkbookError';
+    this.at = options?.at;
   }
 }

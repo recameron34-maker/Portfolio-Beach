@@ -35,6 +35,11 @@ export interface PreviewFetchOptions {
    * import against; null (or left out) when it could not be loaded, and Data > Intake says so.
    */
   book?: PreviewBook | null;
+  /**
+   * Whether the reporting area opens on a package the simulation makes itself (decision 0031,
+   * D34). On unless a test of the gate, which starts from no package, turns it off.
+   */
+  openingPackage?: boolean;
 }
 
 function requestUrl(input: RequestInfo | URL): URL {
@@ -55,6 +60,7 @@ export function createPreviewFetch(
     // A static asset beside the page (a bundled sample export) comes from the network, as every
     // non-API request does.
     fetchAsset: (path) => realFetch(path),
+    opensOnPackage: options.openingPackage ?? true,
   };
   const known = new Set(fixtures.users.filter((u) => u.roles.length > 0).map((u) => u.externalId));
 

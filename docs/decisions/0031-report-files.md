@@ -1,0 +1,109 @@
+# 0031: The files a report package becomes, and the rest of Phase 4
+
+- **Status:** Accepted for the prototype. A design: each decision is built by the slice that `docs/handoff/spec-report-files.md` names for it (S1 to S43, in nine groups, A to I). "As built" is added at the close of each group
+- **Date:** 2026-12-09
+- **Deciders:** repo owner (the roadmap line and the directions of 2026-12-09); the build (every choice below, under the owner's standing instruction of 2026-11-18)
+
+## Context
+
+`docs/09` leaves most of Phase 4 unbuilt: the files a report package becomes, the weekly report's files, what a client package holds, the disclosure library, approved statistics, the distribution log, mover commentary and the reporting views. The specification (`docs/handoff/spec-report-files.md`, section 2) holds the reason and the option set aside for every decision below. This record lists what was decided, one line each. A later group that changes one amends this record in its own record-first slice.
+
+## Decisions
+
+- **D1.** A file is made by deterministic TypeScript writers in the workspace, and one renderer (`packages/report-engine`) serves the API and the static preview.
+- **D2.** Python stays the independent check of a produced file, never the renderer.
+- **D3.** The first file is the Excel workbook of one approved gross client package.
+- **D4.** `@pb/xlsx` gains typed cells, a small closed set of styles, column widths and frozen rows, a layout reader and a second export entry; decision 0011 is amended.
+- **D5.** A file is a pure function of the package's stored content, a template version and the lock, and the content gains what a file prints.
+- **D6.** A template is typed data in `config/report_templates.json`, bound through a closed list of tokens, and a lint refuses free text; `rpt.template` is not a table.
+- **D7.** Until the disclosure library exists, the wording a file prints lives in one config block, by code.
+- **D8.** "Layout lock" and "geometry snapshot" mean three tests on every template version: geometry snapshot, layout lock, token-fill snapshot.
+- **D9.** The change log lives on the package and never in the file.
+- **D10.** A file is made once, at approval, by the system step, and kept in the database (`rpt.report_file`).
+- **D11.** A file is read by whoever may read the package and every position in it; anyone else gets 404.
+- **D12.** A net package gets no file.
+- **D13.** In the static preview the same renderer runs in the browser, and the download is offered two ways.
+- **D14.** No mark of decision 0029 is drawn inside a file; the seal's and the postmark's data are printed in words, and the seal joins the package's page (a seventh placement).
+- **D15.** A file carries a fixed classification line; who took it and when is the audit event, not a stamp in the bytes.
+- **D16.** Money in a workbook is dollars to the cent, as a number; a missing figure is the missing placeholder as text; a date is words.
+- **D17.** Walls apply to a package in two places: reading from Group A, preparing in Group B.
+- **D18.** "Send back with a reason" is one command, `sendBack`, to Draft.
+- **D19.** A review copy lets a person see the file before approving it.
+- **D20.** The client package's contents grow by rule first: golden files for the engine, then totals and since-inception figures as `docs/08` section 14.
+- **D21.** The change log between periods is its own column on the package, shown on the page.
+- **D22.** Word and PowerPoint are two new dependency-free writers on the shared zip and XML layer, each with a layout reader.
+- **D23.** A report override changes one marked element of one package, with a reason, and only while the package is being prepared.
+- **D24.** Which files a client's package becomes is config.
+- **D25.** The disclosure library is `rpt.disclosure`, versioned, with two people.
+- **D26.** An approved statistic is a named query from a closed registry, proposed by one person and approved by another, with an expiry judged twice.
+- **D27.** The product sends nothing; the distribution log is a person's record.
+- **D28.** Mover commentary is drafted by the mock model from approved facts, validated by rule, and decided by a person before a package can be submitted.
+- **D29.** The weekly report becomes files through an issue step: PDF and XLSX, from a frozen row.
+- **D30.** Reporting views are five views that apply the caller's row-level security, proved by a test per role.
+- **D31.** The exit is proved on data that exists: the two missing scenario tags are tags on existing positions, and critical journey 5 runs on the stale valuation case.
+- **D32.** Set aside by the owner's direction of 2026-12-09: no direct-loan section, row type or column in any report, no branch of a report by credit vehicle, no credit statistic, and no view built for a credit or portfolio management team.
+- **D33.** Asked for by the documents and not built here, each with its reason in the specification: net figures, request routing, the consent workflow, the subline section, the accounting tie-out, editing last period's file, the other Reporting agents, a sensitivity label and a per-reader watermark, the Power BI project, more than one currency, an uploaded Office file as a template.
+- **D34.** Two reviews a slice, about 800 changed lines a slice, and the demo first.
+
+## What this changes in earlier records
+
+- **0011:** amended by D4. `writeWorkbook` keeps its signature and its bytes.
+- **0024:** "Still open" item 1 (walls, D17), item 2 (the way back, D18) and how content from before a field existed is read (D5) are closed here.
+- **0027:** the commitment block of a package (its D22) is not designed (D32).
+- **0029:** the Locked seal gains a seventh placement, beside the content hash on the package's page from Approved on (D14).
+
+## Open for the day a tenant exists
+
+A sensitivity label on a generated file and a watermark with the reader and the time (SEC-2.2). Until then: the fixed classification line and the audit event of each download (D15).
+
+## What was read before relying on it
+
+Each slice that the specification's section 4.13 names adds its entry here, with the edition or version it read.
+
+**S2 (`@pb/xlsx`), read on 2026-12-09.** ECMA-376 Office Open XML, 5th edition (Part 1, Fundamentals and Markup Language Reference, December 2016; ISO/IEC 29500), the edition current on the standard's page, read through the element reference published with the Open XML SDK (its 3.0.1 pages for the cell, the column, the pane, the number format, the file version and the application name), and the published page of Excel's specifications and limits.
+
+- A numeric cell is a `c` element with no type (the default is a number) whose `v` holds the number; its `s` is the index of a cell format in the styles part. The writer writes the decimal string as it is, and no `f` element anywhere.
+- A number format that SpreadsheetML builds in is used by its id with no `numFmts` entry. The closed styles use ids 3 (`#,##0`), 4 (`#,##0.00`) and 10 (`0.00%`).
+- A column width is a `col` element (`min`, `max`, `width` in characters of the default font, `customWidth`), at most 255 characters. The writer takes whole characters only.
+- A frozen pane is a `pane` in the sheet view, with `ySplit` as the number of rows in view and `state="frozen"`. A sheet view names a workbook view by its place, so a styled workbook lists one.
+- An application name lives in the extended properties part (`Application`) and in the workbook's optional `fileVersion` (`appName`, `lastEdited`). The writer writes no properties part and no `fileVersion`; a test scans every part for those names and for a date. The zip choices of decision 0011 (stored entries, the fixed date of 1980-01-01) carry over unchanged.
+- A spreadsheet program keeps 15 digits of a number. Built: a number is refused, with its cell's address, when more than 15 digits remain after the leading zeros of the whole part and the trailing zeros of the fraction are dropped. That covers every number of more than 15 significant digits.
+
+Not confirmed, because nothing here can run one: that a desktop spreadsheet program opens the file. The second reader of D2 is the nearest check, in Group D.
+
+**S7 (the kept file), read on 2026-12-09.** The in-process database of the workspace (PGlite 0.6.1), the typed schema layer (drizzle-orm 0.45.4), the server driver (node-postgres 8.23.1), the API framework's own typings (NestJS 12.6.3) and the OpenAPI Specification 3.1.1 (section 4.4.2, "Working with Binary Data", and the Media Type Object's examples).
+
+- The in-process database holds a `bytea` column: a Uint8Array or a Buffer goes in as a parameter and a Uint8Array comes back, byte for byte (run here). The schema layer has no `bytea` column of its own in this version, so the column is a custom type (`bytea` in `packages/db/src/schema/columns.ts`); a test writes 300 bytes through it and reads them back. Base64 text was not needed.
+- node-postgres takes a Buffer as a `bytea` parameter and returns one (its type parser for `bytea`), and a Buffer is a Uint8Array. Read from the driver, not run: no server exists in the prototype.
+- `sha256(bytea)` is built into the database (no extension), and the in-process build has it: its answer equals the one `node:crypto` gives for the same bytes (run here). So the insert guard compares the row's `sha256` with its bytes.
+- The framework answers a byte body from a `StreamableFile` made from a Uint8Array, with the headers set on the response.
+- OpenAPI 3.1 describes a raw binary body by its media type alone: the schema leaves out `type` (and may be left out), and `format: binary` of 3.0 has no effect. The route's success answer is the workbook's media type with an empty schema.
+
+As built in S7: the detail's `fileRefusal` is told as soon as a package has content (the renderer's own check, `fileRefusalOf`, with no render); after an approval that kept no file the renderer is asked again with that approval's lock, so the size is told too. A file's name is the quarter, the basis and the version (`2025-q2-gross-v1.xlsx`), with no client name (D11). The lock's day is the UTC date of the approval time (`fileLockOf`, shared with the preview). Telemetry is three log events with no business content: `report_file.made` (format, code, template version, render time), `report_file.refused` (reason) and `report_file.downloaded`.
+
+**S8 (the download in the preview), read on 2026-12-09.** The HTML Living Standard as last updated on 2026-12-09 (the sandboxing flags of a frame and the source snapshot of a navigation), and the reference pages of MDN for the `iframe` element (modified 2026-10-01) and for `URL.createObjectURL` (modified 2025-07-23).
+
+- A page with no server offers generated bytes as a file by wrapping them in a `Blob`, taking an object URL for it, and clicking an `a` element whose `href` is that URL and whose `download` attribute is the file's name. The URL stays valid until it is revoked, so the helper revokes it once the click has been handed over. `apps/web/src/lib/download.ts` (`downloadBytes`) is the one place that does this; the monitoring export's `downloadText` now calls it.
+- A sandboxed frame carries the sandboxed downloads flag unless its `sandbox` attribute lists `allow-downloads`; with the flag set a navigation does not allow downloading, whether a person clicked the link or script did, and the page is told nothing. So the page words its result as "Download started", never as a file that arrived, and Look inside (S9) shows the same bytes on the page.
+- Not confirmed, because the repository cannot tell: whether the frame the hosted demo runs in lists `allow-downloads`. D13 stands for that reason.
+
+As built in S8: the preview's approval renders the file with the renderer the API is made with (the size limit and the placeholder of config) and holds the bytes with the package in the page's memory; a parity test compares what the session lists and serves with what the shared renderer gives for the same content, templates and lock, by hash. The preview has no separate reporting chunk to measure: the app is one entry chunk and the simulation one shim chunk, and the session log holds both sizes before and after. The simulated package routes now also answer 404 for a package that holds a position behind a wall the reader is outside (the wall half of D11), by the rule the other simulated routes ask a wall with.
+
+As built in S9: Look inside asks the file route for the same bytes Download gets and reads them back on the page with the product's own reader, so it works where a download is not possible, and each such read is on the audit trail as a download. Only the workbook's inflater moved to `apps/web/src/lib/inflate.ts`; the one the simulated PDF reader uses stays in `preview/`. A sheet left open is read anew for whoever takes the page over in the prototype's user switch, under that person's name.
+
+## As built: Group A (2026-12-09)
+
+- Slices S1 to S10 are built: an approved gross package of content version 2 becomes one Excel workbook, made inside the approval's transaction, kept in `rpt.report_file` with its SHA-256, served to whoever reads the package and every position in it, each download audited. The preview keeps and serves the same bytes, and the demo opens on a Released package with its file.
+- Numbers used: migrations 0027 (the wall on reading a package) and 0028 (the kept file), not the 0029 and 0030 the specification's section 7 named: 0026 to 0028 were names of other specifications and never written. The two were first written as 0026 and 0027 and renumbered on 2026-12-09, when issue 41's `0026_relationships.sql` landed on `main` first. `docs/18` section 18, `docs/14` section 14, capability row F13.
+- D16 as built after the review: a client's share of NAV is rounded half up to the cent once, where the snapshot writes it, so the content, its hash, `QA-CLI-01` and the file hold one figure. A cell the writer refuses ends the approval with a 422 (`report-file-not-writable`) that names the cell and never its value; the package stays In review.
+- D6 as built after the review: the lint holds a label to 40 characters whatever the file states, to five words, and refuses the end of a sentence anywhere in it. A short clause with no point is still told from a label only by a person reading the file; the hash of every template version is held by a test, so a change is seen in review.
+- D17 as built after the review: the wall also covers the positions a content's prior release is keyed by, in `pb.content_lines_visible` and in the preview.
+- Left for Group B: with the way back of D18, a file of an earlier approval must stop being read through the package as it is now (the read rule of `rpt.report_file` passes the file of the current approval only, with a matrix case). Not reachable before a package can be sent back.
+
+## SEC IDs affected
+
+SEC-2.1, SEC-2.2, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-5.6, SEC-8.3, SEC-8.6, SEC-9.1, SEC-9.3, SEC-9.5, SEC-9.6, SEC-10.3, SEC-10.5, SEC-11.1, SEC-11.4, SEC-16.2. The specification's section 4.11 says how each is met.
+
+## Verification
+
+Each slice's tests are named in its entry of the specification's section 6. The session log records the output at the close of each group.

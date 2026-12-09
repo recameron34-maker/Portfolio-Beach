@@ -14,6 +14,10 @@ export const OPS_DROP_TEMPLATES = 'PB_OPS_DROP_TEMPLATES';
 export const CLOSING_CHECKLIST = 'PB_CLOSING_CHECKLIST';
 /** config/diligence_templates.json, parsed and checked at startup (DiligenceTemplates from @pb/contracts). */
 export const DILIGENCE_TEMPLATES = 'PB_DILIGENCE_TEMPLATES';
+/** config/report_templates.json, parsed and linted at startup (ReportTemplates from @pb/contracts; decision 0031, D6). */
+export const REPORT_TEMPLATES = 'PB_REPORT_TEMPLATES';
+/** The renderer of a package's files, made at startup from config (PackageFileRenderer of @pb/report-engine; decision 0031, D1 and D5). */
+export const PACKAGE_FILE_RENDERER = 'PB_PACKAGE_FILE_RENDERER';
 /**
  * The made-up people of the stand-in sign-in, for the role switcher's list. The one door to the
  * stand-ins (connections/factories.mock.ts) fills it; it is empty when sign-in is anything else.

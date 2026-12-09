@@ -123,6 +123,13 @@ export const healthReady = z.object({
   status: z.enum(['ok', 'degraded']),
   version: z.string(),
   checks: z.record(z.string(), z.object({ ok: z.boolean(), detail: z.string().optional() })),
+  /**
+   * The report templates loaded at start (config/report_templates.json), by code and version.
+   * Absent from an answer recorded before templates existed.
+   */
+  reportTemplates: z
+    .array(z.object({ code: z.string(), version: z.number().int(), format: z.string() }))
+    .optional(),
 });
 
 export const featureFlag = z.object({

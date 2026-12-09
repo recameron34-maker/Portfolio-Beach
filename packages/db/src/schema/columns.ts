@@ -1,4 +1,4 @@
-import { integer, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { customType, integer, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 /** Standard columns on every table (docs/03 section 1). */
 export const standardColumns = {
@@ -27,3 +27,19 @@ export const approvalColumns = {
 };
 
 import { text } from 'drizzle-orm/pg-core';
+
+/**
+ * Raw bytes (`bytea`). The in-process database hands back a Uint8Array and node-postgres a
+ * Buffer, which is one; both take a Buffer as a parameter (decision 0031, what slice S7 read).
+ */
+export const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+  dataType() {
+    return 'bytea';
+  },
+  toDriver(value) {
+    return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+  },
+  fromDriver(value) {
+    return new Uint8Array(value);
+  },
+});
