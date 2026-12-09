@@ -11,6 +11,7 @@ import {
   lookthroughMapping,
   opsDropTemplates,
   pacingConfig,
+  pacingPlansOffRecord,
   reportTemplates,
 } from '@pb/contracts';
 import type {
@@ -21,7 +22,15 @@ import type {
   PacingConfig,
   ReportTemplates,
 } from '@pb/contracts';
-import { APP_ROLES, createDb, dbConfigFromEnv, migrate } from '@pb/db';
+import {
+  APP_ROLES,
+  SYSTEM_USER_ID,
+  createDb,
+  dbConfigFromEnv,
+  migrate,
+  schema,
+  withUserContext,
+} from '@pb/db';
 import type { DbHandle, FieldCipher } from '@pb/db';
 import {
   lintTemplates,
@@ -74,7 +83,7 @@ export interface Runtime {
   closingChecklist: ClosingChecklist;
   /** config/diligence_templates.json, checked at startup: the tasks per deal type on entering Diligence (docs/04 M7). */
   diligenceTemplates: DiligenceTemplates;
-  /** config/pacing.json, checked at startup: each vehicle's plan by vintage and the exposure target ranges (docs/04 M17). */
+  /** config/pacing.json, checked at startup (each plan's vehicle against the record too): each vehicle's plan by vintage and the exposure target ranges (docs/04 M17). */
   pacing: PacingConfig;
   /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
   reportTemplates: ReportTemplates;
@@ -194,6 +203,41 @@ export function loadDiligenceTemplates(configDir: string): DiligenceTemplates {
 /** config/pacing.json: the plans and the target ranges the pacing view reads (docs/04 M17, docs/08 section 14). */
 export function loadPacingConfig(configDir: string): PacingConfig {
   return loadStrict(configDir, 'pacing.json', pacingConfig);
+}
+
+/**
+ * config/pacing.json, with each plan's vehicle checked against the record: a plan whose vehicle is
+ * not on record stops the process, naming the plan and the vehicle (pacingPlansOffRecord). No
+ * other check at start reads the record; this one reads core.vehicle once, as the system actor
+ * since no person asks, and that holds while the process runs because no route of the API writes
+ * a vehicle (the seed or a load does). A record with no vehicle has no book loaded yet and would
+ * refuse every name, so it is not checked and a warning says so, as for no made-up people.
+ */
+async function loadPacingConfigOnRecord(
+  configDir: string,
+  db: DbHandle,
+  logger: Logger,
+): Promise<PacingConfig> {
+  const pacing = loadPacingConfig(configDir);
+  if (pacing.plans.length === 0) return pacing;
+  const vehicles = await withUserContext(
+    db.db,
+    { userId: SYSTEM_USER_ID, roles: ['service'] },
+    (tx) => tx.select({ name: schema.vehicle.name }).from(schema.vehicle),
+  );
+  if (vehicles.length === 0) {
+    logger.warn(
+      { plans: pacing.plans.length },
+      'no vehicle on record, so the vehicles of the pacing plans were not checked',
+    );
+    return pacing;
+  }
+  const problems = pacingPlansOffRecord(pacing, new Set(vehicles.map((v) => v.name)));
+  if (problems.length > 0)
+    throw new Error(
+      `config file is not valid (pacing.json): ${problems.map((p) => `${p.path}: ${p.message}`).join('; ')}`,
+    );
+  return pacing;
 }
 
 /**
@@ -404,7 +448,7 @@ export async function buildRuntime(
     extractionSchemas,
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
-    pacing: loadPacingConfig(config.PB_CONFIG_DIR),
+    pacing: await loadPacingConfigOnRecord(config.PB_CONFIG_DIR, db, logger),
     reportTemplates: loadReportTemplates(config.PB_CONFIG_DIR),
     packageFileRenderer: loadPackageFileRenderer(config.PB_CONFIG_DIR, definitions),
     weeklyFileRenderer: loadWeeklyFileRenderer(config.PB_CONFIG_DIR, definitions),

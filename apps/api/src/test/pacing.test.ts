@@ -1,3 +1,7 @@
+import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Principal } from '@pb/adapters';
 import { D, pacingByVintage } from '@pb/calc';
@@ -10,7 +14,13 @@ import {
   pacingView,
 } from '@pb/contracts';
 import type { PacingView } from '@pb/contracts';
+import type { DbHandle } from '@pb/db';
+import { createTestDb } from '@pb/db/testing';
 import pacingJson from '../../../../config/pacing.json' with { type: 'json' };
+import { createLogger } from '../common/logging.js';
+import type { Logger } from '../common/logging.js';
+import { buildRuntime } from '../composition.js';
+import { loadConfig } from '../config.js';
 import { DbService } from '../db/db.service.js';
 import { openCommitmentPosition } from '../portfolio/commitment-position.js';
 import { startHarness } from './harness.js';
@@ -19,6 +29,58 @@ import type { Harness } from './harness.js';
 const config = pacingConfig.parse(pacingJson);
 const PROGRAM = 'Beach Primary Program';
 const ACCOUNT = 'Client Gamma Separate Account';
+
+/**
+ * Builds the runtime over a record, with config/pacing.json's plans replaced by the ones given:
+ * null when it starts, else what stopped it.
+ */
+async function startWithPlans(
+  db: DbHandle,
+  plans: readonly unknown[],
+  logger: Logger = createLogger('silent'),
+): Promise<unknown> {
+  const dir = mkdtempSync(join(tmpdir(), 'pb-config-'));
+  cpSync(new URL('../../../../config/', import.meta.url).pathname, dir, { recursive: true });
+  writeFileSync(join(dir, 'pacing.json'), JSON.stringify({ ...pacingJson, plans }));
+  const scratch = mkdtempSync(join(tmpdir(), 'pb-api-'));
+  return buildRuntime(
+    loadConfig({
+      NODE_ENV: 'test',
+      PB_LOG_LEVEL: 'silent',
+      PB_CONFIG_DIR: dir,
+      PB_DOCUMENT_ROOT: join(scratch, 'documents'),
+      PB_ACCOUNTING_ROOT: join(scratch, 'accounting'),
+      PB_DROP_ROOT: join(scratch, 'drops'),
+      PB_MAIL_ROOT: join(scratch, 'mail'),
+    }),
+    { db, logger, mockUsers: [] },
+  ).then(
+    () => null,
+    (error: unknown) => error,
+  );
+}
+
+describe('config/pacing.json at startup, beside the record', () => {
+  it('starts over a record with no vehicle yet, and says the vehicles of the plans were not checked', async () => {
+    const lines: string[] = [];
+    const logger = pino({ level: 'warn' }, { write: (line: string) => void lines.push(line) });
+    const db = await createTestDb();
+    try {
+      expect(await startWithPlans(db, pacingJson.plans, logger)).toBeNull();
+    } finally {
+      await db.close();
+    }
+    const warned = lines
+      .map((line) => JSON.parse(line) as { msg?: string; plans?: number })
+      .filter((line) => line.msg?.includes('pacing plans'));
+    expect(warned).toEqual([
+      expect.objectContaining({
+        plans: pacingJson.plans.length,
+        msg: 'no vehicle on record, so the vehicles of the pacing plans were not checked',
+      }),
+    ]);
+  });
+});
 
 describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () => {
   let h: Harness;
@@ -48,6 +110,20 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
     );
     return rows[0]?.n ?? -1;
   };
+
+  it('refuses to start on a plan whose vehicle is not on record, naming the plan and the vehicle', async () => {
+    // The seeded book holds the vehicle of every committed plan, and a client's own account is a
+    // vehicle like any other.
+    expect(await startWithPlans(h.runtime.db, pacingJson.plans)).toBeNull();
+    const account = { vehicle: ACCOUNT, currency: 'USD', years: { '2021': '9000000.00' } };
+    expect(await startWithPlans(h.runtime.db, [...pacingJson.plans, account])).toBeNull();
+    const typo = { vehicle: 'Beach Primary Programme', currency: 'USD', years: { '2024': '1.00' } };
+    const refusal = await startWithPlans(h.runtime.db, [...pacingJson.plans, typo]);
+    expect(refusal).toBeInstanceOf(Error);
+    expect((refusal as Error).message).toBe(
+      'config file is not valid (pacing.json): plans.1: the vehicle "Beach Primary Programme" is not on record',
+    );
+  });
 
   it('requires authentication, defaults the date to the clock and refuses unknown query keys', async () => {
     await h.http().get('/api/v1/analytics/pacing').expect(401);

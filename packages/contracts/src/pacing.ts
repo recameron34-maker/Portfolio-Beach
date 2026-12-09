@@ -92,6 +92,28 @@ export function pacingPlanFor(config: PacingConfig, vehicleName: string): Pacing
   return entry === undefined ? null : { currency: entry.currency, years: entry.years };
 }
 
+/**
+ * The plans whose vehicle the record does not hold, each named by its place in the file and the
+ * name it gives, as a problem of the file is named; empty when the record holds every one. A plan
+ * meets its vehicle only by the exact name (pacingPlanFor), so a plan under a name the record
+ * lacks would stand beside nothing and never be shown: whoever reads the file refuses it then.
+ */
+export function pacingPlansOffRecord(
+  config: PacingConfig,
+  vehicleNames: ReadonlySet<string>,
+): { path: string; message: string }[] {
+  return config.plans.flatMap((plan, index) =>
+    vehicleNames.has(plan.vehicle)
+      ? []
+      : [
+          {
+            path: `plans.${index}`,
+            message: `the vehicle ${JSON.stringify(plan.vehicle)} is not on record`,
+          },
+        ],
+  );
+}
+
 /*
  * The pacing view (GET /analytics/pacing): what rules 14.1 and 14.2 answer over the commitments
  * and the held NAV the caller may read, beside the plan and the ranges of config. Actuals against
