@@ -7,6 +7,7 @@ export * from './suggestions.js';
 export * from './routes-controls.js';
 export * from './reporting.js';
 export * from './routes-reporting.js';
+export * from './report-templates.js';
 export * from './underwriting.js';
 export * from './routes-underwriting.js';
 export * from './lock.js';

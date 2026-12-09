@@ -15,3 +15,20 @@ export type {
   SnapshotRequest,
   SnapshotSource,
 } from './snapshot.js';
+export {
+  TEMPLATE_STYLES,
+  TEMPLATE_TOKENS,
+  isTemplateToken,
+  lintTemplates,
+  templateKey,
+} from './template.js';
+export type {
+  ReportTemplate,
+  ReportTemplateFile,
+  TemplateBlock,
+  TemplateColumn,
+  TemplateSheet,
+  TemplateToken,
+  TokenKind,
+  TokenRows,
+} from './template.js';

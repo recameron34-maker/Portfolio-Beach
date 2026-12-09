@@ -322,6 +322,9 @@ importers:
       '@pb/calc':
         specifier: workspace:*
         version: link:../calc
+      '@pb/xlsx':
+        specifier: workspace:*
+        version: link:../xlsx
 
   packages/validation:
     dependencies:

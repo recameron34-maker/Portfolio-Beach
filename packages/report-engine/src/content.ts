@@ -38,7 +38,7 @@ export const MARK_DATE_PLACEHOLDER = '{markDate}';
 
 const NOTES_KEY = 'reporting.packageNotes';
 /** The code of the footnote the snapshot writes is the code of its note. */
-const STALE_NOTE: PackageNoteCode = STALE_FOOTNOTE;
+export const STALE_NOTE: PackageNoteCode = STALE_FOOTNOTE;
 
 /**
  * `reporting.packageNotes` as generation reads it: a sentence for every code and for no other.
