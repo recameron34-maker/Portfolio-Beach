@@ -10,7 +10,14 @@
  * headers and footers, a style outside the closed list. Output is deterministic: the same input
  * gives the same bytes. A refusal names the block (and the cell) and never repeats its text.
  */
-import { XML_DECLARATION, isXmlChar } from '@pb/xlsx/opc';
+import {
+  XML_DECLARATION,
+  contentTypesXml,
+  isRecord,
+  isWhole,
+  oneLineProblem as textProblem,
+  relationshipsXml,
+} from '@pb/xlsx/opc';
 import { encodeUtf8, escapeText, writeZip, type ZipWriteEntry } from '@pb/xlsx/package';
 import { DocumentError, type DocumentPosition } from './errors.js';
 import {
@@ -82,10 +89,6 @@ export const MAX_FONT_NAME_LENGTH = 31;
 /** Where a header and a footer would sit, in from the page's edge; the schema asks for both. */
 const HEADER_DISTANCE = 720;
 
-const NS_RELATIONSHIPS_DOCUMENT =
-  'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const NS_PACKAGE_RELATIONSHIPS = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const NS_CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const CONTENT_TYPE_PREFIX = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
 /** The rule of the table: a single thin line above, below and between rows. */
 const RULE = 'w:val="single" w:sz="4" w:space="0" w:color="auto"';
@@ -96,28 +99,6 @@ const CELL_MARGINS =
 
 function refuse(message: string, at?: DocumentPosition): never {
   throw new DocumentError(message, 'invalid_input', at ? { at } : undefined);
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isWhole = (value: unknown, min: number, max: number): value is number =>
-  typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
-
-/** Why a run or a cell cannot hold this as its text, as a plain clause, or null when it can. */
-function textProblem(text: unknown): string | null {
-  if (typeof text !== 'string') return 'is not text';
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.codePointAt(i) ?? 0;
-    if (code >= 0xd800 && code <= 0xdfff) return 'holds a lone surrogate, which is not text';
-    if (code === 0x09 || code === 0x0a || code === 0x0d) {
-      return 'holds a tab or a line break; a new line is a new paragraph';
-    }
-    if (code < 0x20 || code === 0x7f) return 'holds a control character';
-    if (!isXmlChar(code)) return 'holds a character XML does not allow';
-    if (code > 0xffff) i += 1;
-  }
-  return null;
 }
 
 function optionalSwitch(value: unknown, name: string, what: string, at: DocumentPosition): boolean {
@@ -302,23 +283,11 @@ function documentXml(blocks: unknown, page: CheckedPage): string {
   );
 }
 
-const CONTENT_TYPES_XML =
-  `${XML_DECLARATION}<Types xmlns="${NS_CONTENT_TYPES}">` +
-  '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-  '<Default Extension="xml" ContentType="application/xml"/>' +
-  `<Override PartName="/word/document.xml" ContentType="${CONTENT_TYPE_PREFIX}.document.main+xml"/>` +
-  `<Override PartName="/word/styles.xml" ContentType="${CONTENT_TYPE_PREFIX}.styles+xml"/>` +
-  `<Override PartName="/word/settings.xml" ContentType="${CONTENT_TYPE_PREFIX}.settings+xml"/>` +
-  '</Types>';
-
-/** A relationships part; an id is unique within its part, which is all the standard asks. */
-function relationshipsXml(targets: readonly (readonly [type: string, target: string])[]): string {
-  const list = targets.map(
-    ([type, target], i) =>
-      `<Relationship Id="rId${i + 1}" Type="${NS_RELATIONSHIPS_DOCUMENT}/${type}" Target="${target}"/>`,
-  );
-  return `${XML_DECLARATION}<Relationships xmlns="${NS_PACKAGE_RELATIONSHIPS}">${list.join('')}</Relationships>`;
-}
+const CONTENT_TYPES_XML = contentTypesXml([
+  ['/word/document.xml', `${CONTENT_TYPE_PREFIX}.document.main+xml`],
+  ['/word/styles.xml', `${CONTENT_TYPE_PREFIX}.styles+xml`],
+  ['/word/settings.xml', `${CONTENT_TYPE_PREFIX}.settings+xml`],
+]);
 
 /**
  * The settings part holds one setting: Word's own compatibility mode, 15, the value a current
