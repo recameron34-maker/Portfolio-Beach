@@ -139,7 +139,8 @@ describe('pipeline board', () => {
     expect(sourced).toHaveTextContent('No deal lead');
     expect(sourced).toHaveTextContent('-Target not recorded');
 
-    // Closed and Passed: one open table with the card's fields, after the board.
+    // Closed and Passed: one open table with the card's fields, after the board. Closed is the
+    // last stage, so a closed deal's days in stage run from the day it closed.
     const settled = screen.getByRole('table', { name: 'Closed' });
     expect(
       within(settled)
@@ -152,7 +153,7 @@ describe('pipeline board', () => {
       'Deal type',
       'Target',
       'Deal lead',
-      'Days in stage',
+      'Days since close',
     ]);
     // A passed deal is in the pass log below, not among the closed ones.
     expect(within(settled).queryByTestId(`opportunity-row-${OPP_ID.passed}`)).toBeNull();

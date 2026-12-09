@@ -168,7 +168,11 @@ function Column({
   );
 }
 
-/** The closed deals, with the fields of a card, as one open table after the board; the passed ones are the pass log. */
+/**
+ * The closed deals, with the fields of a card, as one open table after the board; the passed ones
+ * are the pass log. Closed is the last stage, so a deal's days in stage are the days since it
+ * closed, and the column says so.
+ */
 function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
   return (
     <>
@@ -183,7 +187,7 @@ function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
               <th>Deal type</th>
               <th className="num">Target</th>
               <th>Deal lead</th>
-              <th className="num">Days in stage</th>
+              <th className="num">Days since close</th>
             </tr>
           </thead>
           <tbody>
