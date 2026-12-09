@@ -171,7 +171,10 @@ describe('Portfolio Beach API', () => {
         .expect(400);
       const problem = problemDetails.parse(res.body);
       expect(problem.errors?.map((e) => e.path).sort()).toEqual(['(root)', 'limit']);
-      expect(JSON.stringify(problem)).not.toContain('500');
+      // The value sent is echoed nowhere; the request id is random and may hold the same digits.
+      const { request_id: requestId, ...told } = problem;
+      expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(JSON.stringify(told)).not.toContain('500');
     });
     it('answers a body that is not JSON with a fixed message, never the text that was sent (SEC-11.4)', async () => {
       const res = await h
