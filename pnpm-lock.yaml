@@ -343,6 +343,9 @@ importers:
       '@pb/pdf':
         specifier: workspace:*
         version: link:../pdf
+      '@pb/pptx':
+        specifier: workspace:*
+        version: link:../pptx
       '@pb/xlsx':
         specifier: workspace:*
         version: link:../xlsx

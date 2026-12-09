@@ -11,6 +11,7 @@
     { "path": "../calc" },
     { "path": "../docx" },
     { "path": "../pdf" },
+    { "path": "../pptx" },
     { "path": "../xlsx" }
   ]
 }

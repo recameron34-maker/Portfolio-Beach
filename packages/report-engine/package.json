@@ -24,6 +24,7 @@
     "@pb/calc": "workspace:*",
     "@pb/docx": "workspace:*",
     "@pb/pdf": "workspace:*",
+    "@pb/pptx": "workspace:*",
     "@pb/xlsx": "workspace:*"
   }
 }

@@ -1,6 +1,17 @@
 import { STYLE_NAMES, TEXT_STYLES, sheetNameProblem } from '@pb/xlsx';
 import type { StyleName } from '@pb/xlsx';
 import { PACKAGE_NOTE_CODES, STALE_NOTE } from './content.js';
+import {
+  BRAND_COLOR_KEYS,
+  DECK_CHARACTER,
+  DECK_COLOR_ROLES,
+  DECK_MIN_ROW,
+  DECK_OPENING_ROWS,
+  boxCharacters,
+  deckCharacters,
+  deckRows,
+} from './deck-page.js';
+import type { DeckSlide } from './deck-page.js';
 import { documentCharacters } from './document-page.js';
 import type { DocumentPage } from './document-page.js';
 import { PDF_FACES, PDF_MAX_CHARACTERS, pdfColumnRoom, pdfWidth } from './pdf-page.js';
@@ -10,8 +21,8 @@ import { WEEKLY_TOKENS } from './weekly-tokens.js';
 /*
  * A report template (decision 0031, D6): typed data of config/report_templates.json, bound to a
  * package's content, or to a weekly issue's, through the closed list of tokens of that content.
- * A template of a package is a workbook or a Word document, and may be made once for each
- * vehicle of the content. Text in a template is a short label only;
+ * A template of a package is a workbook, a Word document or a deck, and may be made once for
+ * each vehicle of the content. Text in a template is a short label only;
  * every sentence a file prints is a note of the content, named here by its code. The lint below
  * is what makes that true of a file on disk: it runs in a test over the shipped file and
  * wherever the file is loaded, and a file with a problem is not used.
@@ -31,7 +42,16 @@ export type TemplateBlock =
   /** The sentence of a note the content cites. */
   | { kind: 'note'; code: string }
   /** A header row and one row for each line of the content its tokens are about. */
-  | { kind: 'table'; freezeHeader?: boolean | undefined; columns: readonly TemplateColumn[] }
+  | {
+      kind: 'table';
+      freezeHeader?: boolean | undefined;
+      columns: readonly TemplateColumn[];
+      /**
+       * On a slide: a bar beside each row, in a frame of its own, as long as the row's share of
+       * the largest figure this token gives. The token is one of the table's money columns.
+       */
+      bar?: { label: string; token: string } | undefined;
+    }
   /** An empty row. */
   | { kind: 'gap' };
 
@@ -49,17 +69,21 @@ export interface ReportTemplate {
   code: string;
   version: number;
   /**
-   * A workbook, a PDF (of a weekly issue only: decision 0031, D29) or a Word document (of a
-   * package only: D22), where a sheet is a section under its name as a heading.
+   * A workbook, a PDF (of a weekly issue only: decision 0031, D29), a Word document (of a
+   * package only: D22), where a sheet is a section under its name as a heading, or a deck (of
+   * a package only), where a sheet is a slide under its name.
    */
-  format: 'xlsx' | 'pdf' | 'docx';
+  format: 'xlsx' | 'pdf' | 'docx' | 'pptx';
   /** The content the template's tokens and notes are drawn from; a package's when none is named. */
   content?: TemplateContent | undefined;
   /** One file for each vehicle of a package's content, from that vehicle's lines alone. */
   per?: 'vehicle' | undefined;
-  /** The page of a document, and the font it names and never embeds. */
+  /** The page of a document, and the font a document or a deck names and never embeds. */
   page?: DocumentPage | undefined;
   font?: string | undefined;
+  /** The slide of a deck, and what it uses each colour for: a key of the brand colours. */
+  slide?: DeckSlide | undefined;
+  colors?: Readonly<Record<string, string>> | undefined;
   title: string;
   bases: readonly ('gross' | 'net')[];
   sheets: readonly TemplateSheet[];
@@ -124,6 +148,8 @@ export const TEMPLATE_TOKENS = {
   'line.endNav': of('lines', 'money'),
   /** The date of the mark the end NAV stands on. */
   'line.markDate': of('lines'),
+  /** How the line's end NAV stands: on a mark of the quarter, on one carried forward, or on none. */
+  'line.markStatus': of('lines'),
   /** The marks of the line's notes, as the notes table numbers them. */
   'line.noteMarks': of('lines'),
   'clientLine.ref': of('clientLines'),
@@ -243,15 +269,21 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
     const vocabulary = VOCABULARIES[content];
     if (content === 'package' && template.format === 'pdf')
       problems.push(`${where}: a template of a package is a workbook or a document`);
-    if (content === 'weekly_issue' && template.format === 'docx')
+    if (content === 'weekly_issue' && (template.format === 'docx' || template.format === 'pptx'))
       problems.push(`${where}: a template of a weekly issue is a workbook or a PDF`);
     if (content !== 'package' && template.per !== undefined)
       problems.push(`${where}: only a template of a package is made for each vehicle`);
     const paged = template.page !== undefined && template.font !== undefined;
     if (template.format === 'docx' && !paged)
       problems.push(`${where}: a document names its page and its font`);
-    if (template.format !== 'docx' && (template.page !== undefined || template.font !== undefined))
+    const fontless = template.format !== 'docx' && template.format !== 'pptx';
+    if (
+      (template.format !== 'docx' && template.page !== undefined) ||
+      (fontless && template.font !== undefined)
+    )
       problems.push(`${where}: only a document names a page or a font`);
+    problems.push(...deckProblems(template).map((p) => `${where}: ${p}`));
+    const slide = template.format === 'pptx' ? template.slide : undefined;
     template.bases.forEach((basis, i) => {
       if (template.bases.indexOf(basis) !== i)
         problems.push(`${where}: the basis ${basis} is listed twice`);
@@ -282,6 +314,8 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
             `${onSheet}: the widths add up to ${characters} characters and the page holds ${room}`,
           );
       }
+      if (slide !== undefined)
+        problems.push(...slideProblems(sheet, slide).map((p) => `${onSheet}: ${p}`));
       let tableSeen = false;
       sheet.blocks.forEach((block, index) => {
         const at = `${onSheet}, block ${index + 1}`;
@@ -302,10 +336,87 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
           problems.push(`${at}: a table follows a field with no gap between`);
         if (template.format === 'pdf')
           problems.push(...pdfLabelProblems(block, sheet).map((p) => `${at}${p}`));
+        if (block.kind === 'table' && block.bar !== undefined && template.format !== 'pptx')
+          problems.push(`${at}: only a deck draws a bar`);
+        if (slide !== undefined) {
+          if (block.kind === 'title' && index > 0)
+            problems.push(`${at}: the title of a slide is its first block`);
+          problems.push(...deckLabelProblems(block, sheet, max).map((p) => `${at}${p}`));
+        }
       });
     }
   }
   return problems;
+}
+
+/** What a deck states of itself: its slide, its font and a brand colour for each use, and nothing else states them. */
+function deckProblems(template: ReportTemplate): string[] {
+  const { slide, colors } = template;
+  if (template.format !== 'pptx')
+    return slide !== undefined || colors !== undefined
+      ? ['only a deck names a slide or colours']
+      : [];
+  if (slide === undefined || colors === undefined || template.font === undefined)
+    return ['a deck names its slide, its font and its colours'];
+  const out: string[] = [];
+  const roles: readonly string[] = DECK_COLOR_ROLES;
+  for (const role of Object.keys(colors))
+    if (!roles.includes(role)) out.push(`"${role}" is not a colour a deck uses`);
+  for (const role of roles) {
+    const key = Object.hasOwn(colors, role) ? colors[role] : undefined;
+    if (key === undefined) out.push(`the colour of ${role} is not named`);
+    else if (!BRAND_COLOR_KEYS.includes(key))
+      out.push(`the colour of ${role} is not a key of the brand colours`);
+  }
+  if (slide.rowHeight < DECK_MIN_ROW)
+    out.push('a row of the slide is lower than a line of body text');
+  return out;
+}
+
+/** The row of a slide's grid a block is on: under the title or the heading, one row a block. */
+export function slideRowOf(sheet: TemplateSheet, block: number): number {
+  return sheet.blocks[0]?.kind === 'title' ? block + 1 : block + DECK_OPENING_ROWS;
+}
+
+/** What a slide asks of a sheet: widths within its margins, and its blocks within its rows. */
+function slideProblems(sheet: TemplateSheet, slide: DeckSlide): string[] {
+  const out: string[] = [];
+  const characters = sheet.columnWidths.reduce((sum, width) => sum + width, 0);
+  const room = deckCharacters(slide);
+  if (characters > room)
+    out.push(`the widths add up to ${characters} characters and the slide holds ${room}`);
+  const rows = deckRows(slide);
+  const taken = slideRowOf(sheet, sheet.blocks.length);
+  const table = sheet.blocks.findIndex((block) => block.kind === 'table');
+  if (taken > rows) out.push(`the blocks take ${taken} rows and the slide holds ${rows}`);
+  else if (table >= 0 && slideRowOf(sheet, table) + 1 >= rows)
+    out.push('the slide leaves no row under the header of its table');
+  return out;
+}
+
+/**
+ * What a deck asks of a block's labels beyond a workbook: a label is one line in its box, and
+ * is never cut. A bar is drawn from a money column of its table, in a width after the columns.
+ */
+function deckLabelProblems(block: TemplateBlock, sheet: TemplateSheet, max: number): string[] {
+  const fits = (label: string, column: number, size: 'body' | 'small'): boolean =>
+    label.length <= boxCharacters((sheet.columnWidths[column] ?? 0) * DECK_CHARACTER, size);
+  const wide = 'the label is wider than its column';
+  if (block.kind === 'field') return fits(block.label, 0, 'body') ? [] : [`: ${wide}`];
+  if (block.kind !== 'table') return [];
+  const out = block.columns.flatMap((column, index) =>
+    fits(column.label, index, 'small') ? [] : [`, column ${index + 1}: ${wide}`],
+  );
+  if (block.bar === undefined) return out;
+  const { bar } = block;
+  const drawn = block.columns.find((column) => column.token === bar.token);
+  if (drawn?.style !== 'money') out.push(': the bar is not drawn from a money column of its table');
+  const label = labelProblem(bar.label, max);
+  if (label !== null) out.push(`, bar: ${label}`);
+  if (sheet.columnWidths.length <= block.columns.length)
+    out.push(': the bar has no width of its own after the columns');
+  else if (!fits(bar.label, block.columns.length, 'small')) out.push(`, bar: ${wide}`);
+  return out;
 }
 
 /**

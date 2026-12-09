@@ -1224,8 +1224,8 @@ export const reportFile = z.object({
   /** The template's code. */
   code: z.string(),
   templateVersion: z.number().int(),
-  /** A workbook, a PDF or a Word document: the formats a writer exists for (REPORT_TEMPLATE_FORMATS). */
-  format: z.enum(['xlsx', 'pdf', 'docx']),
+  /** A workbook, a PDF, a Word document or a deck: the formats a writer exists for (REPORT_TEMPLATE_FORMATS). */
+  format: z.enum(['xlsx', 'pdf', 'docx', 'pptx']),
   /** The template's title; its code when the templates file no longer holds that version. */
   title: z.string(),
   fileName: z.string(),

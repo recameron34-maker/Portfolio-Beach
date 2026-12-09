@@ -302,6 +302,7 @@ describe('the reporting package detail: its files', () => {
     vehicleRef: null,
   };
   const DOCUMENT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
   it('lists each file with its template, its name, its size and the SHA-256 of its bytes', () => {
     expect(reportPackageDetail.parse({ ...draft, files: [file] }).files).toEqual([file]);
@@ -356,7 +357,7 @@ describe('the reporting package detail: its files', () => {
     expect(route?.method).toBe('GET');
     expect(route?.path).toBe('/api/v1/report-packages/{id}/files/{code}');
     expect(route?.roles).toEqual(list?.roles);
-    expect(route?.responseContentType).toEqual([file.mediaType, DOCUMENT]);
+    expect(route?.responseContentType).toEqual([file.mediaType, DOCUMENT, DECK]);
     expect(route?.query).toBe(reportPackageFileQuery);
     expect(route?.idempotent).toBeUndefined();
   });
@@ -377,9 +378,9 @@ describe('the reporting package detail: its files', () => {
     };
     const content =
       doc.paths['/api/v1/report-packages/{id}/files/{code}']?.get?.responses['200']?.content;
-    expect(Object.keys(content ?? {})).toEqual([file.mediaType, DOCUMENT]);
+    expect(Object.keys(content ?? {})).toEqual([file.mediaType, DOCUMENT, DECK]);
     // OpenAPI 3.1.1, section 4.4.2: raw binary has no `type`; the media type says what it is.
-    for (const type of [file.mediaType, DOCUMENT]) {
+    for (const type of [file.mediaType, DOCUMENT, DECK]) {
       const schema = content?.[type]?.schema;
       expect(schema).toEqual({ contentMediaType: type });
       expect(schema).not.toHaveProperty('type');

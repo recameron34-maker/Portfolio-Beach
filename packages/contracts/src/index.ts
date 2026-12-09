@@ -18,6 +18,7 @@ export * from './clearance.js';
 export * from './pacing.js';
 export {
   routePathMatcher,
+  DECK_MEDIA_TYPE,
   DOCUMENT_MEDIA_TYPE,
   PDF_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,

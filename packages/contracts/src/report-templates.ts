@@ -5,14 +5,15 @@ import { reportPackageBasis } from './reporting.js';
  * config/report_templates.json (docs/04 M12 and M14, decision 0031 D6 and D29): the templates
  * a reporting package's files, and a weekly issue's, are made from. A template is typed data, never an Office file: a code, a whole
  * version, a format, the bases it serves and sheets of blocks; a document also names its page
- * and its font, and a template made for each vehicle says so. This contract holds the shape and
+ * and its font, a deck its slide, its font and its colours by the keys of the brand colours,
+ * and a template made for each vehicle says so. This contract holds the shape and
  * refuses a key it does not know, so no free text can sit in a template under another name. The
  * closed lists (tokens, styles, note codes) and the rules on labels and tables are the lint's
  * (lintTemplates of @pb/report-engine), which runs on the parsed file wherever it is loaded.
  */
 
-/** The formats a writer exists for: a workbook, a PDF and a Word document. */
-export const REPORT_TEMPLATE_FORMATS = ['xlsx', 'pdf', 'docx'] as const;
+/** The formats a writer exists for: a workbook, a PDF, a Word document and a PowerPoint deck. */
+export const REPORT_TEMPLATE_FORMATS = ['xlsx', 'pdf', 'docx', 'pptx'] as const;
 
 /** What a template's tokens and notes are drawn from: the content of a package or of a weekly issue. */
 export const REPORT_TEMPLATE_CONTENTS = ['package', 'weekly_issue'] as const;
@@ -35,6 +36,8 @@ export const reportTemplateBlock = z.discriminatedUnion('kind', [
       /** Whether the header row, and every row above it, stays in view. */
       freezeHeader: z.boolean().optional(),
       columns: z.array(reportTemplateColumn).min(1),
+      /** On a slide: a bar beside each row, as long as the row's share of the largest figure of this token. */
+      bar: z.object({ label, token: name }).strict().optional(),
     })
     .strict(),
   z.object({ kind: z.literal('gap') }).strict(),
@@ -63,6 +66,19 @@ export const reportTemplatePage = z
   })
   .strict();
 
+/** A measure of a slide, in English Metric Units: the unit a deck stores (914400 to the inch). */
+const emu = z.number().int().min(0).max(51_206_400);
+
+/** The slide of a deck: its size, its margins and the height of one row of its grid. */
+export const reportTemplateSlide = z
+  .object({
+    width: emu,
+    height: emu,
+    margins: z.object({ top: emu, right: emu, bottom: emu, left: emu }).strict(),
+    rowHeight: emu.min(1),
+  })
+  .strict();
+
 export const reportTemplate = z
   .object({
     code: z.string().regex(/^[a-z][a-z0-9_]*$/),
@@ -74,8 +90,14 @@ export const reportTemplate = z
     per: z.literal('vehicle').optional(),
     /** A document's page; a document names one, and nothing else does (the lint holds both). */
     page: reportTemplatePage.optional(),
-    /** The font a document names and never embeds: a name, at most the 31 characters Word keeps. */
+    /** The font a document or a deck names and never embeds: a name, at most the 31 characters Word keeps. */
     font: z.string().min(1).max(31).optional(),
+    /** A deck's slide; a deck names one, and nothing else does (the lint holds both). */
+    slide: reportTemplateSlide.optional(),
+    /** A deck's colours: what each is used for, to a key of the brand colours. Never a colour itself. */
+    colors: z
+      .record(z.string().min(1), z.string().regex(/^[a-z][A-Za-z]*(\.[A-Za-z0-9]+)?$/))
+      .optional(),
     title: label,
     bases: z.array(reportPackageBasis).min(1),
     sheets: z.array(reportTemplateSheet).min(1),

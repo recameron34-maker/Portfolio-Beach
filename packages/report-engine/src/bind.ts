@@ -1,6 +1,6 @@
 import { dateWords, quarterWords } from '@pb/calc';
 import type { StyledCell, StyledSheetInput, StyledWorkbookInput, TextStyleName } from '@pb/xlsx';
-import { MARK_DATE_PLACEHOLDER } from './content.js';
+import { MARK_DATE_PLACEHOLDER, STALE_NOTE } from './content.js';
 import type { PackageContent } from './content.js';
 import type { QaLine, QaSnapshot } from './qa.js';
 import { NUMBER_STYLE, TEMPLATE_TOKENS, isTemplateToken } from './template.js';
@@ -13,7 +13,8 @@ import type {
   TokensOf,
 } from './template.js';
 import { soleVehicle } from './vehicles.js';
-import { BASIS_WORDS, LABEL_WORDS } from './words.js';
+import { BASIS_WORDS, LABEL_WORDS, MARK_WORDS } from './words.js';
+import type { MarkState } from './words.js';
 
 /*
  * The binder (decision 0031, D6 and D16): a template and the content of a package become the
@@ -114,6 +115,16 @@ const PACKAGE: Readonly<Record<TokensOf<'package'>, (bound: Bound) => Value>> = 
   'lock.approvedOn': (b) => dateWords(b.lock.approvedOn),
 };
 
+/**
+ * How a line's end NAV stands, as the content tells it: no end NAV is no mark; a line the
+ * content footnotes as carried at an earlier mark is carried forward; any other is current.
+ */
+export function markStateOf(content: Pick<QaSnapshot, 'footnotes'>, line: QaLine): MarkState {
+  if (line.endNav === null) return 'none';
+  const carried = content.footnotes.some((f) => f.ref === line.ref && f.code === STALE_NOTE);
+  return carried ? 'carried' : 'current';
+}
+
 const LINE: Readonly<Record<TokensOf<'lines'>, (line: QaLine, bound: Bound) => Value>> = {
   'line.ref': (line) => line.ref,
   'line.company': (line, b) => nameOf(b, line.ref, 'company'),
@@ -125,6 +136,7 @@ const LINE: Readonly<Record<TokensOf<'lines'>, (line: QaLine, bound: Bound) => V
   'line.gainLoss': (line) => line.gainLoss,
   'line.endNav': (line) => line.endNav,
   'line.markDate': (line) => dateOf(line.endNavMarkDate),
+  'line.markStatus': (line, b) => MARK_WORDS[markStateOf(b.content, line)],
   // No note about a line is nothing to print, which is not a missing figure: the cell stays empty.
   'line.noteMarks': (line, b) =>
     b.notes

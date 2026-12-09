@@ -500,6 +500,7 @@ export const FILE_FORMAT_WORDS: Readonly<Record<ReportPackageFile['format'], str
   xlsx: 'Excel workbook',
   pdf: 'PDF',
   docx: 'Word document',
+  pptx: 'PowerPoint deck',
 };
 
 /**

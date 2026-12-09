@@ -364,6 +364,149 @@ describe('lintTemplates, a document', () => {
   });
 });
 
+describe('lintTemplates, a deck', () => {
+  const SLIDE = {
+    width: 12192000,
+    height: 6858000,
+    margins: { top: 457200, right: 609600, bottom: 457200, left: 609600 },
+    rowHeight: 320040,
+  };
+  const COLORS = {
+    text: 'ui.text',
+    muted: 'ui.muted',
+    panel: 'brand.sand',
+    track: 'brand.sand',
+    bar: 'chartSeries.1',
+    markCurrent: 'status.good',
+    markCarried: 'status.watch',
+    markNone: 'chartMuted',
+  };
+  const DECK = { format: 'pptx', slide: SLIDE, font: 'Calibri', colors: COLORS } as const;
+  const BARS: TemplateBlock = {
+    kind: 'table',
+    columns: [
+      { label: 'Investment number', token: 'line.ref', style: 'text' },
+      { label: 'End NAV (USD)', token: 'line.endNav', style: 'money' },
+    ],
+    bar: { label: 'Share of largest', token: 'line.endNav' },
+  };
+  const deck = (blocks: TemplateBlock[], over: Partial<ReportTemplate> = {}): string[] =>
+    lint(blocks, { ...DECK, ...over });
+
+  it('takes a deck of a package with its slide, its font and its colours', () => {
+    expect(deck([{ kind: 'title' }, FIELD, { kind: 'gap' }, TABLE])).toEqual([]);
+    expect(deck([BARS])).toEqual([]);
+    expect(
+      deck([
+        {
+          kind: 'table',
+          columns: [{ label: 'Mark', token: 'line.markStatus', style: 'text' }],
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('refuses a deck without a slide, a font or its colours, those on another format, and a deck of an issue', () => {
+    const says = ['sample_workbook v1: a deck names its slide, its font and its colours'];
+    const { slide: _slide, ...unsized } = DECK;
+    const { font: _font, ...unnamed } = DECK;
+    const { colors: _colors, ...plain } = DECK;
+    expect(lint([FIELD], unsized)).toEqual(says);
+    expect(lint([FIELD], unnamed)).toEqual(says);
+    expect(lint([FIELD], plain)).toEqual(says);
+    expect(lint([FIELD], { slide: SLIDE })).toEqual([
+      'sample_workbook v1: only a deck names a slide or colours',
+    ]);
+    expect(lint([FIELD], { colors: COLORS })).toEqual([
+      'sample_workbook v1: only a deck names a slide or colours',
+    ]);
+    expect(lint([{ kind: 'gap' }], { ...DECK, content: 'weekly_issue' })).toEqual([
+      'sample_workbook v1: a template of a weekly issue is a workbook or a PDF',
+    ]);
+  });
+
+  it('refuses a colour that is no key of the brand, a role it does not know and a role left out', () => {
+    const { bar: _bar, ...short } = COLORS;
+    expect(deck([FIELD], { colors: { ...COLORS, bar: '4C72D9' } })).toEqual([
+      'sample_workbook v1: the colour of bar is not a key of the brand colours',
+    ]);
+    expect(deck([FIELD], { colors: { ...COLORS, glow: 'ui.text' } })).toEqual([
+      'sample_workbook v1: "glow" is not a colour a deck uses',
+    ]);
+    expect(deck([FIELD], { colors: short })).toEqual([
+      'sample_workbook v1: the colour of bar is not named',
+    ]);
+  });
+
+  it('refuses columns wider than the slide, and a row lower than a line of body text', () => {
+    // The slide keeps 10972800 EMU between its margins: 123 characters of 88900.
+    const sheets = (columnWidths: number[]) => [{ name: 'Cover', columnWidths, blocks: [FIELD] }];
+    expect(deck([], { sheets: sheets([20, 103]) })).toEqual([]);
+    expect(deck([], { sheets: sheets([20, 104]) })).toEqual([
+      'sample_workbook v1, sheet Cover: the widths add up to 124 characters and the slide holds 123',
+    ]);
+    expect(deck([FIELD], { slide: { ...SLIDE, rowHeight: 274319 } })).toEqual([
+      'sample_workbook v1: a row of the slide is lower than a line of body text',
+    ]);
+  });
+
+  it('refuses a title below the top of its slide, more rows than the slide holds, and a table with no row under its header', () => {
+    expect(deck([FIELD, { kind: 'title' }])).toEqual([
+      'sample_workbook v1, sheet Cover, block 2: the title of a slide is its first block',
+    ]);
+    // 18 rows: two of the heading, then 16 blocks at most, or 14 above a table.
+    const gaps = (count: number): TemplateBlock[] =>
+      Array.from({ length: count }, (): TemplateBlock => ({ kind: 'gap' }));
+    expect(deck(gaps(16))).toEqual([]);
+    expect(deck(gaps(17))).toEqual([
+      'sample_workbook v1, sheet Cover: the blocks take 19 rows and the slide holds 18',
+    ]);
+    expect(deck([...gaps(14), TABLE])).toEqual([]);
+    expect(deck([...gaps(15), TABLE])).toEqual([
+      'sample_workbook v1, sheet Cover: the slide leaves no row under the header of its table',
+    ]);
+  });
+
+  it('refuses a label wider than its box: a label is never cut', () => {
+    const sheets = (columnWidths: number[], blocks: TemplateBlock[]) => [
+      { name: 'Cover', columnWidths, blocks },
+    ];
+    const long: TemplateBlock = {
+      kind: 'field',
+      label: 'Content hash (SHA-256)',
+      token: 'lock.contentHash',
+    };
+    expect(deck([], { sheets: sheets([25, 40], [long]) })).toEqual([]);
+    expect(deck([], { sheets: sheets([24, 40], [long]) })).toEqual([
+      'sample_workbook v1, sheet Cover, block 1: the label is wider than its column',
+    ]);
+    // A header is small text: a column of 17 characters holds the 17 of this one.
+    expect(deck([], { sheets: sheets([17, 20], [TABLE]) })).toEqual([]);
+    expect(deck([], { sheets: sheets([16, 20], [TABLE]) })).toEqual([
+      'sample_workbook v1, sheet Cover, block 1, column 1: the label is wider than its column',
+    ]);
+  });
+
+  it('holds a bar to a deck, to a money column of its table and to a width of its own', () => {
+    expect(lint([BARS])).toEqual([
+      'sample_workbook v1, sheet Cover, block 1: only a deck draws a bar',
+    ]);
+    expect(deck([{ ...BARS, bar: { label: 'Share', token: 'line.ref' } }])).toEqual([
+      'sample_workbook v1, sheet Cover, block 1: the bar is not drawn from a money column of its table',
+    ]);
+    expect(deck([{ ...BARS, bar: { label: 'Share', token: 'line.gainLoss' } }])).toEqual([
+      'sample_workbook v1, sheet Cover, block 1: the bar is not drawn from a money column of its table',
+    ]);
+    const sheets = [{ name: 'Cover', columnWidths: [20, 40], blocks: [BARS] }];
+    expect(deck([], { sheets })).toEqual([
+      'sample_workbook v1, sheet Cover, block 1: the bar has no width of its own after the columns',
+    ]);
+    expect(deck([{ ...BARS, bar: { label: 'The share. Of what', token: 'line.endNav' } }])).toEqual(
+      ['sample_workbook v1, sheet Cover, block 1, bar: the label holds the end of a sentence'],
+    );
+  });
+});
+
 describe('the template versions on record', () => {
   it('each template version has the hash on record', () => {
     const found = Object.fromEntries(

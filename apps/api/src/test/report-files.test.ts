@@ -7,6 +7,7 @@ import { REPORTING_ROUTES, problemDetails, reportPackageDetail } from '@pb/contr
 import type { ReportPackageDetail } from '@pb/contracts';
 import {
   DOCX_MEDIA_TYPE,
+  PPTX_MEDIA_TYPE,
   XLSX_MEDIA_TYPE,
   contentVehicles,
   fileLockOf,
@@ -279,7 +280,7 @@ describe('reporting packages: the kept file', () => {
     expect(bytes.subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004');
     // The contract names the media type the route answers.
     const route = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}'));
-    expect(route?.responseContentType).toEqual([XLSX_MEDIA_TYPE, DOCX_MEDIA_TYPE]);
+    expect(route?.responseContentType).toEqual([XLSX_MEDIA_TYPE, DOCX_MEDIA_TYPE, PPTX_MEDIA_TYPE]);
   });
 
   it('a download writes one audit event with code, format, SHA-256 and size, and no content', async () => {

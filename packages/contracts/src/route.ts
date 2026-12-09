@@ -18,9 +18,16 @@ export const PDF_MEDIA_TYPE = 'application/pdf';
 export const DOCUMENT_MEDIA_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
+/** The media type of a PowerPoint deck (.pptx): the body of a route that serves one. */
+export const DECK_MEDIA_TYPE =
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
 /** The media types a kept file can have. */
 export type FileMediaType =
-  typeof WORKBOOK_MEDIA_TYPE | typeof PDF_MEDIA_TYPE | typeof DOCUMENT_MEDIA_TYPE;
+  | typeof WORKBOOK_MEDIA_TYPE
+  | typeof PDF_MEDIA_TYPE
+  | typeof DOCUMENT_MEDIA_TYPE
+  | typeof DECK_MEDIA_TYPE;
 
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
