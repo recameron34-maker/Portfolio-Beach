@@ -368,7 +368,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
           </p>
         ) : null}
       </Card>
-      <PassLog board={page.items} />
+      <PassLog />
       <WorkflowSpec
         machine={dealStageMachine}
         title="Deal stages"

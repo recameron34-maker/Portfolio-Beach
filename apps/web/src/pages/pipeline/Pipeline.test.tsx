@@ -259,13 +259,58 @@ describe('pipeline board', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
-  it('says so when no deal has been passed, and asks for no search then', async () => {
+  it('says so when no deal has been passed', async () => {
     const live = opportunityBoardRows().filter((r) => r.stage !== 'Passed');
-    mockApi(routes(['viewer'], { [PIPE_PATHS.board]: ok(opportunityPageFixture(live)) }));
+    mockApi(
+      routes(['viewer'], {
+        [PIPE_PATHS.board]: ok(opportunityPageFixture(live)),
+        '/api/v1/opportunities': ok(opportunityPageFixture([])),
+      }),
+    );
     renderWithQuery(<PipelinePage />);
     const log = await screen.findByTestId('pass-log');
-    expect(within(log).getByText('No deal has been passed')).toBeInTheDocument();
+    expect(await within(log).findByText('No deal has been passed')).toBeInTheDocument();
     expect(within(log).queryByRole('textbox', { name: 'Deal or company' })).toBeNull();
+  });
+
+  it('reads the passed deals themselves, never the page the board loaded', async () => {
+    registerTaxonomyLabels(taxonomyFixture().domains.flatMap((d) => d.terms));
+    const live = opportunityBoardRows().filter((r) => r.stage !== 'Passed');
+    const passed = opportunityBoardRows().filter((r) => r.stage === 'Passed');
+    // The board's first page holds only deals in flight, and more deals exist past it.
+    mockApi(
+      routes(['viewer'], {
+        [PIPE_PATHS.board]: ok(opportunityPageFixture(live, 'next')),
+        '/api/v1/opportunities': ok(opportunityPageFixture(passed)),
+      }),
+    );
+    renderWithQuery(<PipelinePage />);
+    const log = await screen.findByTestId('pass-log');
+    expect(await within(log).findByTestId(`pass-log-row-${OPP_ID.passed}`)).toBeInTheDocument();
+    expect(within(log).queryByText('No deal has been passed')).toBeNull();
+    expect(within(log).getByText('1 of 1 passed deal')).toBeInTheDocument();
+    // The choices are those of the passed deals, though the board's page holds none of them.
+    await userEvent.click(within(log).getByRole('combobox', { name: 'Sponsor' }));
+    expect(
+      await screen.findByRole('option', { name: 'Kelpwood Capital Partners' }, TIMEOUT),
+    ).toBeInTheDocument();
+    cleanup();
+    vi.restoreAllMocks();
+
+    // More passed deals than one read holds: no total is stated, and the note says more exist.
+    mockApi(
+      routes(['viewer'], {
+        [PIPE_PATHS.board]: ok(opportunityPageFixture(live)),
+        '/api/v1/opportunities': ok(opportunityPageFixture(passed, 'next')),
+      }),
+    );
+    renderWithQuery(<PipelinePage />);
+    const long = await screen.findByTestId('pass-log');
+    expect(await within(long).findByTestId('pass-log-truncated')).toBeInTheDocument();
+    expect(within(long).queryByText(/of \d+ passed deal/)).toBeNull();
+    expect(within(long).getByTestId('pass-log-choices')).toHaveTextContent(
+      'The sponsors and reasons offered are those of the first 1 passed deal.',
+    );
   });
 
   it('lets the deal team start a new opportunity and names the role others need', async () => {

@@ -160,7 +160,7 @@ export function passLogSearch(f: PassLogFilters): OpportunitySearch {
 }
 
 /**
- * What the pass log offers to search by, from the passed deals on the board: how many there are,
+ * What the pass log offers to search by, from the passed deals it read: how many there are,
  * their sponsors once each by name, and the reason codes on record by label. A sponsor the reader
  * may not read keeps the name the API gave it ("Not visible") and is still a choice by its id.
  */

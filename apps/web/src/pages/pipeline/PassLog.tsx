@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
-import type { OpportunityBoardRow, OpportunityRow } from '@pb/contracts';
+import type { OpportunityRow } from '@pb/contracts';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Card, EmptyState, Field, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
@@ -57,19 +57,23 @@ function Rows({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
 /**
  * The pass log (docs/04 M5, decision 0033): every passed deal the reader may see, with its reason
  * code and the day it was passed, searched by deal or company name, sponsor, reason and a range of
- * pass dates. The search travels in the route's query, so it reads every passed deal and not only
- * the page the board loaded; the sponsors and reasons offered are the ones on record among the
- * passed deals of the board. The note of a pass is on the deal, one click away.
+ * pass dates. Everything here is read from the passed deals themselves, through the route, never
+ * from the page the board loaded: whether any deal was passed, how many, the sponsors and reasons
+ * offered (one read of every passed deal) and what a search finds (the same read, with the search
+ * in its query). The note of a pass is on the deal, one click away.
  */
-export function PassLog({ board }: { board: readonly OpportunityBoardRow[] }): ReactNode {
+export function PassLog(): ReactNode {
   const [filters, setFilters] = useState<PassLogFilters>(PASS_LOG_EMPTY);
-  const options = passLogOptions(board);
-  const none = options.passed === 0;
+  // Every passed deal, unsearched: with no search set, the read below is this one, asked once.
+  const all = useQuery(opportunitiesQuery({ stage: 'Passed' }));
   const found = useQuery({
     ...opportunitiesQuery({ stage: 'Passed', ...passLogSearch(filters) }),
     placeholderData: keepPreviousData,
-    enabled: !none,
   });
+  const options = passLogOptions(all.data?.items ?? []);
+  const none = all.data !== undefined && options.passed === 0;
+  // More passed deals than one read holds: their number is not known, so none is stated.
+  const more = all.data !== undefined && all.data.nextCursor !== null;
   const set = (patch: Partial<PassLogFilters>): void => setFilters((f) => ({ ...f, ...patch }));
   const sponsor = options.sponsors.find((s) => s.id === filters.sponsorId);
   const searching = Object.values(passLogSearch(filters)).some((v) => v !== undefined);
@@ -78,7 +82,7 @@ export function PassLog({ board }: { board: readonly OpportunityBoardRow[] }): R
     <Card testId="pass-log">
       <SectionHeader
         aside={
-          none || found.data === undefined
+          none || more || all.data === undefined || found.data === undefined
             ? undefined
             : `${rows.length} of ${plural(options.passed, 'passed deal')}`
         }
@@ -185,6 +189,12 @@ export function PassLog({ board }: { board: readonly OpportunityBoardRow[] }): R
             <p className="pb-meta pb-pipe-note" data-testid="pass-log-truncated">
               Showing the first {rows.length} passed deals that match; narrow the search to see the
               rest.
+            </p>
+          ) : null}
+          {more ? (
+            <p className="pb-meta pb-pipe-note" data-testid="pass-log-choices">
+              The sponsors and reasons offered are those of the first{' '}
+              {plural(options.passed, 'passed deal')}.
             </p>
           ) : null}
         </>
