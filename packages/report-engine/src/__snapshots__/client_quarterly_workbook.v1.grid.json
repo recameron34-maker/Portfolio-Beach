@@ -1,0 +1,128 @@
+[
+  {
+    "name": "Cover",
+    "rows": [
+      ["Quarterly report"],
+      [],
+      ["Client", "Harbor Light Pension Plan"],
+      ["Period", "Q2 2025"],
+      ["Period end", "Jun 30, 2025"],
+      ["As of", "Aug 9, 2025"],
+      ["Basis", "Gross"],
+      ["Status", "Final"],
+      ["Version", "1"],
+      ["Positions", "4"],
+      [],
+      [
+        "Content hash (SHA-256)",
+        "5b1f0c6e9a4d27f3880e1c5a7d92b64f0e3a1c8d7b6f5e4d3c2b1a0f9e8d7c6b"
+      ],
+      ["Approved on", "Aug 12, 2025"],
+      [],
+      ["Highly Confidential: client data, prepared for the client named in this package."],
+      ["These figures are gross of fees and carry."]
+    ]
+  },
+  {
+    "name": "Positions",
+    "rows": [
+      [
+        "Investment number",
+        "Company",
+        "Vehicle",
+        "Sponsor",
+        "Begin NAV (USD)",
+        "Contributions (USD)",
+        "Distributions (USD)",
+        "Gain or loss (USD)",
+        "End NAV (USD)",
+        "Mark date",
+        "Notes"
+      ],
+      [
+        "INV-0101",
+        "Cobalt Reef Holdings",
+        "Harbor Co-Invest Fund I",
+        "Tidewater Capital",
+        "12450950.25",
+        "250000.00",
+        "0",
+        "1310499.75",
+        "14011450.00",
+        "Jun 30, 2025"
+      ],
+      [
+        "INV-0102",
+        "Juniper Vale Group",
+        "Harbor Co-Invest Fund I",
+        "Longshore Partners",
+        "8300000.00",
+        "0",
+        "125000.50",
+        "0",
+        "8174999.50",
+        "Mar 28, 2025",
+        "1"
+      ],
+      [
+        "INV-0103",
+        "Saltmarsh Logistics",
+        "Harbor Continuation Fund II",
+        "Tidewater Capital",
+        "-",
+        "5000000.00",
+        "0",
+        "150000.00",
+        "5150000.00",
+        "Jun 30, 2025",
+        "2"
+      ],
+      [
+        "INV-0104",
+        "Pinecrest Diagnostics",
+        "Harbor Continuation Fund II",
+        "Longshore Partners",
+        "2750000.00",
+        "0",
+        "0",
+        "-",
+        "-",
+        "-",
+        "3"
+      ]
+    ]
+  },
+  {
+    "name": "Client share",
+    "rows": [
+      ["Investment number", "Company", "Ownership (share of vehicle)", "Share of NAV (USD)"],
+      ["INV-0101", "Cobalt Reef Holdings", "0.25", "3502862.5"],
+      ["INV-0102", "Juniper Vale Group", "0.25", "2043749.875"],
+      ["INV-0103", "Saltmarsh Logistics", "0.1", "515000"]
+    ]
+  },
+  {
+    "name": "Notes",
+    "rows": [
+      ["Mark", "Investment number", "Company", "Note"],
+      [
+        "1",
+        "INV-0102",
+        "Juniper Vale Group",
+        "Carried at the mark of Mar 28, 2025, rolled forward for cash flows since."
+      ],
+      [
+        "2",
+        "INV-0103",
+        "Saltmarsh Logistics",
+        "New this quarter: the position was entered in the quarter, so it has no begin NAV."
+      ],
+      [
+        "3",
+        "INV-0104",
+        "Pinecrest Diagnostics",
+        "Not calculable: no locked mark on or before the end of the quarter."
+      ]
+    ]
+  }
+]

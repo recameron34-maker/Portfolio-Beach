@@ -37,3 +37,19 @@ export type {
 export { bindTemplate, fileNotes } from './bind.js';
 export type { FileContent, FileLock, FileNote, FileWords } from './bind.js';
 export { BASIS_WORDS, LABEL_WORDS } from './words.js';
+export { workbookGeometry } from './geometry.js';
+export type { GeometryCell, SheetGeometry, TableGeometry, WorkbookGeometry } from './geometry.js';
+export {
+  FILE_REFUSALS,
+  XLSX_MEDIA_TYPE,
+  packageFileRenderer,
+  parseFileMaxBytes,
+} from './render.js';
+export type {
+  FileRefusal,
+  PackageFileRenderer,
+  RenderResult,
+  RenderSettings,
+  RenderedFile,
+  StoredContent,
+} from './render.js';
