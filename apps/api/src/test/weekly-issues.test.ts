@@ -395,6 +395,72 @@ describe('weekly issues', () => {
     await get('ops.one', `${ISSUES}/00000000-0000-4000-8000-000000000000`).expect(404);
   });
 
+  describe("once a notice in an issue is read through a client's separate account", () => {
+    // A date of its own, so the versions of the other dates stand as the tests around count them.
+    const AS_OF = '2025-05-14';
+    const OUTSIDE = ['viewer', 'ir.one', 'admin.one'];
+    let kept: WeeklyIssueDetail;
+    let commitmentId = '';
+    beforeAll(async () => {
+      const entitled = h.dataset.users.find((u) => u.externalId === 'ir.two');
+      // Written as the database owner: the seed holds no notice on a separate account.
+      const planted = await h.runtime.db.query<{ commitment_id: string }>(
+        `insert into mon.capital_notice (notice_type, vehicle_id, commitment_id, issue_date, due_date, amount)
+         select 'notice_type.capital_call', c.vehicle_id, c.id, $2::date - 7, $2::date + 7, 2500000
+         from core.commitment c where c.client_id = $1::uuid and c.position_id is null
+         order by c.id limit 1 returning commitment_id`,
+        [entitled?.clientIds[0], AS_OF],
+      );
+      commitmentId = planted[0]?.commitment_id ?? '';
+      kept = weeklyIssueDetail.parse((await issue('ops.one', { asOf: AS_OF }).expect(201)).body);
+    });
+
+    it('the issue holds the notice, which names no position, and keeps both files', () => {
+      expect(commitmentId).not.toBe('');
+      const keyed = kept.report.capitalActivity.filter((n) => n.commitmentId === commitmentId);
+      expect(keyed).toHaveLength(1);
+      expect(keyed[0]).toMatchObject({ investmentNumber: null, amount: '2500000.00' });
+      expect(kept.files.map((f) => f.format).sort()).toEqual(['pdf', 'xlsx']);
+    });
+
+    it('a reader who is not entitled to the client gets 404 for the issue and both files, and still has the live page', async () => {
+      const downloads =
+        "select count(*)::int as n from audit.event where action = 'weekly_report.file_download'";
+      const before = await count(downloads);
+      for (const who of OUTSIDE) {
+        const refused = await get(who, `${ISSUES}/${kept.id}`).expect(404);
+        expect(problemDetails.parse(refused.body).detail, who).toBe('Issued report not found');
+        expect(await listed(who), who).not.toContain(kept.id);
+        for (const format of ['xlsx', 'pdf']) {
+          const file = await download(who, kept.id, format).expect(404);
+          expect(file.headers['content-type'], who).toContain('application/problem+json');
+        }
+        // The live page is theirs as before, and holds no notice of that commitment.
+        const live = weeklyReport.parse((await get(who, `${LIVE}?asOf=${AS_OF}`).expect(200)).body);
+        expect(
+          live.capitalActivity.filter((n) => n.commitmentId === commitmentId),
+          who,
+        ).toEqual([]);
+        // An issue with no such notice is still theirs.
+        expect(await listed(who), who).toContain(first.id);
+      }
+      expect(await count(downloads)).toBe(before);
+    });
+
+    it('a reader entitled to the client, or who reads every client, reads the issue and its files', async () => {
+      for (const who of ['ir.two', 'audit.one', 'deal.one']) {
+        const read = weeklyIssueDetail.parse(
+          (await get(who, `${ISSUES}/${kept.id}`).expect(200)).body,
+        );
+        expect(read, who).toEqual(kept);
+        for (const file of kept.files) {
+          const res = await download(who, kept.id, file.format).expect(200);
+          expect(sha256(res.body as Buffer), who).toBe(file.sha256);
+        }
+      }
+    });
+  });
+
   describe('once a position of the issue is behind a wall', () => {
     beforeAll(async () => {
       // Every signed-in reader of the open positions reads the issue until then.

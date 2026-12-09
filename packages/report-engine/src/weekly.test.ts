@@ -23,6 +23,19 @@ const position = (ref: string, over: Partial<WeeklyPosition> = {}): WeeklyPositi
   ...over,
 });
 
+const COMMITMENT = '50000000-0000-4000-8000-0000000000b2';
+const OTHER_COMMITMENT = '50000000-0000-4000-8000-0000000000a1';
+/** A notice as the content builder reads it: the position it names, or the commitment it is read through. */
+const notice = (
+  investmentNumber: string | null,
+  commitmentId: string | null = null,
+  sponsorFundName: string | null = investmentNumber === null ? 'Skerry Growth Fund II' : null,
+): WeeklyReportSource['capitalActivity'][number] => ({
+  investmentNumber,
+  commitmentId,
+  sponsorFundName,
+});
+
 interface Report extends WeeklyReportSource {
   preparedFor: string;
   summary: { nav: string | null };
@@ -37,7 +50,7 @@ const report = (over: Partial<Report> = {}): Report => ({
   positions: [position('INV-0101'), position('INV-0102'), position('INV-0103', { held: false })],
   movers: [{ investmentNumber: 'INV-0102' }],
   staleValuations: [{ investmentNumber: 'INV-0101' }],
-  capitalActivity: [{ investmentNumber: 'INV-0103' }, { investmentNumber: null }],
+  capitalActivity: [notice('INV-0103'), notice(null, COMMITMENT)],
   footnotes: ['Figures are gross, before fees and carry.'],
   ...over,
 });
@@ -82,10 +95,34 @@ describe('the content of a weekly issue', () => {
     for (const over of [
       { movers: [outside] },
       { staleValuations: [outside] },
-      { capitalActivity: [outside] },
+      { capitalActivity: [notice('INV-0999')] },
     ])
       expect(() => build(report(over))).toThrow(
         'the weekly report names INV-0999 and does not list it among its positions',
+      );
+  });
+
+  it('lists the commitments its notices are read through, once each, so client entitlement decides who reads it', () => {
+    expect(build(report()).commitments).toEqual([COMMITMENT]);
+    // A notice that names a position and shows nothing of a commitment adds none.
+    expect(build(report({ capitalActivity: [notice('INV-0103')] })).commitments).toEqual([]);
+    // One that names a position and the fund of a commitment shows what that commitment holds.
+    const both = build(
+      report({
+        capitalActivity: [
+          notice(null, COMMITMENT),
+          notice('INV-0103', OTHER_COMMITMENT, 'Skerry Growth Fund II'),
+          notice(null, COMMITMENT),
+        ],
+      }),
+    );
+    expect(both.commitments).toEqual([OTHER_COMMITMENT, COMMITMENT]);
+  });
+
+  it('refuses a notice that is read through a commitment and does not name it', () => {
+    for (const unnamed of [notice(null), notice('INV-0103', null, 'Skerry Growth Fund II')])
+      expect(() => build(report({ capitalActivity: [unnamed] }))).toThrow(
+        'the weekly report holds a notice that is read through a commitment it does not name',
       );
   });
 

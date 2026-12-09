@@ -4,13 +4,16 @@
 -- the content, its hash, how many positions it holds of how many are on record, who issued it
 -- and when. A row is never changed or deleted; a second issue of a date is a new version. It
 -- is read by whoever reads every position its content lists (pb.content_lines_visible, the wall
--- of migration 0027), whatever their role: the live page stays each reader's own. Its files are
+-- of migration 0027) and every commitment a notice in it is read through
+-- (pb.content_commitments_visible: a separate account follows its client, SEC-5.2, SEC-5.4),
+-- whatever their role: the live page stays each reader's own. Its files are
 -- kept in rpt.report_file beside a package's (one table keeps every made file), by the system
 -- step alone. It has no history table: a row that cannot change has no history.
 -- Rollback note: drop the issue branch of rpt.guard_report_file and of the two policies of
 -- rpt.report_file as migration 0028 wrote them, drop index rpt.report_file_issue_code, the
 -- check report_file_one_owner and the column weekly_issue_id, set package_id not null again,
--- then drop table rpt.weekly_issue and function rpt.guard_weekly_issue().
+-- then drop table rpt.weekly_issue and functions rpt.guard_weekly_issue(),
+-- pb.weekly_issue_visible(uuid) and pb.content_commitments_visible(jsonb).
 
 create table rpt.weekly_issue (
   id uuid primary key default gen_random_uuid(),
@@ -56,6 +59,24 @@ begin
     raise exception 'a weekly issue holds as many positions as its content lists as held'
       using errcode = 'P0001';
   end if;
+  -- A notice names a position, which is a line, or is read through a commitment; one that
+  -- names a commitment's fund shows what that commitment holds. Either way the commitment is
+  -- listed, so the read policy asks it of every reader (SEC-5.2, SEC-5.4).
+  if new.content->'commitments' is null
+      or jsonb_typeof(new.content->'commitments') <> 'array' then
+    raise exception 'a weekly issue lists the commitments its notices are read through: the content has no commitments'
+      using errcode = 'P0001';
+  end if;
+  if new.content #> '{report,capitalActivity}' is not null and (
+      jsonb_typeof(new.content #> '{report,capitalActivity}') <> 'array'
+      or exists (
+        select 1 from jsonb_array_elements(new.content #> '{report,capitalActivity}') as notice
+        where (notice->>'investmentNumber' is null or notice->>'sponsorFundName' is not null)
+          and (notice->>'commitmentId' is null
+            or not (new.content->'commitments') ? (notice->>'commitmentId')))) then
+    raise exception 'a weekly issue lists the commitments its notices are read through: a notice in the content is read through a commitment it does not list'
+      using errcode = 'P0001';
+  end if;
   return new;
 end $$;
 create trigger guard_issue before insert on rpt.weekly_issue
@@ -71,13 +92,33 @@ grant select, insert on rpt.weekly_issue to pb_app;
 alter table rpt.weekly_issue enable row level security;
 alter table rpt.weekly_issue force row level security;
 
--- Read by whoever reads every position in it (SEC-5.3), signed in under any role.
+-- True when every commitment a content lists is one the caller reads. The clause runs under
+-- the caller's own row-level security on core.commitment, so client entitlement and the wall on
+-- a commitment's position apply once, in one place, as pb.content_lines_visible does for lines.
+-- Anything else fails closed: no list, a list that is not one, an id that is no commitment.
+create or replace function pb.content_commitments_visible(content jsonb) returns boolean
+language sql stable as $$
+  select case
+    when content is null or jsonb_typeof(content->'commitments') is distinct from 'array' then false
+    else not exists (
+      select 1
+      from jsonb_array_elements(content->'commitments') as named
+      where not exists (
+        select 1 from core.commitment c where c.id::text = named #>> '{}'))
+  end
+$$;
+
+-- Read by whoever reads every position in it (SEC-5.3) and every commitment a notice in it is
+-- read through (SEC-5.2, SEC-5.4), signed in under any role. The system actor, which keeps the
+-- files and numbers the versions, reads every issue: it reads walled positions (migration
+-- 0008) and holds no client entitlement, as it reads every package (migration 0027).
 create policy read_lines on rpt.weekly_issue for select to pb_app
-  using (pb.current_user_id() is not null and pb.content_lines_visible(content));
+  using (pb.current_user_id() is not null and pb.content_lines_visible(content)
+    and (pb.has_role('service') or pb.content_commitments_visible(content)));
 -- Issued by operations, in the issuer's own name, holding only what the issuer reads.
 create policy issue_report on rpt.weekly_issue for insert to pb_app
   with check (pb.has_role('operations') and issued_by = pb.current_user_id()
-    and pb.content_lines_visible(content));
+    and pb.content_lines_visible(content) and pb.content_commitments_visible(content));
 
 create or replace function pb.weekly_issue_visible(issue_id uuid) returns boolean
 language sql stable as $$

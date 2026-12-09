@@ -1243,6 +1243,11 @@ export type ReportFile = z.infer<typeof reportFile>;
 export const weeklyIssueContent = z.object({
   contentVersion: z.literal(1),
   lines: z.array(weeklyPosition),
+  /**
+   * Every commitment a notice of the report is read through, or names the fund of: whoever
+   * reads the issue reads each of them, so a client's separate account stays its client's.
+   */
+  commitments: z.array(uuid),
   /** The sentence of each note the issue's files print, as config worded it at the issue. */
   notes: z.array(z.object({ code: z.enum(['classification']), text: z.string() })),
   report: weeklyReport.omit({ positions: true }),

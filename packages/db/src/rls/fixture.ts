@@ -147,6 +147,9 @@ export const ids = {
   // position too.
   weeklyIssueOpen: 'c0000000-0000-4000-8000-00000000000d',
   weeklyIssueWalled: 'c0000000-0000-4000-8000-00000000000e',
+  // A third, of an earlier date: it lists the separate account commitment of Client Beta, which
+  // a notice in it is read through, and holds the open position alone.
+  weeklyIssueClient: 'c0000000-0000-4000-8000-00000000000f',
   /** A second notice on the open investment with no ticket yet, so a ticket can be drafted on it. */
   capitalNoticeOpenDistribution: 'b0000000-0000-4000-8000-00000000001a',
   // The review fixes (migration 0014): a quarter-end exception about each change request (CR-QE-01),
@@ -277,16 +280,24 @@ export const FIXTURE_ISSUE = {
   periodEnd: '2024-06-30',
   contentHash: createHash('sha256').update('fixture weekly issue content').digest('hex'),
   issuedAt: '2024-08-09T16:00:00Z',
+  /** The date and the issue time of the issue that lists a client's commitment. */
+  clientAsOf: '2024-08-02',
+  clientIssuedAt: '2024-08-02T16:00:00Z',
 } as const;
 
-/** The content of a weekly issue that holds the positions named, as JSON text for SQL. */
+/**
+ * The content of a weekly issue that holds the positions named, as JSON text for SQL, with the
+ * commitments its notices are read through (none unless given).
+ */
 export function fixtureIssueContent(
   refs: readonly string[],
   over: Partial<Record<'asOf' | 'periodEnd', string>> = {},
+  commitments: readonly string[] = [],
 ): string {
   return JSON.stringify({
     contentVersion: 1,
     lines: refs.map((ref) => ({ ref, held: true })),
+    commitments,
     report: { asOf: FIXTURE_ISSUE.asOf, periodEnd: FIXTURE_ISSUE.periodEnd, ...over },
   });
 }
@@ -451,7 +462,8 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.reportFileWalledA}', '${ids.packageApprovedWalledA}', ${fixtureFileValues('2023-q2-gross-v1.xlsx')});
     insert into rpt.weekly_issue (id, as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values
       ('${ids.weeklyIssueOpen}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.issuedAt}'),
-      ('${ids.weeklyIssueWalled}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 2, '${fixtureIssueContent(['INV-0001', 'INV-0002'])}', '${FIXTURE_ISSUE.contentHash}', 2, 2, '${u.operations2}', '2024-08-09T17:00:00Z');
+      ('${ids.weeklyIssueWalled}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 2, '${fixtureIssueContent(['INV-0001', 'INV-0002'])}', '${FIXTURE_ISSUE.contentHash}', 2, 2, '${u.operations2}', '2024-08-09T17:00:00Z'),
+      ('${ids.weeklyIssueClient}', '${FIXTURE_ISSUE.clientAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'], { asOf: FIXTURE_ISSUE.clientAsOf }, [ids.commitmentSmaB])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.clientIssuedAt}');
     insert into ops.data_exception (id, source, entity, entity_id, rule_id, expected, actual, severity, state) values
       ('${ids.exceptionOpenChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestOpen}', 'CR-QE-01', 'Applied by 2024-09-30', 'Submitted', 'exception_severity.medium', 'open'),
       ('${ids.exceptionWalledChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestWalled}', 'CR-QE-01', 'Applied by 2024-09-30', 'Routed', 'exception_severity.medium', 'open');

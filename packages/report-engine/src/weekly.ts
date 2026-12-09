@@ -30,7 +30,15 @@ export interface WeeklyReportSource {
   positions: readonly WeeklyPosition[];
   movers: readonly { investmentNumber: string }[];
   staleValuations: readonly { investmentNumber: string }[];
-  capitalActivity: readonly { investmentNumber: string | null }[];
+  /**
+   * A notice names a position, or is read through a commitment (a fund commitment, or a
+   * client's separate account) whose fund it then names.
+   */
+  capitalActivity: readonly {
+    investmentNumber: string | null;
+    commitmentId: string | null;
+    sponsorFundName: string | null;
+  }[];
 }
 
 /**
@@ -80,6 +88,12 @@ export interface WeeklyIssueContent<R extends WeeklyReportSource = WeeklyReportS
   /** Every position the report names, by number. */
   lines: WeeklyPosition[];
   /**
+   * Every commitment a notice of the report is read through, or names the fund of, by id. A
+   * client's separate account follows its client, so whoever reads the issue reads every one
+   * of them (SEC-5.2, SEC-5.4): a commitment adds no line, and the lines alone would not say.
+   */
+  commitments: string[];
+  /**
    * The sentence of each note the issue's files print, as config worded it on the day of the
    * issue: the content hash covers every word a file prints (decision 0031, D5 and D15).
    */
@@ -89,8 +103,26 @@ export interface WeeklyIssueContent<R extends WeeklyReportSource = WeeklyReportS
 }
 
 /**
+ * The commitments the notices of a report show something of: a notice that names no position
+ * is read through its commitment, and one that names a fund shows what a commitment holds.
+ */
+function commitmentsNamed(notices: WeeklyReportSource['capitalActivity']): string[] {
+  const named = new Set<string>();
+  for (const notice of notices) {
+    if (notice.investmentNumber !== null && notice.sponsorFundName === null) continue;
+    if (notice.commitmentId === null)
+      throw new Error(
+        'the weekly report holds a notice that is read through a commitment it does not name',
+      );
+    named.add(notice.commitmentId);
+  }
+  return [...named].sort();
+}
+
+/**
  * The content of an issue of one report. Throws when the report names a position it does not
  * list, or lists one twice: an issue whose lines missed a position would be read past its wall.
+ * The same holds for a commitment a notice is read through: it is listed, or the issue is not made.
  */
 export function buildWeeklyIssueContent<R extends WeeklyReportSource>(
   report: R,
@@ -111,6 +143,7 @@ export function buildWeeklyIssueContent<R extends WeeklyReportSource>(
   return {
     contentVersion: WEEKLY_CONTENT_VERSION,
     lines: [...positions].sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)),
+    commitments: commitmentsNamed(report.capitalActivity),
     notes: WEEKLY_NOTE_CODES.map((code) => ({ code, text: settings.notes[code] })),
     report: rest,
   };

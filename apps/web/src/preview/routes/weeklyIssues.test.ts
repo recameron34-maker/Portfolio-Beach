@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, weeklyIssueDetail, weeklyIssueList, weeklyReport } from '@pb/contracts';
-import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
+import type { CommitmentList, WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
 import { PDF_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
 import {
   buildWeeklyIssueContent,
@@ -85,10 +85,94 @@ const reportFor = (name: string, refs: readonly string[]): WeeklyReport => ({
   calcVersion: '0.1.0',
 });
 
-/** The world of the other preview tests, with each reader's own weekly report recorded. */
-function fixtures(): PreviewFixtures {
+/** A separate account commitment of one client, and the notice read through it. */
+const SEPARATE_ACCOUNT = '50000000-0000-4000-8000-0000000000c1';
+const accountNotice: WeeklyReport['capitalActivity'][number] = {
+  id: '70000000-0000-4000-8000-0000000000c1',
+  noticeType: 'notice_type.capital_call',
+  state: 'Received',
+  vehicleId: '30000000-0000-4000-8000-0000000000c1',
+  vehicleName: 'Test Separate Account',
+  investmentId: null,
+  investmentNumber: null,
+  companyName: null,
+  commitmentId: SEPARATE_ACCOUNT,
+  sponsorFundName: 'Skerry Growth Fund II',
+  issueDate: AS_OF,
+  dueDate: AS_OF,
+  amount: '2500000.00',
+  currency: 'USD',
+  split: {},
+  scenarioTag: null,
+  settledAmount: null,
+  daysToDue: 0,
+  rowVersion: 1,
+};
+/** The list of commitments a reader of every client is answered: the separate account is in it. */
+const commitmentsWithAccount: CommitmentList = {
+  asOf: AS_OF,
+  items: [
+    {
+      id: SEPARATE_ACCOUNT,
+      vehicleId: accountNotice.vehicleId,
+      vehicleName: accountNotice.vehicleName,
+      vehicleType: 'vehicle_type.sma',
+      sponsorId: '10000000-0000-4000-8000-0000000000c1',
+      sponsorName: 'Skerry Capital',
+      sponsorFundId: '20000000-0000-4000-8000-0000000000c1',
+      sponsorFundName: 'Skerry Growth Fund II',
+      vintage: 2022,
+      strategy: null,
+      clientName: 'Client Gamma Insurance',
+      amount: '10000000.00',
+      called: null,
+      distributed: null,
+      recallable: null,
+      unfunded: null,
+      commitmentDate: '2022-03-31',
+      positionId: null,
+      investmentNumber: null,
+      nav: null,
+      navDate: null,
+      markReason: null,
+    },
+  ],
+  totals: { amount: '10000000.00', called: null, distributed: null, unfunded: null },
+  calcVersion: '0.1.0',
+};
+
+/**
+ * The world of the other preview tests, with each reader's own weekly report recorded. With
+ * `account`, the second operator's report holds a notice read through a client's separate
+ * account, and the list of commitments recorded for the readers of every client holds that
+ * account; a viewer's and a platform admin's lists do not.
+ */
+function fixtures(account = false): PreviewFixtures {
   const world = generatedWorld(book, walledId);
   const outside = onRecord.filter((ref) => ref !== WALLED);
+  const record = (who: string, path: string, body: unknown): void => {
+    const key = `${path}-${who}`;
+    world.bodies[key] = JSON.stringify(body);
+    world.responses[getKey(who, path)] = {
+      status: 200,
+      contentType: 'application/json',
+      body: key,
+    };
+  };
+  if (account) {
+    record(USERS.ops2.externalId, LIVE, {
+      ...reportFor(USERS.ops2.displayName, outside),
+      capitalActivity: [accountNotice],
+    });
+    for (const reader of [USERS.ops2, USERS.deal, USERS.head])
+      record(reader.externalId, '/api/v1/commitments', commitmentsWithAccount);
+    for (const reader of [USERS.viewer, USERS.admin])
+      record(reader.externalId, '/api/v1/commitments', {
+        ...commitmentsWithAccount,
+        items: [],
+        totals: { amount: null, called: null, distributed: null, unfunded: null },
+      });
+  }
   for (const [user, refs] of [
     [USERS.ops, outside],
     [USERS.viewer, outside],
@@ -110,7 +194,7 @@ interface Session {
   f: typeof fetch;
   state: PreviewState;
 }
-function session(): Session {
+function session(account = false): Session {
   const state = createPreviewState();
   let ids = 0;
   const env = {
@@ -119,7 +203,7 @@ function session(): Session {
   };
   // The tests of the gate start from no issue: the one the area opens on has its own test.
   return {
-    f: createPreviewFetch(fixtures(), never, { env, state, book, openingPackage: false }),
+    f: createPreviewFetch(fixtures(account), never, { env, state, book, openingPackage: false }),
     state,
   };
 }
@@ -231,6 +315,29 @@ describe('weekly issues in the preview', () => {
     expect(await listed(f, USERS.dealWall.externalId)).toEqual([inside.id]);
     // Versions count every issue of the date, read or not.
     expect(issued(await issue(f, USERS.ops.externalId)).version).toBe(2);
+  });
+
+  it("a reader who does not read a client's separate account gets 404 for an issue whose notice is read through it, and for both files", async () => {
+    const { f } = session(true);
+    const kept = issued(await issue(f, USERS.ops2.externalId));
+    expect(kept.report.capitalActivity.map((n) => n.commitmentId)).toEqual([SEPARATE_ACCOUNT]);
+    expect(kept.files.map((file) => file.format).sort()).toEqual(['pdf', 'xlsx']);
+    // The position lines are every reader's: the commitment alone decides (SEC-5.2, SEC-5.4).
+    // A viewer and a platform admin read no client; the first operator has no recorded list.
+    for (const who of [USERS.viewer, USERS.admin, USERS.ops]) {
+      const refused = await read(f, who.externalId, kept.id);
+      expect(refused.status, who.externalId).toBe(404);
+      expect(problemOf(refused)).toEqual({ code: 'not-found', detail: 'Issued report not found' });
+      expect(await listed(f, who.externalId)).toEqual([]);
+      for (const format of ['xlsx', 'pdf'])
+        expect((await fileOf(f, who.externalId, filePath(kept.id, format))).status).toBe(404);
+    }
+    expect((await send(f, USERS.viewer.externalId, 'GET', LIVE)).status).toBe(200);
+    for (const who of [USERS.ops2, USERS.deal, USERS.head]) {
+      expect(weeklyIssueDetail.parse((await read(f, who.externalId, kept.id)).json)).toEqual(kept);
+      expect(await listed(f, who.externalId)).toEqual([kept.id]);
+      expect((await fileOf(f, who.externalId, filePath(kept.id, 'pdf'))).status).toBe(200);
+    }
   });
 
   it('an unknown issue is not found, and an issue is recorded in the activity with no content', async () => {

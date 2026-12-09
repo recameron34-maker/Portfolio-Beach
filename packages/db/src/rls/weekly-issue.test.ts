@@ -93,6 +93,7 @@ describe('rpt.weekly_issue', () => {
     await refused('operations', insert({ held: 1, onRecord: 0 }), /check constraint/);
     const notHeld = JSON.stringify({
       contentVersion: 1,
+      commitments: [],
       lines: [
         { ref: 'INV-0001', held: false },
         { ref: 'INV-0001', held: true },
@@ -142,15 +143,92 @@ describe('rpt.weekly_issue', () => {
     }
   });
 
+  it('lists the commitments its notices are read through, and holds only those its issuer reads', async () => {
+    const withNotice = (commitments: readonly string[], notice: Record<string, unknown>): string =>
+      JSON.stringify({
+        contentVersion: 1,
+        lines: [{ ref: 'INV-0001', held: true }],
+        commitments,
+        report: {
+          asOf: FIXTURE_ISSUE.asOf,
+          periodEnd: FIXTURE_ISSUE.periodEnd,
+          capitalActivity: [notice],
+        },
+      });
+    const keyed = { investmentNumber: null, commitmentId: ids.commitmentSmaB };
+    await refused(
+      'operations',
+      insert({ content: fixtureIssueContent(['INV-0001']).replace('"commitments":[],', '') }),
+      /lists the commitments/,
+    );
+    // A notice read through a commitment, or one that names a commitment's fund, lists it.
+    await refused(
+      'operations',
+      insert({ content: withNotice([], keyed) }),
+      /commitment it does not list/,
+    );
+    await refused(
+      'operations',
+      insert({
+        content: withNotice([], {
+          investmentNumber: 'INV-0001',
+          commitmentId: ids.commitmentSmaB,
+          sponsorFundName: 'Fixture Fund',
+        }),
+      }),
+      /commitment it does not list/,
+    );
+    await refused(
+      'operations',
+      insert({ content: withNotice([], { investmentNumber: null, commitmentId: null }) }),
+      /commitment it does not list/,
+    );
+    // Operations read every client, so the separate account of Client Beta is theirs to issue.
+    await rolledBack('operations', async (tx) => {
+      await tx.execute(sql.raw(insert({ content: withNotice([ids.commitmentSmaB], keyed) })));
+    });
+    // The commitment that names the walled fund position is not: its issuer is outside the wall.
+    await refused(
+      'operations',
+      insert({ content: fixtureIssueContent(['INV-0001'], {}, [ids.commitmentFundWalled]) }),
+      /row-level security/,
+    );
+    // Nor is an id that is no commitment, or a list that is not one of ids.
+    await refused(
+      'operations',
+      insert({ content: fixtureIssueContent(['INV-0001'], {}, [ids.investment1]) }),
+      /row-level security/,
+    );
+    await refused(
+      'operations',
+      insert({
+        content: fixtureIssueContent(['INV-0001']).replace('"commitments":[]', '"commitments":[7]'),
+      }),
+      /row-level security/,
+    );
+  });
+
+  /** Who reads the separate account commitment of Client Beta: every client's readers, and the system step. */
+  const READS_CLIENT: readonly ActorName[] = [
+    'deal_team',
+    'operations',
+    'approver',
+    'auditor',
+    'wall_member(deal_team)',
+    'service',
+  ];
   for (const name of ACTOR_NAMES) {
     const inside = name === 'wall_member(deal_team)' || name === 'service';
-    it(`${name} reads the issue of open positions and ${inside ? 'reads' : 'does not read'} the one that holds a walled position`, async () => {
+    const entitled = READS_CLIENT.includes(name);
+    it(`${name} reads the issue of open positions, ${inside ? 'reads' : 'does not read'} the one that holds a walled position and ${entitled ? 'reads' : 'does not read'} the one that lists a commitment of Client Beta`, async () => {
       const seen = await withUserContext(handle.db, contextOf(name), (tx) =>
-        tx.select({ id: weeklyIssue.id }).from(weeklyIssue).orderBy(weeklyIssue.version),
+        tx.select({ id: weeklyIssue.id }).from(weeklyIssue).orderBy(weeklyIssue.id),
       );
-      expect(seen.map((row) => row.id)).toEqual(
-        inside ? [ids.weeklyIssueOpen, ids.weeklyIssueWalled] : [ids.weeklyIssueOpen],
-      );
+      expect(seen.map((row) => row.id)).toEqual([
+        ids.weeklyIssueOpen,
+        ...(inside ? [ids.weeklyIssueWalled] : []),
+        ...(entitled ? [ids.weeklyIssueClient] : []),
+      ]);
     });
   }
 
@@ -218,12 +296,30 @@ describe('rpt.weekly_issue', () => {
 
     // Planted by the owner connection, as the fixture plants the issue itself.
     let walledFile = '';
+    let clientFile = '';
     beforeAll(async () => {
       const planted = await handle.query<{ id: string }>(
         `${file(ids.weeklyIssueWalled, { lockedAt: '2024-08-09T17:00:00Z' })} returning id`,
       );
       walledFile = planted[0]?.id ?? '';
+      const client = await handle.query<{ id: string }>(
+        `${file(ids.weeklyIssueClient, { lockedAt: FIXTURE_ISSUE.clientIssuedAt })} returning id`,
+      );
+      clientFile = client[0]?.id ?? '';
     });
+    for (const name of ACTOR_NAMES) {
+      const entitled = READS_CLIENT.includes(name);
+      it(`${name} ${entitled ? 'reads' : 'does not read'} the file of the issue that lists a commitment of Client Beta`, async () => {
+        const seen = await withUserContext(handle.db, contextOf(name), (tx) =>
+          tx
+            .select({ id: reportFile.id })
+            .from(reportFile)
+            .where(eq(reportFile.weeklyIssueId, ids.weeklyIssueClient)),
+        );
+        expect(clientFile).not.toBe('');
+        expect(seen.map((row) => row.id)).toEqual(entitled ? [clientFile] : []);
+      });
+    }
     for (const name of ACTOR_NAMES) {
       const inside = name === 'wall_member(deal_team)' || name === 'service';
       it(`${name} ${inside ? 'reads' : 'does not read'} the file of the issue that holds a walled position`, async () => {

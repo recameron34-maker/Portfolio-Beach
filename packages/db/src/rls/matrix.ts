@@ -172,9 +172,13 @@ export const READ_MATRIX: Record<string, Row> = {
   // The weekly issue (the weekly issue migration, decision 0031 D29): the weekly report as its issuer read
   // it, read by whoever reads every position in it and by no role in particular. Two issues of
   // one date: every actor reads the open position, so every actor reads the first; the second
-  // holds the walled position too and stays inside the wall. No history table: a row never
-  // changes. Neither issue has a file in the fixture, so rpt.report_file counts as before.
-  'rpt.weekly_issue': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  // holds the walled position too and stays inside the wall. A third lists the separate account
+  // commitment of Client Beta, which a notice in it is read through: whoever reads that
+  // commitment reads it (SEC-5.2, SEC-5.4), so a viewer, investor relations (A) and a platform
+  // admin do not; the system actor, which keeps the files, reads every issue. No history
+  // table: a row never changes. No issue has a file in the fixture, so rpt.report_file counts
+  // as before.
+  'rpt.weekly_issue': row(1, 2, 2, 2, 1, 1, 2, 3, 3),
   // Their history is read by operations, approvers and the auditor, and nobody else. A
   // package's history holds every snapshot it ever showed, so investor relations entitled to
   // the client, who read the package itself, do not read its past images, and neither does the

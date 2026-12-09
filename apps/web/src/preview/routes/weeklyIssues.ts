@@ -1,4 +1,4 @@
-import { canonicalJson, weeklyIssueBody, weeklyReport } from '@pb/contracts';
+import { canonicalJson, commitmentList, weeklyIssueBody, weeklyReport } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyIssueList, WeeklyIssueSummary } from '@pb/contracts';
 import {
   FileNotWritableError,
@@ -37,6 +37,7 @@ import { previewRenderSettings, previewReportTemplates } from './reportPackages.
  */
 
 const LIVE = '/api/v1/reports/weekly';
+const COMMITMENTS = '/api/v1/commitments';
 const NOT_FOUND = 'Issued report not found';
 const FILE_NOT_FOUND = 'Report file not found';
 
@@ -105,16 +106,25 @@ const detailOf = (sim: SimWeeklyIssue): WeeklyIssueDetail => ({
 });
 
 /**
- * Whether the credential reads every position the issue lists (the select policy of
- * rpt.weekly_issue, pb.content_lines_visible). A number the book does not know is not readable.
+ * Whether the credential reads the issue (the select policy of rpt.weekly_issue): every
+ * position it lists (pb.content_lines_visible) and every commitment a notice in it is read
+ * through (pb.content_commitments_visible), so a client's separate account stays its client's
+ * (SEC-5.2, SEC-5.4). A commitment is the reader's when their own recorded list of commitments
+ * holds it, which the API answered under their row-level security. A number the book does not
+ * know, or a commitment no recording of the reader holds, is not readable.
  */
-function linesVisible(ctx: SimContext, credential: string, sim: SimWeeklyIssue): boolean {
+function issueVisible(ctx: SimContext, credential: string, sim: SimWeeklyIssue): boolean {
   const idOf = new Map<string, string>();
   for (const inv of ctx.book?.investments ?? []) idOf.set(inv.investmentNumber, inv.id);
-  return sim.content.lines.every((line) => {
+  const lines = sim.content.lines.every((line) => {
     const id = idOf.get(line.ref);
     return id !== undefined && canOpen(ctx, credential, id);
   });
+  if (!lines || sim.content.commitments.length === 0) return lines;
+  const read = new Set(
+    ctx.recordings.read(credential, COMMITMENTS, commitmentList)?.items.map((c) => c.id),
+  );
+  return sim.content.commitments.every((id) => read.has(id));
 }
 
 /** POST /api/v1/reports/weekly/issues: operations issue the report they read. */
@@ -205,7 +215,7 @@ export const weeklyIssuesRoute = defineSimRoute({
     await openWeekly(ctx);
     const list: WeeklyIssueList = {
       items: [...ctx.state.weeklyIssues.values()]
-        .filter((sim) => linesVisible(ctx, req.credential, sim))
+        .filter((sim) => issueVisible(ctx, req.credential, sim))
         .sort((a, b) => (a.asOf === b.asOf ? b.version - a.version : a.asOf < b.asOf ? 1 : -1))
         .map(summaryOf),
     };
@@ -222,7 +232,7 @@ export const weeklyIssueRoute = defineSimRoute({
   handle: async (req, ctx) => {
     await openWeekly(ctx);
     const sim = ctx.state.weeklyIssues.get(req.params.id ?? '');
-    if (sim === undefined || !linesVisible(ctx, req.credential, sim))
+    if (sim === undefined || !issueVisible(ctx, req.credential, sim))
       return problem(404, 'not-found', NOT_FOUND, { instance: req.url.pathname, simulated: true });
     return jsonResponse(200, detailOf(sim), { simulated: true });
   },
@@ -242,7 +252,7 @@ export const weeklyIssueFileRoute = defineSimRoute({
     await openWeekly(ctx);
     const sim = ctx.state.weeklyIssues.get(req.params.id ?? '');
     const file =
-      sim === undefined || !linesVisible(ctx, req.credential, sim)
+      sim === undefined || !issueVisible(ctx, req.credential, sim)
         ? undefined
         : sim.files.find((f) => f.format === req.params.format);
     if (sim === undefined || file === undefined)

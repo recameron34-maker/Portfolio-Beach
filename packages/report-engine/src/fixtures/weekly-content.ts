@@ -16,6 +16,8 @@ export type FixtureContent = WeeklyIssueContent<Report>;
 
 const FUND_ONE = 'Harbor Co-Invest Fund I';
 const FUND_TWO = 'Harbor Continuation Fund II';
+/** The commitment the changed fixture's fund notice is read through. */
+const FUND_COMMITMENT = '50000000-0000-4000-8000-0000000000c4';
 const CLASSIFICATION = {
   code: 'classification' as const,
   text: 'Highly Confidential: internal report, prepared for the investment team.',
@@ -33,6 +35,7 @@ export const FIXED_ISSUE: FixtureContent = {
     { ref: 'INV-0103', companyName: 'Cinder Peak Software', vehicleName: FUND_TWO, held: true },
     { ref: 'INV-0104', companyName: 'Dunmore Health', vehicleName: FUND_TWO, held: false },
   ],
+  commitments: [],
   notes: [CLASSIFICATION],
   report: {
     asOf: '2025-07-11',
@@ -111,6 +114,7 @@ export const FIXED_ISSUE: FixtureContent = {
         vehicleName: FUND_ONE,
         investmentNumber: 'INV-0101',
         companyName: 'Alder Lane Foods',
+        commitmentId: null,
         sponsorFundName: null,
         issueDate: '2025-07-01',
         dueDate: '2025-07-15',
@@ -124,6 +128,7 @@ export const FIXED_ISSUE: FixtureContent = {
         vehicleName: FUND_TWO,
         investmentNumber: 'INV-0104',
         companyName: 'Dunmore Health',
+        commitmentId: null,
         sponsorFundName: null,
         issueDate: '2025-06-20',
         dueDate: '2025-06-27',
@@ -163,6 +168,7 @@ export const CHANGED_ISSUE: FixtureContent = {
     { ref: 'INV-0106', companyName: 'Fernhill Education', vehicleName: FUND_ONE, held: true },
     { ref: 'INV-0107', companyName: 'Greyfriars Marine', vehicleName: FUND_ONE, held: false },
   ],
+  commitments: [FUND_COMMITMENT],
   notes: [CLASSIFICATION],
   report: {
     asOf: '2025-10-10',
@@ -247,6 +253,7 @@ export const CHANGED_ISSUE: FixtureContent = {
         vehicleName: FUND_ONE,
         investmentNumber: 'INV-0107',
         companyName: 'Greyfriars Marine',
+        commitmentId: null,
         sponsorFundName: null,
         issueDate: '2025-10-02',
         dueDate: '2025-10-16',
@@ -260,6 +267,7 @@ export const CHANGED_ISSUE: FixtureContent = {
         vehicleName: 'Harbor Primary Fund III',
         investmentNumber: null,
         companyName: null,
+        commitmentId: FUND_COMMITMENT,
         sponsorFundName: 'Juniper Growth Partners IV',
         issueDate: '2025-10-06',
         dueDate: '2025-10-20',
@@ -273,6 +281,7 @@ export const CHANGED_ISSUE: FixtureContent = {
         vehicleName: FUND_TWO,
         investmentNumber: 'INV-0105',
         companyName: 'Eastgate Packaging',
+        commitmentId: null,
         sponsorFundName: null,
         issueDate: '2025-09-18',
         dueDate: '2025-09-30',

@@ -67,6 +67,7 @@ export interface WeeklyFileReport extends WeeklyReportSource {
     vehicleName: string;
     investmentNumber: string | null;
     companyName: string | null;
+    commitmentId: string | null;
     sponsorFundName: string | null;
     issueDate: string;
     dueDate: string;
