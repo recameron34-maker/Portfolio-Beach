@@ -21,6 +21,8 @@ import { canonicalJson } from '@pb/contracts';
 import { runReportQa } from '@pb/report-engine';
 import { accountingExports, failingPackageCase, generateDataset } from '@pb/synthetic';
 import { readsRegister } from '@pb/workflows';
+import { readWorkbook } from '@pb/xlsx';
+import { nodeInflateRaw } from '@pb/xlsx/node';
 import { keyFor } from './preview-plan.mjs';
 import { bankDetailLeaks } from './preview-wires.mjs';
 
@@ -86,6 +88,10 @@ const book = JSON.parse(readFileSync(join(root, 'preview', 'book.json'), 'utf8')
 /** The thresholds the pages and the simulation read (config/definitions.json). */
 const definitions = JSON.parse(
   readFileSync(new URL('../../../config/definitions.json', import.meta.url), 'utf8'),
+);
+/** The missing-value placeholder a file writes where a figure is not on record (config/brand.json). */
+const { missingValue } = JSON.parse(
+  readFileSync(new URL('../../../config/brand.json', import.meta.url), 'utf8'),
 );
 function recorded(credential, path) {
   const response = fixtures.responses[keyFor(credential, 'GET', path)];
@@ -915,6 +921,49 @@ function api(credential, method, path, body, headers = {}) {
     },
     { credential, method, path, body: body ?? null, headers },
   );
+}
+/**
+ * Asks for a file as src/app/queries.ts does and hands back its bytes with the headers a browser
+ * reads. Same credential handling as `api`.
+ */
+async function fileOf(credential, path, accept) {
+  const answer = await page.evaluate(
+    async ({ credential, path, accept }) => {
+      let signedIn = null;
+      try {
+        signedIn = globalThis.sessionStorage.getItem('pb.credential');
+        globalThis.sessionStorage.setItem('pb.credential', credential);
+      } catch {
+        // Storage blocked: the header below still carries the credential.
+      }
+      let res;
+      try {
+        res = await globalThis.fetch(path, {
+          headers: { accept, authorization: `Bearer ${credential}` },
+        });
+      } finally {
+        try {
+          if (signedIn === null) globalThis.sessionStorage.removeItem('pb.credential');
+          else globalThis.sessionStorage.setItem('pb.credential', signedIn);
+        } catch {
+          // Storage blocked: nothing was changed.
+        }
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      let binary = '';
+      for (let at = 0; at < bytes.length; at += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+      return {
+        status: res.status,
+        base64: globalThis.btoa(binary),
+        mediaType: res.headers.get('content-type'),
+        disposition: res.headers.get('content-disposition'),
+        simulated: res.headers.get('x-pb-simulated') === 'true',
+      };
+    },
+    { credential, path, accept },
+  );
+  return { ...answer, bytes: Buffer.from(answer.base64, 'base64') };
 }
 const expectStatus = (name, answer, status, extra = true) =>
   check(
@@ -3416,6 +3465,96 @@ check(
     hashShown.includes('Content hash (SHA-256)') &&
     hashShown.includes(approvedPackage.contentHash),
   `${approvedPackage?.state}; ${approvedPackage?.contentHash}`,
+);
+
+// The file of the approval (decision 0031): the route's bytes as the page lists them, read back
+// with the product's own reader, every figure the stored content's own string, and Look inside.
+const packageFile = approvedPackage?.files?.[0];
+const WORKBOOK = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const fileAnswer = await fileOf(
+  'head.one',
+  `${PACKAGES}/${packageId}/files/${packageFile?.code}`,
+  WORKBOOK,
+);
+const fileHash = createHash('sha256').update(fileAnswer.bytes).digest('hex');
+check(
+  'packages: the file route answers the workbook the approval kept, under its name, with the size and SHA-256 the package lists, inside reporting.fileMaxBytes',
+  approvedPackage?.files?.length === 1 &&
+    fileAnswer.status === 200 &&
+    fileAnswer.simulated &&
+    fileAnswer.mediaType === WORKBOOK &&
+    fileAnswer.disposition === `attachment; filename="${packageFile.fileName}"` &&
+    fileAnswer.bytes.length === packageFile.bytes &&
+    fileHash === packageFile.sha256 &&
+    Number.isInteger(definitions.reporting.fileMaxBytes) &&
+    fileAnswer.bytes.length <= definitions.reporting.fileMaxBytes,
+  `${fileAnswer.status}; ${fileAnswer.bytes.length} bytes of ${definitions.reporting.fileMaxBytes}; ${fileHash}`,
+);
+let fileSheets = [];
+let fileProblem = '';
+try {
+  fileSheets = (await readWorkbook(fileAnswer.bytes, { inflateRaw: nodeInflateRaw })).sheets;
+} catch (error) {
+  fileProblem = error instanceof Error ? error.message : String(error);
+}
+const sheetRows = (name) => fileSheets.find((s) => s.name === name)?.rows ?? [];
+const shown = (figure) => figure ?? missingValue;
+const fileContent = approvedPackage?.content;
+// Positions: investment number, three names, then the five figures. Client share: the share of NAV.
+const wrongFigures = [
+  ...(fileContent?.lines ?? []).map((line) => ({
+    ref: line.ref,
+    want: [line.beginNav, line.contributions, line.distributions, line.gainLoss, line.endNav].map(
+      shown,
+    ),
+    got: (sheetRows('Positions').find((r) => r[0] === line.ref) ?? []).slice(4, 9),
+  })),
+  ...(fileContent?.clientLines ?? []).map((line) => ({
+    ref: `${line.ref} share`,
+    want: [line.ownershipPct, line.nav],
+    got: (sheetRows('Client share').find((r) => r[0] === line.ref) ?? []).slice(2, 4),
+  })),
+].filter((row) => !isDeepStrictEqual(row.want, row.got));
+const coverOf = (label) => sheetRows('Cover').find((r) => r[0] === label)?.[1];
+check(
+  'packages: the file reads back with every figure the string the package stores (a figure not on record as the placeholder), one row per position, and the hash of the content on its cover',
+  fileProblem === '' &&
+    (fileContent?.lines.length ?? 0) > 0 &&
+    sheetRows('Positions').length === fileContent.lines.length + 1 &&
+    sheetRows('Client share').length === fileContent.clientLines.length + 1 &&
+    wrongFigures.length === 0 &&
+    // The break position has no begin NAV: the file says so and never writes a zero.
+    fileContent.lines.some((l) => l.beginNav === null) &&
+    coverOf('Client') === packageCase.client.name &&
+    coverOf('Content hash (SHA-256)') === approvedPackage.contentHash,
+  fileProblem !== ''
+    ? fileProblem
+    : `${fileSheets.map((s) => `${s.name} ${s.rows.length}`).join(', ')}; wrong: ${oneLine(JSON.stringify(wrongFigures.slice(0, 2)))}`,
+);
+const filesCard = page.getByTestId('package-files');
+await filesCard.getByRole('button', { name: 'Look inside' }).click();
+const fileInside = page.getByTestId('file-inside');
+await fileInside.waitFor();
+const sheetTabs = await fileInside.getByRole('tab').allInnerTexts();
+await fileInside.getByRole('tab', { name: 'Positions' }).click();
+const insideRows = await fileInside
+  .getByRole('tabpanel')
+  .locator('tbody tr')
+  .evaluateAll((rows) =>
+    rows.map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent ?? '')),
+  );
+check(
+  'packages: Look inside shows a tab per sheet and the cells of the same bytes, on the page, with no download',
+  isDeepStrictEqual(
+    sheetTabs,
+    fileSheets.map((s) => s.name),
+  ) &&
+    sheetTabs.length > 0 &&
+    isDeepStrictEqual(
+      insideRows.map((row) => row.filter((cell) => cell !== '')),
+      sheetRows('Positions').map((row) => row.filter((cell) => cell !== '')),
+    ),
+  `${sheetTabs.join(', ')}; ${insideRows.length} rows`,
 );
 
 await switchTo(preparer);
