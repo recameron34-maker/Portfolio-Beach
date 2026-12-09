@@ -203,12 +203,12 @@ describe('RLS access matrix', () => {
     }
 
     // What each actor counted before the migration, in the order of ACTOR_NAMES, once the
-    // package with the walled line and the Draft are set aside: every line of the two packages
-    // is the open position, so the new clause leaves each count as it was.
+    // package with the walled line, the Draft and the two Approved packages of migration 0027
+    // are set aside: every line of the two packages is the open position, so the new clause
+    // leaves each count as it was.
     const BEFORE: Record<string, readonly number[]> = {
-      [`rpt.package where id not in ('${walled}', '${ids.packageDraftA}')`]: [
-        0, 2, 2, 2, 1, 0, 2, 2, 2,
-      ],
+      [`rpt.package where id not in ('${walled}', '${ids.packageDraftA}', '${ids.packageApprovedA}', '${ids.packageApprovedWalledA}')`]:
+        [0, 2, 2, 2, 1, 0, 2, 2, 2],
       [`rpt.qa_result where package_id <> '${walled}'`]: [0, 3, 3, 3, 2, 0, 3, 3, 3],
     };
     for (const [rows, expected] of Object.entries(BEFORE)) {

@@ -1,5 +1,5 @@
 import { encryptBankDetails, maskBankDetails } from '../fieldCrypto.js';
-import { FIXTURE_BANK_DETAILS, fixtureCipher } from './fixture.js';
+import { FIXTURE_BANK_DETAILS, fixtureCipher, fixtureFileValues, ids } from './fixture.js';
 
 /**
  * The access matrix (docs/12 section 1): expected visible row counts per actor and table on the
@@ -150,16 +150,24 @@ export const READ_MATRIX: Record<string, Row> = {
   // content. The roles that read every client read the three with no walled line; investor
   // relations (A), entitled to Alpha, reads Alpha's first package and the Draft and not the one
   // with the walled line; the wall member and the system actor, which runs the QA step, read
-  // all four. A viewer and a platform admin read none. Findings follow their package.
-  'rpt.package': row(0, 3, 3, 3, 2, 0, 3, 4, 4),
+  // all four. A viewer and a platform admin read none. Findings follow their package. Two more
+  // packages are Approved and have no finding (migration 0027): one holds the open position and
+  // is read as Alpha's first; the other holds the walled position too and stays inside the wall.
+  'rpt.package': row(0, 4, 4, 4, 3, 0, 4, 6, 6),
   'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 4, 4),
+  // The kept file of an approved package (migration 0027, decision 0031 D10 and D11): read as
+  // its package and no wider. One file on each Approved package: whoever reads client Alpha
+  // reads the first, and only the wall member and the system actor read the file of the
+  // package that holds the walled position. It has no history table: a row never changes.
+  'rpt.report_file': row(0, 1, 1, 1, 1, 0, 1, 2, 2),
   // Their history is read by operations, approvers and the auditor, and nobody else. A
   // package's history holds every snapshot it ever showed, so investor relations entitled to
   // the client, who read the package itself, do not read its past images, and neither does the
   // deal team. One image per insert: four packages and four findings. The history is no wider
   // than the table (migration 0026): the image of the package with the walled line, and of its
   // finding, stay inside the wall, and none of the three history readers is inside it.
-  'rpt.package_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // The Approved package with no walled line adds one image the three history readers read.
+  'rpt.package_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
   'rpt.qa_result_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The underwritten base cases (migration 0021) follow their position: everyone reads the case
   // of the open investment and its two plan points; the two cases of the walled investment (one
@@ -648,6 +656,24 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'override a failed QA finding on the package of client Alpha',
     sql: "update rpt.qa_result set override_reason = 'Agreed with the client', approver_id = '10000000-0000-4000-8000-000000000004', overridden_at = now() where id = 'c0000000-0000-4000-8000-000000000003'",
     allowed: ['approver', 'service'],
+  },
+  // The kept file (migration 0027, docs/18 section 18): made by the system step of an approval
+  // and by nobody else, and never changed or deleted by anyone.
+  {
+    name: 'keep a second file for the Approved package of client Alpha',
+    sql: `insert into rpt.report_file (package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values ('${ids.packageApprovedA}', ${fixtureFileValues('2023-q3-gross-v1-summary.xlsx', { code: 'client_quarterly_summary' })})`,
+    // The approver who approves the package does not write its file: the system step does.
+    allowed: ['service'],
+  },
+  {
+    name: 'change the kept file of client Alpha',
+    sql: `update rpt.report_file set file_name = 'renamed.xlsx' where id = '${ids.reportFileA}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete the kept file of client Alpha',
+    sql: `delete from rpt.report_file where id = '${ids.reportFileA}'`,
+    allowed: [],
   },
   // The underwritten base cases (migrations 0021 and 0022, docs/18 section 13). The policies say
   // who may write at all: the deal team records a case, the deal team and approvers move a case

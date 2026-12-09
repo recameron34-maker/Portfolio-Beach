@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { DbHandle } from '../client.js';
 import { withUserContext } from '../context.js';
@@ -30,8 +31,10 @@ import type { AppRole } from '../roles.js';
  * position in it, the pooled commitment that names that position, and one notice and one cash
  * flow keyed by that commitment, so all four must stay inside the wall; the wall on reading a
  * package (migration 0026): the two packages each hold the open position, a third of client
- * Alpha holds the walled position too, with one finding, and a Draft has no content. Loaded as
- * the owner, outside RLS.
+ * Alpha holds the walled position too, with one finding, and a Draft has no content; the kept
+ * file (migration 0027): two Approved packages of client Alpha, one holding the open position
+ * and one the walled position too, each with the file kept at its approval. Loaded as the owner,
+ * outside RLS.
  */
 export const ids = {
   users: {
@@ -134,6 +137,12 @@ export const ids = {
   packageWalledA: 'c0000000-0000-4000-8000-000000000006',
   qaResultWalledA: 'c0000000-0000-4000-8000-000000000007',
   packageDraftA: 'c0000000-0000-4000-8000-000000000008',
+  // The kept file (migration 0027): two Approved packages of client Alpha, the second holding
+  // the walled position too, and the file kept at the approval of each.
+  packageApprovedA: 'c0000000-0000-4000-8000-000000000009',
+  packageApprovedWalledA: 'c0000000-0000-4000-8000-00000000000a',
+  reportFileA: 'c0000000-0000-4000-8000-00000000000b',
+  reportFileWalledA: 'c0000000-0000-4000-8000-00000000000c',
   /** A second notice on the open investment with no ticket yet, so a ticket can be drafted on it. */
   capitalNoticeOpenDistribution: 'b0000000-0000-4000-8000-00000000001a',
   // The review fixes (migration 0014): a quarter-end exception about each change request (CR-QE-01),
@@ -224,6 +233,30 @@ export async function countAs(handle: DbHandle, actor: Actor, table: string): Pr
       return r.rows[0]?.n ?? -1;
     },
   );
+}
+
+/**
+ * The kept file of the fixture (migration 0027): the 22 bytes of an empty zip stand for a
+ * workbook, with the SHA-256 of those bytes, and one hash and one approval time stand for the
+ * content hash and the approval of both Approved packages. The insert guard compares all three.
+ */
+const FIXTURE_FILE_BYTES = Buffer.from(`504b0506${'00'.repeat(18)}`, 'hex');
+export const FIXTURE_FILE = {
+  hex: FIXTURE_FILE_BYTES.toString('hex'),
+  byteSize: FIXTURE_FILE_BYTES.length,
+  sha256: createHash('sha256').update(FIXTURE_FILE_BYTES).digest('hex'),
+  contentHash: createHash('sha256').update('fixture package content').digest('hex'),
+  lockedAt: '2023-11-14T10:00:00Z',
+  mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+} as const;
+
+/** The columns of rpt.report_file after id and package_id, as SQL values, for one file name. */
+export function fixtureFileValues(
+  fileName: string,
+  over: Partial<Record<'code' | 'sha256' | 'contentHash' | 'lockedAt', string>> = {},
+): string {
+  const f = { code: 'client_quarterly_workbook', ...FIXTURE_FILE, ...over };
+  return `'${f.code}', 1, 'xlsx', '${fileName}', '${f.mediaType}', ${f.byteSize}, '${f.sha256}', '${f.contentHash}', '\\x${f.hex}', '${f.lockedAt}'`;
 }
 
 export async function loadFixture(handle: DbHandle): Promise<void> {
@@ -378,6 +411,12 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.qaResultPassedA}', '${ids.packageA}', 1, 'QA-RDY-01', 'INV-0001', null, '121.01', true, 'The position has an end NAV.'),
       ('${ids.qaResultB}', '${ids.packageB}', 1, 'QA-RDY-01', 'INV-0001', null, '80.5', true, 'The position has an end NAV.'),
       ('${ids.qaResultWalledA}', '${ids.packageWalledA}', 1, 'QA-RDY-01', 'INV-0002', null, '64.25', true, 'The position has an end NAV.');
+    insert into rpt.package (id, client_id, period_end, as_of, basis, label, state, prepared_by, reviewer_id, approved_at, content_hash, content) values
+      ('${ids.packageApprovedA}', '${ids.clientA}', '2023-09-30', '2023-11-10', 'gross', 'final', 'Approved', '${u.investorRelationsA}', '${u.approver}', '${FIXTURE_FILE.lockedAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}]}'),
+      ('${ids.packageApprovedWalledA}', '${ids.clientA}', '2023-06-30', '2023-08-11', 'gross', 'final', 'Approved', '${u.wallMember}', '${u.approver}', '${FIXTURE_FILE.lockedAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}, {"ref": "INV-0002"}]}');
+    insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
+      ('${ids.reportFileA}', '${ids.packageApprovedA}', ${fixtureFileValues('2023-q3-gross-v1.xlsx')}),
+      ('${ids.reportFileWalledA}', '${ids.packageApprovedWalledA}', ${fixtureFileValues('2023-q2-gross-v1.xlsx')});
     insert into ops.data_exception (id, source, entity, entity_id, rule_id, expected, actual, severity, state) values
       ('${ids.exceptionOpenChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestOpen}', 'CR-QE-01', 'Applied by 2024-09-30', 'Submitted', 'exception_severity.medium', 'open'),
       ('${ids.exceptionWalledChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestWalled}', 'CR-QE-01', 'Applied by 2024-09-30', 'Routed', 'exception_severity.medium', 'open');

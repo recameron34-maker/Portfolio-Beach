@@ -8,7 +8,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { bytea, standardColumns } from './columns.js';
 
 export const rpt = pgSchema('rpt');
 
@@ -74,5 +74,30 @@ export const qaResult = rpt.table('qa_result', {
   overrideReason: text('override_reason'),
   approverId: uuid('approver_id'),
   overriddenAt: timestamp('overridden_at', { withTimezone: true }),
+  ...standardColumns,
+});
+
+/**
+ * The kept file of an approved package (migration 0027, docs/18 section 18): made once by the
+ * system step of an approval, with the SHA-256 and the size of its own bytes, the content hash
+ * it was made from and the approval time it belongs to. Never updated or deleted.
+ */
+export const reportFile = rpt.table('report_file', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  packageId: uuid('package_id').notNull(),
+  /** The template's code and version (config/report_templates.json). */
+  code: text('code').notNull(),
+  templateVersion: integer('template_version').notNull(),
+  format: text('format').notNull(),
+  fileName: text('file_name').notNull(),
+  mediaType: text('media_type').notNull(),
+  byteSize: integer('byte_size').notNull(),
+  /** SHA-256 of the bytes, hex. */
+  sha256: text('sha256').notNull(),
+  /** The package's content hash the file was made from. */
+  contentHash: text('content_hash').notNull(),
+  bytes: bytea('bytes').notNull(),
+  /** The approval time of the package the file was made at. */
+  lockedAt: timestamp('locked_at', { withTimezone: true }).notNull(),
   ...standardColumns,
 });

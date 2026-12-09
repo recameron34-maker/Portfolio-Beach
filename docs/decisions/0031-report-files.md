@@ -71,6 +71,14 @@ Each slice that the specification's section 4.13 names adds its entry here, with
 
 Not confirmed, because nothing here can run one: that a desktop spreadsheet program opens the file. The second reader of D2 is the nearest check, in Group D.
 
+**S7 (the kept file), read on 2026-12-09.** The in-process database of the workspace (PGlite 0.6.1), the typed schema layer (drizzle-orm 0.45.4), the server driver (node-postgres 8.23.1), the API framework's own typings (NestJS 12.6.3) and the OpenAPI Specification 3.1.1 (section 4.4.2, "Working with Binary Data", and the Media Type Object's examples).
+
+- The in-process database holds a `bytea` column: a Uint8Array or a Buffer goes in as a parameter and a Uint8Array comes back, byte for byte (run here). The schema layer has no `bytea` column of its own in this version, so the column is a custom type (`bytea` in `packages/db/src/schema/columns.ts`); a test writes 300 bytes through it and reads them back. Base64 text was not needed.
+- node-postgres takes a Buffer as a `bytea` parameter and returns one (its type parser for `bytea`), and a Buffer is a Uint8Array. Read from the driver, not run: no server exists in the prototype.
+- `sha256(bytea)` is built into the database (no extension), and the in-process build has it: its answer equals the one `node:crypto` gives for the same bytes (run here). So the insert guard compares the row's `sha256` with its bytes.
+- The framework answers a byte body from a `StreamableFile` made from a Uint8Array, with the headers set on the response.
+- OpenAPI 3.1 describes a raw binary body by its media type alone: the schema leaves out `type` (and may be left out), and `format: binary` of 3.0 has no effect. The route's success answer is the workbook's media type with an empty schema.
+
 ## SEC IDs affected
 
 SEC-2.1, SEC-2.2, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-5.6, SEC-8.3, SEC-8.6, SEC-9.1, SEC-9.3, SEC-9.5, SEC-9.6, SEC-10.3, SEC-10.5, SEC-11.1, SEC-11.4, SEC-16.2. The specification's section 4.11 says how each is met.
