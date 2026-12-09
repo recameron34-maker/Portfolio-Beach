@@ -79,6 +79,7 @@ The marks of record (decision 0029: the product's stamp, a fund's stamp, the sea
 - $M with one decimal in tables; multiples 1 decimal + "x"; MOIC 2 decimals; IRR 1 decimal %; yields and spreads 2 decimals % (spreads may also show in basis points); coverage ratios 1 decimal + "x"; LTV 1 decimal %.
 - Dollars to the cent ("$12,450,950.25") only where two figures are compared with each other and a rounded million would hide the difference between them: what a report check expected and what it found (decision 0024). Worked from the digits of the decimal string, never through a float.
 - In a generated workbook (decision 0031, D16): money is dollars to the cent, as a number written from the stored decimal string; a missing figure is the `MISSING` placeholder as text, never zero and never an empty cell; a date is words.
+- In a generated document (decision 0031, D22): the file names one font, from the template's configuration, and embeds none; a reader without that font sees another, so nothing in a document depends on where a line breaks. Sizes and spacing come from a closed list of styles (title, two headings, body, note), never from a template.
 - Missing or not meaningful: a single `MISSING` constant (a hyphen or "NM"); never 0, Infinity or -100%.
 - Prior Year means the same fiscal quarter one year earlier only.
 - Dates: "Jan 15, 2026"; investment dates "January 2026"; UTC-safe formatter.
