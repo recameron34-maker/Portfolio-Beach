@@ -260,8 +260,8 @@ interface RowData {
   /** The line's place under the header, from 1, over every slide. */
   under: number;
   state: MarkState | undefined;
-  /** The bar's width; the frame's own when the row is only planned. */
-  bar: number | undefined;
+  /** The bar's width, or null for a line with no figure; the frame's own when the row is only planned. */
+  bar: number | null | undefined;
 }
 
 /** The shapes of the row a slide has at a place under its header, from 1; with no data, the row as planned. */
@@ -305,16 +305,25 @@ export function rowShapes(plan: SheetPlan, n: number, data: RowData | null): Pla
     const pad = Math.floor(height / 4);
     const offset = { x: frame.x + TEXT_INSET.x, y: y + pad };
     const full = { width: frame.width - 2 * TEXT_INSET.x, height: height - 2 * pad };
+    // A line with no figure has no frame either: a missing figure never reads as zero (docs/06).
+    const missing = data !== null && data.bar === null;
     out.push({
-      shape: { kind: 'rectangle', name: `row.${n}.track`, offset, extent: full, fill: 'track' },
+      shape: {
+        kind: 'rectangle',
+        name: `row.${n}.track`,
+        offset,
+        extent: { width: missing ? 0 : full.width, height: full.height },
+        fill: 'track',
+      },
       place: place(column),
+      varies: 'width',
     });
     out.push({
       shape: {
         kind: 'rectangle',
         name: `row.${n}.bar`,
         offset,
-        extent: { width: data?.bar ?? full.width, height: full.height },
+        extent: { width: data === null ? full.width : (data.bar ?? 0), height: full.height },
         fill: 'bar',
       },
       place: place(column),
@@ -326,28 +335,34 @@ export function rowShapes(plan: SheetPlan, n: number, data: RowData | null): Pla
 
 /**
  * The width of each line's bar: the line's share of the largest figure above zero, of the
- * frame's width, to the whole unit a deck stores, half up, in decimal arithmetic. A line with
- * no figure, or none above zero, has a bar of nothing.
+ * frame's width, to the whole unit a deck stores, half up, in decimal arithmetic. A line whose
+ * figure is not above zero has a bar of nothing; a line with no figure has null, and no frame.
  */
-function barWidths(plan: SheetPlan, lines: readonly (readonly StyledCell[])[]): number[] {
+function barWidths(plan: SheetPlan, lines: readonly (readonly StyledCell[])[]): (number | null)[] {
   const bar = plan.table?.bar;
   if (plan.table === null || bar === undefined) return [];
   const column = plan.table.columns.findIndex((c) => c.token === bar.token);
   const full = columnOf(plan, plan.table.columns.length).width - 2 * TEXT_INSET.x;
-  const figures = lines.map((cells) => {
+  const given = lines.map((cells) => {
     const cell = cells[column];
-    const figure = cell?.t === 'number' && DECIMAL.test(cell.v) ? D(cell.v) : null;
-    return figure?.greaterThan(0) === true ? figure : null;
+    return cell?.t === 'number' && DECIMAL.test(cell.v) ? D(cell.v) : null;
   });
+  const figures = given.map((figure) => (figure?.greaterThan(0) === true ? figure : null));
   const largest = figures.reduce<Decimal | null>(
     (most, figure) =>
       figure !== null && (most === null || figure.greaterThan(most)) ? figure : most,
     null,
   );
-  return figures.map((figure) =>
-    figure === null || largest === null
-      ? 0
-      : figure.times(full).dividedBy(largest).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber(),
+  return figures.map((figure, index) =>
+    given[index] === null
+      ? null
+      : figure === null || largest === null
+        ? 0
+        : figure
+            .times(full)
+            .dividedBy(largest)
+            .toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+            .toNumber(),
   );
 }
 

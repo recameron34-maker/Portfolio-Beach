@@ -543,7 +543,7 @@
             },
             "fill": "EEF0F3",
             "anchor": null,
-            "varies": null
+            "varies": "width"
           },
           {
             "name": "row.1.bar",

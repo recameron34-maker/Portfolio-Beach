@@ -514,7 +514,8 @@ test('the packages journey: a failing package is started, overridden with a reas
     await expect(opening).toContainText(deck.title);
     await expect(opening).toContainText(client.name);
     // The second slide holds a row for each position: the figure the package stores, to the
-    // cent, and a bar that starts where its track does and is never wider than it.
+    // cent, and a bar that starts where its track does and is never wider than it. A line with
+    // no End NAV draws neither, so it never reads as zero.
     await slides.getByRole('tab', { name: 'Slide 2', exact: true }).click();
     const bars = slides.getByRole('group', { name: `Slide 2 of ${deck.fileName}` });
     await expect(bars).toContainText(positionNumber);
@@ -526,7 +527,12 @@ test('the packages journey: a failing package is started, overridden with a reas
         const of = (shape: Element | null, a: string): number => Number(shape?.getAttribute(a));
         return {
           sameStart: of(bar, 'x') === of(track, 'x') && of(bar, 'y') === of(track, 'y'),
-          share: of(bar, 'width') / of(track, 'width'),
+          share:
+            of(track, 'width') > 0
+              ? of(bar, 'width') / of(track, 'width')
+              : of(bar, 'width') === 0
+                ? 0
+                : -1,
         };
       }),
     );

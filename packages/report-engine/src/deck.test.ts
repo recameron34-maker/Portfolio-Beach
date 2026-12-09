@@ -197,6 +197,16 @@ describe('the summary deck of a package', () => {
     expect((thrown as Error).message).not.toContain('9999');
   });
 
+  it('a line with no End NAV draws neither bar nor frame, so a missing figure never reads as zero', async () => {
+    // INV-0104 has no End NAV; INV-0102 is given one of zero.
+    const slide = (await laidOut(withLine('INV-0102', { endNav: '0' }))).slides[BARS];
+    const widths = (n: number) =>
+      ['track', 'bar'].map((part) => named(slide, `row.${n}.${part}`).extent?.width);
+    expect(widths(4)).toEqual([0, 0]);
+    expect(widths(2)[0]).toBeGreaterThan(0);
+    expect(widths(2)[1]).toBe(0);
+  });
+
   it('a name the writer cannot keep refuses the file, naming the place and the position, never the text', () => {
     expect(() =>
       render(withLine('INV-0103', {}, { company: 'Saltmarsh\tLogistics' }), DECK_ONLY, FIXED_LOCK),

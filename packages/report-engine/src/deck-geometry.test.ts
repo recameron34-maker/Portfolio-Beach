@@ -97,7 +97,7 @@ describe('the geometry of the summary deck', () => {
     expect(await geometryOf(many)).toEqual(LOCKED);
   });
 
-  it('says of a row what the data may move: a bar its width, a marker its colour, and nothing else', async () => {
+  it('says of a row what the data may move: a bar and its frame their width, a marker its colour, and nothing else', async () => {
     const { slides } = await geometryOf();
     expect(slides.map((s) => [s.name, s.fixed.length, s.rows?.perSlide ?? null])).toEqual([
       ['Summary', 23, null],
@@ -106,6 +106,7 @@ describe('the geometry of the summary deck', () => {
     ]);
     const varying = slides.flatMap((s) => (s.rows?.shapes ?? []).filter((r) => r.varies !== null));
     expect(varying.map((r) => [r.name, r.varies])).toEqual([
+      ['row.1.track', 'width'],
       ['row.1.bar', 'width'],
       ['row.1.marker', 'fill'],
     ]);
@@ -118,20 +119,24 @@ describe('the geometry of the summary deck', () => {
     const changed = (await laidOut(CHANGED_CONTENT, CHANGED_LOCK)).slides[BARS];
     const widths = (slide: LayoutSlide | undefined): number[] =>
       [1, 2, 3, 4].map((n) => named(slide, `row.${n}.bar`).extent!.width);
+    const full = named(fixed, 'row.1.track').extent!.width;
     for (const n of [1, 2, 3, 4]) {
       const track = named(fixed, `row.${n}.track`);
-      expect(frame(named(changed, `row.${n}.track`)), `frame ${n}`).toEqual(frame(track));
+      // Every changed line has an end NAV; the fixed fourth has none, and so no frame.
+      const { offset, extent } = frame(named(changed, `row.${n}.track`));
+      expect(offset, `frame ${n}`).toEqual(track.offset);
+      expect(extent).toEqual({ width: full, height: track.extent!.height });
+      expect(track.extent!.width).toBe(n === 4 ? 0 : full);
       const [was, is] = [named(fixed, `row.${n}.bar`), named(changed, `row.${n}.bar`)];
       expect(is.offset).toEqual(was.offset);
       expect(is.offset).toEqual(track.offset);
       expect(is.extent!.height).toBe(was.extent!.height);
       expect(is.extent!.height).toBe(track.extent!.height);
-      expect(is.extent!.width).toBeLessThanOrEqual(track.extent!.width);
+      expect(is.extent!.width).toBeLessThanOrEqual(full);
     }
     expect(widths(changed)).not.toEqual(widths(fixed));
     // A bar is its figure's share of the largest end NAV, to the unit a deck stores; a line
     // with no end NAV has a bar of nothing.
-    const full = named(fixed, 'row.1.track').extent!.width;
     const share = (figure: string, largest: string): number =>
       D(figure).times(full).dividedBy(largest).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
     expect(widths(fixed)).toEqual([
