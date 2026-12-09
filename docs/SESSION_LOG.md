@@ -2134,3 +2134,49 @@ A short note the specification asks of slice S8; the close of Group A (slice S10
 - Before S8, on `4589568`: entry 2,955,917 bytes, shim 333,491 bytes.
 - After S8: entry 2,958,940 bytes (3,023 more: the Files card, the download helper, the seal's placement), shim 347,960 bytes (14,469 more: the renderer and the file route).
 - No recorded file was added to the artifact, and `MAX_FIXTURE_BYTES` is untouched.
+
+### Session 21 (2026-12-09): report files, Group A: one approved package becomes one real Excel workbook (decision 0031, issue 37, pull request 40)
+
+Built by the build workflow on `pb/37-report-files` from `docs/handoff/spec-report-files.md`, one builder after another, then one adversarial review, its fixes and this close. Synthetic data only.
+
+**What changed, slice by slice**
+
+- S1 (`7c73e9d`): decision 0031 and the corrections it makes to the numbered documents.
+- S2 (`832f272`, `81a33ad`): `@pb/xlsx` writes typed cells in closed styles from decimal strings, and reads a file's layout back.
+- S3 (`04c4319`): migration 0026, a package is read only by whoever reads every position its content holds.
+- S4 (`fa3e390`, `5dc9911`): content version 2 carries names and the sentences of its notes; the page reads them from the content.
+- S5 (`2bc6225`, `7d44e49`): `config/report_templates.json`, its contract and its lint; the template version recorded at generation.
+- S6 (`a85bb6c`, `8935022`): the binder and the renderer, a pure function of content, template and lock, with geometry, grid and hash snapshots.
+- S7 (`3c50077`, `d635d9f`, `4589568`): migration 0027, `rpt.report_file`; the file made inside the approval's transaction, served to the package's readers, each download audited.
+- S8 (`ab8e5e6`, `933857f`): the preview keeps and serves the same bytes; the Files card, Download and the seal beside the hash.
+- S9 (`dac7c37`, `a63f7a1`): Look inside reads the same bytes back on the page; the file walk in the probe and in the browser journey.
+- S10 (`ec013b4`): the demo opens on a Released package with its file.
+
+**The review (six findings) and what was done**
+
+- Blocking, a share of NAV stored unrounded broke the writer for any ownership share that is not round: fixed (`61c7de4`). The share is rounded half up to the cent where the snapshot writes it; a cell the writer refuses is a 422 naming the cell, never its value, in the API and the preview.
+- Should fix, the template lint let sentences through: fixed (`61c02cb`). A ceiling of 40 characters the file cannot raise, five words at most, no end of a sentence anywhere in a label.
+- Should fix, the group was not closed: this entry, the gates below, decision 0031 "As built: Group A" and the handoff.
+- Minor, a file of an earlier approval would be read through the package as it is now: not taken. Not reachable until a package can be sent back (Group B, D18); recorded in decision 0031.
+- Minor, the wall did not cover the positions a prior release is keyed by: fixed (`06131cf`, and `847cdc9` for a type the first commit missed behind a pipe), in migration 0026 and in the preview.
+- Minor, a render test claimed two markers it could not prove: fixed (`06131cf`), the test now says what it proves.
+- Found by the gates, not by the review: the journey's two width checks read the page once, right after the window went to 390px, and failed one run in two with nothing wrong on the page. They now ask until the page fits (`0ffabcf`).
+
+**Gates, once, on the merged code (`1d4e78c`, `main` at `10cb9b1` merged in; `0ffabcf` after it changes one browser spec)**
+
+- `pnpm typecheck` clean; `pnpm lint` clean.
+- `pnpm exec vitest run`: 321 files, 6,629 tests passed, in 357 seconds.
+- `pnpm test:rls` 1,994 passed; `pnpm test:workflows` 371 passed; `pnpm test:calc` 192 tests in 9 files, 72 Python tests, the cross-check 880 cases with 0 mismatches.
+- `pnpm check:classification` OK, 1,061 columns; `pnpm openapi:generate` 96 paths, the tree clean after it.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 244 passed, 0 failed, 0 skipped.
+- `e2e/report-packages.spec.ts`: 1 passed, three runs of three after `0ffabcf`.
+- `bash scripts/check-style.sh` OK over 1,347 files; `pnpm check:employer-data` OK over 1,348.
+- Not run here: the whole browser suite (the pull request's checks run it), `pnpm test:evals`, `pnpm check:dependencies` and `pnpm check:infra` (no prompt, dependency file or template of theirs changed).
+
+**Open**
+
+- Group B of the specification is next. Its first duty is the read rule of a kept file once a package can be sent back (the minor finding above).
+- Migration numbers: this branch holds 0026 and 0027, and `main` held no 0026 when it was merged in. If another branch lands a 0026 first, these two are renumbered, with `docs/03`, decision 0031 and the handoff.
+- The lint cannot tell a short clause with no point from a label; a person reading the templates file does, and a test holds the hash of every template version.
+- Not confirmed, as decision 0031 already says: that a desktop spreadsheet program opens the file, and whether the hosted demo's frame allows a download. Look inside works without one.
+- The demo artifact is not republished by this session; the built folder is `apps/web/dist-preview`.

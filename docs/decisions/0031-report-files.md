@@ -91,6 +91,15 @@ As built in S8: the preview's approval renders the file with the renderer the AP
 
 As built in S9: Look inside asks the file route for the same bytes Download gets and reads them back on the page with the product's own reader, so it works where a download is not possible, and each such read is on the audit trail as a download. Only the workbook's inflater moved to `apps/web/src/lib/inflate.ts`; the one the simulated PDF reader uses stays in `preview/`. A sheet left open is read anew for whoever takes the page over in the prototype's user switch, under that person's name.
 
+## As built: Group A (2026-12-09)
+
+- Slices S1 to S10 are built: an approved gross package of content version 2 becomes one Excel workbook, made inside the approval's transaction, kept in `rpt.report_file` with its SHA-256, served to whoever reads the package and every position in it, each download audited. The preview keeps and serves the same bytes, and the demo opens on a Released package with its file.
+- Numbers used: migrations 0026 (the wall on reading a package) and 0027 (the kept file), not the 0029 and 0030 the specification's section 7 named: 0026 to 0028 were names of other specifications and never written. `docs/18` section 18, `docs/14` section 14, capability row F13.
+- D16 as built after the review: a client's share of NAV is rounded half up to the cent once, where the snapshot writes it, so the content, its hash, `QA-CLI-01` and the file hold one figure. A cell the writer refuses ends the approval with a 422 (`report-file-not-writable`) that names the cell and never its value; the package stays In review.
+- D6 as built after the review: the lint holds a label to 40 characters whatever the file states, to five words, and refuses the end of a sentence anywhere in it. A short clause with no point is still told from a label only by a person reading the file; the hash of every template version is held by a test, so a change is seen in review.
+- D17 as built after the review: the wall also covers the positions a content's prior release is keyed by, in `pb.content_lines_visible` and in the preview.
+- Left for Group B: with the way back of D18, a file of an earlier approval must stop being read through the package as it is now (the read rule of `rpt.report_file` passes the file of the current approval only, with a matrix case). Not reachable before a package can be sent back.
+
 ## SEC IDs affected
 
 SEC-2.1, SEC-2.2, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-5.6, SEC-8.3, SEC-8.6, SEC-9.1, SEC-9.3, SEC-9.5, SEC-9.6, SEC-10.3, SEC-10.5, SEC-11.1, SEC-11.4, SEC-16.2. The specification's section 4.11 says how each is met.
