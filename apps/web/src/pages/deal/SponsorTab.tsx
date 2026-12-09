@@ -15,6 +15,7 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { formatMoic, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { SponsorRelationships } from '../sponsors/Relationships.js';
 import { useDealDetail } from './data.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -182,25 +183,14 @@ function OtherPositionsCard({
           </table>
         </TableWrap>
       )}
-      <ContactsNote />
     </Card>
-  );
-}
-
-/** Contacts and interactions are not built: one muted line says so where they will show. */
-function ContactsNote(): ReactNode {
-  return (
-    <p className="pb-meta pb-deal-note" data-testid="deal-contacts">
-      Contacts and interactions are not built yet. Relationship score, warm paths and coverage for
-      this sponsor will show here.
-    </p>
   );
 }
 
 /**
  * Sponsor and contacts tab (docs/04 M6, Sponsor 360 in brief): who the sponsor is, how our
- * positions with them have done, their funds, and the other positions we hold with them, with a
- * line on the contacts that are not built yet.
+ * positions with them have done, their contacts and the latest interactions with them in brief,
+ * their funds, and the other positions we hold with them.
  */
 export function SponsorTab(): ReactNode {
   const detail = useDealDetail();
@@ -210,16 +200,13 @@ export function SponsorTab(): ReactNode {
   if (q.isPending) return <PageSkeleton tiles={4} rows={4} />;
   if (q.isLoadingError) {
     return (
-      <>
-        <UnavailableState
-          card
-          error={q.error}
-          subject="The sponsor"
-          errorTitle="The sponsor could not load"
-          testId="deal-sponsor-unavailable"
-        />
-        <ContactsNote />
-      </>
+      <UnavailableState
+        card
+        error={q.error}
+        subject="The sponsor"
+        errorTitle="The sponsor could not load"
+        testId="deal-sponsor-unavailable"
+      />
     );
   }
   const s = q.data;
@@ -227,6 +214,7 @@ export function SponsorTab(): ReactNode {
     <>
       <SponsorCard sponsor={s} />
       <MetricsCard sponsor={s} />
+      <SponsorRelationships sponsorId={s.id} brief />
       <FundsCard sponsor={s} detail={d} />
       <OtherPositionsCard sponsor={s} detail={d} />
     </>

@@ -12,6 +12,8 @@ export const configSchema = z.object({
   PB_CONFIG_DIR: z.string().default('config'),
   PB_DOCUMENT_ROOT: z.string().default('.synthetic/documents'),
   PB_ACCOUNTING_ROOT: z.string().default('.synthetic/accounting'),
+  /** Prototype only: where the stand-in mail adapter reads its mailbox of made-up messages (docs/14 section 5). */
+  PB_MAIL_ROOT: z.string().default('.synthetic/mail'),
   /** Drop folders: weekly values under <root>/weekly, ops workbooks under <root>/ops-drop, look-through extracts under <root>/lookthrough. */
   PB_DROP_ROOT: z.string().default('.synthetic/drops'),
   PB_LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'silent']).default('info'),

@@ -213,6 +213,18 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     retention: 'books_and_records',
     columns: { confirmed_by: 'confidential_personal', confirmed_at: 'internal' },
   },
+  // Contacts, captured interactions and the capture opt-in (docs/04 M6): names and addresses, mail
+  // metadata and summaries, and who opted in are personal (docs/05 section 2). Which prompt wrote
+  // a summary says nothing about a person. The retention of the captured rows is a default that
+  // Compliance confirms before a real mailbox is connected (SEC-6.5).
+  'rel.contact': { default: 'confidential_personal', retention: 'books_and_records' },
+  'rel.capture_optin': { default: 'confidential_personal', retention: 'operational_2y' },
+  'rel.interaction': {
+    default: 'confidential_personal',
+    retention: 'operational_2y',
+    columns: { prompt_id: 'internal', prompt_version: 'internal', model_id: 'internal' },
+  },
+  'rel.interaction_attendee': { default: 'confidential_personal', retention: 'operational_2y' },
   // A reporting package is client data (migration 0019): which client, which period and what the
   // QA engine found on its positions. Who prepared, submitted (migration 0024), reviewed and
   // released it is personal; the workflow columns say nothing about a client.

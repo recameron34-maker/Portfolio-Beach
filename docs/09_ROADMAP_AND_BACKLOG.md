@@ -62,7 +62,7 @@ Synthetic data and mock adapters throughout. Every phase ends with: all CI gates
 ## Phase 5: Front office (M5, M6, M7, M17, M18, M23)
 - [ ] Pipeline board, pass log, allocations, fund-fit flag
 - [ ] Diligence templates, IC gate, IC decisions, generators; background check workflow (mock provider)
-- [ ] Relationship capture on mail fixtures, scores, warm paths, cooling alerts, Sponsor 360
+- [ ] Relationship capture on mail fixtures, scores, warm paths, cooling alerts, Sponsor 360 (issue 41: contacts, the interaction timeline and the capture service on mail fixtures are built, with the scan tests of the exit below; no route starts a capture; scores, warm paths and cooling alerts are not built)
 - [ ] Commitments, track record, pacing, advisory seats; coverage map, AGM calendar and notes, weekly pack
 **Exit:** journey 6 passes end to end with diligence and closing; no raw email body persisted (scan test).
 

@@ -135,6 +135,11 @@ describe('capital activity tab', () => {
     });
     renderWithQuery(<CapitalTab />);
     expect(await screen.findByText('Capital notices are not available yet')).toBeInTheDocument();
+    // The notices list is built: the note points at what is shown, never at a list that is not built.
+    expect(
+      screen.getByText('The approved cash flows on record for this position are below.'),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/not built/);
     const flows = screen.getByRole('table', { name: 'Cash flows' });
     const rows = within(flows).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.textContent)).toEqual([

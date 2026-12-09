@@ -339,7 +339,7 @@ export function ValuationsTab(): ReactNode {
           notReady={{
             title: 'Approvals and prior values are not available yet',
             detail:
-              'The valuation list is not built in this version, so the versions below come from the position record: period, version, state, method and fair value.',
+              'The versions below come from the position record: period, version, state, method and fair value.',
           }}
           errorTitle="Valuation versions could not load"
           testId="deal-valuations-unavailable"

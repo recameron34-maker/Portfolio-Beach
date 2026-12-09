@@ -336,6 +336,9 @@ function controlsDataset(): ParsedSyntheticDataset {
       },
     ],
     underwritingCases: [],
+    contacts: [],
+    captureOptins: [],
+    interactions: [],
   };
 }
 
@@ -682,6 +685,77 @@ describe('the seed loader and the underwritten base cases (migration 0021)', () 
   const withCases = (cases: SeedCase[]): ParsedSyntheticDataset => ({
     ...controlsDataset(),
     underwritingCases: cases,
+  });
+
+  it('loads contacts, opt-ins and the captured history with its attendees, and a second load adds nothing', async () => {
+    const CONTACT = 'e2000000-0000-4000-8000-000000000001';
+    const withHistory: ParsedSyntheticDataset = {
+      ...controlsDataset(),
+      contacts: [
+        {
+          id: CONTACT,
+          sponsorId: SPONSOR,
+          fullName: 'Marta Lindqvist',
+          email: 'marta.lindqvist@harborlight.example',
+          title: 'Partner',
+        },
+      ],
+      captureOptins: [{ userId: OPS, scopes: ['mail'], optedInAt: '2024-08-01T09:00:00Z' }],
+      interactions: [
+        {
+          id: 'e2000000-0000-4000-8000-000000000002',
+          sponsorId: SPONSOR,
+          type: 'email',
+          occurredAt: '2024-09-03T14:00:00Z',
+          subjectHash: 'a'.repeat(64),
+          aiSummary: 'The sponsor confirmed the date of the annual meeting.',
+          capturedBy: OPS,
+          sourceMessageId: 'msg-seed-test',
+          promptId: 'interaction_summary',
+          promptVersion: '1',
+          modelId: 'mock',
+          attendees: [
+            { contactId: CONTACT, userId: null },
+            { contactId: null, userId: OPS },
+          ],
+        },
+      ],
+    };
+    const legacy: Record<string, unknown> = { ...controlsDataset() };
+    delete legacy.contacts;
+    delete legacy.captureOptins;
+    delete legacy.interactions;
+    expect(syntheticDatasetSchema.parse(legacy).interactions).toEqual([]);
+    const upper = {
+      ...withHistory,
+      contacts: [{ ...withHistory.contacts[0]!, email: 'Marta@x.example' }],
+    };
+    expect(syntheticDatasetSchema.safeParse(upper).success).toBe(false);
+    const handle = await createTestDb();
+    try {
+      await loadSyntheticDataset(handle, withHistory);
+      const counts = await loadSyntheticDataset(handle, withHistory);
+      expect(counts).toMatchObject({
+        contacts: 1,
+        captureOptins: 1,
+        interactions: 1,
+        interactionAttendees: 2,
+      });
+      const rows = await handle.query<{ table: string; n: number }>(
+        `select 'contact' as table, count(*)::int as n from rel.contact
+         union all select 'optin', count(*)::int from rel.capture_optin
+         union all select 'interaction', count(*)::int from rel.interaction
+         union all select 'attendee', count(*)::int from rel.interaction_attendee`,
+      );
+      expect(Object.fromEntries(rows.map((r) => [r.table, r.n]))).toEqual({
+        contact: 1,
+        optin: 1,
+        interaction: 1,
+        attendee: 2,
+      });
+    } finally {
+      await handle.close();
+    }
   });
 
   it('accepts a dataset made before the base cases and reads them as none', () => {

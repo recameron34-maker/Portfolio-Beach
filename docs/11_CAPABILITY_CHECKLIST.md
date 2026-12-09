@@ -62,7 +62,7 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 | E2 | Quarterly extraction (15 fields + commentary) | M4 | P (`config/extraction_schema.json` names the 15 fields; batches run through `extractionRunMachine` with retry and token budgets, every value carries unit, page, quote and confidence, ten validation rules in `packages/ai`, approval promotes into `mon.quarterly_performance` with lineage; the prototype model is the fixture extractor over the synthetic truth, a real model needs an approved key) |
 | E3 | Review by exception with page citations | M4 | Y (the run review page lists flagged and invalid values first, draws the cited page from the document layout with the quote highlighted, and offers accept, edit, reject, accept clean, approve and promote, retry) |
 | E4 | Primary fund report extraction | M4 | P (capital account statements, fund-level and position-level, are generated, indexed, classified and extracted with the `capital_account_statement` schema, reviewed and approved with nothing promoted, decision 0023; fund reports and the reading of a fund-level statement into a commitment's record are not built; since decision 0027 a statement linked to the position of a pooled commitment suggests that position's mark, row E16) |
-| E5 | Deal workspace one-pager (Overview, Performance, Sponsor & Contacts, Tasks, Documents) | M5, M9 | P (workspace tabs: Overview, Performance, Sponsor, Valuations, Capital activity, Activity; Diligence, Closing, Documents and Tasks arrive with their modules) |
+| E5 | Deal workspace one-pager (Overview, Performance, Sponsor & Contacts, Tasks, Documents) | M5, M9 | P (workspace tabs: Overview, Performance, Sponsor, Diligence, Closing, Valuations, Capital activity, Documents, Tasks and Activity; Tasks lists the open work on the position from the built modules, with who the next step is with by the transition tables; the Sponsor tab shows the sponsor's contacts and latest interactions in brief since issue 41; the task hub with reminders, M15, is pending) |
 | E6 | Entry vs. current multiple analysis, leverage, growth | M9 | P (quarterly series with ratios, prior-year YoY and since-entry comparison in the performance endpoint and tab) |
 | E7 | Watchlist rules and alerts | M9 | P (rules from config thresholds evaluated in the API and shown on the watchlist and home; alert dispatch pending) |
 | E8 | Realization outlook (next 18 months) changed only by explicit edit | M9 | Y (the outlook card on the Performance tab; the deal team edits it with a reason, audited with before and after, behind the `realizationFlagEditableOnlyManually` config guard) |
@@ -94,9 +94,9 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 ## G. Relationships and market knowledge
 | # | Capability | Module | Status |
 |---|---|---|---|
-| G1 | Zero-entry email capture with AI summary (own mailbox) | M6 | N |
+| G1 | Zero-entry email capture with AI summary (own mailbox) | M6 | P (issue 41, decision 0032: the capture service on the mock mailbox, opt-in, redaction before the model, one interaction per message, no body stored or logged, walls kept, all under test; no route or button starts a capture, and no real mailbox is connected) |
 | G2 | Sent items and meeting capture | M6 | N |
-| G3 | Relationship score, warm paths, Sponsor 360 | M6 | P (Sponsor 360 on firm-side data: funds, aliases, positions, commitments; contacts, interactions and the score arrive with M6) |
+| G3 | Relationship score, warm paths, Sponsor 360 | M6 | P (Sponsor 360: funds, aliases, positions, commitments, and since issue 41 the contacts and the interaction timeline with draft summaries, also in brief on a deal; the score, warm paths, cooling alerts and a capture button are not built) |
 | G4 | **New:** GP coverage map with delegates during leave | M18 | N |
 | G5 | **New:** AGM calendar, RSVP, travel-by date, attendees | M18 | N |
 | G6 | **New:** AGM notes agent (statements about the GP, not a recap) | M18 | N |

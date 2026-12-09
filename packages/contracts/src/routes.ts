@@ -159,6 +159,27 @@ export const ROUTES: readonly RouteDefinition[] = [
   },
   {
     method: 'GET',
+    path: `${API_PREFIX}/sponsors/{id}/contacts`,
+    summary:
+      'The contacts of a sponsor, by name, each with the count and the latest date of its interactions (404 when the sponsor is not visible)',
+    tags: ['relationships'],
+    roles: s.RELATIONSHIP_READ_ROLES,
+    auth: true,
+    response: s.sponsorContactList,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/sponsors/{id}/interactions`,
+    summary:
+      'The interactions captured with a sponsor, newest first, each with its draft summary and the people on it; never a subject or a body (404 when the sponsor is not visible)',
+    tags: ['relationships'],
+    roles: s.RELATIONSHIP_READ_ROLES,
+    auth: true,
+    query: s.pageQuery,
+    response: s.sponsorInteractionPage,
+  },
+  {
+    method: 'GET',
     path: `${API_PREFIX}/commitments`,
     summary:
       'Fund commitments with called, distributed and unfunded (primary program and separate accounts)',

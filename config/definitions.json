@@ -62,6 +62,28 @@
     "onPlanTolerance": 0.05,
     "irrTolerance": 0.02
   },
+  "relationships": {
+    "_note": "Mail capture (docs/04 M6, SEC-13.1). captureLookbackDays: how far back one capture run reads a mailbox. automatedSenderPrefixes: the part of a sender's address before the @ that marks an automated message. excludedMarkers: words in a subject or a body that mark privileged, personal or HR content. A message caught by either list is never summarized and never stored. quotedSentenceChars and quotedRunWords: a summary that holds a whole sentence of its message of at least that many characters, or that many words of it in a row, is refused and nothing is stored (rule 4).",
+    "captureLookbackDays": 30,
+    "quotedSentenceChars": 25,
+    "quotedRunWords": 12,
+    "automatedSenderPrefixes": [
+      "no-reply",
+      "noreply",
+      "donotreply",
+      "do-not-reply",
+      "notifications",
+      "mailer-daemon"
+    ],
+    "excludedMarkers": [
+      "privileged and confidential",
+      "attorney-client",
+      "legal advice",
+      "personal and confidential",
+      "medical leave",
+      "compensation review"
+    ]
+  },
   "pipeline": {
     "_note": "Deal pipeline (docs/04 M5, docs/18 section 4). stageAgingDays is how many days an opportunity may sit in a stage before it is flagged as aging; one entry per live stage (Closed and Passed never age).",
     "stageAgingDays": {

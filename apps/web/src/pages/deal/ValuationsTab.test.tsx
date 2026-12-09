@@ -180,6 +180,13 @@ describe('valuations tab', () => {
     expect(
       await screen.findByText('Approvals and prior values are not available yet'),
     ).toBeInTheDocument();
+    // The valuation list is built: the note says where the versions below come from, nothing more.
+    expect(
+      screen.getByText(
+        'The versions below come from the position record: period, version, state, method and fair value.',
+      ),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/not built/);
     const recorded = await screen.findByTestId('deal-valuations-recorded');
     expect(recorded).toHaveTextContent('As recorded on the position, newest first');
     const rows = within(within(recorded).getByRole('table', { name: 'Valuation versions' }))

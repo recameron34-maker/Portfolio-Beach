@@ -45,7 +45,7 @@ import { ActivityTab } from '../pages/deal/ActivityTab.js';
 import { CapitalTab } from '../pages/deal/CapitalTab.js';
 import { DealWorkspace } from '../pages/deal/DealWorkspace.js';
 import { DocumentsTab } from '../pages/deal/DocumentsTab.js';
-import { TasksTab } from '../pages/deal/LaterTabs.js';
+import { TasksTab } from '../pages/deal/TasksTab.js';
 import { PerformanceTab } from '../pages/deal/PerformanceTab.js';
 import { SponsorTab } from '../pages/deal/SponsorTab.js';
 import { ValuationsTab } from '../pages/deal/ValuationsTab.js';

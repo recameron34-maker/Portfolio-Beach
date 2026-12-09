@@ -1,0 +1,41 @@
+import { Controller, Get, Param, Query, Req } from '@nestjs/common';
+import type { Principal } from '@pb/adapters';
+import { pageQuery } from '@pb/contracts';
+import type { SponsorContactList, SponsorInteractionPage } from '@pb/contracts';
+import { CurrentPrincipal, Roles } from '../auth/principal.js';
+import type { RequestWithPrincipal } from '../auth/principal.js';
+import { parseOrProblem, requireUuid } from '../common/validate.js';
+import { RelationshipsService } from './relationships.service.js';
+
+/**
+ * Contacts and interactions of a sponsor (docs/04 M6). Personal data: the four roles that work
+ * with sponsors or audit them read it, and nobody else (docs/05 section 2, SEC-5.4).
+ */
+@Controller('api/v1')
+export class RelationshipsController {
+  constructor(private readonly service: RelationshipsService) {}
+
+  @Get('sponsors/:id/contacts')
+  @Roles('deal_team', 'approver', 'operations', 'auditor')
+  contacts(
+    @Param('id') id: string,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<SponsorContactList> {
+    requireUuid(id, 'Sponsor not found');
+    return this.service.contacts(principal, req.id ?? 'unknown', id);
+  }
+
+  @Get('sponsors/:id/interactions')
+  @Roles('deal_team', 'approver', 'operations', 'auditor')
+  interactions(
+    @Param('id') id: string,
+    @Query() query: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<SponsorInteractionPage> {
+    requireUuid(id, 'Sponsor not found');
+    const q = parseOrProblem(pageQuery, query, 'query');
+    return this.service.interactions(principal, req.id ?? 'unknown', id, q);
+  }
+}
