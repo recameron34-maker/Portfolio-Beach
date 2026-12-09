@@ -53,15 +53,23 @@ function swap(svg, from, to, times) {
 }
 
 /**
+ * A decoded tab icon as the stamp to set in a page: fails when the icon is not drawn as the web
+ * app's is (its class, its size, its one id used twice), so a changed icon cannot pass unseen.
+ * @param {string} icon @param {number} size @param {string} slot
+ */
+export function inlineFrom(icon, size, slot) {
+  if (!/^[a-z][a-z0-9-]*$/.test(slot)) throw new Error(`"${slot}" cannot end an id`);
+  let svg = swap(icon, " class='pb-mark' ", " class='mark' ", 1);
+  svg = swap(svg, " width='64' height='64' ", ` width='${size}' height='${size}' `, 1);
+  return swap(svg, MASK_ID, `${MASK_ID}-${slot}`, 2);
+}
+
+/**
  * The stamp to set in a page, beside the name: the same drawing at a size in pixels, with the
  * site's class and an id of its own, so two on one page never share one. Decoration: the icon
  * already says aria-hidden and focusable false.
  * @param {number} size @param {string} slot where it sits, in lower-case letters, digits and hyphens
  */
 export function stampInline(size, slot) {
-  if (!/^[a-z][a-z0-9-]*$/.test(slot)) throw new Error(`"${slot}" cannot end an id`);
-  let svg = stampSvg();
-  svg = swap(svg, " class='pb-mark' ", " class='mark' ", 1);
-  svg = swap(svg, " width='64' height='64' ", ` width='${size}' height='${size}' `, 1);
-  return swap(svg, MASK_ID, `${MASK_ID}-${slot}`, 2);
+  return inlineFrom(stampSvg(), size, slot);
 }

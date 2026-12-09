@@ -16,8 +16,11 @@ export const CAPTION_HEIGHT = 92;
  */
 export function installOverlay(options) {
   const doc = globalThis.document;
+  // The page keeps no scrollbar in a recording: it would take 15px of the frame's right edge, so
+  // the title card and the caption bar would stop short of it. The page scrolls as before.
   const css = `
 ${options.tokens}
+html { scrollbar-width: none; }
 #pbd-root, #pbd-root * { box-sizing: border-box; }
 #pbd-root { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; font-family: var(--pb-font-ui); }
 #pbd-caption { position: absolute; left: 0; right: 0; bottom: 0; height: ${options.captionHeight}px; display: flex; align-items: center; justify-content: center; padding: 0 56px; background: var(--pb-deep); border-top: 3px solid var(--pb-accent); color: var(--pb-on-deep); opacity: 0; transition: opacity 160ms ease; }
@@ -36,7 +39,7 @@ ${options.tokens}
 .pbd-wordmark > svg { flex: none; margin-inline: calc(32px / -8); }
 .pbd-kicker { margin: 0 0 44px; font-size: 16px; line-height: 1.4; font-weight: 500; color: var(--pb-muted); }
 .pbd-heading { margin: 0 0 16px; max-width: 980px; font-weight: 600; font-size: 62px; line-height: 1.08; letter-spacing: -0.02em; color: var(--pb-text); }
-.pbd-sub { margin: 0; max-width: 820px; font-size: 24px; line-height: 1.4; color: var(--pb-muted); }
+.pbd-sub { margin: 0; max-width: 820px; font-size: 24px; line-height: 1.4; color: var(--pb-muted); text-wrap: balance; }
 .pbd-note { position: absolute; left: 56px; right: 56px; bottom: 0; margin: 0; padding: 20px 0 30px; border-top: 1px solid var(--pb-border); font-size: 16px; line-height: 1.4; color: var(--pb-muted); }
 `;
   const root = doc.createElement('div');

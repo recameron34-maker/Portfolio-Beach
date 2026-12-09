@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { chooseBaseCase } from '../scripts/lib/choose-shots.mjs';
 import type { UnderwritingAnswer } from '../scripts/lib/choose-shots.mjs';
 import { SMALLER_WIDTHS } from '../scripts/lib/shot-widths.mjs';
-import { iconHrefIn, stampInline } from '../scripts/lib/stamp.mjs';
+import { iconHrefIn, inlineFrom, stampInline, stampSvg } from '../scripts/lib/stamp.mjs';
 import { contrast, tokenSets, tokensCss } from '../scripts/lib/tokens.mjs';
 import * as content from './content/site.js';
 import { demoAddress, fragmentFiles, toFragment } from './render/artifact.js';
@@ -858,8 +858,14 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
       const em = /^(-?[\d.]+)em$/.exec(value);
       expect(value === '0' || (em !== null && Number(em[1]) <= 0.01), value).toBe(true);
     }
-    // The stamp before the name, the same one, with an id of its own.
+    // The card and the caption bar reach the frame's right edge: the page shows no scrollbar.
+    expect(overlay).toContain('html { scrollbar-width: none; }');
+    // The stamp before the name, the same one, with an id of its own, drawn out by an eighth of
+    // the size the recorder asks for.
     expect(overlay).toContain("parseFromString(options.stamp, 'image/svg+xml')");
+    expect(overlay).toContain(
+      '.pbd-wordmark > svg { flex: none; margin-inline: calc(32px / -8); }',
+    );
     expect(readFileSync(join(site, 'scripts', 'record-demos.mjs'), 'utf8')).toContain(
       "stamp: stampInline(32, 'title'),",
     );
@@ -871,6 +877,18 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
       /not an SVG data URI/,
     );
     expect(() => stampInline(24, 'Two words')).toThrow(/cannot end an id/);
+    // An icon drawn another way: a class, a size or a use of the id the site does not expect.
+    const icon = stampSvg();
+    expect(inlineFrom(icon, 24, 'header')).toBe(stampInline(24, 'header'));
+    expect(() => inlineFrom(icon.replace("class='pb-mark'", "class='other'"), 24, 'x')).toThrow(
+      /class='pb-mark' " 0 times, not 1/,
+    );
+    expect(() => inlineFrom(icon.replace("width='64'", "width='48'"), 24, 'x')).toThrow(
+      /width='64' height='64' " 0 times, not 1/,
+    );
+    expect(() =>
+      inlineFrom(icon.replace('</svg>', '<use href="#pb-mark-perforations"/></svg>'), 24, 'x'),
+    ).toThrow(/"pb-mark-perforations" 3 times, not 2/);
   });
 });
 
