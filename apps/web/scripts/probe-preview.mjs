@@ -3410,6 +3410,38 @@ check(
     ),
   `${new URL(page.url()).hash}; ${(await page.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}`,
 );
+// The weekly report keeps its workbook the same way (decision 0031, D29): operations issue the
+// report, the issue's page lists the file, and the bytes of its route read back to the issue.
+const shownIssue = (await api('ops.one', 'POST', '/api/v1/reports/weekly/issues', {})).json;
+const shownFile = shownIssue?.files?.[0];
+const shownAnswer = await fileOf(
+  'ops.one',
+  `/api/v1/reports/weekly/issues/${shownIssue?.id}/files/${shownFile?.format}`,
+  WORKBOOK,
+);
+const issueBook = await sheetsOf(shownAnswer.bytes);
+const shownTotals = issueBook.sheets.find((sheet) => sheet.name === 'Totals')?.rows[1] ?? [];
+await switchTo('ops.one');
+await page.goto(`${origin}/#/reporting/issues/${shownIssue?.id}`);
+await page.getByTestId('weekly-issue-files').getByRole('button', { name: 'Look inside' }).click();
+await page.getByTestId('file-inside').getByRole('tab').first().waitFor();
+check(
+  "weekly report: an issue keeps its workbook; its page lists it with Download and Look inside, a tab per sheet, and the NAV in the file is the issue's own string",
+  shownFile?.code === 'weekly_workbook' &&
+    shownAnswer.status === 200 &&
+    shownAnswer.bytes.length === shownFile.bytes &&
+    shownTotals[3] === shown(shownIssue.report.summary.nav) &&
+    (await page
+      .getByTestId('weekly-issue-files')
+      .getByRole('button', { name: 'Download' })
+      .count()) === 1 &&
+    isDeepStrictEqual(
+      await page.getByTestId('file-inside').getByRole('tab').allInnerTexts(),
+      issueBook.sheets.map((sheet) => sheet.name),
+    ),
+  `${shownAnswer.status} ${shownFile?.fileName}, ${shownAnswer.bytes?.length} bytes; ${issueBook.sheets.map((sheet) => sheet.name).join(', ')}; NAV ${shownTotals[3]}`,
+);
+await switchTo(preparer);
 await page.goto(`${origin}/#/reporting/packages`);
 await page.getByRole('table', { name: 'Client packages' }).waitFor();
 await page.getByTestId('packages-card').getByRole('button', { name: 'Start package' }).click();

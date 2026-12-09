@@ -1,17 +1,11 @@
 import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
-import { ArrowDownload16Regular, ChevronRight16Regular } from '@fluentui/react-icons';
-import type {
-  QaFindingRow,
-  ReportPackageContent,
-  ReportPackageDetail,
-  ReportPackageFile,
-} from '@pb/contracts';
+import { ChevronRight16Regular } from '@fluentui/react-icons';
+import type { QaFindingRow, ReportPackageContent, ReportPackageDetail } from '@pb/contracts';
 import { ApiError } from '../../../api/client.js';
-import { describeActionError } from '../../../app/mutations.js';
 import { fetchPackageFile, investmentsQuery, LIST_LIMIT, meQuery } from '../../../app/queries.js';
 import { LockedSeal } from '../../../components/marks/Seal.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
@@ -39,11 +33,10 @@ import {
   MISSING,
   plural,
 } from '../../../lib/format.js';
-import { downloadBytes } from '../../../lib/download.js';
 import { useActionLog } from '../../../lib/workflow.js';
 import type { ActionLog } from '../../../lib/workflow.js';
 import { reportPackageQuery } from './api.js';
-import { FileInside } from './FileInside.js';
+import { KeptFiles } from './KeptFiles.js';
 import { PackageActions } from './PackageActions.js';
 import {
   BASIS_WORDS,
@@ -51,12 +44,9 @@ import {
   changeLogRows,
   checksSummary,
   clientShareRows,
-  downloadStartedWords,
   endNavCell,
   entityWords,
   explanationRows,
-  FILE_FORMAT_WORDS,
-  fileSizeWords,
   findingResult,
   findingValue,
   footnoteSentence,
@@ -64,7 +54,6 @@ import {
   gateSteps,
   generatedBy,
   LABEL_WORDS,
-  LOOK_INSIDE_NOTE,
   markCell,
   NET_NOTICE,
   NEXT_STEP_WORDS,
@@ -74,7 +63,6 @@ import {
   positionNames,
   RESULT_WORDS,
   ruleWords,
-  shortHash,
   splitFindings,
   START_ROLES,
   WHO_READS_PACKAGES,
@@ -185,84 +173,6 @@ function ReleaseGateCard({
 }
 
 /**
- * One kept file: its title, what it is, its size and name, the ends of its SHA-256 with the
- * whole value when the reader asks, Download and Look inside. The bytes are read with the
- * reader's own credential when they ask, never before: Download hands them to the browser under
- * the file's name, and Look inside opens the file's sheets under the row (decision 0031, D13).
- */
-function FileRow({
-  packageId,
-  file,
-  log,
-}: {
-  packageId: string;
-  file: ReportPackageFile;
-  log: ActionLog;
-}): ReactNode {
-  const [whole, setWhole] = useState(false);
-  const [inside, setInside] = useState(false);
-  const insideId = useId();
-  const download = useMutation({
-    mutationFn: () => fetchPackageFile(packageId, file.code),
-    onSuccess: (bytes) => {
-      downloadBytes(file.fileName, bytes, file.mediaType);
-      log.record('good', downloadStartedWords(file.fileName));
-    },
-    onError: (error) =>
-      log.record('bad', `Download of ${file.fileName}: ${describeActionError(error)}`),
-  });
-  return (
-    <li className="pb-pkg-file" data-testid="package-file">
-      <div className="pb-pkg-file-text">
-        <span className="pb-pkg-file-title">{file.title}</span>
-        <span className="pb-meta-list">
-          <span>{FILE_FORMAT_WORDS[file.format]}</span>
-          <span>{fileSizeWords(file.bytes)}</span>
-          <span>{file.fileName}</span>
-        </span>
-        <span className="pb-pkg-file-hash">
-          <span className="pb-pkg-hash-label">SHA-256</span>
-          <span className="pb-key pb-pkg-hash-value" data-testid="package-file-hash">
-            {whole ? file.sha256 : shortHash(file.sha256)}
-          </span>
-          <Button
-            size="small"
-            appearance="transparent"
-            aria-expanded={whole}
-            onClick={() => setWhole((shown) => !shown)}
-          >
-            {whole ? 'Show less of the hash' : 'Show the whole hash'}
-          </Button>
-        </span>
-      </div>
-      <div className="pb-pkg-file-actions">
-        <Button
-          size="small"
-          appearance="outline"
-          icon={<ArrowDownload16Regular />}
-          disabled={download.isPending}
-          onClick={() => download.mutate()}
-        >
-          Download
-        </Button>
-        <Button
-          size="small"
-          appearance="outline"
-          aria-expanded={inside}
-          aria-controls={insideId}
-          onClick={() => setInside((open) => !open)}
-        >
-          Look inside
-        </Button>
-      </div>
-      <div className="pb-pkg-file-inside" id={insideId}>
-        {inside ? <FileInside packageId={packageId} file={file} /> : null}
-      </div>
-    </li>
-  );
-}
-
-/**
  * The files of the package's approval (decision 0031, D10): made once, when it is approved, and
  * never changed. Before that the card says when the file is made; for a package that can have
  * none it says why.
@@ -275,14 +185,12 @@ function FilesCard({ detail, log }: { detail: ReportPackageDetail; log: ActionLo
       {detail.files.length === 0 ? (
         <EmptyLine title={none.title} detail={none.detail} />
       ) : (
-        <>
-          <ul className="pb-pkg-files" aria-label="Files">
-            {detail.files.map((file) => (
-              <FileRow key={file.code} packageId={detail.id} file={file} log={log} />
-            ))}
-          </ul>
-          <p className="pb-meta pb-pkg-files-note">{LOOK_INSIDE_NOTE}</p>
-        </>
+        <KeptFiles
+          ownerId={detail.id}
+          files={detail.files}
+          read={(file) => fetchPackageFile(detail.id, file.code)}
+          log={log}
+        />
       )}
     </Card>
   );

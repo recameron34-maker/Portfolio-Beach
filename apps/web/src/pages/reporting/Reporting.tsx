@@ -6,7 +6,7 @@ import { Print20Regular } from '@fluentui/react-icons';
 import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { REPORTING_TABS } from '../../app/nav.js';
-import { weeklyReportQuery } from '../../app/queries.js';
+import { fetchWeeklyIssueFile, weeklyReportQuery } from '../../app/queries.js';
 import { ClientLookThrough } from '../../components/ClientLookThrough.js';
 import {
   AiDraftBadge,
@@ -34,11 +34,14 @@ import {
   plural,
 } from '../../lib/format.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { ActionStatus } from '../../components/WorkflowActions.js';
+import { useActionLog } from '../../lib/workflow.js';
 import { dueLabel, humanizeState, noticeTone } from '../../lib/states.js';
 import { isSettled } from '../capital/notices.js';
 import { changeBadge } from './report-ui.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { IssuedReports } from './IssuedReports.js';
+import { KeptFiles } from './packages/KeptFiles.js';
 import { positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
 import './reporting.css';
 
@@ -329,7 +332,7 @@ function Footnotes({ report, issued }: { report: WeeklyReport; issued: boolean }
           : 'Figures cover the positions you are entitled to see.'}
         <span className="pb-no-print">
           {' '}
-          The workbook and the PDF of an issued report are not built yet.
+          An issued report keeps its workbook. Its PDF is not built yet.
         </span>
       </p>
     </Card>
@@ -440,6 +443,36 @@ function IssueRecord({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
 }
 
 /**
+ * The files kept when the report was issued (decision 0031, D29), listed as a package's are:
+ * Download and Look inside read the issue's own file route. The card belongs to the page, not
+ * to the report, so it never prints.
+ */
+function IssueFiles({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
+  const log = useActionLog();
+  return (
+    <div className="pb-no-print">
+      <ActionStatus latest={log.latest} testId="issue-file-status" />
+      <Card testId="weekly-issue-files">
+        <SectionHeader aside="Made once, when the report was issued">Files</SectionHeader>
+        {issue.files.length === 0 ? (
+          <EmptyLine
+            title="No file"
+            detail="A workbook over the size limit is not kept. The report below is the issue."
+          />
+        ) : (
+          <KeptFiles
+            ownerId={issue.id}
+            files={issue.files}
+            read={(file) => fetchWeeklyIssueFile(issue.id, file.format)}
+            log={log}
+          />
+        )}
+      </Card>
+    </div>
+  );
+}
+
+/**
  * One issued weekly report (docs/04 M12): the stored content laid out by the sections of the live
  * page, under who issued it and its hash. An issue naming a position the reader cannot read
  * answers 404 and reads as not found, so nothing says it exists.
@@ -492,6 +525,7 @@ export function WeeklyIssuePage(): ReactNode {
         actions={<PrintAction />}
       />
       <IssueRecord issue={issue} />
+      <IssueFiles issue={issue} />
       <ReportSections report={issue.report} issued />
     </>
   );

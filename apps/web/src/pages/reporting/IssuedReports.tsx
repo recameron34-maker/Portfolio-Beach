@@ -11,6 +11,7 @@ import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, formatDateTime } from '../../lib/format.js';
 import { blockedTitle, useActionLog } from '../../lib/workflow.js';
+import { FILE_FORMAT_WORDS } from './packages/packages.js';
 import { positionsSentence, useIssueWeeklyReport, weeklyIssuesQuery } from './weekly-issues.js';
 
 /** The role that issues the weekly report (docs/18 section 23). */
@@ -93,6 +94,7 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
                   <th>As of</th>
                   <th className="num">Version</th>
                   <th className="num">Positions</th>
+                  <th>Files</th>
                   <th>Issued by</th>
                   <th>Issued</th>
                 </tr>
@@ -109,6 +111,11 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
                     </td>
                     <NumCell>{String(row.version)}</NumCell>
                     <NumCell>{`${row.positionsHeld} of ${row.positionsOnRecord}`}</NumCell>
+                    <td className="pb-nowrap">
+                      {row.files.length === 0
+                        ? 'None'
+                        : row.files.map((file) => FILE_FORMAT_WORDS[file.format]).join(', ')}
+                    </td>
                     <td className="pb-col-text">{row.issuedBy}</td>
                     <td className="pb-nowrap">{formatDateTime(row.issuedAt)}</td>
                   </tr>

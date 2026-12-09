@@ -87,7 +87,7 @@ describe('weekly report page', () => {
     expect(screen.queryByText('AI draft')).toBeNull();
     expect(screen.getByTestId('footnotes').querySelectorAll('li')).toHaveLength(2);
     expect(
-      screen.getByText(/The workbook and the PDF of an issued report are not built yet/),
+      screen.getByText(/An issued report keeps its workbook\. Its PDF is not built yet/),
     ).toHaveClass('pb-no-print');
 
     const order = [

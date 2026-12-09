@@ -349,6 +349,19 @@ export async function fetchPackageFile(id: string, code: string): Promise<Uint8A
   return reportFileBytes.parse(new Uint8Array(await res.arrayBuffer()));
 }
 
+/**
+ * GET /api/v1/reports/weekly/issues/{id}/files/{format}: the kept file of a weekly issue, as the
+ * bytes it was made of (decision 0031, D29). 404 for an issue, a format or a position that is
+ * not the reader's.
+ */
+export async function fetchWeeklyIssueFile(id: string, format: string): Promise<Uint8Array> {
+  const res = await fetchRaw(
+    `/api/v1/reports/weekly/issues/${encodeURIComponent(id)}/files/${encodeURIComponent(format)}`,
+    WORKBOOK_MEDIA_TYPE,
+  );
+  return reportFileBytes.parse(new Uint8Array(await res.arrayBuffer()));
+}
+
 /* Phase 2 (docs/04 M3, M9): the documents of one position and its realization outlook. */
 
 /** The documents linked to one position, newest first (SEC-8.5: only what the caller may see). */

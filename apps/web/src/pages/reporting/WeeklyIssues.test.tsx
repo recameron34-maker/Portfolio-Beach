@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { weeklyIssueDetail, weeklyIssueList } from '@pb/contracts';
+import { WORKBOOK_MEDIA_TYPE, weeklyIssueDetail, weeklyIssueList } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyIssueSummary } from '@pb/contracts';
+import { writeStyledWorkbook } from '@pb/xlsx';
 import type { MockResponse } from '../../test/api-mock.js';
-import { mockApi, ok } from '../../test/api-mock.js';
+import { mockApi, ok, okBytes } from '../../test/api-mock.js';
+import { packageFileFixture } from '../../test/fixtures-packages.js';
 import { refusalFixture, rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { uuid, weeklyReportFixture } from '../assistants/test-support.js';
@@ -21,6 +23,12 @@ const ME = '/api/v1/auth/me';
 const WEEKLY = '/api/v1/reports/weekly';
 const ISSUES = '/api/v1/reports/weekly/issues';
 const HASH = 'ab12'.repeat(16);
+/** The workbook an issue keeps, as its summary lists it. */
+const FILE = packageFileFixture({
+  code: 'weekly_workbook',
+  title: 'Weekly report',
+  fileName: 'weekly-report-2025-06-30-v1.xlsx',
+});
 
 const summary = (over: Partial<WeeklyIssueSummary> = {}): WeeklyIssueSummary => ({
   id: ISSUE_ID,
@@ -72,14 +80,17 @@ describe('the issued reports of the weekly report page', () => {
 
   it('lists each issue with its version, who issued it and how many positions it holds', async () => {
     const earlier = summary({ id: uuid(902), asOf: '2025-06-23', positionsHeld: 5 });
-    open(['viewer'], ok({ items: [summary({ version: 2 }), earlier] }));
+    open(['viewer'], ok({ items: [summary({ version: 2, files: [FILE] }), earlier] }));
     const table = await screen.findByRole('table', { name: 'Issued reports' });
     expect(
       within(table)
         .getAllByRole('columnheader')
         .map((th) => th.textContent),
-    ).toEqual(['As of', 'Version', 'Positions', 'Issued by', 'Issued']);
+    ).toEqual(['As of', 'Version', 'Positions', 'Files', 'Issued by', 'Issued']);
     const [first, second] = within(table).getAllByRole('row').slice(1);
+    // The row says what files the issue keeps; one that keeps none says so in a word.
+    expect(first).toHaveTextContent('Excel workbook');
+    expect(second).toHaveTextContent('None');
     expect(first).toHaveTextContent('Jun 30, 2025');
     expect(first).toHaveTextContent('3 of 5');
     expect(first).toHaveTextContent('Ops One');
@@ -180,6 +191,90 @@ describe('an issued weekly report', () => {
     // An issue never changes: nothing here issues, and no list of the others.
     expect(screen.queryByRole('button', { name: 'Issue this report' })).toBeNull();
     expect(screen.queryByTestId('weekly-issues')).toBeNull();
+  });
+
+  it('shows the workbook the issue keeps as a package shows its file: Download and Look inside', async () => {
+    const bytes = writeStyledWorkbook({
+      sheets: [
+        {
+          name: 'Summary',
+          columnWidths: [28, 44],
+          rows: [
+            [{ t: 'text', v: 'Weekly report', style: 'title' }],
+            [
+              { t: 'text', v: 'As of', style: 'label' },
+              { t: 'text', v: 'Jun 30, 2025' },
+            ],
+          ],
+        },
+        {
+          name: 'Totals',
+          columnWidths: [18],
+          rows: [
+            [{ t: 'text', v: 'NAV (USD)', style: 'header' }],
+            [{ t: 'number', v: '40000000.00', style: 'money' }],
+          ],
+        },
+      ],
+    });
+    const clicked: string[] = [];
+    Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:f', configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push(this.download);
+    });
+    mockApi({
+      [at]: ok(detail({ files: [FILE] })),
+      [`${at}/files/xlsx`]: okBytes(bytes, WORKBOOK_MEDIA_TYPE),
+    });
+    renderWithQuery(<WeeklyIssuePage />);
+    const card = await screen.findByTestId('weekly-issue-files');
+    // The card is the page's, not the report's: it stays off paper.
+    expect(card.closest('.pb-no-print')).not.toBeNull();
+    const row = within(card).getByTestId('package-file');
+    expect(row).toHaveTextContent('Weekly report');
+    expect(row).toHaveTextContent('Excel workbook');
+    expect(row).toHaveTextContent('8,412 bytes');
+    expect(row).toHaveTextContent(FILE.fileName);
+    // Nothing is read before the reader asks.
+    const fileCalls = (): number =>
+      vi
+        .mocked(globalThis.fetch)
+        .mock.calls.filter(
+          ([input]) => typeof input === 'string' && input.endsWith(`${at}/files/xlsx`),
+        ).length;
+    expect(fileCalls()).toBe(0);
+    await userEvent.click(within(row).getByRole('button', { name: 'Look inside' }));
+    const tabs = await within(row).findAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Summary', 'Totals']);
+    await userEvent.click(within(row).getByRole('tab', { name: 'Totals' }));
+    // The figure shows as the file stores it.
+    expect(within(row).getByRole('table', { name: 'Totals' })).toHaveTextContent('40000000.00');
+    await userEvent.click(within(row).getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(clicked).toEqual([FILE.fileName]));
+    expect(await screen.findByTestId('issue-file-status')).toHaveTextContent(
+      `Download started: ${FILE.fileName}`,
+    );
+  });
+
+  it('says so when an issue keeps no file, and when a download is refused', async () => {
+    mockApi({ [at]: ok(detail()) });
+    renderWithQuery(<WeeklyIssuePage />);
+    const card = await screen.findByTestId('weekly-issue-files');
+    expect(card).toHaveTextContent('No file');
+    expect(card).toHaveTextContent('A workbook over the size limit is not kept.');
+    expect(within(card).queryByTestId('package-file')).toBeNull();
+    cleanup();
+    // The file route answers 404 to a reader the issue is not for: said in the status line.
+    mockApi({ [at]: ok(detail({ files: [FILE] })) });
+    renderWithQuery(<WeeklyIssuePage />);
+    const row = await screen.findByTestId('package-file');
+    await userEvent.click(within(row).getByRole('button', { name: 'Download' }));
+    expect(await screen.findByTestId('issue-file-status')).toHaveTextContent(
+      `Download of ${FILE.fileName}: Not found`,
+    );
   });
 
   it('says a whole portfolio is whole', async () => {

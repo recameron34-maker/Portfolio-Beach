@@ -1,18 +1,18 @@
 import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import type { ReportPackageFile } from '@pb/contracts';
+import type { ReportFile } from '@pb/contracts';
 import { columnLetters, readWorkbook, WorkbookError } from '@pb/xlsx';
 import type { Workbook, WorkbookSheet } from '@pb/xlsx';
 import { describeActionError } from '../../../app/mutations.js';
-import { fetchPackageFile } from '../../../app/queries.js';
 import { EmptyLine, Notice, TableWrap } from '../../../components/ui.js';
 import { browserInflateRaw } from '../../../lib/inflate.js';
 
 /*
  * Look inside (decision 0031, D13): the sheets of a kept file, read back from its bytes with the
- * workbook reader and shown as they are stored. Nothing here reads the package's content, so
- * what the panel shows is the file, whether or not the browser would let it be downloaded. A
+ * workbook reader and shown as they are stored. Nothing here reads the content of the file's
+ * owner (a package or a weekly issue), so what the panel shows is the file, whether or not the
+ * browser would let it be downloaded. A
  * figure shows as the decimal string the file holds: the reader gives every cell as text, and
  * the number format a spreadsheet program would apply is not applied here.
  */
@@ -26,11 +26,15 @@ export const UNREADABLE_FILE = 'This file could not be read back, so its sheets 
  * The file's sheets, read from the bytes the file route answers. A kept file never changes, and
  * its hash is in the key, so one read serves the page for as long as it is open.
  */
-function fileInsideQuery(packageId: string, file: Pick<ReportPackageFile, 'code' | 'sha256'>) {
+function fileInsideQuery(
+  ownerId: string,
+  file: Pick<ReportFile, 'code' | 'sha256'>,
+  read: () => Promise<Uint8Array>,
+) {
   return queryOptions({
-    queryKey: ['report-package-file', packageId, file.code, file.sha256],
+    queryKey: ['report-file', ownerId, file.code, file.sha256],
     queryFn: async (): Promise<Workbook> =>
-      readWorkbook(await fetchPackageFile(packageId, file.code), { inflateRaw: browserInflateRaw }),
+      readWorkbook(await read(), { inflateRaw: browserInflateRaw }),
     staleTime: Infinity,
     retry: false,
   });
@@ -156,17 +160,20 @@ function Sheets({ workbook, fileName }: { workbook: Workbook; fileName: string }
 }
 
 /**
- * The inside of one kept file. The bytes are read with the reader's own credential when the
- * panel opens, and a file that will not read, or is not the reader's, is said in a sentence.
+ * The inside of one kept file of the package or the issue `ownerId` names. The bytes are read
+ * through `read`, with the reader's own credential, when the panel opens, and a file that will
+ * not read, or is not the reader's, is said in a sentence.
  */
 export function FileInside({
-  packageId,
+  ownerId,
   file,
+  read,
 }: {
-  packageId: string;
-  file: Pick<ReportPackageFile, 'code' | 'sha256' | 'fileName'>;
+  ownerId: string;
+  file: Pick<ReportFile, 'code' | 'sha256' | 'fileName'>;
+  read: () => Promise<Uint8Array>;
 }): ReactNode {
-  const q = useQuery(fileInsideQuery(packageId, file));
+  const q = useQuery(fileInsideQuery(ownerId, file, read));
   if (q.isPending)
     return (
       <p className="pb-meta" role="status" data-testid="file-inside-reading">
