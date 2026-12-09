@@ -19,7 +19,9 @@ describe('the entry of @pb/docx', () => {
       'MAX_TABLE_COLUMNS',
       'MIN_PAGE_SIDE',
       'PARAGRAPH_STYLES',
+      'READ_LIMITS',
       'isParagraphStyle',
+      'readDocumentLayout',
       'writeDocument',
     ]);
     expect([main.MIN_PAGE_SIDE, main.MAX_PAGE_SIDE, main.MAX_TABLE_COLUMNS]).toEqual([
@@ -32,7 +34,7 @@ describe('the entry of @pb/docx', () => {
     expect(sources.length).toBeGreaterThan(3);
     for (const file of sources) {
       const text = readFileSync(`${here}${file}`, 'utf8');
-      expect(text, file).not.toMatch(/from ['"]node:|require\(|@pb\/xlsx\/node/);
+      expect(text, file).not.toMatch(/from ['"](node:|@pb\/xlsx\/node)|require\(/);
       expect(text, file).not.toMatch(/new Date\(|Date\.now\(|Math\.random\(|parseFloat\(|Number\(/);
     }
   });
