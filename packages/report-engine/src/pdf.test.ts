@@ -203,12 +203,33 @@ describe('the PDF binder', () => {
     }
     expect(thrown).toBeInstanceOf(FileNotWritableError);
     const refusal = thrown as FileNotWritableError;
-    expect(refusal.at).toEqual({ sheet: 'Movers', cell: 'row 3, column 2' });
+    // The second mover: its row is counted from the first under the header, and named by its number.
+    expect(refusal.at).toEqual({ sheet: 'Movers', cell: 'row 2, column 2' });
     expect(refusal.message).toBe(
-      'The PDF cannot be made: row 3, column 2 of the section Movers holds a character a PDF of this kind cannot write (U+0142).',
+      'The PDF cannot be made: the row of INV-0102 in the section Movers (row 2 of its table, column 2) holds a character a PDF of this kind cannot write (U+0142).',
     );
-    // The place and the character, never the name.
+    // The position, the place and the character, never the name.
     expect(refusal.message).not.toContain('Works');
+  });
+
+  it('a row that is about no position, and a line outside a table, are told by their place', () => {
+    const paragraphs: FixtureContent = {
+      ...FIXED_ISSUE,
+      report: {
+        ...FIXED_ISSUE.report,
+        commentary: { paragraphs: ['A first paragraph.', 'Wisła moved.'] },
+      },
+    };
+    expect(() => render(paragraphs, SAMPLE, FIXED_ISSUE_LOCK)).toThrow(
+      'The PDF cannot be made: row 2 of the table in the section Commentary, column 1, holds a character a PDF of this kind cannot write (U+0142).',
+    );
+    const note: FixtureContent = {
+      ...FIXED_ISSUE,
+      notes: [{ code: 'classification', text: 'Wisła: internal report.' }],
+    };
+    expect(() => render(note, SAMPLE, FIXED_ISSUE_LOCK)).toThrow(
+      'The PDF cannot be made: row 3, column 1 of the section Summary holds a character a PDF of this kind cannot write (U+0142).',
+    );
   });
 
   it('refuses a figure wider than its column, by its place and never its value, and a file over the size limit', () => {
@@ -218,7 +239,7 @@ describe('the PDF binder', () => {
       ),
     );
     expect(() => render(wide, SAMPLE, FIXED_ISSUE_LOCK)).toThrow(
-      'The PDF cannot be made: row 2, column 4 of the section Movers holds a figure wider than its column.',
+      'The PDF cannot be made: the row of INV-0101 in the section Movers (row 1 of its table, column 4) holds a figure wider than its column.',
     );
     const tiny = weeklyFileRenderer({ maxBytes: 100, missing: MISSING });
     expect(tiny(FIXED_ISSUE, SAMPLE, FIXED_ISSUE_LOCK)).toEqual({ refused: 'too_large' });

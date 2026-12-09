@@ -154,11 +154,14 @@ type Cell<Row> = (row: Row, content: WeeklyFileContent) => Value | Said;
 interface Table<Row, Token extends string> {
   rows: (content: WeeklyFileContent) => readonly Row[];
   cells: Readonly<Record<Token, Cell<Row>>>;
+  /** The number of the position a row is about, where it is about one. */
+  ref?: (row: Row) => string | null;
 }
 const table = <Row, Token extends string>(
   rows: (content: WeeklyFileContent) => readonly Row[],
   cells: Readonly<Record<Token, Cell<Row>>>,
-): Table<Row, Token> => ({ rows, cells });
+  ref?: (row: Row) => string | null,
+): Table<Row, Token> => ({ rows, cells, ...(ref === undefined ? {} : { ref }) });
 
 type TableRows = Exclude<WeeklyRows, 'issue'>;
 
@@ -191,14 +194,18 @@ const TABLES = {
       'vehicle.grossMoic': (v) => v.grossMoic,
     },
   ),
-  movers: table<Report['movers'][number], WeeklyTokensOf<'movers'>>((c) => c.report.movers, {
-    'mover.ref': (m) => m.investmentNumber,
-    'mover.company': (m) => m.companyName,
-    'mover.periodEnd': (m) => dateWords(m.periodEnd),
-    'mover.priorFairValue': (m) => m.priorFairValue,
-    'mover.fairValue': (m) => m.fairValue,
-    'mover.change': (m) => m.changePct,
-  }),
+  movers: table<Report['movers'][number], WeeklyTokensOf<'movers'>>(
+    (c) => c.report.movers,
+    {
+      'mover.ref': (m) => m.investmentNumber,
+      'mover.company': (m) => m.companyName,
+      'mover.periodEnd': (m) => dateWords(m.periodEnd),
+      'mover.priorFairValue': (m) => m.priorFairValue,
+      'mover.fairValue': (m) => m.fairValue,
+      'mover.change': (m) => m.changePct,
+    },
+    (m) => m.investmentNumber,
+  ),
   stale: table<Report['staleValuations'][number], WeeklyTokensOf<'stale'>>(
     (c) => c.report.staleValuations,
     {
@@ -207,6 +214,7 @@ const TABLES = {
       'stale.lockedPeriodEnd': (s) => dateOf(s.latestLockedPeriodEnd),
       'stale.footnote': (s) => s.footnote,
     },
+    (s) => s.investmentNumber,
   ),
   notices: table<Report['capitalActivity'][number], WeeklyTokensOf<'notices'>>(
     (c) => c.report.capitalActivity,
@@ -223,13 +231,18 @@ const TABLES = {
       'notice.currency': (n) => n.currency,
       'notice.settled': (n) => n.settledAmount,
     },
+    (n) => n.investmentNumber,
   ),
-  positions: table<WeeklyPosition, WeeklyTokensOf<'positions'>>((c) => c.lines, {
-    'position.ref': (p) => p.ref,
-    'position.company': (p) => p.companyName,
-    'position.vehicle': (p) => p.vehicleName,
-    'position.held': (p) => (p.held ? HELD_WORDS.held : HELD_WORDS.notHeld),
-  }),
+  positions: table<WeeklyPosition, WeeklyTokensOf<'positions'>>(
+    (c) => c.lines,
+    {
+      'position.ref': (p) => p.ref,
+      'position.company': (p) => p.companyName,
+      'position.vehicle': (p) => p.vehicleName,
+      'position.held': (p) => (p.held ? HELD_WORDS.held : HELD_WORDS.notHeld),
+    },
+    (p) => p.ref,
+  ),
   commentary: table<string, WeeklyTokensOf<'commentary'>>((c) => c.report.commentary.paragraphs, {
     'commentary.paragraph': (paragraph) => paragraph,
   }),
@@ -294,6 +307,26 @@ export function bindWeeklyTemplate(
   });
 }
 
+/**
+ * The position each row under a table's header is about, sheet by sheet (a sheet holds one
+ * table at most): what a file that cannot be written names the row by, so the issuer is told
+ * which record to correct. Null for a row about no position; nothing for a sheet with no table.
+ */
+export function weeklyRowRefs(
+  template: ReportTemplate,
+  content: WeeklyFileContent,
+): (string | null)[][] {
+  return template.sheets.map((sheet) => {
+    const block = sheet.blocks.find((b) => b.kind === 'table');
+    const first = block?.kind === 'table' ? (block.columns[0]?.token ?? '') : '';
+    const rows = isWeeklyToken(first) ? WEEKLY_TOKENS[first].rows : 'issue';
+    if (rows === 'issue') return [];
+    // Each table is typed by its own row above; here the row is only handed back to its own ref.
+    const { rows: rowsOf, ref } = TABLES[rows] as unknown as Table<unknown, string>;
+    return rowsOf(content).map((row) => ref?.(row) ?? null);
+  });
+}
+
 /** Why an issue keeps no file of a template: only the size, which the bytes tell. */
 export type WeeklyRenderResult = RenderedFile | { refused: 'too_large' };
 
@@ -310,9 +343,9 @@ export function weeklyFileRenderer(settings: RenderSettings): WeeklyFileRenderer
     const cells = bindWeeklyTemplate(template, content, lock, settings);
     let bytes: Uint8Array;
     if (template.format === 'pdf') {
-      // The binder refuses what a PDF cannot hold by its place; the day of the issue is the
-      // only date the document carries.
-      bytes = writePdf(bindPdf(template, cells, lock.issuedOn));
+      // The binder refuses what a PDF cannot hold by its place and its position; the day of
+      // the issue is the only date the document carries.
+      bytes = writePdf(bindPdf(template, cells, lock.issuedOn, weeklyRowRefs(template, content)));
     } else {
       try {
         bytes = writeStyledWorkbook(cells);

@@ -42,19 +42,30 @@ export const PDF_DROPS = {
   gap: 8,
 } as const;
 
-/** Where a cell is: its section, and its row and column in the section, from 1. */
+/**
+ * Where a cell is: its section, and its row and column there, from 1. A row under a table's
+ * header is counted from the first of them and carries `ref`: the number of the position the
+ * row is about, or null where it is about none. A line outside a table is counted in its section.
+ */
 interface Place {
   section: string;
   row: number;
   column: number;
+  ref?: string | null;
 }
 
+/** Refuses the file by the place of a cell, and by its position where it has one; never by its value. */
 function refuse(place: Place, why: string): never {
+  const { section, row, column, ref } = place;
+  const where =
+    ref === undefined
+      ? `row ${row}, column ${column} of the section ${section}`
+      : ref === null
+        ? `row ${row} of the table in the section ${section}, column ${column},`
+        : `the row of ${ref} in the section ${section} (row ${row} of its table, column ${column})`;
   throw new FileNotWritableError(
-    { sheet: place.section, cell: `row ${place.row}, column ${place.column}` },
-    {
-      sentence: `The PDF cannot be made: row ${place.row}, column ${place.column} of the section ${place.section} holds ${why}.`,
-    },
+    { sheet: section, cell: `row ${row}, column ${column}` },
+    { sentence: `The PDF cannot be made: ${where} holds ${why}.` },
   );
 }
 
@@ -191,23 +202,29 @@ function setSection(
   pages: Pages,
   sheet: TemplateSheet,
   rows: readonly (readonly StyledCell[])[],
+  refs: readonly (string | null)[],
 ): void {
   const width = sheet.columnWidths.reduce((sum, characters) => sum + characters, 0);
   const across: Column = { left: LEFT, room: pdfColumnRoom(width), figures: false };
   const fields = columnsOf(sheet, () => false);
-  const place = (row: number, column: number): Place => ({
-    section: sheet.name,
-    row: row + 1,
-    column: column + 1,
-  });
+  const table = sheet.blocks.find((b) => b.kind === 'table');
+  const tableAt = table === undefined ? -1 : sheet.blocks.indexOf(table);
+  // A row under the header is told by its number among them and by its position; any other by its line.
+  const place = (row: number, column: number): Place =>
+    tableAt >= 0 && row > tableAt
+      ? {
+          section: sheet.name,
+          row: row - tableAt,
+          column: column + 1,
+          ref: refs[row - tableAt - 1] ?? null,
+        }
+      : { section: sheet.name, row: row + 1, column: column + 1 };
   const layRow = (index: number, columns: readonly Column[]): Laid[] =>
     columns.map((column, c) => lay(rows[index]?.[c], column, place(index, c)));
   const none = (): void => undefined;
 
   // The title of the report stands for the heading of the section it opens.
   const titled = sheet.blocks[0]?.kind === 'title';
-  const table = sheet.blocks.find((b) => b.kind === 'table');
-  const tableAt = table === undefined ? -1 : sheet.blocks.indexOf(table);
   const columns =
     table === undefined
       ? []
@@ -269,16 +286,19 @@ function setSection(
 
 /**
  * The pages of a template's bound cells. `issuedOn` is the day the file belongs to, as an ISO
- * date: the only date the document carries, with the template's title and no person.
+ * date: the only date the document carries, with the template's title and no person. `refs`
+ * gives, sheet by sheet, the position each row under the table's header is about (null for a
+ * row about none): a refusal names a row by it, so the record to correct is told.
  */
 export function bindPdf(
   template: ReportTemplate,
   bound: StyledWorkbookInput,
   issuedOn: string,
+  refs: readonly (readonly (string | null)[])[] = [],
 ): WritePdfInput {
   const pages = new Pages();
   template.sheets.forEach((sheet, index) => {
-    setSection(pages, sheet, bound.sheets[index]?.rows ?? []);
+    setSection(pages, sheet, bound.sheets[index]?.rows ?? [], refs[index] ?? []);
   });
   const count = pages.pages.length;
   const foot = PDF_FACES.footer;
