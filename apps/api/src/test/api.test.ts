@@ -127,6 +127,8 @@ describe('Portfolio Beach API', () => {
         { code: 'client_quarterly_workbook', version: 1, format: 'xlsx' },
         { code: 'weekly_workbook', version: 1, format: 'xlsx' },
         { code: 'weekly_pdf', version: 1, format: 'pdf' },
+        { code: 'vehicle_quarterly_document', version: 1, format: 'docx' },
+        { code: 'client_summary_deck', version: 1, format: 'pptx' },
       ]);
     });
   });
