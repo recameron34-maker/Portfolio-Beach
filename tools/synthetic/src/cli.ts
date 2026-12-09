@@ -7,6 +7,7 @@ import { generateDataset } from './generate.js';
 import type { GeneratedDataset } from './generate.js';
 import { lookthroughExtract } from './lookthrough-extract.js';
 import { opsDropWorkbooks } from './ops-drop.js';
+import { generateMailbox, mailboxFiles } from './relationships.js';
 import { verifyDataset } from './verify.js';
 import { weeklyValuesSet } from './weekly-values.js';
 
@@ -120,6 +121,11 @@ if (command === 'generate') {
   }
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'dataset.json'), JSON.stringify(dataset));
+  // The mailbox of new messages the mock mail adapter serves (docs/14 section 5): the only place
+  // a message body is written, and never the dataset.
+  mkdirSync(join(out, 'mail'), { recursive: true });
+  for (const file of mailboxFiles(generateMailbox(dataset)))
+    writeFileSync(join(out, 'mail', file.fileName), file.json);
   writeFileSync(
     join(out, 'manifest.json'),
     JSON.stringify(

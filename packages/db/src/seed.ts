@@ -561,6 +561,51 @@ export const syntheticDatasetSchema = z.object({
       }),
     )
     .default([]),
+  /**
+   * Contacts, capture opt-ins and the captured history (the relationships migration, docs/04
+   * M6); [] for a dataset made before them. An interaction carries its attendees, each a contact
+   * of its sponsor or one of the users. No body and no subject is in the dataset: the mailbox of
+   * new messages is a separate fixture the mock mail adapter reads (docs/14 section 5).
+   */
+  contacts: z
+    .array(
+      z.object({
+        id: uuid,
+        sponsorId: uuid,
+        fullName: z.string().min(1),
+        /** Lowercased, as the table's check wants it: one address is one person. */
+        email: z.string().regex(/^[^\s@A-Z]+@[^\s@A-Z]+$/),
+        title: z.string().nullable(),
+      }),
+    )
+    .default([]),
+  captureOptins: z
+    .array(
+      z.object({
+        userId: uuid,
+        scopes: z.array(z.enum(['mail', 'calendar'])).min(1),
+        optedInAt: instant,
+      }),
+    )
+    .default([]),
+  interactions: z
+    .array(
+      z.object({
+        id: uuid,
+        sponsorId: uuid,
+        type: z.enum(['email', 'meeting', 'call', 'event']),
+        occurredAt: instant,
+        subjectHash: z.string().regex(/^[0-9a-f]{64}$/),
+        aiSummary: z.string().min(1).max(1000),
+        capturedBy: uuid,
+        sourceMessageId: z.string().min(1),
+        promptId: z.string().min(1),
+        promptVersion: z.string().min(1),
+        modelId: z.string().min(1),
+        attendees: z.array(z.object({ contactId: uuid.nullable(), userId: uuid.nullable() })),
+      }),
+    )
+    .default([]),
 });
 
 /** The dataset after parse: every array present (the later arrays fill in as []). */
@@ -581,7 +626,7 @@ type Phase3Array =
   | 'changeRequests';
 
 /** The arrays added after the first contract; a dataset made before one of them has none of it. */
-type LaterArray = Phase3Array | 'underwritingCases';
+type LaterArray = Phase3Array | 'underwritingCases' | 'contacts' | 'captureOptins' | 'interactions';
 
 /**
  * The dataset as a producer builds it (tools/synthetic) and a reader receives it: the Phase 3 arrays
@@ -770,6 +815,33 @@ export async function loadSyntheticDataset(
     })),
   );
   Object.assign(counts, await loadUnderwritingCases(db, data.underwritingCases));
+  // Contacts, opt-ins and the captured history, parents before children. An opt-in has no id of
+  // its own in the dataset: its person is its key.
+  await insert('contacts', schema.contact, data.contacts);
+  for (const batch of chunks(data.captureOptins)) {
+    if (batch.length === 0) continue;
+    await db
+      .insert(schema.captureOptin)
+      .values(batch.map((o) => ({ ...o, optedInAt: toDate(o.optedInAt) })))
+      .onConflictDoNothing({ target: schema.captureOptin.userId });
+  }
+  counts.captureOptins = data.captureOptins.length;
+  await insert(
+    'interactions',
+    schema.interaction,
+    data.interactions.map(({ attendees: _attendees, occurredAt, ...row }) => ({
+      ...row,
+      occurredAt: toDate(occurredAt),
+    })),
+  );
+  // Attendees have no id in the dataset; the two unique keys make a second load a no-op.
+  await insert(
+    'interactionAttendees',
+    schema.interactionAttendee,
+    data.interactions.flatMap((i) =>
+      i.attendees.map((a) => ({ interactionId: i.id, sponsorId: i.sponsorId, ...a })),
+    ),
+  );
   return counts;
 }
 

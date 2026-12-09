@@ -11,6 +11,8 @@ import { NO_HEADQUARTERS, assignHeadquarters } from './places.js';
 import { Rng } from './prng.js';
 import { PROFILES } from './profiles.js';
 import type { Profile } from './profiles.js';
+import { generateRelationships } from './relationships.js';
+import type { GeneratedRelationships } from './relationships.js';
 import { generateUnderwriting } from './underwriting.js';
 import type { UnderwritingCaseRow } from './underwriting.js';
 
@@ -31,9 +33,10 @@ export interface GenerateOptions {
  */
 export type GeneratedDataset = Omit<
   SyntheticDataset,
-  'capitalNotices' | 'underwritingCases' | keyof ControlsDataset
+  'capitalNotices' | 'underwritingCases' | keyof ControlsDataset | keyof GeneratedRelationships
 > &
-  ControlsDataset & {
+  ControlsDataset &
+  GeneratedRelationships & {
     companyAliases: CompanyAlias[];
     capitalNotices: ControlledCapitalNotice[];
     underwritingCases: UnderwritingCaseRow[];
@@ -1301,6 +1304,13 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
     { seed, tag },
   );
 
+  // ---- Contacts, opt-ins and the captured history (docs/14 section 5) ------------------------
+  // After everything else and from a stream of their own, so adding them moved no other value.
+  const relationships = generateRelationships(
+    { asOf, users, sponsors, reservedNames: users.map((u) => u.displayName) },
+    seed,
+  );
+
   const dataset: GeneratedDataset = {
     version: 1,
     profile: profile.name,
@@ -1329,6 +1339,7 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
     realizationOutlooks,
     ...controls,
     underwritingCases,
+    ...relationships,
     scenarios: scenarioLog,
   };
   void D;
