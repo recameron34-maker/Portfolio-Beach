@@ -70,6 +70,7 @@ import { PackagesService } from './packages/packages.service.js';
 import { ReportsController } from './reports/reports.controller.js';
 import { ReportsService } from './reports/reports.service.js';
 import { SponsorsController } from './sponsors/sponsors.controller.js';
+import { CaptureService } from './relationships/capture.service.js';
 import { SponsorsService } from './sponsors/sponsors.service.js';
 import { SuggestionDerivationService } from './suggestions/derivation.service.js';
 import { SuggestionsController } from './suggestions/suggestions.controller.js';
@@ -142,6 +143,7 @@ export class AppModule implements NestModule {
         UnderwritingService,
         VehiclesService,
         SponsorsService,
+        CaptureService,
         ValuationsService,
         ValuationWorkflowService,
         SuggestionDerivationService,
