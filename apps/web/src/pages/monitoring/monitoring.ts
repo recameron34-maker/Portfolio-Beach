@@ -7,6 +7,7 @@ import {
 import type { ExpectedDocumentStatus, MonitoringApproval, MonitoringBoardRow } from '@pb/contracts';
 import definitions from '../../../../../config/definitions.json';
 import type { Tone } from '../../components/ui.js';
+import { downloadBytes } from '../../lib/download.js';
 import { formatDate, formatQuarter, MISSING, plural } from '../../lib/format.js';
 
 /*
@@ -205,19 +206,7 @@ export function exportResult(rows: number, fileName: string): string {
   return `Exported ${plural(rows, 'row')} to ${fileName}`;
 }
 
-/**
- * Offers a text as a file download: a Blob behind an object URL on an anchor that is clicked,
- * then removed. The one browser call of this module; the URL is released once the click has
- * been handed to the browser.
- */
+/** Offers a text as a file download, through the one helper every download of the app uses. */
 export function downloadText(fileName: string, text: string, mediaType: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: mediaType }));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.rel = 'noopener';
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  downloadBytes(fileName, text, mediaType);
 }

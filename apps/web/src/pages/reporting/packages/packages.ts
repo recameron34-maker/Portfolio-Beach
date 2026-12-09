@@ -11,10 +11,12 @@ import {
 } from '@pb/contracts';
 import type {
   QaFindingRow,
+  ReportFileRefusal,
   ReportPackageCommandBody,
   ReportPackageContent,
   ReportPackageCreateBody,
   ReportPackageDetail,
+  ReportPackageFile,
   ReportPackageLine,
   ReportPackageRow,
   ReportPackageRun,
@@ -483,6 +485,55 @@ export function gateSteps(pkg: Pick<ReportPackageRow, 'state' | 'qa'>): Step[] {
     const status: StepStatus = i < at ? 'done' : i === at ? 'current' : 'upcoming';
     return { key: step, label: step === 'QA' ? qaStepWords(pkg) : humanizeState(step), status };
   });
+}
+
+/* ---- The files of a package (decision 0031, D10 and D13) ---- */
+
+/** What a reader calls each format a package's file can have. */
+export const FILE_FORMAT_WORDS: Readonly<Record<ReportPackageFile['format'], string>> = {
+  xlsx: 'Excel workbook',
+};
+
+/** Why a package has no file and can have none as it stands, one sentence for each reason. */
+export const FILE_REFUSAL_WORDS: Readonly<Record<ReportFileRefusal, string>> = {
+  net_basis: 'Net figures are not worked out yet, so a net package has no file.',
+  content_before_files:
+    'This package was generated before files existed. Start a new version to get a file.',
+  too_large: 'The file would be over the size limit, so none was made.',
+  template_missing: 'No file template is on record for this package, so it has no file.',
+};
+
+/** When a package's file is made: said until the package is approved. */
+export const FILE_MADE_AT_APPROVAL = 'The file is made when the package is approved.';
+
+/**
+ * What the Files card says of a package with no file: why it can have none, else when its file
+ * is made. A package that is approved, may have a file and lists none says only that.
+ */
+export function noFileWords(pkg: Pick<ReportPackageDetail, 'fileRefusal' | 'contentHash'>): {
+  title: string;
+  detail?: string;
+} {
+  if (pkg.fileRefusal !== null)
+    return { title: 'No file', detail: FILE_REFUSAL_WORDS[pkg.fileRefusal] };
+  // The content hash is set by the approval, so before it the file is still to come.
+  if (pkg.contentHash === null) return { title: 'No file yet', detail: FILE_MADE_AT_APPROVAL };
+  return { title: 'No file' };
+}
+
+/** A file's size as it is on record: the whole number of bytes, grouped. */
+export function fileSizeWords(bytes: number): string {
+  return `${bytes.toLocaleString('en-US')} ${bytes === 1 ? 'byte' : 'bytes'}`;
+}
+
+/** The first and last eight characters of a hash, for a line that offers the whole value beside it. */
+export function shortHash(hash: string): string {
+  return hash.length <= 16 ? hash : `${hash.slice(0, 8)}\u2026${hash.slice(-8)}`;
+}
+
+/** "Download started: 2025-q2-gross-v1.xlsx": the page started it and cannot see whether the browser kept it. */
+export function downloadStartedWords(fileName: string): string {
+  return `Download started: ${fileName}`;
 }
 
 /**

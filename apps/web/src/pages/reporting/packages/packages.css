@@ -107,6 +107,72 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* The seal engraved from that hash comes first, level with the hash's top (decision 0031, D14);
+   under 760px it sits above it, as on a Locked valuation. */
+.pb-pkg-sealed {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--pb-space-4);
+  margin: var(--pb-space-4) 0 0;
+}
+.pb-pkg-sealed > .pb-mark {
+  flex: none;
+}
+.pb-pkg-sealed > .pb-pkg-hash {
+  flex: auto;
+  min-width: 0;
+  margin: 0;
+}
+
+/* The files of an approval: one row a file, what it is on the left and what the reader can do
+   with it on the right; the actions drop under the text where the row is too narrow for both. */
+.pb-pkg-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-pkg-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--pb-space-3) var(--pb-space-4);
+}
+.pb-pkg-file + .pb-pkg-file {
+  margin-top: var(--pb-space-3);
+  padding-top: var(--pb-space-3);
+  border-top: 1px solid var(--pb-border);
+}
+.pb-pkg-file-text {
+  display: grid;
+  justify-items: start;
+  gap: var(--pb-space-1);
+  min-width: 0;
+}
+.pb-pkg-file-title {
+  font-size: var(--pb-text-prose);
+  line-height: var(--pb-text-prose-lh);
+  font-weight: 600;
+  color: var(--pb-text);
+}
+/* The label, the hash and the control that shows all of it, on one line that wraps. */
+.pb-pkg-file-hash {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--pb-space-1) var(--pb-space-2);
+  max-width: 100%;
+}
+.pb-pkg-file-hash > button {
+  min-height: 24px;
+  padding-inline: 0;
+}
+.pb-pkg-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pb-space-2);
+}
+
 /* What a check expected and what it found sit side by side: one line each, figures in step. */
 .pb-table td.pb-pkg-value {
   white-space: nowrap;
@@ -176,6 +242,10 @@
   .pb-toolbar .pb-pkg-filter,
   .pb-toolbar .pb-pkg-filter.is-wide {
     width: 100%;
+  }
+  .pb-pkg-sealed {
+    flex-direction: column;
+    gap: var(--pb-space-3);
   }
 }
 

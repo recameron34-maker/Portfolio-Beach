@@ -2049,3 +2049,12 @@ Not run after the verifier, and said here so nobody assumes it: the gates that r
 - **The handoff's section 10**, which this session leaves alone, says one thing that is now out of date: install and connect's slices S30 to S34 and the pipeline template of S39 "wait for pull request 26", which is merged.
 - **The website's mark** (`apps/site/src/render/mark.ts`) still draws the three bars. The website's redesign, issue 33, takes up the owner's ask above; it names decision record 0030 for the ideas it takes and sets aside.
 - Credit funds Group B (slices S6 to S11) waits for the builder model, from 2026-12-09.
+
+### Report files, Group A (2026-12-09): the preview's built size around slice S8 (decision 0031)
+
+A short note the specification asks of slice S8; the close of Group A (slice S10) writes the full record.
+
+- The preview has no reporting chunk of its own. The app is one entry chunk and the simulation one shim chunk, so both are measured, after `pnpm --filter @pb/api build && pnpm --filter @pb/web build:preview`.
+- Before S8, on `4589568`: entry 2,955,917 bytes, shim 333,491 bytes.
+- After S8: entry 2,958,940 bytes (3,023 more: the Files card, the download helper, the seal's placement), shim 347,960 bytes (14,469 more: the renderer and the file route).
+- No recorded file was added to the artifact, and `MAX_FIXTURE_BYTES` is untouched.
