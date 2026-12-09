@@ -17,3 +17,8 @@ apps/site/dist-artifact
 .tools
 # golden snapshots are written by `bicep snapshot` and stay as the tool wrote them
 infra/**/*.snapshot.json
+# the Lab's offline walkthroughs are written by ChatGPT/lab/secret/export_previews.py and carry
+# its stylesheet and onboarding template byte for byte, so all of them stay as they were written
+ChatGPT/previews
+ChatGPT/lab/secret/ledger.css
+ChatGPT/lab/secret/onboarding-preview.html

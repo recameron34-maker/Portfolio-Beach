@@ -55,3 +55,8 @@ apps/site/dist-artifact/
 .claude/worktrees/
 # narration clips and voice model files (made by apps/site/scripts, never committed)
 apps/site/.cache/
+# Local Aider history and repository-map cache (not configuration)
+.aider.chat.history.md
+.aider.input.history
+.aider.llm.history
+.aider.tags.cache*/
