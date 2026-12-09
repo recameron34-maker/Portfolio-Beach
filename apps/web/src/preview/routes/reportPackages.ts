@@ -280,7 +280,8 @@ function qaOf(sim: Pick<SimReportPackage, 'findings'>): ReportPackageRow['qa'] {
 /**
  * Why a package has no file, or null when it has one or may still get one, as the API tells it
  * (fileRefusalFor): before approval what the content and the templates tell without a render;
- * after an approval that kept none, the renderer's own answer for that approval's lock.
+ * after an approval that kept none, the renderer's own answer for that approval's lock. A read
+ * never fails on a render: what the templates of today cannot hold tells no reason.
  */
 function fileRefusalFor(
   sim: Pick<SimReportPackage, 'content' | 'files' | 'contentHash' | 'approvedAt' | 'version'>,
@@ -288,16 +289,21 @@ function fileRefusalFor(
   if (sim.content === null || sim.files.length > 0) return null;
   const early = fileRefusalOf(sim.content, previewReportTemplates());
   if (early !== null || sim.contentHash === null || sim.approvedAt === null) return early;
-  const again = previewFileRenderer()(
-    sim.content,
-    previewReportTemplates(),
-    fileLockOf({
-      version: sim.version,
-      contentHash: sim.contentHash,
-      approvedAt: sim.approvedAt,
-    }),
-  );
-  return 'refused' in again ? again.refused : null;
+  try {
+    const again = previewFileRenderer()(
+      sim.content,
+      previewReportTemplates(),
+      fileLockOf({
+        version: sim.version,
+        contentHash: sim.contentHash,
+        approvedAt: sim.approvedAt,
+      }),
+    );
+    return 'refused' in again ? again.refused : null;
+  } catch (error) {
+    if (error instanceof FileNotWritableError) return null;
+    throw error;
+  }
 }
 
 /** The detail of the contract: the package as the session holds it, less what only the machine reads and the bytes of its files. */

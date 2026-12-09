@@ -549,8 +549,9 @@ export class PackagesService {
           eq(file.lockedAt, record.approvedAt),
         ),
       )
-      // A vehicle's place is a count: the tenth follows the ninth.
-      .orderBy(asc(file.code), sql`${file.vehicleRef}::integer asc nulls first`);
+      // Codes by their bytes, as the static preview sorts them, whatever the database's collation;
+      // a vehicle's place is a count: the tenth follows the ninth.
+      .orderBy(sql`${file.code} collate "C" asc`, sql`${file.vehicleRef}::integer asc nulls first`);
     return rows.map(({ byteSize, format, ...row }) => ({
       ...row,
       format: reportPackageFile.shape.format.parse(format),
@@ -567,7 +568,8 @@ export class PackagesService {
    * Why a package has no file, or null when it has one or may still get one. Before approval
    * the reason is what the content and the templates tell without a render. After it, with no
    * file kept, the renderer is asked again with the approval's own lock, so the size is told
-   * too; the renderer is pure, and the answer is the one the approval had.
+   * too; the renderer is pure, so while the templates stand the answer is the approval's. A read
+   * never fails on a render: what a later template cannot hold tells no reason.
    */
   private fileRefusalFor(
     record: PackageRecord,
@@ -577,16 +579,21 @@ export class PackagesService {
     if (content === null || files.length > 0) return null;
     const early = fileRefusalOf(content, this.templates);
     if (early !== null || record.contentHash === null || record.approvedAt === null) return early;
-    const again = this.renderFiles(
-      content,
-      this.templates,
-      fileLockOf({
-        version: record.version,
-        contentHash: record.contentHash,
-        approvedAt: record.approvedAt.toISOString(),
-      }),
-    );
-    return 'refused' in again ? again.refused : null;
+    try {
+      const again = this.renderFiles(
+        content,
+        this.templates,
+        fileLockOf({
+          version: record.version,
+          contentHash: record.contentHash,
+          approvedAt: record.approvedAt.toISOString(),
+        }),
+      );
+      return 'refused' in again ? again.refused : null;
+    } catch (error) {
+      if (error instanceof FileNotWritableError) return null;
+      throw error;
+    }
   }
 
   /**

@@ -1877,6 +1877,21 @@ describe('reporting packages in the preview: the file of an approval', () => {
     expect(downloadsOf(state, draft.id)).toEqual([]);
   });
 
+  it('reads an approved package that kept no file even when a render of it now fails, and tells no reason', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await inReview(f, draft.id);
+    await run(f, 'head.one', draft.id, { command: 'approve' });
+    // As if the approval kept none and a later template could not hold a name it stores.
+    const sim = state.reportPackages.get(draft.id)!;
+    const [ref, names] = Object.entries(sim.content!.names!.lines)[0]!;
+    sim.content!.names!.lines[ref] = { ...names, company: 'Saltmarsh\tLogistics' };
+    sim.files = [];
+    const read = await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`);
+    expect(read.status).toBe(200);
+    expect(detailOf(read)).toMatchObject({ state: 'Approved', files: [], fileRefusal: null });
+  });
+
   it('keeps no file for a net package and says why, before the approval and after it', async () => {
     const { f } = session();
     const draft = await started(f, 'ir.one', clientB, prior, { basis: 'net' });
