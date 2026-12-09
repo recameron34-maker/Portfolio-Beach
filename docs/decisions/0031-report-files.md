@@ -89,6 +89,8 @@ As built in S7: the detail's `fileRefusal` is told as soon as a package has cont
 
 As built in S8: the preview's approval renders the file with the renderer the API is made with (the size limit and the placeholder of config) and holds the bytes with the package in the page's memory; a parity test compares what the session lists and serves with what the shared renderer gives for the same content, templates and lock, by hash. The preview has no separate reporting chunk to measure: the app is one entry chunk and the simulation one shim chunk, and the session log holds both sizes before and after. The simulated package routes now also answer 404 for a package that holds a position behind a wall the reader is outside (the wall half of D11), by the rule the other simulated routes ask a wall with.
 
+As built in S9: Look inside asks the file route for the same bytes Download gets and reads them back on the page with the product's own reader, so it works where a download is not possible, and each such read is on the audit trail as a download. Only the workbook's inflater moved to `apps/web/src/lib/inflate.ts`; the one the simulated PDF reader uses stays in `preview/`. A sheet left open is read anew for whoever takes the page over in the prototype's user switch, under that person's name.
+
 ## SEC IDs affected
 
 SEC-2.1, SEC-2.2, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-5.6, SEC-8.3, SEC-8.6, SEC-9.1, SEC-9.3, SEC-9.5, SEC-9.6, SEC-10.3, SEC-10.5, SEC-11.1, SEC-11.4, SEC-16.2. The specification's section 4.11 says how each is met.

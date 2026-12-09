@@ -503,6 +503,10 @@ export const FILE_REFUSAL_WORDS: Readonly<Record<ReportFileRefusal, string>> = {
   template_missing: 'No file template is on record for this package, so it has no file.',
 };
 
+/** Said under the files: the page cannot see whether the browser kept a download (decision 0031, D13). */
+export const LOOK_INSIDE_NOTE =
+  'Look inside reads the same file on this page, where a download is not possible.';
+
 /** When a package's file is made: said until the package is approved. */
 export const FILE_MADE_AT_APPROVAL = 'The file is made when the package is approved.';
 

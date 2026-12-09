@@ -43,6 +43,7 @@ import { downloadBytes } from '../../../lib/download.js';
 import { useActionLog } from '../../../lib/workflow.js';
 import type { ActionLog } from '../../../lib/workflow.js';
 import { reportPackageQuery } from './api.js';
+import { FileInside } from './FileInside.js';
 import { PackageActions } from './PackageActions.js';
 import {
   BASIS_WORDS,
@@ -63,6 +64,7 @@ import {
   gateSteps,
   generatedBy,
   LABEL_WORDS,
+  LOOK_INSIDE_NOTE,
   markCell,
   NET_NOTICE,
   NEXT_STEP_WORDS,
@@ -184,8 +186,9 @@ function ReleaseGateCard({
 
 /**
  * One kept file: its title, what it is, its size and name, the ends of its SHA-256 with the
- * whole value when the reader asks, and Download. The bytes are read with the reader's own
- * credential when they ask, never before, and handed to the browser under the file's name.
+ * whole value when the reader asks, Download and Look inside. The bytes are read with the
+ * reader's own credential when they ask, never before: Download hands them to the browser under
+ * the file's name, and Look inside opens the file's sheets under the row (decision 0031, D13).
  */
 function FileRow({
   packageId,
@@ -197,6 +200,8 @@ function FileRow({
   log: ActionLog;
 }): ReactNode {
   const [whole, setWhole] = useState(false);
+  const [inside, setInside] = useState(false);
+  const insideId = useId();
   const download = useMutation({
     mutationFn: () => fetchPackageFile(packageId, file.code),
     onSuccess: (bytes) => {
@@ -240,6 +245,18 @@ function FileRow({
         >
           Download
         </Button>
+        <Button
+          size="small"
+          appearance="outline"
+          aria-expanded={inside}
+          aria-controls={insideId}
+          onClick={() => setInside((open) => !open)}
+        >
+          Look inside
+        </Button>
+      </div>
+      <div className="pb-pkg-file-inside" id={insideId}>
+        {inside ? <FileInside packageId={packageId} file={file} /> : null}
       </div>
     </li>
   );
@@ -258,11 +275,14 @@ function FilesCard({ detail, log }: { detail: ReportPackageDetail; log: ActionLo
       {detail.files.length === 0 ? (
         <EmptyLine title={none.title} detail={none.detail} />
       ) : (
-        <ul className="pb-pkg-files" aria-label="Files">
-          {detail.files.map((file) => (
-            <FileRow key={file.code} packageId={detail.id} file={file} log={log} />
-          ))}
-        </ul>
+        <>
+          <ul className="pb-pkg-files" aria-label="Files">
+            {detail.files.map((file) => (
+              <FileRow key={file.code} packageId={detail.id} file={file} log={log} />
+            ))}
+          </ul>
+          <p className="pb-meta pb-pkg-files-note">{LOOK_INSIDE_NOTE}</p>
+        </>
       )}
     </Card>
   );

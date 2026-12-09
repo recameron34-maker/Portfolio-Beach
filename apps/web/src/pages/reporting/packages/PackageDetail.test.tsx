@@ -949,4 +949,28 @@ describe('the files of a reporting package', () => {
     expect(click).not.toHaveBeenCalled();
     expect(within(row).getByRole('button', { name: 'Download' })).toBeEnabled();
   });
+
+  it('opens the inside of the file under its row when the reader asks, and closes it again', async () => {
+    const detail = approved();
+    // The bytes here are no workbook: the panel opens and says so, which is all this test asks.
+    open(detail, {
+      [filePath(detail.id)]: okBytes(new Uint8Array([1, 2, 3]), WORKBOOK_MEDIA_TYPE),
+    });
+    const row = await screen.findByTestId('package-file');
+    const look = within(row).getByRole('button', { name: 'Look inside' });
+    expect(look).toHaveAttribute('aria-expanded', 'false');
+    // Nothing is read until the reader asks.
+    expect(sentTo(filePath(detail.id))).toBe(false);
+    expect(screen.getByTestId('package-files')).toHaveTextContent(
+      'Look inside reads the same file on this page, where a download is not possible.',
+    );
+    await userEvent.click(look);
+    expect(look).toHaveAttribute('aria-expanded', 'true');
+    const panel = document.getElementById(look.getAttribute('aria-controls') ?? '');
+    expect(row).toContainElement(panel);
+    expect(await within(row).findByTestId('file-inside-problem')).toBeInTheDocument();
+    await userEvent.click(look);
+    expect(look).toHaveAttribute('aria-expanded', 'false');
+    expect(within(row).queryByTestId('file-inside-problem')).not.toBeInTheDocument();
+  });
 });

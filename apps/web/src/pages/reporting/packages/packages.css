@@ -173,6 +173,61 @@
   gap: var(--pb-space-2);
 }
 
+/* The inside of a file opens under its row, across the row's whole width; closed it takes none. */
+.pb-pkg-file-inside {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.pb-pkg-file-inside:empty {
+  display: none;
+}
+.pb-pkg-files-note {
+  max-width: 78ch;
+  margin: var(--pb-space-3) 0 0;
+}
+/* A tab per sheet, in the look of the page's own tabs: a rule under the row, the chosen sheet in
+   ink with the accent under it. The row wraps where the sheets are many. */
+.pb-pkg-sheets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--pb-space-1);
+  margin: 0 0 var(--pb-space-3) calc(var(--pb-space-3) * -1);
+  box-shadow: inset 0 -1px 0 var(--pb-border);
+}
+.pb-pkg-sheets > button {
+  appearance: none;
+  height: 36px;
+  padding: 0 var(--pb-space-3);
+  border: 0;
+  background: none;
+  box-shadow: inset 0 -2px 0 transparent;
+  font: inherit;
+  font-size: var(--pb-text-md);
+  font-weight: 500;
+  color: var(--pb-muted-strong);
+  cursor: pointer;
+}
+.pb-pkg-sheets > button:hover {
+  color: var(--pb-text);
+}
+.pb-pkg-sheets > button:focus-visible {
+  outline-offset: -2px;
+}
+.pb-pkg-sheets > button[aria-selected='true'] {
+  box-shadow: inset 0 -2px 0 var(--pb-brand-accent);
+  font-weight: 600;
+  color: var(--pb-text);
+}
+/* A sheet as the file stores it: the row numbers and column letters read as a grid's own frame. */
+.pb-table.pb-pkg-grid th {
+  color: var(--pb-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.pb-table.pb-pkg-grid td {
+  white-space: nowrap;
+}
+
 /* What a check expected and what it found sit side by side: one line each, figures in step. */
 .pb-table td.pb-pkg-value {
   white-space: nowrap;
