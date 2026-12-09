@@ -77,6 +77,16 @@ describe('packageStepIsInvestorRelations: the steps a person takes as investor r
     expect(is('Approved', 'release', ['investor_relations'])).toBe(true);
   });
 
+  it('is a send back from QA passed by investor relations alone, never one an approver takes (D18)', () => {
+    expect(is('QAPassed', 'sendBack', ['investor_relations'])).toBe(true);
+    expect(is('QAPassed', 'sendBack', ['investor_relations', 'operations'])).toBe(true);
+    expect(is('QAPassed', 'sendBack', ['investor_relations', 'approver'])).toBe(false);
+    expect(is('QAPassed', 'sendBack', ['approver'])).toBe(false);
+    // In review and Approved are an approver's alone, so the machine answers investor relations.
+    expect(is('InReview', 'sendBack', ['investor_relations'])).toBe(false);
+    expect(is('Approved', 'sendBack', ['investor_relations', 'approver'])).toBe(false);
+  });
+
   it('leaves to the machine a command the table refuses and a person who holds none of its roles', () => {
     expect(is('Released', 'generate', ['investor_relations'])).toBe(false);
     expect(is('Draft', 'submit', ['investor_relations', 'approver'])).toBe(false);

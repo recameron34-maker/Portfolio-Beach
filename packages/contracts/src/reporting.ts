@@ -171,6 +171,19 @@ export const reportPackageRun = z.object({
 export type ReportPackageRun = z.infer<typeof reportPackageRun>;
 
 /**
+ * One send back of a package to Draft (docs/18 section 5, decision 0031 D18), as its detail
+ * lists it (rpt.package.send_backs): when, who by name, the state it left and the reason. The
+ * page shows the reason to everyone who reads the package; the audit trail keeps it as well.
+ */
+export const reportPackageSendBack = z.object({
+  at: z.string(),
+  by: s.person,
+  from: z.enum(['QAPassed', 'InReview', 'Approved']),
+  reason: z.string(),
+});
+export type ReportPackageSendBack = z.infer<typeof reportPackageSendBack>;
+
+/**
  * Why a package has no file (docs/18 section 18): its basis is one no template serves, its
  * content was stored before names and notes, the file is over the size limit of config, or the
  * content names no template the templates file holds. The codes are the renderer's own.
@@ -226,6 +239,8 @@ export const reportPackageDetail = reportPackageRow.extend({
   tieOutExplanations: z.record(z.string(), z.string()),
   /** The generation runs, in run order. */
   changeLog: z.array(reportPackageRun),
+  /** The send backs to Draft, in the order they happened. */
+  sendBacks: z.array(reportPackageSendBack),
   /** The files of the package's approval, by code and then by vehicle; none before it is Approved. */
   files: z.array(reportPackageFile),
   /** Why the package has no file and can have none as it stands; null when it has or may have one. */
@@ -254,7 +269,8 @@ const explanations = z.record(positionRef, written);
 /**
  * The commands of docs/18 section 5. generate and regenerate build the snapshot and run the QA
  * rules in one step (the QA outcome is the system's, never the caller's to state); overrideQa is
- * the approver's, with a reason; approve is refused to the preparer (SEC-5.6).
+ * the approver's, with a reason; approve is refused to the preparer (SEC-5.6); sendBack returns
+ * the package to Draft, with a reason under the override's rule.
  */
 export const reportPackageCommandBody = z.discriminatedUnion('command', [
   z.object({ command: z.literal('generate'), explanations: explanations.optional() }).strict(),
@@ -263,5 +279,6 @@ export const reportPackageCommandBody = z.discriminatedUnion('command', [
   z.object({ command: z.literal('submit') }).strict(),
   z.object({ command: z.literal('approve') }).strict(),
   z.object({ command: z.literal('release') }).strict(),
+  z.object({ command: z.literal('sendBack'), reason }).strict(),
 ]);
 export type ReportPackageCommandBody = z.infer<typeof reportPackageCommandBody>;

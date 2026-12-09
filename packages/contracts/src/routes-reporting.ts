@@ -46,7 +46,7 @@ export const REPORTING_ROUTES: readonly RouteDefinition[] = [
     method: 'GET',
     path: `${API_PREFIX}/report-packages/{id}/files/{code}`,
     summary:
-      "The kept file of an approved package, by its template code, and by its vehicle for a file made for one (the workbook, the summary deck, or the Word document of a vehicle): the bytes made at the approval, as an attachment that is never cached. 404 when the package, the file or any position in the package is not the caller's. Each download is audited",
+      "The kept file of an approved package, by its template code, and by its vehicle for a file made for one (the workbook, the summary deck, or the Word document of a vehicle): the bytes made at the package's current approval, as an attachment that is never cached. 404 when the package, the file or any position in the package is not the caller's, and for a file of an approval that was sent back (kept as a record, never served). Each download is audited",
     tags: ['reporting'],
     roles: PACKAGE_READ_ROLES,
     auth: true,
@@ -82,7 +82,7 @@ export const REPORTING_ROUTES: readonly RouteDefinition[] = [
     method: 'POST',
     path: `${API_PREFIX}/report-packages/{id}/commands`,
     summary:
-      'Move a package through docs/18 section 5: generate and run QA, regenerate after a fix, override a failed QA with a reason (approver), submit, approve (never the preparer), release',
+      'Move a package through docs/18 section 5: generate and run QA, regenerate after a fix, override a failed QA with a reason (approver), submit, approve (never the preparer), release, or send back to Draft with a reason',
     tags: ['reporting'],
     roles: ['investor_relations', 'approver', 'operations'],
     auth: true,

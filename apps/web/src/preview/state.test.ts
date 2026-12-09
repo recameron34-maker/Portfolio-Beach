@@ -276,6 +276,7 @@ describe('seeding from the recordings', () => {
       findings: [],
       tieOutExplanations: {},
       changeLog: [],
+      sendBacks: [],
       submittedBy: null,
       files: [],
     });

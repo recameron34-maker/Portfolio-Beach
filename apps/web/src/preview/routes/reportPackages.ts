@@ -568,6 +568,7 @@ export const createReportPackageRoute = defineSimRoute({
       findings: [],
       tieOutExplanations: {},
       changeLog: [],
+      sendBacks: [],
       submittedBy: null,
       files: [],
     };

@@ -168,8 +168,8 @@ describe('rpt.report_file', () => {
       insert(ids.packageApprovedA, {}, 'client_quarterly_workbook'),
       /duplicate key|unique/,
     );
-    // The package is approved a second time (sent back, then approved again): the first file
-    // stays as a record, and the second approval keeps its own beside it.
+    // The package is approved a third time (sent back, then approved again): the files of the
+    // two approvals before stay as records, and the third approval keeps its own beside them.
     const later = '2023-11-20T09:30:00Z';
     await asSystemStep(async (stx) => {
       await stx.execute(
@@ -185,8 +185,81 @@ describe('rpt.report_file', () => {
           `select count(*)::int as n from rpt.report_file where package_id = '${ids.packageApprovedA}'`,
         ),
       );
-      expect(kept.rows[0]?.n).toBe(2);
+      expect(kept.rows[0]?.n).toBe(3);
     });
+  });
+
+  /** Runs fn as the named person in a transaction that is rolled back. */
+  const rolledBackAs = async (name: ActorName, fn: (tx: Tx) => Promise<void>): Promise<void> => {
+    const attempt = withUserContext(handle.db, contextOf(name), async (tx) => {
+      await fn(tx);
+      throw new Rollback();
+    });
+    await expect(attempt).rejects.toBeInstanceOf(Rollback);
+  };
+  const filesOf = async (tx: Tx, packageId: string): Promise<string[]> =>
+    (
+      await tx
+        .select({ id: reportFile.id })
+        .from(reportFile)
+        .where(eq(reportFile.packageId, packageId))
+    )
+      .map((row) => row.id)
+      .sort();
+
+  // The first Approved package was sent back once and approved again with the same content: the
+  // file of its first approval is a record (migration 0032).
+  for (const name of ACTOR_NAMES) {
+    const expected =
+      name === 'service'
+        ? [ids.reportFileA, ids.reportFileSentBackA].sort()
+        : name === 'viewer' || name === 'platform_admin'
+          ? []
+          : [ids.reportFileA];
+    it(`${name} reads ${name === 'service' ? 'every kept file' : 'only the file of the current approval'} of a package approved again after a send back`, async () => {
+      await rolledBackAs(name, async (tx) => {
+        expect(await filesOf(tx, ids.packageApprovedA)).toEqual(expected);
+      });
+    });
+  }
+
+  it('is read by no person once its package is sent back; a new approval of unchanged content keeps a new file, which alone is read', async () => {
+    const later = '2023-11-21T09:30:00Z';
+    await rolledBackAs('approver', async (tx) => {
+      await tx.execute(
+        sql.raw(
+          `update rpt.package set state = 'Draft', submitted_by = null, reviewer_id = null, approved_at = null, content_hash = null, send_backs = send_backs || '[{"from": "Approved"}]'::jsonb where id = '${ids.packageApprovedA}'`,
+        ),
+      );
+      // Draft: neither file is listed or served to anyone but the system step.
+      expect(await filesOf(tx, ids.packageApprovedA)).toEqual([]);
+      expect(await asSystemActor(tx, (stx) => filesOf(stx, ids.packageApprovedA))).toHaveLength(2);
+      // Approved again, the content unchanged: the same content hash at a new approval time.
+      await tx.execute(
+        sql.raw(
+          `update rpt.package set state = 'Approved', reviewer_id = '${contextOf('approver').userId}', approved_at = '${later}', content_hash = '${FIXTURE_FILE.contentHash}' where id = '${ids.packageApprovedA}'`,
+        ),
+      );
+      expect(await filesOf(tx, ids.packageApprovedA)).toEqual([]);
+      const kept = await asSystemActor(tx, async (stx) => {
+        await stx.execute(
+          sql.raw(insert(ids.packageApprovedA, { lockedAt: later }, 'client_quarterly_workbook')),
+        );
+        return filesOf(stx, ids.packageApprovedA);
+      });
+      expect(kept).toHaveLength(3);
+      const current = kept.filter((id) => id !== ids.reportFileA && id !== ids.reportFileSentBackA);
+      expect(await filesOf(tx, ids.packageApprovedA)).toEqual(current);
+    });
+  });
+
+  it('keeps the send backs of a package as a list, and nothing else', async () => {
+    await expectDbRejection(
+      handle.exec(
+        `update rpt.package set send_backs = '{"from": "Approved"}'::jsonb where id = '${ids.packageDraftA}'`,
+      ),
+      /check constraint/,
+    );
   });
 
   it('is never updated or deleted, by the owner of the database either', async () => {

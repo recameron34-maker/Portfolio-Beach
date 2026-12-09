@@ -348,6 +348,7 @@ const packageIn = (state: ReportingPackageState, n: number): SimReportPackage =>
   findings: [],
   tieOutExplanations: {},
   changeLog: [],
+  sendBacks: [],
   submittedBy: null,
   files: [],
 });

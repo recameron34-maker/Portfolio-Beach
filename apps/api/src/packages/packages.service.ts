@@ -18,6 +18,7 @@ import type {
   ReportPackageList,
   ReportPackageRow,
   ReportPackageRun,
+  ReportPackageSendBack,
   ReportPackageState,
   ReportTemplates,
 } from '@pb/contracts';
@@ -127,6 +128,18 @@ const storedRun = z.object({
 });
 type StoredRun = z.infer<typeof storedRun>;
 const storedChangeLog = z.array(storedRun);
+
+/**
+ * One send back as rpt.package.send_backs holds it (migration 0032): the person is the user id,
+ * and the detail answers the name (loadDetail). Only this service writes the column.
+ */
+const storedSendBack = z.object({
+  at: z.string(),
+  by: z.string().uuid(),
+  from: z.enum(['QAPassed', 'InReview', 'Approved']),
+  reason: z.string(),
+});
+const storedSendBacks = z.array(storedSendBack);
 
 const iso = (value: Date | null): string | null => (value === null ? null : value.toISOString());
 const person = (id: string | null, name: string | null): { id: string; name: string } | null =>
@@ -337,7 +350,9 @@ export class PackagesService {
       const result = attempt(reportingPackageMachine, from, body.command, {
         actorId: principal.userId,
         actorRoles: principal.roles,
-        ...(body.command === 'overrideQa' ? { reason: body.reason } : {}),
+        ...(body.command === 'overrideQa' || body.command === 'sendBack'
+          ? { reason: body.reason }
+          : {}),
         // Who prepared the package: whoever started it, everyone who ran a generation and
         // whoever submitted it. The machine refuses each of them where the table says (SEC-5.6).
         record: {
@@ -413,6 +428,42 @@ export class PackagesService {
           entityId: id,
           details: { state: { before: from, after: result.to }, contentHash, files },
         });
+        return this.loadDetail(tx, id);
+      }
+
+      if (body.command === 'sendBack') {
+        // Back to Draft (D18): the submitter, the reviewer, the approval time and the content
+        // hash are cleared and the history keeps the row as it stood. A file kept at the
+        // approval stays as a record that is no longer listed or served (migration 0032). The
+        // change log keeps generation runs alone, so the sender is never counted a preparer.
+        await this.claim(tx, locked, {
+          state: result.to,
+          submittedBy: null,
+          reviewerId: null,
+          approvedAt: null,
+          contentHash: null,
+          sendBacks: [
+            ...storedSendBacks.parse(locked.sendBacks),
+            {
+              at: new Date(this.adapters.clock.now()).toISOString(),
+              by: principal.userId,
+              from: storedSendBack.shape.from.parse(from),
+              reason: body.reason,
+            },
+          ],
+        });
+        await audit({
+          action: 'report_package.send_back',
+          entity: ENTITY,
+          entityId: id,
+          reason: body.reason,
+          details: {
+            state: { before: from, after: result.to },
+            contentHash: { before: locked.contentHash, after: null },
+          },
+        });
+        // A count by the state it left: no reason, no package and no person (SEC-11.4).
+        this.logger.info({ event: 'report_package.sent_back', from }, 'report package sent back');
         return this.loadDetail(tx, id);
       }
 
@@ -921,6 +972,7 @@ export class PackagesService {
       findings,
       tieOutExplanations: record.tieOutExplanations as Record<string, string>,
       changeLog: await this.changeLogOf(tx, record),
+      sendBacks: await this.sendBacksOf(tx, record),
       files,
       fileRefusal: this.fileRefusalFor(record, content, files),
     };
@@ -932,15 +984,33 @@ export class PackagesService {
    */
   private async changeLogOf(tx: Tx, record: PackageRecord): Promise<ReportPackageRun[]> {
     const runs = storedChangeLog.parse(record.changeLog).sort((a, b) => a.runNo - b.runNo);
-    if (runs.length === 0) return [];
-    const people = await tx
-      .select({ id: schema.appUser.id, name: schema.appUser.displayName })
-      .from(schema.appUser)
-      .where(inArray(schema.appUser.id, [...new Set(runs.map((r) => r.by))]));
-    const nameOf = new Map(people.map((p) => [p.id, p.name]));
+    const nameOf = await this.namesOf(
+      tx,
+      runs.map((r) => r.by),
+    );
     return runs.map(({ by, ...counts }) => ({
       ...counts,
       by: { id: by, name: nameOf.get(by) ?? '' },
     }));
+  }
+
+  /** The send backs of a package in the order they happened, each by a person, as the change log. */
+  private async sendBacksOf(tx: Tx, record: PackageRecord): Promise<ReportPackageSendBack[]> {
+    const sent = storedSendBacks.parse(record.sendBacks);
+    const nameOf = await this.namesOf(
+      tx,
+      sent.map((s) => s.by),
+    );
+    return sent.map(({ by, ...rest }) => ({ ...rest, by: { id: by, name: nameOf.get(by) ?? '' } }));
+  }
+
+  /** The names of the people a package's lists hold by user id, read once for every list entry. */
+  private async namesOf(tx: Tx, ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const people = await tx
+      .select({ id: schema.appUser.id, name: schema.appUser.displayName })
+      .from(schema.appUser)
+      .where(inArray(schema.appUser.id, [...new Set(ids)]));
+    return new Map(people.map((p) => [p.id, p.name]));
   }
 }
