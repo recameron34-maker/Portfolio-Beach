@@ -16,15 +16,10 @@ import {
 import type { Feature, RoadmapStatus } from '../content/site.js';
 import { html } from './html.js';
 import type { Markup } from './html.js';
-import { icon, isIconName } from './icons.js';
+import { icon } from './icons.js';
 import { lengthText, sizeText } from './media.js';
 import type { Brochure, DemoVideo, Media } from './media.js';
 import { mark } from './mark.js';
-
-function namedIcon(name: string, size = 24): Markup {
-  if (!isIconName(name)) throw new Error(`the site has no icon named ${name}`);
-  return icon(name, size);
-}
 
 /** Keeps a hyphenated term on one line: a break after its hyphen reads badly ("SHA-" then "256"). */
 function unbroken(text: string, term: string): Markup {
@@ -358,13 +353,12 @@ function controls(): Markup {
         ${CONTROLS.items.map(
           (item) =>
             html`<li class="control" data-reveal>
-              <span class="control-icon">${namedIcon(item.icon)}</span>
               <h3>${item.name}</h3>
               <p>${item.text}</p>
             </li>`,
         )}
       </ul>
-      <p class="boundary" data-reveal>${CONTROLS.boundary}</p>
+      <p class="notice" data-reveal>${CONTROLS.boundary}</p>
     </div>
   </section>`;
 }

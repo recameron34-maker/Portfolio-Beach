@@ -577,6 +577,32 @@ describe('the calmer page (issue 33)', () => {
     expect(head).toMatch(/clip-path:\s*inset\(50%\)/);
     expect(head).not.toMatch(/display\s*:/);
   });
+
+  it('keeps the controls in the one dark band, as a list in two columns: a title and its text under a hairline, no icon', () => {
+    expect(page.split('class="band band-deep').length - 1).toBe(1);
+    const from = page.indexOf('class="band band-deep controls"');
+    expect(from).not.toBe(-1);
+    const band = page.slice(from, page.indexOf('</section>', from));
+    const items = [
+      ...band.matchAll(
+        /<li class="control" data-reveal>\s*<h3>([^<]*)<\/h3>\s*<p>([^<]*)<\/p>\s*<\/li>/g,
+      ),
+    ].map((item) => item.slice(1));
+    expect(items).toEqual(named(content.CONTROLS.items));
+    expect(band.split('<li').length - 1).toBe(content.CONTROLS.items.length);
+    expect(band).not.toMatch(/<svg|<img|class="(icon|control-icon)"/);
+    expect(SITE_CSS).not.toMatch(/\.control-icon\b/);
+    expect(declarations('.control-grid')).toMatch(
+      /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/,
+    );
+    expect(declarations('.control')).toMatch(/border-top:\s*1px solid var\(--pb-deep-border\)/);
+    // What is not part of the prototype stays, as the same notice in the band's own colours.
+    expect(band).toContain(
+      `<p class="notice" data-reveal>${escapeHtml(content.CONTROLS.boundary)}</p>`,
+    );
+    expect(declarations('.band-deep .notice')).toMatch(/background:\s*var\(--pb-deep-card\)/);
+    expect(declarations('.band-deep .notice')).toMatch(/color:\s*var\(--pb-on-deep-muted\)/);
+  });
 });
 
 describe('the artifact fragment', () => {
