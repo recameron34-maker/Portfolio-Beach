@@ -11,7 +11,8 @@ import {
   problemDetails,
 } from '@pb/contracts';
 import type { OpportunityDetail, OpportunityRow } from '@pb/contracts';
-import { dealStageMachine, forbiddenPairs } from '@pb/workflows';
+import { dealStageMachine, forbiddenPairs, opportunityMatches } from '@pb/workflows';
+import type { OpportunitySearch } from '@pb/workflows';
 import type { Response } from 'supertest';
 import { loadDiligenceTemplates } from '../composition.js';
 import { startHarness } from './harness.js';
@@ -138,6 +139,69 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
       } while (cursor !== null && pages < 50);
       expect(seen.map((o) => o.id)).toEqual(page.items.map((o) => o.id));
       expect(pages).toBe(Math.ceil(page.items.length / 7));
+    });
+
+    it('searches the list by deal or company name, sponsor, pass reason and the day the stage was entered, as the shared rule reads them', async () => {
+      const who = 'deal.three';
+      const all = (await list(who, '?limit=200')).items;
+      const today = h.runtime.adapters.clock.today();
+      for (const o of all) expect(daysBetween(o.stageEnteredOn, today), o.name).toBe(o.daysInStage);
+      const one = all.find((o) => o.stage === 'Passed');
+      expect(one).toBeDefined();
+      const p = one!;
+      const searches: OpportunitySearch[] = [
+        { q: p.name.slice(1, 7).toUpperCase() },
+        { q: p.companyName.slice(0, 5).toLowerCase() },
+        { sponsorId: p.sponsor.id },
+        { passReasonCode: p.passReasonCode ?? '' },
+        { enteredFrom: p.stageEnteredOn, enteredTo: p.stageEnteredOn },
+        { enteredFrom: p.stageEnteredOn },
+        { enteredTo: '1999-12-31' },
+        { enteredFrom: '2999-01-01', enteredTo: '1999-12-31' },
+        { q: p.name, sponsorId: p.sponsor.id, enteredTo: p.stageEnteredOn },
+        { q: 'no deal is called this' },
+        // A wildcard character is a character, never a pattern.
+        { q: '%' },
+        { q: '_' },
+      ];
+      let found = 0;
+      let none = 0;
+      for (const search of searches)
+        for (const stage of [undefined, 'Passed'] as const) {
+          const query = new URLSearchParams({ limit: '200' });
+          if (stage !== undefined) query.set('stage', stage);
+          for (const [key, value] of Object.entries(search)) query.set(key, String(value));
+          const got = (await list(who, `?${query.toString()}`)).items.map((o) => o.id);
+          const want = all
+            .filter(
+              (o) => (stage === undefined || o.stage === stage) && opportunityMatches(o, search),
+            )
+            .map((o) => o.id);
+          expect(got, query.toString()).toEqual(want);
+          if (stage === 'Passed' && got.includes(p.id)) found += 1;
+          if (got.length === 0) none += 1;
+        }
+      expect(found).toBeGreaterThanOrEqual(6);
+      expect(none).toBeGreaterThanOrEqual(5);
+
+      // What is not a search is refused, never read as "everything".
+      for (const bad of [
+        'enteredFrom=2025-02-30',
+        'enteredTo=yesterday',
+        'passReasonCode=nope',
+        'sponsorId=nope',
+        'q=',
+        'reason=pass_reason.sector',
+      ])
+        expectProblem(await get(who, `/api/v1/opportunities?${bad}`), 400, 'validation');
+
+      // A search stays inside the wall: an outsider cannot find the walled deal by its name.
+      const [walledId] = [...walledOpportunityIds()];
+      const walled = all.find((o) => o.id === walledId);
+      expect(walled).toBeDefined();
+      const byName = `?q=${encodeURIComponent(walled!.name)}`;
+      expect((await list(who, byName)).items.map((o) => o.id)).toContain(walledId);
+      expect((await list('viewer.one', byName)).items).toEqual([]);
     });
 
     it('shows the detail with its history, tasks, decisions, allocations, closing summary and gates', async () => {

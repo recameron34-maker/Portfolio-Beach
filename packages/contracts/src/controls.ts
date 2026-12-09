@@ -594,6 +594,11 @@ export const opportunityRow = z.object({
   receivedDate: s.isoDate,
   targetCommitment: s.decimalString.nullable(),
   currency: z.string(),
+  /**
+   * The day the current stage was entered (the received date before any stage move): for a passed
+   * deal, the day it was passed.
+   */
+  stageEnteredOn: s.isoDate,
   /** Days since the stage was entered, against config pipeline.stageAgingDays. */
   daysInStage: z.number().int(),
   passReasonCode: passReasonCode.nullable(),
@@ -835,9 +840,20 @@ export const allocationsPutBody = z
   .strict();
 export type AllocationsPutBody = z.infer<typeof allocationsPutBody>;
 
+/**
+ * The board's filters, and the search of the pass log (decision 0033): text found anywhere in the
+ * deal name or the company name whatever the case, the sponsor, the pass reason code, and the day
+ * the current stage was entered, both ends included (with stage Passed, the day of the pass).
+ * Every filter given must hold.
+ */
 export const opportunityListQuery = s.pageQuery.extend({
   stage: dealStage.optional(),
   ownerId: s.uuid.optional(),
+  q: s.filterText.optional(),
+  sponsorId: s.uuid.optional(),
+  passReasonCode: passReasonCode.optional(),
+  enteredFrom: s.isoDate.optional(),
+  enteredTo: s.isoDate.optional(),
 });
 
 /**

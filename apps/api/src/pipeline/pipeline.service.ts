@@ -60,6 +60,7 @@ import {
   conflict,
   loadIcDecisions,
   loadOpportunities,
+  searchConditions,
   loadStageHistory,
   loadTasks,
   lockOpportunity,
@@ -108,7 +109,10 @@ export class PipelineService {
     @Inject(DEFINITIONS) private readonly definitions: { dealFit?: unknown },
   ) {}
 
-  /** The board's rows, newest received first, paged on (receivedDate, id), filtered by stage and deal lead. */
+  /**
+   * The board's rows, newest received first, paged on (receivedDate, id), filtered by stage and
+   * deal lead and searched as the pass log asks (name, sponsor, pass reason, day the stage was entered).
+   */
   async list(
     principal: Principal,
     requestId: string,
@@ -118,6 +122,7 @@ export class PipelineService {
     const conditions: (SQL | undefined)[] = [];
     if (opts.stage !== undefined) conditions.push(eq(opp.stage, opts.stage));
     if (opts.ownerId !== undefined) conditions.push(eq(opp.ownerId, opts.ownerId));
+    conditions.push(...searchConditions(opts));
     if (opts.cursor !== undefined) {
       const [receivedDate = '', id = ''] = decodeCursor(opts.cursor, CURSOR, [1]);
       const date = sql`${receivedDate}::date`;

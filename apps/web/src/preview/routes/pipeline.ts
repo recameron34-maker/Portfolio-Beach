@@ -42,6 +42,7 @@ import {
   diligenceGate,
   fitFlagApplies,
   icDecisionApproved,
+  opportunityMatches,
   tieOutFromTotals,
   totalsForReader,
 } from '@pb/workflows';
@@ -239,7 +240,10 @@ const answer = (ctx: SimContext, actor: SimActor, sim: SimOpportunity, status = 
     etag: sim.row.rowVersion,
   });
 
-/** GET /api/v1/opportunities: the board's rows the credential can see, newest received first, by stage and deal lead. */
+/**
+ * GET /api/v1/opportunities: the board's rows the credential can see, newest received first, by
+ * stage and deal lead, and searched as the pass log asks by the shared rule (opportunityMatches).
+ */
 export const opportunitiesRoute = defineSimRoute({
   method: 'GET',
   path: '/api/v1/opportunities',
@@ -248,7 +252,7 @@ export const opportunitiesRoute = defineSimRoute({
   query: opportunityListQuery,
   handle: (req, ctx) => {
     const instance = req.url.pathname;
-    const { stage, ownerId, limit, cursor } = req.query;
+    const { stage, ownerId, limit, cursor, ...search } = req.query;
     // The fund-fit flag is the API's and the reader's own (decision 0033): what this credential's
     // recorded board says of a deal still in flight, and none for a deal made in the preview.
     const recorded = new Map(
@@ -261,7 +265,8 @@ export const opportunitiesRoute = defineSimRoute({
         (o) =>
           opportunityVisibleTo(ctx, req.credential, o) &&
           (stage === undefined || o.row.stage === stage) &&
-          (ownerId === undefined || o.row.owner?.id === ownerId),
+          (ownerId === undefined || o.row.owner?.id === ownerId) &&
+          opportunityMatches(o.row, search),
       )
       .map((o) => ({
         ...o.row,
@@ -389,6 +394,8 @@ export const createOpportunityRoute = defineSimRoute({
       receivedDate: body.receivedDate,
       targetCommitment: body.targetCommitment ?? null,
       currency: 'USD',
+      // The first stage history row is written with the deal: Sourced is entered today.
+      stageEnteredOn: now.slice(0, 10),
       daysInStage: 0,
       passReasonCode: null,
       investmentId: null,
@@ -608,6 +615,7 @@ export const opportunityCommandRoute = defineSimRoute({
     const next: OpportunityRow = {
       ...sim.row,
       stage: to,
+      stageEnteredOn: ctx.env.now().slice(0, 10),
       daysInStage: 0,
       rowVersion: sim.row.rowVersion + 1,
     };

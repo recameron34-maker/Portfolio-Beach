@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
-import { fitFlagApplies, fundFitFlags } from './controls-pipeline.js';
+import { fitFlagApplies, fundFitFlags, opportunityMatches } from './controls-pipeline.js';
 
 const CO_INVEST = 'deal_type.co_invest_equity';
 const FLOORS = { fund_relationship: '0', size_fit: '0', sector_room: '10' } as const;
@@ -63,5 +63,65 @@ describe('the fund-fit flag (docs/08 section 8, decision 0033)', () => {
     expect(fitFlagApplies('Closing')).toBe(true);
     expect(fitFlagApplies('Closed')).toBe(false);
     expect(fitFlagApplies('Passed')).toBe(false);
+  });
+});
+
+describe('searching the pipeline list (the pass log, decision 0033)', () => {
+  const row = {
+    name: 'Project Kittiwake',
+    companyName: 'Saltmarsh Freight Group',
+    sponsor: { id: 's-1' },
+    passReasonCode: 'pass_reason.valuation',
+    stageEnteredOn: '2025-04-12',
+  };
+
+  it('matches everything when nothing is asked', () => {
+    expect(opportunityMatches(row, {})).toBe(true);
+  });
+
+  it('finds the text anywhere in the deal name or the company name, whatever the case', () => {
+    expect(opportunityMatches(row, { q: 'kitti' })).toBe(true);
+    expect(opportunityMatches(row, { q: 'FREIGHT' })).toBe(true);
+    expect(opportunityMatches(row, { q: 'Project Kittiwake' })).toBe(true);
+    expect(opportunityMatches(row, { q: 'heron' })).toBe(false);
+  });
+
+  it('reads the text as text: a wildcard character is a character', () => {
+    expect(opportunityMatches(row, { q: '%' })).toBe(false);
+    expect(opportunityMatches(row, { q: '_' })).toBe(false);
+    expect(opportunityMatches({ ...row, name: '100% Kelp' }, { q: '0%' })).toBe(true);
+  });
+
+  it('matches the sponsor and the pass reason exactly', () => {
+    expect(opportunityMatches(row, { sponsorId: 's-1' })).toBe(true);
+    expect(opportunityMatches(row, { sponsorId: 's-2' })).toBe(false);
+    expect(opportunityMatches(row, { passReasonCode: 'pass_reason.valuation' })).toBe(true);
+    expect(opportunityMatches(row, { passReasonCode: 'pass_reason.sector' })).toBe(false);
+    expect(
+      opportunityMatches(
+        { ...row, passReasonCode: null },
+        { passReasonCode: 'pass_reason.sector' },
+      ),
+    ).toBe(false);
+  });
+
+  it('takes the day the stage was entered within the range, both ends included', () => {
+    expect(opportunityMatches(row, { enteredFrom: '2025-04-12', enteredTo: '2025-04-12' })).toBe(
+      true,
+    );
+    expect(opportunityMatches(row, { enteredFrom: '2025-04-13' })).toBe(false);
+    expect(opportunityMatches(row, { enteredTo: '2025-04-11' })).toBe(false);
+    expect(opportunityMatches(row, { enteredFrom: '2025-01-01' })).toBe(true);
+    // A range that ends before it starts holds no day.
+    expect(opportunityMatches(row, { enteredFrom: '2025-05-01', enteredTo: '2025-04-01' })).toBe(
+      false,
+    );
+  });
+
+  it('needs every filter asked for to hold', () => {
+    expect(opportunityMatches(row, { q: 'kitti', sponsorId: 's-1', enteredTo: '2025-12-31' })).toBe(
+      true,
+    );
+    expect(opportunityMatches(row, { q: 'kitti', sponsorId: 's-2' })).toBe(false);
   });
 });

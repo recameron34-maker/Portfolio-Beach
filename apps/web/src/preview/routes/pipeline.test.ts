@@ -10,7 +10,8 @@ import {
   problemDetails,
 } from '@pb/contracts';
 import type { ClosingDetail, DealStage, OpportunityDetail, OpportunityRow } from '@pb/contracts';
-import { dealStageMachine, forbiddenPairs } from '@pb/workflows';
+import { dealStageMachine, forbiddenPairs, opportunityMatches } from '@pb/workflows';
+import type { OpportunitySearch } from '@pb/workflows';
 import type { PreviewFixtures, PreviewUser } from '../fixtures.js';
 import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
@@ -173,6 +174,88 @@ describe('reads', () => {
     );
     expect(passed.status, passed.text).toBe(200);
     expect(flagsOf(await rows(USERS.viewer.externalId), IDS.opportunity.sourced)).toBeNull();
+  });
+
+  it('searches the list as the pass log asks, by the shared rule: name, sponsor, pass reason and the day the stage was entered', async () => {
+    const { f } = setup();
+    const all = opportunityPage.parse(
+      (await send(f, USERS.viewer.externalId, 'GET', LIST)).json,
+    ).items;
+    const passed = all.find((o) => o.id === IDS.opportunity.passed)!;
+    const searches: OpportunitySearch[] = [
+      { q: passed.name.slice(2).toUpperCase() },
+      { q: passed.companyName.slice(0, 6).toLowerCase() },
+      { sponsorId: passed.sponsor.id },
+      { sponsorId: NO_SUCH_ID },
+      { passReasonCode: passed.passReasonCode ?? '' },
+      { passReasonCode: 'pass_reason.other' },
+      { enteredFrom: passed.stageEnteredOn, enteredTo: passed.stageEnteredOn },
+      { enteredTo: '1999-12-31' },
+      { q: 'no deal is called this' },
+      { q: '%' },
+    ];
+    for (const search of searches)
+      for (const stage of [undefined, 'Passed'] as const) {
+        const query = new URLSearchParams();
+        if (stage !== undefined) query.set('stage', stage);
+        for (const [key, value] of Object.entries(search)) query.set(key, String(value));
+        const got = opportunityPage
+          .parse(
+            (await send(f, USERS.viewer.externalId, 'GET', `${LIST}&${query.toString()}`)).json,
+          )
+          .items.map((o) => o.id);
+        expect(got, query.toString()).toEqual(
+          all
+            .filter(
+              (o) => (stage === undefined || o.stage === stage) && opportunityMatches(o, search),
+            )
+            .map((o) => o.id),
+        );
+      }
+    const byReason = `${LIST}&stage=Passed&passReasonCode=${passed.passReasonCode ?? ''}`;
+    expect(
+      opportunityPage
+        .parse((await send(f, USERS.viewer.externalId, 'GET', byReason)).json)
+        .items.map((o) => o.id),
+    ).toEqual([passed.id]);
+    // What is not a search is refused, as the API refuses it.
+    for (const bad of ['enteredFrom=2025-02-30', 'passReasonCode=nope', 'sponsorId=nope', 'q='])
+      expect((await send(f, USERS.viewer.externalId, 'GET', `${LIST}&${bad}`)).status, bad).toBe(
+        400,
+      );
+    // A search stays inside the wall: an outsider cannot find the walled deal by its name.
+    const walled = opportunityPage
+      .parse((await send(f, USERS.dealWall.externalId, 'GET', LIST)).json)
+      .items.find((o) => o.id === IDS.opportunity.walled)!;
+    const byName = `${LIST}&q=${encodeURIComponent(walled.name)}`;
+    expect(
+      opportunityPage.parse((await send(f, USERS.dealWall.externalId, 'GET', byName)).json).items,
+    ).toHaveLength(1);
+    expect(
+      opportunityPage.parse((await send(f, USERS.viewer.externalId, 'GET', byName)).json).items,
+    ).toEqual([]);
+
+    // A deal passed in this session is found by today's date, the day it entered Passed.
+    const today = env.now().slice(0, 10);
+    await send(f, USERS.deal.externalId, 'POST', commands(IDS.opportunity.sourced), {
+      command: 'pass',
+      passReasonCode: 'pass_reason.sector',
+      note: 'Outside the sector focus',
+    });
+    expect(
+      opportunityPage
+        .parse(
+          (
+            await send(
+              f,
+              USERS.viewer.externalId,
+              'GET',
+              `${LIST}&stage=Passed&enteredFrom=${today}&enteredTo=${today}`,
+            )
+          ).json,
+        )
+        .items.map((o) => o.id),
+    ).toEqual([IDS.opportunity.sourced]);
   });
 
   it('shows the detail with its history, tasks, decisions, allocations, closing summary and gates; the walled deal is 404 outside', async () => {

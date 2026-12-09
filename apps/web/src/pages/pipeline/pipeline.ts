@@ -27,6 +27,7 @@ import {
   POSITION_EXISTS_REFUSAL,
   tieOut,
 } from '@pb/workflows';
+import type { OpportunitySearch } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { StepStatus } from '../../components/StepStrip.js';
 import type { Tone } from '../../components/ui.js';
@@ -120,6 +121,64 @@ export function filterOpportunities<R extends OpportunityRow>(
       (f.ownerId === '' || r.owner?.id === f.ownerId) &&
       (f.dealType === '' || r.dealType === f.dealType),
   );
+}
+
+/** What the pass log's search holds while it is typed: '' for a filter not set. */
+export interface PassLogFilters {
+  q: string;
+  sponsorId: string;
+  /** A pass_reason code. */
+  reason: string;
+  /** ISO days from the date inputs: the day of the pass, both ends included. */
+  from: string;
+  to: string;
+}
+
+export const PASS_LOG_EMPTY: PassLogFilters = {
+  q: '',
+  sponsorId: '',
+  reason: '',
+  from: '',
+  to: '',
+};
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The search as the route takes it: only what is set, the text without the spaces around it, and
+ * a date only once it is a whole day (a date input may hold a part of one while it is typed).
+ */
+export function passLogSearch(f: PassLogFilters): OpportunitySearch {
+  const q = f.q.trim();
+  return {
+    q: q === '' ? undefined : q,
+    sponsorId: f.sponsorId === '' ? undefined : f.sponsorId,
+    passReasonCode: f.reason === '' ? undefined : f.reason,
+    enteredFrom: ISO_DAY.test(f.from) ? f.from : undefined,
+    enteredTo: ISO_DAY.test(f.to) ? f.to : undefined,
+  };
+}
+
+/**
+ * What the pass log offers to search by, from the passed deals on the board: how many there are,
+ * their sponsors once each by name, and the reason codes on record by label. A sponsor the reader
+ * may not read keeps the name the API gave it ("Not visible") and is still a choice by its id.
+ */
+export function passLogOptions(rows: readonly OpportunityRow[]): {
+  passed: number;
+  sponsors: { id: string; name: string }[];
+  reasons: string[];
+} {
+  const passed = rows.filter((r) => r.stage === 'Passed');
+  const sponsors = new Map(passed.map((r) => [r.sponsor.id, r.sponsor]));
+  const reasons = new Set(
+    passed.flatMap((r) => (r.passReasonCode === null ? [] : [r.passReasonCode])),
+  );
+  return {
+    passed: passed.length,
+    sponsors: [...sponsors.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    reasons: [...reasons].sort((a, b) => labelOf(a).localeCompare(labelOf(b))),
+  };
 }
 
 /** Rows per stage column, every stage present; the longest in its stage first, then by name. */

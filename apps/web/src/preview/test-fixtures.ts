@@ -1173,6 +1173,7 @@ export function buildWorld(
     receivedDate: '2025-06-20',
     targetCommitment: '5000000.00',
     currency: 'USD',
+    stageEnteredOn: '2025-06-20',
     daysInStage: 10,
     passReasonCode: null,
     investmentId: null,
@@ -1393,6 +1394,7 @@ export function buildWorld(
     {
       ...opportunityRow(o.passed, 'Passed', {
         receivedDate: '2025-02-01',
+        stageEnteredOn: '2025-05-01',
         daysInStage: 60,
         passReasonCode: 'pass_reason.sector',
       }),
