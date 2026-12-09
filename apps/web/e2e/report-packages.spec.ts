@@ -386,7 +386,7 @@ test('the packages journey: a failing package is started, overridden with a reas
   await openAs(page, APPROVER, id);
   await expect(page.getByTestId('package-hash')).toHaveCount(0);
   await expect(page.getByTestId('package-files')).toContainText(
-    'No file yet. The file is made when the package is approved.',
+    'No file yet. The files are made when the package is approved.',
   );
   await actions(page).getByRole('button', { name: 'Approve' }).click();
   await expect(status(page)).toHaveText(`${WORDS} is now Approved (audited)`);
@@ -419,10 +419,16 @@ test('the packages journey: a failing package is started, overridden with a reas
 
   /* ---- The file of the approval: the Files card, the download read back, Look inside ---- */
   const file = approved.files[0];
-  if (approved.files.length !== 1 || file === undefined)
-    throw new Error('an approved gross package has one file');
-  const fileRow = page.getByTestId('package-files').getByTestId('package-file');
-  await expect(fileRow).toHaveCount(1);
+  if (approved.files.length < 3 || file?.vehicleRef !== null)
+    throw new Error(
+      'an approved gross package has its workbook, its deck, then a document for each vehicle',
+    );
+  // The workbook is listed first; the summary deck and a Word document for each vehicle follow.
+  const fileRows = page.getByTestId('package-files').getByTestId('package-file');
+  await expect(fileRows).toHaveCount(approved.files.length);
+  await expect(fileRows.nth(1)).toContainText('PowerPoint deck');
+  await expect(fileRows.nth(2)).toContainText('Word document');
+  const fileRow = fileRows.first();
   await expect(fileRow).toContainText(file.title);
   await expect(fileRow).toContainText('Excel workbook');
   await expect(fileRow).toContainText(`${new Intl.NumberFormat('en-US').format(file.bytes)} bytes`);
@@ -492,6 +498,64 @@ test('the packages journey: a failing package is started, overridden with a reas
   // page over, and that read would be on the trail under their name.
   await fileRow.getByRole('button', { name: 'Look inside' }).click();
   await expect(inside).toHaveCount(0);
+
+  await test.step('the summary deck is listed under the workbook, and Look inside draws its slides at scale', async () => {
+    const deck = approved.files[1];
+    if (deck?.format !== 'pptx' || deck.vehicleRef !== null)
+      throw new Error('the deck of a package is listed after its workbook, and is of no vehicle');
+    const deckRow = fileRows.nth(1);
+    await expect(deckRow).toContainText(deck.title);
+    await expect(deckRow).toContainText(deck.fileName);
+    await expect(deckRow.getByRole('button', { name: 'Download' })).toBeEnabled();
+    await deckRow.getByRole('button', { name: 'Look inside' }).click();
+    const slides = deckRow.getByTestId('file-inside');
+    await expect(slides.getByRole('tab').first()).toHaveText('Slide 1');
+    const opening = slides.getByRole('group', { name: `Slide 1 of ${deck.fileName}` });
+    await expect(opening).toContainText(deck.title);
+    await expect(opening).toContainText(client.name);
+    // The second slide holds a row for each position: the figure the package stores, to the
+    // cent, and a bar that starts where its track does and is never wider than it. A line with
+    // no End NAV draws neither, so it never reads as zero.
+    await slides.getByRole('tab', { name: 'Slide 2', exact: true }).click();
+    const bars = slides.getByRole('group', { name: `Slide 2 of ${deck.fileName}` });
+    await expect(bars).toContainText(positionNumber);
+    await expect(bars).toContainText(usdExact(line.endNav ?? '').replace('$', ''));
+    const frames = await bars.evaluate((svg) =>
+      [...svg.querySelectorAll('rect[data-shape$=".bar"]')].map((bar) => {
+        const name = bar.getAttribute('data-shape') ?? '';
+        const track = svg.querySelector(`rect[data-shape="${name.replace(/bar$/, 'track')}"]`);
+        const of = (shape: Element | null, a: string): number => Number(shape?.getAttribute(a));
+        return {
+          sameStart: of(bar, 'x') === of(track, 'x') && of(bar, 'y') === of(track, 'y'),
+          share:
+            of(track, 'width') > 0
+              ? of(bar, 'width') / of(track, 'width')
+              : of(bar, 'width') === 0
+                ? 0
+                : -1,
+        };
+      }),
+    );
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.every((frame) => frame.sameStart && frame.share >= 0 && frame.share <= 1)).toBe(
+      true,
+    );
+    // The largest End NAV fills its track.
+    expect(Math.max(...frames.map((frame) => frame.share))).toBe(1);
+    await expectNoSeriousViolations(page);
+    // On a phone the slide scrolls inside its own frame and the page keeps its width.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(bars).toBeVisible();
+    await expect
+      .poll(
+        () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        'the package page with a slide open is wider than a 390px screen',
+      )
+      .toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await deckRow.getByRole('button', { name: 'Look inside' }).click();
+    await expect(slides).toHaveCount(0);
+  });
 
   /* ---- Investor relations releases; the page is read only ---- */
   await openAs(page, PREPARER, id);
@@ -579,8 +643,13 @@ test('the packages journey: a failing package is started, overridden with a reas
   expect(who('overrideQa')).toEqual([userName(APPROVER)]);
   expect(who('submit')).toEqual([userName(PREPARER)]);
   expect(who('approve')).toEqual([userName(APPROVER)]);
-  // The download and Look inside each read the file once, and each read is on the trail.
-  expect(who('file_download')).toEqual([userName(APPROVER), userName(APPROVER)]);
+  // The download and Look inside each read the workbook once and Look inside the deck once, and
+  // each read is on the trail.
+  expect(who('file_download')).toEqual([
+    userName(APPROVER),
+    userName(APPROVER),
+    userName(APPROVER),
+  ]);
   expect(who('release')).toEqual([userName(PREPARER)]);
   expect(audit.items.find((e) => e.action === 'report_package.overrideQa')?.reason).toBe(REASON);
   await page.goto('/admin/audit');

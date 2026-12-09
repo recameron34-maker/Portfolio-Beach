@@ -92,6 +92,12 @@ export const reportFile = rpt.table('report_file', {
   code: text('code').notNull(),
   templateVersion: integer('template_version').notNull(),
   format: text('format').notNull(),
+  /**
+   * The vehicle a file of one vehicle is for (migration 0031): its place among the vehicles of
+   * the content the file was made from, from 1, as digits. Null on a file of the whole package
+   * and on a file of a weekly issue.
+   */
+  vehicleRef: text('vehicle_ref'),
   fileName: text('file_name').notNull(),
   mediaType: text('media_type').notNull(),
   byteSize: integer('byte_size').notNull(),

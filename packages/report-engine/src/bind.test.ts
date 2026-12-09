@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { StyledCell } from '@pb/xlsx';
-import { bindTemplate, fileNotes } from './bind.js';
+import { bindTemplate, fileNotes, markStateOf } from './bind.js';
 import { CHANGED_CONTENT, FIXED_CONTENT, FIXED_LOCK } from './fixtures/package-content.js';
 import type { ReportTemplate, ReportTemplateFile } from './template.js';
-import { BASIS_WORDS, LABEL_WORDS } from './words.js';
+import { BASIS_WORDS, LABEL_WORDS, MARK_WORDS } from './words.js';
 
 /*
  * The binder (decision 0031, D6 and D16): every token of a template becomes a typed cell from
@@ -180,5 +180,40 @@ describe('bindTemplate', () => {
       ],
     };
     expect(() => bound(FIXED_CONTENT, off)).toThrow(/package\.changeLog/);
+  });
+});
+
+describe('the mark status of a line', () => {
+  it('is no mark without an end NAV, carried forward where the content footnotes it, and current otherwise', () => {
+    expect(FIXED_CONTENT.lines.map((line) => markStateOf(FIXED_CONTENT, line))).toEqual([
+      'current',
+      'carried',
+      'current',
+      'none',
+    ]);
+    // Without the footnote the same line stands on a current mark.
+    const unnoted = { ...FIXED_CONTENT, footnotes: [] };
+    expect(markStateOf(unnoted, FIXED_CONTENT.lines[1]!)).toBe('current');
+    const marks: ReportTemplate = {
+      ...V1,
+      sheets: [
+        {
+          name: 'Marks',
+          columnWidths: [20],
+          blocks: [
+            {
+              kind: 'table',
+              columns: [{ label: 'Mark', token: 'line.markStatus', style: 'text' }],
+            },
+          ],
+        },
+      ],
+    };
+    const rows = bound(FIXED_CONTENT, marks).sheets[0]?.rows.slice(1);
+    expect(rows?.map((row) => row[0])).toEqual(
+      [MARK_WORDS.current, MARK_WORDS.carried, MARK_WORDS.current, MARK_WORDS.none].map((v) =>
+        text(v, 'text'),
+      ),
+    );
   });
 });

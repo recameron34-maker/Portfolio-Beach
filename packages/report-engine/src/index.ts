@@ -70,8 +70,24 @@ export type {
   TokensOf,
 } from './template.js';
 export { bindTemplate, fileNotes } from './bind.js';
+export { contentVehicles, vehicleContent } from './vehicles.js';
+export type { ContentVehicle } from './vehicles.js';
+export { DOCX_CHARACTER, DOCX_MEDIA_TYPE, bindDocument, documentGeometry } from './document.js';
+export type { DocumentBlockGeometry, DocumentGeometry, DocumentPlace } from './document.js';
+export type { DocumentPage } from './document-page.js';
+export { BRAND_COLOR_KEYS, PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page.js';
+export type { BrandColors, DeckSlide } from './deck-page.js';
+export { deckGeometry } from './deck-geometry.js';
+export type { DeckGeometry } from './deck-geometry.js';
 export type { FileContent, FileLock, FileNote, FileWords } from './bind.js';
-export { BASIS_WORDS, HELD_WORDS, LABEL_WORDS, codeWords, listCodeWords } from './words.js';
+export {
+  BASIS_WORDS,
+  HELD_WORDS,
+  LABEL_WORDS,
+  MARK_WORDS,
+  codeWords,
+  listCodeWords,
+} from './words.js';
 export { PDF_MEDIA_TYPE, PDF_PAGE, PDF_PLACES, pdfFigure } from './pdf-page.js';
 export { pdfGeometry, pdfSections } from './pdf-geometry.js';
 export type { PdfGeometry, PdfSectionGeometry, PdfSectionRuns, PlacedRun } from './pdf-geometry.js';
@@ -84,12 +100,17 @@ export {
   fileLockOf,
   fileRefusalOf,
   packageFileRenderer,
+  packageFilesRenderer,
   parseFileMaxBytes,
 } from './render.js';
 export type {
   FileRefusal,
+  PackageFile,
   PackageFileRenderer,
+  PackageFilesRenderer,
+  PackageFilesResult,
   RenderResult,
+  PackageRenderSettings,
   RenderSettings,
   RenderedFile,
   StoredContent,

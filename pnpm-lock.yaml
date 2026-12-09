@@ -171,9 +171,15 @@ importers:
       '@pb/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@pb/docx':
+        specifier: workspace:*
+        version: link:../../packages/docx
       '@pb/pdf':
         specifier: workspace:*
         version: link:../../packages/pdf
+      '@pb/pptx':
+        specifier: workspace:*
+        version: link:../../packages/pptx
       '@pb/report-engine':
         specifier: workspace:*
         version: link:../../packages/report-engine
@@ -315,16 +321,34 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
 
+  packages/docx:
+    dependencies:
+      '@pb/xlsx':
+        specifier: workspace:*
+        version: link:../xlsx
+
   packages/pdf: {}
+
+  packages/pptx:
+    dependencies:
+      '@pb/xlsx':
+        specifier: workspace:*
+        version: link:../xlsx
 
   packages/report-engine:
     dependencies:
       '@pb/calc':
         specifier: workspace:*
         version: link:../calc
+      '@pb/docx':
+        specifier: workspace:*
+        version: link:../docx
       '@pb/pdf':
         specifier: workspace:*
         version: link:../pdf
+      '@pb/pptx':
+        specifier: workspace:*
+        version: link:../pptx
       '@pb/xlsx':
         specifier: workspace:*
         version: link:../xlsx

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { Logger } from 'pino';
@@ -34,10 +34,10 @@ import {
 } from '@pb/report-engine';
 import type {
   FileLock,
-  PackageFileRenderer,
+  PackageFilesRenderer,
+  PackageFilesResult,
   PackageNotes,
   QaFinding,
-  RenderResult,
 } from '@pb/report-engine';
 import {
   attempt,
@@ -139,7 +139,7 @@ export class PackagesService {
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
     @Inject(REPORT_TEMPLATES) private readonly templates: ReportTemplates,
-    @Inject(PACKAGE_FILE_RENDERER) private readonly renderFile: PackageFileRenderer,
+    @Inject(PACKAGE_FILE_RENDERER) private readonly renderFiles: PackageFilesRenderer,
     @Inject(LOGGER) private readonly logger: Logger,
   ) {}
 
@@ -156,12 +156,20 @@ export class PackagesService {
   }
 
   /**
-   * The kept file of a package's approval, by its template code. The row is read under the
-   * caller's own row-level security, so a package of another client, or one that holds a
-   * position behind a wall the caller is outside, has no file for this request (SEC-5.2,
-   * SEC-5.3, SEC-5.5). A file of an approval the package no longer holds is not served.
+   * The kept file of a package's approval, by its template code and, for a file of one vehicle,
+   * by the vehicle's place among the content's. The row is read under the caller's own
+   * row-level security, so a package of another client, or one that holds a position behind a
+   * wall the caller is outside, has no file for this request (SEC-5.2, SEC-5.3, SEC-5.5). A
+   * file of an approval the package no longer holds is not served. A file of the whole package
+   * answers only with no vehicle, and a file of one vehicle only with its own.
    */
-  async file(principal: Principal, requestId: string, id: string, code: string): Promise<KeptFile> {
+  async file(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    code: string,
+    vehicleRef: string | null,
+  ): Promise<KeptFile> {
     requireUuid(id, FILE_NOT_FOUND);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const kept = (
@@ -176,7 +184,13 @@ export class PackagesService {
               eq(pkg.approvedAt, file.lockedAt),
             ),
           )
-          .where(and(eq(file.packageId, id), eq(file.code, code)))
+          .where(
+            and(
+              eq(file.packageId, id),
+              eq(file.code, code),
+              vehicleRef === null ? isNull(file.vehicleRef) : eq(file.vehicleRef, vehicleRef),
+            ),
+          )
       )[0]?.row;
       if (kept === undefined) throw new ProblemError(404, 'not-found', FILE_NOT_FOUND);
       // Which file left the product, for whom and when: never what it holds (SEC-11.1, SEC-11.4).
@@ -189,6 +203,8 @@ export class PackagesService {
           format: kept.format,
           sha256: kept.sha256,
           bytes: kept.byteSize,
+          // The vehicle's place among the content's, never its name.
+          ...(kept.vehicleRef === null ? {} : { vehicleRef: kept.vehicleRef }),
         },
       });
       this.logger.info(
@@ -421,23 +437,27 @@ export class PackagesService {
   }
 
   /**
-   * The system step of an approval (docs/18 section 18): renders each file the package can have
-   * from its stored content, the template the content names and the lock, and keeps it. The
-   * renderer is handed nothing of the package's row but its version. A package that can have no
-   * file keeps none; a render that throws ends the approval. Returns what the audit event lists.
+   * The system step of an approval (docs/18 section 18): renders every file the package can
+   * have from its stored content, the templates and the lock (its workbook, then a document for
+   * each vehicle of the content), and keeps each. The renderer is handed nothing of the
+   * package's row but its version. A package that can have no file keeps none; a render that
+   * throws ends the approval. Returns what the audit event lists.
    */
   private async keepFiles(
     tx: Tx,
     locked: PackageRecord,
     contentHash: string,
     approvedAt: Date,
-  ): Promise<{ code: string; templateVersion: number; sha256: string; bytes: number }[]> {
+  ): Promise<
+    { code: string; templateVersion: number; sha256: string; bytes: number; vehicleRef?: string }[]
+  > {
     const content = reportPackageContent.parse(locked.content);
     const started = performance.now();
-    const rendered = this.writableFile(
+    const rendered = this.writableFiles(
       content,
       fileLockOf({ version: locked.version, contentHash, approvedAt: approvedAt.toISOString() }),
     );
+    // The time of the one render step that made every file of the approval.
     const renderMs = Math.round(performance.now() - started);
     if ('refused' in rendered) {
       this.logger.info(
@@ -446,55 +466,56 @@ export class PackagesService {
       );
       return [];
     }
-    // The renderer returned a file, so the content names a template the templates file holds.
-    const template = this.templates.templates.find(
-      (t) => t.code === content.template?.code && t.version === content.template.version,
-    );
-    if (template === undefined) throw new Error('a rendered file has no template on record');
-    const { format } = template;
-    const sha256 = createHash('sha256').update(rendered.bytes).digest('hex');
+    const kept = rendered.map((made) => ({
+      made,
+      sha256: createHash('sha256').update(made.bytes).digest('hex'),
+    }));
     await asSystemActor(tx, async (stx) => {
-      await stx.insert(file).values({
-        packageId: locked.id,
-        code: template.code,
-        templateVersion: template.version,
-        format,
-        fileName: rendered.fileName,
-        mediaType: rendered.mediaType,
-        byteSize: rendered.bytes.length,
-        sha256,
-        contentHash,
-        bytes: rendered.bytes,
-        lockedAt: approvedAt,
-      });
+      await stx.insert(file).values(
+        kept.map(({ made, sha256 }) => ({
+          packageId: locked.id,
+          code: made.code,
+          templateVersion: made.templateVersion,
+          format: made.format,
+          vehicleRef: made.vehicleRef,
+          fileName: made.fileName,
+          mediaType: made.mediaType,
+          byteSize: made.bytes.length,
+          sha256,
+          contentHash,
+          bytes: made.bytes,
+          lockedAt: approvedAt,
+        })),
+      );
     });
-    this.logger.info(
-      {
-        event: 'report_file.made',
-        format,
-        code: template.code,
-        template_version: template.version,
-        duration_ms: renderMs,
-      },
-      'report file made',
-    );
-    return [
-      {
-        code: template.code,
-        templateVersion: template.version,
-        sha256,
-        bytes: rendered.bytes.length,
-      },
-    ];
+    for (const { made } of kept)
+      this.logger.info(
+        {
+          event: 'report_file.made',
+          format: made.format,
+          code: made.code,
+          template_version: made.templateVersion,
+          duration_ms: renderMs,
+        },
+        'report file made',
+      );
+    return kept.map(({ made, sha256 }) => ({
+      code: made.code,
+      templateVersion: made.templateVersion,
+      sha256,
+      bytes: made.bytes.length,
+      ...(made.vehicleRef === null ? {} : { vehicleRef: made.vehicleRef }),
+    }));
   }
 
   /**
-   * The render of an approval. A cell the workbook cannot hold is a 422 that names the cell and
-   * never its value, and the approval's transaction ends: the package stays In review.
+   * The render of an approval. A cell the workbook cannot hold, or text a document cannot keep,
+   * is a 422 that names the place and never the value, and the approval's transaction ends: the
+   * package stays In review and keeps no file.
    */
-  private writableFile(content: ReportPackageContent, lock: FileLock): RenderResult {
+  private writableFiles(content: ReportPackageContent, lock: FileLock): PackageFilesResult {
     try {
-      return this.renderFile(content, this.templates, lock);
+      return this.renderFiles(content, this.templates, lock);
     } catch (error) {
       if (error instanceof FileNotWritableError)
         throw new ProblemError(422, error.problem, error.message);
@@ -503,8 +524,9 @@ export class PackagesService {
   }
 
   /**
-   * The files served for a package: those of the approval it holds, by code. A file of an
-   * approval that was sent back stays in the table and is not listed. The bytes are not read.
+   * The files served for a package: those of the approval it holds, by code and then by
+   * vehicle, a file of the whole package first. A file of an approval that was sent back stays
+   * in the table and is not listed. The bytes are not read.
    */
   private async filesOf(tx: Tx, record: PackageRecord): Promise<ReportPackageFile[]> {
     if (record.contentHash === null || record.approvedAt === null) return [];
@@ -513,6 +535,7 @@ export class PackagesService {
         code: file.code,
         templateVersion: file.templateVersion,
         format: file.format,
+        vehicleRef: file.vehicleRef,
         fileName: file.fileName,
         mediaType: file.mediaType,
         byteSize: file.byteSize,
@@ -526,7 +549,9 @@ export class PackagesService {
           eq(file.lockedAt, record.approvedAt),
         ),
       )
-      .orderBy(asc(file.code));
+      // Codes by their bytes, as the static preview sorts them, whatever the database's collation;
+      // a vehicle's place is a count: the tenth follows the ninth.
+      .orderBy(sql`${file.code} collate "C" asc`, sql`${file.vehicleRef}::integer asc nulls first`);
     return rows.map(({ byteSize, format, ...row }) => ({
       ...row,
       format: reportPackageFile.shape.format.parse(format),
@@ -543,7 +568,8 @@ export class PackagesService {
    * Why a package has no file, or null when it has one or may still get one. Before approval
    * the reason is what the content and the templates tell without a render. After it, with no
    * file kept, the renderer is asked again with the approval's own lock, so the size is told
-   * too; the renderer is pure, and the answer is the one the approval had.
+   * too; the renderer is pure, so while the templates stand the answer is the approval's. A read
+   * never fails on a render: what a later template cannot hold tells no reason.
    */
   private fileRefusalFor(
     record: PackageRecord,
@@ -553,16 +579,21 @@ export class PackagesService {
     if (content === null || files.length > 0) return null;
     const early = fileRefusalOf(content, this.templates);
     if (early !== null || record.contentHash === null || record.approvedAt === null) return early;
-    const again = this.renderFile(
-      content,
-      this.templates,
-      fileLockOf({
-        version: record.version,
-        contentHash: record.contentHash,
-        approvedAt: record.approvedAt.toISOString(),
-      }),
-    );
-    return 'refused' in again ? again.refused : null;
+    try {
+      const again = this.renderFiles(
+        content,
+        this.templates,
+        fileLockOf({
+          version: record.version,
+          contentHash: record.contentHash,
+          approvedAt: record.approvedAt.toISOString(),
+        }),
+      );
+      return 'refused' in again ? again.refused : null;
+    } catch (error) {
+      if (error instanceof FileNotWritableError) return null;
+      throw error;
+    }
   }
 
   /**

@@ -167,7 +167,8 @@ export const READ_MATRIX: Record<string, Row> = {
   // The kept file of an approved package (migration 0028, decision 0031 D10 and D11): read as
   // its package and no wider. One file on each Approved package: whoever reads client Alpha
   // reads the first, and only the wall member and the system actor read the file of the
-  // package that holds the walled position. It has no history table: a row never changes.
+  // package that holds the walled position. A file of one vehicle (migration 0031) is read as
+  // its package too: the column adds no reader. It has no history table: a row never changes.
   'rpt.report_file': row(0, 1, 1, 1, 1, 0, 1, 2, 2),
   // The weekly issue (the weekly issue migration, decision 0031 D29): the weekly report as its issuer read
   // it, read by whoever reads every position in it and by no role in particular. Two issues of
@@ -692,6 +693,12 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'keep a second file for the Approved package of client Alpha',
     sql: `insert into rpt.report_file (package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values ('${ids.packageApprovedA}', ${fixtureFileValues('2023-q3-gross-v1-summary.xlsx', { code: 'client_quarterly_summary' })})`,
     // The approver who approves the package does not write its file: the system step does.
+    allowed: ['service'],
+  },
+  {
+    // A file of one vehicle of the package (migration 0031) is written as any kept file is.
+    name: 'keep a document for one vehicle of the Approved package of client Alpha',
+    sql: `insert into rpt.report_file (package_id, vehicle_ref, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values ('${ids.packageApprovedA}', '1', ${fixtureFileValues('2023-q3-gross-v1-vehicle-1.docx', { code: 'vehicle_quarterly_document' }).replace(", 'xlsx', ", ", 'docx', ")})`,
     allowed: ['service'],
   },
   {

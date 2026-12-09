@@ -43,6 +43,7 @@ import type {
   QuarterSource,
   RealizationOutlookCode,
   ReportPackageDetail,
+  ReportFile,
   ReportPackageFile,
   StageHistoryEntry,
   StagingState,
@@ -710,11 +711,17 @@ export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files'> & {
  */
 export type SimReportPackage = Omit<ReportPackageDetail, 'qa' | 'files' | 'fileRefusal'> & {
   submittedBy: string | null;
-  files: SimReportFile[];
+  files: SimPackageFile[];
 };
 
-/** A kept file as the detail lists it, with the bytes the file route answers. */
-export interface SimReportFile extends ReportPackageFile {
+/** A kept file as an issue lists it, with the bytes the file route answers. */
+export interface SimReportFile extends ReportFile {
+  /** The file as it was rendered at the approval; `bytes` above is its size. */
+  body: Uint8Array;
+}
+
+/** A kept file of a package: an issue's, and the vehicle a file of one vehicle is for. */
+export interface SimPackageFile extends ReportPackageFile {
   /** The file as it was rendered at the approval; `bytes` above is its size. */
   body: Uint8Array;
 }
