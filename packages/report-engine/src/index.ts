@@ -72,6 +72,8 @@ export type {
 export { bindTemplate, fileNotes } from './bind.js';
 export { contentVehicles, vehicleContent } from './vehicles.js';
 export type { ContentVehicle } from './vehicles.js';
+export { DOCX_CHARACTER, DOCX_MEDIA_TYPE, bindDocument, documentGeometry } from './document.js';
+export type { DocumentBlockGeometry, DocumentGeometry, DocumentPlace } from './document.js';
 export type { DocumentPage } from './document-page.js';
 export type { FileContent, FileLock, FileNote, FileWords } from './bind.js';
 export { BASIS_WORDS, HELD_WORDS, LABEL_WORDS, codeWords, listCodeWords } from './words.js';
@@ -87,11 +89,15 @@ export {
   fileLockOf,
   fileRefusalOf,
   packageFileRenderer,
+  packageFilesRenderer,
   parseFileMaxBytes,
 } from './render.js';
 export type {
   FileRefusal,
+  PackageFile,
   PackageFileRenderer,
+  PackageFilesRenderer,
+  PackageFilesResult,
   RenderResult,
   RenderSettings,
   RenderedFile,

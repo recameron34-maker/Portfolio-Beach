@@ -198,6 +198,32 @@ function tableRows(
 }
 
 /**
+ * The position each row under a table's header is about, sheet by sheet (a sheet holds one
+ * table at most): what a file that cannot be written names the row by, so the preparer is told
+ * which record to correct. Nothing for a sheet with no table.
+ */
+export function packageRowRefs(
+  template: ReportTemplate,
+  content: FileContent,
+  words: FileWords,
+): string[][] {
+  return template.sheets.map((sheet) => {
+    const block = sheet.blocks.find((b) => b.kind === 'table');
+    const first = block?.kind === 'table' ? (block.columns[0]?.token ?? '') : '';
+    switch (isTemplateToken(first) ? TEMPLATE_TOKENS[first].rows : 'package') {
+      case 'lines':
+        return content.lines.map((line) => line.ref);
+      case 'clientLines':
+        return content.clientLines.map((line) => line.ref);
+      case 'footnotes':
+        return fileNotes(content, words.missing).map((note) => note.ref);
+      case 'package':
+        return [];
+    }
+  });
+}
+
+/**
  * What a binder gives the blocks of a template from its content: the cell beside a field's
  * label, the sentence of a note, and the rows under a table's header.
  */
