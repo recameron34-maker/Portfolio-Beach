@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import * as main from './index.js';
+import * as layer from './package.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const sources = readdirSync(here).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
@@ -42,6 +43,7 @@ describe('the main entry', () => {
       'isStyleName',
       'numberFormatOf',
       'parseCellReference',
+      'readLayout',
       'readWorkbook',
       'resolvePartPath',
       'sheetNameProblem',
@@ -59,6 +61,23 @@ describe('the main entry', () => {
       maxTotalPartBytes: 67_108_864,
     });
     expect(Object.isFrozen(main.READ_LIMITS)).toBe(true);
+  });
+
+  it('exposes the zip and XML layer through the package entry, and nothing else (decision 0031, D4)', () => {
+    expect(Object.keys(layer).sort()).toEqual([
+      'concatBytes',
+      'encodeUtf8',
+      'escapeAttribute',
+      'escapeText',
+      'parseXml',
+      'readZipDirectory',
+      'readZipEntry',
+      'writeZip',
+    ]);
+    const manifest = JSON.parse(readFileSync(`${here}../package.json`, 'utf8')) as {
+      exports: Record<string, { default: string }>;
+    };
+    expect(manifest.exports['./package']?.default).toBe('./dist/package.js');
   });
 
   it('uses no wall clock, randomness or float parsing anywhere in the package', () => {
