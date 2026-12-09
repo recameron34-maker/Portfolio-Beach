@@ -6,3 +6,17 @@
 export { DeckError, type DeckErrorCode, type DeckPosition } from './errors.js';
 export { FIRST_SHAPE_ID } from './parts.js';
 export { TEXT_SIZES, isTextSize, textSizeOf, type TextSizeName } from './sizes.js';
+export type {
+  DeckInput,
+  Extent,
+  Offset,
+  ParagraphAlignment,
+  ParagraphInput,
+  RectangleInput,
+  RunInput,
+  ShapeInput,
+  SlideInput,
+  TextAnchor,
+  TextBoxInput,
+} from './input.js';
+export { TEXT_INSET } from './shapes.js';
