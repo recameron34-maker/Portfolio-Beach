@@ -8,6 +8,7 @@ import {
   featureFlagList,
   isFreshRow,
   parseIfMatch,
+  principal,
   routePathMatcher,
   staleRowVersionDetail,
   taxonomy,
@@ -38,6 +39,25 @@ export interface SimContext {
   env: PreviewEnv;
   /** The page's own fetch for a static asset beside it (a bundled sample export), never an API path. */
   fetchAsset: (path: string) => Promise<Response>;
+  /**
+   * Whether the reporting area opens on a package the simulation makes itself (decision 0031,
+   * D34). True in the built preview; the tests of the gate start from no package.
+   */
+  opensOnPackage: boolean;
+}
+
+/** The acting user as the API reports it: the credential's recorded GET /api/v1/auth/me. */
+export function actorFor(ctx: SimContext, credential: string): SimActor | undefined {
+  const me = ctx.recordings.read(credential, '/api/v1/auth/me', principal);
+  if (me === undefined) return undefined;
+  return {
+    userId: me.userId,
+    externalId: me.externalId,
+    displayName: me.displayName,
+    roles: me.roles,
+    // The entitlements the sign-in recorded: which client lines of a deal this reader is shown.
+    clientIds: me.clientIds,
+  };
 }
 
 export interface SimRequest<B, Q = unknown> {

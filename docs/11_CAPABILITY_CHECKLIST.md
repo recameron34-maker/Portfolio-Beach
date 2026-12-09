@@ -80,7 +80,7 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 |---|---|---|---|
 | F1 | Weekly report generated from data; live Power BI version | M12 | P (report assembled server side from the figures with template commentary and footnotes; Office output and Power BI pending) |
 | F2 | Portfolio analysis page (sector, vintage, sponsor, average check size, deal type, concentration) | M12 | P (exposures, NAV and cash-flow series, top positions from the analytics endpoint; average check and concentration limits pending) |
-| F3 | Internal quarterly co-invest reports updated from last quarter, stable visuals, separate change log | M14 | N (designed) |
+| F3 | Internal quarterly co-invest reports updated from last quarter, stable visuals, separate change log | M14 | P (the Excel workbook of an approved gross package is made from the approved content and a versioned template, never from last period's file, and a geometry snapshot, a layout lock and a token-fill snapshot hold its layout still while the figures change; the change log stays on the package and no file holds it; Word and PowerPoint, charts and the change log between periods pending, decision 0031) |
 | F4 | **New:** report QA engine (roll-forward, QTD basis, prior-report tie-out, sign check) | M14 | P (ten rules in `packages/report-engine` run on a package's stored snapshot when it is generated: roll-forward, quarter start, sign, the tie-out to the last released package with recorded explanations, stale marks and their footnote, movers, labels and client share; a mark dated within the tolerance of a quarter end is read as that quarter's, so a sponsor's early close is not a stale mark; a failed check blocks the gate until an approver who did not prepare the package overrides it with a reason; the Packages pages show what each check expected and found, decision 0024, reviewed and fixed on 2026-11-25. The `qtd_ytd_basis` and `sign_flip` scenarios are not generated yet, and commentary is checked only once it exists) |
 | F5 | Mover commentary in house style; recalculated after data corrections | M14 | N |
 | F6 | Client reporting packs (Word per vehicle + PowerPoint) | M14 | N (designed) |
@@ -90,6 +90,7 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 | F10 | Ad hoc client / DDQ answer library | M14 | N |
 | F12 | Reporting views with row-level security; in-app analytics; Power BI model (post-merge) | M13 | P (in-app analytics under RLS, including the value creation and entry metric views of decision 0014; Power BI post-merge) |
 | F11 | IRR workbook reviewer agent | M15 | N (designed) |
+| F13 | **New:** the kept file of an approved package: made once at approval, hashed, served to its readers, every download audited | M14 | P (the Excel workbook of a gross package, kept in `rpt.report_file` with its SHA-256 and the content hash it was made from, answered only to whoever reads the package and every position in it, each download one audit event that names the file and holds nothing of it; listed on the package's page with Download and Look inside; the static preview opens on a Released package with its file; Word and PowerPoint, files per vehicle and the distribution log pending, decision 0031) |
 
 ## G. Relationships and market knowledge
 | # | Capability | Module | Status |

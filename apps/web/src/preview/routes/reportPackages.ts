@@ -1,7 +1,12 @@
 import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
 import templatesConfig from '../../../../../config/report_templates.json';
-import { isQuarterEnd } from '@pb/calc';
+import {
+  addMonths,
+  containingQuarterEnd,
+  isQuarterEnd,
+  latestQuarterEndOnOrBefore,
+} from '@pb/calc';
 import {
   canonicalJson,
   clientList,
@@ -13,6 +18,7 @@ import {
   seesAllClients,
 } from '@pb/contracts';
 import type {
+  ClientList,
   QaFindingRow,
   ReportFileRefusal,
   ReportPackageDetail,
@@ -31,6 +37,7 @@ import {
   runReportQa,
 } from '@pb/report-engine';
 import type {
+  PackageContent,
   PackageFileRenderer,
   PackageNotes,
   PositionSource,
@@ -49,8 +56,10 @@ import { versionsNow } from '../overlay.js';
 import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
 import { ensureValuations } from '../state.js';
 import type { SimActor, SimReportFile, SimReportPackage } from '../state.js';
+import type { PreviewBook } from '../book.js';
 import {
   SYSTEM_ACTOR,
+  actorFor,
   byText,
   canOpen,
   defineSimRoute,
@@ -63,8 +72,9 @@ import type { SimContext, SimRequest } from './common.js';
 /*
  * Reporting packages in the static preview (docs/04 M14, docs/18 section 5, docs/08 section 7,
  * decision 0024), the way apps/api/src/packages/packages.service.ts serves them. Nothing is
- * recorded: the synthetic book seeds no package, so the session holds only the packages investor
- * relations start in it, and a reload or a reset forgets them.
+ * recorded: the synthetic book seeds no package, so the session holds the package the area opens
+ * on, which the simulation makes with its own commands (the end of this file), and the packages
+ * investor relations start in it; a reload or a reset forgets them and makes the first again.
  *
  * A package is client data. The roles of the contract read it (the dispatcher's guard), each
  * within the clients it reads: the roles that read every client, and investor relations
@@ -97,6 +107,7 @@ const FILE_NOT_FOUND = 'Report file not found';
 const CLIENT_NOT_FOUND = 'Client not found';
 const EXPLANATION_NOT_HELD = 'An explanation names a position the package does not hold';
 const CLIENTS_PATH = '/api/v1/clients';
+const PACKAGES_PATH = '/api/v1/report-packages';
 
 const notFound = (instance: string): Response =>
   problem(404, 'not-found', NOT_FOUND, { instance, simulated: true });
@@ -351,7 +362,8 @@ export const reportPackagesRoute = defineSimRoute({
   path: '/api/v1/report-packages',
   what: 'query',
   body: null,
-  handle: (req, ctx) => {
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
     const items = [...ctx.state.reportPackages.values()]
       .filter((sim) => visibleTo(ctx, req, sim))
       .sort(
@@ -373,7 +385,8 @@ export const reportPackageRoute = defineSimRoute({
   path: '/api/v1/report-packages/{id}',
   what: 'package',
   body: null,
-  handle: (req, ctx) => {
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
     const sim = ctx.state.reportPackages.get(req.params.id ?? '');
     if (sim === undefined || !visibleTo(ctx, req, sim)) return notFound(req.url.pathname);
     return answer(sim);
@@ -391,7 +404,8 @@ export const reportPackageFileRoute = defineSimRoute({
   path: '/api/v1/report-packages/{id}/files/{code}',
   what: 'file',
   body: null,
-  handle: (req, ctx) => {
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
     const instance = req.url.pathname;
     const sim = ctx.state.reportPackages.get(req.params.id ?? '');
     const file =
@@ -430,7 +444,8 @@ export const createReportPackageRoute = defineSimRoute({
   what: 'body',
   body: reportPackageCreateBody,
   idempotent: true,
-  handle: (req, ctx) => {
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
     const instance = req.url.pathname;
     const body = req.body;
     const refusal = { instance, simulated: true } as const;
@@ -575,6 +590,55 @@ function positionsOf(
 }
 
 /**
+ * The content of a package from the record as the credential reads it, by the shared rule the
+ * API writes it with (buildPackageContent): the client's commitments in the credential's own
+ * recorded client list, the positions it may open, the releases of this session and the
+ * sentences and templates of config.
+ */
+function contentFor(
+  ctx: SimContext,
+  book: PreviewBook,
+  credential: string,
+  client: ClientList['items'][number],
+  pkg: Pick<SimReportPackage, 'periodEnd' | 'asOf' | 'label' | 'basis'>,
+  explanations: Readonly<Record<string, string>>,
+): PackageContent {
+  return buildPackageContent(
+    {
+      clientRef: client.id,
+      // The name the package was started under is the one the recorded client list holds.
+      clientName: client.name,
+      periodEnd: pkg.periodEnd,
+      asOf: pkg.asOf,
+      label: pkg.label,
+      basis: pkg.basis,
+      commitments: client.vehicles.map((v) => ({
+        vehicleRef: v.vehicleId,
+        ownershipPct: v.ownershipPct,
+      })),
+      positions: positionsOf(
+        ctx,
+        credential,
+        book.investments.map((i) => i.id),
+      ),
+      // The packages released in this session to the client on the basis: nothing is recorded,
+      // so a release made here is the prior release of the next one until a reload or a reset.
+      released: [...ctx.state.reportPackages.values()]
+        .filter((p) => p.client.id === client.id && p.basis === pkg.basis && p.state === 'Released')
+        .map((p) => ({
+          periodEnd: p.periodEnd,
+          version: p.version,
+          lines: p.content?.lines ?? null,
+        })),
+      explanations,
+      moversCount: previewQaSettings().moversCount,
+      toleranceDays: previewPeriodEndToleranceDays(),
+    },
+    { notes: previewPackageNotes(), templates: previewReportTemplates() },
+  );
+}
+
+/**
  * generate and regenerate: the content from the record as the caller reads it, the QA rules
  * over it, and the outcome stated by the system step. Two writes in the API (the snapshot as
  * the preparer, the outcome as the system), so the row version moves by two.
@@ -596,41 +660,7 @@ function generate(
     return unavailable(instance, 'This preview carries no book to build a package from');
   const kept = { ...sim.tieOutExplanations, ...explanations };
 
-  const snapshot = buildPackageContent(
-    {
-      clientRef: sim.client.id,
-      // The name the package was started under is the one the recorded client list holds.
-      clientName: client.name,
-      periodEnd: sim.periodEnd,
-      asOf: sim.asOf,
-      label: sim.label,
-      basis: sim.basis,
-      commitments: client.vehicles.map((v) => ({
-        vehicleRef: v.vehicleId,
-        ownershipPct: v.ownershipPct,
-      })),
-      positions: positionsOf(
-        ctx,
-        req.credential,
-        ctx.book.investments.map((i) => i.id),
-      ),
-      // The packages released in this session to the client on the basis: nothing is recorded,
-      // so a release made here is the prior release of the next one until a reload or a reset.
-      released: [...ctx.state.reportPackages.values()]
-        .filter(
-          (p) => p.client.id === sim.client.id && p.basis === sim.basis && p.state === 'Released',
-        )
-        .map((p) => ({
-          periodEnd: p.periodEnd,
-          version: p.version,
-          lines: p.content?.lines ?? null,
-        })),
-      explanations: kept,
-      moversCount: previewQaSettings().moversCount,
-      toleranceDays: previewPeriodEndToleranceDays(),
-    },
-    { notes: previewPackageNotes(), templates: previewReportTemplates() },
-  );
+  const snapshot = contentFor(ctx, ctx.book, req.credential, client, sim, kept);
   // An explanation is for a position of this package: one for any other number is refused
   // before anything changes, in the API's words.
   const held = new Set(snapshot.lines.map((line) => line.ref));
@@ -712,6 +742,7 @@ export const reportPackageCommandRoute = defineSimRoute({
   body: reportPackageCommandBody,
   idempotent: true,
   handle: async (req, ctx) => {
+    await openReporting(ctx);
     const instance = req.url.pathname;
     const body = req.body;
     const sim = ctx.state.reportPackages.get(req.params.id ?? '');
@@ -787,3 +818,150 @@ export const reportPackageCommandRoute = defineSimRoute({
     return answer(sim);
   },
 });
+
+/* ---- The package the reporting area opens on (decision 0031, D34; docs/14 section 14) ---- */
+
+/**
+ * The id of the opening package: the same in every session, so a link to it still opens after a
+ * reload or a reset has made it again.
+ */
+export const OPENING_PACKAGE_ID = '0a9e4c10-0000-4000-8000-000000000001';
+
+interface OpeningCase {
+  preparer: SimActor;
+  approver: SimActor;
+  clientId: string;
+  periodEnd: string;
+}
+
+/** Whether a wall covers the position: the detail of someone in the recordings answered 404. */
+const walled = (ctx: SimContext, investmentId: string): boolean =>
+  ctx.recordings.users.some(
+    (u) =>
+      ctx.recordings.status(
+        u.externalId,
+        `/api/v1/investments/${encodeURIComponent(investmentId)}`,
+      ) === 404,
+  );
+
+/**
+ * The case the reporting area opens on, found by its properties and never by a name (docs/14
+ * section 14): the quarter before the latest one the recordings have reached, and the first
+ * client, in the order an approver's client list answers, that reports gross, has an investor
+ * relations user entitled to it, is committed to no vehicle that holds a position behind a
+ * wall, and whose preliminary gross package passes every rule of the gate and can have a file.
+ * The rules are asked here, over the content the generation below will write, so nobody has to
+ * override anything. Null where the recordings give no such case.
+ */
+function openingCase(ctx: SimContext): OpeningCase | null {
+  const book = ctx.book;
+  if (book === null) return null;
+  const actors = ctx.recordings.users.flatMap((u) => actorFor(ctx, u.externalId) ?? []);
+  const approver = actors.find((a) => a.roles.includes('approver'));
+  if (approver === undefined) return null;
+  const asOf = ctx.recordings.asOf;
+  const periodEnd = containingQuarterEnd(addMonths(latestQuarterEndOnOrBefore(asOf), -3));
+  const listed = ctx.recordings.read(approver.externalId, CLIENTS_PATH, clientList)?.items ?? [];
+  for (const { id, reportingBases } of listed) {
+    if (!reportingBases.includes('gross')) continue;
+    const preparer = actors.find(
+      (a) =>
+        a.userId !== approver.userId && a.roles.includes('investor_relations') && entitled(a, id),
+    );
+    if (preparer === undefined) continue;
+    // The client as the preparer's own recording holds it: the package is built from that.
+    const client = ctx.recordings
+      .read(preparer.externalId, CLIENTS_PATH, clientList)
+      ?.items.find((c) => c.id === id);
+    if (client === undefined) continue;
+    const vehicles = new Set(client.vehicles.map((v) => v.vehicleId));
+    if (book.investments.some((i) => vehicles.has(i.vehicleId) && walled(ctx, i.id))) continue;
+    const content = contentFor(
+      ctx,
+      book,
+      preparer.externalId,
+      client,
+      { periodEnd, asOf, label: 'preliminary', basis: 'gross' },
+      {},
+    );
+    if (
+      content.lines.length > 0 &&
+      runReportQa(content, previewQaSettings()).every((f) => f.passed) &&
+      fileRefusalOf(content, previewReportTemplates()) === null
+    )
+      return { preparer, approver, clientId: id, periodEnd };
+  }
+  return null;
+}
+
+/**
+ * Makes the opening package with the simulation's own commands, each by the person the gate
+ * requires: investor relations entitled to the client start it, generate it and submit it, an
+ * approver who prepared none of it approves it, which keeps its file, and investor relations
+ * release it. Every step runs through the routes above, so it is refused where a person's
+ * would be, and it is on the session's activity under their names. Nothing is started where
+ * nothing could be approved (a browser with no SHA-256). A reset while it is being made stops
+ * it quietly: the next request of the area makes it afresh.
+ */
+async function makeOpeningPackage(ctx: SimContext): Promise<void> {
+  if (subtleCrypto() === undefined) return;
+  const found = openingCase(ctx);
+  if (found === null) return;
+  // The routes as a person's request reaches them, less the wait for this very package.
+  const own: SimContext = { ...ctx, opensOnPackage: false };
+  const request = (actor: SimActor, path: string, body: unknown): SimRequest<unknown> => ({
+    credential: actor.externalId,
+    actor,
+    url: new URL(path, window.location.href),
+    headers: new Headers(),
+    params: path === PACKAGES_PATH ? {} : { id: OPENING_PACKAGE_ID },
+    body,
+    query: undefined,
+  });
+  const started = await createReportPackageRoute.handle(
+    request(
+      found.preparer,
+      PACKAGES_PATH,
+      reportPackageCreateBody.parse({
+        clientId: found.clientId,
+        periodEnd: found.periodEnd,
+        basis: 'gross',
+        label: 'preliminary',
+      }),
+    ),
+    { ...own, env: { ...ctx.env, newId: () => OPENING_PACKAGE_ID } },
+  );
+  if (!started.ok) throw new Error(`the start answered ${started.status}`);
+  const made = ctx.state.reportPackages.get(OPENING_PACKAGE_ID);
+  const steps: [ReportingPackageCommand, SimActor][] = [
+    ['generate', found.preparer],
+    ['submit', found.preparer],
+    ['approve', found.approver],
+    ['release', found.preparer],
+  ];
+  for (const [command, actor] of steps) {
+    if (ctx.state.reportPackages.get(OPENING_PACKAGE_ID) !== made) return;
+    const answered = await reportPackageCommandRoute.handle(
+      request(
+        actor,
+        `${PACKAGES_PATH}/${OPENING_PACKAGE_ID}/commands`,
+        reportPackageCommandBody.parse({ command }),
+      ),
+      own,
+    );
+    if (!answered.ok) throw new Error(`${command} answered ${answered.status}`);
+  }
+}
+
+/**
+ * Waits for the opening package, making it when the reporting area first loads in the session
+ * (and again after a reset). A fault is logged, which the probe fails on, and the area then
+ * opens without it: no request of the area fails for it.
+ */
+function openReporting(ctx: SimContext): Promise<void> {
+  if (!ctx.opensOnPackage) return Promise.resolve();
+  ctx.state.openingPackage ??= makeOpeningPackage(ctx).catch((error: unknown) => {
+    console.error('preview: the opening package could not be made', error);
+  });
+  return ctx.state.openingPackage;
+}

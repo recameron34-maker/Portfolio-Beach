@@ -9,11 +9,9 @@ import {
   canonicalRequestBody,
   isIdempotencyKey,
   parseIfMatch,
-  principal,
   storableAnswer,
 } from '@pb/contracts';
 import { jsonResponse, problem, validationProblem } from '../problems.js';
-import type { SimActor } from '../state.js';
 import { capitalNoticeCommandRoute } from './capitalNotices.js';
 import {
   changeRequestCommandRoute,
@@ -29,7 +27,7 @@ import {
   createLegalTermRoute,
   legalTermCommandRoute,
 } from './closings.js';
-import { invalidIfMatch } from './common.js';
+import { actorFor, invalidIfMatch } from './common.js';
 import type { SimContext, SimRoute } from './common.js';
 import {
   documentCommandRoute,
@@ -221,20 +219,6 @@ export function findSimRoute(
     if (params !== null) return { route, params };
   }
   return undefined;
-}
-
-/** The acting user as the API reports it: the credential's recorded GET /api/v1/auth/me. */
-export function actorFor(ctx: SimContext, credential: string): SimActor | undefined {
-  const me = ctx.recordings.read(credential, '/api/v1/auth/me', principal);
-  if (me === undefined) return undefined;
-  return {
-    userId: me.userId,
-    externalId: me.externalId,
-    displayName: me.displayName,
-    roles: me.roles,
-    // The entitlements the sign-in recorded: which client lines of a deal this reader is shown.
-    clientIds: me.clientIds,
-  };
 }
 
 export interface SimCall {

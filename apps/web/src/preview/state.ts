@@ -774,6 +774,12 @@ export interface PreviewState {
    * here is the prior release of the next one only until the page is reloaded or reset.
    */
   reportPackages: Map<string, SimReportPackage>;
+  /**
+   * The making of the package the reporting area opens on (decision 0031, D34): null until the
+   * area first loads in the session and again after a reset, so the package is made once and
+   * every request of the area waits for it.
+   */
+  openingPackage: Promise<void> | null;
   audit: SimAuditEvent[];
   idempotency: Map<string, StoredResponse>;
 }
@@ -828,6 +834,7 @@ export function createPreviewState(): PreviewState {
     underwritingCases: null,
     suggestions: new Map(),
     reportPackages: new Map(),
+    openingPackage: null,
     audit: [],
     idempotency: new Map(),
   };
@@ -858,6 +865,7 @@ export function resetPreviewState(state: PreviewState): void {
   state.underwritingCases = null;
   state.suggestions.clear();
   state.reportPackages.clear();
+  state.openingPackage = null;
   state.audit.length = 0;
   state.idempotency.clear();
 }

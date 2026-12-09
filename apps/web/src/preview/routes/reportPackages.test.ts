@@ -299,12 +299,26 @@ interface Session {
   f: typeof fetch;
   state: PreviewState;
 }
+/**
+ * A page session. The tests of the gate start from no package, so the package the demo opens on
+ * is made only where a test asks for it (the last block of this file).
+ */
 function session(
   fixtures: PreviewFixtures = generated,
   withBook: PreviewBook | null = book,
+  openingPackage = false,
+  clock: Pick<typeof env, 'now'> = env,
 ): Session {
   const state = createPreviewState();
-  return { f: createPreviewFetch(fixtures, never, { env, state, book: withBook }), state };
+  return {
+    f: createPreviewFetch(fixtures, never, {
+      env: { ...env, ...clock },
+      state,
+      book: withBook,
+      openingPackage,
+    }),
+    state,
+  };
 }
 
 const create = (f: typeof fetch, who: string, body: Record<string, unknown>): Promise<Answer> =>
@@ -1813,5 +1827,209 @@ describe('reporting packages in the preview: the file of an approval', () => {
     expect(
       reportPackageList.parse((await send(f, 'head.one', 'GET', BASE)).json).items,
     ).toHaveLength(1);
+  });
+});
+
+/* ---- The package the demo opens on (decision 0031, D34; docs/14 section 14) ---- */
+
+interface Opening {
+  client: (typeof dataset.clients)[number];
+  preparer: DatasetUser;
+  content: PackageContent;
+  findings: QaFinding[];
+}
+let openingFound: Opening | undefined;
+/**
+ * The opening package's case, found in the dataset by its properties and never typed: the first
+ * client, in the dataset's order, that reports gross, has an investor relations user entitled
+ * to it, is committed to no vehicle that holds a position behind a wall, and whose gross package
+ * of the quarter before the book's latest passes every rule of the gate. The package is labelled
+ * preliminary, the label the rules allow whatever the marks (a final one fails on a stale mark).
+ */
+function openingCase(): Opening {
+  if (openingFound !== undefined) return openingFound;
+  for (const client of dataset.clients) {
+    if (!client.reportingBases.includes('gross')) continue;
+    const preparer = dataset.users.find(
+      (u) => u.roles.includes('investor_relations') && u.clientIds.includes(client.id),
+    );
+    if (preparer === undefined) continue;
+    const vehicles = new Set(
+      dataset.lpCommitments.filter((l) => l.clientId === client.id).map((l) => l.vehicleId),
+    );
+    if (dataset.investments.some((i) => vehicles.has(i.vehicleId) && walledIds.has(i.id))) continue;
+    const content = contentFromDataset(preparer.externalId, {
+      clientRef: client.id,
+      periodEnd: prior,
+      label: 'preliminary',
+      basis: 'gross',
+    });
+    const findings = runReportQa(content, SETTINGS);
+    if (content.lines.length === 0 || !findings.every((f) => f.passed)) continue;
+    openingFound = { client, preparer, content, findings };
+    return openingFound;
+  }
+  throw new Error('the book has no client whose package the demo can open on');
+}
+
+/** The steps of the gate on a package, in the order they were taken, each with who took it. */
+const stepsOf = (state: PreviewState, id: string): string[] =>
+  state.audit
+    .filter((e) => e.entity === 'report_package' && e.entityId === id)
+    .map((e) => `${e.action} ${e.actorExternalId}`);
+
+/** A clock a day after the sessions' own, for an approval on another date. */
+const nextDay = {
+  now: (): string => new Date(Date.UTC(2025, 6, 2, 9, 0, 0) + ++ticks * 1000).toISOString(),
+};
+
+describe('reporting packages in the preview: the package the demo opens on', () => {
+  it("the opening package's case passes the ten rules on the seeded book", () => {
+    const { client, content, findings } = openingCase();
+    // Named, so a change to the seed that moves the choice fails here (docs/14 section 14).
+    expect(client.name).toBe('Client Alpha Pension');
+    expect(QA_RULES).toHaveLength(10);
+    expect(findings.length).toBeGreaterThan(0);
+    expect(findings.filter((f) => !f.passed)).toEqual([]);
+    expect(findings.filter((f) => !QA_RULES.includes(f.rule))).toEqual([]);
+    expect(content.lines.length).toBeGreaterThan(0);
+    // No position of the package sits behind a wall, so whoever reads the client reads it.
+    const walledNumbers = new Set(
+      dataset.investments.filter((i) => walledIds.has(i.id)).map((i) => i.investmentNumber),
+    );
+    expect(content.lines.filter((l) => walledNumbers.has(l.ref))).toEqual([]);
+  });
+
+  it('opens the Packages list with one Released package that has a file, made by the people the gate requires', async () => {
+    const { client, preparer, content } = openingCase();
+    const { f, state } = session(generated, book, true);
+    const items = reportPackageList.parse((await send(f, 'ops.one', 'GET', BASE)).json).items;
+    expect(items).toHaveLength(1);
+    const row = items[0];
+    if (row === undefined) throw new Error('the list holds the opening package');
+    expect(row).toMatchObject({
+      client: { id: client.id, name: client.name },
+      periodEnd: prior,
+      asOf: dataset.asOf,
+      basis: 'gross',
+      label: 'preliminary',
+      version: 1,
+      state: 'Released',
+      preparedBy: { id: preparer.id, name: preparer.displayName },
+      qa: { runNo: 1, failed: 0, overridden: 0 },
+    });
+
+    const d = detailOf(await send(f, 'audit.one', 'GET', `${BASE}/${row.id}`));
+    // The content the shared rule writes for the same book, and the hash of its canonical JSON.
+    expect(d.content).toEqual(content);
+    expect(d.contentHash).toBe(await sha256Hex(canonicalJson(d.content)));
+    // Approved by an approver who did not prepare it; released by investor relations.
+    const reviewer = dataset.users.find((u) => u.id === d.reviewer?.id);
+    expect(reviewer?.roles).toContain('approver');
+    expect(reviewer?.id).not.toBe(preparer.id);
+    expect(stepsOf(state, row.id)).toEqual([
+      `report_package.create ${preparer.externalId}`,
+      `report_package.generate ${preparer.externalId}`,
+      `report_package.submit ${preparer.externalId}`,
+      `report_package.approve ${reviewer?.externalId ?? ''}`,
+      `report_package.release ${preparer.externalId}`,
+    ]);
+
+    // The file of that approval, and its bytes.
+    expect(d.fileRefusal).toBeNull();
+    expect(d.files.map((file) => file.code)).toEqual([WORKBOOK]);
+    const got = await fileOf(f, 'ops.one', filePath(row.id));
+    expect(got.status).toBe(200);
+    expect(await sha256Hex(got.bytes)).toBe(d.files[0]?.sha256);
+
+    // Made once: the next reads find the same package and make no other.
+    const again = reportPackageList.parse((await send(f, 'head.one', 'GET', BASE)).json).items;
+    expect(again.map((p) => p.id)).toEqual([row.id]);
+    expect(state.reportPackages.size).toBe(1);
+    // Whoever reads the client reads it; investor relations of other clients do not.
+    for (const user of dataset.users.filter((u) => u.roles.includes('investor_relations'))) {
+      const seen = reportPackageList.parse((await send(f, user.externalId, 'GET', BASE)).json);
+      const reads = seesAllClients(user.roles) || user.clientIds.includes(client.id);
+      expect(seen.items.length, user.externalId).toBe(reads ? 1 : 0);
+    }
+    expect(window.__pbPreviewMisses).toEqual([]);
+  });
+
+  it('is there for the first request of the reporting area, whichever it is, under an id a link can keep', async () => {
+    const first = session(generated, book, true);
+    const [row] = reportPackageList.parse((await send(first.f, 'ops.one', 'GET', BASE)).json).items;
+    if (row === undefined) throw new Error('the list holds the opening package');
+    // Another page session (a reload): the detail and the file are read before any list.
+    const reload = session(generated, book, true);
+    expect(detailOf(await send(reload.f, 'ops.one', 'GET', `${BASE}/${row.id}`)).state).toBe(
+      'Released',
+    );
+    const other = session(generated, book, true);
+    expect((await fileOf(other.f, 'ops.one', filePath(row.id))).status).toBe(200);
+    // Two requests at once make one package, not two.
+    const both = session(generated, book, true);
+    await Promise.all([
+      send(both.f, 'ops.one', 'GET', BASE),
+      send(both.f, 'head.one', 'GET', BASE),
+    ]);
+    expect(both.state.reportPackages.size).toBe(1);
+    // A new version of it needs a reason, as after any release.
+    const { client, preparer } = openingCase();
+    const next = await create(both.f, preparer.externalId, {
+      clientId: client.id,
+      periodEnd: prior,
+      basis: 'gross',
+      label: 'preliminary',
+    });
+    expect(next.status).toBe(422);
+  });
+
+  it('is made again after a reset, with the same content hash, and the same file hash when the approval date is the same', async () => {
+    const { f, state } = session(generated, book, true);
+    const opened = async (g: typeof fetch): Promise<ReportPackageDetail> => {
+      const [row] = reportPackageList.parse((await send(g, 'ops.one', 'GET', BASE)).json).items;
+      if (row === undefined) throw new Error('the list holds the opening package');
+      return detailOf(await send(g, 'ops.one', 'GET', `${BASE}/${row.id}`));
+    };
+    const before = await opened(f);
+    // Something of the session beside it, which the reset forgets.
+    const { preparer } = openingCase();
+    await started(f, preparer.externalId, before.client.id, period);
+    expect(state.reportPackages.size).toBe(2);
+
+    expect((await send(f, 'ir.one', 'POST', '/api/v1/preview/reset')).status).toBe(200);
+    expect(state.reportPackages.size).toBe(0);
+    const after = await opened(f);
+    expect(state.reportPackages.size).toBe(1);
+    expect(after.state).toBe('Released');
+    expect(after.id).toBe(before.id);
+    expect(after.contentHash).toBe(before.contentHash);
+    expect(after.approvedAt?.slice(0, 10)).toBe(before.approvedAt?.slice(0, 10));
+    expect(after.files[0]?.sha256).toBe(before.files[0]?.sha256);
+
+    // An approval on another date locks another file over the same content.
+    const later = await opened(session(generated, book, true, nextDay).f);
+    expect(later.contentHash).toBe(before.contentHash);
+    expect(later.approvedAt?.slice(0, 10)).not.toBe(before.approvedAt?.slice(0, 10));
+    expect(later.files[0]?.sha256).not.toBe(before.files[0]?.sha256);
+  });
+
+  it('makes nothing where the preview cannot: no book, or a browser with no SHA-256', async () => {
+    const bare = session(generated, null, true);
+    expect(
+      reportPackageList.parse((await send(bare.f, 'ops.one', 'GET', BASE)).json).items,
+    ).toEqual([]);
+    const real = globalThis.crypto;
+    // A page opened over plain http has no SubtleCrypto, so nothing could be approved.
+    vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => real.getRandomValues(a) });
+    try {
+      const plain = session(generated, book, true);
+      expect(
+        reportPackageList.parse((await send(plain.f, 'ops.one', 'GET', BASE)).json).items,
+      ).toEqual([]);
+      expect(plain.state.audit).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
