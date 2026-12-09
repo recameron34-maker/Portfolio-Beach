@@ -7,6 +7,7 @@ import {
   reportPackageContent,
   reportPackageCreateBody,
   reportPackageDetail,
+  reportPackageFileQuery,
   reportPackageRun,
 } from './reporting.js';
 import { REPORTING_ROUTES } from './routes-reporting.js';
@@ -298,25 +299,45 @@ describe('the reporting package detail: its files', () => {
     mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     bytes: 6412,
     sha256: 'a'.repeat(64),
+    vehicleRef: null,
   };
+  const DOCUMENT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
   it('lists each file with its template, its name, its size and the SHA-256 of its bytes', () => {
     expect(reportPackageDetail.parse({ ...draft, files: [file] }).files).toEqual([file]);
     expect(
       reportPackageDetail.safeParse({ ...draft, files: [{ ...file, sha256: 'A1' }] }).success,
     ).toBe(false);
-    // A workbook or a PDF: the two formats a writer exists for.
+    // A workbook, a PDF or a Word document: the formats a writer exists for.
+    for (const format of ['pdf', 'docx'])
+      expect(
+        reportPackageDetail.safeParse({ ...draft, files: [{ ...file, format }] }).success,
+      ).toBe(true);
     expect(
-      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, format: 'pdf' }] }).success,
-    ).toBe(true);
-    expect(
-      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, format: 'docx' }] }).success,
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, format: 'odt' }] }).success,
     ).toBe(false);
     expect(
       reportPackageDetail.safeParse({ ...draft, files: [{ ...file, bytes: 0 }] }).success,
     ).toBe(false);
     const { files: _files, ...without } = draft;
     expect(reportPackageDetail.safeParse(without).success).toBe(false);
+  });
+
+  it('says which vehicle a file is for by its place among the vehicles, never by a name', () => {
+    const document = { ...file, code: 'vehicle_quarterly_document', format: 'docx' };
+    const parse = (vehicleRef: unknown) =>
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...document, vehicleRef }] }).success;
+    expect([parse('1'), parse('12'), parse(null)]).toEqual([true, true, true]);
+    expect([parse('0'), parse('01'), parse('Harbor Fund'), parse(1), parse('')]).toEqual(
+      Array.from({ length: 5 }, () => false),
+    );
+    // Every file says whether it is of the whole package: the key is never left out.
+    const { vehicleRef: _ref, ...unsaid } = file;
+    expect(reportPackageDetail.safeParse({ ...draft, files: [unsaid] }).success).toBe(false);
+    expect(reportPackageFileQuery.parse({})).toEqual({});
+    expect(reportPackageFileQuery.parse({ vehicle: '2' })).toEqual({ vehicle: '2' });
+    for (const bad of [{ vehicle: 'Harbor Fund' }, { vehicle: '0' }, { code: 'x' }])
+      expect(reportPackageFileQuery.safeParse(bad).success).toBe(false);
   });
 
   it('says why a package has no file by one of four reason codes, and by nothing else', () => {
@@ -327,7 +348,7 @@ describe('the reporting package detail: its files', () => {
     );
   });
 
-  it('the file route is read by the roles of the list route and answers a workbook, not JSON', () => {
+  it('the file route is read by the roles of the list route and answers a workbook or a document, not JSON', () => {
     const list = REPORTING_ROUTES.find(
       (r) => r.method === 'GET' && r.path.endsWith('/report-packages'),
     );
@@ -335,7 +356,8 @@ describe('the reporting package detail: its files', () => {
     expect(route?.method).toBe('GET');
     expect(route?.path).toBe('/api/v1/report-packages/{id}/files/{code}');
     expect(route?.roles).toEqual(list?.roles);
-    expect(route?.responseContentType).toBe(file.mediaType);
+    expect(route?.responseContentType).toEqual([file.mediaType, DOCUMENT]);
+    expect(route?.query).toBe(reportPackageFileQuery);
     expect(route?.idempotent).toBeUndefined();
   });
 
@@ -355,12 +377,14 @@ describe('the reporting package detail: its files', () => {
     };
     const content =
       doc.paths['/api/v1/report-packages/{id}/files/{code}']?.get?.responses['200']?.content;
-    expect(Object.keys(content ?? {})).toEqual([file.mediaType]);
+    expect(Object.keys(content ?? {})).toEqual([file.mediaType, DOCUMENT]);
     // OpenAPI 3.1.1, section 4.4.2: raw binary has no `type`; the media type says what it is.
-    const schema = content?.[file.mediaType]?.schema;
-    expect(schema).toMatchObject({ contentMediaType: file.mediaType });
-    expect(schema).not.toHaveProperty('type');
-    expect(schema).not.toHaveProperty('format');
+    for (const type of [file.mediaType, DOCUMENT]) {
+      const schema = content?.[type]?.schema;
+      expect(schema).toEqual({ contentMediaType: type });
+      expect(schema).not.toHaveProperty('type');
+      expect(schema).not.toHaveProperty('format');
+    }
     // An issue keeps a workbook and a PDF: its file route answers either, each a raw binary body.
     const weekly =
       doc.paths['/api/v1/reports/weekly/issues/{id}/files/{format}']?.get?.responses['200']

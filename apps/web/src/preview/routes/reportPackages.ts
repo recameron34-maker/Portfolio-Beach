@@ -14,6 +14,7 @@ import {
   reportPackageCommandBody,
   reportPackageContent,
   reportPackageCreateBody,
+  reportPackageFileQuery,
   reportTemplates,
   seesAllClients,
 } from '@pb/contracts';
@@ -57,7 +58,7 @@ import { sha256Hex, subtleCrypto } from '../hash.js';
 import { versionsNow } from '../overlay.js';
 import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
 import { ensureValuations } from '../state.js';
-import type { SimActor, SimReportFile, SimReportPackage } from '../state.js';
+import type { SimActor, SimPackageFile, SimReportPackage } from '../state.js';
 import type { PreviewBook } from '../book.js';
 import {
   SYSTEM_ACTOR,
@@ -316,7 +317,7 @@ async function renderFiles(
   sim: SimReportPackage,
   contentHash: string,
   approvedAt: string,
-): Promise<SimReportFile[]> {
+): Promise<SimPackageFile[]> {
   if (sim.content === null) return [];
   const templates = previewReportTemplates();
   const rendered = previewFileRenderer()(
@@ -336,6 +337,7 @@ async function renderFiles(
       code: template.code,
       templateVersion: template.version,
       format: template.format,
+      vehicleRef: null,
       title: template.title,
       fileName: rendered.fileName,
       mediaType: rendered.mediaType,
@@ -408,15 +410,16 @@ export const reportPackageRoute = defineSimRoute({
 
 /**
  * GET /api/v1/report-packages/{id}/files/{code}: the kept file of the package's approval, by its
- * template code, as an attachment. 404 for a package, a file or a position that is not the
- * reader's. Each download is one event that names the file and holds nothing of it (SEC-11.1,
- * SEC-11.4).
+ * template code and, for a file of one vehicle, by the vehicle's place in the query, as an
+ * attachment. 404 for a package, a file or a position that is not the reader's. Each download is
+ * one event that names the file and holds nothing of it (SEC-11.1, SEC-11.4).
  */
 export const reportPackageFileRoute = defineSimRoute({
   method: 'GET',
   path: '/api/v1/report-packages/{id}/files/{code}',
   what: 'file',
   body: null,
+  query: reportPackageFileQuery,
   handle: async (req, ctx) => {
     await openReporting(ctx);
     const instance = req.url.pathname;
@@ -424,7 +427,10 @@ export const reportPackageFileRoute = defineSimRoute({
     const file =
       sim === undefined || !visibleTo(ctx, req, sim)
         ? undefined
-        : sim.files.find((f) => f.code === req.params.code);
+        : // A file of the whole package answers with no vehicle, a file of one vehicle with its own.
+          sim.files.find(
+            (f) => f.code === req.params.code && f.vehicleRef === (req.query.vehicle ?? null),
+          );
     if (sim === undefined || file === undefined)
       return problem(404, 'not-found', FILE_NOT_FOUND, { instance, simulated: true });
     recordActivity(ctx, req.actor, {
@@ -434,7 +440,13 @@ export const reportPackageFileRoute = defineSimRoute({
       reason: null,
       from: null,
       to: null,
-      details: { code: file.code, format: file.format, sha256: file.sha256, bytes: file.bytes },
+      details: {
+        code: file.code,
+        format: file.format,
+        sha256: file.sha256,
+        bytes: file.bytes,
+        ...(file.vehicleRef === null ? {} : { vehicleRef: file.vehicleRef }),
+      },
     });
     return bytesResponse(file.body, {
       mediaType: file.mediaType,
@@ -805,7 +817,7 @@ export const reportPackageCommandRoute = defineSimRoute({
         );
       // The hash and the file come first: a render that throws leaves the package In review.
       const contentHash = await sha256Hex(canonicalJson(sim.content));
-      let files: SimReportFile[];
+      let files: SimPackageFile[];
       try {
         files = await renderFiles(sim, contentHash, now);
       } catch (error) {

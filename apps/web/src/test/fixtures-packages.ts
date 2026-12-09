@@ -240,6 +240,7 @@ export function packageFileFixture(overrides: Partial<ReportPackageFile> = {}): 
     mediaType: WORKBOOK_MEDIA_TYPE,
     bytes: 8412,
     sha256: '0123456789abcdef'.repeat(4),
+    vehicleRef: null,
     ...overrides,
   };
 }

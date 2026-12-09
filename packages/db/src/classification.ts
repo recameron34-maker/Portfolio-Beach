@@ -256,7 +256,9 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   },
   // The kept file of an approved package (migration 0028, SEC-2.1): its bytes are the client's
   // report, and its name tells the period and the basis; how the file was made and the hashes
-  // that identify it say nothing about a client, as the package's own workflow columns.
+  // that identify it say nothing about a client, as the package's own workflow columns. The
+  // vehicle a file is for (migration 0031) is a place among the content's vehicles, a count
+  // from 1 and never a name, so it says nothing of a client either.
   'rpt.report_file': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',
@@ -264,6 +266,7 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       code: 'internal',
       template_version: 'internal',
       format: 'internal',
+      vehicle_ref: 'internal',
       media_type: 'internal',
       byte_size: 'internal',
       sha256: 'internal',

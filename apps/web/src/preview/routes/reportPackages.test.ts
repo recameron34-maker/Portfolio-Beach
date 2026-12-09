@@ -1724,6 +1724,7 @@ describe('reporting packages in the preview: the file of an approval', () => {
         code: WORKBOOK,
         templateVersion: template?.version,
         format: 'xlsx',
+        vehicleRef: null,
         title: template?.title,
         fileName: rendered.fileName,
         mediaType: WORKBOOK_MEDIA_TYPE,
