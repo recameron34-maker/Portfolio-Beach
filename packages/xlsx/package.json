@@ -2,7 +2,7 @@
   "name": "@pb/xlsx",
   "version": "0.1.0",
   "private": true,
-  "description": "Dependency-free XLSX reader and writer (docs/04 M2, the ops-drop import): a minimal zip and XML layer in pure TypeScript with inflate injected, so the API and the browser preview read a workbook the same way",
+  "description": "Dependency-free XLSX reader and writer (docs/04 M2, the ops-drop import; docs/04 M14, report files): a minimal zip and XML layer in pure TypeScript with inflate injected, so the API and the browser preview read and write a workbook the same way",
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.js",

@@ -15,12 +15,27 @@ export {
 } from './read.js';
 export {
   writeWorkbook,
+  writeStyledWorkbook,
   validateSheetNames,
   sheetNameProblem,
   MAX_SHEET_NAME_LENGTH,
   MAX_CELL_TEXT_LENGTH,
+  MAX_COLUMN_WIDTH,
   type SheetInput,
+  type StyledCell,
+  type StyledSheetInput,
+  type StyledWorkbookInput,
 } from './write.js';
+export {
+  STYLE_NAMES,
+  TEXT_STYLES,
+  NUMBER_STYLES,
+  isStyleName,
+  numberFormatOf,
+  type StyleName,
+  type TextStyleName,
+  type NumberStyleName,
+} from './styles.js';
 export {
   templateKey,
   TEMPLATE_RECORD_SEPARATOR,
@@ -32,8 +47,10 @@ export {
   parseCellReference,
   columnIndex,
   columnLetters,
+  decimalProblem,
   MAX_ROWS,
   MAX_COLUMNS,
+  MAX_NUMBER_DIGITS,
   type CellPosition,
 } from './cells.js';
 export type { InflateRaw } from './zip.js';

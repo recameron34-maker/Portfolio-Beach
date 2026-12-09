@@ -60,6 +60,17 @@ A sensitivity label on a generated file and a watermark with the reader and the 
 
 Each slice that the specification's section 4.13 names adds its entry here, with the edition or version it read.
 
+**S2 (`@pb/xlsx`), read on 2026-12-09.** ECMA-376 Office Open XML, 5th edition (Part 1, Fundamentals and Markup Language Reference, December 2016; ISO/IEC 29500), the edition current on the standard's page, read through the element reference published with the Open XML SDK (its 3.0.1 pages for the cell, the column, the pane, the number format, the file version and the application name), and the published page of Excel's specifications and limits.
+
+- A numeric cell is a `c` element with no type (the default is a number) whose `v` holds the number; its `s` is the index of a cell format in the styles part. The writer writes the decimal string as it is, and no `f` element anywhere.
+- A number format that SpreadsheetML builds in is used by its id with no `numFmts` entry. The closed styles use ids 3 (`#,##0`), 4 (`#,##0.00`) and 10 (`0.00%`).
+- A column width is a `col` element (`min`, `max`, `width` in characters of the default font, `customWidth`), at most 255 characters. The writer takes whole characters only.
+- A frozen pane is a `pane` in the sheet view, with `ySplit` as the number of rows in view and `state="frozen"`. A sheet view names a workbook view by its place, so a styled workbook lists one.
+- An application name lives in the extended properties part (`Application`) and in the workbook's optional `fileVersion` (`appName`, `lastEdited`). The writer writes no properties part and no `fileVersion`; a test scans every part for those names and for a date. The zip choices of decision 0011 (stored entries, the fixed date of 1980-01-01) carry over unchanged.
+- A spreadsheet program keeps 15 digits of a number. Built: a number is refused, with its cell's address, when more than 15 digits remain after the leading zeros of the whole part and the trailing zeros of the fraction are dropped. That covers every number of more than 15 significant digits.
+
+Not confirmed, because nothing here can run one: that a desktop spreadsheet program opens the file. The second reader of D2 is the nearest check, in Group D.
+
 ## SEC IDs affected
 
 SEC-2.1, SEC-2.2, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-5.6, SEC-8.3, SEC-8.6, SEC-9.1, SEC-9.3, SEC-9.5, SEC-9.6, SEC-10.3, SEC-10.5, SEC-11.1, SEC-11.4, SEC-16.2. The specification's section 4.11 says how each is met.

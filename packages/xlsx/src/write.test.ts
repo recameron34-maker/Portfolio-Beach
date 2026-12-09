@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { MAX_COLUMNS } from './cells.js';
 import { WorkbookError } from './errors.js';
+import { STYLED } from './fixtures/styled.js';
 import { nodeInflateRaw } from './node.js';
 import { readWorkbook } from './read.js';
 import { templateKey } from './template.js';
@@ -9,8 +11,11 @@ import {
   MAX_SHEET_NAME_LENGTH,
   sheetNameProblem,
   validateSheetNames,
+  writeStyledWorkbook,
   writeWorkbook,
   type SheetInput,
+  type StyledCell,
+  type StyledWorkbookInput,
 } from './write.js';
 import { readZipDirectory, readZipEntry } from './zip.js';
 
@@ -196,5 +201,143 @@ describe('writeWorkbook refusals', () => {
     expect(wide.message).toBe(
       'Row 1 of sheet S has more cells than the 16384 columns Excel allows',
     );
+  });
+});
+
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+describe('writeWorkbook after the styled writer joined it (decision 0031, D4)', () => {
+  it('gives the bytes it gave before', () => {
+    expect(sha256(writeWorkbook(SHEETS))).toBe(
+      'cc4bfa40fffa4b56e28c0f97cd4bede165cc52e62eea2cc6efcd2e77132e3b60',
+    );
+    expect(sha256(writeWorkbook([{ name: 'Only', rows: [['a', '1']] }]))).toBe(
+      '55e1a8729118783ec405f752b10949972e74e5ce493feff15d0644acfb4be485',
+    );
+  });
+});
+
+const one = (cell: unknown, extra: object = {}): StyledWorkbookInput => ({
+  sheets: [
+    {
+      name: 'Figures',
+      rows: [[], [{ t: 'empty' }, { t: 'empty' }, cell as StyledCell]],
+      ...extra,
+    },
+  ],
+});
+
+describe('writeStyledWorkbook', () => {
+  it('writes a number cell from its decimal string and reads it back as the same string', async () => {
+    const bytes = writeStyledWorkbook(STYLED);
+    const sheet = await part(bytes, 'xl/worksheets/sheet2.xml');
+    expect(sheet).toContain('<c r="C2" s="5"><v>12450950.25</v></c>');
+    expect(sheet).toContain('<c r="D3" s="6"><v>-0.5</v></c>');
+    expect(sheet).toContain('<c r="A2" t="inlineStr"><is><t>INV-0001</t></is></c>');
+    expect(sheet).toContain('<c r="A1" s="3" t="inlineStr"><is><t>Investment</t></is></c>');
+    const workbook = await read(bytes);
+    expect(workbook.sheets.map((s) => s.name)).toEqual(['Cover', 'Positions']);
+    expect(workbook.sheets[1]?.rows).toEqual([
+      ['Investment', 'Company', 'End NAV', 'Ownership'],
+      ['INV-0001', 'Cobalt Reef Holdings', '12450950.25', '0.125'],
+      ['INV-0002', 'Juniper Vale Group', '-', '-0.5'],
+    ]);
+    expect(workbook.sheets[0]?.rows[3]).toEqual(['Positions', '2']);
+    expect(workbook.sheets[0]?.rows[4]).toEqual(['', 'Synthetic data, for illustration only']);
+  });
+
+  it('writes column widths and frozen rows ahead of the cells, and an empty cell as nothing', async () => {
+    const bytes = writeStyledWorkbook(STYLED);
+    const positions = await part(bytes, 'xl/worksheets/sheet2.xml');
+    expect(positions).toContain(
+      '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+        '<cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="2" width="30" customWidth="1"/>' +
+        '<col min="3" max="3" width="18" customWidth="1"/><col min="4" max="4" width="12" customWidth="1"/></cols><sheetData>',
+    );
+    const cover = await part(bytes, 'xl/worksheets/sheet1.xml');
+    expect(cover).not.toContain('<sheetViews>');
+    expect(cover).toContain('<row r="2"/>');
+    expect(cover).toContain('<row r="5"><c r="B5" s="4" t="inlineStr">');
+    expect(await part(bytes, 'xl/workbook.xml')).toContain(
+      '<bookViews><workbookView/></bookViews><sheets>',
+    );
+  });
+
+  it('gives the same bytes twice for the same styled input', () => {
+    const once = writeStyledWorkbook(STYLED);
+    expect(writeStyledWorkbook(STYLED)).toEqual(once);
+    expect(sha256(writeStyledWorkbook(structuredClone(STYLED)))).toBe(sha256(once));
+  });
+
+  it('holds no formula, no timestamp of today and no application name', async () => {
+    const bytes = writeStyledWorkbook(STYLED);
+    const directory = readZipDirectory(bytes);
+    expect([...directory.keys()]).toEqual([
+      '[Content_Types].xml',
+      '_rels/.rels',
+      'xl/workbook.xml',
+      'xl/_rels/workbook.xml.rels',
+      'xl/styles.xml',
+      'xl/worksheets/sheet1.xml',
+      'xl/worksheets/sheet2.xml',
+    ]);
+    for (const name of directory.keys()) {
+      const text = await part(bytes, name);
+      expect(text, name).not.toMatch(/<f[ >/]/);
+      expect(text, name).not.toMatch(/[0-9]{4}-[0-9]{2}-[0-9]{2}/);
+      expect(text, name).not.toMatch(/Application|AppVersion|appName|lastEdited|Microsoft|Excel/);
+      expect(text, name).not.toMatch(/dcterms|created|modified|creator/i);
+    }
+    // Every entry carries the fixed date of decision 0011 (1980-01-01, midnight), never the clock's.
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (const entry of directory.values()) {
+      expect(view.getUint16(entry.localHeaderOffset + 10, true), entry.name).toBe(0);
+      expect(view.getUint16(entry.localHeaderOffset + 12, true), entry.name).toBe((1 << 5) | 1);
+    }
+  });
+
+  it('refuses a number that is not a canonical decimal string, with the address of the cell', () => {
+    for (const bad of ['1e5', '01', '1.', '.5', '+1', '1,000', ' 1', '', 'NaN', '0x10', '--1']) {
+      const error = refusal(() =>
+        writeStyledWorkbook(one({ t: 'number', v: bad, style: 'money' })),
+      );
+      expect(error.code, bad).toBe('invalid_input');
+      expect(error.message, bad).toContain('Cell C2 on sheet Figures');
+    }
+    const float = refusal(() => writeStyledWorkbook(one({ t: 'number', v: 12.5, style: 'money' })));
+    expect(float.message).toContain('Cell C2 on sheet Figures');
+    expect(float.message).toContain('decimal string');
+  });
+
+  it('refuses a number past the digit limit, with the address of the cell', () => {
+    const write = (v: string) => writeStyledWorkbook(one({ t: 'number', v, style: 'money' }));
+    for (const fine of [
+      '123456789012345',
+      '1234567890123.45',
+      '1234567890123.4500',
+      '-0.00',
+      '0',
+    ]) {
+      expect(write(fine).length, fine).toBeGreaterThan(0);
+    }
+    for (const bad of ['1234567890123456', '12345678901234.56', '0.0000000000000001']) {
+      const error = refusal(() => write(bad));
+      expect(error.code, bad).toBe('invalid_input');
+      expect(error.message, bad).toContain('Cell C2 on sheet Figures');
+      expect(error.message, bad).toContain('15 digits');
+    }
+  });
+
+  it('refuses a width or a frozen row count a worksheet cannot hold', () => {
+    const cell = { t: 'text', v: 'a' };
+    for (const columnWidths of [[0], [256], [12.5], ['12']]) {
+      const error = refusal(() => writeStyledWorkbook(one(cell, { columnWidths })));
+      expect(error.message).toContain('column A of sheet Figures');
+    }
+    for (const frozenRows of [-1, 1.5, '1']) {
+      const error = refusal(() => writeStyledWorkbook(one(cell, { frozenRows })));
+      expect(error.message).toContain('sheet Figures');
+    }
+    expect(refusal(() => writeStyledWorkbook({ sheets: [] })).code).toBe('invalid_input');
   });
 });
