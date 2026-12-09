@@ -46,7 +46,7 @@ import {
   explanationRows,
   findingResult,
   findingValue,
-  footnoteWords,
+  footnoteSentence,
   gainLossCell,
   gateSteps,
   generatedBy,
@@ -55,6 +55,7 @@ import {
   NET_NOTICE,
   NEXT_STEP_WORDS,
   overridesOf,
+  packagePositionNames,
   positionNames,
   RESULT_WORDS,
   ruleWords,
@@ -472,12 +473,7 @@ function FootnotesCard({
               {content.footnotes.map((note) => (
                 <tr key={`${note.ref} ${note.code}`}>
                   <PositionTh positionRef={note.ref} names={names} />
-                  <td>
-                    {footnoteWords(
-                      note.code,
-                      content.lines.find((line) => line.ref === note.ref),
-                    )}
-                  </td>
+                  <td>{footnoteSentence(content, note)}</td>
                 </tr>
               ))}
             </tbody>
@@ -651,13 +647,17 @@ function ChangeLogCard({ detail }: { detail: ReportPackageDetail }): ReactNode {
 function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
   const log = useActionLog();
   const me = useQuery(meQuery);
-  // The reader's own positions list gives each number its company; a position the reader cannot
-  // list, or a list that did not load, leaves the number alone.
+  const { content } = detail;
+  // A package generated with names shows those beside its numbers. The reader's own positions
+  // list names anything else, and every position of content stored before names; a position the
+  // reader cannot list, or a list that did not load, leaves the number alone.
   const positions = useQuery(investmentsQuery({ limit: LIST_LIMIT }));
-  const names = useMemo(() => positionNames(positions.data?.items ?? []), [positions.data]);
+  const names = useMemo(
+    () => packagePositionNames(content, positionNames(positions.data?.items ?? [])),
+    [content, positions.data],
+  );
   // The result line can take focus: a command that leaves the person no button lands there.
   const statusId = useId();
-  const { content } = detail;
   return (
     <div data-testid="package-detail">
       <PageHeader

@@ -583,6 +583,55 @@ describe('the cards of a reporting package', () => {
     expect(checkRow('Client share of NAV', 'INV-0001 Meridian Data Partners')[0]).toBe('Passed');
   });
 
+  it('shows the company beside its number when the content names it, and the sentence the content carries for a footnote', async () => {
+    const company = (name: string) => ({
+      company: name,
+      vehicle: 'Harbor Co-Invest Fund I',
+      sponsor: 'Longshore Partners',
+    });
+    const content = packageContentFixture({
+      contentVersion: 2,
+      names: {
+        client: 'Client Alpha Pension',
+        lines: {
+          'INV-0001': company('Meridian Data Holdings'),
+          'INV-0003': company('Saltmarsh Foods'),
+        },
+      },
+      notes: [
+        { code: 'classification', text: 'Highly Confidential.' },
+        { code: 'stale_valuation', text: 'Held at the mark of {markDate}, as approved.' },
+      ],
+    });
+    // The reader's own list names INV-0001 another way, and names INV-0002, which this content
+    // leaves unnamed.
+    const listed = activePositions();
+    open(generatedDetailFixture({}, content), {
+      [POSITIONS]: ok(
+        investmentPageFixture([
+          ...listed,
+          { ...listed[0]!, investmentNumber: 'INV-0002', companyName: 'Tidewater Analytics' },
+        ]),
+      ),
+    });
+    await screen.findByTestId('package-positions');
+    // Before the list answers: the names the content carries.
+    expect(cellsOf('Positions').map((cells) => cells[0])).toEqual([
+      'INV-0001 Meridian Data Holdings',
+      'INV-0002',
+      'INV-0003 Saltmarsh Foods',
+    ]);
+    // Once it has: the list names only what the content does not, and the package keeps the
+    // name it was generated with.
+    await waitFor(() => expect(cellsOf('Positions')[1]![0]).toBe('INV-0002 Tidewater Analytics'));
+    expect(cellsOf('Positions')[0]![0]).toBe('INV-0001 Meridian Data Holdings');
+    expect(cellsOf('Client share')[0]![0]).toBe('INV-0001 Meridian Data Holdings');
+    // The Footnotes card reads the content's sentence, filled with the date of the line's mark.
+    expect(cellsOf('Footnotes')).toEqual([
+      ['INV-0002 Tidewater Analytics', 'Held at the mark of Mar 31, 2025, as approved.'],
+    ]);
+  });
+
   it('says an override once, with who, when and why, and marks the check it covers', async () => {
     open(overriddenDetailFixture());
     const checks = await screen.findByTestId('package-checks');

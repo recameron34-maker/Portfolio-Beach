@@ -12,6 +12,7 @@ import {
 import type {
   QaFindingRow,
   ReportPackageCommandBody,
+  ReportPackageContent,
   ReportPackageCreateBody,
   ReportPackageDetail,
   ReportPackageLine,
@@ -19,7 +20,7 @@ import type {
   ReportPackageRun,
   ReportPackageState,
 } from '@pb/contracts';
-import { STALE_FOOTNOTE } from '@pb/report-engine';
+import { MARK_DATE_PLACEHOLDER, STALE_FOOTNOTE } from '@pb/report-engine';
 import type { QaRule } from '@pb/report-engine';
 import { reportingPackageMachine } from '@pb/workflows';
 import type { ReportingPackageCommand } from '@pb/workflows';
@@ -89,6 +90,24 @@ export function positionNames(
   items: readonly { investmentNumber: string; companyName: string }[],
 ): PositionNames {
   return new Map(items.map((p) => [p.investmentNumber, p.companyName]));
+}
+
+/**
+ * The names a package's page shows. Content of version 2 names its own lines (decision 0031,
+ * D5): the company each was generated with, which is what a file prints, whatever the record
+ * says today. The reader's own list names anything else, and everything for content stored
+ * before names, or for a Draft.
+ */
+export function packagePositionNames(
+  content: Pick<ReportPackageContent, 'names'> | null,
+  listed: PositionNames,
+): PositionNames {
+  const lines = content?.names?.lines;
+  if (lines === undefined) return listed;
+  return new Map([
+    ...listed,
+    ...Object.entries(lines).map(([ref, name]): [string, string] => [ref, name.company]),
+  ]);
 }
 
 /** A position by its number, with the company when the reader can list it: "INV-0007 Tidewater Analytics". */
@@ -408,6 +427,27 @@ export function footnoteWords(
 ): string {
   const words = FOOTNOTE_WORDS[code];
   return words === undefined ? labelOf(code) : words(line);
+}
+
+/**
+ * The sentence of a footnote as the page shows it. Content of version 2 carries the sentence
+ * of each note it cites (decision 0031, D7), and the page shows that one, with the date of the
+ * line's mark where the sentence takes it; a date the line does not hold is the placeholder.
+ * The page's own words stand only for content stored before notes (version 1), and for a code
+ * the content carries no sentence for.
+ */
+export function footnoteSentence(
+  content: {
+    lines: readonly Pick<ReportPackageLine, 'ref' | 'endNavMarkDate'>[];
+    notes?: ReportPackageContent['notes'];
+  },
+  note: { ref: string; code: string },
+): string {
+  const line = content.lines.find((l) => l.ref === note.ref);
+  const sentence = content.notes?.find((n) => n.code === note.code)?.text;
+  if (sentence === undefined) return footnoteWords(note.code, line);
+  const dated = line?.endNavMarkDate ?? null;
+  return sentence.replaceAll(MARK_DATE_PLACEHOLDER, dated === null ? MISSING : formatDate(dated));
 }
 
 /* ---- The release gate ---- */
