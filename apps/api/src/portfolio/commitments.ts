@@ -195,3 +195,44 @@ export async function loadCommitmentRows(
       };
     });
 }
+
+/** What rule 14.1 of docs/08 reads of one commitment, with the vehicle it belongs to. */
+export interface PacingCommitmentRow {
+  vehicleId: string;
+  vehicleName: string;
+  /** The currency of the vehicle: the currency its commitments are counted in. */
+  vehicleCurrency: string;
+  amount: string;
+  currency: string;
+  /** The vintage the fund's record carries; null when it has none. */
+  vintage: number | null;
+  /** A client's own commitment (SEC-5.2): disclosing one is an audited read. */
+  clientDirected: boolean;
+}
+
+/**
+ * The commitments made by the as-of date that the transaction can see, as the pacing view counts
+ * them (decision 0033): the rows of loadCommitmentRows, by the same joins and under the same
+ * policies, with the two currencies that loader does not read and without its flows and marks.
+ */
+export async function loadPacingCommitments(tx: Tx, asOf: string): Promise<PacingCommitmentRow[]> {
+  const c = schema.commitment;
+  const rows = await tx
+    .select({
+      id: c.id,
+      vehicleId: c.vehicleId,
+      vehicleName: schema.vehicle.name,
+      vehicleCurrency: schema.vehicle.currency,
+      amount: c.amount,
+      currency: c.currency,
+      vintage: schema.sponsorFund.vintage,
+      clientId: c.clientId,
+    })
+    .from(c)
+    .innerJoin(schema.vehicle, eq(schema.vehicle.id, c.vehicleId))
+    .innerJoin(schema.sponsorFund, eq(schema.sponsorFund.id, c.sponsorFundId))
+    .innerJoin(schema.sponsor, eq(schema.sponsor.id, schema.sponsorFund.sponsorId))
+    .where(lte(c.commitmentDate, asOf))
+    .orderBy(asc(schema.vehicle.name), asc(c.id));
+  return rows.map(({ id: _id, clientId, ...r }) => ({ ...r, clientDirected: clientId !== null }));
+}

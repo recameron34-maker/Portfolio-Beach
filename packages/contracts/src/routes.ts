@@ -2,6 +2,7 @@ import { capitalNoticeControlDetail } from './controls.js';
 import { CONTROL_ROUTES } from './routes-controls.js';
 import { REPORTING_ROUTES } from './routes-reporting.js';
 import { UNDERWRITING_ROUTES } from './routes-underwriting.js';
+import { pacingView } from './pacing.js';
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
 import * as s from './schemas.js';
@@ -240,6 +241,17 @@ export const ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: s.asOfQuery,
     response: s.analyticsSummary,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/analytics/pacing`,
+    summary:
+      'Pacing and exposure targets: commitments by vintage beside each vehicle plan, and shares of held NAV beside their target ranges, over what the caller may read; actuals against plan, no forecast (M17)',
+    tags: ['analytics'],
+    roles: [],
+    auth: true,
+    query: s.asOfQuery,
+    response: pacingView,
   },
   {
     method: 'GET',

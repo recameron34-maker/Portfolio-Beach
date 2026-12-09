@@ -1,7 +1,7 @@
-import { CalcError, exposureAgainstRanges } from '@pb/calc';
+import { CalcError, EXPOSURE_REASONS, PACING_REASONS, exposureAgainstRanges } from '@pb/calc';
 import type { PacingPlan } from '@pb/calc';
 import { z } from 'zod';
-import { taxonomyCodeOf } from './schemas.js';
+import { decimalString, isoDate, taxonomyCodeOf, uuid } from './schemas.js';
 
 /*
  * config/pacing.json (docs/04 M17, docs/08 section 14, decision 0033): the plan each vehicle's
@@ -91,3 +91,97 @@ export function pacingPlanFor(config: PacingConfig, vehicleName: string): Pacing
   const entry = config.plans.find((plan) => plan.vehicle === vehicleName);
   return entry === undefined ? null : { currency: entry.currency, years: entry.years };
 }
+
+/*
+ * The pacing view (GET /analytics/pacing): what rules 14.1 and 14.2 answer over the commitments
+ * and the held NAV the caller may read, beside the plan and the ranges of config. Actuals against
+ * a plan, never a forecast. A figure built from less than the record holds says so (`partial`)
+ * and says no more: no count, amount, name or id of what the caller may not read.
+ */
+
+/** A year's or a total's figures beside the plan; null is the missing value, and `reason` says why. */
+const pacingFigures = {
+  committed: decimalString.nullable(),
+  planned: decimalString.nullable(),
+  /** Committed less planned: above zero is over the plan. */
+  difference: decimalString.nullable(),
+  /** Committed over planned, a rate (1 = on plan). */
+  shareOfPlan: decimalString.nullable(),
+  reason: z.enum(PACING_REASONS).nullable(),
+};
+
+/** One vehicle's commitments by the vintage of their funds, beside its plan (rule 14.1). */
+export const pacingVehicle = z.object({
+  vehicleId: uuid,
+  vehicleName: z.string(),
+  /** The vehicle's currency: every figure of the vehicle is in it, and nothing else is added. */
+  currency: z.string().length(3),
+  /** Whether config holds a plan under this vehicle's name. */
+  hasPlan: z.boolean(),
+  /** The commitments counted: those of the vehicle the caller may read, made by the date. */
+  commitments: z.number().int(),
+  /** The record holds commitments of this vehicle the caller may not read; the figures leave them out. */
+  partial: z.boolean(),
+  /** Every year with a commitment or a plan figure, earliest first. */
+  years: z.array(
+    z.object({
+      year: z.number().int(),
+      ...pacingFigures,
+      committed: decimalString,
+      /** The year is after the year of the as-of date: its plan is not yet to be met, and it is not in the total. */
+      ahead: z.boolean(),
+    }),
+  ),
+  /** Over the years with a plan figure up to the year of the as-of date. */
+  total: z.object({ ...pacingFigures, plannedYears: z.number().int() }),
+  /** Every commitment placed in a year, planned or not. */
+  committedAllYears: decimalString,
+  /** What is in no year: a fund with no vintage, and a commitment in another currency (a count only). */
+  apart: z.object({
+    noVintage: z.object({ count: z.number().int(), amount: decimalString }),
+    otherCurrency: z.object({ count: z.number().int() }),
+  }),
+});
+export type PacingVehicle = z.infer<typeof pacingVehicle>;
+
+export const EXPOSURE_STATUSES = ['below', 'within', 'above'] as const;
+
+/** One bucket's share of the base beside its target range (rule 14.2). */
+export const pacingExposureLine = z.object({
+  /** A taxonomy code, or the Exposure tab's own key for a bucket without one. */
+  key: z.string(),
+  label: z.string(),
+  amount: decimalString.nullable(),
+  share: decimalString.nullable(),
+  low: decimalString.nullable(),
+  high: decimalString.nullable(),
+  /** On a bound is within; null when there is no share or no range (`reason` says which). */
+  status: z.enum(EXPOSURE_STATUSES).nullable(),
+  reason: z.enum(EXPOSURE_REASONS).nullable(),
+});
+export type PacingExposureLine = z.infer<typeof pacingExposureLine>;
+
+export const pacingView = z.object({
+  asOf: isoDate,
+  /** The vehicles with a commitment the caller may read or a plan in config, by name. */
+  vehicles: z.array(pacingVehicle),
+  exposure: z.object({
+    base: z.enum(EXPOSURE_BASES),
+    /** The base itself: the latest Locked marks of the active positions the caller may read. */
+    heldNav: decimalString.nullable(),
+    activePositions: z.number().int(),
+    /** The book holds active positions the caller may not read; the base and the shares leave them out. */
+    partial: z.boolean(),
+    dimensions: z.array(
+      z.object({
+        dimension: z.enum(EXPOSURE_DIMENSIONS),
+        /** The lines below their floor or above their ceiling. */
+        outOfRange: z.number().int(),
+        /** Largest amount first, then by label; a range with nothing held is a line of zero. */
+        lines: z.array(pacingExposureLine),
+      }),
+    ),
+  }),
+  calcVersion: z.string(),
+});
+export type PacingView = z.infer<typeof pacingView>;

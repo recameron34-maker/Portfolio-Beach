@@ -5,6 +5,7 @@ import { valueCreationExportQuery } from '@pb/contracts';
 import type {
   AnalyticsSummary,
   InvestmentValueCreation,
+  PacingView,
   ValueCreation,
   Watchlist,
 } from '@pb/contracts';
@@ -13,11 +14,13 @@ import type { RequestWithPrincipal } from '../auth/principal.js';
 import { ADAPTERS } from '../common/tokens.js';
 import { asOfOrToday, parseOrProblem, requireUuid } from '../common/validate.js';
 import { AnalyticsService } from './analytics.service.js';
+import { PacingService } from './pacing.service.js';
 
 @Controller('api/v1')
 export class AnalyticsController {
   constructor(
     private readonly service: AnalyticsService,
+    private readonly pacingService: PacingService,
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
   ) {}
 
@@ -28,6 +31,19 @@ export class AnalyticsController {
     @Req() req: RequestWithPrincipal,
   ): Promise<AnalyticsSummary> {
     return this.service.summary(
+      principal,
+      req.id ?? 'unknown',
+      asOfOrToday(query, this.adapters.clock),
+    );
+  }
+
+  @Get('analytics/pacing')
+  pacing(
+    @Query() query: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<PacingView> {
+    return this.pacingService.view(
       principal,
       req.id ?? 'unknown',
       asOfOrToday(query, this.adapters.clock),

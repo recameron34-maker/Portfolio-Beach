@@ -10,12 +10,14 @@ import {
   diligenceTemplates,
   lookthroughMapping,
   opsDropTemplates,
+  pacingConfig,
 } from '@pb/contracts';
 import type {
   ClosingChecklist,
   DiligenceTemplates,
   LookthroughMapping,
   OpsDropTemplates,
+  PacingConfig,
 } from '@pb/contracts';
 import { APP_ROLES, createDb, dbConfigFromEnv, migrate } from '@pb/db';
 import type { DbHandle, FieldCipher } from '@pb/db';
@@ -60,6 +62,8 @@ export interface Runtime {
   closingChecklist: ClosingChecklist;
   /** config/diligence_templates.json, checked at startup: the tasks per deal type on entering Diligence (docs/04 M7). */
   diligenceTemplates: DiligenceTemplates;
+  /** config/pacing.json, checked at startup: each vehicle's plan by vintage and the exposure target ranges (docs/04 M17). */
+  pacing: PacingConfig;
   /** The recorded truths of <PB_DOCUMENT_ROOT>/truth/<contentHash>.json, the prototype extractor's fixtures (decision 0012). */
   truths: ReadonlyMap<string, Truth>;
   /** The cipher behind mon.wire_instruction.bank_details_enc (SEC-12.2): the environment's key, or the prototype key outside production. */
@@ -167,6 +171,11 @@ export function loadClosingChecklist(configDir: string): ClosingChecklist {
 /** config/diligence_templates.json: the diligence tasks per deal type (docs/04 M7, docs/18 section 4). */
 export function loadDiligenceTemplates(configDir: string): DiligenceTemplates {
   return loadStrict(configDir, 'diligence_templates.json', diligenceTemplates);
+}
+
+/** config/pacing.json: the plans and the target ranges the pacing view reads (docs/04 M17, docs/08 section 14). */
+export function loadPacingConfig(configDir: string): PacingConfig {
+  return loadStrict(configDir, 'pacing.json', pacingConfig);
 }
 
 /** config/extraction_schema.json through @pb/ai's loader (docs/04 M4): a missing or unusable file stops the process. */
@@ -316,6 +325,7 @@ export async function buildRuntime(
     extractionSchemas,
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
+    pacing: loadPacingConfig(config.PB_CONFIG_DIR),
     truths,
     fieldCipher,
   };

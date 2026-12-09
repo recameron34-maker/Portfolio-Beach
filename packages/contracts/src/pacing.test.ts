@@ -1,7 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { exposureAgainstRanges, pacingByVintage } from '@pb/calc';
-import { EXPOSURE_BASES, EXPOSURE_DIMENSIONS, pacingConfig, pacingPlanFor } from './index.js';
+import {
+  EXPOSURE_BASES,
+  EXPOSURE_DIMENSIONS,
+  ROUTES,
+  pacingConfig,
+  pacingPlanFor,
+  pacingView,
+} from './index.js';
 
 /*
  * The lint of config/pacing.json (docs/04 M17, docs/08 section 14, decision 0033): the committed
@@ -136,5 +143,70 @@ describe('the contract of config/pacing.json', () => {
       'exposure.base',
     ]);
     expect(problems({ ...smallFile(), targets: {} })).toEqual(['']);
+  });
+});
+
+describe('the pacing view (GET /analytics/pacing)', () => {
+  const VEHICLE = '7e000000-0000-4000-8000-000000000001';
+  const years = { '2024': '10.00', '2025': '0.00' };
+  const commitments = [{ vintage: 2024, amount: '12.50', currency: 'USD' }];
+  const answer = pacingByVintage({
+    currency: 'USD',
+    commitments,
+    plan: { currency: 'USD', years },
+  });
+  const vehicle = {
+    vehicleId: VEHICLE,
+    vehicleName: 'Example Program',
+    hasPlan: true,
+    commitments: 1,
+    partial: false,
+    ...answer,
+    years: answer.years.map((year) => ({ ...year, ahead: false })),
+  };
+  const cut = exposureAgainstRanges([{ key: 'sector.software', amount: '5.00' }], {
+    'sector.software': { low: '0.10', high: null },
+  });
+  const view = {
+    asOf: '2025-06-30',
+    vehicles: [vehicle],
+    exposure: {
+      base: 'held_nav',
+      heldNav: cut.base,
+      activePositions: 1,
+      partial: true,
+      dimensions: [
+        {
+          dimension: 'sector',
+          outOfRange: cut.outOfRange,
+          lines: cut.lines.map((line) => ({ ...line, label: 'Software' })),
+        },
+      ],
+    },
+    calcVersion: '0.1.0',
+  };
+
+  it('is one read route for any signed-in caller, with only an as-of date to ask for', () => {
+    const route = ROUTES.find((r) => r.path === '/api/v1/analytics/pacing');
+    expect(route).toMatchObject({ method: 'GET', auth: true, roles: [] });
+    expect(route?.response).toBe(pacingView);
+    expect(route?.query?.safeParse({ asOf: '2025-06-30' }).success).toBe(true);
+    expect(route?.query?.safeParse({ vehicle: 'x' }).success).toBe(false);
+  });
+
+  it('takes what both rules answer as they answer it, with money and shares as decimal strings', () => {
+    expect(pacingView.safeParse(view).success).toBe(true);
+    const refused = (change: (copy: typeof view) => unknown): boolean =>
+      !pacingView.safeParse(change(structuredClone(view))).success;
+    expect(refused((v) => Object.assign(v.vehicles[0]!, { committedAllYears: 12.5 }))).toBe(true);
+    expect(refused((v) => Object.assign(v.exposure, { heldNav: 5 }))).toBe(true);
+    expect(refused((v) => Object.assign(v.exposure, { base: 'commitments' }))).toBe(true);
+    expect(refused((v) => Object.assign(v.exposure, { partial: 2 }))).toBe(true);
+    expect(refused((v) => Object.assign(v.vehicles[0]!.years[0]!, { ahead: undefined }))).toBe(
+      true,
+    );
+    expect(
+      refused((v) => Object.assign(v.exposure.dimensions[0]!.lines[0]!, { status: 'over' })),
+    ).toBe(true);
   });
 });
