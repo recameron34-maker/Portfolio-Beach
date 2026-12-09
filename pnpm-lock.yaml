@@ -323,6 +323,12 @@ importers:
 
   packages/pdf: {}
 
+  packages/pptx:
+    dependencies:
+      '@pb/xlsx':
+        specifier: workspace:*
+        version: link:../xlsx
+
   packages/report-engine:
     dependencies:
       '@pb/calc':

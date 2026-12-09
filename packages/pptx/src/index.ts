@@ -1,0 +1,8 @@
+/**
+ * @pb/pptx: a dependency-free PowerPoint deck writer and layout reader in pure TypeScript, on the
+ * zip and XML layer of `@pb/xlsx`. This entry imports no runtime module, so it bundles for the
+ * browser as it is; the inflater is injected (`@pb/xlsx/node` provides the zlib one).
+ */
+export { DeckError, type DeckErrorCode, type DeckPosition } from './errors.js';
+export { FIRST_SHAPE_ID } from './parts.js';
+export { TEXT_SIZES, isTextSize, textSizeOf, type TextSizeName } from './sizes.js';

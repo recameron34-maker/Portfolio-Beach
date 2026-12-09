@@ -19,6 +19,7 @@ const domainGlobs = [
   'packages/validation/src/**/*.ts',
   'packages/xlsx/src/**/*.ts',
   'packages/docx/src/**/*.ts',
+  'packages/pptx/src/**/*.ts',
   'packages/pdf/src/**/*.ts',
   'packages/ai/src/**/*.ts',
   'packages/report-engine/src/**/*.ts',
