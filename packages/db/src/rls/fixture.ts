@@ -30,9 +30,9 @@ import type { AppRole } from '../roles.js';
  * fund of the same sponsor, a credit fund, with the company that stands for it, a walled fund
  * position in it, the pooled commitment that names that position, and one notice and one cash
  * flow keyed by that commitment, so all four must stay inside the wall; the wall on reading a
- * package (migration 0026): the two packages each hold the open position, a third of client
+ * package (migration 0027): the two packages each hold the open position, a third of client
  * Alpha holds the walled position too, with one finding, and a Draft has no content; the kept
- * file (migration 0027): two Approved packages of client Alpha, one holding the open position
+ * file (migration 0028): two Approved packages of client Alpha, one holding the open position
  * and one the walled position too, each with the file kept at its approval. Loaded as the owner,
  * outside RLS.
  */
@@ -131,13 +131,13 @@ export const ids = {
   qaResultFailedA: 'c0000000-0000-4000-8000-000000000003',
   qaResultPassedA: 'c0000000-0000-4000-8000-000000000004',
   qaResultB: 'c0000000-0000-4000-8000-000000000005',
-  // The wall on reading a package (migration 0026): a package of client Alpha that holds the
+  // The wall on reading a package (migration 0027): a package of client Alpha that holds the
   // open and the walled position, with one finding on the walled line, and a Draft of client
   // Alpha that has no content yet.
   packageWalledA: 'c0000000-0000-4000-8000-000000000006',
   qaResultWalledA: 'c0000000-0000-4000-8000-000000000007',
   packageDraftA: 'c0000000-0000-4000-8000-000000000008',
-  // The kept file (migration 0027): two Approved packages of client Alpha, the second holding
+  // The kept file (migration 0028): two Approved packages of client Alpha, the second holding
   // the walled position too, and the file kept at the approval of each.
   packageApprovedA: 'c0000000-0000-4000-8000-000000000009',
   packageApprovedWalledA: 'c0000000-0000-4000-8000-00000000000a',
@@ -244,7 +244,7 @@ export async function countAs(handle: DbHandle, actor: Actor, table: string): Pr
 }
 
 /**
- * The kept file of the fixture (migration 0027): the 22 bytes of an empty zip stand for a
+ * The kept file of the fixture (migration 0028): the 22 bytes of an empty zip stand for a
  * workbook, with the SHA-256 of those bytes, and one hash and one approval time stand for the
  * content hash and the approval of both Approved packages. The insert guard compares all three.
  */

@@ -1,4 +1,4 @@
--- 0026 The wall on reading a reporting package (docs/05 SEC-5.1, SEC-5.3, decision 0031 D17).
+-- 0027 The wall on reading a reporting package (docs/05 SEC-5.1, SEC-5.3, decision 0031 D17).
 -- A package's content holds one line per position, with its number and its figures. Until now a
 -- package was read by whoever reads its client, so a reader outside a wall read the lines of a
 -- walled position that a reader inside it had prepared (decision 0024, "Still open" 1). From

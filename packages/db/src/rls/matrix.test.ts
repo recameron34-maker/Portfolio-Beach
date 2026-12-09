@@ -159,7 +159,7 @@ describe('RLS access matrix', () => {
   });
 
   /*
-   * The wall on reading a package (migration 0026, SEC-5.3, decision 0031 D17). A package is
+   * The wall on reading a package (migration 0027, SEC-5.3, decision 0031 D17). A package is
    * read by whoever reads its client and every position its content holds; its findings follow
    * it, and so do the past images of both. Checked by id and not only by count.
    */
@@ -203,7 +203,7 @@ describe('RLS access matrix', () => {
     }
 
     // What each actor counted before the migration, in the order of ACTOR_NAMES, once the
-    // package with the walled line, the Draft and the two Approved packages of migration 0027
+    // package with the walled line, the Draft and the two Approved packages of migration 0028
     // are set aside: every line of the two packages is the open position, so the new clause
     // leaves each count as it was.
     const BEFORE: Record<string, readonly number[]> = {

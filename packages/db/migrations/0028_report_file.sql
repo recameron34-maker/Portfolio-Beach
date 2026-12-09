@@ -1,11 +1,11 @@
--- 0027 The kept file of an approved reporting package (docs/04 M14, docs/18 section 18, decision
+-- 0028 The kept file of an approved reporting package (docs/04 M14, docs/18 section 18, decision
 -- 0031 D10 and D11; SEC-2.1, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-9.3).
 -- A file is made once, by the system step of an approval, in the approval's own transaction, and
 -- kept here with its bytes: what was approved is what a reader is later served, whatever the
 -- writer's code is on that day. A row belongs to one approval (the package's content hash and
 -- approval time at that moment), is never changed or deleted, and is read by whoever reads its
 -- package and every position in it (pb.package_visible, which carries entitlement and, since
--- migration 0026, walls). It has no history table: a history row would copy the bytes as JSON,
+-- migration 0027, walls). It has no history table: a history row would copy the bytes as JSON,
 -- and a row that cannot change has no history.
 -- Rollback note: drop table rpt.report_file, then function rpt.guard_report_file().
 

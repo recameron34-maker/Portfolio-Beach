@@ -254,7 +254,7 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       passed: 'internal',
     },
   },
-  // The kept file of an approved package (migration 0027, SEC-2.1): its bytes are the client's
+  // The kept file of an approved package (migration 0028, SEC-2.1): its bytes are the client's
   // report, and its name tells the period and the basis; how the file was made and the hashes
   // that identify it say nothing about a client, as the package's own workflow columns.
   'rpt.report_file': {

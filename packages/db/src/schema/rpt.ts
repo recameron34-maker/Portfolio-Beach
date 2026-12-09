@@ -78,7 +78,7 @@ export const qaResult = rpt.table('qa_result', {
 });
 
 /**
- * The kept file of an approved package (migration 0027, docs/18 section 18): made once by the
+ * The kept file of an approved package (migration 0028, docs/18 section 18): made once by the
  * system step of an approval, with the SHA-256 and the size of its own bytes, the content hash
  * it was made from and the approval time it belongs to. Never updated or deleted.
  */

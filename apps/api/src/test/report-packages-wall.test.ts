@@ -8,7 +8,7 @@ import type { Harness } from './harness.js';
 const BASE = '/api/v1/report-packages';
 
 /**
- * The wall on reading a package (migration 0026, SEC-5.3, decision 0031 D17). A package is read
+ * The wall on reading a package (migration 0027, SEC-5.3, decision 0031 D17). A package is read
  * by whoever reads its client and every position its content holds. Anyone else gets 404 from
  * the detail, with its findings, from the list and from every command, as if the package did
  * not exist. A package with no content is read as before.

@@ -12,7 +12,7 @@ import { ACTOR_NAMES } from './matrix.js';
 import type { ActorName } from './matrix.js';
 
 /**
- * The kept file of an approved package (migration 0027, docs/18 section 18, decision 0031 D10
+ * The kept file of an approved package (migration 0028, docs/18 section 18, decision 0031 D10
  * and D11): made only at an approval, for the content and the time of that approval, with the
  * SHA-256 and the size of its own bytes; never changed or deleted; read as its package.
  */
