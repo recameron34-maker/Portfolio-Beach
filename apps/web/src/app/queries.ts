@@ -25,6 +25,7 @@ import {
   investmentPerformance,
   mockUserList,
   monitoringBoard,
+  pacingView,
   principal,
   problemDetails,
   realizationOutlookDetail,
@@ -141,6 +142,12 @@ export const weeklyReportQuery = queryOptions({
   queryKey: ['weekly-report'],
   queryFn: () => api('/api/v1/reports/weekly', weeklyReport),
 });
+/** Pacing and exposure targets (M17): commitments by vintage beside each plan, shares of held NAV beside their ranges. */
+export const pacingQuery = queryOptions({
+  queryKey: ['pacing'],
+  queryFn: () => api('/api/v1/analytics/pacing', pacingView),
+});
+
 export const commitmentsQuery = queryOptions({
   queryKey: ['commitments'],
   queryFn: () => api('/api/v1/commitments', commitmentList),

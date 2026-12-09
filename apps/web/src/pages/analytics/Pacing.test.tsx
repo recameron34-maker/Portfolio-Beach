@@ -1,0 +1,192 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, screen, within } from '@testing-library/react';
+import { pacingView } from '@pb/contracts';
+import { ANALYTICS_TABS } from '../../app/nav.js';
+import { MISSING } from '../../lib/format.js';
+import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { renderWithQuery } from '../../test/render.js';
+import { PacingTab } from './PacingTab.js';
+import { pacingFixture } from './pacing.fixtures.js';
+
+vi.mock('@tanstack/react-router', async () =>
+  (await import('../../test/router-mock.js')).routerMock(),
+);
+
+const PACING = '/api/v1/analytics/pacing';
+
+const rowOf = (table: HTMLElement, name: string): HTMLElement =>
+  within(table).getByRole('rowheader', { name }).closest('tr')!;
+const cellsOf = (row: HTMLElement): string[] =>
+  within(row)
+    .getAllByRole('cell')
+    .map((cell) => cell.textContent ?? '');
+
+describe('the Pacing and targets tab (M17, decision 0033)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('is the second tab of Analytics, and its fixture is an answer of the contract', () => {
+    expect(ANALYTICS_TABS.map((tab) => tab.to).indexOf('/analytics/pacing')).toBe(1);
+    expect(pacingView.safeParse(pacingFixture()).success).toBe(true);
+  });
+
+  it('says once that it shows actuals against plan and no forecast', async () => {
+    mockApi({ [PACING]: ok(pacingFixture()) });
+    renderWithQuery(<PacingTab />);
+    expect(await screen.findByText(/Actuals against plan, not a forecast/)).toBeInTheDocument();
+    expect(screen.getAllByText(/not a forecast/)).toHaveLength(1);
+    expect(screen.getByText('As of Jun 30, 2025')).toBeInTheDocument();
+  });
+
+  it('sets each vintage beside its plan, with the flag in words and the missing plan as the placeholder', async () => {
+    mockApi({ [PACING]: ok(pacingFixture()) });
+    renderWithQuery(<PacingTab />);
+    const table = await screen.findByRole('table', {
+      name: 'Commitments by vintage against plan, Beach Primary Program',
+    });
+    expect(cellsOf(rowOf(table, '2015'))).toEqual([
+      '$56.0M',
+      '$50.0M',
+      '+$6.0M',
+      '112.0%',
+      'Over plan',
+    ]);
+    expect(cellsOf(rowOf(table, '2016'))).toEqual([
+      '$31.0M',
+      '$40.0M',
+      '-$9.0M',
+      '77.5%',
+      'Under plan',
+    ]);
+    expect(cellsOf(rowOf(table, '2018')).slice(2)).toEqual(['$0.0M', '100.0%', 'On plan']);
+    // A year config leaves out has no plan: the placeholder, never a zero.
+    expect(cellsOf(rowOf(table, '2014'))).toEqual([
+      '$34.0M',
+      MISSING,
+      MISSING,
+      MISSING,
+      'No plan for this year',
+    ]);
+    // A year planned at zero has a difference and no share.
+    expect(cellsOf(rowOf(table, '2020'))).toEqual([
+      '$0.0M',
+      '$0.0M',
+      '$0.0M',
+      MISSING,
+      'Nothing planned',
+    ]);
+    // A plan year that has not begun shows its plan and is compared with nothing.
+    expect(cellsOf(rowOf(table, '2026'))).toEqual([
+      '$0.0M',
+      '$50.0M',
+      MISSING,
+      MISSING,
+      'Plan year ahead',
+    ]);
+    expect(cellsOf(rowOf(table, 'Total to date'))).toEqual([
+      '$187.0M',
+      '$190.0M',
+      '-$3.0M',
+      '98.4%',
+      'Under plan',
+    ]);
+    const section = table.closest('section')!;
+    expect(section).toHaveTextContent('The total covers the 4 plan years up to this date');
+    expect(section).toHaveTextContent(
+      '1 commitment of $5.0M is to a fund with no vintage on record and sits in no year.',
+    );
+    expect(section).toHaveTextContent(
+      '2 commitments in another currency than the vehicle are not added.',
+    );
+  });
+
+  it('shows a vehicle with no plan with every plan figure missing and says why', async () => {
+    mockApi({ [PACING]: ok(pacingFixture()) });
+    renderWithQuery(<PacingTab />);
+    const table = await screen.findByRole('table', {
+      name: 'Commitments by vintage against plan, Client Gamma Separate Account',
+    });
+    expect(cellsOf(rowOf(table, '2018'))).toEqual([
+      '$14.0M',
+      MISSING,
+      MISSING,
+      MISSING,
+      'No plan for this vehicle',
+    ]);
+    expect(within(table).queryByRole('rowheader', { name: /^Total/ })).not.toBeInTheDocument();
+    expect(table.closest('section')).toHaveTextContent(
+      'No plan is set for this vehicle, so its commitments are shown alone.',
+    );
+  });
+
+  it('sets each share of held NAV beside its range, out of range in words, no range as the placeholder', async () => {
+    mockApi({ [PACING]: ok(pacingFixture()) });
+    renderWithQuery(<PacingTab />);
+    const table = await screen.findByRole('table', { name: 'Sector against target ranges' });
+    expect(cellsOf(rowOf(table, 'Energy transition'))).toEqual([
+      '$125.1M',
+      '30.0%',
+      'Up to 25.0%',
+      'Above range',
+    ]);
+    expect(cellsOf(rowOf(table, 'Software'))).toEqual([
+      '$23.9M',
+      '5.7%',
+      '10.0% to 30.0%',
+      'Below range',
+    ]);
+    expect(cellsOf(rowOf(table, 'Financial services')).slice(2)).toEqual([
+      'Up to 25.0%',
+      'Within range',
+    ]);
+    expect(cellsOf(rowOf(table, 'Industrials')).slice(2)).toEqual([MISSING, 'No range set']);
+    expect(screen.getByTestId('pacing-sector-outside')).toHaveTextContent(
+      '2 of 3 sectors with a range are outside it.',
+    );
+    expect(screen.getByRole('group', { name: 'Share of held NAV by sector' })).toBeInTheDocument();
+
+    const geography = screen.getByRole('table', { name: 'Geography against target ranges' });
+    // A range with nothing held is a line of zero, inside a ceiling.
+    expect(cellsOf(rowOf(geography, 'Other'))).toEqual([
+      '$0.0M',
+      '0.0%',
+      'Up to 10.0%',
+      'Within range',
+    ]);
+    expect(screen.getByTestId('pacing-geography-outside')).toHaveTextContent(
+      'Every geography with a range is inside it.',
+    );
+    expect(screen.queryByText(/not shown to you/)).not.toBeInTheDocument();
+  });
+
+  it('tells every reader alike that the figures count only what that reader may read, and marks nothing as left out (SEC-5.3)', async () => {
+    mockApi({ [PACING]: ok(pacingFixture()) });
+    renderWithQuery(<PacingTab />);
+    expect(
+      await screen.findByText(
+        /Every figure counts only the commitments and positions you may read\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Partial/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not shown to you/)).not.toBeInTheDocument();
+  });
+
+  it('says so when nothing can be set beside a plan or a range', async () => {
+    const view = pacingFixture({ vehicles: [] });
+    view.exposure = { ...view.exposure, heldNav: null, activePositions: 0, dimensions: [] };
+    mockApi({ [PACING]: ok(view) });
+    renderWithQuery(<PacingTab />);
+    expect(await screen.findByText('No fund commitments to show')).toBeInTheDocument();
+    expect(screen.getByText('No held NAV to take shares of')).toBeInTheDocument();
+  });
+
+  it('shows the unavailable state when the read fails', async () => {
+    mockApi({ [PACING]: failing(403, PACING) });
+    renderWithQuery(<PacingTab />);
+    expect(
+      await screen.findByText('Pacing and targets: not visible to your role'),
+    ).toBeInTheDocument();
+  });
+});

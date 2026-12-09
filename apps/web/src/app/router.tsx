@@ -19,6 +19,7 @@ import {
   EntryMetricsTab,
   ExposureTab,
   MapTab,
+  PacingTab,
   PerformanceAnalyticsTab,
   RealizationsTab,
   ValueCreationTab,
@@ -206,6 +207,7 @@ const analyticsRoute = createRoute({
 const analyticsTab = <P extends string>(path: P, component: () => ReactNode) =>
   createRoute({ getParentRoute: () => analyticsRoute, path, component });
 const analyticsExposureRoute = analyticsTab('/', ExposureTab);
+const analyticsPacingRoute = analyticsTab('/pacing', PacingTab);
 const analyticsPerformanceRoute = analyticsTab('/performance', PerformanceAnalyticsTab);
 /**
  * The two tabs that filter the value creation rows; the search carries the filters, so a filtered
@@ -326,6 +328,7 @@ const routeTree = rootRoute.addChildren([
     packageRoute,
     analyticsRoute.addChildren([
       analyticsExposureRoute,
+      analyticsPacingRoute,
       analyticsPerformanceRoute,
       analyticsValueCreationRoute,
       analyticsEntryMetricsRoute,

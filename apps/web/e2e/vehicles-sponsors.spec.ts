@@ -169,6 +169,34 @@ test('the deal team reads the contacts and the interaction timeline of a sponsor
   ).toHaveCount(Math.min(3, interactions.length));
 });
 
+test('a viewer reads commitments against plan and exposure against target ranges', async ({
+  page,
+}) => {
+  await signInAs(page, 'viewer.one', d);
+  await page.goto('/capital-activity/commitments');
+  await page.getByRole('link', { name: 'Commitments against plan' }).click();
+  await expect(page).toHaveURL(/\/analytics\/pacing$/);
+  await expect(page.getByText('Actuals against plan, not a forecast')).toBeVisible();
+  const plan = page.getByRole('table', {
+    name: 'Commitments by vintage against plan, Beach Primary Program',
+  });
+  await expect(plan).toBeVisible();
+  await expect(plan).toContainText('Plan year ahead');
+  // The viewer is outside one deal's wall: the exposure is built from what the viewer may read.
+  // The page tells every reader so in the same words and marks nothing as left out, because a
+  // wall never reveals that a record exists (SEC-5.3; decision 0033, item 25).
+  await expect(
+    page.getByText('Every figure counts only the commitments and positions you may read.'),
+  ).toBeVisible();
+  await expect(page.getByText(/Partial|not shown to you/)).toHaveCount(0);
+  const sector = page.getByRole('table', { name: 'Sector against target ranges' });
+  await expect(sector).toContainText('Above range');
+  await expect(page.getByTestId('pacing-sector-outside')).toContainText('outside');
+  // A client account is not the viewer's to read, so it is not listed at all.
+  await expect(page.getByText('Client Gamma Separate Account')).toHaveCount(0);
+  await expectNoSeriousViolations(page);
+});
+
 test('vehicles and sponsors pages @a11y', async ({ page }) => {
   const sponsor = busiestSponsor();
   await signInAs(page, 'ops.one', d);

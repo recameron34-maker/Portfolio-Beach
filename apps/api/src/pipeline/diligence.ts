@@ -99,12 +99,16 @@ export async function createTemplateTasks(
   return template.length;
 }
 
-/** One task beside the template ones, from the deal team. */
+/**
+ * One task beside the template ones: from the deal team, or made of a condition of an IC approval
+ * (ic.ts), when `source` names the decision and which of its conditions for the audit event.
+ */
 export async function createTask(
   tx: Tx,
   audit: (entry: AuditEntry) => Promise<void>,
   opportunityId: string,
   body: DiligenceTaskCreateBody,
+  source?: { icDecisionId: string; condition: number },
 ): Promise<void> {
   await requireTaxonomyCodes(tx, [{ code: body.workstream, path: 'workstream' }]);
   if (body.ownerId !== undefined) await requireAppUser(tx, body.ownerId, 'ownerId');
@@ -129,6 +133,7 @@ export async function createTask(
       workstream: body.workstream,
       requiredForIc: body.requiredForIc,
       dueDate: body.dueDate ?? null,
+      ...(source ?? {}),
     },
   });
 }

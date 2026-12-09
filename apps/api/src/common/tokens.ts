@@ -14,6 +14,8 @@ export const OPS_DROP_TEMPLATES = 'PB_OPS_DROP_TEMPLATES';
 export const CLOSING_CHECKLIST = 'PB_CLOSING_CHECKLIST';
 /** config/diligence_templates.json, parsed and checked at startup (DiligenceTemplates from @pb/contracts). */
 export const DILIGENCE_TEMPLATES = 'PB_DILIGENCE_TEMPLATES';
+/** config/pacing.json, parsed and checked at startup (PacingConfig from @pb/contracts). */
+export const PACING_CONFIG = 'PB_PACING_CONFIG';
 /** config/report_templates.json, parsed and linted at startup (ReportTemplates from @pb/contracts; decision 0031, D6). */
 export const REPORT_TEMPLATES = 'PB_REPORT_TEMPLATES';
 /** The renderer of a package's files, made at startup from config (PackageFileRenderer of @pb/report-engine; decision 0031, D1 and D5). */

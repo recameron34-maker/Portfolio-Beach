@@ -10,7 +10,9 @@ import {
   problemDetails,
 } from '@pb/contracts';
 import type { ClosingDetail, DealStage, OpportunityDetail, OpportunityRow } from '@pb/contracts';
-import { dealStageMachine, forbiddenPairs } from '@pb/workflows';
+import { dealStageMachine, forbiddenPairs, opportunityMatches } from '@pb/workflows';
+import type { OpportunitySearch } from '@pb/workflows';
+import definitions from '../../../../../config/definitions.json';
 import type { PreviewFixtures, PreviewUser } from '../fixtures.js';
 import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
@@ -138,6 +140,123 @@ describe('reads', () => {
       (await send(f, USERS.viewer.externalId, 'GET', '/api/v1/opportunities?cursor=bm9wZQ')).status,
     ).toBe(400);
     expect((await send(f, USERS.admin.externalId, 'GET', LIST)).status).toBe(403);
+  });
+
+  it('answers each reader the fund-fit flag the API answered that reader, and none for a settled deal or one made here', async () => {
+    const { f } = setup();
+    const rows = async (who: string) =>
+      opportunityPage.parse((await send(f, who, 'GET', LIST)).json).items;
+    const flagsOf = (items: Awaited<ReturnType<typeof rows>>, id: string) =>
+      items.find((o) => o.id === id)?.fitFlags;
+    const viewer = await rows(USERS.viewer.externalId);
+    expect(flagsOf(viewer, IDS.opportunity.sourced)).toEqual(['fund_relationship']);
+    expect(flagsOf(viewer, IDS.opportunity.ic)).toEqual([]);
+    expect(flagsOf(viewer, IDS.opportunity.passed)).toBeNull();
+    expect(flagsOf(viewer, IDS.opportunity.closed)).toBeNull();
+    // The flag is the reader's own: a wall member's recording says otherwise, and is answered as it says.
+    const member = await rows(USERS.dealWall.externalId);
+    expect(flagsOf(member, IDS.opportunity.sourced)).toEqual([]);
+    // The detail is the record: it carries no flag.
+    const detail = await send(
+      f,
+      USERS.viewer.externalId,
+      'GET',
+      `/api/v1/opportunities/${IDS.opportunity.sourced}`,
+    );
+    expect(detail.json).not.toHaveProperty('fitFlags');
+
+    // A deal passed in this session is settled: its flag goes with it.
+    const passed = await send(
+      f,
+      USERS.deal.externalId,
+      'POST',
+      `/api/v1/opportunities/${IDS.opportunity.sourced}/commands`,
+      { command: 'pass', passReasonCode: 'pass_reason.sector', note: 'Outside the sector focus' },
+    );
+    expect(passed.status, passed.text).toBe(200);
+    expect(flagsOf(await rows(USERS.viewer.externalId), IDS.opportunity.sourced)).toBeNull();
+  });
+
+  it('searches the list as the pass log asks, by the shared rule: name, sponsor, pass reason and the day the stage was entered', async () => {
+    const { f } = setup();
+    const all = opportunityPage.parse(
+      (await send(f, USERS.viewer.externalId, 'GET', LIST)).json,
+    ).items;
+    const passed = all.find((o) => o.id === IDS.opportunity.passed)!;
+    const searches: OpportunitySearch[] = [
+      { q: passed.name.slice(2).toUpperCase() },
+      { q: passed.companyName.slice(0, 6).toLowerCase() },
+      { sponsorId: passed.sponsor.id },
+      { sponsorId: NO_SUCH_ID },
+      { passReasonCode: passed.passReasonCode ?? '' },
+      { passReasonCode: 'pass_reason.other' },
+      { enteredFrom: passed.stageEnteredOn, enteredTo: passed.stageEnteredOn },
+      { enteredTo: '1999-12-31' },
+      { q: 'no deal is called this' },
+      { q: '%' },
+    ];
+    for (const search of searches)
+      for (const stage of [undefined, 'Passed'] as const) {
+        const query = new URLSearchParams();
+        if (stage !== undefined) query.set('stage', stage);
+        for (const [key, value] of Object.entries(search)) query.set(key, String(value));
+        const got = opportunityPage
+          .parse(
+            (await send(f, USERS.viewer.externalId, 'GET', `${LIST}&${query.toString()}`)).json,
+          )
+          .items.map((o) => o.id);
+        expect(got, query.toString()).toEqual(
+          all
+            .filter(
+              (o) => (stage === undefined || o.stage === stage) && opportunityMatches(o, search),
+            )
+            .map((o) => o.id),
+        );
+      }
+    const byReason = `${LIST}&stage=Passed&passReasonCode=${passed.passReasonCode ?? ''}`;
+    expect(
+      opportunityPage
+        .parse((await send(f, USERS.viewer.externalId, 'GET', byReason)).json)
+        .items.map((o) => o.id),
+    ).toEqual([passed.id]);
+    // What is not a search is refused, as the API refuses it.
+    for (const bad of ['enteredFrom=2025-02-30', 'passReasonCode=nope', 'sponsorId=nope', 'q='])
+      expect((await send(f, USERS.viewer.externalId, 'GET', `${LIST}&${bad}`)).status, bad).toBe(
+        400,
+      );
+    // A search stays inside the wall: an outsider cannot find the walled deal by its name.
+    const walled = opportunityPage
+      .parse((await send(f, USERS.dealWall.externalId, 'GET', LIST)).json)
+      .items.find((o) => o.id === IDS.opportunity.walled)!;
+    const byName = `${LIST}&q=${encodeURIComponent(walled.name)}`;
+    expect(
+      opportunityPage.parse((await send(f, USERS.dealWall.externalId, 'GET', byName)).json).items,
+    ).toHaveLength(1);
+    expect(
+      opportunityPage.parse((await send(f, USERS.viewer.externalId, 'GET', byName)).json).items,
+    ).toEqual([]);
+
+    // A deal passed in this session is found by today's date, the day it entered Passed.
+    const today = env.now().slice(0, 10);
+    await send(f, USERS.deal.externalId, 'POST', commands(IDS.opportunity.sourced), {
+      command: 'pass',
+      passReasonCode: 'pass_reason.sector',
+      note: 'Outside the sector focus',
+    });
+    expect(
+      opportunityPage
+        .parse(
+          (
+            await send(
+              f,
+              USERS.viewer.externalId,
+              'GET',
+              `${LIST}&stage=Passed&enteredFrom=${today}&enteredTo=${today}`,
+            )
+          ).json,
+        )
+        .items.map((o) => o.id),
+    ).toEqual([IDS.opportunity.sourced]);
   });
 
   it('shows the detail with its history, tasks, decisions, allocations, closing summary and gates; the walled deal is 404 outside', async () => {
@@ -824,6 +943,99 @@ describe('pass, reopen and the refusals', () => {
         )
       ).status,
     ).toBe(409);
+  });
+
+  it('makes each condition of an approval an open diligence task, once only, as the API does', async () => {
+    const { f, state } = setup();
+    const id = IDS.opportunity.ic;
+    const route = `${path(id)}/ic-decisions`;
+    const config = definitions.pipeline.icConditionTask;
+    const titleOf = (condition: string): string => `${config.titlePrefix}${condition}`;
+    const fromConditions = (d: OpportunityDetail) =>
+      d.diligenceTasks
+        .filter((t) => t.title.startsWith(config.titlePrefix))
+        .map((t) => ({ title: t.title, status: t.status }))
+        .sort((a, b) => a.title.localeCompare(b.title));
+    const read = async (): Promise<OpportunityDetail> =>
+      detailOf(await send(f, USERS.viewer.externalId, 'GET', path(id)));
+    const before = await read();
+    const conditions = ['Side letter agreed', 'Key person terms confirmed'];
+
+    // Refused, and nothing made: a role that may not record, and a deal that is not at IC.
+    const refused = { decisionDate: '2024-01-09', decision: 'approved', conditions };
+    expect((await send(f, USERS.deal.externalId, 'POST', route, refused)).status).toBe(403);
+    expect(
+      (
+        await send(
+          f,
+          USERS.head.externalId,
+          'POST',
+          `${path(IDS.opportunity.sourced)}/ic-decisions`,
+          refused,
+        )
+      ).status,
+    ).toBe(422);
+    // The conditions of a decision that is not an approval make no task.
+    const declined = await send(f, USERS.head.externalId, 'POST', route, {
+      decisionDate: '2024-01-10',
+      decision: 'declined',
+      conditions,
+    });
+    expect(declined.status, declined.text).toBe(201);
+    expect(opportunityDetail.parse(declined.json).diligenceTasks).toHaveLength(
+      before.diligenceTasks.length,
+    );
+
+    const body = {
+      decisionDate: '2024-01-11',
+      decision: 'approved',
+      conditions: [...conditions, 'Side letter agreed'],
+    };
+    const sent = await send(f, USERS.head.externalId, 'POST', route, body);
+    expect(sent.status, sent.text).toBe(201);
+    const approved = opportunityDetail.parse(sent.json);
+    const made = approved.diligenceTasks.filter((t) => t.title.startsWith(config.titlePrefix));
+    expect(made.map((t) => t.title).sort()).toEqual(conditions.map(titleOf).sort());
+    for (const t of made)
+      expect(t).toMatchObject({
+        workstream: config.workstream,
+        status: 'open',
+        requiredForIc: false,
+        dueDate: null,
+        owner: before.owner,
+      });
+    expect(approved.gates.diligence).toEqual(before.gates.diligence);
+    // The activity the task path records, one a task.
+    expect(
+      state.audit.filter((a) => a.action === 'diligence_task.create').map((a) => a.entityId),
+    ).toEqual(made.map((t) => t.id));
+
+    // Once only: a second read makes nothing, and a retry is the conflict of the date.
+    expect(fromConditions(await read())).toHaveLength(2);
+    expect((await send(f, USERS.head.externalId, 'POST', route, body)).status).toBe(409);
+    expect(fromConditions(await read())).toHaveLength(2);
+
+    // The task moves by the task table like any other.
+    const first = made.find((t) => t.title === titleOf('Side letter agreed'))!;
+    const taskRoute = `${path(id)}/diligence-tasks/${first.id}/commands`;
+    expect(
+      (await send(f, USERS.deal.externalId, 'POST', taskRoute, { command: 'reopen' })).status,
+    ).toBe(409);
+    expect(
+      (await send(f, USERS.deal.externalId, 'POST', taskRoute, { command: 'complete' })).status,
+    ).toBe(200);
+
+    // A later approval that repeats a condition makes only the new one; the done task stays done.
+    const later = await send(f, USERS.head.externalId, 'POST', route, {
+      decisionDate: '2024-01-12',
+      decision: 'approved',
+      conditions: ['Side letter agreed', 'Tax opinion received'],
+    });
+    expect(fromConditions(opportunityDetail.parse(later.json))).toEqual([
+      { title: titleOf('Key person terms confirmed'), status: 'open' },
+      { title: titleOf('Side letter agreed'), status: 'done' },
+      { title: titleOf('Tax opinion received'), status: 'open' },
+    ]);
   });
 
   it('checks the allocation list before writing: distinct lines, known vehicles, two decimals; a client id travels', async () => {

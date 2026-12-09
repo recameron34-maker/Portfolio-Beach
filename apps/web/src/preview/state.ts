@@ -1109,7 +1109,9 @@ export function seedOpportunities(recordings: Recordings): Map<string, SimOpport
   for (const list of recordedLists(recordings, (c) =>
     recordings.read(c, OPPORTUNITIES_PATH, opportunityPage),
   )) {
-    for (const row of list.items) {
+    for (const { fitFlags: _readerFlag, ...row } of list.items) {
+      // The fund-fit flag is one reader's (decision 0033): the list route answers each reader
+      // their own recorded one, so the record seeded here carries none.
       if (seeded.has(row.id)) continue;
       const detail = readFullest(
         recordings,

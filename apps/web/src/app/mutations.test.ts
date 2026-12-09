@@ -492,6 +492,7 @@ describe('refreshing after a write', () => {
       'vehicle',
       'sponsor',
       'analytics-summary',
+      'pacing',
       'weekly-report',
     ])
       expect(keys).toContain(JSON.stringify([key]));

@@ -17,6 +17,7 @@ import type {
   OpportunityCreateBody,
   OpportunityDetail,
 } from '@pb/contracts';
+import type { OpportunitySearch } from '@pb/workflows';
 import { api } from '../../api/client.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
@@ -27,17 +28,27 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
  * app/mutations.ts are not edited by every Phase 3 agent at once; the shapes follow theirs.
  */
 
-export interface OpportunityFilters {
+export interface OpportunityFilters extends OpportunitySearch {
   stage?: DealStage | undefined;
   ownerId?: string | undefined;
 }
 
-/** Opportunities for the board, one page (the board groups them by stage client side). */
+/** The search of the pass log, in the order the route's query lists it. */
+const SEARCH_KEYS = ['q', 'sponsorId', 'passReasonCode', 'enteredFrom', 'enteredTo'] as const;
+
+/**
+ * Opportunities for the board, one page (the board groups them by stage client side), or the
+ * passed ones searched for the pass log: the search travels in the query, never over a loaded page.
+ */
 export function opportunitiesQuery(filters: OpportunityFilters = {}) {
   const params = new URLSearchParams();
   params.set('limit', String(LIST_LIMIT));
   if (filters.stage) params.set('stage', filters.stage);
   if (filters.ownerId) params.set('ownerId', filters.ownerId);
+  for (const key of SEARCH_KEYS) {
+    const value = filters[key];
+    if (value) params.set(key, value);
+  }
   return queryOptions({
     queryKey: ['opportunities', filters],
     queryFn: () => api(`/api/v1/opportunities?${params.toString()}`, opportunityPage),

@@ -3,6 +3,7 @@ import type { DynamicModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AnalyticsController } from './analytics/analytics.controller.js';
 import { AnalyticsService } from './analytics/analytics.service.js';
+import { PacingService } from './analytics/pacing.service.js';
 import { AuditController } from './audit/audit.controller.js';
 import { AuditService } from './audit/audit.service.js';
 import { AuthController } from './auth/auth.controller.js';
@@ -25,6 +26,7 @@ import {
   DILIGENCE_TEMPLATES,
   LOOKTHROUGH_MAPPING,
   OPS_DROP_TEMPLATES,
+  PACING_CONFIG,
   ADAPTERS,
   CONFIG,
   DB_HANDLE,
@@ -139,6 +141,7 @@ export class AppModule implements NestModule {
         { provide: OPS_DROP_TEMPLATES, useValue: runtime.opsDropTemplates },
         { provide: CLOSING_CHECKLIST, useValue: runtime.closingChecklist },
         { provide: DILIGENCE_TEMPLATES, useValue: runtime.diligenceTemplates },
+        { provide: PACING_CONFIG, useValue: runtime.pacing },
         { provide: REPORT_TEMPLATES, useValue: runtime.reportTemplates },
         { provide: PACKAGE_FILE_RENDERER, useValue: runtime.packageFileRenderer },
         { provide: WEEKLY_FILE_RENDERER, useValue: runtime.weeklyFileRenderer },
@@ -162,6 +165,7 @@ export class AppModule implements NestModule {
         WiresService,
         ChangeRequestsService,
         AnalyticsService,
+        PacingService,
         ReportsService,
         PackagesService,
         AuditService,

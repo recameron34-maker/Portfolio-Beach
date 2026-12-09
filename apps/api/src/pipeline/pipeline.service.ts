@@ -8,6 +8,7 @@ import type {
   DiligenceTaskCommandBody,
   DiligenceTaskCreateBody,
   DiligenceTemplates,
+  FitMeasureKey,
   IcDecisionBody,
   OpportunityCommandBody,
   OpportunityCreateBody,
@@ -25,6 +26,8 @@ import {
   attempt,
   closingMachine,
   dealStageMachine,
+  fitFlagApplies,
+  fundFitFlags,
   totalsForReader,
 } from '@pb/workflows';
 import type { ClosingState } from '@pb/workflows';
@@ -46,10 +49,10 @@ import {
   replaceAllocations,
 } from './allocations.js';
 import { convertToInvestment } from './convert.js';
-import { fitThresholdsOf, loadOpportunityFit } from './fit.js';
+import { fitFlagFloorsOf, fitOf, fitThresholdsOf, loadFitBook, loadOpportunityFit } from './fit.js';
 import type { Conversion } from './convert.js';
 import { createTask, createTemplateTasks, diligenceGate, taskCommand } from './diligence.js';
-import { latestDecisionApproved, recordDecision } from './ic.js';
+import { icConditionTaskConfigOf, latestDecisionApproved, recordDecision } from './ic.js';
 import { requireTaxonomyCodes } from './refs.js';
 import {
   ENTITY,
@@ -57,6 +60,7 @@ import {
   conflict,
   loadIcDecisions,
   loadOpportunities,
+  searchConditions,
   loadStageHistory,
   loadTasks,
   lockOpportunity,
@@ -102,10 +106,13 @@ export class PipelineService {
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DILIGENCE_TEMPLATES) private readonly templates: DiligenceTemplates,
     @Inject(CLOSING_CHECKLIST) private readonly checklist: ClosingChecklist,
-    @Inject(DEFINITIONS) private readonly definitions: { dealFit?: unknown },
+    @Inject(DEFINITIONS) private readonly definitions: { dealFit?: unknown; pipeline?: unknown },
   ) {}
 
-  /** The board's rows, newest received first, paged on (receivedDate, id), filtered by stage and deal lead. */
+  /**
+   * The board's rows, newest received first, paged on (receivedDate, id), filtered by stage and
+   * deal lead and searched as the pass log asks (name, sponsor, pass reason, day the stage was entered).
+   */
   async list(
     principal: Principal,
     requestId: string,
@@ -115,6 +122,7 @@ export class PipelineService {
     const conditions: (SQL | undefined)[] = [];
     if (opts.stage !== undefined) conditions.push(eq(opp.stage, opts.stage));
     if (opts.ownerId !== undefined) conditions.push(eq(opp.ownerId, opts.ownerId));
+    conditions.push(...searchConditions(opts));
     if (opts.cursor !== undefined) {
       const [receivedDate = '', id = ''] = decodeCursor(opts.cursor, CURSOR, [1]);
       const date = sql`${receivedDate}::date`;
@@ -125,6 +133,8 @@ export class PipelineService {
         ),
       );
     }
+    const thresholds = fitThresholdsOf(this.definitions);
+    const floors = fitFlagFloorsOf(this.definitions);
     return this.db.run(principal, requestId, async (tx) => {
       const rows = await loadOpportunities(tx, {
         where: and(...conditions),
@@ -133,8 +143,15 @@ export class PipelineService {
       });
       const page = rows.slice(0, opts.limit);
       const last = page[page.length - 1];
+      // The fund-fit flag of every deal in flight, from one read of the book the caller may see
+      // today; a page of settled deals (the pass log) reads no book at all.
+      const book = page.some((r) => fitFlagApplies(r.stage)) ? await loadFitBook(tx, today) : null;
+      const flagsOf = (r: (typeof page)[number]): FitMeasureKey[] | null =>
+        book === null || !fitFlagApplies(r.stage)
+          ? null
+          : fundFitFlags(fitOf(book, r, thresholds).measures, floors, r.dealType);
       return {
-        items: page.map((r) => toOpportunityRow(r, today)),
+        items: page.map((r) => ({ ...toOpportunityRow(r, today), fitFlags: flagsOf(r) })),
         nextCursor:
           rows.length > opts.limit && last !== undefined
             ? encodeCursor([last.receivedDate, last.id])
@@ -400,7 +417,10 @@ export class PipelineService {
     });
   }
 
-  /** The committee's decision, recorded by an approver while the deal is at IC. */
+  /**
+   * The committee's decision, recorded by an approver while the deal is at IC; the conditions of
+   * an approval become open diligence tasks in the same write.
+   */
   async recordIcDecision(
     principal: Principal,
     requestId: string,
@@ -408,9 +428,10 @@ export class PipelineService {
     body: IcDecisionBody,
   ): Promise<OpportunityDetail> {
     requireUuid(id, NOT_FOUND);
+    const config = icConditionTaskConfigOf(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const locked = await lockOpportunity(tx, id);
-      await recordDecision(tx, audit, locked, body, principal.userId);
+      await recordDecision(tx, audit, locked, body, principal.userId, config);
       return this.loadDetail(tx, id);
     });
   }

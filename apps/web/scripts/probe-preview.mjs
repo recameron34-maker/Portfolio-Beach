@@ -1733,6 +1733,116 @@ expectStatus(
   403,
 );
 
+// ---- Pacing and targets (M17, decision 0033): recorded reads, each reader's own figures ---------
+
+const PACING = '/api/v1/analytics/pacing';
+const pacingOf = {};
+for (const who of ['viewer.one', 'ops.one', 'deal.three'])
+  pacingOf[who] = await api(who, 'GET', PACING);
+const sumOf = (amounts) => amounts.reduce((sum, amount) => sum.plus(amount), D('0'));
+/** Every vehicle's commitments add up to the rows of the same reader's recorded commitments list. */
+const pacingTiesToCommitments = (who) => {
+  const rows = recorded(who, '/api/v1/commitments').json?.items ?? [];
+  const vehicles = pacingOf[who].json?.vehicles ?? [];
+  return (
+    vehicles.length === new Set(rows.map((r) => r.vehicleId)).size &&
+    vehicles.every((v) => {
+      const own = rows.filter((r) => r.vehicleId === v.vehicleId);
+      return (
+        v.commitments === own.length &&
+        D(v.committedAllYears)
+          .plus(v.apart.noVintage.amount)
+          .eq(sumOf(own.map((r) => r.amount)))
+      );
+    })
+  );
+};
+expectStatus(
+  'pacing: a viewer reads the recorded answer, built from the commitments a viewer may read (no client account)',
+  pacingOf['viewer.one'],
+  200,
+  !pacingOf['viewer.one'].simulated &&
+    pacingTiesToCommitments('viewer.one') &&
+    (recorded('viewer.one', '/api/v1/commitments').json?.items ?? []).every(
+      (r) => r.clientName === null,
+    ),
+);
+const pacingAccount = (pacingOf['ops.one'].json?.vehicles ?? []).find((v) => !v.hasPlan);
+expectStatus(
+  'pacing: operations also reads the client account, with no plan: every plan figure missing, never zero',
+  pacingOf['ops.one'],
+  200,
+  pacingTiesToCommitments('ops.one') &&
+    pacingOf['ops.one'].json.vehicles.length > pacingOf['viewer.one'].json.vehicles.length &&
+    pacingAccount !== undefined &&
+    pacingAccount.total.planned === null &&
+    pacingAccount.years.length > 0 &&
+    pacingAccount.years.every((y) => y.planned === null && y.reason === 'no_plan'),
+);
+const pacingProgram = (pacingOf['viewer.one'].json?.vehicles ?? []).find((v) => v.hasPlan);
+check(
+  'pacing: a plan year after the as-of year is marked ahead and stays out of the total',
+  pacingProgram !== undefined &&
+    pacingProgram.years.some((y) => y.ahead) &&
+    pacingProgram.years.every(
+      (y) => y.ahead === y.year > Number(pacingOf['viewer.one'].json.asOf.slice(0, 4)),
+    ) &&
+    // A year ahead is compared with nothing: no shortfall for a year that has not begun.
+    pacingProgram.years
+      .filter((y) => y.ahead && y.planned !== null)
+      .every(
+        (y) => y.difference === null && y.shareOfPlan === null && y.reason === 'plan_year_ahead',
+      ) &&
+    pacingProgram.total.plannedYears ===
+      pacingProgram.years.filter((y) => !y.ahead && y.planned !== null).length,
+);
+/** Every share is the Exposure tab's own, from the same reader's recorded summary. */
+const pacingTiesToExposure = (who) => {
+  const exposures = recorded(who, '/api/v1/analytics/summary').json?.exposures;
+  const cuts = pacingOf[who].json?.exposure?.dimensions ?? [];
+  return (
+    exposures !== undefined &&
+    cuts.length === 2 &&
+    cuts.every(
+      (cut) =>
+        exposures[cut.dimension].every((bucket) => {
+          const line = cut.lines.find((l) => l.key === bucket.key);
+          return line?.share === bucket.navShare && line.amount === bucket.nav;
+        }) &&
+        cut.outOfRange ===
+          cut.lines.filter((l) => l.status === 'above' || l.status === 'below').length,
+    )
+  );
+};
+/** The keys of an answer, at every depth of its objects: the shape a reader is given. */
+const keysDeep = (value) =>
+  Array.isArray(value)
+    ? [...new Set(value.flatMap(keysDeep))].sort()
+    : value !== null && typeof value === 'object'
+      ? [
+          ...new Set(
+            Object.entries(value).flatMap(([key, inner]) => [
+              key,
+              ...keysDeep(inner).map((k) => `${key}.${k}`),
+            ]),
+          ),
+        ].sort()
+      : [];
+check(
+  'pacing: outside the wall the shares are those of the Exposure tab, in the shape a reader inside is given: nothing marks what is left out (SEC-5.3)',
+  pacingTiesToExposure('viewer.one') &&
+    !JSON.stringify(pacingOf['viewer.one'].json).includes('partial') &&
+    JSON.stringify(keysDeep(pacingOf['viewer.one'].json.exposure)) ===
+      JSON.stringify(keysDeep(pacingOf['deal.three'].json.exposure)),
+);
+check(
+  'pacing: inside the wall the base is larger',
+  pacingTiesToExposure('deal.three') &&
+    D(pacingOf['deal.three'].json.exposure.heldNav).gt(
+      pacingOf['viewer.one'].json.exposure.heldNav,
+    ),
+);
+
 // ---- The pipeline (M5) and the closing (M8, M22) at the API level -----------------------------
 
 const sponsor = d.sponsors[0];

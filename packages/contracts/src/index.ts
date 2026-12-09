@@ -15,4 +15,5 @@ export * from './row-version.js';
 export * from './idempotency.js';
 export * from './connections.js';
 export * from './clearance.js';
+export * from './pacing.js';
 export { routePathMatcher, PDF_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from './route.js';

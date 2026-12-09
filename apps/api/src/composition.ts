@@ -10,6 +10,7 @@ import {
   diligenceTemplates,
   lookthroughMapping,
   opsDropTemplates,
+  pacingConfig,
   reportTemplates,
 } from '@pb/contracts';
 import type {
@@ -17,6 +18,7 @@ import type {
   DiligenceTemplates,
   LookthroughMapping,
   OpsDropTemplates,
+  PacingConfig,
   ReportTemplates,
 } from '@pb/contracts';
 import { APP_ROLES, createDb, dbConfigFromEnv, migrate } from '@pb/db';
@@ -37,6 +39,8 @@ import type { Logger } from './common/logging.js';
 import { zodIssues } from './common/problem.js';
 import type { MockUser, StandIns } from './connections/factories.mock.js';
 import { documentSettingsOf, extractionSettingsOf } from './documents/settings.js';
+import { fitFlagFloorsOf } from './pipeline/fit.js';
+import { icConditionTaskConfigOf } from './pipeline/ic.js';
 import { captureSettingsOf } from './relationships/settings.js';
 import { suggestionSchemasOf, suggestionSettingsOf } from './suggestions/settings.js';
 
@@ -70,6 +74,8 @@ export interface Runtime {
   closingChecklist: ClosingChecklist;
   /** config/diligence_templates.json, checked at startup: the tasks per deal type on entering Diligence (docs/04 M7). */
   diligenceTemplates: DiligenceTemplates;
+  /** config/pacing.json, checked at startup: each vehicle's plan by vintage and the exposure target ranges (docs/04 M17). */
+  pacing: PacingConfig;
   /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
   reportTemplates: ReportTemplates;
   /** The renderer of a package's files, with its size limit and its missing-value placeholder from config (decision 0031, D5). */
@@ -183,6 +189,11 @@ export function loadClosingChecklist(configDir: string): ClosingChecklist {
 /** config/diligence_templates.json: the diligence tasks per deal type (docs/04 M7, docs/18 section 4). */
 export function loadDiligenceTemplates(configDir: string): DiligenceTemplates {
   return loadStrict(configDir, 'diligence_templates.json', diligenceTemplates);
+}
+
+/** config/pacing.json: the plans and the target ranges the pacing view reads (docs/04 M17, docs/08 section 14). */
+export function loadPacingConfig(configDir: string): PacingConfig {
+  return loadStrict(configDir, 'pacing.json', pacingConfig);
 }
 
 /**
@@ -373,6 +384,10 @@ export async function buildRuntime(
   suggestionSettingsOf(definitions);
   // Mail capture reads its lookback and its two exclusion lists at every run (docs/04 M6).
   captureSettingsOf(definitions);
+  // The pipeline board reads the floors of its fit flag at every list, and an IC decision reads
+  // where its conditions are filed as tasks (decision 0033).
+  fitFlagFloorsOf(definitions);
+  icConditionTaskConfigOf(definitions);
   const extractionSchemas = loadExtractionSchemaConfig(config.PB_CONFIG_DIR);
   suggestionSchemasOf(extractionSchemas);
   return {
@@ -389,6 +404,7 @@ export async function buildRuntime(
     extractionSchemas,
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
+    pacing: loadPacingConfig(config.PB_CONFIG_DIR),
     reportTemplates: loadReportTemplates(config.PB_CONFIG_DIR),
     packageFileRenderer: loadPackageFileRenderer(config.PB_CONFIG_DIR, definitions),
     weeklyFileRenderer: loadWeeklyFileRenderer(config.PB_CONFIG_DIR, definitions),

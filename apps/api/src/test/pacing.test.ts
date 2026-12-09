@@ -1,0 +1,337 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Principal } from '@pb/adapters';
+import { D, pacingByVintage } from '@pb/calc';
+import {
+  EXPOSURE_DIMENSIONS,
+  analyticsSummary,
+  commitmentList,
+  pacingConfig,
+  pacingPlanFor,
+  pacingView,
+} from '@pb/contracts';
+import type { PacingView } from '@pb/contracts';
+import pacingJson from '../../../../config/pacing.json' with { type: 'json' };
+import { DbService } from '../db/db.service.js';
+import { openCommitmentPosition } from '../portfolio/commitment-position.js';
+import { startHarness } from './harness.js';
+import type { Harness } from './harness.js';
+
+const config = pacingConfig.parse(pacingJson);
+const PROGRAM = 'Beach Primary Program';
+const ACCOUNT = 'Client Gamma Separate Account';
+
+describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await startHarness();
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  const get = async <T>(who: string, path: string, parse: (body: unknown) => T, requestId = 'r') =>
+    parse(
+      (
+        await h
+          .http()
+          .get(`${path}?asOf=${h.dataset.asOf}`)
+          .set('authorization', h.as(who))
+          .set('x-request-id', requestId)
+          .expect(200)
+      ).body,
+    );
+  const pacingFor = (who: string, requestId = 'req-pacing'): Promise<PacingView> =>
+    get(who, '/api/v1/analytics/pacing', (body) => pacingView.parse(body), requestId);
+  const auditCount = async (action: string, requestId: string): Promise<number> => {
+    const rows = await h.runtime.db.query<{ n: number }>(
+      `select count(*)::int as n from audit.event where action = '${action}' and request_id = '${requestId}'`,
+    );
+    return rows[0]?.n ?? -1;
+  };
+
+  it('requires authentication, defaults the date to the clock and refuses unknown query keys', async () => {
+    await h.http().get('/api/v1/analytics/pacing').expect(401);
+    const res = await h
+      .http()
+      .get('/api/v1/analytics/pacing')
+      .set('authorization', h.as('viewer.one'))
+      .expect(200);
+    expect(pacingView.parse(res.body).asOf).toBe(h.dataset.asOf);
+    await h
+      .http()
+      .get('/api/v1/analytics/pacing?junk=1')
+      .set('authorization', h.as('viewer.one'))
+      .expect(400);
+  });
+
+  it('answers rule 14.1 over the commitments the caller may read, by vehicle, beside the plan of config', async () => {
+    const asOfYear = Number(h.dataset.asOf.slice(0, 4));
+    for (const who of ['viewer.one', 'ops.one', 'ir.one', 'ir.two']) {
+      const view = await pacingFor(who);
+      const list = await get(who, '/api/v1/commitments', (body) => commitmentList.parse(body));
+      const names = [...new Set(list.items.map((r) => r.vehicleName))].sort();
+      expect(
+        view.vehicles.map((v) => v.vehicleName),
+        who,
+      ).toEqual(names);
+      for (const vehicle of view.vehicles) {
+        const rows = list.items.filter((r) => r.vehicleId === vehicle.vehicleId);
+        const commitments = rows.map((r) => ({
+          vintage: r.vintage,
+          amount: r.amount,
+          currency: 'USD',
+        }));
+        const plan = pacingPlanFor(config, vehicle.vehicleName);
+        const expected = pacingByVintage({ currency: 'USD', commitments, plan });
+        // The total stops at the year of the date: a plan year that has not begun is not yet to be met.
+        const toDate = pacingByVintage({
+          currency: 'USD',
+          commitments,
+          plan:
+            plan === null
+              ? null
+              : {
+                  currency: plan.currency,
+                  years: Object.fromEntries(
+                    Object.entries(plan.years).filter(([year]) => Number(year) <= asOfYear),
+                  ),
+                },
+        });
+        expect(vehicle).toMatchObject({
+          ...expected,
+          // A plan year still ahead is compared with nothing, here and for every reader of the route.
+          years: expected.years.map((year) =>
+            year.year > asOfYear && year.planned !== null
+              ? {
+                  ...year,
+                  difference: null,
+                  shareOfPlan: null,
+                  reason: 'plan_year_ahead',
+                  ahead: true,
+                }
+              : { ...year, ahead: year.year > asOfYear },
+          ),
+          total: toDate.total,
+          commitments: rows.length,
+        });
+        expect(vehicle.hasPlan).toBe(vehicle.vehicleName === PROGRAM);
+        if (vehicle.hasPlan) {
+          const ahead = vehicle.years.filter((year) => year.ahead);
+          expect(ahead.length).toBeGreaterThan(0);
+          for (const year of ahead)
+            expect(year).toMatchObject({
+              difference: null,
+              shareOfPlan: null,
+              reason: 'plan_year_ahead',
+            });
+          expect(vehicle.total.plannedYears).toBe(
+            vehicle.years.filter((y) => !y.ahead && y.planned !== null).length,
+          );
+          expect(vehicle.total.plannedYears).toBeLessThan(expected.total.plannedYears);
+        }
+      }
+    }
+  });
+
+  it('shows a vehicle with no plan as missing, never as zero, and a client account only to the entitled (SEC-5.2)', async () => {
+    const viewer = await pacingFor('viewer.one', 'req-pacing-viewer');
+    expect(viewer.vehicles.map((v) => v.vehicleName)).toEqual([PROGRAM]);
+    expect(await auditCount('commitment.read', 'req-pacing-viewer')).toBe(0);
+    expect(await auditCount('analytics.read', 'req-pacing-viewer')).toBe(1);
+
+    const ops = await pacingFor('ops.one', 'req-pacing-ops');
+    expect(ops.vehicles.map((v) => v.vehicleName)).toEqual([PROGRAM, ACCOUNT]);
+    expect(await auditCount('commitment.read', 'req-pacing-ops')).toBe(1);
+    const account = ops.vehicles.find((v) => v.vehicleName === ACCOUNT)!;
+    expect(account.hasPlan).toBe(false);
+    expect(account.years.length).toBeGreaterThan(0);
+    for (const year of account.years)
+      expect(year).toMatchObject({ planned: null, shareOfPlan: null, reason: 'no_plan' });
+    expect(account.total).toMatchObject({ committed: null, planned: null, reason: 'no_plan' });
+    // The program reads the same for both: a client's account is never added to it.
+    expect(ops.vehicles.find((v) => v.vehicleName === PROGRAM)).toEqual(viewer.vehicles[0]);
+  });
+
+  it('answers rule 14.2 over the held NAV the caller may read: the shares of the Exposure tab, beside the ranges of config', async () => {
+    for (const who of ['viewer.one', 'deal.three']) {
+      const view = await pacingFor(who);
+      const summary = await get(who, '/api/v1/analytics/summary', (body) =>
+        analyticsSummary.parse(body),
+      );
+      expect(view.exposure.base).toBe('held_nav');
+      expect(view.exposure.activePositions).toBe(summary.activeInvestments);
+      expect(view.exposure.dimensions.map((d) => d.dimension)).toEqual([...EXPOSURE_DIMENSIONS]);
+      for (const cut of view.exposure.dimensions) {
+        const buckets = summary.exposures[cut.dimension];
+        const ranges = config.exposure.ranges[cut.dimension];
+        const held = buckets.reduce((sum, b) => (b.nav === null ? sum : sum.plus(b.nav)), D('0'));
+        expect(D(view.exposure.heldNav!).eq(held), who).toBe(true);
+        for (const bucket of buckets) {
+          const line = cut.lines.find((l) => l.key === bucket.key)!;
+          expect(line, bucket.key).toMatchObject({
+            label: bucket.label,
+            amount: bucket.nav,
+            share: bucket.navShare,
+          });
+        }
+        // Every code with a range has a line; nothing held there is a line of zero.
+        for (const [code, range] of Object.entries(ranges)) {
+          const line = cut.lines.find((l) => l.key === code)!;
+          expect(line.reason, code).toBeNull();
+          expect(D(line.low ?? '0').eq(range.low ?? '0')).toBe(true);
+          expect(D(line.high ?? '1').eq(range.high ?? '1')).toBe(true);
+          const share = D(line.share!);
+          const status =
+            range.low !== null && share.lt(range.low)
+              ? 'below'
+              : range.high !== null && share.gt(range.high)
+                ? 'above'
+                : 'within';
+          expect(line.status, code).toBe(status);
+        }
+        // A bucket config gives no range shows its share alone (the seeded book has one by sector).
+        const unranged = cut.lines.filter((l) => !(l.key in ranges));
+        if (cut.dimension === 'sector') expect(unranged.length).toBeGreaterThan(0);
+        for (const line of unranged)
+          expect(line).toMatchObject({ status: null, low: null, high: null, reason: 'no_range' });
+        expect(cut.outOfRange).toBe(
+          cut.lines.filter((l) => l.status === 'below' || l.status === 'above').length,
+        );
+        if (cut.dimension === 'sector') expect(cut.outOfRange).toBeGreaterThan(0);
+        const amounts = cut.lines.map((l) => (l.amount === null ? -1 : Number(l.amount)));
+        expect(amounts).toEqual([...amounts].sort((a, b) => b - a));
+      }
+    }
+  });
+
+  it('builds the base only from the positions the caller may read, and tells a reader outside a wall nothing a reader inside is not told (SEC-5.3)', async () => {
+    const raw = async (who: string): Promise<{ body: unknown; view: PacingView }> => {
+      const res = await h
+        .http()
+        .get(`/api/v1/analytics/pacing?asOf=${h.dataset.asOf}`)
+        .set('authorization', h.as(who))
+        .expect(200);
+      return { body: res.body, view: pacingView.parse(res.body) };
+    };
+    const outside = await raw('viewer.one');
+    const inside = await raw('deal.three');
+    expect(outside.view.exposure.activePositions).toBe(inside.view.exposure.activePositions - 1);
+    expect(D(outside.view.exposure.heldNav!).lt(inside.view.exposure.heldNav!)).toBe(true);
+    // What a reader outside the wall is not shown changes a flag: the figure is the reader's own.
+    const flagged = (view: PacingView): number =>
+      view.exposure.dimensions.find((d) => d.dimension === 'geography')!.outOfRange;
+    expect(flagged(outside.view)).not.toBe(flagged(inside.view));
+    // A wall never reveals that a record exists: the answer outside has the keys of the answer
+    // inside and no mark of what is left out, on this date or an earlier one.
+    const keysOf = (body: unknown): string[] =>
+      Object.keys((body as { exposure: Record<string, unknown> }).exposure).sort();
+    expect(keysOf(outside.body)).toEqual(['activePositions', 'base', 'dimensions', 'heldNav']);
+    expect(keysOf(outside.body)).toEqual(keysOf(inside.body));
+    expect(JSON.stringify(outside.body)).not.toContain('partial');
+    const earlier = await h
+      .http()
+      .get('/api/v1/analytics/pacing?asOf=2020-12-31')
+      .set('authorization', h.as('viewer.one'))
+      .expect(200);
+    expect(JSON.stringify(earlier.body)).not.toContain('partial');
+  });
+});
+
+describe('GET /analytics/pacing when a commitment sits behind a wall', () => {
+  let h: Harness;
+  let hidden: { id: string; amount: string };
+  beforeAll(async () => {
+    h = await startHarness();
+    const program = h.dataset.vehicles.find((v) => v.name === PROGRAM)!;
+    hidden = h.dataset.commitments.find((c) => c.vehicleId === program.id && c.clientId === null)!;
+    const ops = h.dataset.users.find((u) => u.externalId === 'ops.one')!;
+    const principal: Principal = {
+      userId: ops.id,
+      externalId: ops.externalId,
+      displayName: ops.displayName,
+      roles: [...ops.roles],
+      clientIds: [...ops.clientIds],
+    };
+    const opened = await h.app
+      .get(DbService)
+      .run(principal, 'req-pacing-open', (tx, audit) =>
+        openCommitmentPosition(tx, audit, { id: hidden.id }, '2025-03-31'),
+      );
+    // A wall nobody belongs to: the commitment follows the wall of its position (migration 0025).
+    const wall = '7e000000-0000-4000-8000-000000000043';
+    await h.runtime.db.query(
+      `insert into core.wall (id, name, description) values ('${wall}', 'Project Sandbar Forty Three', 'One fund position')`,
+    );
+    await h.runtime.db.query(
+      `insert into core.walled_record (wall_id, entity, entity_id) values ('${wall}', 'investment', '${opened.investmentId}')`,
+    );
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('leaves the commitment out of every figure and says nothing of it, for every caller outside the wall (SEC-5.3)', async () => {
+    for (const who of ['viewer.one', 'ops.one']) {
+      const res = await h
+        .http()
+        .get(`/api/v1/analytics/pacing?asOf=${h.dataset.asOf}`)
+        .set('authorization', h.as(who))
+        .expect(200);
+      const view = pacingView.parse(res.body);
+      const program = view.vehicles.find((v) => v.vehicleName === PROGRAM)!;
+      const all = h.dataset.commitments.filter(
+        (c) => h.dataset.vehicles.find((v) => v.id === c.vehicleId)?.name === PROGRAM,
+      );
+      expect(program.commitments, who).toBe(all.length - 1);
+      const whole = all.reduce((sum, c) => sum.plus(c.amount), D('0'));
+      expect(
+        D(program.committedAllYears)
+          .plus(program.apart.noVintage.amount)
+          .eq(whole.minus(hidden.amount)),
+      ).toBe(true);
+      expect(JSON.stringify(res.body)).not.toContain(hidden.id);
+      // No mark of what is left out: a reader outside the wall is not told a record exists.
+      expect(JSON.stringify(res.body)).not.toContain('partial');
+    }
+  });
+
+  it('gives the plan of a vehicle only to a reader who reads a commitment of it or is entitled to every client (SEC-5.2)', async () => {
+    const empty = h.dataset.vehicles.find(
+      (v) => !h.dataset.commitments.some((c) => c.vehicleId === v.id),
+    )!;
+    const plans = h.runtime.pacing.plans;
+    plans.push(
+      { vehicle: ACCOUNT, currency: 'USD', years: { '2019': '7000000.00', '2021': '9000000.00' } },
+      { vehicle: empty.name, currency: 'USD', years: { '2020': '5000000.00' } },
+    );
+    try {
+      const read = async (who: string): Promise<{ text: string; view: PacingView }> => {
+        const res = await h
+          .http()
+          .get(`/api/v1/analytics/pacing?asOf=${h.dataset.asOf}`)
+          .set('authorization', h.as(who))
+          .expect(200);
+        return { text: JSON.stringify(res.body), view: pacingView.parse(res.body) };
+      };
+      // A viewer is entitled to no client: neither the account nor its plan is given, and a
+      // planned vehicle the viewer reads nothing of is not listed with a zero it cannot prove.
+      const viewer = await read('viewer.one');
+      expect(viewer.view.vehicles.map((v) => v.vehicleName)).toEqual([PROGRAM]);
+      expect(viewer.text).not.toContain(ACCOUNT);
+      expect(viewer.text).not.toContain('7000000');
+      expect(viewer.text).not.toContain(empty.name);
+      // Operations reads every client: the account beside its plan, and the vehicle with a plan
+      // and nothing committed yet, which is wholly under it.
+      const ops = await read('ops.one');
+      const account = ops.view.vehicles.find((v) => v.vehicleName === ACCOUNT)!;
+      expect(account.hasPlan).toBe(true);
+      expect(account.years.find((y) => y.year === 2019)).toMatchObject({ planned: '7000000' });
+      const planned = ops.view.vehicles.find((v) => v.vehicleName === empty.name)!;
+      expect(planned).toMatchObject({ hasPlan: true, commitments: 0 });
+      expect(planned.total).toMatchObject({ committed: '0', planned: '5000000' });
+      expect(D(planned.total.difference!).eq('-5000000')).toBe(true);
+    } finally {
+      plans.splice(-2);
+    }
+  });
+});
