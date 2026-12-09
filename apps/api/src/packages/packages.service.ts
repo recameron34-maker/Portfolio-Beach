@@ -24,6 +24,7 @@ import type {
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
+  FileNotWritableError,
   buildPackageContent,
   fileLockOf,
   fileRefusalOf,
@@ -31,7 +32,13 @@ import {
   qaPassed,
   runReportQa,
 } from '@pb/report-engine';
-import type { PackageFileRenderer, PackageNotes, QaFinding } from '@pb/report-engine';
+import type {
+  FileLock,
+  PackageFileRenderer,
+  PackageNotes,
+  QaFinding,
+  RenderResult,
+} from '@pb/report-engine';
 import {
   attempt,
   packageCommandRecord,
@@ -427,9 +434,8 @@ export class PackagesService {
   ): Promise<{ code: string; templateVersion: number; sha256: string; bytes: number }[]> {
     const content = reportPackageContent.parse(locked.content);
     const started = performance.now();
-    const rendered = this.renderFile(
+    const rendered = this.writableFile(
       content,
-      this.templates,
       fileLockOf({ version: locked.version, contentHash, approvedAt: approvedAt.toISOString() }),
     );
     const renderMs = Math.round(performance.now() - started);
@@ -480,6 +486,20 @@ export class PackagesService {
         bytes: rendered.bytes.length,
       },
     ];
+  }
+
+  /**
+   * The render of an approval. A cell the workbook cannot hold is a 422 that names the cell and
+   * never its value, and the approval's transaction ends: the package stays In review.
+   */
+  private writableFile(content: ReportPackageContent, lock: FileLock): RenderResult {
+    try {
+      return this.renderFile(content, this.templates, lock);
+    } catch (error) {
+      if (error instanceof FileNotWritableError)
+        throw new ProblemError(422, error.problem, error.message);
+      throw error;
+    }
   }
 
   /**

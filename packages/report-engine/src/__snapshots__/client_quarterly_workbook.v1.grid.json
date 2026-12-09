@@ -97,7 +97,7 @@
     "rows": [
       ["Investment number", "Company", "Ownership (share of vehicle)", "Share of NAV (USD)"],
       ["INV-0101", "Cobalt Reef Holdings", "0.25", "3502862.5"],
-      ["INV-0102", "Juniper Vale Group", "0.25", "2043749.875"],
+      ["INV-0102", "Juniper Vale Group", "0.25", "2043749.88"],
       ["INV-0103", "Saltmarsh Logistics", "0.1", "515000"]
     ]
   },

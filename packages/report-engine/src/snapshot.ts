@@ -8,6 +8,7 @@ import {
   isQuarterEnd,
   lockedNear,
   summarizeFlows,
+  toCents,
   toDecimalString,
 } from '@pb/calc';
 import type { Decimal, TypedCashFlow } from '@pb/calc';
@@ -338,7 +339,9 @@ export function buildPackageSnapshot(request: SnapshotRequest): QaSnapshot {
               clientRef: share.clientRef,
               ref: line.ref,
               ownershipPct: share.ownershipPct,
-              nav: text(D(line.endNav).times(share.ownershipPct)),
+              // Dollars to the cent, rounded half up once, where the figure is written
+              // (decision 0031, D16): the content, its hash and the file hold the same figure.
+              nav: text(toCents(D(line.endNav).times(share.ownershipPct))),
             },
           ],
     ),

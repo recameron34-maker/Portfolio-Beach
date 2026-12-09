@@ -159,7 +159,9 @@ const plainCell: CellWriter = (cell, position, sheet) =>
 const styledCell: CellWriter = (cell, position, sheet) => {
   const reference = cellReference(position);
   const refuse = (what: string): never => {
-    throw new WorkbookError(`Cell ${reference} on sheet ${sheet} ${what}`, 'invalid_input');
+    throw new WorkbookError(`Cell ${reference} on sheet ${sheet} ${what}`, 'invalid_input', {
+      at: { sheet, cell: reference },
+    });
   };
   if (typeof cell !== 'object' || cell === null) {
     return refuse('is not a typed cell (text, number or empty)');

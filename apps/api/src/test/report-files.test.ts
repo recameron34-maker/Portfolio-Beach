@@ -328,6 +328,65 @@ describe('reporting packages: the kept file', () => {
     expect(await keptRows(approved.id)).toHaveLength(1);
   });
 
+  it('a client whose ownership share is not a round number gets its share of NAV to the cent, and a figure the workbook cannot hold ends the approval with a named 422', async () => {
+    // A third, to the eight places the record keeps, on every commitment of the client.
+    const shares = await h.runtime.db.query<{ id: string; pct: string | null }>(
+      'select id, ownership_pct::text as pct from core.lp_commitment where client_id = $1',
+      [clientC],
+    );
+    await h.runtime.db.query(
+      'update core.lp_commitment set ownership_pct = 0.33333333 where client_id = $1',
+      [clientC],
+    );
+    let uneven: ReportPackageDetail;
+    try {
+      // Two quarters back: no package of this client is in progress there.
+      uneven = await inReview('ir.two', clientC, containingQuarterEnd(addMonths(prior, -3)));
+    } finally {
+      for (const share of shares)
+        await h.runtime.db.query(
+          'update core.lp_commitment set ownership_pct = $2::numeric where id = $1',
+          [share.id, share.pct],
+        );
+    }
+    const clientLines = uneven.content?.clientLines ?? [];
+    expect(clientLines.length).toBeGreaterThan(0);
+    for (const line of clientLines) {
+      expect(line.ownershipPct, line.ref).toBe('0.33333333');
+      expect(line.nav, line.ref).toMatch(/^-?\d+(\.\d{1,2})?$/);
+    }
+    expect(uneven.fileRefusal).toBeNull();
+
+    // A figure of more digits than a spreadsheet keeps, written as the database owner.
+    const stored = uneven.content!.clientLines[0]!.nav;
+    const setNav = (nav: string) =>
+      h.runtime.db.query(
+        `update rpt.package set content = jsonb_set(content, '{clientLines,0,nav}', to_jsonb($2::text)) where id = $1`,
+        [uneven.id, nav],
+      );
+    await setNav('4115226.2621810703');
+    const refused = await command('head.one', uneven.id, { command: 'approve' }).expect(422);
+    const problem = problemDetails.parse(refused.body);
+    expect(problem.type).toMatch(/report-file-not-writable$/);
+    // The cell and its sheet are named; the figure is not told.
+    expect(problem.detail).toMatch(/cell D2 on sheet Client share /);
+    expect(problem.detail).not.toMatch(/4115226/);
+    expect(await read('head.one', uneven.id)).toMatchObject({
+      state: 'InReview',
+      contentHash: null,
+      approvedAt: null,
+      files: [],
+    });
+    expect(await keptRows(uneven.id)).toEqual([]);
+
+    // With the content as it was generated, the approval keeps its file.
+    await setNav(stored);
+    const done = await approve(uneven.id);
+    expect(done.state).toBe('Approved');
+    expect(done.files.map((f) => f.code)).toEqual([CODE]);
+    expect(done.fileRefusal).toBeNull();
+  });
+
   it('a reader not entitled to the client, or outside a wall of any position in the package, gets 404 from the detail and the file route', async () => {
     // Investor relations of another client: the package and its file do not exist for them.
     await get('ir.two', `${BASE}/${approved.id}`).expect(404);

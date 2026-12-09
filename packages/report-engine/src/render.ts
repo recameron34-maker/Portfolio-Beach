@@ -1,5 +1,5 @@
 import { quarterOf, yearOf } from '@pb/calc';
-import { writeStyledWorkbook } from '@pb/xlsx';
+import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
 import { bindTemplate } from './bind.js';
 import type { FileContent, FileLock, FileWords } from './bind.js';
 import { CONTENT_VERSION } from './content.js';
@@ -27,6 +27,26 @@ export const FILE_REFUSALS = [
   'template_missing',
 ] as const;
 export type FileRefusal = (typeof FILE_REFUSALS)[number];
+
+/**
+ * A cell of the file holds a value a workbook cannot keep (a figure of more digits than a
+ * spreadsheet keeps exactly, text where a number goes). The message names the cell and its
+ * sheet and never the value; the API and the static preview answer it as a 422 with `problem`.
+ */
+export class FileNotWritableError extends Error {
+  readonly problem = 'report-file-not-writable';
+
+  constructor(
+    public readonly at: { sheet: string; cell: string },
+    options?: { cause?: unknown },
+  ) {
+    super(
+      `The file cannot be made: cell ${at.cell} on sheet ${at.sheet} holds a value a workbook cannot keep as it is stored.`,
+      options,
+    );
+    this.name = 'FileNotWritableError';
+  }
+}
 
 /** A package's content as it is stored: of version 2, or of version 1 with none of the four below. */
 export interface StoredContent extends QaSnapshot {
@@ -140,7 +160,16 @@ export function packageFileRenderer(settings: RenderSettings): PackageFileRender
     const found = templateOf(content, templates);
     if ('refused' in found) return found;
     const { template, fileContent } = found;
-    const bytes = writeStyledWorkbook(bindTemplate(template, fileContent, lock, settings));
+    const workbook = bindTemplate(template, fileContent, lock, settings);
+    let bytes: Uint8Array;
+    try {
+      bytes = writeStyledWorkbook(workbook);
+    } catch (error) {
+      // A cell the writer refuses is the content's, and is told by its place alone.
+      if (error instanceof WorkbookError && error.at !== undefined)
+        throw new FileNotWritableError(error.at, { cause: error });
+      throw error;
+    }
     if (bytes.length > settings.maxBytes) return { refused: 'too_large' };
     return {
       fileName: fileNameOf(fileContent, lock, template.format),

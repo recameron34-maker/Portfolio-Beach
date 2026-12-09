@@ -41,6 +41,7 @@ export { workbookGeometry } from './geometry.js';
 export type { GeometryCell, SheetGeometry, TableGeometry, WorkbookGeometry } from './geometry.js';
 export {
   FILE_REFUSALS,
+  FileNotWritableError,
   XLSX_MEDIA_TYPE,
   fileLockOf,
   fileRefusalOf,

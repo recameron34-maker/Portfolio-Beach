@@ -26,6 +26,7 @@ import type {
   ReportPackageRow,
 } from '@pb/contracts';
 import {
+  FileNotWritableError,
   buildPackageContent,
   fileLockOf,
   fileRefusalOf,
@@ -792,7 +793,15 @@ export const reportPackageCommandRoute = defineSimRoute({
         );
       // The hash and the file come first: a render that throws leaves the package In review.
       const contentHash = await sha256Hex(canonicalJson(sim.content));
-      const files = await renderFiles(sim, contentHash, now);
+      let files: SimReportFile[];
+      try {
+        files = await renderFiles(sim, contentHash, now);
+      } catch (error) {
+        // As the API: a cell the workbook cannot hold is a 422 naming the cell, never its value.
+        if (error instanceof FileNotWritableError)
+          return problem(422, error.problem, error.message, { instance, simulated: true });
+        throw error;
+      }
       sim.contentHash = contentHash;
       sim.files = files;
       sim.reviewer = personOf(req.actor);

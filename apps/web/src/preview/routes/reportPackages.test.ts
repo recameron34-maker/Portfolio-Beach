@@ -1799,6 +1799,30 @@ describe('reporting packages in the preview: the file of an approval', () => {
     expect((await send(f, 'ir.one', 'GET', filePath(draft.id))).status).toBe(404);
   });
 
+  it('answers a 422 naming the cell, and never its value, for a figure the workbook cannot hold, and leaves the package In review', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await inReview(f, draft.id);
+    const sim = state.reportPackages.get(draft.id);
+    const line = sim?.content?.clientLines[0];
+    if (sim === undefined || line === undefined) throw new Error('no client line to change');
+    // The share to the cent, as the snapshot writes it (decision 0031, D16).
+    for (const c of sim.content?.clientLines ?? []) expect(c.nav).toMatch(/^-?\d+(\.\d{1,2})?$/);
+    const stored = line.nav;
+    // More digits than a spreadsheet keeps exactly, put into the stored content.
+    line.nav = '4115226.2621810703';
+    const refused = await command(f, 'head.one', draft.id, { command: 'approve' });
+    expect(refused.status).toBe(422);
+    const problem = problemOf(refused);
+    expect(problem.code).toBe('report-file-not-writable');
+    expect(problem.detail).toMatch(/cell D2 on sheet Client share /);
+    expect(problem.detail).not.toMatch(/4115226/);
+    expect(sim).toMatchObject({ state: 'InReview', contentHash: null, files: [] });
+    line.nav = stored;
+    const d = await run(f, 'head.one', draft.id, { command: 'approve' });
+    expect(d.files).toHaveLength(1);
+  });
+
   it('hides a package that holds a position behind a wall, and its file, from an entitled reader outside the wall', async () => {
     const { f, state } = session();
     const draft = await started(f, 'ir.two', clientC, period);

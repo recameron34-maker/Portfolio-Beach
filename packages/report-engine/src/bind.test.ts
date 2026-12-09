@@ -152,7 +152,7 @@ describe('bindTemplate', () => {
         text('INV-0102', 'text'),
         text('Juniper Vale Group', 'text'),
         { t: 'number', v: '0.25', style: 'percent' },
-        money('2043749.875'),
+        money('2043749.88'),
       ],
       [
         text('INV-0103', 'text'),

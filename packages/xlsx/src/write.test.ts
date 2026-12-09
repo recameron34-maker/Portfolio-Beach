@@ -325,6 +325,8 @@ describe('writeStyledWorkbook', () => {
       expect(error.code, bad).toBe('invalid_input');
       expect(error.message, bad).toContain('Cell C2 on sheet Figures');
       expect(error.message, bad).toContain('15 digits');
+      // The place is told apart from the message, so a caller can name it and nothing else.
+      expect(error.at, bad).toEqual({ sheet: 'Figures', cell: 'C2' });
     }
   });
 

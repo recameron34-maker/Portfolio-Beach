@@ -90,7 +90,7 @@ export const FIXED_CONTENT: PackageContent = {
   footnotes: [{ ref: 'INV-0102', code: 'stale_valuation' }],
   clientLines: [
     { clientRef: 'CLIENT-HL', ref: 'INV-0101', ownershipPct: '0.25', nav: '3502862.5' },
-    { clientRef: 'CLIENT-HL', ref: 'INV-0102', ownershipPct: '0.25', nav: '2043749.875' },
+    { clientRef: 'CLIENT-HL', ref: 'INV-0102', ownershipPct: '0.25', nav: '2043749.88' },
     { clientRef: 'CLIENT-HL', ref: 'INV-0103', ownershipPct: '0.1', nav: '515000' },
   ],
   priorRelease: null,
@@ -198,7 +198,7 @@ export const CHANGED_CONTENT: PackageContent = {
   footnotes: [],
   clientLines: [
     { clientRef: 'CLIENT-HL', ref: 'INV-0101', ownershipPct: '0.25', nav: '3102333.65' },
-    { clientRef: 'CLIENT-HL', ref: 'INV-0102', ownershipPct: '0.25', nav: '2290499.9375' },
+    { clientRef: 'CLIENT-HL', ref: 'INV-0102', ownershipPct: '0.25', nav: '2290499.94' },
     { clientRef: 'CLIENT-HL', ref: 'INV-0104', ownershipPct: '0.1', nav: '281000' },
     { clientRef: 'CLIENT-HL', ref: 'INV-0105', ownershipPct: '0.1', nav: '330000' },
   ],
