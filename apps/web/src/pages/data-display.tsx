@@ -4,6 +4,7 @@ import { codeWords } from '../components/plain-words.js';
 import type { CheckRow } from '../components/ui.js';
 import { plural } from '../lib/format.js';
 import { withoutReferences } from '../lib/references.js';
+import { isSuggestionBasis, SOURCE_LABEL } from './valuations/source-labels.js';
 
 /*
  * What the data and admin pages show in words: the data checks, a configuration name, a setting's
@@ -130,12 +131,42 @@ export function settingText(text: string): string {
     .join('; ');
 }
 
-/** A setting's value in words: a taxonomy code it holds is said by its label (docs/06 section 6). */
+/** Words inside a sentence: a small first letter, unless the first word is in capitals ("NAV"). */
+function inSentence(words: string): string {
+  const first = words.split(' ')[0] ?? '';
+  return first.length > 1 && first === first.toUpperCase()
+    ? words
+    : words.charAt(0).toLowerCase() + words.slice(1);
+}
+
+/** A field of a template, "{lockedPeriodEnd}", which the app fills in when it writes the sentence. */
+const TEMPLATE_FIELD = /\{([A-Za-z][A-Za-z0-9]*)\}/g;
+
+/**
+ * A template with each field in words: "valuation of {lockedPeriodEnd}" reads "valuation of the
+ * locked period end". Display only: the template and every sentence written from it are unchanged.
+ */
+function templateWords(text: string): string {
+  return text.replace(
+    TEMPLATE_FIELD,
+    (_field, name: string) => `the ${inSentence(nameWords(name))}`,
+  );
+}
+
+/**
+ * A setting's value in words: a taxonomy code it holds is said by its label (docs/06 section 6), a
+ * template's fields in words, and an order of the valuation suggestions' sources by the labels the
+ * valuations pages use, joined by "then" since one label holds a comma.
+ */
 function plainValue(value: unknown): string {
   if (value === null || value === undefined) return '';
-  if (typeof value === 'string') return codeWords(settingText(value));
+  if (typeof value === 'string') return templateWords(codeWords(settingText(value)));
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'number') return String(value);
+  if (Array.isArray(value) && value.length > 0 && value.every(isSuggestionBasis))
+    return value
+      .map((basis, i) => (i === 0 ? SOURCE_LABEL[basis] : inSentence(SOURCE_LABEL[basis])))
+      .join(', then ');
   if (Array.isArray(value)) return value.map(plainValue).join(', ');
   return '';
 }

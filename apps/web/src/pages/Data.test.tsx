@@ -192,6 +192,50 @@ describe('Data dictionary', () => {
     ]);
   });
 
+  it('says the order of the sources of a valuation suggestion in the words the valuations pages use', () => {
+    const valuationSuggestions = {
+      _note: 'sourceOrder is the order the sources are tried in.',
+      sourceOrder: ['capital_account_balance', 'sponsor_equity_value', 'held_multiple'],
+      contributionsTolerancePct: 0.02,
+    };
+    // One label holds a comma, so "then" joins them; a list of anything else keeps its commas.
+    expect(
+      dictionaryLines('valuationSuggestions', valuationSuggestions).map((l) => [l.name, l.value]),
+    ).toEqual([
+      ['Valuation suggestions', ''],
+      [
+        'Source order',
+        'Capital account statement, then sponsor report, then sponsor report, multiple held',
+      ],
+      ['Contributions tolerance percent', '0.02'],
+    ]);
+    expect(dictionaryLines('order', ['capital_account_balance', 'other'])[0]?.value).toBe(
+      'capital_account_balance, other',
+    );
+  });
+
+  it('says each field of a template in words and leaves the rest of the sentence as written', () => {
+    const reporting = {
+      staleValuationFootnote:
+        'Carried at the latest Locked valuation of {lockedPeriodEnd}; no Locked mark for {periodEnd}.',
+      packageNotes: {
+        stale_valuation: 'Carried at the mark of {markDate}, rolled forward for cash flows since.',
+      },
+    };
+    expect(dictionaryLines('reporting', reporting).map((l) => [l.name, l.value])).toEqual([
+      ['Reporting', ''],
+      [
+        'Stale valuation footnote',
+        'Carried at the latest Locked valuation of the locked period end; no Locked mark for the period end.',
+      ],
+      ['Package notes', ''],
+      [
+        'Stale valuation',
+        'Carried at the mark of the mark date, rolled forward for cash flows since.',
+      ],
+    ]);
+  });
+
   it('reads as words: no configuration name, no file, no raw object', async () => {
     mockApi({
       '/api/v1/data-dictionary': ok({ source: 'config/definitions.json', definitions }),
