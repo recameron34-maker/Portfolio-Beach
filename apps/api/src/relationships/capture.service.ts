@@ -10,6 +10,7 @@ import {
   messagePage,
   normalizeSubject,
   promptRef,
+  quotesMessage,
   redact,
   summaryProblem,
   zeroRedactionCounts,
@@ -309,7 +310,16 @@ export class CaptureService {
         skipped.excluded += 1;
         continue;
       }
-      const problem = summaryProblem(summary);
+      // A summary that repeats the message is the message: refused whatever the model did (rule 4).
+      const problem =
+        summaryProblem(summary) ??
+        (quotesMessage(
+          summary,
+          [message.subject, message.body, subject.text, body.text],
+          settings.quote,
+        )
+          ? 'quoted'
+          : null);
       if (problem !== null) {
         this.logger.warn(
           { request_id: requestId, prompt_id: ref.promptId, refused: problem },

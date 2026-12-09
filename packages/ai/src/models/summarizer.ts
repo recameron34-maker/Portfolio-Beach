@@ -9,6 +9,7 @@ import { REDACTION_KINDS, redact } from '../redact.js';
  * prototype model behind the mock client. The prototype answers the recorded summary of the
  * message named by `message_key` in the metadata block and never reads the message, so no
  * instruction inside a message can move it; a real model replaces it behind the same prompt id.
+ * What keeps a message out of the stored summary whatever the model does is quotesMessage below.
  */
 
 /** What the model answers for a message that is mainly personal or sensitive: nothing is stored. */
@@ -53,6 +54,45 @@ export function summaryProblem(summary: string): SummaryProblem | null {
   const { counts } = redact(summary);
   if (REDACTION_KINDS.some((kind) => counts[kind] > 0)) return 'identifier';
   return null;
+}
+
+/** What makes a summary a repeat of its message. Both numbers come from config (rule 9). */
+export interface QuoteLimits {
+  /** A sentence of the message of at least this many characters, found whole in the summary. */
+  sentenceChars: number;
+  /** This many words of the message in a row, found in the summary in the same order. */
+  runWords: number;
+}
+
+const squash = (text: string): string => text.toLowerCase().replace(/\s+/g, ' ').trim();
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const runsOf = (words: readonly string[], length: number): string[] =>
+  words
+    .slice(0, Math.max(0, words.length - length + 1))
+    .map((_, i) => words.slice(i, i + length).join(' '));
+
+/**
+ * True when a summary repeats its message instead of describing it (rule 4: the summary is
+ * stored, the message never is). Case, spacing and, for the run of words, punctuation are set
+ * aside. The caller passes the subject and the body, as received and as redacted, since the model
+ * read the redacted text. Nothing here depends on the model: one that answers its input, or is
+ * talked into it by the message, is refused by this check and not by the prompt.
+ */
+export function quotesMessage(
+  summary: string,
+  sources: readonly string[],
+  limits: QuoteLimits,
+): boolean {
+  const flat = squash(summary);
+  const runs = new Set(runsOf(wordsOf(summary), limits.runWords));
+  return sources.some(
+    (source) =>
+      source
+        .split(/(?<=[.?!])\s+|\n+/)
+        .map(squash)
+        .some((sentence) => sentence.length >= limits.sentenceChars && flat.includes(sentence)) ||
+      runsOf(wordsOf(source), limits.runWords).some((run) => runs.has(run)),
+  );
 }
 
 export type SummarizeFn = (input: string) => InteractionSummary;

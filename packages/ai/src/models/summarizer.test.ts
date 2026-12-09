@@ -9,6 +9,7 @@ import {
   interactionSummarySchema,
   messagePage,
   normalizeSubject,
+  quotesMessage,
   summaryProblem,
 } from './summarizer.js';
 
@@ -75,5 +76,35 @@ describe('the normalized subject', () => {
     expect(normalizeSubject('RE: Fw:  Annual Meeting  date ')).toBe('annual meeting date');
     expect(normalizeSubject('annual meeting date')).toBe('annual meeting date');
     expect(normalizeSubject('Re: ')).toBe('');
+  });
+});
+
+describe('a summary that repeats its message (rule 4)', () => {
+  const limits = { sentenceChars: 25, runWords: 12 };
+  const subject = 'Annual meeting: save the date';
+  const body =
+    'Dear Ines,\n\nWe are pleased to invite you to the annual meeting. It will take place in the second week of June, with a dinner the evening before.\n\nKind regards';
+  const quotes = (summary: string): boolean => quotesMessage(summary, [subject, body], limits);
+
+  it('refuses the message itself, one sentence of it and a subject line of that length', () => {
+    expect(quotes(messagePage(subject, body))).toBe(true);
+    expect(quotes('We are pleased to invite you to the annual meeting.')).toBe(true);
+    expect(quotes('They wrote: we are pleased to invite you  to the ANNUAL meeting. End.')).toBe(
+      true,
+    );
+    expect(quotes('The subject was annual meeting: save the date, they said.')).toBe(true);
+  });
+
+  it('refuses a long run of the message words whatever the punctuation between them', () => {
+    expect(
+      quotes('It will take place, in the second week of June with a dinner the evening after.'),
+    ).toBe(true);
+  });
+
+  it('passes a summary in its own words that shares a date phrase with the message', () => {
+    expect(quotes('The sponsor invited us to its annual meeting in the second week of June.')).toBe(
+      false,
+    );
+    expect(quotes('Kind regards')).toBe(false);
   });
 });

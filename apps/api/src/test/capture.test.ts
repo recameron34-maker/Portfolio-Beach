@@ -5,7 +5,7 @@ import { FixedClock, ProductionGuardError, assertProductionSafe } from '@pb/adap
 import type { Adapter, AdapterSet, MailMessage, Principal } from '@pb/adapters';
 import { FixtureMailSource } from '@pb/adapters/mocks';
 import type { MockAiClient } from '@pb/adapters/mocks';
-import { fixtureSummarizer, normalizeSubject, promptRef } from '@pb/ai';
+import { fixtureSummarizer, normalizeSubject, parseInput, promptRef } from '@pb/ai';
 import { BUSINESS_SCHEMAS } from '@pb/db';
 import { CAPTURED_MAIL_SCENARIOS, SEEDED_SUMMARY_SOURCE, messageKey } from '@pb/synthetic';
 import type { MailScenario } from '@pb/synthetic';
@@ -20,13 +20,16 @@ import type { Harness } from './harness.js';
 
 /*
  * Mail capture (docs/04 M6, docs/handoff/spec-relationships.md). One harness: a run in which the
- * model fails with the whole input in its error, then a good run, both through a logger that
- * keeps every line, so the scans below read what the two runs really wrote.
+ * model fails with the whole input in its error, two in which it answers the message itself (all
+ * of it, then one sentence of it), then a good run, all through a logger that keeps every line,
+ * so the scans below read what the runs really wrote.
  */
 describe('mail capture', () => {
   let h: Harness;
   let service: CaptureService;
   let failedRun: CaptureResult;
+  let echoRun: CaptureResult;
+  let sentenceRun: CaptureResult;
   let firstRun: CaptureResult;
   const logLines: string[] = [];
   const modelInputs: string[] = [];
@@ -117,6 +120,16 @@ describe('mail capture', () => {
       throw new Error(`model failure: ${input}`);
     });
     failedRun = await service.capture(principal('deal.one'), 'req-capture-failed');
+    // A model that reads the message and answers it back: the page whole, then its longest sentence.
+    const pageOf = (input: string): string => parseInput(input).pages[0]!;
+    ai.register('interaction_summary', (input: string) => ({ summary: pageOf(input) }));
+    echoRun = await service.capture(principal('deal.one'), 'req-capture-echo');
+    ai.register('interaction_summary', (input: string) => ({
+      summary: pageOf(input)
+        .split(/(?<=[.?!])\s+|\n+/)
+        .reduce((longest, sentence) => (sentence.length > longest.length ? sentence : longest)),
+    }));
+    sentenceRun = await service.capture(principal('deal.one'), 'req-capture-sentence');
     ai.register('interaction_summary', (input: string) => {
       modelInputs.push(input);
       return summarize(input);
@@ -147,6 +160,17 @@ describe('mail capture', () => {
     });
   });
 
+  it('refuses a summary that is the message, or a sentence of it, and stores nothing (rule 4)', () => {
+    // Every message in scope, the personal one included: an echo is never the answer SKIP.
+    for (const run of [echoRun, sentenceRun]) {
+      expect(run).toMatchObject({ read: 13, captured: 0 });
+      expect(run.skipped.failed).toBe(CAPTURED_MAIL_SCENARIOS.length + 1);
+    }
+    const refused = logLines.filter((line) => line.includes('the summary was refused'));
+    expect(refused).toHaveLength(2 * (CAPTURED_MAIL_SCENARIOS.length + 1));
+    for (const line of refused) expect(line).toContain('"refused":"quoted"');
+  });
+
   it('no raw body reaches the database', async () => {
     const columns = await h.runtime.db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_schema = 'rel' and table_name like 'interaction%'",
@@ -172,6 +196,8 @@ describe('mail capture', () => {
   it('no raw body reaches a log', () => {
     const logged = logLines.join('');
     expect(logged).toContain('req-capture-failed');
+    expect(logged).toContain('req-capture-echo');
+    expect(logged).toContain('req-capture-sentence');
     expect(logged).toContain('req-capture-first');
     for (const text of rawTexts()) expect(logged, text).not.toContain(text);
     for (const m of h.mailbox.messages) {

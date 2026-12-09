@@ -123,8 +123,10 @@ export {
   interactionSummarySchema,
   messagePage,
   normalizeSubject,
+  quotesMessage,
   summaryProblem,
   type InteractionSummary,
+  type QuoteLimits,
   type SummarizeFn,
   type SummaryProblem,
 } from './models/summarizer.js';
