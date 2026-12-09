@@ -143,17 +143,23 @@ export const READ_MATRIX: Record<string, Row> = {
   // system actor, the auditor and the platform admin included. The fixture holds one completed
   // key of operations and one pending key of the deal team.
   'ops.idempotency_key': row(0, 1, 1, 0, 0, 0, 0, 0, 0),
-  // Reporting packages and their QA findings (migration 0019, SEC-5.2): client data. The roles
-  // that read every client read both packages; investor relations (A) reads client Alpha's and
-  // its two findings; a viewer and a platform admin read none; the system actor reads both,
-  // because it runs the QA step.
-  'rpt.package': row(0, 2, 2, 2, 1, 0, 2, 2, 2),
-  'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 3, 3),
-  // Their history reads like every history table: operations, approvers and the auditor, and
-  // nobody else. A package's history holds every snapshot it ever showed, so investor relations
-  // entitled to the client, who read the package itself, do not read its past images, and
-  // neither does the deal team. One image per insert: two packages and three findings.
-  'rpt.package_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  // Reporting packages and their QA findings (migration 0019, SEC-5.2): client data, and from
+  // migration 0026 under the walls of the positions a package holds (SEC-5.3). Four packages:
+  // client Alpha's and client Beta's, each holding the open position; a second of client Alpha
+  // that also holds the walled position, with one finding; and a Draft of client Alpha with no
+  // content. The roles that read every client read the three with no walled line; investor
+  // relations (A), entitled to Alpha, reads Alpha's first package and the Draft and not the one
+  // with the walled line; the wall member and the system actor, which runs the QA step, read
+  // all four. A viewer and a platform admin read none. Findings follow their package.
+  'rpt.package': row(0, 3, 3, 3, 2, 0, 3, 4, 4),
+  'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 4, 4),
+  // Their history is read by operations, approvers and the auditor, and nobody else. A
+  // package's history holds every snapshot it ever showed, so investor relations entitled to
+  // the client, who read the package itself, do not read its past images, and neither does the
+  // deal team. One image per insert: four packages and four findings. The history is no wider
+  // than the table (migration 0026): the image of the package with the walled line, and of its
+  // finding, stay inside the wall, and none of the three history readers is inside it.
+  'rpt.package_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   'rpt.qa_result_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The underwritten base cases (migration 0021) follow their position: everyone reads the case
   // of the open investment and its two plan points; the two cases of the walled investment (one
@@ -623,6 +629,14 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'move the reporting package of client Beta on',
     sql: "update rpt.package set label = 'preliminary' where id = 'c0000000-0000-4000-8000-000000000002'",
     allowed: ['operations', 'approver', 'service'],
+  },
+  {
+    name: 'move the reporting package that holds a walled position on',
+    sql: "update rpt.package set label = 'preliminary' where id = 'c0000000-0000-4000-8000-000000000006'",
+    // A person who cannot read a package cannot move it (migration 0026): operations, the
+    // approver and investor relations (A) are outside the wall, and the wall member is deal
+    // team, which moves no package.
+    allowed: ['service'],
   },
   {
     name: 'record a QA finding on the package of client Alpha',

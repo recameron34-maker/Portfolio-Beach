@@ -28,8 +28,10 @@ import type { AppRole } from '../roles.js';
  * suggestion that one replaced; the position of a pooled commitment (migration 0025): a second
  * fund of the same sponsor, a credit fund, with the company that stands for it, a walled fund
  * position in it, the pooled commitment that names that position, and one notice and one cash
- * flow keyed by that commitment, so all four must stay inside the wall. Loaded as the owner,
- * outside RLS.
+ * flow keyed by that commitment, so all four must stay inside the wall; the wall on reading a
+ * package (migration 0026): the two packages each hold the open position, a third of client
+ * Alpha holds the walled position too, with one finding, and a Draft has no content. Loaded as
+ * the owner, outside RLS.
  */
 export const ids = {
   users: {
@@ -126,6 +128,12 @@ export const ids = {
   qaResultFailedA: 'c0000000-0000-4000-8000-000000000003',
   qaResultPassedA: 'c0000000-0000-4000-8000-000000000004',
   qaResultB: 'c0000000-0000-4000-8000-000000000005',
+  // The wall on reading a package (migration 0026): a package of client Alpha that holds the
+  // open and the walled position, with one finding on the walled line, and a Draft of client
+  // Alpha that has no content yet.
+  packageWalledA: 'c0000000-0000-4000-8000-000000000006',
+  qaResultWalledA: 'c0000000-0000-4000-8000-000000000007',
+  packageDraftA: 'c0000000-0000-4000-8000-000000000008',
   /** A second notice on the open investment with no ticket yet, so a ticket can be drafted on it. */
   capitalNoticeOpenDistribution: 'b0000000-0000-4000-8000-00000000001a',
   // The review fixes (migration 0014): a quarter-end exception about each change request (CR-QE-01),
@@ -361,12 +369,15 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.changeRequestOpen}', '${ids.investment1}', 'change_type.add_on_acquisition', '2024-08-15', 'Add-on acquisition of a regional competitor closed', null, '${u.dealTeam}', 'Submitted'),
       ('${ids.changeRequestWalled}', '${ids.investmentWalled}', 'change_type.recapitalization', '2024-08-20', 'Dividend recapitalization completed', '${u.operations}', '${u.wallMember}', 'Routed');
     insert into rpt.package (id, client_id, period_end, as_of, basis, label, state, prepared_by, content) values
-      ('${ids.packageA}', '${ids.clientA}', '2024-06-30', '2024-08-09', 'gross', 'final', 'QAFailed', '${u.investorRelationsA}', '{"lines": []}'),
-      ('${ids.packageB}', '${ids.clientB}', '2024-06-30', '2024-08-09', 'gross', 'final', 'Generated', '${u.operations}', '{"lines": []}');
+      ('${ids.packageA}', '${ids.clientA}', '2024-06-30', '2024-08-09', 'gross', 'final', 'QAFailed', '${u.investorRelationsA}', '{"lines": [{"ref": "INV-0001"}]}'),
+      ('${ids.packageB}', '${ids.clientB}', '2024-06-30', '2024-08-09', 'gross', 'final', 'Generated', '${u.operations}', '{"lines": [{"ref": "INV-0001"}]}'),
+      ('${ids.packageWalledA}', '${ids.clientA}', '2024-03-31', '2024-05-10', 'gross', 'final', 'QAPassed', '${u.wallMember}', '{"lines": [{"ref": "INV-0001"}, {"ref": "INV-0002"}]}'),
+      ('${ids.packageDraftA}', '${ids.clientA}', '2023-12-31', '2024-02-09', 'gross', 'preliminary', 'Draft', '${u.investorRelationsA}', null);
     insert into rpt.qa_result (id, package_id, run_no, rule, entity_ref, expected, actual, passed, detail) values
       ('${ids.qaResultFailedA}', '${ids.packageA}', 1, 'QA-RF-01', 'INV-0001', '120', '121.01', false, 'Begin NAV, flows and the gain or loss do not roll forward to the end NAV.'),
       ('${ids.qaResultPassedA}', '${ids.packageA}', 1, 'QA-RDY-01', 'INV-0001', null, '121.01', true, 'The position has an end NAV.'),
-      ('${ids.qaResultB}', '${ids.packageB}', 1, 'QA-RDY-01', 'INV-0001', null, '80.5', true, 'The position has an end NAV.');
+      ('${ids.qaResultB}', '${ids.packageB}', 1, 'QA-RDY-01', 'INV-0001', null, '80.5', true, 'The position has an end NAV.'),
+      ('${ids.qaResultWalledA}', '${ids.packageWalledA}', 1, 'QA-RDY-01', 'INV-0002', null, '64.25', true, 'The position has an end NAV.');
     insert into ops.data_exception (id, source, entity, entity_id, rule_id, expected, actual, severity, state) values
       ('${ids.exceptionOpenChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestOpen}', 'CR-QE-01', 'Applied by 2024-09-30', 'Submitted', 'exception_severity.medium', 'open'),
       ('${ids.exceptionWalledChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestWalled}', 'CR-QE-01', 'Applied by 2024-09-30', 'Routed', 'exception_severity.medium', 'open');
