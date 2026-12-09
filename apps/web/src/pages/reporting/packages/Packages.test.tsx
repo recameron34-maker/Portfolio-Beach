@@ -218,15 +218,17 @@ describe('the client packages list', () => {
     expect(screen.queryByRole('table', { name: 'Client packages' })).not.toBeInTheDocument();
   });
 
-  it('says plainly when every package is released, and counts one waiting in the singular', async () => {
+  it('says plainly when every package the reader can see is released, and counts one waiting in the singular', async () => {
     const released = packageRowFixture({
       id: PKG_ID.released,
       state: 'Released',
       releasedAt: '2025-08-20T16:00:00.000Z',
     });
+    // The list holds only the packages of the clients the reader reads (SEC-5.2), so the line
+    // claims no more than those: a package the reader cannot see may still be waiting.
     open(['deal_team'], { [PACKAGES]: ok(packageListFixture([released])) });
     expect(await screen.findByTestId('package-count', {}, TIMEOUT)).toHaveTextContent(
-      /^1 package shown; every package is released\.$/,
+      /^1 package shown; every package you can see is released\.$/,
     );
     cleanup();
     vi.restoreAllMocks();
