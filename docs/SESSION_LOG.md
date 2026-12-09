@@ -2278,3 +2278,17 @@ Built by the build workflow on `pb/37-weekly-files` from `docs/handoff/spec-repo
 - S38 and groups B to F, H and I of the specification are not built.
 - The pull request adds about 9,600 lines (about 3,900 of code, 3,000 of tests, 2,600 of snapshots, fixtures and the template file), far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
 - The demo artifact is Version 27, from `main` at `cbcfb35`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
+
+### Session 26 (2026-12-09): issue 48, the demo walked as a visitor sees it, one fix (branch `pb/48-demo-walk`)
+
+The walk signed in as every persona at 1440 and 390 pixels on the preview built from `main` at `e2a1003` (Session 25 is on `pb/37-word-and-deck`, so this entry takes 26). One adversarial review followed; its findings and what was done:
+
+- Should fix, real, fixed (`71a8c8b`): the Data dictionary showed the IC condition task's Workstream as the code `diligence_workstream.legal`. A setting's value now goes through `codeWords`, so it reads "Legal"; the new case in `apps/web/src/pages/Data.test.tsx` failed first. Display only.
+- Should fix, real: the walk's remedies for Monitoring at Q2 2025 (count promoted figures as received, or seed expected rows) are struck. They would count reports not on file (rule 10) or break the guided step that generates expected documents and its probe check. The board works to its documented rules (`apps/api/src/monitoring/board.ts`); nothing changed.
+- Should fix, real: Documents empty until Index documents is the first step of the guided walk-through and of the probe, and both empty states say why. Dropped; the preview stays unindexed.
+- Minor, real: direct loans are settled (CLAUDE.md section 4, decision 0027 D17): the demo keeps them until the credit stage is designed. Not an open question.
+- Minor, real, out of scope: `/reporting/disclosures` lists "Footnotes added on their own when a valuation is stale." under "Not built yet", though packages already add that footnote. Left for the branch that owns reporting: describe what M19 still owes, those footnotes worded from the versioned disclosure library.
+
+Gates on the final code (`git merge origin/main`: already up to date): `pnpm typecheck` and `pnpm lint` clean; `pnpm exec vitest run --project web` 169 files, 1,944 passed; the preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`) and its probe 256 passed, 0 failed, 0 skipped (`PW_CHROMIUM_PATH` set to the sandbox's Chromium); `bash scripts/check-style.sh` and `pnpm check:employer-data` OK. The whole browser suite runs in the pull request's checks.
+
+Found and left: the Data dictionary still shows Valuation suggestions > Source order as identifiers. The words live in `SOURCE_LABEL` in the valuations page module and one label holds a comma, so the fix is two places: move the map to a shared module and join the order with "then". The same page shows a footnote template's fields in braces (`{lockedPeriodEnd}`); say each field in words when the dictionary shows a template.
