@@ -23,6 +23,7 @@
     "@pb/contracts": "workspace:*",
     "@pb/docx": "workspace:*",
     "@pb/pdf": "workspace:*",
+    "@pb/pptx": "workspace:*",
     "@pb/report-engine": "workspace:*",
     "@pb/validation": "workspace:*",
     "@pb/workflows": "workspace:*",

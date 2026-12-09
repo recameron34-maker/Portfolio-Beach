@@ -6,6 +6,8 @@ import { DocumentError, readDocumentLayout } from '@pb/docx';
 import type { DocumentLayout, LayoutParagraph, LayoutTable } from '@pb/docx';
 import { PdfError, readPdf } from '@pb/pdf';
 import type { PdfDocument, PdfPage } from '@pb/pdf';
+import { DeckError, EMU_PER_POINT, readDeckLayout, TEXT_INSET, textSizeOf } from '@pb/pptx';
+import type { DeckLayout, Extent, LayoutShape, LayoutSlide } from '@pb/pptx';
 import { columnLetters, readWorkbook, WorkbookError } from '@pb/xlsx';
 import type { Workbook, WorkbookSheet } from '@pb/xlsx';
 import { describeActionError } from '../../../app/mutations.js';
@@ -23,7 +25,10 @@ import { browserInflate, browserInflateRaw } from '../../../lib/inflate.js';
  * runs of text the reader gives, each at the place and size the file gives it; the rules a PDF
  * reader draws between them are not read back. A Word document's blocks are shown in the file's
  * order, each cell and paragraph as the text the file holds; the page it would print on is not
- * drawn.
+ * drawn. A deck's slide is drawn at scale from the shapes the reader gives: each rectangle with
+ * the fill the file states and each text box with its text, at the offset and with the extent
+ * the file gives it; the font the deck names is not loaded, so a box keeps its text inside its
+ * own frame whatever font the screen has.
  */
 
 /** Words a reader meets in the panel. */
@@ -36,12 +41,16 @@ export const UNREADABLE_PDF = 'This file could not be read back, so its pages ca
 export const DOCUMENT_READ_BACK_NOTE =
   'Read back from the file: its headings, paragraphs and tables, in the order the file holds them.';
 export const UNREADABLE_DOCUMENT = 'This file could not be read back, so its text cannot be shown.';
+export const SLIDES_READ_BACK_NOTE =
+  'Read back from the file: the boxes and the text of each slide, where the file places them.';
+export const UNREADABLE_DECK = 'This file could not be read back, so its slides cannot be shown.';
 
 /** What a kept file holds, by its format. */
 type Inside =
   | { kind: 'workbook'; workbook: Workbook }
   | { kind: 'pdf'; document: PdfDocument }
-  | { kind: 'document'; layout: DocumentLayout };
+  | { kind: 'document'; layout: DocumentLayout }
+  | { kind: 'deck'; layout: DeckLayout };
 
 /**
  * The file's sheets, read from the bytes the file route answers. A kept file never changes, and
@@ -54,18 +63,16 @@ function fileInsideQuery(
 ) {
   return queryOptions({
     queryKey: ['report-file', ownerId, file.code, file.sha256],
-    queryFn: async (): Promise<Inside> =>
-      file.format === 'pdf'
-        ? { kind: 'pdf', document: await readPdf(await read(), { inflate: browserInflate }) }
-        : file.format === 'docx'
-          ? {
-              kind: 'document',
-              layout: await readDocumentLayout(await read(), { inflateRaw: browserInflateRaw }),
-            }
-          : {
-              kind: 'workbook',
-              workbook: await readWorkbook(await read(), { inflateRaw: browserInflateRaw }),
-            },
+    queryFn: async (): Promise<Inside> => {
+      const bytes = await read();
+      const zip = { inflateRaw: browserInflateRaw };
+      if (file.format === 'pdf')
+        return { kind: 'pdf', document: await readPdf(bytes, { inflate: browserInflate }) };
+      if (file.format === 'docx')
+        return { kind: 'document', layout: await readDocumentLayout(bytes, zip) };
+      if (file.format === 'pptx') return { kind: 'deck', layout: await readDeckLayout(bytes, zip) };
+      return { kind: 'workbook', workbook: await readWorkbook(bytes, zip) };
+    },
     staleTime: Infinity,
     retry: false,
   });
@@ -76,6 +83,7 @@ function insideProblemWords(error: unknown): string {
   if (error instanceof DocumentError) return `${UNREADABLE_DOCUMENT} Reason: ${error.message}`;
   if (error instanceof WorkbookError) return `${UNREADABLE_FILE} Reason: ${error.message}`;
   if (error instanceof PdfError) return `${UNREADABLE_PDF} Reason: ${error.message}`;
+  if (error instanceof DeckError) return `${UNREADABLE_DECK} Reason: ${error.message}`;
   return `The file could not be fetched. ${describeActionError(error)}`;
 }
 
@@ -158,6 +166,125 @@ function PageSheet({ page, fileName }: { page: PdfPage; fileName: string }): Rea
             </text>
           ),
         )}
+      </svg>
+    </TableWrap>
+  );
+}
+
+/** A measure of a slide in points, the unit the page draws in: the file stores English Metric Units. */
+const points = (emu: number): number => place(emu / EMU_PER_POINT);
+
+/** A colour the file states, as the page writes one. */
+const colourOf = (hex: string | null): string | undefined => (hex === null ? undefined : `#${hex}`);
+
+/** The size body text has in a deck, for a paragraph that names none of the closed list. */
+const BODY_POINTS = textSizeOf('body') / 100;
+/** A line of a text box takes its size and a fifth; its baseline sits four fifths down the line. */
+const LINE = 1.2;
+const BASELINE = 0.8;
+const INSET = { x: TEXT_INSET.x / EMU_PER_POINT, y: TEXT_INSET.y / EMU_PER_POINT };
+
+/** Where a shape stands on its slide, in points. */
+interface Frame {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The text of one box: a line per paragraph, set left, centred or right as the file says and
+ * top, middle or bottom in the box's height. The box is a frame of its own, so text wider than
+ * it on this screen's font stops at the box's edge and never runs over the shape beside it.
+ */
+function SlideText({ shape, frame }: { shape: LayoutShape; frame: Frame }): ReactNode {
+  // A line is as tall as its largest run asks; a paragraph that names no size reads as body text.
+  const sizes = shape.paragraphs.map((paragraph) => {
+    const named = paragraph.runs.map((run) => (run.size === null ? 0 : textSizeOf(run.size) / 100));
+    return Math.max(0, ...named) || BODY_POINTS;
+  });
+  const height = sizes.reduce((sum, size) => sum + size * LINE, 0);
+  const first =
+    shape.anchor === 'middle'
+      ? (frame.height - height) / 2
+      : shape.anchor === 'bottom'
+        ? frame.height - INSET.y - height
+        : INSET.y;
+  return (
+    <svg data-shape={shape.name} {...frame}>
+      {shape.paragraphs.map((paragraph, i) => {
+        if (paragraph.text === '') return null;
+        const size = sizes[i] ?? BODY_POINTS;
+        const above = sizes.slice(0, i).reduce((sum, each) => sum + each * LINE, 0);
+        const y = first + above + size * LINE * BASELINE;
+        const [x, anchor] =
+          paragraph.align === 'right'
+            ? ([frame.width - INSET.x, 'end'] as const)
+            : paragraph.align === 'center'
+              ? ([frame.width / 2, 'middle'] as const)
+              : ([INSET.x, 'start'] as const);
+        return (
+          // A box's paragraphs never move: the paragraph's place is its key, and a run's its own.
+          <text key={i} x={place(x)} y={place(y)} fontSize={size} textAnchor={anchor}>
+            {paragraph.runs.map((run, r) => (
+              <tspan key={r} fontWeight={run.bold ? 600 : 400} fill={colourOf(run.color)}>
+                {run.text}
+              </tspan>
+            ))}
+          </text>
+        );
+      })}
+    </svg>
+  );
+}
+
+/**
+ * One slide as the file holds it, at scale: every rectangle and text box at its own offset and
+ * with its own extent, in drawing order, on a sheet of the slide's proportions. A shape that
+ * states no frame, or is neither of the two, is not drawn. A narrow screen scrolls the slide
+ * sideways (the frame around it does) instead of shrinking its text past reading.
+ */
+function SlideSheet({
+  slide,
+  size,
+  number,
+  fileName,
+}: {
+  slide: LayoutSlide;
+  size: Extent;
+  number: number;
+  fileName: string;
+}): ReactNode {
+  return (
+    <TableWrap label={`Slide ${number}`}>
+      <svg
+        className="pb-pkg-page pb-pkg-slide"
+        role="group"
+        aria-label={`Slide ${number} of ${fileName}`}
+        viewBox={`0 0 ${points(size.width)} ${points(size.height)}`}
+      >
+        {slide.shapes.map((shape) => {
+          if (shape.offset === null || shape.extent === null) return null;
+          const frame: Frame = {
+            x: points(shape.offset.x),
+            y: points(shape.offset.y),
+            width: points(shape.extent.width),
+            height: points(shape.extent.height),
+          };
+          // A shape's id is unique on its slide.
+          if (shape.kind === 'rectangle')
+            return (
+              <rect
+                key={shape.id}
+                data-shape={shape.name}
+                {...frame}
+                fill={colourOf(shape.fill) ?? 'none'}
+              />
+            );
+          if (shape.kind === 'textBox')
+            return <SlideText key={shape.id} shape={shape} frame={frame} />;
+          return null;
+        })}
       </svg>
     </TableWrap>
   );
@@ -360,10 +487,29 @@ function Parts({
   );
 }
 
-/** The sheets of a workbook or the pages of a PDF, a tab each; the blocks of a Word document, one after another. */
+/** The sheets of a workbook, the pages of a PDF or the slides of a deck, a tab each; the blocks of a Word document, one after another. */
 function InsideParts({ inside, fileName }: { inside: Inside; fileName: string }): ReactNode {
   if (inside.kind === 'document')
     return <DocumentBlocks layout={inside.layout} fileName={fileName} />;
+  if (inside.kind === 'deck') {
+    const { slides, size } = inside.layout;
+    return (
+      <Parts
+        label={`Slides of ${fileName}`}
+        note={SLIDES_READ_BACK_NOTE}
+        // A deck that states no size has no slide that can be drawn at scale.
+        names={size === null ? [] : slides.map((_, i) => `Slide ${i + 1}`)}
+        none={size === null ? 'The file states no size for its slides' : 'The file holds no slide'}
+      >
+        {(index) => {
+          const slide = slides[index];
+          return slide === undefined || size === null ? null : (
+            <SlideSheet slide={slide} size={size} number={index + 1} fileName={fileName} />
+          );
+        }}
+      </Parts>
+    );
+  }
   if (inside.kind === 'pdf') {
     const { pages } = inside.document;
     return (

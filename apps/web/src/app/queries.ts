@@ -42,6 +42,7 @@ import {
   watchlist,
   weeklyReport,
   PDF_MEDIA_TYPE,
+  DECK_MEDIA_TYPE,
   DOCUMENT_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
 } from '@pb/contracts';
@@ -368,7 +369,11 @@ export async function fetchPackageFile(
       : `?${new URLSearchParams({ vehicle: file.vehicleRef }).toString()}`;
   const res = await fetchRaw(
     `/api/v1/report-packages/${encodeURIComponent(id)}/files/${encodeURIComponent(file.code)}${query}`,
-    file.format === 'docx' ? DOCUMENT_MEDIA_TYPE : WORKBOOK_MEDIA_TYPE,
+    file.format === 'docx'
+      ? DOCUMENT_MEDIA_TYPE
+      : file.format === 'pptx'
+        ? DECK_MEDIA_TYPE
+        : WORKBOOK_MEDIA_TYPE,
   );
   return reportFileBytes.parse(new Uint8Array(await res.arrayBuffer()));
 }

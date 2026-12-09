@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { DOCUMENT_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
+import { DECK_MEDIA_TYPE, DOCUMENT_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
 import type { ReportPackageDetail, ReportPackageLine } from '@pb/contracts';
 import type { MockRoutes } from '../../../test/api-mock.js';
 import { failing, mockApi, ok, okBytes } from '../../../test/api-mock.js';
@@ -1016,6 +1016,54 @@ describe('the files of a reporting package', () => {
       .mock.calls.find(([input]) => typeof input === 'string' && input.endsWith(second));
     expect(new Headers(call?.[1]?.headers).get('accept')).toBe(DOCUMENT_MEDIA_TYPE);
     // Nothing of another file was read for it.
+    expect(sentTo(filePath(detail.id))).toBe(false);
+  });
+
+  it('lists the summary deck of the package as a PowerPoint deck, with Download and Look inside, and reads it at its own address', async () => {
+    const deck = packageFileFixture({
+      code: 'client_summary_deck',
+      format: 'pptx',
+      title: 'Quarterly summary',
+      fileName: '2025-q2-gross-v1.pptx',
+      mediaType: DECK_MEDIA_TYPE,
+      sha256: 'fedcba9876543210'.repeat(4),
+    });
+    const detail = approved({ state: 'Released', files: [FILE, deck] });
+    const address = `${detailPath(detail.id)}/files/client_summary_deck`;
+    const bytes = new Uint8Array([80, 75, 3, 4, 7]);
+    const created: Blob[] = [];
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: (blob: Blob) => {
+        created.push(blob);
+        return 'blob:package-file';
+      },
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push(this.download);
+    });
+    open(detail, { [address]: okBytes(bytes, DECK_MEDIA_TYPE) });
+    const rows = within(await screen.findByTestId('package-files')).getAllByTestId('package-file');
+    expect(rows.map((row) => row.querySelector('.pb-pkg-file-title')?.textContent)).toEqual([
+      'Quarterly report',
+      'Quarterly summary',
+    ]);
+    const row = rows[1]!;
+    expect(row).toHaveTextContent('PowerPoint deck');
+    expect(row).toHaveTextContent('2025-q2-gross-v1.pptx');
+    expect(within(row).getByRole('button', { name: 'Look inside' })).toBeEnabled();
+    await userEvent.click(within(row).getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(clicked).toEqual(['2025-q2-gross-v1.pptx']));
+    expect(created[0]?.type).toBe(DECK_MEDIA_TYPE);
+    const call = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.find(([input]) => typeof input === 'string' && input.endsWith(address));
+    expect(new Headers(call?.[1]?.headers).get('accept')).toBe(DECK_MEDIA_TYPE);
+    // Nothing of the workbook was read for it.
     expect(sentTo(filePath(detail.id))).toBe(false);
   });
 

@@ -24,6 +24,7 @@ import { accountingExports, failingPackageCase, generateDataset } from '@pb/synt
 import { readsRegister } from '@pb/workflows';
 import { readPdf } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
+import { EMU_PER_POINT, readDeckLayout } from '@pb/pptx';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { keyFor } from './preview-plan.mjs';
@@ -3425,6 +3426,28 @@ async function blocksOf(bytes) {
     return { blocks: [], problem: error instanceof Error ? error.message : String(error) };
   }
 }
+const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+/** A kept deck read back with the product's own reader: its slides, or why it will not read. */
+async function slidesOf(bytes) {
+  try {
+    const layout = await readDeckLayout(bytes, { inflateRaw: nodeInflateRaw });
+    return { slides: layout.slides, size: layout.size, problem: '' };
+  } catch (error) {
+    return {
+      slides: [],
+      size: null,
+      problem: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+/** The shape a slide names `name`, and the rows of its table: each the shapes named `row.<n>.<part>`. */
+const shapeNamed = (slide, name) => slide.shapes.find((shape) => shape.name === name);
+const slideRows = (slide) => {
+  const rows = [];
+  for (let n = 1; shapeNamed(slide, `row.${n}.1`) !== undefined; n += 1)
+    rows.push((part) => shapeNamed(slide, `row.${n}.${part}`));
+  return rows;
+};
 /** The first table of a document after the paragraph that reads `heading`, each row as the text of its cells. */
 const tableUnder = (blocks, heading) => {
   const at = blocks.findIndex((b) => b.kind === 'paragraph' && b.text === heading);
@@ -3510,11 +3533,11 @@ const openingWrong = wrongFiguresOf(openingPackage?.content, opening.sheets);
 const openingVehicles =
   openingPackage?.content?.names === undefined ? [] : contentVehicles(openingPackage.content);
 check(
-  'packages: the opening package has its workbook, whose bytes read back with every figure the string the package stores, inside reporting.fileMaxBytes, and a Word document for each vehicle of its content',
+  'packages: the opening package has its workbook, whose bytes read back with every figure the string the package stores, inside reporting.fileMaxBytes, its summary deck, and a Word document for each vehicle of its content',
   openingVehicles.length > 0 &&
     isDeepStrictEqual(
       openingPackage?.files?.map((f) => [f.format, f.vehicleRef]),
-      [['xlsx', null], ...openingVehicles.map((v) => ['docx', v.ref])],
+      [['xlsx', null], ['pptx', null], ...openingVehicles.map((v) => ['docx', v.ref])],
     ) &&
     openingPackage.fileRefusal === null &&
     openingAnswer.status === 200 &&
@@ -3535,7 +3558,7 @@ check(
 // vehicle's place, and it reads back holding that vehicle's lines and no other's, each figure
 // the package's own to the cent.
 const openingDocuments = [];
-for (const file of (openingPackage?.files ?? []).slice(1)) {
+for (const file of (openingPackage?.files ?? []).filter((f) => f.format === 'docx')) {
   const vehicle = openingVehicles.find((v) => v.ref === file.vehicleRef);
   const answer = await fileOf(
     'ops.one',
@@ -3598,6 +3621,58 @@ check(
     )
     .join('; '),
 );
+// The summary deck (decision 0031, "As built: S23"): one for the package, of no vehicle. Its
+// slides read back with a row for every position, in the content's order, each End NAV the
+// package's own figure to the cent, and a bar that is the line's share of the largest one.
+const deckFile = openingPackage?.files?.find((f) => f.format === 'pptx');
+const deckPath = `${PACKAGES}/${openingId}/files/${deckFile?.code}`;
+const deckAnswer = await fileOf('ops.one', deckPath, PPTX);
+const deck = await slidesOf(deckAnswer.bytes);
+const titleOf = (slide) => slide.shapes[0]?.text ?? '';
+const navRows = deck.slides
+  .filter((slide) => titleOf(slide) === 'End NAV by position')
+  .flatMap(slideRows);
+const deckLines = openingPackage?.content?.lines ?? [];
+const largestNav = deckLines.reduce(
+  (largest, l) => (l.endNav !== null && Number(l.endNav) > largest ? Number(l.endNav) : largest),
+  0,
+);
+const barsWrong = navRows.flatMap((row, i) => {
+  const line = deckLines[i];
+  const track = row('track')?.extent?.width ?? -1;
+  const bar = row('bar')?.extent?.width ?? -1;
+  // The engine rounds the share in decimal arithmetic; a float here is within a unit of it.
+  const share = line?.endNav === null || largestNav === 0 ? 0 : Number(line?.endNav) / largestNav;
+  const expected = share > 0 ? share * track : 0;
+  return track > 0 && Math.abs(bar - expected) <= 1 ? [] : [`${line?.ref}: ${bar} of ${track}`];
+});
+check(
+  'packages: the summary deck is answered under its name with the size and SHA-256 the package lists, and reads back with a row for every position in order, each End NAV the figure the package stores to the cent and each bar the share of the largest; with a vehicle in the query there is no file, and a viewer is refused',
+  deckFile?.title === 'Quarterly summary' &&
+    deckAnswer.status === 200 &&
+    deckAnswer.simulated &&
+    deckAnswer.mediaType === PPTX &&
+    deckAnswer.disposition === `attachment; filename="${deckFile.fileName}"` &&
+    deckAnswer.bytes.length === deckFile.bytes &&
+    deckAnswer.bytes.length <= definitions.reporting.fileMaxBytes &&
+    createHash('sha256').update(deckAnswer.bytes).digest('hex') === deckFile.sha256 &&
+    deck.problem === '' &&
+    titleOf(deck.slides[0] ?? { shapes: [] }) === deckFile.title &&
+    deckLines.length > 0 &&
+    isDeepStrictEqual(
+      navRows.map((row) => [row('1')?.text, row('4')?.text]),
+      deckLines.map((l) => [
+        l.ref,
+        l.endNav === null ? missingValue : pdfFigure(l.endNav, 'money'),
+      ]),
+    ) &&
+    barsWrong.length === 0 &&
+    (await fileOf('ops.one', `${deckPath}?vehicle=1`, PPTX)).status === 404 &&
+    (await fileOf('viewer.one', deckPath, PPTX)).status === 403,
+  deck.problem !== ''
+    ? deck.problem
+    : `${deckFile?.fileName}, ${deckAnswer.bytes.length} bytes; ${deck.slides.map(titleOf).join(', ')}; ${navRows.length} rows; bars wrong: ${oneLine(JSON.stringify(barsWrong.slice(0, 2)))}`,
+);
 await switchTo(preparer);
 await page.goto(`${origin}/#/reporting/packages`);
 // The first click of the reporting area reaches a file: the list's one row, then its Files card.
@@ -3620,9 +3695,70 @@ check(
     ),
   `${new URL(page.url()).hash}; ${(await workbookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}`,
 );
-// Under the workbook, a Word document for each vehicle, with no click: named by the vehicle, and
+// Under the workbook, the summary deck: Look inside draws each slide at scale, a tab per slide,
+// every rectangle and text box of the same bytes at the place and with the size the file gives.
+const deckRow = openingFileRows.nth(1);
+await deckRow.getByRole('button', { name: 'Look inside' }).click();
+const deckInside = deckRow.getByTestId('file-inside');
+await deckInside.getByRole('tab').first().waitFor();
+const slideTabs = await deckInside.getByRole('tab').allInnerTexts();
+const inPoints = (emu) => Math.round((emu / EMU_PER_POINT) * 1000) / 1000;
+/** What the page draws of one slide, and what the file holds of it, shape for shape. */
+const drawnSlides = [];
+for (const [i, slide] of deck.slides.entries()) {
+  await deckInside.getByRole('tab', { name: `Slide ${i + 1}`, exact: true }).click();
+  const sheet = deckInside.getByRole('group', { name: `Slide ${i + 1} of ${deckFile?.fileName}` });
+  await sheet.waitFor();
+  drawnSlides.push({
+    drawn: await sheet.evaluate((svg) => ({
+      box: svg.getAttribute('viewBox'),
+      shapes: [...svg.querySelectorAll('[data-shape]')].map((shape) => [
+        shape.getAttribute('data-shape'),
+        shape.tagName.toLowerCase() === 'rect' ? 'rectangle' : 'textBox',
+        ...['x', 'y', 'width', 'height'].map((a) => Number(shape.getAttribute(a))),
+        shape.tagName.toLowerCase() === 'rect'
+          ? (shape.getAttribute('fill') ?? '')
+          : [...shape.querySelectorAll('text')].map((text) => text.textContent ?? '').join('\n'),
+      ]),
+    })),
+    held: {
+      box: `0 0 ${inPoints(deck.size?.width ?? 0)} ${inPoints(deck.size?.height ?? 0)}`,
+      shapes: slide.shapes.map((shape) => [
+        shape.name,
+        shape.kind,
+        inPoints(shape.offset?.x ?? 0),
+        inPoints(shape.offset?.y ?? 0),
+        inPoints(shape.extent?.width ?? 0),
+        inPoints(shape.extent?.height ?? 0),
+        shape.kind === 'rectangle'
+          ? `#${shape.fill}`
+          : shape.paragraphs
+              .map((paragraph) => paragraph.text)
+              .filter((text) => text !== '')
+              .join('\n'),
+      ]),
+    },
+  });
+}
+const slidesWrong = drawnSlides.flatMap(({ drawn, held }, i) =>
+  isDeepStrictEqual(drawn, held) ? [] : [`slide ${i + 1}`],
+);
+check(
+  'packages: the Files card lists the summary deck under the workbook as a PowerPoint deck, and Look inside draws each slide at scale: a tab per slide, every rectangle and text box of the same bytes at its own offset and extent, with its fill or its text',
+  (await deckRow.locator('.pb-pkg-file-title').innerText()) === deckFile?.title &&
+    (await deckRow.innerText()).includes('PowerPoint deck') &&
+    deck.slides.length >= 3 &&
+    isDeepStrictEqual(
+      slideTabs,
+      deck.slides.map((_, i) => `Slide ${i + 1}`),
+    ) &&
+    drawnSlides.every(({ drawn }) => drawn.shapes.length > 0) &&
+    slidesWrong.length === 0,
+  `${slideTabs.join(', ')}; ${drawnSlides.map(({ drawn }) => drawn.shapes.length).join(', ')} shapes; wrong: ${slidesWrong.join(', ') || 'none'}`,
+);
+// Under the deck, a Word document for each vehicle, with no click: named by the vehicle, and
 // Look inside draws its headings and the rows of its tables as the same bytes hold them.
-const documentRow = openingFileRows.nth(1);
+const documentRow = openingFileRows.nth(2);
 await documentRow.getByRole('button', { name: 'Look inside' }).click();
 const documentInside = documentRow.getByTestId('file-inside');
 await documentInside.getByRole('table', { name: 'Positions' }).waitFor();
@@ -3635,7 +3771,7 @@ const documentRows = await documentInside
     rows.map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent ?? '')),
   );
 check(
-  'packages: the Files card lists a Word document for each vehicle under the workbook, by the name of the vehicle, and Look inside draws the headings and the table rows of the same bytes on the page',
+  'packages: the Files card lists a Word document for each vehicle under the workbook and the deck, by the name of the vehicle, and Look inside draws the headings and the table rows of the same bytes on the page',
   isDeepStrictEqual(
     fileTitles,
     openingPackage.files.map((f) =>
@@ -3975,7 +4111,9 @@ const fileHash = createHash('sha256').update(fileAnswer.bytes).digest('hex');
 check(
   'packages: the file route answers the workbook the approval kept, under its name, with the size and SHA-256 the package lists, inside reporting.fileMaxBytes',
   approvedPackage?.files?.[0]?.vehicleRef === null &&
-    approvedPackage.files.slice(1).every((f) => f.format === 'docx' && f.vehicleRef !== null) &&
+    approvedPackage.files[1]?.format === 'pptx' &&
+    approvedPackage.files[1].vehicleRef === null &&
+    approvedPackage.files.slice(2).every((f) => f.format === 'docx' && f.vehicleRef !== null) &&
     fileAnswer.status === 200 &&
     fileAnswer.simulated &&
     fileAnswer.mediaType === WORKBOOK &&
@@ -4007,7 +4145,7 @@ check(
     : `${fileSheets.map((s) => `${s.name} ${s.rows.length}`).join(', ')}; wrong: ${oneLine(JSON.stringify(wrongFigures.slice(0, 2)))}`,
 );
 const filesCard = page.getByTestId('package-files');
-// The workbook is the first file listed; the documents of the vehicles follow it.
+// The workbook is the first file listed; the deck and the documents of the vehicles follow it.
 await filesCard.getByRole('button', { name: 'Look inside' }).first().click();
 const fileInside = filesCard.getByTestId('file-inside');
 await fileInside.waitFor();

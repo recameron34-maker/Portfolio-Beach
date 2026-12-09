@@ -232,6 +232,11 @@
   fill: var(--pb-text);
   font-family: var(--pb-font-ui);
 }
+/* A deck's slide as the file holds it, at scale: the sheet of a page, as wide as a slide reads
+   at. The fills and the colours of its text are the file's own. */
+.pb-pkg-slide {
+  max-width: 960px;
+}
 /* A Word document as the file holds it: its title and section headings in the page's own type,
    a step under the card's heading, and its tables at their own width with the blocks spaced by
    the page, never by the file's empty paragraphs. */
