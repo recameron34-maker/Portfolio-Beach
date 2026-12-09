@@ -814,6 +814,33 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
     for (const text of [...sources, page, lost]) expect(text).not.toMatch(/mark-(tile|bar)/);
   });
 
+  it('sets the same stamp before the name on every brochure sheet, where no bars are drawn any more', () => {
+    const css = readFileSync(join(site, 'brochures', 'brochure.css'), 'utf8');
+    // The bars were three gradients on a square before the name.
+    expect(css).not.toMatch(/mark-(tile|bar)|\.wordmark::before|gradient/);
+    // The stamp's box is the room the bars took; the drawing is a third larger, so its paper,
+    // three quarters of the box, is as wide as that room.
+    expect(/\.wordmark > \.mark \{([^}]*)\}/.exec(css)?.[1]?.trim().split(/;\s*/)).toEqual([
+      'flex: none',
+      'width: 12pt',
+      'height: 12pt',
+      'transform: scale(calc(4 / 3))',
+      '',
+    ]);
+    // The templates draw no mark themselves: the script sets one before each name, each with
+    // an id of its own in the document.
+    const script = readFileSync(join(site, 'scripts', 'make-brochures.mjs'), 'utf8');
+    expect(script).toContain("querySelectorAll('.wordmark')");
+    expect(script).toContain('stampInline(16, `brochure-${i + 1}`)');
+    for (const file of readdirSync(join(site, 'brochures')).filter((f) => f.endsWith('.html'))) {
+      const sheets = readFileSync(join(site, 'brochures', file), 'utf8');
+      expect(sheets, file).not.toMatch(/<svg\b/);
+      expect(sheets.split('<span class="wordmark">').length - 1, file).toBe(
+        sheets.split('<section class="page').length - 1,
+      );
+    }
+  });
+
   it('fails the build when the web app has no stamp to read', () => {
     expect(() => iconHrefIn('<html><head></head></html>')).toThrow(/0 tab icon links/);
     expect(() => iconHrefIn('<link rel="icon" href="favicon.ico" />')).toThrow(
