@@ -57,7 +57,10 @@ not say a contact follows the wall of a deal, and it does not: a contact belongs
 A summary could still give a walled deal away, so capture refuses any message whose subject or
 body names a walled deal or the company of a walled position of that sponsor: nothing is stored
 and the answer counts it under the same reason as every other excluded message, so the count
-does not confirm the wall. No client data is read, so client entitlement does not arise.
+does not confirm the wall. A walled sponsor is kept the same way: a message with a participant
+who is a contact the person cannot see, or one that names a walled sponsor or one of its people
+under another sponsor, is excluded (decision 0032, point 7). No client data is read, so client
+entitlement does not arise.
 
 ## 4. Rules that hold
 
@@ -94,7 +97,10 @@ does not confirm the wall. No client data is read, so client entitlement does no
   the interaction to the deal and reading it inside the wall, which needs deal links first.
 - A skipped message leaves no row. Reason: minimization. Cost: it is read again on the next run.
 - A failed or refused summary stores nothing for that message. Reason: never a half record.
-- `source_message_id` is the adapter's id as given. Reason: docs/03, and removal needs it.
+- A summary that repeats its message (a whole sentence, or a run of its words; limits in config)
+  is refused whatever the model answered. Reason: rule 4 must not rest on the model.
+- `source_message_id` is the adapter's id as given, and the port requires that id to be the same
+  in every mailbox that holds the message. Reason: docs/03, and removal needs it.
 - Capture never creates a contact. Reason: SEC-13.1 limits scope to known sponsor contacts.
 - The prototype summarizer answers a recorded summary by message key and never reads the body.
   Reason: decision 0012's pattern, so no instruction inside a message can move it.
