@@ -2244,3 +2244,37 @@ Built by the build workflow on `pb/43-pipeline-pacing`, one builder after anothe
 - The branch is one pull request of about 5,600 changed lines (about 4,900 without the golden file), far past the target of about 800. It is one commit a slice, to be read commit by commit; it was not split into four.
 - Left by decision 0033: a forecast of calls, distributions and NAV; a plan kept as a record with edits and approval; position sizing targets. Not built in Phase 5: the relationship score, warm paths and cooling alerts, the coverage map and AGM calendar, a fund commitment deal's close, the generators and the background check.
 - The demo artifact is not republished by this session; the built folder is `apps/web/dist-preview`.
+
+### Session 24 (2026-12-09): report files, Group G: the weekly report is issued and kept, with its workbook and its PDF (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-weekly-files` from `docs/handoff/spec-report-files.md`, one builder a slice, then one adversarial review, its fixes and this close, with `main` (pull request 44) merged in (`77979a5`). Synthetic data only.
+
+**What changed, slice by slice**
+
+- S35 (`446d5f7`, `c6d1310`, `7b923e8`, `8334fa1`): migration 0029, `rpt.weekly_issue` (`docs/18` section 23): operations issue the weekly report of a date, and the issue keeps its content unchanged; the API, the preview and the Reporting page issue one and open one.
+- S36 (`bd26420`, `fe86c09`, `0d2b090`): the `weekly_workbook` template, its tokens and its renderer; the workbook is made and kept at the issue, with Download and Look inside on the issue's page.
+- S37 (`9dff432`, `25b8969`, `1d6bf0b`, `9c7d33c`, `0b2333a`): migration 0030, a kept file may be a PDF; the PDF binder with its page, geometry reader and locks; the `weekly_pdf` template; both files made at the issue; the preview opens on an issue.
+
+**The review's findings**
+
+- Blocking, real, fixed (`edc3af3`): an issue and its files ignored client entitlement for a notice read through a client-directed commitment. The content now lists those commitments; row-level security, the API and the preview show an issue only to whoever reads each one, and the guard refuses a notice whose commitment is not listed (SEC-5.2, SEC-5.4).
+- Should fix, real, fixed (`daa2b5d`): a flagged pooled IRR printed the placeholder where the page says "NM". The content carries the word from `config/definitions.json` and both files print it.
+- Should fix, real, fixed (`fbe2bbc`): the PDF printed every stored decimal. Its binder now rounds half up, in decimal arithmetic, to two places; the content and the workbook keep every stored digit.
+- Should fix, real, fixed in part (`eb5c665`): a name the PDF cannot write is refused with a sentence that names the position and counts rows under the header. The issue is still refused whole (a 422, as in Group A): see Open.
+- Found by the gates (`2be0437`): the readiness test's list of templates lacked `weekly_pdf`.
+
+**Gates, on the merged tree**
+
+- `pnpm typecheck` and `pnpm lint` clean.
+- `pnpm exec vitest run`: 341 files, 7,103 passed and 1 failed (the readiness expectation above); once fixed, `apps/api/src/test/api.test.ts` passed alone (26 tests). The whole run was not repeated.
+- `pnpm test:rls` 2,231 passed; `pnpm test:workflows` 397 passed; `pnpm check:classification` OK, 1,123 columns; `pnpm openapi:generate` 102 paths, the tree clean after it.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 256 passed, 0 failed, 0 skipped.
+- `e2e/report-packages.spec.ts`: 1 passed. `bash scripts/check-style.sh` OK over 1,410 files; `pnpm check:employer-data` OK over 1,411.
+- Not run: `pnpm test:calc` (`packages/calc` did not change), the whole browser suite, `pnpm check:dependencies` and `pnpm check:infra`.
+
+**Open**
+
+- An issue kept with its workbook when the PDF alone cannot be written needs a stored reason for the Files card; until then one such name blocks every issue that names it (decision 0031, "As built: Group G").
+- S38 and groups B to F, H and I of the specification are not built.
+- The pull request adds about 9,600 lines (about 3,900 of code, 3,000 of tests, 2,600 of snapshots, fixtures and the template file), far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
+- The demo artifact is Version 27, from `main` at `cbcfb35`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.

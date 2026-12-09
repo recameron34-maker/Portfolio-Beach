@@ -696,19 +696,29 @@ test('the packages journey: a failing package is started, overridden with a reas
     const pdfBytes = await readFile(await pdfDownload.path());
     expect(pdfBytes.length).toBe(pdf.bytes);
     expect(createHash('sha256').update(pdfBytes).digest('hex')).toBe(pdf.sha256);
-    // Read back, the PDF prints the NAV the issue stores digit for digit, its whole part in
-    // groups of three, and Look inside draws the same pages on the page.
+    // Read back, the PDF prints the amount invested the issue stores digit for digit, its whole
+    // part in groups of three, and Look inside draws the same pages on the page. The amount
+    // invested is the figure every run has: the pooled NAV is null, and prints no figure, once a
+    // journey before this one has closed a deal into a position with no Locked valuation (rule
+    // 10), which is the order the whole suite runs in. Where the issue stores a NAV, it is read
+    // back the same way.
     const read = await readPdf(pdfBytes, { inflate: nodeInflate });
-    const [whole = '', cents = ''] = (issued.report.summary.nav ?? '').split('.');
-    const groups: string[] = [];
-    for (let end = whole.length; end > 0; end -= 3)
-      groups.unshift(whole.slice(Math.max(0, end - 3), end));
-    const nav = `${groups.join(',')}.${cents}`;
-    expect(read.pages.flatMap((p) => p.runs.map((run) => run.text))).toContain(nav);
+    const grouped = (figure: string): string => {
+      const [whole = '', cents = ''] = figure.split('.');
+      const groups: string[] = [];
+      for (let end = whole.length; end > 0; end -= 3)
+        groups.unshift(whole.slice(Math.max(0, end - 3), end));
+      return `${groups.join(',')}.${cents}`;
+    };
+    const printed = read.pages.flatMap((p) => p.runs.map((run) => run.text));
+    const { invested, nav } = issued.report.summary;
+    if (invested === null) throw new Error('an issue of held positions stores the amount invested');
+    expect(printed).toContain(grouped(invested));
+    if (nav !== null) expect(printed).toContain(grouped(nav));
     await pdfRow.getByRole('button', { name: 'Look inside' }).click();
     await expect(pdfRow.getByTestId('file-inside').getByRole('tab')).toHaveCount(read.pageCount);
     await expect(pdfRow.getByRole('group', { name: `Page 1 of ${pdf.fileName}` })).toContainText(
-      nav,
+      grouped(invested),
     );
   });
 });
