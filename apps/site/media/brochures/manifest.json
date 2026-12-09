@@ -7,7 +7,7 @@
       "file": "portfolio-beach-product-overview.pdf",
       "cover": "product-overview.webp",
       "pages": 3,
-      "bytes": 2717212
+      "bytes": 2759122
     },
     {
       "name": "controls-and-security",
@@ -16,7 +16,7 @@
       "file": "portfolio-beach-controls-and-security.pdf",
       "cover": "controls-and-security.webp",
       "pages": 2,
-      "bytes": 853992
+      "bytes": 884885
     },
     {
       "name": "analytics-and-monitoring",
@@ -25,7 +25,7 @@
       "file": "portfolio-beach-analytics-and-monitoring.pdf",
       "cover": "analytics-and-monitoring.webp",
       "pages": 3,
-      "bytes": 2565043
+      "bytes": 2584229
     }
   ]
 }
