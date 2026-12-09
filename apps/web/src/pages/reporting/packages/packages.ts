@@ -525,7 +525,7 @@ export const FILE_REFUSAL_WORDS: Readonly<Record<ReportFileRefusal, string>> = {
   net_basis: 'Net figures are not worked out yet, so a net package has no file.',
   content_before_files:
     'This package was generated before files existed. Start a new version to get a file.',
-  too_large: 'The file would be over the size limit, so none was made.',
+  too_large: 'One of the files would be over the size limit, so none was made.',
   template_missing: 'No file template is on record for this package, so it has no file.',
 };
 
@@ -533,8 +533,8 @@ export const FILE_REFUSAL_WORDS: Readonly<Record<ReportFileRefusal, string>> = {
 export const LOOK_INSIDE_NOTE =
   'Look inside reads the same file on this page, where a download is not possible.';
 
-/** When a package's file is made: said until the package is approved. */
-export const FILE_MADE_AT_APPROVAL = 'The file is made when the package is approved.';
+/** When a package's files are made: said until the package is approved. */
+export const FILE_MADE_AT_APPROVAL = 'The files are made when the package is approved.';
 
 /**
  * What the Files card says of a package with no file: why it can have none, else when its file

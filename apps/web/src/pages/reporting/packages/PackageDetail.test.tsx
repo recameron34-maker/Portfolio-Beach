@@ -860,7 +860,9 @@ describe('the files of a reporting package', () => {
     ]) {
       open(detail);
       const card = await screen.findByTestId('package-files');
-      expect(card).toHaveTextContent('No file yet. The file is made when the package is approved.');
+      expect(card).toHaveTextContent(
+        'No file yet. The files are made when the package is approved.',
+      );
       expect(within(card).queryByTestId('package-file')).not.toBeInTheDocument();
       expect(within(card).queryByRole('button')).not.toBeInTheDocument();
       cleanup();
@@ -873,7 +875,7 @@ describe('the files of a reporting package', () => {
       net_basis: 'Net figures are not worked out yet, so a net package has no file.',
       content_before_files:
         'This package was generated before files existed. Start a new version to get a file.',
-      too_large: 'The file would be over the size limit, so none was made.',
+      too_large: 'One of the files would be over the size limit, so none was made.',
       template_missing: 'No file template is on record for this package, so it has no file.',
     } as const;
     for (const [fileRefusal, sentence] of Object.entries(sentences) as [

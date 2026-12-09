@@ -386,7 +386,7 @@ test('the packages journey: a failing package is started, overridden with a reas
   await openAs(page, APPROVER, id);
   await expect(page.getByTestId('package-hash')).toHaveCount(0);
   await expect(page.getByTestId('package-files')).toContainText(
-    'No file yet. The file is made when the package is approved.',
+    'No file yet. The files are made when the package is approved.',
   );
   await actions(page).getByRole('button', { name: 'Approve' }).click();
   await expect(status(page)).toHaveText(`${WORDS} is now Approved (audited)`);
