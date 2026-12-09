@@ -145,11 +145,25 @@ function isBlockNote(code: string): code is PackageNoteCode {
   return (PACKAGE_NOTE_CODES as readonly string[]).includes(code);
 }
 
+/**
+ * The longest a label may ever be, whatever limit the file states: the file under the lint
+ * cannot raise its own limit past this. A tighter `labelMaxLength` in the file stands.
+ */
+export const LABEL_LENGTH_CEILING = 40;
+/** A label names a thing in a few words; a clause of more is a sentence without its point. */
+export const LABEL_MAX_WORDS = 5;
+
 const ENDS_A_SENTENCE = /[.?!]$/;
+/** A point, question mark or exclamation mark before a space, a closing bracket or a closing quote. */
+const HOLDS_A_SENTENCE_END = /[.?!][\s)\]}"'\u201d\u2019]/;
 
 function labelProblem(label: string, max: number, what = 'label'): string | null {
+  const text = label.trim();
   if (label.length > max) return `the ${what} is longer than ${max} characters`;
-  if (ENDS_A_SENTENCE.test(label.trimEnd())) return `the ${what} ends a sentence`;
+  if (ENDS_A_SENTENCE.test(text)) return `the ${what} ends a sentence`;
+  if (HOLDS_A_SENTENCE_END.test(text)) return `the ${what} holds the end of a sentence`;
+  if (text.split(/\s+/).length > LABEL_MAX_WORDS)
+    return `the ${what} holds more than ${LABEL_MAX_WORDS} words`;
   return null;
 }
 
@@ -160,13 +174,18 @@ function labelProblem(label: string, max: number, what = 'label'): string | null
  */
 export function lintTemplates(file: ReportTemplateFile): string[] {
   const problems: string[] = [];
+  if (file.labelMaxLength > LABEL_LENGTH_CEILING)
+    problems.push(
+      `labelMaxLength is ${file.labelMaxLength}, above the ${LABEL_LENGTH_CEILING} characters a label may hold`,
+    );
+  const max = Math.min(file.labelMaxLength, LABEL_LENGTH_CEILING);
   const seen = new Set<string>();
   for (const template of file.templates) {
     const where = `${template.code} v${template.version}`;
     const key = templateKey(template);
     if (seen.has(key)) problems.push(`${where} is listed twice`);
     seen.add(key);
-    const title = labelProblem(template.title, file.labelMaxLength, 'title');
+    const title = labelProblem(template.title, max, 'title');
     if (title !== null) problems.push(`${where}: ${title}`);
     template.bases.forEach((basis, i) => {
       if (template.bases.indexOf(basis) !== i)
@@ -189,7 +208,7 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
           return;
         }
         tableSeen = block.kind === 'table';
-        problems.push(...blockProblems(block, file.labelMaxLength, sheet).map((p) => `${at}${p}`));
+        problems.push(...blockProblems(block, max, sheet).map((p) => `${at}${p}`));
       });
     }
   }

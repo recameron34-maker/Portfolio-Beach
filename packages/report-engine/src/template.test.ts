@@ -29,8 +29,11 @@ const file = (...templates: ReportTemplate[]): ReportTemplateFile => ({
   labelMaxLength: 24,
   templates,
 });
-const lint = (blocks: TemplateBlock[], over: Partial<ReportTemplate> = {}): string[] =>
-  lintTemplates(file(template(blocks, over)));
+const lint = (
+  blocks: TemplateBlock[],
+  over: Partial<ReportTemplate> = {},
+  labelMaxLength = 24,
+): string[] => lintTemplates({ ...file(template(blocks, over)), labelMaxLength });
 
 const FIELD: TemplateBlock = { kind: 'field', label: 'Client', token: 'client.name' };
 const TABLE: TemplateBlock = {
@@ -90,6 +93,47 @@ describe('lintTemplates', () => {
     expect(lint([{ kind: 'table', columns: [column] }])).toEqual([
       expect.stringContaining('block 1, column 1: the label ends a sentence'),
     ]);
+  });
+
+  it('refuses a label that holds the end of a sentence anywhere, whatever closes it', () => {
+    for (const label of [
+      'Not audited. See your agreement',
+      'Is it final? Ask us',
+      'Final (not audited.)',
+      'Read "the terms." first',
+    ]) {
+      const problems = lint([{ ...FIELD, label }], undefined, 40);
+      expect(problems, label).toEqual([
+        expect.stringContaining('block 1: the label holds the end of a sentence'),
+      ]);
+      expect(problems.join(' '), label).not.toContain(label);
+    }
+    // A point inside a figure or a code ends nothing.
+    expect(lint([{ ...FIELD, label: 'Content hash (SHA-256)' }])).toEqual([]);
+    expect(lint([{ ...FIELD, label: 'Rate at 1.5x' }])).toEqual([]);
+  });
+
+  it('refuses a label of more words than a label has: a clause with a verb is a sentence without its point', () => {
+    expect(
+      lint([{ ...FIELD, label: 'Past results do not predict returns' }], undefined, 40),
+    ).toEqual([expect.stringContaining('block 1: the label holds more than 5 words')]);
+    // The longest label of the shipped file has four words.
+    expect(lint([{ ...FIELD, label: 'Gain or loss (USD)' }])).toEqual([]);
+    expect(lint([{ ...FIELD, label: 'One two three four five' }])).toEqual([]);
+  });
+
+  it('holds the limit to a ceiling of its own: a file cannot raise the limit it is linted with', () => {
+    // Three sentences in 140 characters, closed by a bracket, under a limit of 5,000.
+    const long =
+      'These figures are not audited and may change. Past results say nothing of the future. Please read the full agreement before acting (see it.)';
+    expect(long).toHaveLength(140);
+    const problems = lint([{ ...FIELD, label: long }], undefined, 5000);
+    expect(problems).toEqual([
+      'labelMaxLength is 5000, above the 40 characters a label may hold',
+      expect.stringContaining('block 1: the label is longer than 40 characters'),
+    ]);
+    expect(problems.join(' ')).not.toContain(long);
+    expect(lint([FIELD], undefined, 40)).toEqual([]);
   });
 
   it('refuses a label longer than the limit, and never prints it', () => {
