@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type { DataHealth } from '@pb/contracts';
+import { codeWords } from '../components/plain-words.js';
 import type { CheckRow } from '../components/ui.js';
 import { plural } from '../lib/format.js';
 import { withoutReferences } from '../lib/references.js';
@@ -129,9 +130,10 @@ export function settingText(text: string): string {
     .join('; ');
 }
 
+/** A setting's value in words: a taxonomy code it holds is said by its label (docs/06 section 6). */
 function plainValue(value: unknown): string {
   if (value === null || value === undefined) return '';
-  if (typeof value === 'string') return settingText(value);
+  if (typeof value === 'string') return codeWords(settingText(value));
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'number') return String(value);
   if (Array.isArray(value)) return value.map(plainValue).join(', ');

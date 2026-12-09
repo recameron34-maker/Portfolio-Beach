@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import { mockApi, ok } from '../test/api-mock.js';
 import { dataHealthFixture, principalFixture } from '../test/fixtures.js';
+import { clearTaxonomyLabels, registerTaxonomyLabels } from '../lib/format.js';
 import { renderWithQuery } from '../test/render.js';
 import userEvent from '@testing-library/user-event';
 import { DataDictionaryPage, DataHealthPage } from './Data.js';
@@ -120,6 +121,7 @@ describe('Data dictionary', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    clearTaxonomyLabels();
   });
 
   /** A few terms in the shape config/definitions.json gives them, notes and references included. */
@@ -170,6 +172,24 @@ describe('Data dictionary', () => {
       ['Show gross and net', 'Yes'],
     ]);
     expect(dictionaryLines('_units', definitions._units)).toEqual([]);
+  });
+
+  it('says a taxonomy code a setting holds by its label, never as the code', () => {
+    const icConditionTask = {
+      _note: 'Each condition is filed as a task in this workstream (a taxonomy code).',
+      workstream: 'diligence_workstream.legal',
+      titlePrefix: 'IC condition: ',
+    };
+    // The shell registers the taxonomy's own labels; before it has, the words come from the code.
+    expect(dictionaryLines('icConditionTask', icConditionTask)[1]?.value).toBe('Legal');
+    registerTaxonomyLabels([{ code: 'diligence_workstream.legal', label: 'Legal review' }]);
+    expect(
+      dictionaryLines('icConditionTask', icConditionTask).map((l) => [l.name, l.value]),
+    ).toEqual([
+      ['IC condition task', ''],
+      ['Workstream', 'Legal review'],
+      ['Title prefix', 'IC condition: '],
+    ]);
   });
 
   it('reads as words: no configuration name, no file, no raw object', async () => {
