@@ -1,9 +1,11 @@
+import { PdfError } from '@pb/pdf';
+import type { Inflate } from '@pb/pdf';
 import type { InflateRaw } from '@pb/xlsx';
 
 /*
  * Inflating in the browser, through the platform's DecompressionStream: what the workbook reader
- * (@pb/xlsx) needs wherever the app reads a workbook's bytes on the page. The static preview's
- * PDF inflater is built on the same helper (preview/inflate.ts).
+ * (@pb/xlsx) and the PDF reader (@pb/pdf) need wherever the app reads a file's bytes on the
+ * page. The static preview reads its bundled documents with the same PDF inflater.
  */
 
 /** The bytes of a view as a plain ArrayBuffer-backed chunk, which a stream accepts (a view over a shared buffer is copied first). */
@@ -62,3 +64,24 @@ export const browserInflateRaw: InflateRaw = (data, uncompressedSize) =>
     uncompressedSize,
     () => new Error('The entry inflates past the size the archive declares'),
   );
+
+/**
+ * The browser inflater for `readPdf` (@pb/pdf): a FlateDecode stream is zlib-wrapped deflate
+ * (RFC 1950), which the platform's DecompressionStream('deflate') reads, with the cap the Node
+ * inflater gets from zlib's maxOutputLength: output past `maxOutputBytes` is refused while the
+ * stream is still being read (PdfError too_large), so a small file cannot fill memory. A stream
+ * the platform cannot decode is a corrupt one, as the Node inflater reports it.
+ */
+export const browserInflate: Inflate = async (data, maxOutputBytes) => {
+  try {
+    return await inflateThrough(
+      'deflate',
+      data,
+      maxOutputBytes,
+      () => new PdfError('a stream inflates past the limit', 'too_large'),
+    );
+  } catch (error) {
+    if (error instanceof PdfError) throw error;
+    throw new PdfError('a FlateDecode stream could not be inflated', 'corrupt', { cause: error });
+  }
+};

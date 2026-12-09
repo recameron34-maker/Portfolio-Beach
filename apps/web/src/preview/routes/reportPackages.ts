@@ -40,6 +40,7 @@ import {
 import type {
   PackageContent,
   PackageFileRenderer,
+  RenderSettings,
   PackageNotes,
   PositionSource,
   QaSettings,
@@ -180,26 +181,32 @@ export function previewReportTemplates(): ReportTemplateFile {
   return templatesCache;
 }
 
-let rendererCache: PackageFileRenderer | null = null;
+let renderCache: RenderSettings | null = null;
 /**
- * The renderer as the API makes it at start (apps/api/src/composition.ts): the size limit of
+ * What the API reads at start to render a file (apps/api/src/composition.ts): the size limit of
  * `reporting.fileMaxBytes` and the missing-value placeholder of config/brand.json. A missing or
  * malformed key throws, naming it; no default stands in for it.
  */
-export function previewFileRenderer(): PackageFileRenderer {
-  if (rendererCache === null) {
+export function previewRenderSettings(): RenderSettings {
+  if (renderCache === null) {
     const maxBytes = parseFileMaxBytes(
       (definitions as { reporting?: { fileMaxBytes?: unknown } }).reporting?.fileMaxBytes,
     );
     const missing: unknown = (brand as { missingValue?: unknown }).missingValue;
     if (typeof missing !== 'string' || missing.trim() === '')
       throw new Error('config/brand.json: missingValue is missing or empty');
-    rendererCache = packageFileRenderer({ maxBytes, missing });
+    renderCache = { maxBytes, missing };
   }
+  return renderCache;
+}
+
+let rendererCache: PackageFileRenderer | null = null;
+/** The package renderer as the API makes it at start, with the settings above. */
+export function previewFileRenderer(): PackageFileRenderer {
+  rendererCache ??= packageFileRenderer(previewRenderSettings());
   return rendererCache;
 }
 
-/** Whether the actor is entitled to the client; a reader whose entitlements are not known is entitled to none. */
 const entitled = (actor: SimActor, clientId: string): boolean =>
   (actor.clientIds ?? []).includes(clientId);
 

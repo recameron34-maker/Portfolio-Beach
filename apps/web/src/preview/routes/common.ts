@@ -40,8 +40,9 @@ export interface SimContext {
   /** The page's own fetch for a static asset beside it (a bundled sample export), never an API path. */
   fetchAsset: (path: string) => Promise<Response>;
   /**
-   * Whether the reporting area opens on a package the simulation makes itself (decision 0031,
-   * D34). True in the built preview; the tests of the gate start from no package.
+   * Whether the reporting area opens on a package and on an issued weekly report the simulation
+   * makes itself (decision 0031, D34). True in the built preview; the tests of the gates start
+   * from no package and no issue.
    */
   opensOnPackage: boolean;
 }

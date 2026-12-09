@@ -60,6 +60,8 @@ function canonical(value: unknown): string {
 const ON_RECORD: Readonly<Record<string, string>> = {
   'client_quarterly_workbook.v1':
     '728c033e253b9a57a028fde3daeb848673c150601ef71b836a512c4d38ba2d77',
+  'weekly_workbook.v1': '9cc56ce1d9427a87e4c240e47d73b3b00427a57af31995db4e3660f4227b72bf',
+  'weekly_pdf.v1': '63555962a06d707b3e6fb6ba23ce522876f3c94110c5eb39562dbe0ae41741d2',
 };
 
 describe('lintTemplates', () => {
@@ -227,6 +229,64 @@ describe('lintTemplates', () => {
     const sheets = [{ name: 'Lines', columnWidths: [20], blocks: [TABLE] }];
     expect(lint([], { sheets })).toEqual([
       expect.stringContaining('sheet Lines, block 1: 2 columns over 1 width'),
+    ]);
+  });
+});
+
+describe('lintTemplates, a template of a weekly issue', () => {
+  const weekly = (blocks: TemplateBlock[]): string[] => lint(blocks, { content: 'weekly_issue' });
+  const table = (...columns: [token: string, style: string][]): TemplateBlock => ({
+    kind: 'table',
+    columns: columns.map(([token, style]) => ({ label: 'Column', token, style })),
+  });
+
+  it('takes the tokens and the note of an issue', () => {
+    expect(
+      weekly([
+        { kind: 'field', label: 'As of', token: 'issue.asOf' },
+        { kind: 'note', code: 'classification' },
+        table(['mover.ref', 'text'], ['mover.fairValue', 'money'], ['mover.change', 'percent']),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('refuses a token of a package, and a package refuses a token of an issue', () => {
+    expect(weekly([FIELD])).toEqual([
+      expect.stringContaining('block 1: "client.name" is not a token'),
+    ]);
+    expect(lint([{ kind: 'field', label: 'As of', token: 'issue.asOf' }])).toEqual([
+      expect.stringContaining('block 1: "issue.asOf" is not a token'),
+    ]);
+  });
+
+  it('refuses a note of a package, a field over a table token and a table over two kinds of rows', () => {
+    expect(weekly([{ kind: 'note', code: 'basis_gross' }])).toEqual([
+      expect.stringContaining('block 1: the note is not a note code'),
+    ]);
+    expect(weekly([{ kind: 'field', label: 'Company', token: 'mover.company' }])).toEqual([
+      expect.stringContaining('"mover.company" is a token of a table'),
+    ]);
+    expect(weekly([table(['mover.ref', 'text'], ['vehicle.nav', 'money'])])).toEqual([
+      expect.stringContaining('column 2: "vehicle.nav" is not a token of the rows of column 1'),
+    ]);
+  });
+
+  it('writes a multiple in the two-place number style, and in no other', () => {
+    expect(weekly([table(['vehicle.name', 'text'], ['vehicle.grossMoic', 'money'])])).toEqual([]);
+    expect(weekly([table(['vehicle.name', 'text'], ['vehicle.grossMoic', 'percent'])])).toEqual([
+      expect.stringContaining('the style percent does not fit the token vehicle.grossMoic'),
+    ]);
+  });
+
+  it('refuses a PDF of a package: only a weekly issue has a PDF', () => {
+    expect(lint([FIELD], { format: 'pdf' })).toEqual([
+      'sample_workbook v1: a template of a package is a workbook',
+    ]);
+  });
+
+  it('refuses a template bound to a kind of content it does not know', () => {
+    expect(lint([FIELD], { content: 'client_letter' as never })).toEqual([
+      expect.stringContaining('sample_workbook v1: "client_letter" is not a kind of content'),
     ]);
   });
 });

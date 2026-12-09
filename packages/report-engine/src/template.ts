@@ -1,11 +1,14 @@
 import { STYLE_NAMES, TEXT_STYLES, sheetNameProblem } from '@pb/xlsx';
 import type { StyleName } from '@pb/xlsx';
 import { PACKAGE_NOTE_CODES, STALE_NOTE } from './content.js';
-import type { PackageNoteCode } from './content.js';
+import { PDF_FACES, PDF_MAX_CHARACTERS, pdfColumnRoom, pdfWidth } from './pdf-page.js';
+import { WEEKLY_NOTE_CODES } from './weekly.js';
+import { WEEKLY_TOKENS } from './weekly-tokens.js';
 
 /*
  * A report template (decision 0031, D6): typed data of config/report_templates.json, bound to a
- * package's content through a closed list of tokens. Text in a template is a short label only;
+ * package's content, or to a weekly issue's, through the closed list of tokens of that content.
+ * Text in a template is a short label only;
  * every sentence a file prints is a note of the content, named here by its code. The lint below
  * is what makes that true of a file on disk: it runs in a test over the shipped file and
  * wherever the file is loaded, and a file with a problem is not used.
@@ -36,10 +39,16 @@ export interface TemplateSheet {
   blocks: readonly TemplateBlock[];
 }
 
+/** What a template is bound to: the content of a package, or of a weekly issue (D29). */
+export type TemplateContent = 'package' | 'weekly_issue';
+
 export interface ReportTemplate {
   code: string;
   version: number;
-  format: 'xlsx';
+  /** A workbook, or a PDF (of a weekly issue only: decision 0031, D29). */
+  format: 'xlsx' | 'pdf';
+  /** The content the template's tokens and notes are drawn from; a package's when none is named. */
+  content?: TemplateContent | undefined;
   title: string;
   bases: readonly ('gross' | 'net')[];
   sheets: readonly TemplateSheet[];
@@ -56,8 +65,8 @@ export function templateKey(template: Pick<ReportTemplate, 'code' | 'version'>):
   return `${template.code}.v${template.version}`;
 }
 
-/** What a token gives: words, dollars, a rate between 0 and 1, or a count. */
-export type TokenKind = 'text' | 'money' | 'rate' | 'integer';
+/** What a token gives: words, dollars, a rate between 0 and 1, a count, or a multiple in turns. */
+export type TokenKind = 'text' | 'money' | 'rate' | 'integer' | 'multiple';
 /** What a token is about: the package as a whole, or one row of one of its three lists. */
 export type TokenRows = 'package' | 'lines' | 'clientLines' | 'footnotes';
 
@@ -128,8 +137,17 @@ export function isTemplateToken(value: string): value is TemplateToken {
 /** The closed list of styles: the workbook writer's own (decision 0031, D4). */
 export const TEMPLATE_STYLES: readonly StyleName[] = STYLE_NAMES;
 
-/** The style a figure of each kind is written in; words take any of the text styles. */
-export const NUMBER_STYLE = { money: 'money', rate: 'percent', integer: 'integer' } as const;
+/**
+ * The style a figure of each kind is written in; words take any of the text styles. A multiple
+ * shows to two places, which is the format of the money style: the writer has no other
+ * two-place format, and a style added to its list would change the bytes of every kept file.
+ */
+export const NUMBER_STYLE = {
+  money: 'money',
+  rate: 'percent',
+  integer: 'integer',
+  multiple: 'money',
+} as const;
 
 function styleFits(style: StyleName, kind: TokenKind): boolean {
   return kind === 'text'
@@ -137,13 +155,27 @@ function styleFits(style: StyleName, kind: TokenKind): boolean {
     : NUMBER_STYLE[kind] === style;
 }
 
-/**
- * The notes a block may print: every code but the one whose sentence is filled with a date
- * line by line, which only a table of footnotes can print.
- */
-function isBlockNote(code: string): code is PackageNoteCode {
-  return (PACKAGE_NOTE_CODES as readonly string[]).includes(code);
+/** What a template of one kind of content may name: its tokens and its notes. */
+interface Vocabulary {
+  tokens: Readonly<Record<string, { rows: string; kind: TokenKind }>>;
+  /** The rows a field's token is about: the content as a whole. */
+  whole: string;
+  /** The codes a note block may name. */
+  notes: readonly string[];
 }
+
+const VOCABULARIES: Readonly<Record<TemplateContent, Vocabulary>> = {
+  package: { tokens: TEMPLATE_TOKENS, whole: 'package', notes: PACKAGE_NOTE_CODES },
+  weekly_issue: { tokens: WEEKLY_TOKENS, whole: 'issue', notes: WEEKLY_NOTE_CODES },
+};
+
+/** The content a template is bound to. */
+export function templateContentOf(template: Pick<ReportTemplate, 'content'>): TemplateContent {
+  return template.content ?? 'package';
+}
+
+const specOf = (vocabulary: Vocabulary, token: string) =>
+  Object.hasOwn(vocabulary.tokens, token) ? vocabulary.tokens[token] : undefined;
 
 /**
  * The longest a label may ever be, whatever limit the file states: the file under the lint
@@ -187,6 +219,14 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
     seen.add(key);
     const title = labelProblem(template.title, max, 'title');
     if (title !== null) problems.push(`${where}: ${title}`);
+    const content = templateContentOf(template);
+    if (!Object.hasOwn(VOCABULARIES, content)) {
+      problems.push(`${where}: "${content}" is not a kind of content`);
+      continue;
+    }
+    const vocabulary = VOCABULARIES[content];
+    if (content === 'package' && template.format !== 'xlsx')
+      problems.push(`${where}: a template of a package is a workbook`);
     template.bases.forEach((basis, i) => {
       if (template.bases.indexOf(basis) !== i)
         problems.push(`${where}: the basis ${basis} is listed twice`);
@@ -200,6 +240,14 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
       if (names.has(sheet.name.toLowerCase()))
         problems.push(`${onSheet}: two sheets share the name`);
       names.add(sheet.name.toLowerCase());
+      if (template.format === 'pdf') {
+        // A section of a PDF is as wide as its page at most: nothing is set past the margin.
+        const characters = sheet.columnWidths.reduce((sum, width) => sum + width, 0);
+        if (characters > PDF_MAX_CHARACTERS)
+          problems.push(
+            `${onSheet}: the widths add up to ${characters} characters and a PDF page holds ${PDF_MAX_CHARACTERS}`,
+          );
+      }
       let tableSeen = false;
       sheet.blocks.forEach((block, index) => {
         const at = `${onSheet}, block ${index + 1}`;
@@ -208,26 +256,57 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
           return;
         }
         tableSeen = block.kind === 'table';
-        problems.push(...blockProblems(block, max, sheet).map((p) => `${at}${p}`));
+        problems.push(...blockProblems(block, max, sheet, vocabulary).map((p) => `${at}${p}`));
+        if (template.format === 'pdf')
+          problems.push(...pdfLabelProblems(block, sheet).map((p) => `${at}${p}`));
       });
     }
   }
   return problems;
 }
 
+/**
+ * What a PDF asks of a block's labels beyond a workbook: a label is one line in its column, in
+ * characters its writer can write. A label is never wrapped and never cut.
+ */
+function pdfLabelProblems(block: TemplateBlock, sheet: TemplateSheet): string[] {
+  const problem = (label: string, face: keyof typeof PDF_FACES, column: number): string | null => {
+    const width = pdfWidth(label, PDF_FACES[face]);
+    if (typeof width !== 'number') return 'the label holds a character a PDF cannot write';
+    return width > pdfColumnRoom(sheet.columnWidths[column] ?? 0)
+      ? 'the label is wider than its column'
+      : null;
+  };
+  if (block.kind === 'field') {
+    const found = problem(block.label, 'label', 0);
+    return found === null ? [] : [`: ${found}`];
+  }
+  if (block.kind !== 'table') return [];
+  return block.columns.flatMap((column, index) => {
+    const found = problem(column.label, 'header', index);
+    return found === null ? [] : [`, column ${index + 1}: ${found}`];
+  });
+}
+
 /** The problems of one block, each starting with what joins it to the block's place. */
-function blockProblems(block: TemplateBlock, max: number, sheet: TemplateSheet): string[] {
+function blockProblems(
+  block: TemplateBlock,
+  max: number,
+  sheet: TemplateSheet,
+  vocabulary: Vocabulary,
+): string[] {
   if (block.kind === 'field') {
     const out: string[] = [];
     const label = labelProblem(block.label, max);
     if (label !== null) out.push(`: ${label}`);
-    if (!isTemplateToken(block.token)) out.push(`: "${block.token}" is not a token`);
-    else if (TEMPLATE_TOKENS[block.token].rows !== 'package')
-      out.push(`: "${block.token}" is a token of a table`);
+    const spec = specOf(vocabulary, block.token);
+    if (spec === undefined) out.push(`: "${block.token}" is not a token`);
+    else if (spec.rows !== vocabulary.whole) out.push(`: "${block.token}" is a token of a table`);
     return out;
   }
   if (block.kind === 'note') {
-    if (!isBlockNote(block.code)) return [': the note is not a note code'];
+    if (!vocabulary.notes.includes(block.code)) return [': the note is not a note code'];
+    // The one note whose sentence is filled with a date line by line: only a table prints it.
     if (block.code === STALE_NOTE) return [`: the note ${block.code} is filled line by line`];
     return [];
   }
@@ -237,7 +316,7 @@ function blockProblems(block: TemplateBlock, max: number, sheet: TemplateSheet):
     out.push(
       `: ${block.columns.length} columns over ${sheet.columnWidths.length} ${sheet.columnWidths.length === 1 ? 'width' : 'widths'}`,
     );
-  let rows: TokenRows | null = null;
+  let rows: string | null = null;
   block.columns.forEach((column, index) => {
     const at = `, column ${index + 1}`;
     const label = labelProblem(column.label, max);
@@ -246,12 +325,13 @@ function blockProblems(block: TemplateBlock, max: number, sheet: TemplateSheet):
       ? (column.style as StyleName)
       : null;
     if (style === null) out.push(`${at}: "${column.style}" is not a style`);
-    if (!isTemplateToken(column.token)) {
+    const spec = specOf(vocabulary, column.token);
+    if (spec === undefined) {
       out.push(`${at}: "${column.token}" is not a token`);
       return;
     }
-    const spec = TEMPLATE_TOKENS[column.token];
-    if (spec.rows === 'package') out.push(`${at}: "${column.token}" is not a token of a table`);
+    if (spec.rows === vocabulary.whole)
+      out.push(`${at}: "${column.token}" is not a token of a table`);
     else if (rows === null) rows = spec.rows;
     else if (spec.rows !== rows)
       out.push(`${at}: "${column.token}" is not a token of the rows of column 1`);

@@ -16,4 +16,4 @@ export * from './idempotency.js';
 export * from './connections.js';
 export * from './clearance.js';
 export * from './pacing.js';
-export { routePathMatcher, WORKBOOK_MEDIA_TYPE } from './route.js';
+export { routePathMatcher, PDF_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from './route.js';

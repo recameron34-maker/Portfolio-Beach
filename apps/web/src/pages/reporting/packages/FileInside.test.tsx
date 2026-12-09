@@ -7,6 +7,7 @@ import type { MockRoutes } from '../../../test/api-mock.js';
 import { mockApi, okBytes } from '../../../test/api-mock.js';
 import { packageFileFixture, PKG_ID } from '../../../test/fixtures-packages.js';
 import { renderWithQuery } from '../../../test/render.js';
+import { fetchPackageFile } from '../../../app/queries.js';
 import { FileInside } from './FileInside.js';
 
 /*
@@ -62,7 +63,13 @@ const BYTES = writeStyledWorkbook({
 
 function open(routes: MockRoutes): void {
   mockApi(routes);
-  renderWithQuery(<FileInside packageId={PKG_ID.released} file={FILE} />);
+  renderWithQuery(
+    <FileInside
+      ownerId={PKG_ID.released}
+      file={FILE}
+      read={() => fetchPackageFile(PKG_ID.released, FILE.code)}
+    />,
+  );
 }
 
 /** Every row of the sheet shown, each as the text of its cells after the row number. */

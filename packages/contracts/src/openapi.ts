@@ -125,11 +125,20 @@ export function buildOpenApi(
                 },
               }
             : {}),
-          content: {
-            [route.responseContentType ?? 'application/json']: {
-              schema: jsonSchema(route.response),
-            },
-          },
+          content:
+            typeof route.responseContentType === 'object'
+              ? // A kept file in one of several formats: each a raw binary body of its own type.
+                Object.fromEntries(
+                  route.responseContentType.map((type) => [
+                    type,
+                    { schema: { contentMediaType: type } },
+                  ]),
+                )
+              : {
+                  [route.responseContentType ?? 'application/json']: {
+                    schema: jsonSchema(route.response),
+                  },
+                },
         },
         ...headerProblems(route),
         '4XX': { description: 'Problem details (RFC 9457)', content: PROBLEM_CONTENT },

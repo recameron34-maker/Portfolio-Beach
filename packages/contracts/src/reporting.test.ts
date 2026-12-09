@@ -305,8 +305,12 @@ describe('the reporting package detail: its files', () => {
     expect(
       reportPackageDetail.safeParse({ ...draft, files: [{ ...file, sha256: 'A1' }] }).success,
     ).toBe(false);
+    // A workbook or a PDF: the two formats a writer exists for.
     expect(
       reportPackageDetail.safeParse({ ...draft, files: [{ ...file, format: 'pdf' }] }).success,
+    ).toBe(true);
+    expect(
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, format: 'docx' }] }).success,
     ).toBe(false);
     expect(
       reportPackageDetail.safeParse({ ...draft, files: [{ ...file, bytes: 0 }] }).success,
@@ -357,5 +361,12 @@ describe('the reporting package detail: its files', () => {
     expect(schema).toMatchObject({ contentMediaType: file.mediaType });
     expect(schema).not.toHaveProperty('type');
     expect(schema).not.toHaveProperty('format');
+    // An issue keeps a workbook and a PDF: its file route answers either, each a raw binary body.
+    const weekly =
+      doc.paths['/api/v1/reports/weekly/issues/{id}/files/{format}']?.get?.responses['200']
+        ?.content;
+    expect(Object.keys(weekly ?? {})).toEqual([file.mediaType, 'application/pdf']);
+    expect(weekly?.['application/pdf']?.schema).toEqual({ contentMediaType: 'application/pdf' });
+    expect(weekly?.[file.mediaType]?.schema).toEqual({ contentMediaType: file.mediaType });
   });
 });

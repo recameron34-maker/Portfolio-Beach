@@ -3,9 +3,17 @@ import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { auditPage, canonicalJson, reportPackageDetail, reportPackageList } from '@pb/contracts';
+import {
+  auditPage,
+  canonicalJson,
+  reportPackageDetail,
+  reportPackageList,
+  weeklyIssueDetail,
+} from '@pb/contracts';
 import type { QaFindingRow, ReportPackageDetail } from '@pb/contracts';
 import { failingPackageCase, generateDataset } from '@pb/synthetic';
+import { readPdf } from '@pb/pdf';
+import { nodeInflate } from '@pb/pdf/node';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { apiCall, latestQuarter, loadDataset, settled, signInAs, switchTo } from './fixtures.js';
@@ -587,4 +595,61 @@ test('the packages journey: a failing package is started, overridden with a reas
   await expect(page.getByTestId('package-hash')).toContainText(approved.contentHash ?? 'no hash');
   await expect(actions(page)).toHaveCount(0);
   await expect(page.getByTestId('package-correct')).toHaveCount(0);
+
+  /* ---- The weekly report keeps files of its own (decision 0031, D29): operations issue it,
+     and the issue's page lists a PDF and a workbook, each the bytes that were kept ---- */
+  await test.step('operations issue the weekly report, and the issue keeps a PDF and a workbook', async () => {
+    await switchTo(page, 'ops.one', d);
+    await page.goto('/reporting');
+    await page.getByRole('button', { name: 'Issue this report' }).click();
+    const newest = page.getByRole('table', { name: 'Issued reports' }).getByRole('row').nth(1);
+    await expect(newest).toContainText('PDF, Excel workbook');
+    await newest.getByRole('link').click();
+    await page.waitForURL(/\/reporting\/issues\/[0-9a-f-]{36}$/);
+    const issued = await apiCall(
+      page,
+      'GET',
+      `/api/v1/reports/weekly/issues/${new URL(page.url()).pathname.split('/').pop() ?? ''}`,
+      'ops.one',
+      weeklyIssueDetail,
+    );
+    const kept = page.getByTestId('weekly-issue-files').getByTestId('package-file');
+    await expect(kept).toHaveCount(2);
+    const pdf = issued.files.find((f) => f.format === 'pdf');
+    if (pdf === undefined) throw new Error('an issue keeps a PDF');
+    const pdfRow = kept.filter({ hasText: pdf.fileName });
+    // Download hands the browser the bytes the issue kept, under the file's name.
+    const [pdfDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      pdfRow.getByRole('button', { name: 'Download' }).click(),
+    ]);
+    expect(pdfDownload.suggestedFilename()).toBe(pdf.fileName);
+    const pdfBytes = await readFile(await pdfDownload.path());
+    expect(pdfBytes.length).toBe(pdf.bytes);
+    expect(createHash('sha256').update(pdfBytes).digest('hex')).toBe(pdf.sha256);
+    // Read back, the PDF prints the amount invested the issue stores digit for digit, its whole
+    // part in groups of three, and Look inside draws the same pages on the page. The amount
+    // invested is the figure every run has: the pooled NAV is null, and prints no figure, once a
+    // journey before this one has closed a deal into a position with no Locked valuation (rule
+    // 10), which is the order the whole suite runs in. Where the issue stores a NAV, it is read
+    // back the same way.
+    const read = await readPdf(pdfBytes, { inflate: nodeInflate });
+    const grouped = (figure: string): string => {
+      const [whole = '', cents = ''] = figure.split('.');
+      const groups: string[] = [];
+      for (let end = whole.length; end > 0; end -= 3)
+        groups.unshift(whole.slice(Math.max(0, end - 3), end));
+      return `${groups.join(',')}.${cents}`;
+    };
+    const printed = read.pages.flatMap((p) => p.runs.map((run) => run.text));
+    const { invested, nav } = issued.report.summary;
+    if (invested === null) throw new Error('an issue of held positions stores the amount invested');
+    expect(printed).toContain(grouped(invested));
+    if (nav !== null) expect(printed).toContain(grouped(nav));
+    await pdfRow.getByRole('button', { name: 'Look inside' }).click();
+    await expect(pdfRow.getByTestId('file-inside').getByRole('tab')).toHaveCount(read.pageCount);
+    await expect(pdfRow.getByRole('group', { name: `Page 1 of ${pdf.fileName}` })).toContainText(
+      grouped(invested),
+    );
+  });
 });

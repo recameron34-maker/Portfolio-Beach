@@ -100,6 +100,16 @@ As built in S9: Look inside asks the file route for the same bytes Download gets
 - D17 as built after the review: the wall also covers the positions a content's prior release is keyed by, in `pb.content_lines_visible` and in the preview.
 - Left for Group B: with the way back of D18, a file of an earlier approval must stop being read through the package as it is now (the read rule of `rpt.report_file` passes the file of the current approval only, with a matrix case). Not reachable before a package can be sent back.
 
+## As built: Group G (2026-12-09)
+
+- Slices S35 to S37 are built ahead of groups B to F, for the showing: operations issue the weekly report of a date (`rpt.weekly_issue`, `docs/18` section 23), and an issue keeps a workbook and a PDF (`weekly_workbook` and `weekly_pdf`, version 1), made in the issue's transaction and kept in `rpt.report_file`. S38 (the missing sections) is not built. Nothing here leans on groups B to F: no review copy, no disclosure library (the one note's sentence lives in `reporting.weeklyNotes`), no distribution log.
+- Numbers used: migrations 0029 (the issue) and 0030 (a kept file may be a PDF), not those the specification's section 7 named. `docs/18` section 23; sections 19 to 22 stay free for groups B to F.
+- D29 as built after the review: beside its lines the content lists every commitment a notice in it is read through (`commitments`), and an issue and its files are read only by whoever reads each one (`pb.content_commitments_visible`, under `core.commitment`'s own row-level security), so a client's separate account follows its client (SEC-5.2, SEC-5.4). The system actor reads every issue, as it reads every package.
+- The content carries the word for a pooled IRR that is not meaningful (`words.irrNotMeaningful`, from `irr.displayShortPeriodAs`), and both files print it in that cell: what the page shows and the report's own footnote names. A missing figure stays the placeholder.
+- The PDF has no number format, so its binder rounds a figure half up, in decimal arithmetic, to the places the workbook's style of the same kind shows (two; a rate as a percentage to two). The content and the workbook's cells keep every stored digit.
+- A name the PDF writer cannot write (its text is WinAnsi and no face is embedded), or a figure wider than its column, ends the issue with a 422 that names the position, as an approval ends on a cell a workbook cannot keep. Open: an issue kept with its workbook when the PDF alone cannot be written needs a stored reason for the Files card; until then one such name blocks every issue that names it.
+- As the builders left it: the pooled figures are the one row of a table, never fields (a missing figure would move a fixed cell's style, D8), and a multiple takes the money style (the writer has no other two-place format).
+
 ## SEC IDs affected
 
 SEC-2.1, SEC-2.2, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-5.6, SEC-8.3, SEC-8.6, SEC-9.1, SEC-9.3, SEC-9.5, SEC-9.6, SEC-10.3, SEC-10.5, SEC-11.1, SEC-11.4, SEC-16.2. The specification's section 4.11 says how each is met.

@@ -489,9 +489,10 @@ export function gateSteps(pkg: Pick<ReportPackageRow, 'state' | 'qa'>): Step[] {
 
 /* ---- The files of a package (decision 0031, D10 and D13) ---- */
 
-/** What a reader calls each format a package's file can have. */
+/** What a reader calls each format a kept file can have. */
 export const FILE_FORMAT_WORDS: Readonly<Record<ReportPackageFile['format'], string>> = {
   xlsx: 'Excel workbook',
+  pdf: 'PDF',
 };
 
 /** Why a package has no file and can have none as it stands, one sentence for each reason. */

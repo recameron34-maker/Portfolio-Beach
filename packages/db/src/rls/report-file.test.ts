@@ -91,9 +91,21 @@ describe('rpt.report_file', () => {
       /check constraint/,
     );
     await refusedForSystemStep(
-      insert(approved).replace(", 'xlsx', ", ", 'pdf', "),
+      insert(approved).replace(", 'xlsx', ", ", 'docx', "),
       /check constraint/,
     );
+  });
+
+  it('is kept as a PDF as well as a workbook: the two formats a writer exists for', async () => {
+    await asSystemStep(async (stx) => {
+      await stx.execute(sql.raw(insert(ids.packageApprovedA).replace(", 'xlsx', ", ", 'pdf', ")));
+      const kept = await stx.execute(
+        sql.raw(
+          `select format from rpt.report_file where package_id = '${ids.packageApprovedA}' and code = 'client_quarterly_summary'`,
+        ),
+      );
+      expect(kept.rows.map((row) => row.format)).toEqual(['pdf']);
+    });
   });
 
   it('is kept once for a package, a code and an approval; a later approval keeps a file of its own', async () => {

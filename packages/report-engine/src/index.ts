@@ -1,5 +1,38 @@
 export { QA_RULES, STALE_FOOTNOTE, moversKey, qaPassed, rankMovers, runReportQa } from './qa.js';
-export type { QaFinding, QaLine, QaRule, QaSettings, QaSnapshot } from './qa.js';
+export type { MoverLine, QaFinding, QaLine, QaRule, QaSettings, QaSnapshot } from './qa.js';
+export {
+  WEEKLY_CONTENT_VERSION,
+  WEEKLY_NOTE_CODES,
+  buildWeeklyIssueContent,
+  parseWeeklyNotes,
+  parseWeeklyWords,
+  positionsHeld,
+  weeklyReportOf,
+} from './weekly.js';
+export type {
+  WeeklyContentSettings,
+  WeeklyIssueContent,
+  WeeklyNoteCode,
+  WeeklyNotes,
+  WeeklyPosition,
+  WeeklyReportSource,
+  WeeklyWords,
+} from './weekly.js';
+export { WEEKLY_TOKENS, isWeeklyToken } from './weekly-tokens.js';
+export type { WeeklyRows, WeeklyToken, WeeklyTokensOf } from './weekly-tokens.js';
+export {
+  bindWeeklyTemplate,
+  issueLockOf,
+  weeklyFileRenderer,
+  weeklyTemplatesOf,
+} from './weekly-file.js';
+export type {
+  IssueLock,
+  WeeklyFileContent,
+  WeeklyFileRenderer,
+  WeeklyFileReport,
+  WeeklyRenderResult,
+} from './weekly-file.js';
 export {
   CONTENT_VERSION,
   MARK_DATE_PLACEHOLDER,
@@ -21,12 +54,14 @@ export {
   TEMPLATE_TOKENS,
   isTemplateToken,
   lintTemplates,
+  templateContentOf,
   templateKey,
 } from './template.js';
 export type {
   ReportTemplate,
   ReportTemplateFile,
   TemplateBlock,
+  TemplateContent,
   TemplateColumn,
   TemplateSheet,
   TemplateToken,
@@ -36,7 +71,10 @@ export type {
 } from './template.js';
 export { bindTemplate, fileNotes } from './bind.js';
 export type { FileContent, FileLock, FileNote, FileWords } from './bind.js';
-export { BASIS_WORDS, LABEL_WORDS } from './words.js';
+export { BASIS_WORDS, HELD_WORDS, LABEL_WORDS, codeWords, listCodeWords } from './words.js';
+export { PDF_MEDIA_TYPE, PDF_PAGE, PDF_PLACES, pdfFigure } from './pdf-page.js';
+export { pdfGeometry, pdfSections } from './pdf-geometry.js';
+export type { PdfGeometry, PdfSectionGeometry, PdfSectionRuns, PlacedRun } from './pdf-geometry.js';
 export { workbookGeometry } from './geometry.js';
 export type { GeometryCell, SheetGeometry, TableGeometry, WorkbookGeometry } from './geometry.js';
 export {

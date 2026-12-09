@@ -218,6 +218,20 @@
   font-weight: 600;
   color: var(--pb-text);
 }
+/* A PDF's page as the file holds it: the text at its own place and size on a sheet of the page's
+   proportions, never wider than the page at full size. A narrow screen scrolls it sideways (the
+   frame around it does) instead of shrinking the figures past reading. */
+.pb-pkg-page {
+  display: block;
+  width: 100%;
+  min-width: 720px;
+  max-width: 1056px;
+  height: auto;
+  border: 1px solid var(--pb-border);
+  background: var(--pb-bg);
+  fill: var(--pb-text);
+  font-family: var(--pb-font-ui);
+}
 /* A sheet as the file stores it: the row numbers and column letters read as a grid's own frame. */
 .pb-table.pb-pkg-grid th {
   color: var(--pb-muted);

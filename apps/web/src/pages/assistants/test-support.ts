@@ -63,10 +63,22 @@ export const notice = (over: Partial<CapitalNoticeRow> = {}): CapitalNoticeRow =
   ...over,
 });
 
+const position = (ref: string, companyName: string): WeeklyReport['positions'][number] => ({
+  ref,
+  companyName,
+  vehicleName: 'Beach Co-Invest Fund I',
+  held: true,
+});
+
 export const weeklyReportFixture = (over: Partial<WeeklyReport> = {}): WeeklyReport => ({
   asOf: AS_OF,
   periodEnd: AS_OF,
   preparedFor: 'Viewer One',
+  positions: [
+    position('PB-0007', 'Harbor Analytics'),
+    position('PB-0012', 'Dune Logistics'),
+    position('PB-0015', 'Tidewater Foods'),
+  ],
   summary: { ...pooled(), activeInvestments: 3 },
   byVehicle: [
     {
