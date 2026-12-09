@@ -841,6 +841,26 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
     }
   });
 
+  it("sets the recordings' title card as the site is set: flat, in the page colour, with the stamp", () => {
+    const overlay = readFileSync(join(site, 'scripts', 'lib', 'demo-overlay.mjs'), 'utf8');
+    // No scene behind the title, nothing that moves but by transition, no capitals.
+    expect(overlay).not.toMatch(/gradient|--pb-scene-|@keyframes|\banimation|text-transform/);
+    expect(overlay).toMatch(/#pbd-title \{[^}]*background: var\(--pb-bg\);/);
+    const tracking = [...overlay.matchAll(/letter-spacing\s*:\s*([^;]+);/g)].map((m) =>
+      (m[1] ?? '').trim(),
+    );
+    expect(tracking.length).toBeGreaterThan(0);
+    for (const value of tracking) {
+      const em = /^(-?[\d.]+)em$/.exec(value);
+      expect(value === '0' || (em !== null && Number(em[1]) <= 0.01), value).toBe(true);
+    }
+    // The stamp before the name, the same one, with an id of its own.
+    expect(overlay).toContain("parseFromString(options.stamp, 'image/svg+xml')");
+    expect(readFileSync(join(site, 'scripts', 'record-demos.mjs'), 'utf8')).toContain(
+      "stamp: stampInline(32, 'title'),",
+    );
+  });
+
   it('fails the build when the web app has no stamp to read', () => {
     expect(() => iconHrefIn('<html><head></head></html>')).toThrow(/0 tab icon links/);
     expect(() => iconHrefIn('<link rel="icon" href="favicon.ico" />')).toThrow(
