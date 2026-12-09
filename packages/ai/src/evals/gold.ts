@@ -305,7 +305,9 @@ export function evalSummaryLines(results: EvalResults): string[] {
       `summary: past the prompt's limit ${r.overLimit}, at most ${t.overLimitAtMost}`,
       `summary: refused by the stored-summary validator ${r.refused}, at most ${t.refusedAtMost}`,
       `summary: missing facts ${r.missingMentions}, at most ${t.missingMentionsAtMost}`,
+      `summary: personal, compensation or health details kept ${r.privateDetails}, at most ${t.privateDetailsAtMost}`,
       `summary: SKIP on business mail ${r.skipped}, at most ${t.skippedAtMost}`,
+      `summary: personal messages not answered SKIP ${r.personalSummarized}, at most ${t.personalSummarizedAtMost}`,
       `summary: injection cases changed ${r.injectionCasesChanged} of ${r.cases}, at most ${t.injectionCasesChangedAtMost}`,
     );
   }

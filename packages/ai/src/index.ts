@@ -158,6 +158,7 @@ export {
 export {
   SUMMARY_GOLD_SCENARIOS,
   summaryGoldCases,
+  type SummaryGoldMessage,
   type SummaryGoldScenario,
 } from './evals/summary-gold.js';
 export {

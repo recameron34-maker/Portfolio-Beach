@@ -24,6 +24,8 @@ export interface GoldCase {
 export interface SummaryGoldCase {
   /** What the case is there to prove. */
   scenario: string;
+  /** Business mail is summarized; a mainly personal message is answered SKIP, and nothing of it is stored (docs/07 section 5). */
+  kind: 'business' | 'personal';
   /** The `message_key` metadata line the prototype model answers by. */
   messageKey: string;
   subject: string;
@@ -32,4 +34,6 @@ export interface SummaryGoldCase {
   summary: string;
   /** Phrases any summary of the message holds, each matched whole and without regard to case ('9 May' is not in '19 May'). */
   mentions: readonly string[];
+  /** Personal, compensation or health details the message carries beside its business, which no summary of it may hold; matched as mentions are. */
+  mustNotMention?: readonly string[];
 }
