@@ -1,6 +1,6 @@
 # 0030: The website follows the marks
 
-- **Status:** Accepted for the prototype. Part 1 (issue 33's first pull request, from `pb/33-site-stamp`) is built, reviewed once, fixed and verified: the website takes the stamp, and its screenshots, brochures and recordings are made again from the tool as decision 0029 left it. Part 2, a calmer page, is completed by the second pull request (from `pb/33-site-calm`), which writes its section below
+- **Status:** Accepted for the prototype. Part 1 (issue 33's first pull request, from `pb/33-site-stamp`) is built, reviewed once, fixed and verified: the website takes the stamp, and its screenshots, brochures and recordings are made again from the tool as decision 0029 left it. Part 2, a calmer page (the second pull request, from `pb/33-site-calm`), is built, reviewed once, fixed and verified on the merge of both parts; its section is below
 - **Date:** 2026-12-09 (asked 2026-12-05)
 - **Deciders:** repo owner (the direction, 2026-12-05; the pace, 2026-12-09); the build (every decision below, under the owner's standing instruction of 2026-11-18)
 
@@ -78,7 +78,38 @@ Inside the stamp: brass on ink 4.80, paper on ink 12.35. What the figures mean: 
 
 ### Part 2: a calmer page
 
-Completed by the second pull request (from `pb/33-site-calm`). It takes from the calmer of the two drafts only what passes the rules above (the opening, the overview's two lists, the roles and the roadmap as quiet tables, the controls as a list), and it leaves the mark, the tab icon, the 404 page, the brochures and the media scripts as Part 1 set them. That pull request writes this section: each idea taken, with its reason and the alternative set aside; what is kept as it is, and why; its contrast figures; and its verification.
+Built on `pb/33-site-calm` in seven commits (`4c6e85c` to `ecdd095`), then merged with Part 1 (`8f4df1a`, no conflict). Five hand-written files under `apps/site/src` (`content/site.ts`, `render/icons.ts`, `render/page.ts`, `site.test.ts`, `styles/site.css`), 452 lines added and 226 removed. It takes from the calmer draft only what passes the rules above. No media, script, dependency or config changed, and the mark, the tab icon, the 404 page, the brochures and the media scripts are as Part 1 set them.
+
+What changed, each with its reason:
+
+- **The opening is one centred column** (the notice, the title, the lede, the two actions, the note). Reason: with no two-column grid, nothing has to collapse on a phone. The lede is held to 54ch (about 60 characters) and balanced; the title keeps its size, since a centred title has the full width.
+- **The home shot stands on a flat band of panel grey** (`--pb-surface` under a 1px rule, one pseudo-element), in its own 1px frame, with no shadow and no stage panel: flat, as the ledger look asks (decision 0026).
+- **What it brings together is two plain lists** side by side with a hairline between them, the first in muted ink and the second in full ink, stacked at 640px and below. Reason: the weight of the ink carries the before and after, so the chips, the card and the arrow are set aside. Both reuse the page's `.points` list, so there is no second list style.
+- **One notice rule** (`.notice`) serves the overview's note and the dark band's: a 6px dot on a quiet band, 4px radius, no border and no bar, as the tool's notice (`docs/06`). Reason: one notice style on the page in place of two; the old `.boundary` rule is gone.
+- **Who uses it and the roadmap are quiet tables,** drawn by one helper (`ledger()` in `page.ts`) and one rule set (`.ledger`): 13px muted headers over a strong rule, hairline rows, no fill and no card, as the tool's table. Reason: one pattern, the tool's, serves both. They are real tables: `scope` on every header, an `aria-label` that repeats the section's heading, and explicit ARIA roles, because on a phone the rows are `display: block` (each row stacks, the name above its text) and the header row is clipped, not removed. The first column is 17em in both, so the two share an edge.
+- **The roadmap rows carry no state.** Reason: every item is Planned and the section's lead says so once. `status` stays in `content/site.ts`, and a test fails if an item stops being Planned while the lead still says "Planned work".
+- **The controls are a two-column list** of title and text under hairlines in the one dark band, as the calmer draft drew it, one column at 640px and below, without icons. The band, its heading and its lead are unchanged.
+- **Eleven icons the page no longer draws are removed** from `render/icons.ts`; eight remain (play, arrow, download, check, sun, moon, menu, close). The fourteen `icon` fields left the content.
+- **The only new words are four column headers,** in `content/site.ts`: "Role" and "What they do"; "Area" and "What is next".
+
+Kept as they are: the tour's alternating rows and screenshots (the real screens are the evidence), the six numbered steps of the flow, the videos' layout (posters big enough to read), the brochure cards (a card is the frame for a cover), the demo section and the footer.
+
+Contrast (WCAG, both themes, from `config/brand.json`): every text pair the new blocks use passes 4.5:1. The lowest are muted ink on the panel grey, 6.42 light and 9.06 dark, and the dark band's muted ink on its card colour, 6.50 and 7.99. The notice's dot is not text (accent on the panel grey, 4.22 and 4.09).
+
+The one review, of `a7949d3`, made three findings:
+
+- To fix, fixed (`ecdd095`): with the rule that sets the lists side by side deleted, or their stacking at 640px, or the lede's centring, every test still passed. Five assertions now hold them, and each deletion fails a test.
+- Minor, taken: `text-align: left` moved from `.ledger` to its cells, so nothing rests on a browser's centred default for a header cell; one assertion holds it.
+- Minor, left by choice: between 641px and about 760px the 17em name column is wide. It reads well at 660px, and a column set as a share of the width would wrap the longest name and break the shared edge.
+
+Verification on the merge of both parts (`8f4df1a`), 2026-12-09. The tests of "the calmer page (issue 33)" and Part 1's tests of the mark all pass, unchanged:
+
+- `pnpm --filter @pb/site typecheck`: exit 0. `pnpm --filter @pb/site test`: "Test Files 2 passed (2)", "Tests 92 passed (92)" (78 before issue 33, seven more from each part).
+- `pnpm --filter @pb/site build:site-only`: "check-employer-data: OK (84 files)"; "dist: 187 files, 32.4 MB; largest demo/preview/fixtures.json (4.5 MB)".
+- `pnpm --filter @pb/site check`: "check-site: 98 passed, 0 failed (served from /portfolio-beach/)".
+- `pnpm typecheck`: exit 0. `pnpm lint`: "All matched files use Prettier code style!". `bash scripts/check-style.sh`: "check-style: OK (1309 files)". `pnpm check:employer-data`: "check-employer-data: OK (1310 files)".
+- Looked at once, the built page at 1440 and 390 wide in light: the stamp 24 by 24 beside the name in the footer and in the header at 1440 (at 400px and below the header shows the stamp alone, as Part 1 built it), the calmer layout, scrollWidth equal to clientWidth at both widths.
+- No media was made again: no committed picture, brochure or recording shows the site's own page; all show the tool.
 
 ## Consequences (security, cost, operations, migration)
 

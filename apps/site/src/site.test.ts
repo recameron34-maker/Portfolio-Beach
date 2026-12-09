@@ -448,6 +448,242 @@ describe('the page', () => {
   });
 });
 
+describe('the calmer page (issue 33)', () => {
+  const page = renderPage(media());
+
+  /** Every rule of the stylesheet, in a media block or out of one: its selectors and its body. */
+  const rules = [...SITE_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((rule) => ({
+    selectors: (rule[1] ?? '').split(',').map((part) => part.trim()),
+    body: rule[2] ?? '',
+  }));
+  /** The declarations of every rule set on exactly this selector. */
+  const declarations = (selector: string): string =>
+    rules
+      .filter((rule) => rule.selectors.includes(selector))
+      .map((rule) => rule.body)
+      .join('\n');
+  /** The table with this label: its markup, column headers, rows as [name, text], and what follows it. */
+  function table(label: string): {
+    markup: string;
+    columns: string[];
+    rows: string[][];
+    after: string;
+  } {
+    const from = page.indexOf(`<table class="ledger" role="table" aria-label="${label}">`);
+    const to = from === -1 ? -1 : page.indexOf('</table>', from);
+    const markup = to === -1 ? '' : page.slice(from, to);
+    const cells = (pattern: RegExp): string[][] =>
+      [...markup.matchAll(pattern)].map((found) => found.slice(1));
+    return {
+      markup,
+      columns: cells(/<th role="columnheader" scope="col">([^<]*)<\/th>/g).flat(),
+      rows: cells(
+        /<tr role="row">\s*<th role="rowheader" scope="row">([^<]*)<\/th>\s*<td role="cell">([^<]*)<\/td>\s*<\/tr>/g,
+      ),
+      after: to === -1 ? '' : page.slice(to + '</table>'.length).trimStart(),
+    };
+  }
+  const named = (items: readonly { name: string; text: string }[]): string[][] =>
+    items.map((item) => [escapeHtml(item.name), escapeHtml(item.text)]);
+
+  it('sets the opening in one centred column, the picture under the words on a flat band of panel grey', () => {
+    const opening = page.slice(page.indexOf('<section class="hero"'), page.indexOf('</section>'));
+    // The order a reader meets: the notice, the name, what it is, the actions, the note, the shot.
+    const order = [
+      '<p class="chip">',
+      '<h1 id="hero-title">',
+      '<p class="hero-lead">',
+      '<div class="actions">',
+      '<p class="hero-note">',
+      '<div class="hero-band">',
+      '<figure class="container lead-shot"',
+    ].map((part) => opening.indexOf(part));
+    expect(order).not.toContain(-1);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // One column: the words are centred, and no rule of the opening sets columns or a float.
+    expect(declarations('.hero-inner')).toMatch(/text-align:\s*center/);
+    expect(declarations('.hero-lead')).toMatch(/margin:\s*20px auto 0/);
+    for (const part of ['.chip', '.actions'])
+      expect(declarations(part), part).toMatch(/justify-content:\s*center/);
+    const opens = rules.filter((rule) =>
+      rule.selectors.some((selector) => /\.(hero|chip|actions|lead-shot)\b/.test(selector)),
+    );
+    expect(opens.length).toBeGreaterThan(8);
+    for (const rule of opens)
+      expect(rule.body, rule.selectors.join()).not.toMatch(/grid-template-columns|float\s*:/);
+    // The band: panel grey under a hairline, starting below the top of the picture. Flat.
+    const band = declarations('.hero-band::before');
+    expect(band).toMatch(/background:\s*var\(--pb-surface\)/);
+    expect(band).toMatch(/border-top:\s*1px solid var\(--pb-border\)/);
+    expect(band).toMatch(/inset:\s*clamp\([^;]+\) 0 0;/);
+    expect(`${band}${declarations('.hero-band')}`).not.toMatch(/shadow|gradient|border-radius/);
+  });
+
+  it('sets what it brings together as two plain lists with a hairline between, and the boundary as a quiet notice', () => {
+    const block = page.slice(
+      page.indexOf('<div class="together"'),
+      page.indexOf('<div class="subsection"'),
+    );
+    const { from, to, boundary } = content.OVERVIEW.together;
+    // Two lists of plain points, every item in order, with nothing drawn beside any of them.
+    expect(block.split('<div class="together-list">').length - 1).toBe(2);
+    expect(block.split('<ul class="points">').length - 1).toBe(2);
+    expect([...block.matchAll(/<li>([^<]*)<\/li>/g)].map((item) => item[1])).toEqual(
+      [...from, ...to].map(escapeHtml),
+    );
+    expect(block).not.toMatch(/<svg|class="(scatter|ticks)"|together-(arrow|from|to)\b/);
+    // No chip, no card, no arrow: the lists carry no fill, frame or corner, only the one rule.
+    expect(SITE_CSS).not.toMatch(/\.scatter\b|\.together-(arrow|from|to|boundary)\b/);
+    // Side by side, the one rule between them; on a phone they stack and the rule lies flat.
+    expect(declarations('.together')).toMatch(
+      /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/,
+    );
+    expect(declarations('.together-list + .together-list')).toMatch(
+      /border-left:\s*1px solid var\(--pb-border\)/,
+    );
+    const narrow = (
+      /@media \(max-width: 640px\)\s*\{([\s\S]*?)\n\}/.exec(SITE_CSS)?.[1] ?? ''
+    ).replace(/\s+/g, ' ');
+    expect(narrow).toContain('.together { grid-template-columns: minmax(0, 1fr); }');
+    expect(narrow).toMatch(/\.together-list \+ \.together-list \{[^}]*border-left:\s*0/);
+    expect(`${declarations('.together')}${declarations('.together-list')}`).not.toMatch(
+      /background|border|shadow/,
+    );
+    // The notice: a 6px dot and the sentence on a quiet band with a 4px corner, no frame, no bar.
+    expect(block).toContain(`<p class="notice">${escapeHtml(boundary)}</p>`);
+    expect(SITE_CSS).toMatch(/--radius-sm:\s*4px;/);
+    const notice = declarations('.notice');
+    expect(notice).toMatch(/border-radius:\s*var\(--radius-sm\)/);
+    expect(notice).toMatch(/background:\s*var\(--pb-surface\)/);
+    expect(notice).not.toMatch(/border(-(left|right|top|bottom|inline|block)[\w-]*)?\s*:|shadow/);
+    const dot = declarations('.notice::before');
+    expect(dot).toMatch(/width:\s*6px/);
+    expect(dot).toMatch(/border-radius:\s*50%/);
+  });
+
+  it('lists who uses it in a quiet table: a header for each column and each row, no icon, the last roles in a line under it', () => {
+    const { roles } = content.OVERVIEW;
+    const { markup, columns, rows, after } = table(roles.title);
+    expect(columns).toEqual([...roles.columns]);
+    expect(rows).toEqual(named(roles.items));
+    // One header row, and no cell outside the rows read above.
+    expect(markup.split('<tr').length - 1).toBe(roles.items.length + 1);
+    expect(markup.split(/<t[hd]\b/).length - 1).toBe(2 + 2 * roles.items.length);
+    expect(markup).not.toMatch(/<svg|<img|class="icon"/);
+    expect(after.startsWith(`<p class="fine">${escapeHtml(roles.also)}</p>`)).toBe(true);
+    expect(page).not.toMatch(/class="role(s|-icon)?"/);
+    expect(SITE_CSS).not.toMatch(/\.role(s|-icon)?\b/);
+  });
+
+  it('draws a table as the tool draws a quiet one, and stacks its rows on a phone', () => {
+    // Small secondary words over a stronger rule, a hairline under each row; no fill, no frame
+    // around it, no rule between columns, no corner, no shadow.
+    expect(declarations('.ledger thead th')).toMatch(
+      /border-bottom-color:\s*var\(--pb-border-strong\)/,
+    );
+    expect(declarations('.ledger th')).toMatch(/border-bottom:\s*1px solid var\(--pb-border\)/);
+    // Every cell says where its text starts, a header cell too: a browser centres one otherwise.
+    expect(declarations('.ledger th')).toMatch(/text-align:\s*left/);
+    const drawn = rules.filter((rule) => rule.selectors.some((s) => /^\.ledger\b/.test(s)));
+    expect(drawn.length).toBeGreaterThan(6);
+    for (const rule of drawn)
+      expect(rule.body, rule.selectors.join()).not.toMatch(
+        /background|border-(left|right|radius)|shadow|overflow-x|white-space/,
+      );
+    // On a phone every part of the table is a block, so a row reads name first, then the text,
+    // and nothing scrolls sideways. The header row leaves the view but stays in the table.
+    const phone = /@media \(max-width: 640px\)\s*\{([\s\S]*?)\n\}/.exec(SITE_CSS)?.[1] ?? '';
+    expect(phone.replace(/\s+/g, ' ')).toContain(
+      '.ledger, .ledger tbody, .ledger tr, .ledger th, .ledger td { display: block; }',
+    );
+    const head = /\.ledger thead\s*\{([^}]*)\}/.exec(phone)?.[1] ?? '';
+    expect(head).toMatch(/clip-path:\s*inset\(50%\)/);
+    expect(head).not.toMatch(/display\s*:/);
+  });
+
+  it('keeps the controls in the one dark band, as a list in two columns: a title and its text under a hairline, no icon', () => {
+    expect(page.split('class="band band-deep').length - 1).toBe(1);
+    const from = page.indexOf('class="band band-deep controls"');
+    expect(from).not.toBe(-1);
+    const band = page.slice(from, page.indexOf('</section>', from));
+    const items = [
+      ...band.matchAll(
+        /<li class="control" data-reveal>\s*<h3>([^<]*)<\/h3>\s*<p>([^<]*)<\/p>\s*<\/li>/g,
+      ),
+    ].map((item) => item.slice(1));
+    expect(items).toEqual(named(content.CONTROLS.items));
+    expect(band.split('<li').length - 1).toBe(content.CONTROLS.items.length);
+    expect(band).not.toMatch(/<svg|<img|class="(icon|control-icon)"/);
+    expect(SITE_CSS).not.toMatch(/\.control-icon\b/);
+    expect(declarations('.control-grid')).toMatch(
+      /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/,
+    );
+    expect(declarations('.control')).toMatch(/border-top:\s*1px solid var\(--pb-deep-border\)/);
+    // What is not part of the prototype stays, as the same notice in the band's own colours.
+    expect(band).toContain(
+      `<p class="notice" data-reveal>${escapeHtml(content.CONTROLS.boundary)}</p>`,
+    );
+    expect(declarations('.band-deep .notice')).toMatch(/background:\s*var\(--pb-deep-card\)/);
+    expect(declarations('.band-deep .notice')).toMatch(/color:\s*var\(--pb-on-deep-muted\)/);
+  });
+
+  it('lists the roadmap in a quiet table, and says once, over it, that all of it is planned', () => {
+    const { roadmap } = content.TOUR;
+    const { markup, columns, rows } = table(roadmap.title);
+    expect(columns).toEqual([...roadmap.columns]);
+    expect(rows).toEqual(named(roadmap.items));
+    expect(markup.split('<tr').length - 1).toBe(roadmap.items.length + 1);
+    expect(markup.split(/<t[hd]\b/).length - 1).toBe(2 + 2 * roadmap.items.length);
+    expect(markup).not.toMatch(/<svg|<img|class="(icon|status)/);
+    // No card and no state on each row: the lead over the table says it for every row, which
+    // holds only while every item is planned.
+    const from = page.indexOf('<div class="roadmap"');
+    const block = page.slice(from, page.indexOf('</table>', from));
+    expect(block).toContain(`<p>${escapeHtml(roadmap.lead)}</p>`);
+    expect(roadmap.lead).toMatch(/^Planned work\b/);
+    expect(new Set(roadmap.items.map((item) => item.status))).toEqual(new Set(['Planned']));
+    expect(page).not.toMatch(/class="(roadmap-list|status)\b/);
+    expect(SITE_CSS).not.toMatch(/\.roadmap-list\b|\.status\b/);
+  });
+
+  it('keeps only the icons the page still draws', () => {
+    const source = readFileSync(join(here, 'render', 'icons.ts'), 'utf8');
+    const kept = [...source.matchAll(/^ {2}(\w+):\s*'([^']+)',$/gm)].map((found) => ({
+      name: found[1] ?? '',
+      drawing: found[2] ?? '',
+    }));
+    expect(kept.map((icon) => icon.name)).toEqual([
+      'play',
+      'arrow',
+      'download',
+      'check',
+      'sun',
+      'moon',
+      'menu',
+      'close',
+    ]);
+    for (const { name, drawing } of kept) {
+      expect(isIconName(name), name).toBe(true);
+      expect(page, name).toContain(drawing);
+    }
+    // The eleven that stood over a role or a control went with the cards.
+    for (const name of [
+      'compass',
+      'layers',
+      'seal',
+      'people',
+      'ledger',
+      'key',
+      'wall',
+      'lock',
+      'phone',
+      'review',
+      'flask',
+    ])
+      expect(isIconName(name), name).toBe(false);
+  });
+});
+
 describe('the artifact fragment', () => {
   const built = `<!doctype html>
 <html lang="en">
@@ -696,13 +932,10 @@ describe('the look (decision 0026)', () => {
 
   it('keeps no beach in its small marks: no shell for an icon, no accent dash for a list point', () => {
     // The scene and the waves went; the shell that marked the synthetic data went with them.
+    // A role and a control now name no icon at all: each is a name and its text (issue 33).
     expect(isIconName('shell')).toBe(false);
-    const icons: string[] = [
-      ...content.CONTROLS.items.map((item) => item.icon),
-      ...content.OVERVIEW.roles.items.map((role) => role.icon),
-    ];
-    expect(icons).not.toContain('shell');
-    for (const name of icons) expect(isIconName(name), name).toBe(true);
+    for (const item of [...content.CONTROLS.items, ...content.OVERVIEW.roles.items])
+      expect(Object.keys(item).sort(), item.name).toEqual(['name', 'text']);
     // A list point is marked by a hairline in the rule colour, never by a dash in the accent,
     // which is the bullet of a generated landing page.
     const marker = /\.points li::before\s*\{([^}]*)\}/.exec(SITE_CSS)?.[1] ?? '';
