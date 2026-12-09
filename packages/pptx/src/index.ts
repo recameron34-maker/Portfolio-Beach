@@ -20,3 +20,11 @@ export type {
   TextBoxInput,
 } from './input.js';
 export { TEXT_INSET } from './shapes.js';
+export {
+  writeDeck,
+  EMU_PER_INCH,
+  EMU_PER_POINT,
+  MIN_SLIDE_SIDE,
+  MAX_SLIDE_SIDE,
+  MAX_FONT_NAME_LENGTH,
+} from './write.js';
