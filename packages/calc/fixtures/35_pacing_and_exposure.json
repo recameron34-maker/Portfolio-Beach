@@ -1,0 +1,683 @@
+{
+  "id": "35_pacing_and_exposure",
+  "function": "pacing_and_exposure",
+  "note": "Commitments by vintage against a plan and exposure against target ranges, by hand (docs/08 section 14, rules 14.1 and 14.2). Every answer is compared as it travels, to the letter. Pacing 1 is worked example 1: two commitments of vintage 2018 are 40,000,000.00 against a plan of 50,000,000.00, 10,000,000.00 under and 0.8 of the plan; 2019 is on its plan; 2020 has a plan and nothing committed, which is a zero of the record; 2021 has commitments and no plan; 2022 has a plan of zero, so no share; a commitment with no vintage and one in another currency are set apart and added to nothing. The total is over the four years with a plan: 70,000,000.00 of 100,000,000.00. Pacing 2 is worked example 2: 10 of 30 is 0.3333333333, 20 of 30 is 0.6666666667, 45 of 30 is 1.5, and 75 of 90 is 0.8333333333. Pacing 3 has no plan. Pacing 4 has a plan in another currency, which is never converted. Pacing 5 has one plan year, of zero. Pacing 6 has nothing at all. Pacing 7 has a plan with no years, cents that add to a whole dollar and a commitment of zero. Exposure 1 is worked example 3: a base of 100,000,000.00, a share over its ceiling, one on its ceiling (within), one under its floor, one with no range, and two ranges with nothing held (one within, one under its floor). Exposure 2: three equal lines are 0.3333333333 each; a bound is held to ten places before it is compared. Exposure 3: a line with no amount has no share and is no part of the base. Exposure 4: no line has an amount, so there is no base. Exposure 5: a base of zero gives no share. Exposure 6 is empty. Exposure 7: the whole base in one line, with ranges of exactly 1 and exactly 0.",
+  "tolerance": "0",
+  "input": {
+    "pacing": [
+      {
+        "currency": "USD",
+        "commitments": [
+          { "vintage": 2018, "amount": "25000000.00", "currency": "USD" },
+          { "vintage": 2019, "amount": "30000000.00", "currency": "USD" },
+          { "vintage": 2018, "amount": "15000000.00", "currency": "USD" },
+          { "vintage": 2021, "amount": "12500000.00", "currency": "USD" },
+          { "vintage": null, "amount": "5000000.00", "currency": "USD" },
+          { "vintage": 2019, "amount": "8000000.00", "currency": "EUR" }
+        ],
+        "plan": {
+          "currency": "USD",
+          "years": {
+            "2018": "50000000.00",
+            "2019": "30000000.00",
+            "2020": "20000000.00",
+            "2022": "0.00"
+          }
+        }
+      },
+      {
+        "currency": "USD",
+        "commitments": [
+          { "vintage": 2025, "amount": "45000000.00", "currency": "USD" },
+          { "vintage": 2023, "amount": "10000000.00", "currency": "USD" },
+          { "vintage": 2024, "amount": "20000000.00", "currency": "USD" }
+        ],
+        "plan": {
+          "currency": "USD",
+          "years": { "2023": "30000000.00", "2024": "30000000.00", "2025": "30000000.00" }
+        }
+      },
+      {
+        "currency": "USD",
+        "commitments": [
+          { "vintage": 2022, "amount": "14000000.00", "currency": "USD" },
+          { "vintage": 2018, "amount": "14000000.00", "currency": "USD" }
+        ],
+        "plan": null
+      },
+      {
+        "currency": "USD",
+        "commitments": [{ "vintage": 2020, "amount": "10000000.00", "currency": "USD" }],
+        "plan": { "currency": "EUR", "years": { "2020": "9000000.00", "2021": "9000000.00" } }
+      },
+      {
+        "currency": "USD",
+        "commitments": [{ "vintage": 2020, "amount": "7500000.00", "currency": "USD" }],
+        "plan": { "currency": "USD", "years": { "2020": "0" } }
+      },
+      { "currency": "USD", "commitments": [], "plan": null },
+      {
+        "currency": "USD",
+        "commitments": [
+          { "vintage": 2024, "amount": "1234567.89", "currency": "USD" },
+          { "vintage": 2025, "amount": "0.00", "currency": "USD" },
+          { "vintage": 2024, "amount": "0.11", "currency": "USD" }
+        ],
+        "plan": { "currency": "USD", "years": {} }
+      }
+    ],
+    "exposure": [
+      {
+        "lines": [
+          { "key": "sector.software", "amount": "30000000.00" },
+          { "key": "sector.consumer", "amount": "45000000.00" },
+          { "key": "sector.industrials", "amount": "10000000.00" },
+          { "key": "sector.healthcare", "amount": "15000000.00" }
+        ],
+        "ranges": {
+          "sector.consumer": { "low": null, "high": "0.40" },
+          "sector.software": { "low": "0.20", "high": "0.30" },
+          "sector.healthcare": { "low": "0.20", "high": "0.35" },
+          "sector.financials": { "low": null, "high": "0.10" },
+          "sector.energy_transition": { "low": "0.05", "high": "0.15" }
+        }
+      },
+      {
+        "lines": [
+          { "key": "a", "amount": "1.00" },
+          { "key": "b", "amount": "1.00" },
+          { "key": "c", "amount": "1.00" }
+        ],
+        "ranges": {
+          "a": { "low": "0.3333333333", "high": "0.3333333333" },
+          "b": { "low": "0.33333333334", "high": null },
+          "c": { "low": "0.3333333334", "high": null }
+        }
+      },
+      {
+        "lines": [
+          { "key": "unknown", "amount": null },
+          { "key": "geography.north_america", "amount": "40000000.00" },
+          { "key": "geography.europe", "amount": "60000000.00" }
+        ],
+        "ranges": {
+          "geography.europe": { "low": "0.20", "high": "0.50" },
+          "geography.north_america": { "low": "0.40", "high": "0.70" },
+          "unknown": { "low": null, "high": "0.05" }
+        }
+      },
+      {
+        "lines": [{ "key": "sector.consumer", "amount": null }],
+        "ranges": {
+          "sector.consumer": { "low": "0.1", "high": "0.2" },
+          "sector.software": { "low": "0.1", "high": null }
+        }
+      },
+      {
+        "lines": [
+          { "key": "a", "amount": "0.00" },
+          { "key": "b", "amount": "0" }
+        ],
+        "ranges": { "a": { "low": "0", "high": "1" } }
+      },
+      { "lines": [], "ranges": {} },
+      {
+        "lines": [{ "key": "x", "amount": "5.00" }],
+        "ranges": { "x": { "low": "1", "high": "1" }, "y": { "low": "0", "high": "0" } }
+      }
+    ],
+    "refused": [
+      {
+        "note": "A commitment below zero is not a commitment the record can hold.",
+        "rule": "pacing",
+        "currency": "USD",
+        "commitments": [{ "vintage": 2020, "amount": "-1.00", "currency": "USD" }],
+        "plan": null
+      },
+      {
+        "note": "A vintage is a whole year.",
+        "rule": "pacing",
+        "currency": "USD",
+        "commitments": [{ "vintage": 2020.5, "amount": "1.00", "currency": "USD" }],
+        "plan": null
+      },
+      {
+        "note": "A vintage is a year of four digits, also on a commitment in another currency.",
+        "rule": "pacing",
+        "currency": "USD",
+        "commitments": [{ "vintage": 202, "amount": "1.00", "currency": "EUR" }],
+        "plan": null
+      },
+      {
+        "note": "A plan year is a year of four digits.",
+        "rule": "pacing",
+        "currency": "USD",
+        "commitments": [],
+        "plan": { "currency": "USD", "years": { "20": "1.00" } }
+      },
+      {
+        "note": "A plan below zero is refused, also when the plan is in another currency.",
+        "rule": "pacing",
+        "currency": "USD",
+        "commitments": [],
+        "plan": { "currency": "EUR", "years": { "2020": "-0.01" } }
+      },
+      {
+        "note": "An amount below zero is no part of a base.",
+        "rule": "exposure",
+        "lines": [{ "key": "a", "amount": "-0.01" }],
+        "ranges": {}
+      },
+      {
+        "note": "A key is listed once.",
+        "rule": "exposure",
+        "lines": [
+          { "key": "a", "amount": "1.00" },
+          { "key": "a", "amount": null }
+        ],
+        "ranges": {}
+      },
+      {
+        "note": "A range has a bound.",
+        "rule": "exposure",
+        "lines": [],
+        "ranges": { "a": { "low": null, "high": null } }
+      },
+      {
+        "note": "A floor is not above its ceiling.",
+        "rule": "exposure",
+        "lines": [],
+        "ranges": { "a": { "low": "0.3", "high": "0.2" } }
+      },
+      {
+        "note": "A floor is not below zero.",
+        "rule": "exposure",
+        "lines": [],
+        "ranges": { "a": { "low": "-0.1", "high": null } }
+      },
+      {
+        "note": "A ceiling is not above one.",
+        "rule": "exposure",
+        "lines": [],
+        "ranges": { "a": { "low": null, "high": "1.01" } }
+      },
+      {
+        "note": "A floor alone is not above one.",
+        "rule": "exposure",
+        "lines": [],
+        "ranges": { "a": { "low": "1.5", "high": null } }
+      },
+      {
+        "note": "A ceiling alone is not below zero.",
+        "rule": "exposure",
+        "lines": [],
+        "ranges": { "a": { "low": null, "high": "-0.5" } }
+      }
+    ]
+  },
+  "expected": {
+    "pacing": [
+      {
+        "currency": "USD",
+        "years": [
+          {
+            "year": 2018,
+            "committed": "40000000",
+            "planned": "50000000",
+            "difference": "-10000000",
+            "shareOfPlan": "0.8",
+            "reason": null
+          },
+          {
+            "year": 2019,
+            "committed": "30000000",
+            "planned": "30000000",
+            "difference": "0",
+            "shareOfPlan": "1",
+            "reason": null
+          },
+          {
+            "year": 2020,
+            "committed": "0",
+            "planned": "20000000",
+            "difference": "-20000000",
+            "shareOfPlan": "0",
+            "reason": null
+          },
+          {
+            "year": 2021,
+            "committed": "12500000",
+            "planned": null,
+            "difference": null,
+            "shareOfPlan": null,
+            "reason": "no_plan"
+          },
+          {
+            "year": 2022,
+            "committed": "0",
+            "planned": "0",
+            "difference": "0",
+            "shareOfPlan": null,
+            "reason": "zero_plan"
+          }
+        ],
+        "total": {
+          "plannedYears": 4,
+          "committed": "70000000",
+          "planned": "100000000",
+          "difference": "-30000000",
+          "shareOfPlan": "0.7",
+          "reason": null
+        },
+        "committedAllYears": "82500000",
+        "apart": {
+          "noVintage": { "count": 1, "amount": "5000000" },
+          "otherCurrency": { "count": 1 }
+        }
+      },
+      {
+        "currency": "USD",
+        "years": [
+          {
+            "year": 2023,
+            "committed": "10000000",
+            "planned": "30000000",
+            "difference": "-20000000",
+            "shareOfPlan": "0.3333333333",
+            "reason": null
+          },
+          {
+            "year": 2024,
+            "committed": "20000000",
+            "planned": "30000000",
+            "difference": "-10000000",
+            "shareOfPlan": "0.6666666667",
+            "reason": null
+          },
+          {
+            "year": 2025,
+            "committed": "45000000",
+            "planned": "30000000",
+            "difference": "15000000",
+            "shareOfPlan": "1.5",
+            "reason": null
+          }
+        ],
+        "total": {
+          "plannedYears": 3,
+          "committed": "75000000",
+          "planned": "90000000",
+          "difference": "-15000000",
+          "shareOfPlan": "0.8333333333",
+          "reason": null
+        },
+        "committedAllYears": "75000000",
+        "apart": {
+          "noVintage": { "count": 0, "amount": "0" },
+          "otherCurrency": { "count": 0 }
+        }
+      },
+      {
+        "currency": "USD",
+        "years": [
+          {
+            "year": 2018,
+            "committed": "14000000",
+            "planned": null,
+            "difference": null,
+            "shareOfPlan": null,
+            "reason": "no_plan"
+          },
+          {
+            "year": 2022,
+            "committed": "14000000",
+            "planned": null,
+            "difference": null,
+            "shareOfPlan": null,
+            "reason": "no_plan"
+          }
+        ],
+        "total": {
+          "plannedYears": 0,
+          "committed": null,
+          "planned": null,
+          "difference": null,
+          "shareOfPlan": null,
+          "reason": "no_plan"
+        },
+        "committedAllYears": "28000000",
+        "apart": {
+          "noVintage": { "count": 0, "amount": "0" },
+          "otherCurrency": { "count": 0 }
+        }
+      },
+      {
+        "currency": "USD",
+        "years": [
+          {
+            "year": 2020,
+            "committed": "10000000",
+            "planned": null,
+            "difference": null,
+            "shareOfPlan": null,
+            "reason": "plan_in_another_currency"
+          },
+          {
+            "year": 2021,
+            "committed": "0",
+            "planned": null,
+            "difference": null,
+            "shareOfPlan": null,
+            "reason": "plan_in_another_currency"
+          }
+        ],
+        "total": {
+          "plannedYears": 0,
+          "committed": null,
+          "planned": null,
+          "difference": null,
+          "shareOfPlan": null,
+          "reason": "plan_in_another_currency"
+        },
+        "committedAllYears": "10000000",
+        "apart": {
+          "noVintage": { "count": 0, "amount": "0" },
+          "otherCurrency": { "count": 0 }
+        }
+      },
+      {
+        "currency": "USD",
+        "years": [
+          {
+            "year": 2020,
+            "committed": "7500000",
+            "planned": "0",
+            "difference": "7500000",
+            "shareOfPlan": null,
+            "reason": "zero_plan"
+          }
+        ],
+        "total": {
+          "plannedYears": 1,
+          "committed": "7500000",
+          "planned": "0",
+          "difference": "7500000",
+          "shareOfPlan": null,
+          "reason": "zero_plan"
+        },
+        "committedAllYears": "7500000",
+        "apart": {
+          "noVintage": { "count": 0, "amount": "0" },
+          "otherCurrency": { "count": 0 }
+        }
+      },
+      {
+        "currency": "USD",
+        "years": [],
+        "total": {
+          "plannedYears": 0,
+          "committed": null,
+          "planned": null,
+          "difference": null,
+          "shareOfPlan": null,
+          "reason": "no_plan"
+        },
+        "committedAllYears": "0",
+        "apart": {
+          "noVintage": { "count": 0, "amount": "0" },
+          "otherCurrency": { "count": 0 }
+        }
+      },
+      {
+        "currency": "USD",
+        "years": [
+          {
+            "year": 2024,
+            "committed": "1234568",
+            "planned": null,
+            "difference": null,
+            "shareOfPlan": null,
+            "reason": "no_plan"
+          },
+          {
+            "year": 2025,
+            "committed": "0",
+            "planned": null,
+            "difference": null,
+            "shareOfPlan": null,
+            "reason": "no_plan"
+          }
+        ],
+        "total": {
+          "plannedYears": 0,
+          "committed": null,
+          "planned": null,
+          "difference": null,
+          "shareOfPlan": null,
+          "reason": "no_plan"
+        },
+        "committedAllYears": "1234568",
+        "apart": {
+          "noVintage": { "count": 0, "amount": "0" },
+          "otherCurrency": { "count": 0 }
+        }
+      }
+    ],
+    "exposure": [
+      {
+        "base": "100000000",
+        "outOfRange": 3,
+        "lines": [
+          {
+            "key": "sector.consumer",
+            "amount": "45000000",
+            "share": "0.45",
+            "low": null,
+            "high": "0.4",
+            "status": "above",
+            "reason": null
+          },
+          {
+            "key": "sector.energy_transition",
+            "amount": "0",
+            "share": "0",
+            "low": "0.05",
+            "high": "0.15",
+            "status": "below",
+            "reason": null
+          },
+          {
+            "key": "sector.financials",
+            "amount": "0",
+            "share": "0",
+            "low": null,
+            "high": "0.1",
+            "status": "within",
+            "reason": null
+          },
+          {
+            "key": "sector.healthcare",
+            "amount": "15000000",
+            "share": "0.15",
+            "low": "0.2",
+            "high": "0.35",
+            "status": "below",
+            "reason": null
+          },
+          {
+            "key": "sector.industrials",
+            "amount": "10000000",
+            "share": "0.1",
+            "low": null,
+            "high": null,
+            "status": null,
+            "reason": "no_range"
+          },
+          {
+            "key": "sector.software",
+            "amount": "30000000",
+            "share": "0.3",
+            "low": "0.2",
+            "high": "0.3",
+            "status": "within",
+            "reason": null
+          }
+        ]
+      },
+      {
+        "base": "3",
+        "outOfRange": 1,
+        "lines": [
+          {
+            "key": "a",
+            "amount": "1",
+            "share": "0.3333333333",
+            "low": "0.3333333333",
+            "high": "0.3333333333",
+            "status": "within",
+            "reason": null
+          },
+          {
+            "key": "b",
+            "amount": "1",
+            "share": "0.3333333333",
+            "low": "0.3333333333",
+            "high": null,
+            "status": "within",
+            "reason": null
+          },
+          {
+            "key": "c",
+            "amount": "1",
+            "share": "0.3333333333",
+            "low": "0.3333333334",
+            "high": null,
+            "status": "below",
+            "reason": null
+          }
+        ]
+      },
+      {
+        "base": "100000000",
+        "outOfRange": 1,
+        "lines": [
+          {
+            "key": "geography.europe",
+            "amount": "60000000",
+            "share": "0.6",
+            "low": "0.2",
+            "high": "0.5",
+            "status": "above",
+            "reason": null
+          },
+          {
+            "key": "geography.north_america",
+            "amount": "40000000",
+            "share": "0.4",
+            "low": "0.4",
+            "high": "0.7",
+            "status": "within",
+            "reason": null
+          },
+          {
+            "key": "unknown",
+            "amount": null,
+            "share": null,
+            "low": null,
+            "high": "0.05",
+            "status": null,
+            "reason": "no_amount"
+          }
+        ]
+      },
+      {
+        "base": null,
+        "outOfRange": 0,
+        "lines": [
+          {
+            "key": "sector.consumer",
+            "amount": null,
+            "share": null,
+            "low": "0.1",
+            "high": "0.2",
+            "status": null,
+            "reason": "no_base"
+          },
+          {
+            "key": "sector.software",
+            "amount": "0",
+            "share": null,
+            "low": "0.1",
+            "high": null,
+            "status": null,
+            "reason": "no_base"
+          }
+        ]
+      },
+      {
+        "base": "0",
+        "outOfRange": 0,
+        "lines": [
+          {
+            "key": "a",
+            "amount": "0",
+            "share": null,
+            "low": "0",
+            "high": "1",
+            "status": null,
+            "reason": "no_base"
+          },
+          {
+            "key": "b",
+            "amount": "0",
+            "share": null,
+            "low": null,
+            "high": null,
+            "status": null,
+            "reason": "no_base"
+          }
+        ]
+      },
+      { "base": null, "outOfRange": 0, "lines": [] },
+      {
+        "base": "5",
+        "outOfRange": 0,
+        "lines": [
+          {
+            "key": "x",
+            "amount": "5",
+            "share": "1",
+            "low": "1",
+            "high": "1",
+            "status": "within",
+            "reason": null
+          },
+          {
+            "key": "y",
+            "amount": "0",
+            "share": "0",
+            "low": "0",
+            "high": "0",
+            "status": "within",
+            "reason": null
+          }
+        ]
+      }
+    ],
+    "refused": [
+      "invalid_pacing_input",
+      "invalid_pacing_input",
+      "invalid_pacing_input",
+      "invalid_pacing_plan",
+      "invalid_pacing_plan",
+      "invalid_exposure_input",
+      "invalid_exposure_input",
+      "invalid_exposure_ranges",
+      "invalid_exposure_ranges",
+      "invalid_exposure_ranges",
+      "invalid_exposure_ranges",
+      "invalid_exposure_ranges",
+      "invalid_exposure_ranges"
+    ]
+  }
+}
