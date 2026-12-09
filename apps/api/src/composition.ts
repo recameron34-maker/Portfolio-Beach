@@ -27,6 +27,7 @@ import type { Logger } from './common/logging.js';
 import { zodIssues } from './common/problem.js';
 import type { MockUser, StandIns } from './connections/factories.mock.js';
 import { documentSettingsOf, extractionSettingsOf } from './documents/settings.js';
+import { captureSettingsOf } from './relationships/settings.js';
 import { suggestionSchemasOf, suggestionSettingsOf } from './suggestions/settings.js';
 
 export interface Runtime {
@@ -297,6 +298,8 @@ export async function buildRuntime(
   // derivation: the API refuses to start without them, and with a statement schema that lacks a
   // line the rules read (decision 0023).
   suggestionSettingsOf(definitions);
+  // Mail capture reads its lookback and its two exclusion lists at every run (docs/04 M6).
+  captureSettingsOf(definitions);
   const extractionSchemas = loadExtractionSchemaConfig(config.PB_CONFIG_DIR);
   suggestionSchemasOf(extractionSchemas);
   return {

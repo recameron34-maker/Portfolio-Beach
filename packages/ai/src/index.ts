@@ -33,6 +33,8 @@ export {
   redact,
   redactPages,
   redactionMarker,
+  zeroRedactionCounts,
+  addRedactionCounts,
   isAbaRoutingNumber,
   type RedactionKind,
   type RedactionResult,
