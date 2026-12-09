@@ -292,6 +292,27 @@ figcaption {
   font-size: 14px;
   color: var(--pb-muted);
 }
+/* A notice, as the tool sets one: a dot and a sentence on a quiet band, no frame and no bar
+   down its side. */
+.notice {
+  position: relative;
+  max-width: 78ch;
+  padding: 12px 16px 12px 34px;
+  border-radius: var(--radius-sm);
+  background: var(--pb-surface);
+  font-size: 15px;
+  color: var(--pb-muted);
+}
+.notice::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: 21px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pb-accent);
+}
 
 /* ---- Header: solid, with a hairline under it ---- */
 .site-header {
@@ -501,51 +522,36 @@ figcaption {
 }
 
 /* ---- Overview ---- */
+/* What it brings together: two plain lists side by side, a hairline between them. The scattered
+   work is set in the secondary colour and the one system in ink, which is all the arrow said. */
 .together {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: clamp(20px, 3vw, 40px);
-  align-items: center;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: clamp(24px, 3vw, 32px);
+  max-width: 820px;
+}
+.together-list {
+  padding-right: clamp(20px, 3vw, 40px);
+}
+.together-list + .together-list {
+  padding-left: clamp(20px, 3vw, 40px);
+  padding-right: 0;
+  border-left: 1px solid var(--pb-border);
 }
 .together-label {
-  margin-bottom: 12px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  color: var(--pb-muted);
-}
-.scatter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.scatter li {
-  padding: 4px 12px;
-  border: 1px dashed var(--pb-border-strong);
-  border-radius: var(--radius-sm);
   font-size: 15px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--pb-text);
+}
+.together-list .points {
+  margin-top: 12px;
+}
+.together-list:first-of-type .points {
   color: var(--pb-muted);
 }
-.together-arrow {
-  display: grid;
-  place-items: center;
-  color: var(--pb-muted);
-}
-.together-to {
-  padding: clamp(20px, 2.4vw, 28px);
-  border: 1px solid var(--pb-border);
-  border-radius: var(--radius);
-  background: var(--pb-card);
-}
-/* What it is not: one quiet band, as the tool sets a notice. */
-.together-boundary {
+.together .notice {
   grid-column: 1 / -1;
-  max-width: 78ch;
-  padding: 12px 16px;
-  border-radius: var(--radius-sm);
-  background: var(--pb-surface);
-  font-size: 15px;
-  color: var(--pb-muted);
 }
 .roles {
   display: grid;
@@ -1142,13 +1148,6 @@ figcaption {
   .video-flip .video-frame {
     order: 0;
   }
-  .together {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .together-arrow {
-    justify-self: start;
-    transform: rotate(90deg);
-  }
   .control-grid,
   .roadmap-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1220,6 +1219,18 @@ figcaption {
   .site-footer-inner {
     flex-direction: column;
     align-items: flex-start;
+  }
+  /* On a phone the two lists stack, and the hairline between them lies flat. */
+  .together {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .together-list {
+    padding-right: 0;
+  }
+  .together-list + .together-list {
+    padding: clamp(24px, 3vw, 32px) 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--pb-border);
   }
 }
 /* On the narrowest phones the header's name gives way to the mark, so the menu button keeps its

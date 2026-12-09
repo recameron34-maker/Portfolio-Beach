@@ -181,20 +181,19 @@ function overview(): Markup {
 
       <div class="together" data-reveal>
         <h3 class="visually-hidden">${together.title}</h3>
-        <div class="together-from">
+        <div class="together-list">
           <p class="together-label">${together.fromLabel}</p>
-          <ul class="scatter">
+          <ul class="points">
             ${together.from.map((item) => html`<li>${item}</li>`)}
           </ul>
         </div>
-        <div class="together-arrow" aria-hidden="true">${icon('arrow', 28)}</div>
-        <div class="together-to">
+        <div class="together-list">
           <p class="together-label">${together.toLabel}</p>
-          <ul class="ticks">
-            ${together.to.map((item) => html`<li>${icon('check', 18)}<span>${item}</span></li>`)}
+          <ul class="points">
+            ${together.to.map((item) => html`<li>${item}</li>`)}
           </ul>
         </div>
-        <p class="together-boundary">${together.boundary}</p>
+        <p class="notice">${together.boundary}</p>
       </div>
 
       <div class="subsection" data-reveal>

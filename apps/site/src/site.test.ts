@@ -483,6 +483,39 @@ describe('the calmer page (issue 33)', () => {
     expect(band).toMatch(/inset:\s*clamp\([^;]+\) 0 0;/);
     expect(`${band}${declarations('.hero-band')}`).not.toMatch(/shadow|gradient|border-radius/);
   });
+
+  it('sets what it brings together as two plain lists with a hairline between, and the boundary as a quiet notice', () => {
+    const block = page.slice(
+      page.indexOf('<div class="together"'),
+      page.indexOf('<div class="subsection"'),
+    );
+    const { from, to, boundary } = content.OVERVIEW.together;
+    // Two lists of plain points, every item in order, with nothing drawn beside any of them.
+    expect(block.split('<div class="together-list">').length - 1).toBe(2);
+    expect(block.split('<ul class="points">').length - 1).toBe(2);
+    expect([...block.matchAll(/<li>([^<]*)<\/li>/g)].map((item) => item[1])).toEqual(
+      [...from, ...to].map(escapeHtml),
+    );
+    expect(block).not.toMatch(/<svg|class="(scatter|ticks)"|together-(arrow|from|to)\b/);
+    // No chip, no card, no arrow: the lists carry no fill, frame or corner, only the one rule.
+    expect(SITE_CSS).not.toMatch(/\.scatter\b|\.together-(arrow|from|to|boundary)\b/);
+    expect(declarations('.together-list + .together-list')).toMatch(
+      /border-left:\s*1px solid var\(--pb-border\)/,
+    );
+    expect(`${declarations('.together')}${declarations('.together-list')}`).not.toMatch(
+      /background|border|shadow/,
+    );
+    // The notice: a 6px dot and the sentence on a quiet band with a 4px corner, no frame, no bar.
+    expect(block).toContain(`<p class="notice">${escapeHtml(boundary)}</p>`);
+    expect(SITE_CSS).toMatch(/--radius-sm:\s*4px;/);
+    const notice = declarations('.notice');
+    expect(notice).toMatch(/border-radius:\s*var\(--radius-sm\)/);
+    expect(notice).toMatch(/background:\s*var\(--pb-surface\)/);
+    expect(notice).not.toMatch(/border(-(left|right|top|bottom|inline|block)[\w-]*)?\s*:|shadow/);
+    const dot = declarations('.notice::before');
+    expect(dot).toMatch(/width:\s*6px/);
+    expect(dot).toMatch(/border-radius:\s*50%/);
+  });
 });
 
 describe('the artifact fragment', () => {
