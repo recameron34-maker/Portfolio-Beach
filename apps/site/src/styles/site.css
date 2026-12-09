@@ -381,17 +381,21 @@ figcaption {
   }
 }
 
-/* ---- Hero: the name, what it is, the two actions, then the product in its frame ---- */
+/* ---- Hero: one centred column (the notice, the name, what it is, the two actions, the note),
+   then the product in its frame ---- */
 .hero {
   padding-top: calc(var(--header-h) + clamp(40px, 6vw, 80px));
-  padding-bottom: var(--band-pad);
   background: var(--pb-bg);
+}
+.hero-inner {
+  text-align: center;
 }
 /* "Prototype" with the tool's own marker (a watch dot), then the data rule. */
 .chip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 4px 12px;
   margin-bottom: 20px;
   font-size: 14px;
@@ -421,16 +425,19 @@ figcaption {
   font-size: clamp(40px, 6.2vw, 76px);
   line-height: 1.04;
 }
+/* About sixty characters a line, the lines of even length. */
 .hero-lead {
-  max-width: 56ch;
-  margin-top: 20px;
+  max-width: 54ch;
+  margin: 20px auto 0;
   font-size: clamp(18px, 1.6vw, 21px);
   line-height: 1.5;
   color: var(--pb-muted);
+  text-wrap: balance;
 }
 .actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 12px;
   margin-top: 32px;
 }
@@ -438,9 +445,27 @@ figcaption {
   margin-top: 12px;
   font-size: 14px;
   color: var(--pb-muted);
+  text-wrap: balance;
+}
+/* The band the picture stands on: panel grey from a little way down the frame to the hairline
+   of the next section. Flat, with no shadow and no panel of its own. */
+.hero-band {
+  position: relative;
+  margin-top: clamp(40px, 5vw, 64px);
+  padding-bottom: clamp(32px, 4vw, 56px);
+}
+.hero-band::before {
+  content: '';
+  position: absolute;
+  inset: clamp(48px, 12vw, 176px) 0 0;
+  border-top: 1px solid var(--pb-border);
+  background: var(--pb-surface);
 }
 .lead-shot {
-  margin-top: clamp(40px, 5vw, 64px);
+  position: relative;
+}
+.lead-shot figcaption {
+  text-align: center;
 }
 
 /* ---- Bands: the full-width sections, alternating page and panel grey, meeting at a hairline ---- */

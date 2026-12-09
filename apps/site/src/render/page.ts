@@ -132,7 +132,11 @@ function header(demoHref: string | null): Markup {
   </header>`;
 }
 
-/** The opening: the name, what it is, the two actions, then the product itself in a plain frame. */
+/**
+ * The opening, in one centred column: the notice, the name, what it is, the two actions and the
+ * note. Then the product itself in a plain frame, standing on a band of panel grey that starts
+ * behind it.
+ */
 function hero(media: Media, demoHref: string | null): Markup {
   const shot = OVERVIEW.heroShot;
   return html`<section class="hero" id="top" aria-labelledby="hero-title">
@@ -148,7 +152,9 @@ function hero(media: Media, demoHref: string | null): Markup {
         <a class="button button-quiet" href="#videos">${icon('play', 18)}${HERO.secondary}</a>
       </div>
       <p class="hero-note">${HERO.note}</p>
-      <figure class="lead-shot" data-reveal>
+    </div>
+    <div class="hero-band">
+      <figure class="container lead-shot" data-reveal>
         ${screenshot(media, shot.name, shot.alt, {
           sizes: '(min-width: 1240px) 1180px, 94vw',
           eager: true,

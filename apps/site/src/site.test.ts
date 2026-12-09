@@ -437,6 +437,54 @@ describe('the page', () => {
   });
 });
 
+describe('the calmer page (issue 33)', () => {
+  const page = renderPage(media());
+
+  /** Every rule of the stylesheet, in a media block or out of one: its selectors and its body. */
+  const rules = [...SITE_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((rule) => ({
+    selectors: (rule[1] ?? '').split(',').map((part) => part.trim()),
+    body: rule[2] ?? '',
+  }));
+  /** The declarations of every rule set on exactly this selector. */
+  const declarations = (selector: string): string =>
+    rules
+      .filter((rule) => rule.selectors.includes(selector))
+      .map((rule) => rule.body)
+      .join('\n');
+
+  it('sets the opening in one centred column, the picture under the words on a flat band of panel grey', () => {
+    const opening = page.slice(page.indexOf('<section class="hero"'), page.indexOf('</section>'));
+    // The order a reader meets: the notice, the name, what it is, the actions, the note, the shot.
+    const order = [
+      '<p class="chip">',
+      '<h1 id="hero-title">',
+      '<p class="hero-lead">',
+      '<div class="actions">',
+      '<p class="hero-note">',
+      '<div class="hero-band">',
+      '<figure class="container lead-shot"',
+    ].map((part) => opening.indexOf(part));
+    expect(order).not.toContain(-1);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // One column: the words are centred, and no rule of the opening sets columns or a float.
+    expect(declarations('.hero-inner')).toMatch(/text-align:\s*center/);
+    for (const part of ['.chip', '.actions'])
+      expect(declarations(part), part).toMatch(/justify-content:\s*center/);
+    const opens = rules.filter((rule) =>
+      rule.selectors.some((selector) => /\.(hero|chip|actions|lead-shot)\b/.test(selector)),
+    );
+    expect(opens.length).toBeGreaterThan(8);
+    for (const rule of opens)
+      expect(rule.body, rule.selectors.join()).not.toMatch(/grid-template-columns|float\s*:/);
+    // The band: panel grey under a hairline, starting below the top of the picture. Flat.
+    const band = declarations('.hero-band::before');
+    expect(band).toMatch(/background:\s*var\(--pb-surface\)/);
+    expect(band).toMatch(/border-top:\s*1px solid var\(--pb-border\)/);
+    expect(band).toMatch(/inset:\s*clamp\([^;]+\) 0 0;/);
+    expect(`${band}${declarations('.hero-band')}`).not.toMatch(/shadow|gradient|border-radius/);
+  });
+});
+
 describe('the artifact fragment', () => {
   const built = `<!doctype html>
 <html lang="en">
