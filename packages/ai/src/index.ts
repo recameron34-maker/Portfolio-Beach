@@ -114,6 +114,18 @@ export {
   type TruthField,
   type ExtractFn,
 } from './models/extractor.js';
+export {
+  SKIP_SUMMARY,
+  SUMMARY_MAX_CHARS,
+  fixtureSummarizer,
+  interactionSummarySchema,
+  messagePage,
+  normalizeSubject,
+  summaryProblem,
+  type InteractionSummary,
+  type SummarizeFn,
+  type SummaryProblem,
+} from './models/summarizer.js';
 export { type GoldCase } from './evals/types.js';
 export {
   EVAL_THRESHOLDS,
