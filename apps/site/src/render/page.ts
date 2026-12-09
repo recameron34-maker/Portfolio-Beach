@@ -127,7 +127,7 @@ function screenshot(
 function header(demoHref: string | null): Markup {
   return html`<header class="site-header" data-header>
     <div class="container site-header-inner">
-      <a class="wordmark" href="#top">${mark()}<span>${SITE.name}</span></a>
+      <a class="wordmark" href="#top">${mark(24, 'header')}<span>${SITE.name}</span></a>
       <button
         class="icon-button menu-toggle"
         type="button"
@@ -496,7 +496,7 @@ function demo(demoHref: string | null): Markup {
 function footer(): Markup {
   return html`<footer class="site-footer">
     <div class="container site-footer-inner">
-      <p class="wordmark wordmark-footer">${mark()}<span>${SITE.name}</span></p>
+      <p class="wordmark wordmark-footer">${mark(24, 'footer')}<span>${SITE.name}</span></p>
       <p class="footer-notice">${SITE.footer}</p>
     </div>
   </footer>`;

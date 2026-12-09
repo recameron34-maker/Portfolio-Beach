@@ -153,15 +153,9 @@ p {
 }
 
 /* ---- Shared pieces ---- */
-/* The product's mark: an ink square holding three bars (src/render/mark.ts). */
+/* The product's mark: the stamp (src/render/mark.ts), in its own colours in both themes. */
 .mark {
   flex: none;
-}
-.mark-tile {
-  fill: var(--pb-primary);
-}
-.mark-bar {
-  fill: var(--pb-bg);
 }
 .button {
   display: inline-flex;
@@ -379,6 +373,13 @@ figcaption {
   color: var(--pb-text);
   text-decoration: none;
   white-space: nowrap;
+}
+/* The stamp's paper starts an eighth of its box in: drawn out by as much on each side, the paper
+   sits on the text edge and the name 8px from it, as in the tool. No max-width: where the header
+   shows the stamp alone, the link is the 18px of paper wide and would squeeze the drawing to it. */
+.wordmark > .mark {
+  margin-inline: calc(24px / -8);
+  max-width: none;
 }
 .site-nav {
   margin-left: auto;
