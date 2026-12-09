@@ -270,6 +270,19 @@ describe('mail capture', () => {
     const repeated = messageOf('already_captured');
     const seeded = h.dataset.interactions!.find((i) => i.sourceMessageId === repeated.id)!;
     expect((await rowOf(repeated.id))!.id).toBe(seeded.id);
+    // The colleague on a shared message reads it from their own mailbox under the same id (the
+    // port's contract): it is the interaction the first capture stored, not a second one.
+    const theirs = await service.capture(
+      principal(h.mailbox.expectations.colleague),
+      'req-capture-colleague',
+    );
+    expect(theirs).toMatchObject({ read: 1, captured: 0 });
+    expect(theirs.skipped.duplicate).toBe(1);
+    expect(
+      await count(
+        `rel.interaction where source_message_id = '${messageOf('colleague_opted_in').id}'`,
+      ),
+    ).toBe(1);
   });
 
   it('a sponsor behind a wall stays there: a message with one of its people, or its name, is not summarized outside (SEC-5.3)', async () => {

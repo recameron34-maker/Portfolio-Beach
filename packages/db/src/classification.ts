@@ -222,7 +222,7 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'rel.interaction': {
     default: 'confidential_personal',
     retention: 'operational_2y',
-    columns: { prompt_id: 'internal' },
+    columns: { prompt_id: 'internal', prompt_version: 'internal', model_id: 'internal' },
   },
   'rel.interaction_attendee': { default: 'confidential_personal', retention: 'operational_2y' },
   // A reporting package is client data (migration 0019): which client, which period and what the

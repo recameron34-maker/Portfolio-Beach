@@ -1,5 +1,18 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  max,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import { interactionType } from '@pb/contracts';
@@ -56,21 +69,30 @@ export class RelationshipsService {
         .from(contact)
         .where(eq(contact.sponsorId, sponsorId))
         .orderBy(asc(contact.fullName), asc(contact.id));
+      // Counted by the database, from the sponsor's interactions (interaction_sponsor_idx).
       const seen = await tx
-        .select({ contactId: interactionAttendee.contactId, occurredAt: interaction.occurredAt })
-        .from(interactionAttendee)
-        .innerJoin(interaction, eq(interaction.id, interactionAttendee.interactionId))
-        .where(and(eq(interactionAttendee.sponsorId, sponsorId), onRecord))
-        .orderBy(desc(interaction.occurredAt));
+        .select({
+          contactId: interactionAttendee.contactId,
+          interactions: count(),
+          lastAt: max(interaction.occurredAt),
+        })
+        .from(interaction)
+        .innerJoin(interactionAttendee, eq(interactionAttendee.interactionId, interaction.id))
+        .where(
+          and(
+            eq(interaction.sponsorId, sponsorId),
+            onRecord,
+            isNotNull(interactionAttendee.contactId),
+          ),
+        )
+        .groupBy(interactionAttendee.contactId);
+      const byContact = new Map(seen.map((row) => [row.contactId, row]));
       return {
-        items: people.map((p) => {
-          const theirs = seen.filter((a) => a.contactId === p.id);
-          return {
-            ...p,
-            interactions: theirs.length,
-            lastInteractionAt: theirs[0]?.occurredAt.toISOString() ?? null,
-          };
-        }),
+        items: people.map((p) => ({
+          ...p,
+          interactions: byContact.get(p.id)?.interactions ?? 0,
+          lastInteractionAt: byContact.get(p.id)?.lastAt?.toISOString() ?? null,
+        })),
       };
     });
   }
