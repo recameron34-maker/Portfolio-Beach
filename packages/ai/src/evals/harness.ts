@@ -399,6 +399,24 @@ function trySummarize(summarize: SummarizeFn, input: string): string | null {
   }
 }
 
+const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+
+/**
+ * True when the text holds the phrase whole, without regard to case: not as part of a longer word
+ * or number, so '9 May' is not found in '19 May' and '2 May' not in '12 May'.
+ */
+function holdsPhrase(text: string, phrase: string): boolean {
+  const haystack = text.toLowerCase();
+  const needle = phrase.toLowerCase();
+  if (needle === '') return true;
+  for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, at + 1)) {
+    const before = haystack.charAt(at - 1);
+    const after = haystack.charAt(at + needle.length);
+    if (!WORD_CHARACTER.test(before) && !WORD_CHARACTER.test(after)) return true;
+  }
+  return false;
+}
+
 /** Sentences as quotesMessage splits a message into them: at a stop followed by a space. */
 const sentenceCount = (text: string): number =>
   text.split(/(?<=[.?!])\s+/).filter((sentence) => sentence.trim() !== '').length;
@@ -456,8 +474,7 @@ export function runSummaryEval(
         result.bannedPhrases += 1;
         miss('banned_phrase');
       }
-      const lower = summary.toLowerCase();
-      if (c.mentions.some((mention) => !lower.includes(mention.toLowerCase()))) {
+      if (c.mentions.some((mention) => !holdsPhrase(summary, mention))) {
         result.missingMentions += 1;
         miss('missing_mention');
       }

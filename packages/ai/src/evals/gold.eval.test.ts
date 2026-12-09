@@ -563,6 +563,24 @@ describe('the interaction summary eval (docs/04 M6, docs/07 section 5)', () => {
     );
   });
 
+  it('matches each fact as a whole phrase, so a wrong date that holds the right one is a missing fact', () => {
+    const note = of('meeting_note');
+    const wrongDates = fixtureSummarizer(
+      new Map(
+        gold.map((c) => [
+          c.messageKey,
+          c === note ? c.summary.replace('9 May', '19 May').replace('2 May', '12 May') : c.summary,
+        ]),
+      ),
+    );
+    const r = runSummaryEval(gold, wrongDates, summarySettings);
+    expect(r.missingMentions).toBe(1);
+    expect(r.misses).toEqual([{ messageKey: note.messageKey, problem: 'missing_mention' }]);
+    expect(checkThresholds({ summary: r })).toContain(
+      'summary: 1 answers missing a fact of the message, at most 0 allowed',
+    );
+  });
+
   it('fails the gate for an answer with a banned phrase or a dash, past the limit, without the facts, or SKIP', () => {
     const failuresFor = (answer: string): string[] =>
       checkThresholds({

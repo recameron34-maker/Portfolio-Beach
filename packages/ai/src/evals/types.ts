@@ -30,6 +30,6 @@ export interface SummaryGoldCase {
   body: string;
   /** The recorded summary: what the prototype model answers for this message. */
   summary: string;
-  /** Words any summary of the message holds, matched without regard to case. */
+  /** Phrases any summary of the message holds, each matched whole and without regard to case ('9 May' is not in '19 May'). */
   mentions: readonly string[];
 }
