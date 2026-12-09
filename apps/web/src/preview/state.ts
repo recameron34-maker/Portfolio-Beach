@@ -798,6 +798,11 @@ export interface PreviewState {
    * every request of the area waits for it.
    */
   openingPackage: Promise<void> | null;
+  /**
+   * The making of the issued weekly report the area opens on, kept the same way: null until an
+   * issue is first asked for in the session and again after a reset.
+   */
+  openingIssue: Promise<void> | null;
   audit: SimAuditEvent[];
   idempotency: Map<string, StoredResponse>;
 }
@@ -854,6 +859,7 @@ export function createPreviewState(): PreviewState {
     reportPackages: new Map(),
     weeklyIssues: new Map(),
     openingPackage: null,
+    openingIssue: null,
     audit: [],
     idempotency: new Map(),
   };
@@ -886,6 +892,7 @@ export function resetPreviewState(state: PreviewState): void {
   state.reportPackages.clear();
   state.weeklyIssues.clear();
   state.openingPackage = null;
+  state.openingIssue = null;
   state.audit.length = 0;
   state.idempotency.clear();
 }

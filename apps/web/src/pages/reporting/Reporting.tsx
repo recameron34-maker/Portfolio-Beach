@@ -332,7 +332,7 @@ function Footnotes({ report, issued }: { report: WeeklyReport; issued: boolean }
           : 'Figures cover the positions you are entitled to see.'}
         <span className="pb-no-print">
           {' '}
-          An issued report keeps its workbook. Its PDF is not built yet.
+          An issued report keeps a workbook and a PDF. Word and PowerPoint files are not built.
         </span>
       </p>
     </Card>
@@ -457,7 +457,7 @@ function IssueFiles({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
         {issue.files.length === 0 ? (
           <EmptyLine
             title="No file"
-            detail="A workbook over the size limit is not kept. The report below is the issue."
+            detail="A file over the size limit is not kept. The report below is the issue."
           />
         ) : (
           <KeptFiles

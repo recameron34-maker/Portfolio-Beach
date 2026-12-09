@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { WORKBOOK_MEDIA_TYPE, weeklyIssueDetail, weeklyIssueList } from '@pb/contracts';
+import {
+  PDF_MEDIA_TYPE,
+  WORKBOOK_MEDIA_TYPE,
+  weeklyIssueDetail,
+  weeklyIssueList,
+} from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyIssueSummary } from '@pb/contracts';
+import { writePdf } from '@pb/pdf';
 import { writeStyledWorkbook } from '@pb/xlsx';
 import type { MockResponse } from '../../test/api-mock.js';
 import { mockApi, ok, okBytes } from '../../test/api-mock.js';
@@ -28,6 +34,14 @@ const FILE = packageFileFixture({
   code: 'weekly_workbook',
   title: 'Weekly report',
   fileName: 'weekly-report-2025-06-30-v1.xlsx',
+});
+/** The PDF the same issue keeps. */
+const PDF_FILE = packageFileFixture({
+  code: 'weekly_pdf',
+  format: 'pdf',
+  title: 'Weekly report',
+  fileName: 'weekly-report-2025-06-30-v1.pdf',
+  mediaType: PDF_MEDIA_TYPE,
 });
 
 const summary = (over: Partial<WeeklyIssueSummary> = {}): WeeklyIssueSummary => ({
@@ -259,12 +273,79 @@ describe('an issued weekly report', () => {
     );
   });
 
+  it('shows the PDF the issue keeps beside its workbook: its pages under Look inside, as the file places them', async () => {
+    const bytes = writePdf({
+      title: 'Weekly report',
+      creationDate: 'D:20250630000000Z',
+      pages: [
+        {
+          width: 792,
+          height: 612,
+          items: [
+            {
+              kind: 'text',
+              x: 36,
+              y: 560,
+              size: 16,
+              font: 'Helvetica-Bold',
+              text: 'Weekly report',
+            },
+            { kind: 'text', x: 36, y: 520, size: 8, font: 'Helvetica', text: '40,000,000.00' },
+          ],
+        },
+        {
+          width: 792,
+          height: 612,
+          items: [{ kind: 'text', x: 36, y: 560, size: 11, font: 'Helvetica-Bold', text: 'Notes' }],
+        },
+      ],
+    });
+    mockApi({
+      [at]: ok(detail({ files: [PDF_FILE, FILE] })),
+      [`${at}/files/pdf`]: okBytes(bytes, PDF_MEDIA_TYPE),
+    });
+    renderWithQuery(<WeeklyIssuePage />);
+    const card = await screen.findByTestId('weekly-issue-files');
+    const rows = within(card).getAllByTestId('package-file');
+    expect(rows).toHaveLength(2);
+    const [row] = rows;
+    if (row === undefined) throw new Error('the card lists the PDF first');
+    expect(row).toHaveTextContent('PDF');
+    expect(row).toHaveTextContent(PDF_FILE.fileName);
+    await userEvent.click(within(row).getByRole('button', { name: 'Look inside' }));
+    const tabs = await within(row).findAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Page 1', 'Page 2']);
+    // The file is asked for as a PDF, with the reader's own credential, once.
+    const asked = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.filter(
+        ([input]) => typeof input === 'string' && input.endsWith(`${at}/files/pdf`),
+      );
+    expect(asked).toHaveLength(1);
+    expect(new Headers(asked[0]?.[1]?.headers).get('accept')).toBe(PDF_MEDIA_TYPE);
+    // A page is drawn from the file's own text, each run where the file places it.
+    const page = within(row).getByRole('group', {
+      name: 'Page 1 of weekly-report-2025-06-30-v1.pdf',
+    });
+    expect(page.getAttribute('viewBox')).toBe('0 0 792 612');
+    const figure = within(page).getByText('40,000,000.00');
+    expect(figure.getAttribute('x')).toBe('36');
+    expect(figure.getAttribute('y')).toBe('92');
+    expect(within(row).getByTestId('file-inside')).toHaveTextContent(
+      'Read back from the file: the text of each page, where the file places it.',
+    );
+    await userEvent.click(within(row).getByRole('tab', { name: 'Page 2' }));
+    expect(
+      within(row).getByRole('group', { name: 'Page 2 of weekly-report-2025-06-30-v1.pdf' }),
+    ).toHaveTextContent('Notes');
+  });
+
   it('says so when an issue keeps no file, and when a download is refused', async () => {
     mockApi({ [at]: ok(detail()) });
     renderWithQuery(<WeeklyIssuePage />);
     const card = await screen.findByTestId('weekly-issue-files');
     expect(card).toHaveTextContent('No file');
-    expect(card).toHaveTextContent('A workbook over the size limit is not kept.');
+    expect(card).toHaveTextContent('A file over the size limit is not kept.');
     expect(within(card).queryByTestId('package-file')).toBeNull();
     cleanup();
     // The file route answers 404 to a reader the issue is not for: said in the status line.

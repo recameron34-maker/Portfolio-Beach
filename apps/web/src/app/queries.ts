@@ -40,9 +40,15 @@ import {
   wallList,
   watchlist,
   weeklyReport,
+  PDF_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
 } from '@pb/contracts';
-import type { DocumentReviewStatus, ExpectedDocumentStatus, ProblemDetails } from '@pb/contracts';
+import type {
+  DocumentReviewStatus,
+  ExpectedDocumentStatus,
+  ProblemDetails,
+  ReportFile,
+} from '@pb/contracts';
 import { api, ApiError } from '../api/client.js';
 import { retryUnlessUnavailable } from '../lib/unavailable.js';
 import { getCredential } from './session.js';
@@ -354,10 +360,13 @@ export async function fetchPackageFile(id: string, code: string): Promise<Uint8A
  * bytes it was made of (decision 0031, D29). 404 for an issue, a format or a position that is
  * not the reader's.
  */
-export async function fetchWeeklyIssueFile(id: string, format: string): Promise<Uint8Array> {
+export async function fetchWeeklyIssueFile(
+  id: string,
+  format: ReportFile['format'],
+): Promise<Uint8Array> {
   const res = await fetchRaw(
     `/api/v1/reports/weekly/issues/${encodeURIComponent(id)}/files/${encodeURIComponent(format)}`,
-    WORKBOOK_MEDIA_TYPE,
+    format === 'pdf' ? PDF_MEDIA_TYPE : WORKBOOK_MEDIA_TYPE,
   );
   return reportFileBytes.parse(new Uint8Array(await res.arrayBuffer()));
 }

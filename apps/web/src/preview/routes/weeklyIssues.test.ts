@@ -14,7 +14,7 @@ import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
 import { browserInflateRaw } from '../../lib/inflate.js';
 import { previewReportTemplates } from './reportPackages.js';
-import { previewWeeklyNotes } from './weeklyIssues.js';
+import { OPENING_ISSUE_ID, previewWeeklyNotes } from './weeklyIssues.js';
 import { generateDataset, previewBook } from '@pb/synthetic';
 import { parseBook } from '../book.js';
 import type { PreviewFixtures } from '../fixtures.js';
@@ -117,7 +117,11 @@ function session(): Session {
     newId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
     now: () => NOW,
   };
-  return { f: createPreviewFetch(fixtures(), never, { env, state, book }), state };
+  // The tests of the gate start from no issue: the one the area opens on has its own test.
+  return {
+    f: createPreviewFetch(fixtures(), never, { env, state, book, openingPackage: false }),
+    state,
+  };
 }
 const issue = (f: typeof fetch, who: string, body: Record<string, unknown> = {}): Promise<Answer> =>
   send(f, who, 'POST', ISSUES, body);
@@ -325,6 +329,30 @@ describe('weekly issues in the preview', () => {
       brand.missingValue,
       first.report.summary.nav,
     ]);
+  });
+
+  it("the area opens on an issue the simulation makes itself: operations' own, version 1, with its two files, before anyone issues", async () => {
+    const state = createPreviewState();
+    const f = createPreviewFetch(fixtures(), never, { env: { now: () => NOW }, state, book });
+    const ops = USERS.ops.externalId;
+    const first = weeklyIssueList.parse((await send(f, ops, 'GET', ISSUES)).json).items;
+    // Of the people who may issue, the one whose report names the fewest positions: the issue
+    // is then read by the readers within the wall and by those outside it.
+    expect(first.map((i) => [i.id, i.version, i.issuedBy, i.positionsHeld])).toEqual([
+      [OPENING_ISSUE_ID, 1, USERS.ops.displayName, onRecord.length - 1],
+    ]);
+    expect(first[0]?.files.map((file) => file.format)).toEqual(['pdf', 'xlsx']);
+    for (const who of [USERS.viewer, USERS.all, USERS.dealWall]) {
+      expect(await listed(f, who.externalId), who.externalId).toEqual([OPENING_ISSUE_ID]);
+      const pdf = await fileOf(f, who.externalId, filePath(OPENING_ISSUE_ID, 'pdf'));
+      expect(pdf.status, who.externalId).toBe(200);
+    }
+    // It is made once, through the route a person's issue takes, and is on the activity.
+    expect(state.audit.filter((e) => e.action === 'weekly_report.issue')).toHaveLength(1);
+    // A person's issue of the date is the next version.
+    const mine = issued(await issue(f, ops));
+    expect(mine.version).toBe(2);
+    expect(await listed(f, ops)).toEqual([mine.id, OPENING_ISSUE_ID]);
   });
 
   it('the file is not found for another format, an unknown issue or a reader outside the wall, and a download is recorded', async () => {

@@ -40,7 +40,7 @@ describe('weekly report page', () => {
       [...header.querySelectorAll('.pb-meta-list > span')].map((item) => item.textContent),
     ).toEqual(['Period Jun 30, 2025', 'As of Jun 30, 2025', 'Prepared for Viewer One']);
     expect(within(header).getByRole('button', { name: 'Print' })).toBeVisible();
-    // What output is not built yet is said once, with the footnotes, and never printed.
+    // What output is built and what is not is said once, with the footnotes, and never printed.
     expect(header).not.toHaveTextContent('PowerPoint');
 
     const tiles = screen.getByTestId('weekly-tiles');
@@ -87,7 +87,9 @@ describe('weekly report page', () => {
     expect(screen.queryByText('AI draft')).toBeNull();
     expect(screen.getByTestId('footnotes').querySelectorAll('li')).toHaveLength(2);
     expect(
-      screen.getByText(/An issued report keeps its workbook\. Its PDF is not built yet/),
+      screen.getByText(
+        /An issued report keeps a workbook and a PDF\. Word and PowerPoint files are not built\./,
+      ),
     ).toHaveClass('pb-no-print');
 
     const order = [

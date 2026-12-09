@@ -13,10 +13,10 @@ import {
 import type { WeeklyFileRenderer, WeeklyNotes } from '@pb/report-engine';
 import definitions from '../../../../../config/definitions.json';
 import { attempt, weeklyIssueMachine } from '@pb/workflows';
-import { sha256Hex } from '../hash.js';
+import { sha256Hex, subtleCrypto } from '../hash.js';
 import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
 import type { SimReportFile, SimWeeklyIssue } from '../state.js';
-import { canOpen, defineSimRoute, noBook, recordActivity } from './common.js';
+import { actorFor, canOpen, defineSimRoute, noBook, recordActivity } from './common.js';
 import type { SimContext } from './common.js';
 import { previewRenderSettings, previewReportTemplates } from './reportPackages.js';
 
@@ -31,7 +31,9 @@ import { previewRenderSettings, previewReportTemplates } from './reportPackages.
  * lists gets 404, by the rule the other simulated routes ask a wall with (canOpen). The files of
  * an issue are rendered when it is issued by the engine's renderer, with the templates and the
  * settings the simulated packages use, so the bytes are the ones the API keeps for the same
- * content and lock; they are held in the page's memory and gone with the session.
+ * content and lock; they are held in the page's memory and gone with the session. The area opens
+ * on one issue the simulation makes itself, through the issuing route, so the files of an issue
+ * can be read before anyone issues (the end of this file).
  */
 
 const LIVE = '/api/v1/reports/weekly';
@@ -123,6 +125,7 @@ export const issueWeeklyReportRoute = defineSimRoute({
   body: weeklyIssueBody,
   idempotent: true,
   handle: async (req, ctx) => {
+    await openWeekly(ctx);
     const instance = req.url.pathname;
     const step = attempt(weeklyIssueMachine, 'NotIssued', 'issue', {
       actorId: req.actor.userId,
@@ -198,7 +201,8 @@ export const weeklyIssuesRoute = defineSimRoute({
   path: '/api/v1/reports/weekly/issues',
   what: 'issues',
   body: null,
-  handle: (req, ctx) => {
+  handle: async (req, ctx) => {
+    await openWeekly(ctx);
     const list: WeeklyIssueList = {
       items: [...ctx.state.weeklyIssues.values()]
         .filter((sim) => linesVisible(ctx, req.credential, sim))
@@ -215,7 +219,8 @@ export const weeklyIssueRoute = defineSimRoute({
   path: '/api/v1/reports/weekly/issues/{id}',
   what: 'issue',
   body: null,
-  handle: (req, ctx) => {
+  handle: async (req, ctx) => {
+    await openWeekly(ctx);
     const sim = ctx.state.weeklyIssues.get(req.params.id ?? '');
     if (sim === undefined || !linesVisible(ctx, req.credential, sim))
       return problem(404, 'not-found', NOT_FOUND, { instance: req.url.pathname, simulated: true });
@@ -233,7 +238,8 @@ export const weeklyIssueFileRoute = defineSimRoute({
   path: '/api/v1/reports/weekly/issues/{id}/files/{format}',
   what: 'file',
   body: null,
-  handle: (req, ctx) => {
+  handle: async (req, ctx) => {
+    await openWeekly(ctx);
     const sim = ctx.state.weeklyIssues.get(req.params.id ?? '');
     const file =
       sim === undefined || !linesVisible(ctx, req.credential, sim)
@@ -260,3 +266,65 @@ export const weeklyIssueFileRoute = defineSimRoute({
     });
   },
 });
+
+/* ---- The issue the weekly report opens on (decision 0031, D34, as the opening package) ---- */
+
+/**
+ * The id of the opening issue: the same in every session, so a link to it still opens after a
+ * reload or a reset has made it again.
+ */
+export const OPENING_ISSUE_ID = '0a9e4c10-0000-4000-8000-000000000002';
+
+/**
+ * Makes the opening issue through the route a person's issue takes, so it is refused where a
+ * person's would be and is on the session's activity under the issuer's name. The issuer is
+ * found by properties and never by a name: of the people the machine lets issue and whose
+ * report is recorded, the one whose report names the fewest positions (the first of them in the
+ * recordings' order), so the issue lists no position a wall hides from the others and both the
+ * readers within a wall and those outside it read it. Nothing is issued where nothing could be
+ * hashed (a browser with no SHA-256), or where the session already holds the issue.
+ */
+async function makeOpeningIssue(ctx: SimContext): Promise<void> {
+  if (subtleCrypto() === undefined || ctx.state.weeklyIssues.has(OPENING_ISSUE_ID)) return;
+  let issuer: { actor: NonNullable<ReturnType<typeof actorFor>>; positions: number } | null = null;
+  for (const user of ctx.recordings.users) {
+    const actor = actorFor(ctx, user.externalId);
+    const report = ctx.recordings.read(user.externalId, LIVE, weeklyReport);
+    if (actor === undefined || report === undefined) continue;
+    const may = attempt(weeklyIssueMachine, 'NotIssued', 'issue', {
+      actorId: actor.userId,
+      actorRoles: actor.roles,
+      record: {},
+    });
+    if (may.ok && (issuer === null || report.positions.length < issuer.positions))
+      issuer = { actor, positions: report.positions.length };
+  }
+  if (issuer === null) return;
+  const answered = await issueWeeklyReportRoute.handle(
+    {
+      credential: issuer.actor.externalId,
+      actor: issuer.actor,
+      url: new URL('/api/v1/reports/weekly/issues', window.location.href),
+      headers: new Headers(),
+      params: {},
+      body: weeklyIssueBody.parse({}),
+      query: undefined,
+    },
+    // The route as a person's request reaches it, less the wait for this very issue.
+    { ...ctx, opensOnPackage: false, env: { ...ctx.env, newId: () => OPENING_ISSUE_ID } },
+  );
+  if (!answered.ok) throw new Error(`the issue answered ${answered.status}`);
+}
+
+/**
+ * Waits for the opening issue, making it when an issue is first asked for in the session (and
+ * again after a reset). A fault is logged, which the probe fails on, and the page then opens
+ * without it: no request of the page fails for it.
+ */
+function openWeekly(ctx: SimContext): Promise<void> {
+  if (!ctx.opensOnPackage) return Promise.resolve();
+  ctx.state.openingIssue ??= makeOpeningIssue(ctx).catch((error: unknown) => {
+    console.error('preview: the opening weekly issue could not be made', error);
+  });
+  return ctx.state.openingIssue;
+}

@@ -2,25 +2,35 @@ import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import type { ReportFile } from '@pb/contracts';
+import { PdfError, readPdf } from '@pb/pdf';
+import type { PdfDocument, PdfPage } from '@pb/pdf';
 import { columnLetters, readWorkbook, WorkbookError } from '@pb/xlsx';
 import type { Workbook, WorkbookSheet } from '@pb/xlsx';
 import { describeActionError } from '../../../app/mutations.js';
 import { EmptyLine, Notice, TableWrap } from '../../../components/ui.js';
-import { browserInflateRaw } from '../../../lib/inflate.js';
+import { browserInflate, browserInflateRaw } from '../../../lib/inflate.js';
 
 /*
- * Look inside (decision 0031, D13): the sheets of a kept file, read back from its bytes with the
- * workbook reader and shown as they are stored. Nothing here reads the content of the file's
- * owner (a package or a weekly issue), so what the panel shows is the file, whether or not the
- * browser would let it be downloaded. A
- * figure shows as the decimal string the file holds: the reader gives every cell as text, and
- * the number format a spreadsheet program would apply is not applied here.
+ * Look inside (decision 0031, D13): the sheets of a kept workbook or the pages of a kept PDF,
+ * read back from the file's bytes with its reader and shown as they are stored. Nothing here
+ * reads the content of the file's owner (a package or a weekly issue), so what the panel shows
+ * is the file, whether or not the browser would let it be downloaded. A workbook's figure shows
+ * as the decimal string the file holds: the reader gives every cell as text, and the number
+ * format a spreadsheet program would apply is not applied here. A PDF's page is drawn from the
+ * runs of text the reader gives, each at the place and size the file gives it; the rules a PDF
+ * reader draws between them are not read back.
  */
 
 /** Words a reader meets in the panel. */
 export const READ_BACK_NOTE =
   "Read back from the file. Figures show as the file stores them; a spreadsheet program applies each cell's number format.";
+export const PAGES_READ_BACK_NOTE =
+  'Read back from the file: the text of each page, where the file places it.';
 export const UNREADABLE_FILE = 'This file could not be read back, so its sheets cannot be shown.';
+export const UNREADABLE_PDF = 'This file could not be read back, so its pages cannot be shown.';
+
+/** What a kept file holds, by its format. */
+type Inside = { kind: 'workbook'; workbook: Workbook } | { kind: 'pdf'; document: PdfDocument };
 
 /**
  * The file's sheets, read from the bytes the file route answers. A kept file never changes, and
@@ -28,21 +38,27 @@ export const UNREADABLE_FILE = 'This file could not be read back, so its sheets 
  */
 function fileInsideQuery(
   ownerId: string,
-  file: Pick<ReportFile, 'code' | 'sha256'>,
+  file: Pick<ReportFile, 'code' | 'sha256' | 'format'>,
   read: () => Promise<Uint8Array>,
 ) {
   return queryOptions({
     queryKey: ['report-file', ownerId, file.code, file.sha256],
-    queryFn: async (): Promise<Workbook> =>
-      readWorkbook(await read(), { inflateRaw: browserInflateRaw }),
+    queryFn: async (): Promise<Inside> =>
+      file.format === 'pdf'
+        ? { kind: 'pdf', document: await readPdf(await read(), { inflate: browserInflate }) }
+        : {
+            kind: 'workbook',
+            workbook: await readWorkbook(await read(), { inflateRaw: browserInflateRaw }),
+          },
     staleTime: Infinity,
     retry: false,
   });
 }
 
-/** Why the panel has no sheet to show: the file would not read, or it could not be fetched. */
+/** Why the panel has nothing to show: the file would not read, or it could not be fetched. */
 function insideProblemWords(error: unknown): string {
   if (error instanceof WorkbookError) return `${UNREADABLE_FILE} Reason: ${error.message}`;
+  if (error instanceof PdfError) return `${UNREADABLE_PDF} Reason: ${error.message}`;
   return `The file could not be fetched. ${describeActionError(error)}`;
 }
 
@@ -90,17 +106,68 @@ function SheetTable({ sheet }: { sheet: WorkbookSheet }): ReactNode {
   );
 }
 
-/** A tab per sheet, in the file's order, and the sheet the reader chose under them. */
-function Sheets({ workbook, fileName }: { workbook: Workbook; fileName: string }): ReactNode {
+/** A place on a page, to the thousandth of a point: the reader's arithmetic leaves no tail in the markup. */
+const place = (value: number): number => Math.round(value * 1000) / 1000;
+
+/**
+ * One page as the file holds it: every run of text at its own place and size, on a sheet of the
+ * page's proportions. A run keeps the width the file gives it whatever font the screen has, so
+ * the columns stand where the file sets them; a narrow screen scrolls the page sideways.
+ */
+function PageSheet({ page, fileName }: { page: PdfPage; fileName: string }): ReactNode {
+  const label = `Page ${page.number} of ${fileName}`;
+  return (
+    <TableWrap label={`Page ${page.number}`}>
+      <svg
+        className="pb-pkg-page"
+        role="group"
+        aria-label={label}
+        viewBox={`0 0 ${place(page.width)} ${place(page.height)}`}
+      >
+        {page.runs.map((run, i) =>
+          run.text === '' ? null : (
+            <text
+              // A page's runs never move: the run's place in the drawing order is its key.
+              key={i}
+              x={place(run.x)}
+              y={place(page.height - run.y)}
+              fontSize={place(run.size)}
+              fontWeight={run.font.includes('Bold') ? 600 : 400}
+              fontStyle={run.font.includes('Oblique') ? 'italic' : 'normal'}
+              textLength={run.width > 0 && run.text.length > 1 ? place(run.width) : undefined}
+              lengthAdjust="spacingAndGlyphs"
+            >
+              {run.text}
+            </text>
+          ),
+        )}
+      </svg>
+    </TableWrap>
+  );
+}
+
+/** A tab per part of the file (a sheet, a page), in the file's order, and the part the reader chose under them. */
+function Parts({
+  label,
+  note,
+  names,
+  none,
+  children,
+}: {
+  label: string;
+  note: string;
+  names: readonly string[];
+  /** Said when the file holds no part. */
+  none: string;
+  children: (index: number) => ReactNode;
+}): ReactNode {
   const [chosen, setChosen] = useState(0);
   const base = useId();
   const tabs = useRef<HTMLDivElement>(null);
-  const { sheets } = workbook;
-  const current = Math.min(chosen, sheets.length - 1);
-  const sheet = sheets[current];
+  const current = Math.min(chosen, names.length - 1);
   // The arrow keys, Home and End move along the tabs and take the focus with them.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const last = sheets.length - 1;
+    const last = names.length - 1;
     const next =
       event.key === 'ArrowRight'
         ? current === last
@@ -122,22 +189,22 @@ function Sheets({ workbook, fileName }: { workbook: Workbook; fileName: string }
   };
   return (
     <div className="pb-pkg-inside" data-testid="file-inside">
-      <p className="pb-meta pb-pkg-note">{READ_BACK_NOTE}</p>
-      {sheet === undefined ? (
-        <EmptyLine title="The file holds no sheet" />
+      <p className="pb-meta pb-pkg-note">{note}</p>
+      {names.length === 0 ? (
+        <EmptyLine title={none} />
       ) : (
         <>
           <div
             role="tablist"
-            aria-label={`Sheets of ${fileName}`}
+            aria-label={label}
             className="pb-pkg-sheets"
             ref={tabs}
             onKeyDown={onKeyDown}
           >
-            {sheets.map((s, i) => (
+            {names.map((name, i) => (
               <button
-                // Sheet names are unique in a workbook, and the order is the file's.
-                key={s.name}
+                // The names are unique in a file (a sheet's name, a page's number), and the order is the file's.
+                key={name}
                 type="button"
                 role="tab"
                 id={`${base}-tab-${i}`}
@@ -146,16 +213,50 @@ function Sheets({ workbook, fileName }: { workbook: Workbook; fileName: string }
                 tabIndex={i === current ? 0 : -1}
                 onClick={() => setChosen(i)}
               >
-                {s.name}
+                {name}
               </button>
             ))}
           </div>
           <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${current}`}>
-            <SheetTable sheet={sheet} />
+            {children(current)}
           </div>
         </>
       )}
     </div>
+  );
+}
+
+/** The sheets of a workbook or the pages of a PDF, a tab each. */
+function InsideParts({ inside, fileName }: { inside: Inside; fileName: string }): ReactNode {
+  if (inside.kind === 'pdf') {
+    const { pages } = inside.document;
+    return (
+      <Parts
+        label={`Pages of ${fileName}`}
+        note={PAGES_READ_BACK_NOTE}
+        names={pages.map((page) => `Page ${page.number}`)}
+        none="The file holds no page"
+      >
+        {(index) => {
+          const page = pages[index];
+          return page === undefined ? null : <PageSheet page={page} fileName={fileName} />;
+        }}
+      </Parts>
+    );
+  }
+  const { sheets } = inside.workbook;
+  return (
+    <Parts
+      label={`Sheets of ${fileName}`}
+      note={READ_BACK_NOTE}
+      names={sheets.map((sheet) => sheet.name)}
+      none="The file holds no sheet"
+    >
+      {(index) => {
+        const sheet = sheets[index];
+        return sheet === undefined ? null : <SheetTable sheet={sheet} />;
+      }}
+    </Parts>
   );
 }
 
@@ -170,7 +271,7 @@ export function FileInside({
   read,
 }: {
   ownerId: string;
-  file: Pick<ReportFile, 'code' | 'sha256' | 'fileName'>;
+  file: Pick<ReportFile, 'code' | 'sha256' | 'fileName' | 'format'>;
   read: () => Promise<Uint8Array>;
 }): ReactNode {
   const q = useQuery(fileInsideQuery(ownerId, file, read));
@@ -186,5 +287,5 @@ export function FileInside({
         {insideProblemWords(q.error)}
       </Notice>
     );
-  return <Sheets workbook={q.data} fileName={file.fileName} />;
+  return <InsideParts inside={q.data} fileName={file.fileName} />;
 }
