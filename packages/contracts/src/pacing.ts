@@ -93,10 +93,12 @@ export function pacingPlanFor(config: PacingConfig, vehicleName: string): Pacing
 }
 
 /**
- * The plans whose vehicle the record does not hold, each named by its place in the file and the
- * name it gives, as a problem of the file is named; empty when the record holds every one. A plan
- * meets its vehicle only by the exact name (pacingPlanFor), so a plan under a name the record
- * lacks would stand beside nothing and never be shown: whoever reads the file refuses it then.
+ * The plans whose vehicle the record does not hold, each named by its path in the file, as a
+ * problem of the file is named, and never by the name it gives: a vehicle's name is business
+ * content, and the logs that carry these carry none (CLAUDE.md 3c). Empty when the record holds
+ * every one. A plan meets its vehicle only by the exact name (pacingPlanFor), so a plan under a
+ * name the record lacks would stand beside nothing and never be shown: whoever reads the file
+ * refuses it then.
  */
 export function pacingPlansOffRecord(
   config: PacingConfig,
@@ -105,12 +107,7 @@ export function pacingPlansOffRecord(
   return config.plans.flatMap((plan, index) =>
     vehicleNames.has(plan.vehicle)
       ? []
-      : [
-          {
-            path: `plans.${index}`,
-            message: `the vehicle ${JSON.stringify(plan.vehicle)} is not on record`,
-          },
-        ],
+      : [{ path: `plans.${index}.vehicle`, message: 'the vehicle is not on record' }],
   );
 }
 

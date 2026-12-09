@@ -93,7 +93,7 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
     return rows[0]?.n ?? -1;
   };
 
-  it('refuses to start on a plan whose vehicle is not on record, naming the plan and the vehicle', async () => {
+  it('refuses to start on a plan whose vehicle is not on record, naming the plan by its path and never the vehicle', async () => {
     // The seeded book holds the vehicle of every committed plan, and a client's own account is a
     // vehicle like any other.
     expect(await startWithPlans(h.runtime.db, pacingJson.plans)).toBeNull();
@@ -103,7 +103,7 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
     const refusal = await startWithPlans(h.runtime.db, [...pacingJson.plans, typo]);
     expect(refusal).toBeInstanceOf(Error);
     expect((refusal as Error).message).toBe(
-      'config file is not valid (pacing.json): plans.1: the vehicle "Beach Primary Programme" is not on record',
+      'config file is not valid (pacing.json): plans.1.vehicle: the vehicle is not on record',
     );
   });
 

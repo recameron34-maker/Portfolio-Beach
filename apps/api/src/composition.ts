@@ -207,7 +207,8 @@ export function loadPacingConfig(configDir: string): PacingConfig {
 
 /**
  * config/pacing.json, with each plan's vehicle checked against the record: a plan whose vehicle is
- * not on record stops the process, naming the plan and the vehicle (pacingPlansOffRecord). No
+ * not on record stops the process, naming the plan by its path, never the vehicle
+ * (pacingPlansOffRecord). No
  * other check at start reads the record; this one reads core.vehicle once, as the system actor
  * since no person asks, and that holds while the process runs because no route of the API writes
  * a vehicle (the seed or a load does). A record with no vehicle has no book loaded yet and would

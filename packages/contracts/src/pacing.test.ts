@@ -86,20 +86,23 @@ describe('the plans of config/pacing.json beside the record', () => {
     expect(pacingPlansOffRecord(config, names)).toEqual([]);
   });
 
-  it('names each plan whose vehicle the record does not hold, by its place and the name it gives, to the letter', () => {
+  it('names each plan whose vehicle the record does not hold by its path, never by the name it gives', () => {
     const file = smallFile();
     file.plans.push({ vehicle: 'Example Programme', currency: 'USD', years: { '2024': '1.00' } });
     const config = pacingConfig.parse(file);
-    expect(pacingPlansOffRecord(config, new Set(['Example Program']))).toEqual([
-      { path: 'plans.1', message: 'the vehicle "Example Programme" is not on record' },
+    const offRecord = pacingPlansOffRecord(config, new Set(['Example Program']));
+    expect(offRecord).toEqual([
+      { path: 'plans.1.vehicle', message: 'the vehicle is not on record' },
     ]);
+    // A vehicle's name is business content: the path finds the plan, so no name is repeated.
+    expect(JSON.stringify(offRecord)).not.toContain('Example');
     // Matched exactly, as pacingPlanFor matches: another case or a trailing space is another name.
     expect(
       pacingPlansOffRecord(
         config,
         new Set(['example program', 'Example Program ', 'Example Programme']),
       ),
-    ).toEqual([{ path: 'plans.0', message: 'the vehicle "Example Program" is not on record' }]);
+    ).toEqual([{ path: 'plans.0.vehicle', message: 'the vehicle is not on record' }]);
     expect(pacingPlansOffRecord(config, new Set())).toHaveLength(2);
   });
 });
