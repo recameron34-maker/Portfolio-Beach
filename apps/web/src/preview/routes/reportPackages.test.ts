@@ -1855,7 +1855,7 @@ describe('reporting packages in the preview: the file of an approval', () => {
     // The walled position as a key of the prior release only, no longer a line: still hidden.
     sim.content = {
       ...content,
-      priorRelease: { periodEnd: prior, version: 1, endNav: { [WALLED]: '1' } },
+      priorRelease: { endNav: { [WALLED]: '1' }, explanations: {} },
     };
     expect((await send(f, 'ir.two', 'GET', `${BASE}/${draft.id}`)).status).toBe(404);
     expect((await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`)).status).toBe(200);
