@@ -49,7 +49,7 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 | D1 | Commitment record incl. target / hard cap / final fund size updates | M17 | P (commitment views with called, distributed, recallable and unfunded, and since decision 0027 the NAV of a commitment that names a position, from its Locked mark, or the reason there is none; edits pending) |
 | D2 | Monthly new commitment report with approval | M17 | N |
 | D3 | GP track record by vintage (promised vs. delivered), re-up history | M17 | P (sponsor 360 lists funds, aliases, our positions and commitments; the record a track record is read from is `mon.fund_report`, the fund as its manager reports it by quarter, not a table of its own (decision 0027); promised vs delivered pending) |
-| D4 | Portfolio construction targets, vintage pacing, sizing, exposure | M17 | N |
+| D4 | Portfolio construction targets, vintage pacing, sizing, exposure | M17 | P (the Pacing and targets tab of Analytics: commitments by fund vintage against the plan of each vehicle, and held NAV by sector and geography against target ranges, both from `config/pacing.json`, with every line outside its plan or range flagged in words; actuals against plan, not a forecast, built only from what the reader may read and marked partial when the record holds more (`docs/08` section 14, decision 0033); position sizing targets pending) |
 | D5 | Advisory board / LPAC seats, votes and consents | M17 | N |
 | D6 | Fund-of-funds market reference data (terms, sleeve mix) | M17 | N |
 | D7 | Commitment linking and multi-client dedup | M1 | P (one canonical fund, many commitments; vehicle and client-directed commitments modeled and seeded) |

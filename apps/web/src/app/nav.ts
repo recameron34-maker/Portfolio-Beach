@@ -57,6 +57,8 @@ export const REPORTING_TABS = [
 ];
 export const ANALYTICS_TABS = [
   { to: '/analytics', label: 'Exposure', exact: true },
+  // Commitments against plan and shares against target ranges (docs/04 M17, decision 0033).
+  { to: '/analytics/pacing', label: 'Pacing and targets' },
   { to: '/analytics/performance', label: 'Performance' },
   { to: '/analytics/value-creation', label: 'Value creation' },
   { to: '/analytics/entry-metrics', label: 'Entry metrics' },
