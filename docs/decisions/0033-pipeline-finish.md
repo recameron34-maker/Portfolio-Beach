@@ -1,6 +1,6 @@
-# 0033: Pipeline finish (the fund-fit flag, the pass log search, IC conditions as tasks)
+# 0033: Pipeline finish (the fund-fit flag, the pass log search, IC conditions as tasks) and pacing targets
 
-- **Status:** Accepted for the prototype. Issue 43 built all three.
+- **Status:** Accepted for the prototype. Issue 43 built all three, and the rule and the numbers of pacing and exposure targets (the last section); their page follows on the same branch.
 - **Date:** 2026-12-09
 - **Deciders:** the build, under the owner's standing instruction of 2026-11-18 (decide, record, build).
 
@@ -28,3 +28,20 @@ Modules M5 and M7 of `docs/04` ask for a fund-fit flag, a searchable pass histor
 
 - `GET /api/v1/opportunities` reads the book once when its page holds a deal in flight; a page of passed deals reads none.
 - No migration, no new table, no new role. The list and the IC decision routes keep their roles; row-level security decides what a search finds and what a flag is measured against.
+
+## Pacing and exposure targets (M17): the rule and its numbers
+
+`docs/04` M17 asks for a pacing plan and exposure targets from config, with a view that flags a target out of range. The rule is `docs/08` section 14 (`packages/calc/src/pacing.ts`, fixture 35, the Python twin); the numbers are `config/pacing.json`.
+
+14. **Actuals against a plan only, in two views:** commitments by vintage year beside a plan (`pacingByVintage`), and shares of one base beside a floor and a ceiling (`exposureAgainstRanges`). **No forecast.** Reason: projected calls, distributions and NAV need rates of contribution, fund lives and growth nobody has given, and a figure worked from guessed ones is an invented number (rule 10).
+15. **The year is the vintage the fund's record carries, not the year of the commitment date.** Reason: it is the year the commitments page shows and a pacing plan is written by, and a later close of one fund would otherwise land in another year. A commitment whose fund has no vintage is counted apart, never placed by its date.
+16. **A plan belongs to a vehicle, named in config exactly as the record names it.** Reason: a commitment belongs to a vehicle, a client's own account is read under entitlement, and a name is the one key a file can hold (ids are generated). A vehicle or a year config leaves out has no plan and shows as missing. Set aside: a plan by vehicle type.
+17. **A plan year with nothing committed reads zero, and a year planned at zero has no share.** Reason: the record proves the first; the second is a division by zero, "not calculable", with the difference still shown.
+18. **The total is over the planned years only.** Reason: a share of plan that counted commitments of years with no plan would not compare like with like.
+19. **The exposure base is held NAV:** the latest Locked marks of the active positions the reader may see. Reason: the Exposure tab and the caps of the deal fit measures already take shares of it, so one share is one figure on every page. Set aside: commitments (co-investments and continuation vehicles have none in the record, so most of the book would be left out) and NAV plus unfunded (most fund commitments have no position and no Locked mark, so the base would add an unfunded balance to a NAV the record does not hold).
+20. **Two dimensions, sector and geography.** Reason: every company carries both as taxonomy codes and the Exposure tab already cuts the book by them. Another cut the tab draws (deal type, vehicle, sponsor) is one line in the contract's list.
+21. **A range is a floor, a ceiling or both; a share on a bound is within; bounds and shares are compared as they travel.** A code with a range and nothing held has a share of zero, so a floor can flag it; a code with no range shows its share alone.
+22. **Currencies are never added.** A commitment in another currency than its vehicle's is counted apart, and a plan in another currency is not compared. Reason: the record keeps a currency on each and holds no conversion rule.
+23. **The numbers are a file of their own, `config/pacing.json`, read through a contract (`pacingConfig` in `packages/contracts`), with money and shares as decimal strings.** Reason: `config/definitions.json` holds thresholds as JSON numbers, and a plan is money. The lint is the contract's test and a test that the synthetic values suit the seeded book (a year over and under plan, a year with no plan, a year planned at zero, a share inside, outside and without a range). An installation's own values go in the `pacing.json` of its config folder (`PB_CONFIG_DIR`, for example the gitignored `config/local`), with no code change.
+
+**Left:** the route, the reader, the Pacing page and its preview (next on this branch; the reader must read the currency of a commitment and of its vehicle, which the commitments loader does not select today). A forecast of calls, distributions and NAV, which waits for the assumptions it needs. A plan kept as a record with edits, approval and audit instead of a file. NAV plus unfunded as a base, once fund commitments carry marks of their own.
