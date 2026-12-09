@@ -12,12 +12,14 @@ import type { ClientList, InvestmentDetail, ReportPackageDetail } from '@pb/cont
 import {
   QA_RULES,
   STALE_FOOTNOTE,
+  buildPackageContent,
   buildPackageSnapshot,
+  parsePackageNotes,
   qaPassed,
   runReportQa,
   snapshotRequestOf,
 } from '@pb/report-engine';
-import type { QaFinding, QaSnapshot, SnapshotSource } from '@pb/report-engine';
+import type { PackageContent, QaFinding, SnapshotSource } from '@pb/report-engine';
 import { failingPackageCase, generateDataset, previewBook } from '@pb/synthetic';
 import definitions from '../../../../../config/definitions.json';
 import { parseBook } from '../book.js';
@@ -65,6 +67,8 @@ const SETTINGS = {
 };
 /** How far a mark may be dated from the quarter end it reports for: the key the API reads. */
 const TOLERANCE_DAYS = definitions.priorYearPeriodEndToleranceDays;
+/** The sentence of each note a package may cite: the block the API reads (decision 0031, D7). */
+const NOTES = parsePackageNotes(definitions.reporting.packageNotes);
 
 /* ---- The generator's world ---- */
 
@@ -110,10 +114,13 @@ const opens = (user: DatasetUser, investmentId: string): boolean =>
     (w) => w.memberUserIds.includes(user.id) && w.records.some((r) => r.entityId === investmentId),
   );
 
-/** A position as the record holds it: every version of its marks and its approved flows. */
+/** A position as the record holds it: its names, every version of its marks and its approved flows. */
 const positionOf = (inv: (typeof dataset.investments)[number]) => ({
   ref: inv.investmentNumber,
   vehicleRef: inv.vehicleId,
+  companyName: dataset.portfolioCompanies.find((c) => c.id === inv.portfolioCompanyId)?.name ?? '',
+  vehicleName: dataset.vehicles.find((v) => v.id === inv.vehicleId)?.name ?? '',
+  sponsorName: dataset.sponsors.find((x) => x.id === inv.sponsorId)?.name ?? '',
   entryDate: inv.entryDate,
   exitDate: inv.exitDate,
   valuations: dataset.valuations
@@ -142,6 +149,7 @@ function onePager(inv: (typeof dataset.investments)[number]): InvestmentDetail {
   return investmentFixture(inv.id, {
     investmentNumber: inv.investmentNumber,
     companyName: listed.companyName,
+    sponsorName: record.sponsorName,
     dealType: inv.dealType,
     vehicleId: inv.vehicleId,
     vehicleName: listed.vehicleName,
@@ -229,18 +237,23 @@ function generatedFixtures(): PreviewFixtures {
 }
 const generated = generatedFixtures();
 
+const clientNameOf = (clientId: string): string =>
+  dataset.clients.find((c) => c.id === clientId)?.name ?? '';
+
 /**
- * The snapshot of a package built straight from the dataset, as the API builds it from its
- * tables: the positions the preparer may open, the client's commitments, the releases before it.
+ * The content of a package built straight from the dataset, as the API builds it from its
+ * tables: the positions the preparer may open, the client's commitments, the releases before
+ * it, the names on record and the sentences of config.
  */
-function snapshotFromDataset(
+function contentFromDataset(
   preparer: string,
   request: Pick<SnapshotSource, 'clientRef' | 'periodEnd' | 'label' | 'basis'> &
     Partial<Pick<SnapshotSource, 'released' | 'explanations'>>,
-): QaSnapshot {
+): PackageContent {
   const user = userOf(preparer);
-  return buildPackageSnapshot(
-    snapshotRequestOf({
+  return buildPackageContent(
+    {
+      clientName: clientNameOf(request.clientRef),
       asOf: dataset.asOf,
       commitments: dataset.lpCommitments
         .filter((l) => l.clientId === request.clientRef)
@@ -251,7 +264,8 @@ function snapshotFromDataset(
       moversCount: SETTINGS.moversCount,
       toleranceDays: TOLERANCE_DAYS,
       ...request,
-    }),
+    },
+    { notes: NOTES },
   );
 }
 
@@ -491,7 +505,7 @@ describe('reporting packages in the preview: who starts and who reads', () => {
 });
 
 describe('reporting packages in the preview: generating and the QA gate', () => {
-  it('builds the snapshot the API builds from the same record, and finds exactly what the rules find on it', async () => {
+  it('writes the content the API writes for the same book, and finds exactly what the rules find on it', async () => {
     const { f } = session();
     const draft = await started(f, 'ir.one', clientA, period);
     const answer = await command(f, 'ir.one', draft.id, { command: 'generate' });
@@ -501,14 +515,31 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     expect(answer.headers.get('etag')).toBe('"3"');
 
     const content = contentOf(d);
-    expect(content).toEqual(
-      snapshotFromDataset('ir.one', {
-        clientRef: clientA,
-        periodEnd: period,
-        label: 'preliminary',
-        basis: 'gross',
-      }),
+    const fromDataset = contentFromDataset('ir.one', {
+      clientRef: clientA,
+      periodEnd: period,
+      label: 'preliminary',
+      basis: 'gross',
+    });
+    expect(content).toEqual(fromDataset);
+    // Version 2 (decision 0031, D5 and D7): the client and every line by name, as the record
+    // names them, and the sentence of each note the package cites, as config words it.
+    expect(content.contentVersion).toBe(2);
+    expect(content.names?.client).toBe(clientNameOf(clientA));
+    expect(Object.keys(content.names?.lines ?? {}).sort()).toEqual(
+      content.lines.map((l) => l.ref).sort(),
     );
+    const first = dataset.investments.find((i) => i.investmentNumber === content.lines[0]?.ref);
+    expect(first).toBeDefined();
+    expect(content.names?.lines[first?.investmentNumber ?? '']).toEqual({
+      company: dataset.portfolioCompanies.find((c) => c.id === first?.portfolioCompanyId)?.name,
+      vehicle: dataset.vehicles.find((v) => v.id === first?.vehicleId)?.name,
+      sponsor: dataset.sponsors.find((x) => x.id === first?.sponsorId)?.name,
+    });
+    expect((content.notes ?? []).slice(0, 2)).toEqual([
+      { code: 'classification', text: NOTES.classification },
+      { code: 'basis_gross', text: NOTES.basis_gross },
+    ]);
     expect(content.lines.length).toBeGreaterThan(0);
     expect(content.clientLines.length).toBeGreaterThan(0);
     expect(content.clientLines.every((c) => c.clientRef === clientA)).toBe(true);
@@ -634,7 +665,7 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     // The gain is what the two marks and the flows between the two closes give: the API's own
     // test works it out from the dataset, and the shared rule gives the same line here.
     expect(line).toEqual(
-      snapshotFromDataset(who.externalId, {
+      contentFromDataset(who.externalId, {
         clientRef: clientId,
         periodEnd: period,
         label: 'final',
@@ -705,6 +736,7 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     const asMember = buildPackageSnapshot(
       snapshotRequestOf({
         clientRef: clientC,
+        clientName: clientNameOf(clientC),
         periodEnd: period,
         asOf: dataset.asOf,
         label: 'preliminary',

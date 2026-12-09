@@ -78,8 +78,32 @@ export const reportPackageContent = z.object({
       explanations: z.record(z.string(), z.string()),
     })
     .nullable(),
+  /**
+   * From version 2 (decision 0031, D5) the content carries every word a file prints, written at
+   * generation and never read from a live record after: the names below and the sentences of
+   * the notes the package cites. Content stored before that has none of the three and is
+   * version 1 (contentVersionOf); it is read as it is, never rewritten.
+   */
+  contentVersion: z.literal(2).optional(),
+  names: z
+    .object({
+      client: z.string(),
+      /** By position number: the company, the vehicle that holds the position and the sponsor. */
+      lines: z.record(
+        z.string(),
+        z.object({ company: z.string(), vehicle: z.string(), sponsor: z.string() }),
+      ),
+    })
+    .optional(),
+  /** One sentence per code; the stale footnote's keeps its mark date placeholder. */
+  notes: z.array(z.object({ code: z.string(), text: z.string() })).optional(),
 });
 export type ReportPackageContent = z.infer<typeof reportPackageContent>;
+
+/** The version of a stored content: 1 when it names none (content from before names and notes). */
+export function contentVersionOf(content: Pick<ReportPackageContent, 'contentVersion'>): 1 | 2 {
+  return content.contentVersion ?? 1;
+}
 
 /** One finding of one QA run; `override` is set when an approver overrode a finding that failed. */
 export const qaFindingRow = z.object({

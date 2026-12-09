@@ -62,6 +62,14 @@ export interface PositionSource {
   /** The position's number. */
   ref: string;
   vehicleRef: string;
+  /**
+   * The names on record as the caller reads them: the company, the vehicle that holds the
+   * position and the sponsor. The snapshot's figures never read them; buildPackageContent
+   * writes them into the content, so a file prints the names its package was approved with.
+   */
+  companyName: string;
+  vehicleName: string;
+  sponsorName: string;
   entryDate: string;
   exitDate: string | null;
   /** The versions of its marks in any state; a package reads the Locked ones (docs/18 section 1). */
@@ -78,6 +86,8 @@ export interface PositionSource {
 export interface SnapshotSource {
   /** The package: its client, quarter, as-of date and labels. */
   clientRef: string;
+  /** The client's name on record, for the content (buildPackageContent). */
+  clientName: string;
   /** A calendar quarter end. */
   periodEnd: string;
   asOf: string;

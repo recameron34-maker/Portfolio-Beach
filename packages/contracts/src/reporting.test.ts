@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { canonicalJson } from './lock.js';
 import { buildOpenApi } from './openapi.js';
 import {
+  contentVersionOf,
   reportPackageCommandBody,
+  reportPackageContent,
   reportPackageCreateBody,
   reportPackageDetail,
   reportPackageRun,
@@ -168,5 +171,98 @@ describe('reasons and explanations on a package: measured and kept without the s
       reportPackageCommandBody.safeParse({ command: 'overrideQa', reason: 'agreed\u0000 with ops' })
         .success,
     ).toBe(false);
+  });
+});
+
+/*
+ * The content of a package by version (decision 0031, D5). Content stored before names and
+ * notes entered it carries no version and is version 1: it still parses and is never rewritten.
+ * Version 2 carries the names and the sentences a file prints, and the contract keeps them, so
+ * the hash over the canonical text covers them on both sides.
+ */
+describe('the content of a package: read by version', () => {
+  const stored = {
+    periodEnd: '2025-06-30',
+    asOf: '2025-08-09',
+    status: 'final',
+    basis: 'gross',
+    lines: [
+      {
+        ref: 'INV-0007',
+        enteredInPeriod: false,
+        beginNav: '100',
+        contributions: '0',
+        distributions: '0',
+        gainLoss: '0',
+        endNav: '100',
+        endNavPeriodEnd: '2025-03-31',
+        endNavMarkDate: '2025-03-31',
+        recordedQuarterStartNav: '100',
+        latestFigureDate: '2025-03-31',
+      },
+    ],
+    movers: ['INV-0007'],
+    commentary: [],
+    footnotes: [{ ref: 'INV-0007', code: 'stale_valuation' }],
+    clientLines: [],
+    priorRelease: null,
+  };
+  const named = {
+    ...stored,
+    contentVersion: 2,
+    names: {
+      client: 'Client Alpha Pension',
+      lines: {
+        'INV-0007': {
+          company: 'Tidewater Analytics',
+          vehicle: 'Harbor Co-Invest Fund I',
+          sponsor: 'Longshore Partners',
+        },
+      },
+    },
+    notes: [{ code: 'stale_valuation', text: 'Carried at the mark of {markDate}.' }],
+  };
+
+  it('content without contentVersion parses and is version 1', () => {
+    const content = reportPackageContent.parse(stored);
+    expect(content).toEqual(stored);
+    expect(contentVersionOf(content)).toBe(1);
+    expect('contentVersion' in content).toBe(false);
+  });
+
+  it('content of version 2 keeps its names and its notes, and no other version is read', () => {
+    const content = reportPackageContent.parse(named);
+    expect(content).toEqual(named);
+    expect(contentVersionOf(content)).toBe(2);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 3 }).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 1 }).success).toBe(false);
+    const { sponsor: _sponsor, ...unnamed } = named.names.lines['INV-0007'];
+    expect(
+      reportPackageContent.safeParse({
+        ...named,
+        names: { ...named.names, lines: { 'INV-0007': unnamed } },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('the canonical text, which the content hash is taken over, changes when a name or the sentence of a note changes', () => {
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    const base = text(named);
+    expect(text({ ...named })).toBe(base);
+    expect(text({ ...named, names: { ...named.names, client: 'Client Alpha Trust' } })).not.toBe(
+      base,
+    );
+    expect(
+      text({
+        ...named,
+        names: {
+          ...named.names,
+          lines: { 'INV-0007': { ...named.names.lines['INV-0007'], company: 'Tidewater Data' } },
+        },
+      }),
+    ).not.toBe(base);
+    expect(
+      text({ ...named, notes: [{ code: 'stale_valuation', text: 'Held at {markDate}.' }] }),
+    ).not.toBe(base);
   });
 });

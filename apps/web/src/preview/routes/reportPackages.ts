@@ -15,8 +15,8 @@ import type {
   ReportPackageList,
   ReportPackageRow,
 } from '@pb/contracts';
-import { buildPackageSnapshot, qaPassed, runReportQa, snapshotRequestOf } from '@pb/report-engine';
-import type { PositionSource, QaSettings } from '@pb/report-engine';
+import { buildPackageContent, parsePackageNotes, qaPassed, runReportQa } from '@pb/report-engine';
+import type { PackageNotes, PositionSource, QaSettings } from '@pb/report-engine';
 import {
   attempt,
   packageCommandRecord,
@@ -50,10 +50,11 @@ import type { SimContext, SimRequest } from './common.js';
  * within the clients it reads: the roles that read every client, and investor relations
  * entitled to the client. Anything else is 404, never 403, so nothing says a package exists.
  *
- * Generating builds the snapshot the API builds, by the same shared rule (snapshotRequestOf and
- * buildPackageSnapshot of @pb/report-engine), from what the acting credential's own recordings
- * hold: the client's commitments in its recorded client list, and the one-pager of every
- * position it may open. The marks are the versions as they stand in this session, so a mark
+ * Generating writes the content the API writes, by the same shared rule (buildPackageContent of
+ * @pb/report-engine), from what the acting credential's own recordings hold: the client's
+ * commitments in its recorded client list, and the one-pager of every position it may open,
+ * with the names on it. The sentences of the notes are those of config/definitions.json, the
+ * block the API reads (decision 0031, D7). The marks are the versions as they stand in this session, so a mark
  * locked here counts and one reopened here no longer does, each for the quarter it reports for
  * by the tolerance the API reads; the flows are the recorded ones. The
  * QA rules then run over the snapshot and the system step states the outcome (qaPass or qaFail),
@@ -106,6 +107,18 @@ export function previewPeriodEndToleranceDays(): number {
       'config/definitions.json: priorYearPeriodEndToleranceDays is missing or not a whole number',
     );
   return days;
+}
+
+let notesCache: PackageNotes | null = null;
+/**
+ * The sentence of each note a package may cite (`reporting.packageNotes`, the block the API
+ * reads). A missing or malformed block throws, naming the key; no default stands in for it.
+ */
+export function previewPackageNotes(): PackageNotes {
+  notesCache ??= parsePackageNotes(
+    (definitions as { reporting?: { packageNotes?: unknown } }).reporting?.packageNotes,
+  );
+  return notesCache;
 }
 
 /** Whether the actor is entitled to the client; a reader whose entitlements are not known is entitled to none. */
@@ -356,6 +369,9 @@ function positionsOf(
     out.push({
       ref: detail.investmentNumber,
       vehicleRef: detail.vehicleId,
+      companyName: detail.companyName,
+      vehicleName: detail.vehicleName,
+      sponsorName: detail.sponsorName,
       entryDate: detail.entryDate,
       exitDate: detail.exitDate,
       valuations: versionsNow(
@@ -370,7 +386,7 @@ function positionsOf(
 }
 
 /**
- * generate and regenerate: the snapshot from the record as the caller reads it, the QA rules
+ * generate and regenerate: the content from the record as the caller reads it, the QA rules
  * over it, and the outcome stated by the system step. Two writes in the API (the snapshot as
  * the preparer, the outcome as the system), so the row version moves by two.
  */
@@ -391,9 +407,11 @@ function generate(
     return unavailable(instance, 'This preview carries no book to build a package from');
   const kept = { ...sim.tieOutExplanations, ...explanations };
 
-  const snapshot = buildPackageSnapshot(
-    snapshotRequestOf({
+  const snapshot = buildPackageContent(
+    {
       clientRef: sim.client.id,
+      // The name the package was started under is the one the recorded client list holds.
+      clientName: client.name,
       periodEnd: sim.periodEnd,
       asOf: sim.asOf,
       label: sim.label,
@@ -421,7 +439,8 @@ function generate(
       explanations: kept,
       moversCount: previewQaSettings().moversCount,
       toleranceDays: previewPeriodEndToleranceDays(),
-    }),
+    },
+    { notes: previewPackageNotes() },
   );
   // An explanation is for a position of this package: one for any other number is refused
   // before anything changes, in the API's words.

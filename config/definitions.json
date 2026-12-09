@@ -96,7 +96,15 @@
     "capitalActivityWindowDays": 30,
     "staleValuationFootnote": "Carried at the latest Locked valuation of {lockedPeriodEnd}; no Locked mark for {periodEnd}.",
     "noValuationFootnote": "No Locked valuation on record; NAV is not calculable this quarter.",
-    "packageQuarterChoices": 8
+    "packageQuarterChoices": 8,
+    "packageNotes": {
+      "_note": "The sentence of each note a reporting package cites, by code (decision 0031, D7). Generation copies the cited ones into the package's content, so a kept package never changes with this block. stale_valuation is filled with the date of the mark at {markDate}. The disclosure library replaces this block when it is built.",
+      "classification": "Highly Confidential: client data, prepared for the client named in this package.",
+      "basis_gross": "These figures are gross of fees and carry.",
+      "stale_valuation": "Carried at the mark of {markDate}, rolled forward for cash flows since.",
+      "entered_in_period": "New this quarter: the position was entered in the quarter, so it has no begin NAV.",
+      "no_mark": "Not calculable: no locked mark on or before the end of the quarter."
+    }
   },
   "analytics": {
     "_note": "Analytics (docs/04 M13 and M20, docs/08 section 8). navSeriesQuarters is how many quarter ends the NAV series shows; topPositions is how many of the largest positions are listed. entryMultipleBands and entryLeverageBands are the ascending band edges, in turns, that the entry metric cohorts are cut at (entry EV / EBITDA and entry net debt / EBITDA): below the first edge, each interval closed below and open above, and at or above the last edge.",

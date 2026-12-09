@@ -18,15 +18,15 @@ import type {
 } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { buildPackageSnapshot, qaPassed, runReportQa, snapshotRequestOf } from '@pb/report-engine';
-import type { QaFinding } from '@pb/report-engine';
+import { buildPackageContent, parsePackageNotes, qaPassed, runReportQa } from '@pb/report-engine';
+import type { PackageNotes, QaFinding } from '@pb/report-engine';
 import {
   attempt,
   packageCommandRecord,
   packageStepIsInvestorRelations,
   reportingPackageMachine,
 } from '@pb/workflows';
-import { configDecimal, configInteger } from '../common/definitions.js';
+import { configDecimal, configError, configInteger } from '../common/definitions.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
@@ -44,6 +44,8 @@ import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
  * or ran one of its generations neither overrides its failed findings nor approves it, and
  * whoever submitted it does not approve it (SEC-5.6); approval locks the content with a hash
  * (SEC-9.3); a Released package never changes, and a correction is a new version with a reason.
+ * The content names its client and its lines and carries the sentence of each note it cites,
+ * as they read when it was generated (decision 0031, D5 and D7), so the hash covers them.
  * Every command runs through reportingPackageMachine and is audited. A package of a client the
  * caller does not read is 404, and so is a step of investor relations for a client the caller is
  * not entitled to.
@@ -64,7 +66,7 @@ const EXPLANATION_NOT_HELD = 'An explanation names a position the package does n
 interface Definitions {
   rollForwardToleranceUsd?: unknown;
   priorYearPeriodEndToleranceDays?: unknown;
-  reporting?: { weeklyMoversCount?: unknown };
+  reporting?: { weeklyMoversCount?: unknown; packageNotes?: unknown };
   [key: string]: unknown;
 }
 
@@ -323,7 +325,19 @@ export class PackagesService {
   }
 
   /**
-   * Builds the snapshot as the caller reads the book, stores it and runs the QA rules. The
+   * The sentence of each note a package may cite (`reporting.packageNotes`, decision 0031 D7),
+   * read when a package is generated. A block that cannot be read is a 500 naming the key.
+   */
+  private packageNotes(): PackageNotes {
+    try {
+      return parsePackageNotes(this.definitions.reporting?.packageNotes);
+    } catch {
+      throw configError('reporting.packageNotes');
+    }
+  }
+
+  /**
+   * Builds the content as the caller reads the book, stores it and runs the QA rules. The
    * findings and the QA outcome are the system step's (docs/18 section 5: qaPass and qaFail are
    * the service's commands), so no person states whether a package passed.
    */
@@ -347,7 +361,17 @@ export class PackagesService {
       this.definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',
     );
+    const notes = this.packageNotes();
     const kept = { ...(locked.tieOutExplanations as Record<string, string>), ...explanations };
+
+    // The client's name as the record holds it today: the content keeps it from here on.
+    const client = (
+      await tx
+        .select({ name: schema.client.name })
+        .from(schema.client)
+        .where(eq(schema.client.id, locked.clientId))
+    )[0];
+    if (client === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
 
     // The client's share of each vehicle it is committed to, and the positions of those vehicles.
     const commitments = await tx
@@ -381,12 +405,13 @@ export class PackagesService {
         ),
       );
 
-    // What the record says becomes the request by the one rule the static preview also runs
+    // What the record says becomes the content by the one rule the static preview also runs
     // (@pb/report-engine): Locked marks only, each for the quarter it reports for, flows to the
-    // as-of date, the shares on record.
-    const snapshot = buildPackageSnapshot(
-      snapshotRequestOf({
+    // as-of date, the shares on record, and the names and the note sentences as they read now.
+    const snapshot = buildPackageContent(
+      {
         clientRef: locked.clientId,
+        clientName: client.name,
         periodEnd: locked.periodEnd,
         asOf: locked.asOf,
         label: locked.label,
@@ -398,6 +423,9 @@ export class PackagesService {
         positions: loaded.map((p) => ({
           ref: p.row.investmentNumber,
           vehicleRef: p.row.vehicleId,
+          companyName: p.row.companyName,
+          vehicleName: p.row.vehicleName,
+          sponsorName: p.row.sponsorName,
           entryDate: p.row.entryDate,
           exitDate: p.row.exitDate,
           valuations: p.valuations,
@@ -414,7 +442,8 @@ export class PackagesService {
         explanations: kept,
         moversCount,
         toleranceDays,
-      }),
+      },
+      { notes },
     );
     // An explanation is for a position of this package. One for any other number is refused
     // before anything is written, so nothing is kept for a position the package does not hold.

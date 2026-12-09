@@ -541,6 +541,9 @@ describe('package snapshot: a mark dated a few days off the quarter end it repor
 const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource => ({
   ref,
   vehicleRef: 'VEH-1',
+  companyName: `Company ${ref}`,
+  vehicleName: 'Vehicle One',
+  sponsorName: 'Sponsor One',
   entryDate: '2022-01-15',
   exitDate: null,
   valuations: [
@@ -556,6 +559,7 @@ const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource
 
 const source = (over: Partial<SnapshotSource> = {}): SnapshotSource => ({
   clientRef: 'CLIENT-1',
+  clientName: 'Client One',
   periodEnd: PERIOD,
   asOf: '2025-08-09',
   label: 'final',
