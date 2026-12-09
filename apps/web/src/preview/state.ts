@@ -689,7 +689,9 @@ export interface SimSuggestion {
  * relations start it here. submittedBy is who sent it to review (rpt.package.submitted_by):
  * the machine reads it and no answer carries it.
  */
-export type SimReportPackage = Omit<ReportPackageDetail, 'qa'> & { submittedBy: string | null };
+export type SimReportPackage = Omit<ReportPackageDetail, 'qa' | 'files' | 'fileRefusal'> & {
+  submittedBy: string | null;
+};
 
 /** The key of a promoted quarter: its investment and period end. */
 export const quarterKey = (investmentId: string, periodEnd: string): string =>

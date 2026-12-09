@@ -41,6 +41,8 @@ const draft: ReportPackageDetail = {
   findings: [],
   tieOutExplanations: {},
   changeLog: [],
+  files: [],
+  fileRefusal: null,
 };
 
 const run = {
@@ -277,5 +279,45 @@ describe('the content of a package: read by version', () => {
     expect(
       text({ ...named, notes: [{ code: 'stale_valuation', text: 'Held at {markDate}.' }] }),
     ).not.toBe(base);
+  });
+});
+
+/*
+ * The kept file of an approved package (docs/18 section 18, decision 0031 D10 and D11): the
+ * detail lists the files served for it, or says by a reason code why it has none.
+ */
+describe('the reporting package detail: its files', () => {
+  const file = {
+    code: 'client_quarterly_workbook',
+    templateVersion: 1,
+    format: 'xlsx',
+    title: 'Quarterly report',
+    fileName: '2025-q2-gross-v1.xlsx',
+    mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    bytes: 6412,
+    sha256: 'a'.repeat(64),
+  };
+
+  it('lists each file with its template, its name, its size and the SHA-256 of its bytes', () => {
+    expect(reportPackageDetail.parse({ ...draft, files: [file] }).files).toEqual([file]);
+    expect(
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, sha256: 'A1' }] }).success,
+    ).toBe(false);
+    expect(
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, format: 'pdf' }] }).success,
+    ).toBe(false);
+    expect(
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, bytes: 0 }] }).success,
+    ).toBe(false);
+    const { files: _files, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+  });
+
+  it('says why a package has no file by one of four reason codes, and by nothing else', () => {
+    for (const reason of ['net_basis', 'content_before_files', 'too_large', 'template_missing'])
+      expect(reportPackageDetail.parse({ ...draft, fileRefusal: reason }).fileRefusal).toBe(reason);
+    expect(reportPackageDetail.safeParse({ ...draft, fileRefusal: 'no_reason' }).success).toBe(
+      false,
+    );
   });
 });

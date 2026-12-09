@@ -169,6 +169,41 @@ export const reportPackageRun = z.object({
 });
 export type ReportPackageRun = z.infer<typeof reportPackageRun>;
 
+/**
+ * Why a package has no file (docs/18 section 18): its basis is one no template serves, its
+ * content was stored before names and notes, the file is over the size limit of config, or the
+ * content names no template the templates file holds. The codes are the renderer's own.
+ */
+export const reportFileRefusal = z.enum([
+  'net_basis',
+  'content_before_files',
+  'too_large',
+  'template_missing',
+]);
+export type ReportFileRefusal = z.infer<typeof reportFileRefusal>;
+
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+
+/**
+ * One kept file of a package (rpt.report_file, decision 0031 D10): made at the approval, from
+ * the template the content names, and never changed.
+ */
+export const reportPackageFile = z.object({
+  /** The template's code. */
+  code: z.string(),
+  templateVersion: z.number().int(),
+  format: z.enum(['xlsx']),
+  /** The template's title; its code when the templates file no longer holds that version. */
+  title: z.string(),
+  fileName: z.string(),
+  mediaType: z.string(),
+  /** The size of the file in bytes. */
+  bytes: z.number().int().positive(),
+  /** SHA-256 of the bytes, hex. */
+  sha256: sha256Hex,
+});
+export type ReportPackageFile = z.infer<typeof reportPackageFile>;
+
 export const reportPackageDetail = reportPackageRow.extend({
   correctionReason: z.string().nullable(),
   /** SHA-256 of the approved content, hex. */
@@ -180,6 +215,10 @@ export const reportPackageDetail = reportPackageRow.extend({
   tieOutExplanations: z.record(z.string(), z.string()),
   /** The generation runs, in run order. */
   changeLog: z.array(reportPackageRun),
+  /** The files of the package's approval, by code; none before it is Approved. */
+  files: z.array(reportPackageFile),
+  /** Why the package has no file and can have none as it stands; null when it has or may have one. */
+  fileRefusal: reportFileRefusal.nullable(),
 });
 export type ReportPackageDetail = z.infer<typeof reportPackageDetail>;
 

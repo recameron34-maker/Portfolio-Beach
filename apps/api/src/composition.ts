@@ -21,7 +21,8 @@ import type {
 } from '@pb/contracts';
 import { APP_ROLES, createDb, dbConfigFromEnv, migrate } from '@pb/db';
 import type { DbHandle, FieldCipher } from '@pb/db';
-import { lintTemplates } from '@pb/report-engine';
+import { lintTemplates, packageFileRenderer, parseFileMaxBytes } from '@pb/report-engine';
+import type { PackageFileRenderer } from '@pb/report-engine';
 import { z } from 'zod';
 import type { ApiConfig } from './config.js';
 import { fieldCipherFor } from './common/fieldCipher.js';
@@ -64,6 +65,8 @@ export interface Runtime {
   diligenceTemplates: DiligenceTemplates;
   /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
   reportTemplates: ReportTemplates;
+  /** The renderer of a package's files, with its size limit and its missing-value placeholder from config (decision 0031, D5). */
+  packageFileRenderer: PackageFileRenderer;
   /** The recorded truths of <PB_DOCUMENT_ROOT>/truth/<contentHash>.json, the prototype extractor's fixtures (decision 0012). */
   truths: ReadonlyMap<string, Truth>;
   /** The cipher behind mon.wire_instruction.bank_details_enc (SEC-12.2): the environment's key, or the prototype key outside production. */
@@ -186,6 +189,27 @@ export function loadReportTemplates(configDir: string): ReportTemplates {
   if (problems.length > 0)
     throw new Error(`config file is not valid (${fileName}): ${problems.join('; ')}`);
   return file;
+}
+
+/**
+ * The renderer a package's files are made with (decision 0031, D1 and D5), with the two things
+ * it takes from config and never from a package: the size limit (`reporting.fileMaxBytes` of
+ * definitions.json) and the missing-value placeholder (`missingValue` of brand.json, the one
+ * home of that character, docs/06). Either one missing stops the process, naming the key.
+ */
+export function loadPackageFileRenderer(
+  configDir: string,
+  definitions: Record<string, unknown>,
+): PackageFileRenderer {
+  const reporting = definitions.reporting as { fileMaxBytes?: unknown } | undefined;
+  const maxBytes = parseFileMaxBytes(reporting?.fileMaxBytes);
+  const fileName = 'brand.json';
+  const path = join(configDir, fileName);
+  if (!existsSync(path)) throw new Error(`config file is missing: ${fileName}`);
+  const brand = JSON.parse(readFileSync(path, 'utf8')) as { missingValue?: unknown };
+  if (typeof brand.missingValue !== 'string' || brand.missingValue.trim() === '')
+    throw new Error(`config file is not valid (${fileName}): missingValue is missing or empty`);
+  return packageFileRenderer({ maxBytes, missing: brand.missingValue });
 }
 
 /** config/extraction_schema.json through @pb/ai's loader (docs/04 M4): a missing or unusable file stops the process. */
@@ -334,6 +358,7 @@ export async function buildRuntime(
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
     reportTemplates: loadReportTemplates(config.PB_CONFIG_DIR),
+    packageFileRenderer: loadPackageFileRenderer(config.PB_CONFIG_DIR, definitions),
     truths,
     fieldCipher,
   };

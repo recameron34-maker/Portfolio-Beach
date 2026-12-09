@@ -240,6 +240,8 @@ export function packageDetailFixture(
     findings: [],
     tieOutExplanations: {},
     changeLog: [],
+    files: [],
+    fileRefusal: null,
     ...overrides,
   };
 }

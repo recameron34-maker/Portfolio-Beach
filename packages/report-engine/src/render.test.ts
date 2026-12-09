@@ -12,7 +12,13 @@ import {
   FIXED_LOCK,
 } from './fixtures/package-content.js';
 import { workbookGeometry } from './geometry.js';
-import { XLSX_MEDIA_TYPE, packageFileRenderer, parseFileMaxBytes } from './render.js';
+import {
+  XLSX_MEDIA_TYPE,
+  fileLockOf,
+  fileRefusalOf,
+  packageFileRenderer,
+  parseFileMaxBytes,
+} from './render.js';
 import type { PackageFileRenderer, RenderedFile, StoredContent } from './render.js';
 import type { ReportTemplateFile } from './template.js';
 
@@ -73,7 +79,8 @@ describe('the file of a package', () => {
     });
     expect('refused' in again ? null : sha256(again.bytes)).toBe(sha256(once.bytes));
     expect(sha256(once.bytes)).toBe(snapshot('sha256').trim());
-    expect(once.fileName).toBe('harbor-light-pension-plan-2025-q2-gross-v1.xlsx');
+    // The period, the basis and the version, and no client name (decision 0031, D11).
+    expect(once.fileName).toBe('2025-q2-gross-v1.xlsx');
     expect(once.mediaType).toBe(XLSX_MEDIA_TYPE);
   });
 
@@ -173,6 +180,41 @@ describe('the file of a package', () => {
     for (const [name, text] of await parts(file().bytes)) {
       expect(/<f[\s>/]/.test(text), name).toBe(false);
     }
+  });
+
+  it('fileLockOf makes the lock of an approval: its day is the UTC date of the approval time', () => {
+    const approval = { version: 3, contentHash: FIXED_LOCK.contentHash };
+    expect(fileLockOf({ ...approval, approvedAt: '2025-08-14T23:59:59.999Z' })).toEqual({
+      ...approval,
+      approvedOn: '2025-08-14',
+    });
+    expect(fileLockOf({ ...approval, approvedAt: '2025-08-14T22:30:00-05:00' }).approvedOn).toBe(
+      '2025-08-15',
+    );
+    expect(() => fileLockOf({ ...approval, approvedAt: 'soon' })).toThrow(RangeError);
+  });
+
+  it('fileRefusalOf says before any render why a content can have no file, as the renderer would', () => {
+    const { contentVersion: _version, names: _names, notes: _notes, ...versionOne } = FIXED_CONTENT;
+    const cases: StoredContent[] = [
+      FIXED_CONTENT,
+      CHANGED_CONTENT,
+      { ...FIXED_CONTENT, basis: 'net', template: null },
+      { ...FIXED_CONTENT, basis: 'net' },
+      versionOne,
+      { ...FIXED_CONTENT, template: null },
+      { ...FIXED_CONTENT, template: { code: 'client_quarterly_workbook', version: 7 } },
+    ];
+    expect(cases.map((content) => fileRefusalOf(content, TEMPLATES))).toEqual([
+      null,
+      null,
+      'net_basis',
+      'net_basis',
+      'content_before_files',
+      'template_missing',
+      'template_missing',
+    ]);
+    for (const content of cases) expect(fileRefusalOf(content, TEMPLATES)).toBe(refusal(content));
   });
 
   it('a net basis, content of version 1, a missing template or a file over the size limit is refused with its reason code', () => {

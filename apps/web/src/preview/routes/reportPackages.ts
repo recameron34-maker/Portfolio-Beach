@@ -19,6 +19,7 @@ import type {
 } from '@pb/contracts';
 import {
   buildPackageContent,
+  fileRefusalOf,
   lintTemplates,
   parsePackageNotes,
   qaPassed,
@@ -198,6 +199,9 @@ const detailOf = ({
 }: SimReportPackage): ReportPackageDetail => ({
   ...sim,
   qa: qaOf(sim),
+  // The session keeps no file yet: the reason a package can have none is the shared renderer's.
+  files: [],
+  fileRefusal: sim.content === null ? null : fileRefusalOf(sim.content, previewReportTemplates()),
 });
 
 /** The list row: the package without what only its detail carries. */

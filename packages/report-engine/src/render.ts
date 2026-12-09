@@ -5,7 +5,7 @@ import type { FileContent, FileLock, FileWords } from './bind.js';
 import { CONTENT_VERSION } from './content.js';
 import type { PackageContent } from './content.js';
 import type { QaSnapshot } from './qa.js';
-import type { ReportTemplateFile } from './template.js';
+import type { ReportTemplate, ReportTemplateFile } from './template.js';
 
 /*
  * The file of an approved package (decision 0031, D5, D9 and D12): a pure function of the
@@ -77,36 +77,69 @@ function fileContentOf(content: StoredContent): FileContent | null {
   return { ...content, names, notes };
 }
 
-/** A name as a file name takes it: lower case letters and digits, joined by hyphens. */
-const slug = (text: string): string =>
-  text
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((part) => part !== '')
-    .join('-');
-
-/** The client, the quarter, the basis and the package's version: what tells two files of a client apart. */
+/** The quarter, the basis and the package's version, and no client name (decision 0031, D11). */
 function fileNameOf(content: FileContent, lock: FileLock, format: string): string {
   const quarter = `${yearOf(content.periodEnd)}-q${quarterOf(content.periodEnd)}`;
-  const parts = [slug(content.names.client), quarter, content.basis ?? '', `v${lock.version}`];
+  const parts = [quarter, content.basis ?? '', `v${lock.version}`];
   return `${parts.filter((part) => part !== '').join('-')}.${format}`;
+}
+
+/** The template a content's file is made from, with the content as a file takes it, or why there is none. */
+function templateOf(
+  content: StoredContent,
+  templates: ReportTemplateFile,
+): { template: ReportTemplate; fileContent: FileContent } | { refused: FileRefusal } {
+  const fileContent = fileContentOf(content);
+  if (fileContent === null) return { refused: 'content_before_files' };
+  const named = content.template ?? null;
+  if (named === null)
+    return { refused: content.basis === 'gross' ? 'template_missing' : 'net_basis' };
+  // Exactly the code and version the content names, whatever versions stand beside it (D6).
+  const template = templates.templates.find(
+    (t) => t.code === named.code && t.version === named.version,
+  );
+  if (template === undefined) return { refused: 'template_missing' };
+  if (content.basis === null || !template.bases.includes(content.basis))
+    return { refused: 'net_basis' };
+  return { template, fileContent };
+}
+
+/**
+ * Why a content can have no file, known before any render and without a lock: every refusal of
+ * the renderer but the size, which only the bytes tell. Null when a file can be made from it.
+ */
+export function fileRefusalOf(
+  content: StoredContent,
+  templates: ReportTemplateFile,
+): FileRefusal | null {
+  const found = templateOf(content, templates);
+  return 'refused' in found ? found.refused : null;
+}
+
+/**
+ * The lock of an approval as a file prints it: the package's version, the hash of its approved
+ * content, and the day of the approval, which is the UTC date of the approval time. The API and
+ * the static preview both make the lock here, so the same approval gives the same bytes.
+ */
+export function fileLockOf(approval: {
+  version: number;
+  contentHash: string;
+  /** The approval time as an ISO timestamp in UTC. */
+  approvedAt: string;
+}): FileLock {
+  return {
+    version: approval.version,
+    contentHash: approval.contentHash,
+    approvedOn: new Date(approval.approvedAt).toISOString().slice(0, 10),
+  };
 }
 
 /** A renderer with its settings from config. What it returns takes three inputs and nothing else. */
 export function packageFileRenderer(settings: RenderSettings): PackageFileRenderer {
   return (content, templates, lock) => {
-    const fileContent = fileContentOf(content);
-    if (fileContent === null) return { refused: 'content_before_files' };
-    const named = content.template ?? null;
-    if (named === null)
-      return { refused: content.basis === 'gross' ? 'template_missing' : 'net_basis' };
-    // Exactly the code and version the content names, whatever versions stand beside it (D6).
-    const template = templates.templates.find(
-      (t) => t.code === named.code && t.version === named.version,
-    );
-    if (template === undefined) return { refused: 'template_missing' };
-    if (content.basis === null || !template.bases.includes(content.basis))
-      return { refused: 'net_basis' };
+    const found = templateOf(content, templates);
+    if ('refused' in found) return found;
+    const { template, fileContent } = found;
     const bytes = writeStyledWorkbook(bindTemplate(template, fileContent, lock, settings));
     if (bytes.length > settings.maxBytes) return { refused: 'too_large' };
     return {

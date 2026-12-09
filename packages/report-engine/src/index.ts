@@ -42,6 +42,8 @@ export type { GeometryCell, SheetGeometry, TableGeometry, WorkbookGeometry } fro
 export {
   FILE_REFUSALS,
   XLSX_MEDIA_TYPE,
+  fileLockOf,
+  fileRefusalOf,
   packageFileRenderer,
   parseFileMaxBytes,
 } from './render.js';

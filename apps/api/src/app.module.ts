@@ -31,6 +31,7 @@ import {
   DEFINITIONS,
   LOGGER,
   MOCK_USERS,
+  PACKAGE_FILE_RENDERER,
   REPORT_TEMPLATES,
 } from './common/tokens.js';
 import type { Runtime } from './composition.js';
@@ -134,6 +135,7 @@ export class AppModule implements NestModule {
         { provide: CLOSING_CHECKLIST, useValue: runtime.closingChecklist },
         { provide: DILIGENCE_TEMPLATES, useValue: runtime.diligenceTemplates },
         { provide: REPORT_TEMPLATES, useValue: runtime.reportTemplates },
+        { provide: PACKAGE_FILE_RENDERER, useValue: runtime.packageFileRenderer },
         { provide: EXTRACTION_SCHEMAS, useValue: runtime.extractionSchemas },
         { provide: HIGHLIGHT_STYLE, useValue: loadHighlightStyle(runtime.config.PB_CONFIG_DIR) },
         { provide: FIELD_CIPHER, useValue: runtime.fieldCipher },
