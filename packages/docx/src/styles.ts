@@ -69,6 +69,8 @@ const DEFINITIONS: Record<ParagraphStyleName | 'cell', StyleDefinition> = {
 const WRITTEN = ['body', 'title', 'heading1', 'heading2', 'note', 'cell'] as const;
 
 export const CELL_STYLE_ID = DEFINITIONS.cell.id;
+/** The size of a table cell's text, in half-points. */
+export const CELL_TEXT_SIZE = DEFINITIONS.cell.size;
 
 export function styleIdOf(name: ParagraphStyleName): string {
   return DEFINITIONS[name].id;

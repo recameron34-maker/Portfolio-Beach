@@ -13,6 +13,8 @@ const sources = readdirSync(here).filter((f) => f.endsWith('.ts') && !f.endsWith
 describe('the entry of @pb/docx', () => {
   it('exports the surface other packages rely on', () => {
     expect(Object.keys(main).sort()).toEqual([
+      'CELL_SIDE_MARGIN',
+      'CELL_TEXT_SIZE',
       'DocumentError',
       'MAX_FONT_NAME_LENGTH',
       'MAX_PAGE_SIDE',
@@ -28,6 +30,8 @@ describe('the entry of @pb/docx', () => {
       144, 31_680, 63,
     ]);
     expect(main.MAX_FONT_NAME_LENGTH).toBe(31);
+    // What a table cell holds, for the one rule of a figure's fit: 9 points, 5 clear each side.
+    expect([main.CELL_TEXT_SIZE, main.CELL_SIDE_MARGIN]).toEqual([18, 100]);
   });
 
   it('reaches no Node module, and uses no wall clock, randomness or float parsing', () => {

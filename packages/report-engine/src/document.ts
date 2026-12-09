@@ -1,7 +1,7 @@
 import type { BlockInput, CellInput, DocumentInput, DocumentLayout, LayoutCell } from '@pb/docx';
 import type { ParagraphStyleName } from '@pb/docx';
 import type { StyledCell, StyledWorkbookInput } from '@pb/xlsx';
-import { DOCX_CHARACTER } from './document-page.js';
+import { DOCX_CHARACTER, docxFigureFits } from './document-page.js';
 import type { DocumentPage } from './document-page.js';
 import { pdfFigure } from './pdf-page.js';
 import { TEMPLATE_TOKENS, isTemplateToken, templateKey } from './template.js';
@@ -90,13 +90,46 @@ export interface DocumentPlace {
   table: boolean;
 }
 
+/** Where each block of a template's document comes from, in the order of its blocks. */
+export function documentPlaces(template: ReportTemplate): DocumentPlace[] {
+  return documentPlan(template).map((planned) => ({
+    section: template.sheets[planned.sheet]?.name ?? '',
+    row: planned.kind === 'heading' ? 0 : planned.row,
+    table: planned.kind === 'table',
+  }));
+}
+
+/** A figure is wider than its column: the block, the row of its table and the column, never the figure. */
+export class DocumentFitError extends Error {
+  constructor(public readonly at: { block: number; row: number; column: number }) {
+    super(`a figure of block ${at.block + 1} is wider than its column`);
+    this.name = 'DocumentFitError';
+  }
+}
+
+/** The cells of a table's rows. A figure is never broken across lines: one its column cannot hold on one refuses the document. */
+function tableCells(
+  block: number,
+  rows: readonly (readonly StyledCell[])[],
+  widths: readonly number[],
+  aligns: readonly ('left' | 'right')[],
+): CellInput[][] {
+  return rows.map((row, r) =>
+    aligns.map((align, column) => {
+      const cell = row[column];
+      if (cell?.t === 'number' && !docxFigureFits(textOf(cell), widths[column] ?? 0))
+        throw new DocumentFitError({ block, row: r, column });
+      return cellOf(cell, align);
+    }),
+  );
+}
+
 /** The document a template makes of its bound cells, and where each of its blocks comes from. */
 export function bindDocument(
   template: ReportTemplate,
   cells: StyledWorkbookInput,
 ): { document: DocumentInput; places: DocumentPlace[] } {
-  const plan = documentPlan(template);
-  const blocks = plan.map((planned): BlockInput => {
+  const blocks = documentPlan(template).map((planned, block): BlockInput => {
     const sheet = template.sheets[planned.sheet];
     if (sheet === undefined) throw new Error(`${templateKey(template)} has no such sheet`);
     const rows = cells.sheets[planned.sheet]?.rows ?? [];
@@ -106,31 +139,28 @@ export function bindDocument(
         return paragraph('heading1', sheet.name);
       case 'paragraph':
         return paragraph(planned.style, textOf(rows[planned.row]?.[0]));
-      case 'fields':
+      case 'fields': {
+        const columnWidths = widths.slice(0, 2);
+        const lines = rows.slice(planned.row, planned.row + planned.count);
         return {
           kind: 'table',
-          columnWidths: widths.slice(0, 2),
-          rows: rows
-            .slice(planned.row, planned.row + planned.count)
-            .map((row) => [cellOf(row[0], 'left'), cellOf(row[1], 'left')]),
+          columnWidths,
+          rows: tableCells(block, lines, columnWidths, ['left', 'left']),
         };
-      case 'table':
+      }
+      case 'table': {
+        const columnWidths = widths.slice(0, planned.columns.length);
+        const aligns = planned.columns.map(alignOf);
         return {
           kind: 'table',
-          columnWidths: widths.slice(0, planned.columns.length),
+          columnWidths,
           headerRows: 1,
-          rows: rows
-            .slice(planned.row)
-            .map((row) => planned.columns.map((column, c) => cellOf(row[c], alignOf(column)))),
+          rows: tableCells(block, rows.slice(planned.row), columnWidths, aligns),
         };
+      }
     }
   });
-  const places = plan.map((planned): DocumentPlace => ({
-    section: template.sheets[planned.sheet]?.name ?? '',
-    row: planned.kind === 'heading' ? 0 : planned.row,
-    table: planned.kind === 'table',
-  }));
-  return { document: { ...pageOf(template), blocks }, places };
+  return { document: { ...pageOf(template), blocks }, places: documentPlaces(template) };
 }
 
 /*

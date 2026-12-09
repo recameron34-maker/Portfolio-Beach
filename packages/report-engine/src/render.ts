@@ -1,5 +1,6 @@
 import { quarterOf, yearOf } from '@pb/calc';
 import { DocumentError, writeDocument } from '@pb/docx';
+import type { DocumentInput, DocumentPosition } from '@pb/docx';
 import { DeckError, writeDeck } from '@pb/pptx';
 import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
 import { bindTemplate, markStateOf, packageRowRefs } from './bind.js';
@@ -10,7 +11,7 @@ import { DeckFitError, bindDeck } from './deck.js';
 import type { DeckPlace } from './deck.js';
 import { PPTX_MEDIA_TYPE } from './deck-page.js';
 import type { BrandColors } from './deck-page.js';
-import { DOCX_MEDIA_TYPE, bindDocument } from './document.js';
+import { DOCX_MEDIA_TYPE, DocumentFitError, bindDocument, documentPlaces } from './document.js';
 import type { QaSnapshot } from './qa.js';
 import { templateContentOf } from './template.js';
 import type { ReportTemplate, ReportTemplateFile } from './template.js';
@@ -43,7 +44,7 @@ export type FileRefusal = (typeof FILE_REFUSALS)[number];
  * digits than a spreadsheet keeps exactly or text where a number goes; in a PDF a character
  * its writer cannot write or a figure wider than its column (the binder gives that sentence);
  * in a document or a deck a tab, a line break or another character its writer does not keep,
- * and on a slide a figure wider than its box.
+ * and in a document's column or on a slide a figure wider than its room.
  * The message names the place and never the value; the API and the static preview answer it as
  * a 422 with `problem`.
  */
@@ -184,23 +185,23 @@ export function fileLockOf(approval: {
   };
 }
 
-/** The bytes of a document, or a refusal that names the place of the text its writer cannot keep. */
+/**
+ * The bytes of a document, or a refusal that names the place of what it cannot hold: text its
+ * writer cannot keep, or a figure wider than its column.
+ */
 function documentBytes(
   template: ReportTemplate,
   content: FileContent,
   lock: FileLock,
   words: FileWords,
 ): Uint8Array {
-  const { document, places } = bindDocument(template, bindTemplate(template, content, lock, words));
-  try {
-    return writeDocument(document);
-  } catch (error) {
-    const place = error instanceof DocumentError ? places[error.at?.block ?? -1] : undefined;
-    if (!(error instanceof DocumentError) || place === undefined) throw error;
+  const refuse = (at: DocumentPosition, held: string, cause: unknown): never => {
+    const place = documentPlaces(template)[at.block];
+    if (place === undefined) throw cause;
     // A block is told by its section and the row and column of the cells it was bound from; a
     // row under a table's header also by the position it is about. Never by its text.
-    const row = place.row + (error.at?.row ?? 0);
-    const column = (error.at?.column ?? 0) + 1;
+    const row = place.row + (at.row ?? 0);
+    const column = (at.column ?? 0) + 1;
     const sheet = template.sheets.findIndex((s) => s.name === place.section);
     const under = place.table ? row - place.row : 0;
     const ref =
@@ -211,11 +212,23 @@ function documentBytes(
         : `the row of ${ref} in the section ${place.section} (row ${under} of its table, column ${column})`;
     throw new FileNotWritableError(
       { sheet: place.section, cell: `row ${row + 1}, column ${column}` },
-      {
-        cause: error,
-        sentence: `The document cannot be made: ${where} holds text a document cannot keep as it is stored.`,
-      },
+      { cause, sentence: `The document cannot be made: ${where} holds ${held}.` },
     );
+  };
+  let document: DocumentInput;
+  try {
+    ({ document } = bindDocument(template, bindTemplate(template, content, lock, words)));
+  } catch (error) {
+    if (error instanceof DocumentFitError)
+      refuse(error.at, 'a figure wider than its column', error);
+    throw error;
+  }
+  try {
+    return writeDocument(document);
+  } catch (error) {
+    if (error instanceof DocumentError && error.at !== undefined)
+      refuse(error.at, 'text a document cannot keep as it is stored', error);
+    throw error;
   }
 }
 

@@ -93,9 +93,11 @@ const CONTENT_TYPE_PREFIX = 'application/vnd.openxmlformats-officedocument.wordp
 /** The rule of the table: a single thin line above, below and between rows. */
 const RULE = 'w:val="single" w:sz="4" w:space="0" w:color="auto"';
 const TABLE_BORDERS = `<w:tblBorders><w:top ${RULE}/><w:bottom ${RULE}/><w:insideH ${RULE}/></w:tblBorders>`;
+/** The space a table's cell keeps at its left and at its right, in twentieths of a point. */
+export const CELL_SIDE_MARGIN = 100;
 const CELL_MARGINS =
-  '<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="100" w:type="dxa"/>' +
-  '<w:bottom w:w="40" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar>';
+  `<w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="${CELL_SIDE_MARGIN}" w:type="dxa"/>` +
+  `<w:bottom w:w="40" w:type="dxa"/><w:right w:w="${CELL_SIDE_MARGIN}" w:type="dxa"/></w:tblCellMar>`;
 
 function refuse(message: string, at?: DocumentPosition): never {
   throw new DocumentError(message, 'invalid_input', at ? { at } : undefined);

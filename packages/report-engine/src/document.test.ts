@@ -277,6 +277,36 @@ describe('the files of a package', () => {
     );
   });
 
+  it('a figure is never broken across lines: one wider than its column refuses every file, naming the place', async () => {
+    const lined = (ref: string, line: Partial<StoredContent['lines'][number]>): StoredContent => ({
+      ...FIXED_CONTENT,
+      lines: FIXED_CONTENT.lines.map((l) => (l.ref === ref ? { ...l, ...line } : l)),
+    });
+    // A money column of 12 characters holds 62 points between its cell margins: at 9 points in
+    // Arial's metrics a ten-digit figure takes 70.1 and a negative nine-digit one 65.6.
+    const cases = [
+      ['INV-0102', { beginNav: '1234567890.25' }, 'row 2 of its table, column 4'],
+      ['INV-0103', { gainLoss: '-123456789.00' }, 'row 1 of its table, column 7'],
+    ] as const;
+    for (const [ref, line, where] of cases) {
+      let thrown: unknown;
+      try {
+        render(lined(ref, line), TEMPLATES, FIXED_LOCK);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(FileNotWritableError);
+      expect((thrown as Error).message).toBe(
+        `The document cannot be made: the row of ${ref} in the section Positions (${where}) holds a figure wider than its column.`,
+      );
+      expect((thrown as Error).message).not.toMatch(/1234|123,456/);
+    }
+    // The widest that fits, 60.5 points, is made and read back whole, on one line of its cell.
+    const widest = lined('INV-0101', { beginNav: '-99999999.99' });
+    const positions = tableUnder(await layoutOf(first(widest).bytes), 'Positions');
+    expect(positions.rows[1]?.[3]?.text).toBe('-99,999,999.99');
+  });
+
   it('a file over the size limit refuses them all, and a content with no file has no document', () => {
     const sizes = files().map((f) => f.bytes.length);
     const small = packageFilesRenderer({ ...SETTINGS, maxBytes: Math.max(...sizes) - 1 });

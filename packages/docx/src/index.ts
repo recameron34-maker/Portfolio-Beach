@@ -4,9 +4,15 @@
  * browser as it is; the inflater is injected (`@pb/xlsx/node` provides the zlib one).
  */
 export { DocumentError, type DocumentErrorCode, type DocumentPosition } from './errors.js';
-export { PARAGRAPH_STYLES, isParagraphStyle, type ParagraphStyleName } from './styles.js';
+export {
+  CELL_TEXT_SIZE,
+  PARAGRAPH_STYLES,
+  isParagraphStyle,
+  type ParagraphStyleName,
+} from './styles.js';
 export {
   writeDocument,
+  CELL_SIDE_MARGIN,
   MIN_PAGE_SIDE,
   MAX_PAGE_SIDE,
   MAX_TABLE_COLUMNS,
