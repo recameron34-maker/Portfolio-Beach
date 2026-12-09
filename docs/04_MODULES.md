@@ -79,9 +79,9 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 **Purpose:** front-office record from first look to close.
 **Features**
 - Pipeline board and grid by stage (Sourced, Screening, Prescreen, Diligence, IC, Approved, Closing, Closed, Passed); stage history.
-- Required pass reason code + note; searchable pass history.
+- Required pass reason code + note; searchable pass history (the pass log: deal or company name, sponsor, reason code and the day of the pass, decision 0033).
 - Allocation tracking: requested vs. received by vehicle and client.
-- Fund-fit flag when the sponsor has no fund commitment from the firm.
+- Fund-fit flag when the sponsor has no fund commitment from the firm: on the board's cards, with the other fit measures config gives a floor (`docs/08` section 8, decision 0033), a draft measure.
 - A fund commitment deal (decision 0027): a deal of type "Fund commitment" names the fund we would commit to (required, whatever the fund's strategy) and asks for no company; a company name on such a deal is display text only. It closes into one pooled commitment per vehicle, each with its position (`docs/18` section 4), and the deal page shows from Approved on whether it can close.
 - Deal Workspace with tabs per `docs/06`; one shared Reporting Period selector.
 - Contact pickers limited to the deal's own sponsor contacts.
@@ -118,7 +118,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Tasks: owner, due date, status, evidence link, comments, reminders, required-for-IC flag.
 - IC gate: cannot enter IC with open required tasks; an Approver can override with a reason (audited).
 - Generators: prescreen deck (one pass from the record), IC memo sections, DDQ answers from an approved answer library, all labeled AI draft.
-- IC Decision record; conditions become tasks.
+- IC Decision record; conditions become tasks: each condition of an approval is an open diligence task of the deal lead, made once only (decision 0033).
 - Background check requests (M23) appear as diligence tasks.
 **Prototype scope:** fully built; generators use the mock AI client.
 **Depends on:** M5.
@@ -241,6 +241,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 
 ## M17. Commitments, Primary Program and Portfolio Construction
 **Features:** commitment record (target, hard cap, final size updates, close date, vehicle split); LP commitments to firm vehicles with closing number and ownership percentage after each close (equalization handled in M16); monthly new commitment report with approval; GP track record by vintage (read from the reported record of each fund, `mon.fund_report`, not from a table of its own: decision 0027); fund terms; pacing plan and exposure targets (config); advisory seats; market reference data on peer programs.
+**Prototype scope:** built so far for pacing and exposure targets (decision 0033): the "Pacing and targets" tab of Analytics, with commitments by fund vintage against the plan of each vehicle and held NAV by sector and geography against target ranges, both from `config/pacing.json` and `docs/08` section 14, and each line outside its plan or range flagged. It is actuals against plan, not a forecast.
 **Depends on:** M1. **AC:** pacing view flags targets out of range from config; a vehicle whose LP ownership percentages do not sum to 100% after final close appears on the exceptions list.
 
 ## M18. GP Coverage, Annual Meetings and Notes

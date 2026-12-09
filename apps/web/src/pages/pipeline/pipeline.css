@@ -133,6 +133,14 @@
   line-height: var(--pb-text-sm-lh);
   color: var(--pb-muted-strong);
 }
+/* The fund-fit flag: one more line of the card, in the watch ink the aging days use. */
+.pb-pipe-card-flag {
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-watch-ink);
+}
 .pb-pipe-days {
   flex: none;
   white-space: nowrap;

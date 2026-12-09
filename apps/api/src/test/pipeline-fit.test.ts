@@ -11,7 +11,8 @@ import {
   problemDetails,
   sponsorDetail,
 } from '@pb/contracts';
-import type { OpportunityFit, OpportunityRow } from '@pb/contracts';
+import type { OpportunityBoardRow, OpportunityFit } from '@pb/contracts';
+import { fitFlagApplies, fundFitFlags } from '@pb/workflows';
 import { CREDIT_FUND_CASE, openPositionOf, writeCreditFundCase } from './credit-fund-case.js';
 import type { CreditFundCase } from './credit-fund-case.js';
 import { startHarness } from './harness.js';
@@ -28,7 +29,7 @@ const FUND_TYPE = 'deal_type.primary_fund';
 describe('deal fit: how an opportunity sits against the portfolio', () => {
   let h: Harness;
   let asOf: string;
-  let deals: OpportunityRow[];
+  let deals: OpportunityBoardRow[];
 
   beforeAll(async () => {
     h = await startHarness();
@@ -262,6 +263,67 @@ describe('deal fit: how an opportunity sits against the portfolio', () => {
     await fit('deal.three', deals[0]!.id);
   });
 
+  it('flags a deal in flight by the shared rule over its own fit, and no settled deal', async () => {
+    const floors = (
+      h.runtime.definitions as unknown as { dealFit: { flagAtOrBelow: Record<string, number> } }
+    ).dealFit.flagAtOrBelow;
+    const asText = Object.fromEntries(Object.entries(floors).map(([k, v]) => [k, String(v)]));
+    let flagged = 0;
+    let clear = 0;
+    for (const deal of deals) {
+      if (!fitFlagApplies(deal.stage)) {
+        expect(deal.fitFlags, deal.name).toBeNull();
+        continue;
+      }
+      // No asOf: the board's flag reads the book as of today, as the fit card does by default.
+      const answer = opportunityFit.parse(
+        (await get('deal.three', `/api/v1/opportunities/${deal.id}/fit`).expect(200)).body,
+      );
+      expect(deal.fitFlags, deal.name).toEqual(
+        fundFitFlags(answer.measures, asText, deal.dealType),
+      );
+      // A measure with no score is never a flag: a missing input is not a finding.
+      for (const key of deal.fitFlags ?? [])
+        expect(answer.measures.find((m) => m.key === key)?.score, `${deal.name} ${key}`).not.toBe(
+          null,
+        );
+      if ((deal.fitFlags ?? []).length > 0) flagged += 1;
+      else clear += 1;
+    }
+    // The seed shows both: a deal with a flag and a deal with none.
+    expect(flagged).toBeGreaterThan(0);
+    expect(clear).toBeGreaterThan(0);
+  });
+
+  it('flags only what the reader may see: a walled deal is absent for an outsider, flag and all', async () => {
+    const walledId = h.dataset.scenarios.walled_opportunity?.[0];
+    expect(walledId).toBeDefined();
+    const member = deals.find((d) => d.id === walledId);
+    expect(member).toBeDefined();
+    expect(member?.fitFlags === null).toBe(!fitFlagApplies(member?.stage ?? ''));
+    const outside = opportunityPage.parse(
+      (await get('viewer.one', '/api/v1/opportunities?limit=200').expect(200)).body,
+    ).items;
+    expect(outside.some((d) => d.id === walledId)).toBe(false);
+  });
+
+  it('refuses the board without usable flag floors, and names the key', async () => {
+    const definitions = h.runtime.definitions as unknown as { dealFit: Record<string, unknown> };
+    const original = structuredClone(definitions.dealFit);
+    try {
+      for (const value of [undefined, { not_a_measure: 0 }, { size_fit: 140 }, { size_fit: 'x' }]) {
+        definitions.dealFit = structuredClone(original);
+        if (value === undefined) delete definitions.dealFit.flagAtOrBelow;
+        else definitions.dealFit.flagAtOrBelow = value;
+        const res = await get('deal.three', '/api/v1/opportunities?limit=200').expect(500);
+        expect(problemDetails.parse(res.body).detail).toContain('dealFit.flagAtOrBelow');
+      }
+    } finally {
+      definitions.dealFit = original;
+    }
+    await get('deal.three', '/api/v1/opportunities?limit=200').expect(200);
+  });
+
   it('never turns a money amount into a JS number on the way', async () => {
     const answer = await fit('deal.three', deals[0]!.id);
     for (const m of answer.measures)
@@ -280,8 +342,8 @@ describe('deal fit: how an opportunity sits against the portfolio', () => {
 describe('deal fit with a fund commitment on the book', () => {
   let h: Harness;
   let asOf: string;
-  let oysterbed: OpportunityRow;
-  let other: OpportunityRow;
+  let oysterbed: OpportunityBoardRow;
+  let other: OpportunityBoardRow;
   let before: { oysterbed: OpportunityFit; other: OpportunityFit };
   let fund: CreditFundCase;
 

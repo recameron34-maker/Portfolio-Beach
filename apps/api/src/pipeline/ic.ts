@@ -2,9 +2,12 @@ import { and, eq } from 'drizzle-orm';
 import type { IcDecisionBody } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { icDecisionApproved } from '@pb/workflows';
+import { icConditionTasks, icDecisionApproved } from '@pb/workflows';
+import type { IcConditionTaskConfig } from '@pb/workflows';
+import { configError } from '../common/definitions.js';
 import { ProblemError } from '../common/problem.js';
 import type { AuditEntry } from '../db/db.service.js';
+import { createTask } from './diligence.js';
 import { instantOf, loadStageMoves, requireMoney } from './rows.js';
 
 /*
@@ -44,12 +47,34 @@ export async function latestDecisionApproved(tx: Tx, opportunityId: string): Pro
   return icDecisionApproved(decisions, await loadStageMoves(tx, opportunityId));
 }
 
+/** `pipeline.icConditionTask` of config/definitions.json, checked here so a bad one names its key (rule 9). */
+export function icConditionTaskConfigOf(definitions: {
+  pipeline?: unknown;
+}): IcConditionTaskConfig {
+  const raw = (definitions.pipeline ?? {}) as { icConditionTask?: unknown };
+  const group = (raw.icConditionTask ?? {}) as { workstream?: unknown; titlePrefix?: unknown };
+  const { workstream, titlePrefix } = group;
+  if (typeof workstream !== 'string' || !workstream.startsWith('diligence_workstream.'))
+    throw configError('pipeline.icConditionTask.workstream');
+  if (typeof titlePrefix !== 'string' || titlePrefix.trim() === '')
+    throw configError('pipeline.icConditionTask.titlePrefix');
+  return { workstream, titlePrefix };
+}
+
+/**
+ * Records the decision and, for an approval, makes each of its conditions an open diligence task
+ * of the deal lead in the same write (docs/04 M7, decision 0033): through createTask, so each is
+ * audited as a task created and moves by the task table like any other. Which conditions make a
+ * task, and that each does once only, is the shared rule icConditionTasks. A condition is not
+ * required for IC (the committee has sat) and takes no due date, since the decision records none.
+ */
 export async function recordDecision(
   tx: Tx,
   audit: (entry: AuditEntry) => Promise<void>,
-  opportunity: { id: string; stage: string; currency: string },
+  opportunity: { id: string; stage: string; currency: string; ownerId: string | null },
   body: IcDecisionBody,
   actorId: string,
+  config: IcConditionTaskConfig,
 ): Promise<void> {
   if (opportunity.stage !== 'IC')
     throw new ProblemError(
@@ -83,16 +108,41 @@ export async function recordDecision(
       recordedBy: actorId,
     })
     .returning();
+  const recorded = inserted[0];
+  if (recorded === undefined) throw new ProblemError(500, 'internal', 'ic decision: not recorded');
+  const titles = await tx
+    .select({ title: schema.diligenceTask.title })
+    .from(schema.diligenceTask)
+    .where(eq(schema.diligenceTask.opportunityId, opportunity.id));
+  const tasks = icConditionTasks(
+    body,
+    titles.map((t) => t.title),
+    config,
+  );
   await audit({
     action: 'ic_decision.record',
     entity: ENTITY,
-    entityId: inserted[0]?.id ?? null,
+    entityId: recorded.id,
     details: {
       opportunityId: opportunity.id,
       decisionDate: body.decisionDate,
       decision: body.decision,
       amount: body.amount ?? null,
       conditions: body.conditions.length,
+      conditionTasks: tasks.length,
     },
   });
+  for (const made of tasks)
+    await createTask(
+      tx,
+      audit,
+      opportunity.id,
+      {
+        workstream: config.workstream,
+        title: made.title,
+        ...(opportunity.ownerId === null ? {} : { ownerId: opportunity.ownerId }),
+        requiredForIc: false,
+      },
+      { icDecisionId: recorded.id, condition: made.condition },
+    );
 }

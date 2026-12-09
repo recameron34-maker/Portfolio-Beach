@@ -8,6 +8,7 @@ import { parseValueCreationSearch, valueCreationSearch } from './value-creation-
 import './analytics.css';
 
 export { ExposureTab } from './ExposureTab.js';
+export { PacingTab } from './PacingTab.js';
 export { PerformanceAnalyticsTab } from './PerformanceTab.js';
 export { CreditTab } from './CreditTab.js';
 export { RealizationsTab } from './RealizationsTab.js';

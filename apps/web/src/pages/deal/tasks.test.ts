@@ -156,6 +156,33 @@ describe('open work on a position', () => {
     ]);
   });
 
+  it('counts a task made of an IC condition like any other open diligence task', () => {
+    const items = openItems(
+      {
+        ...nothing,
+        opportunityId: OPP_ID.closed,
+        diligenceTasks: [
+          diligenceTaskFixture({
+            title: 'IC condition: Key person clause confirmed',
+            workstream: 'diligence_workstream.legal',
+            status: 'open',
+            requiredForIc: false,
+            dueDate: null,
+          }),
+          diligenceTaskFixture({ title: 'IC condition: Side letter agreed', status: 'done' }),
+        ],
+      },
+      DEAL_TEAM,
+    );
+    expect(items.map((i) => [i.kind, i.title, i.state])).toEqual([
+      [
+        'Diligence task',
+        expect.stringContaining('IC condition: Key person clause confirmed'),
+        'open',
+      ],
+    ]);
+  });
+
   it('says where each record is opened', () => {
     const items = openItems(world(), DEAL_TEAM);
     expect(items.map((i) => [i.kind, i.recordId])).toEqual([

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { daysBetween } from '@pb/calc';
 import {
+  diligenceTaskCreateBody,
   documentPage,
   investmentDetail,
   opportunityDetail,
@@ -11,7 +12,13 @@ import {
   problemDetails,
 } from '@pb/contracts';
 import type { OpportunityDetail, OpportunityRow } from '@pb/contracts';
-import { dealStageMachine, forbiddenPairs } from '@pb/workflows';
+import {
+  DILIGENCE_TASK_TITLE_MAX,
+  dealStageMachine,
+  forbiddenPairs,
+  opportunityMatches,
+} from '@pb/workflows';
+import type { OpportunitySearch } from '@pb/workflows';
 import type { Response } from 'supertest';
 import { loadDiligenceTemplates } from '../composition.js';
 import { startHarness } from './harness.js';
@@ -138,6 +145,69 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
       } while (cursor !== null && pages < 50);
       expect(seen.map((o) => o.id)).toEqual(page.items.map((o) => o.id));
       expect(pages).toBe(Math.ceil(page.items.length / 7));
+    });
+
+    it('searches the list by deal or company name, sponsor, pass reason and the day the stage was entered, as the shared rule reads them', async () => {
+      const who = 'deal.three';
+      const all = (await list(who, '?limit=200')).items;
+      const today = h.runtime.adapters.clock.today();
+      for (const o of all) expect(daysBetween(o.stageEnteredOn, today), o.name).toBe(o.daysInStage);
+      const one = all.find((o) => o.stage === 'Passed');
+      expect(one).toBeDefined();
+      const p = one!;
+      const searches: OpportunitySearch[] = [
+        { q: p.name.slice(1, 7).toUpperCase() },
+        { q: p.companyName.slice(0, 5).toLowerCase() },
+        { sponsorId: p.sponsor.id },
+        { passReasonCode: p.passReasonCode ?? '' },
+        { enteredFrom: p.stageEnteredOn, enteredTo: p.stageEnteredOn },
+        { enteredFrom: p.stageEnteredOn },
+        { enteredTo: '1999-12-31' },
+        { enteredFrom: '2999-01-01', enteredTo: '1999-12-31' },
+        { q: p.name, sponsorId: p.sponsor.id, enteredTo: p.stageEnteredOn },
+        { q: 'no deal is called this' },
+        // A wildcard character is a character, never a pattern.
+        { q: '%' },
+        { q: '_' },
+      ];
+      let found = 0;
+      let none = 0;
+      for (const search of searches)
+        for (const stage of [undefined, 'Passed'] as const) {
+          const query = new URLSearchParams({ limit: '200' });
+          if (stage !== undefined) query.set('stage', stage);
+          for (const [key, value] of Object.entries(search)) query.set(key, String(value));
+          const got = (await list(who, `?${query.toString()}`)).items.map((o) => o.id);
+          const want = all
+            .filter(
+              (o) => (stage === undefined || o.stage === stage) && opportunityMatches(o, search),
+            )
+            .map((o) => o.id);
+          expect(got, query.toString()).toEqual(want);
+          if (stage === 'Passed' && got.includes(p.id)) found += 1;
+          if (got.length === 0) none += 1;
+        }
+      expect(found).toBeGreaterThanOrEqual(6);
+      expect(none).toBeGreaterThanOrEqual(5);
+
+      // What is not a search is refused, never read as "everything".
+      for (const bad of [
+        'enteredFrom=2025-02-30',
+        'enteredTo=yesterday',
+        'passReasonCode=nope',
+        'sponsorId=nope',
+        'q=',
+        'reason=pass_reason.sector',
+      ])
+        expectProblem(await get(who, `/api/v1/opportunities?${bad}`), 400, 'validation');
+
+      // A search stays inside the wall: an outsider cannot find the walled deal by its name.
+      const [walledId] = [...walledOpportunityIds()];
+      const walled = all.find((o) => o.id === walledId);
+      expect(walled).toBeDefined();
+      const byName = `?q=${encodeURIComponent(walled!.name)}`;
+      expect((await list(who, byName)).items.map((o) => o.id)).toContain(walledId);
+      expect((await list('viewer.one', byName)).items).toEqual([]);
     });
 
     it('shows the detail with its history, tasks, decisions, allocations, closing summary and gates', async () => {
@@ -846,6 +916,124 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
         409,
         'conflict',
       );
+    });
+
+    it('holds the title bound of a condition task equal to the bound of the task contract', () => {
+      // The shared rule cuts a long condition's title at this bound; the contract refuses past it.
+      const title = diligenceTaskCreateBody.shape.title;
+      expect(title.safeParse('x'.repeat(DILIGENCE_TASK_TITLE_MAX)).success).toBe(true);
+      expect(title.safeParse('x'.repeat(DILIGENCE_TASK_TITLE_MAX + 1)).success).toBe(false);
+    });
+
+    it('makes each condition of an approval an open diligence task, once only, through the task path', async () => {
+      const id = tagged('ic_pending');
+      const route = `/api/v1/opportunities/${id}/ic-decisions`;
+      const parsed = (res: Response): OpportunityDetail => opportunityDetail.parse(res.body);
+      const config = (
+        h.runtime.definitions as unknown as {
+          pipeline: { icConditionTask: { workstream: string; titlePrefix: string } };
+        }
+      ).pipeline.icConditionTask;
+      const titleOf = (condition: string): string => `${config.titlePrefix}${condition}`;
+      const fromConditions = (d: OpportunityDetail) =>
+        d.diligenceTasks
+          .filter((t) => t.title.startsWith(config.titlePrefix))
+          .map((t) => ({ title: t.title, status: t.status }))
+          .sort((a, b) => a.title.localeCompare(b.title));
+      const before = await detail('viewer.one', id);
+      expect(fromConditions(before)).toEqual([]);
+
+      // Refused, and nothing made: a role that may not record, and a deal that is not at IC.
+      const conditions = ['Side letter agreed', 'Key person terms confirmed'];
+      await post('deal.one', route, {
+        decisionDate: '2024-01-09',
+        decision: 'approved',
+        conditions,
+      }).expect(403);
+      const sourced = tagged('sourced_deal');
+      expectProblem(
+        await post('head.one', `/api/v1/opportunities/${sourced}/ic-decisions`, {
+          decisionDate: '2024-01-09',
+          decision: 'approved',
+          conditions,
+        }),
+        422,
+        'workflow-precondition',
+      );
+      expect(fromConditions(await detail('viewer.one', sourced))).toEqual([]);
+      // The conditions of a decision that is not an approval make no task.
+      const declined = parsed(
+        await post('head.one', route, {
+          decisionDate: '2024-01-10',
+          decision: 'declined',
+          conditions,
+        }).expect(201),
+      );
+      expect(declined.diligenceTasks).toHaveLength(before.diligenceTasks.length);
+
+      // An approval: one open task a condition, owned by the deal lead, not required for IC.
+      const body = {
+        decisionDate: '2024-01-11',
+        decision: 'approved',
+        amount: '5000000.00',
+        conditions: [...conditions, 'Side letter agreed'],
+      };
+      const key = { 'idempotency-key': 'ic-conditions-1' };
+      const approved = parsed(
+        await post('head.one', route, body, 'req-ic-cond').set(key).expect(201),
+      );
+      const made = approved.diligenceTasks.filter((t) => t.title.startsWith(config.titlePrefix));
+      expect(made.map((t) => t.title).sort()).toEqual(conditions.map(titleOf).sort());
+      for (const t of made)
+        expect(t).toMatchObject({
+          workstream: config.workstream,
+          status: 'open',
+          requiredForIc: false,
+          dueDate: null,
+          owner: before.owner,
+          evidenceDocumentId: null,
+        });
+      expect(approved.gates.diligence).toEqual(before.gates.diligence);
+      // The audit event of the task path, one a task, naming the decision it came from.
+      const decisionId = approved.icDecisions.find((d) => d.decisionDate === '2024-01-11')!.id;
+      const created = await audits('diligence_task.create', 'req-ic-cond');
+      expect(created.map((e) => e.details.icDecisionId)).toEqual([decisionId, decisionId]);
+      expect(created.map((e) => e.details.condition)).toEqual([0, 1]);
+      const recorded = await audits('ic_decision.record', 'req-ic-cond');
+      expect(recorded[0]!.details).toMatchObject({ conditions: 3, conditionTasks: 2 });
+
+      // Once only: a second read makes nothing, a retry with its key repeats the answer, and a
+      // retry without one is the conflict of a second decision on the date.
+      expect(fromConditions(await detail('viewer.one', id))).toHaveLength(2);
+      expect(fromConditions(await detail('viewer.one', id))).toHaveLength(2);
+      const again = parsed(await post('head.one', route, body).set(key).expect(201));
+      expect(fromConditions(again)).toHaveLength(2);
+      expectProblem(await post('head.one', route, body), 409, 'conflict');
+      expect(fromConditions(await detail('viewer.one', id))).toHaveLength(2);
+
+      // The task is a diligence task like any other: its moves are the table's, and no more.
+      const first = made.find((t) => t.title === titleOf('Side letter agreed'))!;
+      expectProblem(
+        await taskCommand('deal.one', id, first.id, { command: 'reopen' }),
+        409,
+        'workflow-transition',
+      );
+      await taskCommand('viewer.one', id, first.id, { command: 'complete' }).expect(403);
+      await taskCommand('deal.one', id, first.id, { command: 'complete' }).expect(200);
+
+      // A later approval that repeats a condition makes only the new one; the done task stays done.
+      const later = parsed(
+        await post('head.one', route, {
+          decisionDate: '2024-01-12',
+          decision: 'approved',
+          conditions: ['Side letter agreed', 'Tax opinion received'],
+        }).expect(201),
+      );
+      expect(fromConditions(later)).toEqual([
+        { title: titleOf('Key person terms confirmed'), status: 'open' },
+        { title: titleOf('Side letter agreed'), status: 'done' },
+        { title: titleOf('Tax opinion received'), status: 'open' },
+      ]);
     });
 
     it('checks the allocation list before writing: distinct lines, known vehicles and clients, two decimals', async () => {

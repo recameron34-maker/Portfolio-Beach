@@ -10,6 +10,7 @@ import type {
   OpportunityDetail,
   OpportunityFit,
   OpportunityPage,
+  OpportunityBoardRow,
   OpportunityRow,
   Taxonomy,
 } from '@pb/contracts';
@@ -100,6 +101,7 @@ export function opportunityRowFixture(overrides: Partial<OpportunityRow> = {}): 
     receivedDate: '2025-03-10',
     targetCommitment: '15000000.00',
     currency: 'USD',
+    stageEnteredOn: '2025-05-06',
     daysInStage: 40,
     passReasonCode: null,
     investmentId: null,
@@ -184,6 +186,7 @@ export function opportunityRows(): OpportunityRow[] {
       name: 'Project Dusk',
       companyName: 'Dusk Retail',
       stage: 'Passed',
+      stageEnteredOn: '2024-11-18',
       daysInStage: 200,
       passReasonCode: 'pass_reason.valuation',
       rowVersion: 4,
@@ -191,8 +194,24 @@ export function opportunityRows(): OpportunityRow[] {
   ];
 }
 
+/**
+ * The same rows as the board is answered them, each with its fund-fit flag: Project Shoal
+ * (Sourced) on two measures, Project Dune (Diligence) on one, the other deals in flight on none,
+ * and the settled deals with no flag worked out.
+ */
+export function opportunityBoardRows(): OpportunityBoardRow[] {
+  const flags: Record<string, OpportunityBoardRow['fitFlags']> = {
+    [OPP_ID.sourced]: ['sector_room', 'sponsor_room'],
+    [OPP_ID.diligence]: ['fund_relationship'],
+  };
+  return opportunityRows().map((r) => ({
+    ...r,
+    fitFlags: r.stage === 'Closed' || r.stage === 'Passed' ? null : (flags[r.id] ?? []),
+  }));
+}
+
 export function opportunityPageFixture(
-  items: OpportunityRow[] = opportunityRows(),
+  items: OpportunityBoardRow[] = opportunityBoardRows(),
   nextCursor: string | null = null,
 ): OpportunityPage {
   return { items, nextCursor };

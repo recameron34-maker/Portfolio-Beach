@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { opportunityMatches } from '@pb/workflows';
 import { clearTaxonomyLabels, registerTaxonomyLabels } from '../../lib/format.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { ID } from '../../test/fixtures.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import {
   OPP_ID,
+  opportunityBoardRows,
   opportunityPageFixture,
-  opportunityRows,
   PIPE_PATHS,
   taxonomyFixture,
 } from '../../test/fixtures-pipeline.js';
@@ -41,7 +43,30 @@ describe('pipeline board', () => {
     clearTaxonomyLabels();
   });
 
-  it('shows one column per live stage in docs/18 order, a card per deal, and Closed and Passed as a table', async () => {
+  it('puts the fund-fit flag on a flagged card, in words and as a draft measure, and on no other', async () => {
+    mockApi(routes(['viewer']));
+    renderWithQuery(<PipelinePage />);
+    const board = await screen.findByTestId('pipeline-board');
+    const one = within(board).getByTestId(`opportunity-card-${OPP_ID.diligence}`);
+    expect(within(one).getByTestId('fit-flag').textContent).toBe(
+      'Draft fit flag: fund commitment at its floor',
+    );
+    const two = within(board).getByTestId(`opportunity-card-${OPP_ID.sourced}`);
+    expect(within(two).getByTestId('fit-flag').textContent).toBe(
+      'Draft fit flag: sector room at its floor; sponsor room at its floor',
+    );
+    // A deal in flight with no measure at its floor carries no flag line at all.
+    const clear = within(board).getByTestId(`opportunity-card-${OPP_ID.ic}`);
+    expect(within(clear).queryByTestId('fit-flag')).toBeNull();
+    // The settled deals follow as a table and carry none either.
+    expect(screen.getAllByTestId('fit-flag')).toHaveLength(2);
+    // What the flag is, once, under the board.
+    expect(screen.getByTestId('pipeline-fit-note').textContent).toBe(
+      'Draft fit flag: a deal in flight is flagged when one of its portfolio fit scores sits at its floor. A score with a missing input raises nothing; open the deal for the figures behind it.',
+    );
+  });
+
+  it('shows one column per live stage in docs/18 order, a card per deal, and the closed deals as a table', async () => {
     mockApi(routes(['viewer']));
     renderWithQuery(<PipelinePage />);
     const board = await screen.findByTestId('pipeline-board');
@@ -115,7 +140,7 @@ describe('pipeline board', () => {
     expect(sourced).toHaveTextContent('-Target not recorded');
 
     // Closed and Passed: one open table with the card's fields, after the board.
-    const settled = screen.getByRole('table', { name: 'Closed and passed' });
+    const settled = screen.getByRole('table', { name: 'Closed' });
     expect(
       within(settled)
         .getAllByRole('columnheader')
@@ -128,15 +153,9 @@ describe('pipeline board', () => {
       'Target',
       'Deal lead',
       'Days in stage',
-      'Stage',
     ]);
-    const passed = within(settled).getByTestId(`opportunity-row-${OPP_ID.passed}`);
-    expect(passed).toHaveTextContent('Project Dusk');
-    expect(passed).toHaveTextContent('Passed');
-    expect(within(passed).getByRole('link', { name: 'Project Dusk' })).toHaveAttribute(
-      'href',
-      `/pipeline/${OPP_ID.passed}`,
-    );
+    // A passed deal is in the pass log below, not among the closed ones.
+    expect(within(settled).queryByTestId(`opportunity-row-${OPP_ID.passed}`)).toBeNull();
 
     const tiles = screen.getByTestId('pipeline-tiles');
     expect(within(tiles).getByRole('group', { name: 'In pipeline' })).toHaveTextContent('7');
@@ -149,6 +168,149 @@ describe('pipeline board', () => {
       'How a deal moves between stages',
     );
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('keeps the passed deals in a pass log searched through the route, each with its reason and the day it was passed', async () => {
+    registerTaxonomyLabels(taxonomyFixture().domains.flatMap((d) => d.terms));
+    const asked: string[] = [];
+    mockApi(
+      routes(['viewer'], {
+        // Every read but the board's own: answered by the shared rule, as the API answers it.
+        '/api/v1/opportunities': (url) => {
+          asked.push(url.search);
+          const search = Object.fromEntries(
+            [...url.searchParams].filter(([key]) => key !== 'limit' && key !== 'stage'),
+          );
+          return ok(
+            opportunityPageFixture(
+              opportunityBoardRows().filter(
+                (r) => r.stage === url.searchParams.get('stage') && opportunityMatches(r, search),
+              ),
+            ),
+          );
+        },
+      }),
+    );
+    renderWithQuery(<PipelinePage />);
+    const log = await screen.findByTestId('pass-log');
+    const table = await within(log).findByRole('table', { name: 'Pass log' });
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((th) => th.textContent),
+    ).toEqual([
+      'Deal',
+      'Company',
+      'Sponsor and fund',
+      'Deal type',
+      'Reason',
+      'Passed on',
+      'Deal lead',
+    ]);
+    const row = within(table).getByTestId(`pass-log-row-${OPP_ID.passed}`);
+    expect(row).toHaveTextContent('Project Dusk');
+    expect(row).toHaveTextContent('Valuation');
+    expect(row).toHaveTextContent('Nov 18, 2024');
+    expect(within(row).getByRole('link', { name: 'Project Dusk' })).toHaveAttribute(
+      'href',
+      `/pipeline/${OPP_ID.passed}`,
+    );
+    expect(within(log).getByText('1 of 1 passed deal')).toBeInTheDocument();
+    expect(asked.at(-1)).toBe('?limit=200&stage=Passed');
+
+    // The name, typed: the route is asked, and what matches nothing says so.
+    await userEvent.type(within(log).getByRole('textbox', { name: 'Deal or company' }), 'heron');
+    expect(await within(log).findByText('No passed deal matches this search')).toBeInTheDocument();
+    expect(asked.at(-1)).toBe('?limit=200&stage=Passed&q=heron');
+    expect(within(log).getByText('0 of 1 passed deal')).toBeInTheDocument();
+    await userEvent.clear(within(log).getByRole('textbox', { name: 'Deal or company' }));
+    await within(log).findByTestId(`pass-log-row-${OPP_ID.passed}`);
+
+    // The sponsor and the reason are the ones on record among the passed deals.
+    await userEvent.click(within(log).getByRole('combobox', { name: 'Sponsor' }));
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'Kelpwood Capital Partners' }, TIMEOUT),
+    );
+    await userEvent.click(within(log).getByRole('combobox', { name: 'Reason' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Valuation' }, TIMEOUT));
+    await waitFor(() =>
+      expect(asked.at(-1)).toBe(
+        `?limit=200&stage=Passed&sponsorId=${ID.sponsor1}&passReasonCode=pass_reason.valuation`,
+      ),
+    );
+    await within(log).findByTestId(`pass-log-row-${OPP_ID.passed}`);
+
+    // The date range is the day of the pass, both ends included.
+    fireEvent.change(within(log).getByLabelText('Passed from'), {
+      target: { value: '2024-11-19' },
+    });
+    expect(await within(log).findByText('No passed deal matches this search')).toBeInTheDocument();
+    expect(asked.at(-1)).toContain('&enteredFrom=2024-11-19');
+    fireEvent.change(within(log).getByLabelText('Passed from'), {
+      target: { value: '2024-11-18' },
+    });
+    fireEvent.change(within(log).getByLabelText('Passed to'), { target: { value: '2024-11-18' } });
+    await within(log).findByTestId(`pass-log-row-${OPP_ID.passed}`);
+    expect(asked.at(-1)).toContain('&enteredFrom=2024-11-18&enteredTo=2024-11-18');
+
+    // One step back to everything.
+    await userEvent.click(within(log).getByRole('button', { name: 'Clear search' }));
+    await waitFor(() => expect(asked.at(-1)).toBe('?limit=200&stage=Passed'));
+    expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('says so when no deal has been passed', async () => {
+    const live = opportunityBoardRows().filter((r) => r.stage !== 'Passed');
+    mockApi(
+      routes(['viewer'], {
+        [PIPE_PATHS.board]: ok(opportunityPageFixture(live)),
+        '/api/v1/opportunities': ok(opportunityPageFixture([])),
+      }),
+    );
+    renderWithQuery(<PipelinePage />);
+    const log = await screen.findByTestId('pass-log');
+    expect(await within(log).findByText('No deal has been passed')).toBeInTheDocument();
+    expect(within(log).queryByRole('textbox', { name: 'Deal or company' })).toBeNull();
+  });
+
+  it('reads the passed deals themselves, never the page the board loaded', async () => {
+    registerTaxonomyLabels(taxonomyFixture().domains.flatMap((d) => d.terms));
+    const live = opportunityBoardRows().filter((r) => r.stage !== 'Passed');
+    const passed = opportunityBoardRows().filter((r) => r.stage === 'Passed');
+    // The board's first page holds only deals in flight, and more deals exist past it.
+    mockApi(
+      routes(['viewer'], {
+        [PIPE_PATHS.board]: ok(opportunityPageFixture(live, 'next')),
+        '/api/v1/opportunities': ok(opportunityPageFixture(passed)),
+      }),
+    );
+    renderWithQuery(<PipelinePage />);
+    const log = await screen.findByTestId('pass-log');
+    expect(await within(log).findByTestId(`pass-log-row-${OPP_ID.passed}`)).toBeInTheDocument();
+    expect(within(log).queryByText('No deal has been passed')).toBeNull();
+    expect(within(log).getByText('1 of 1 passed deal')).toBeInTheDocument();
+    // The choices are those of the passed deals, though the board's page holds none of them.
+    await userEvent.click(within(log).getByRole('combobox', { name: 'Sponsor' }));
+    expect(
+      await screen.findByRole('option', { name: 'Kelpwood Capital Partners' }, TIMEOUT),
+    ).toBeInTheDocument();
+    cleanup();
+    vi.restoreAllMocks();
+
+    // More passed deals than one read holds: no total is stated, and the note says more exist.
+    mockApi(
+      routes(['viewer'], {
+        [PIPE_PATHS.board]: ok(opportunityPageFixture(live)),
+        '/api/v1/opportunities': ok(opportunityPageFixture(passed, 'next')),
+      }),
+    );
+    renderWithQuery(<PipelinePage />);
+    const long = await screen.findByTestId('pass-log');
+    expect(await within(long).findByTestId('pass-log-truncated')).toBeInTheDocument();
+    expect(within(long).queryByText(/of \d+ passed deal/)).toBeNull();
+    expect(within(long).getByTestId('pass-log-choices')).toHaveTextContent(
+      'The sponsors and reasons offered are those of the first 1 passed deal.',
+    );
   });
 
   it('lets the deal team start a new opportunity and names the role others need', async () => {
@@ -175,20 +337,21 @@ describe('pipeline board', () => {
     mockApi(routes(['viewer']));
     renderWithQuery(<PipelinePage />);
     await screen.findByTestId('pipeline-board');
-    expect(screen.getByText('9 of 9 deals')).toBeInTheDocument();
+    // The card counts what it draws: the passed deal is counted by the pass log, not here.
+    expect(screen.getByText('8 of 8 deals')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('combobox', { name: 'Deal type' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Direct loan' }, TIMEOUT));
-    expect(await screen.findByText('1 of 9 deals')).toBeInTheDocument();
+    expect(await screen.findByText('1 of 8 deals')).toBeInTheDocument();
     expect(screen.getByTestId(`opportunity-card-${OPP_ID.screening}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`opportunity-card-${OPP_ID.diligence}`)).toBeNull();
     expect(screen.getByTestId('pipeline-column-Diligence')).toHaveTextContent('Diligence0None');
     await userEvent.click(screen.getByRole('combobox', { name: 'Deal lead' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Blake Mbeki' }, TIMEOUT));
     // The Screening deal is led by Blake Mbeki too, so it stays; the lead-less Sourced deal never shows.
-    expect(await screen.findByText('1 of 9 deals')).toBeInTheDocument();
+    expect(await screen.findByText('1 of 8 deals')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('combobox', { name: 'Deal type' }));
     await userEvent.click(await screen.findByRole('option', { name: 'All deal types' }, TIMEOUT));
-    expect(await screen.findByText('8 of 9 deals')).toBeInTheDocument();
+    expect(await screen.findByText('7 of 8 deals')).toBeInTheDocument();
     expect(screen.queryByTestId(`opportunity-card-${OPP_ID.sourced}`)).toBeNull();
   });
 
@@ -200,9 +363,18 @@ describe('pipeline board', () => {
     cleanup();
     vi.restoreAllMocks();
 
+    // Only passed deals on record: the card points at the pass log, not at its own filters.
+    const passed = opportunityBoardRows().filter((r) => r.stage === 'Passed');
+    mockApi(routes(['viewer'], { [PIPE_PATHS.board]: ok(opportunityPageFixture(passed)) }));
+    renderWithQuery(<PipelinePage />);
+    expect(await screen.findByText('No deal is in flight or closed')).toBeInTheDocument();
+    expect(screen.getByText('0 of 0 deals')).toBeInTheDocument();
+    cleanup();
+    vi.restoreAllMocks();
+
     mockApi(
       routes(['viewer'], {
-        [PIPE_PATHS.board]: ok(opportunityPageFixture(opportunityRows(), 'next')),
+        [PIPE_PATHS.board]: ok(opportunityPageFixture(opportunityBoardRows(), 'next')),
       }),
     );
     renderWithQuery(<PipelinePage />);

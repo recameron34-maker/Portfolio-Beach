@@ -1,0 +1,43 @@
+{
+  "_note": "Pacing and exposure targets (docs/04 M17, docs/08 section 14, decision 0033). Synthetic values for the prototype's seeded book; an installation keeps its own in the pacing.json of its config folder. plans: the amount a vehicle plans to commit to funds of each vintage year, in the vehicle's currency, as decimal strings. A vehicle is named exactly as the record names it. A year left out has no plan and shows as missing, never as zero; a year planned at 0.00 is a year in which nothing is planned. exposure: target ranges for the shares of held NAV (the latest Locked marks of the active positions), by sector and by geography, as decimals from 0 to 1 (0.25 = 25%). A range has a floor (low), a ceiling (high) or both; a share on a bound is within. A code left out has no range and its share is shown alone.",
+  "plans": [
+    {
+      "vehicle": "Beach Primary Program",
+      "currency": "USD",
+      "years": {
+        "2015": "50000000.00",
+        "2016": "40000000.00",
+        "2017": "40000000.00",
+        "2018": "100000000.00",
+        "2019": "40000000.00",
+        "2020": "0.00",
+        "2021": "40000000.00",
+        "2022": "60000000.00",
+        "2023": "40000000.00",
+        "2024": "40000000.00",
+        "2025": "50000000.00",
+        "2026": "50000000.00",
+        "2027": "50000000.00"
+      }
+    }
+  ],
+  "exposure": {
+    "base": "held_nav",
+    "ranges": {
+      "sector": {
+        "sector.business_services": { "high": "0.25" },
+        "sector.consumer": { "high": "0.25" },
+        "sector.energy_transition": { "high": "0.25" },
+        "sector.financials": { "high": "0.25" },
+        "sector.healthcare": { "low": "0.05", "high": "0.25" },
+        "sector.software": { "low": "0.10", "high": "0.30" }
+      },
+      "geography": {
+        "geography.north_america": { "low": "0.50", "high": "0.70" },
+        "geography.europe": { "low": "0.20", "high": "0.35" },
+        "geography.asia_pacific": { "high": "0.15" },
+        "geography.other": { "high": "0.10" }
+      }
+    }
+  }
+}

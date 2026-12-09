@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Dropdown, Label, Option } from '@fluentui/react-components';
 import type { CommitmentList, FundCommitmentRow } from '@pb/contracts';
 import { CAPITAL_TABS } from '../../app/nav.js';
@@ -266,6 +267,7 @@ export function CommitmentsPage(): ReactNode {
               ? plural(rows.length, 'commitment')
               : `${rows.length} of ${plural(list.items.length, 'commitment')}`
           }
+          actions={<Link to="/analytics/pacing">Commitments against plan</Link>}
         >
           Commitments
         </SectionHeader>
