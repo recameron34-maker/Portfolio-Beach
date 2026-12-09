@@ -28,3 +28,14 @@ export {
   MAX_SLIDE_SIDE,
   MAX_FONT_NAME_LENGTH,
 } from './write.js';
+export {
+  readDeckLayout,
+  READ_LIMITS,
+  type DeckLayout,
+  type LayoutParagraph,
+  type LayoutRun,
+  type LayoutShape,
+  type LayoutSlide,
+  type ReadDeckLimits,
+  type ReadDeckOptions,
+} from './read.js';

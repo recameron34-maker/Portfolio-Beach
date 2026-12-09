@@ -20,9 +20,11 @@ describe('the entry of @pb/pptx', () => {
       'MAX_FONT_NAME_LENGTH',
       'MAX_SLIDE_SIDE',
       'MIN_SLIDE_SIDE',
+      'READ_LIMITS',
       'TEXT_INSET',
       'TEXT_SIZES',
       'isTextSize',
+      'readDeckLayout',
       'textSizeOf',
       'writeDeck',
     ]);
