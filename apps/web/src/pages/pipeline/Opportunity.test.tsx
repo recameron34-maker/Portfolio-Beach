@@ -11,6 +11,7 @@ import {
   closingOpportunityFixture,
   closingSummaryFixture,
   confirmedOpportunityFixture,
+  diligenceTaskFixture,
   OPP_ID,
   opportunityDetailFixture,
   opportunityFitFixture,
@@ -38,6 +39,7 @@ vi.mock('@tanstack/react-router', async () => ({
 }));
 
 const TIMEOUT = { timeout: 15_000 };
+const CONDITION_TASK_ID = '00000000-0000-4000-8000-000000000519';
 const SUFFIX = '(simulated in this preview, not audited)';
 
 /**
@@ -531,6 +533,18 @@ describe('opportunity page', () => {
                 recordedBy: { id: ID.user, name: 'Harper Lindqvist' },
               },
             ],
+            // The API answers the task it made of the condition with the decision.
+            diligenceTasks: [
+              ...atIc.diligenceTasks,
+              diligenceTaskFixture({
+                id: CONDITION_TASK_ID,
+                workstream: 'diligence_workstream.legal',
+                title: 'IC condition: Key person clause confirmed',
+                status: 'open',
+                requiredForIc: false,
+                dueDate: null,
+              }),
+            ],
             gates: { ...atIc.gates, icDecision: { ok: true } },
           }),
         ),
@@ -541,6 +555,11 @@ describe('opportunity page', () => {
     expect(advance).toBeDisabled();
     expect(advance).toHaveAttribute('title', 'An IC decision record is required');
     const form = screen.getByTestId('ic-decision-form');
+    // The form says what recording conditions does, before anything is sent.
+    expect(form).toHaveTextContent(
+      'Each condition of an approval becomes an open diligence task for the deal lead.',
+    );
+    expect(screen.queryByText('IC condition: Key person clause confirmed')).toBeNull();
     fireEvent.change(within(form).getByLabelText(/Decision date/), {
       target: { value: '2025-06-20' },
     });
@@ -573,6 +592,11 @@ describe('opportunity page', () => {
       ),
     );
     expect(button('Advance to Approved, Project Dune')).toBeEnabled();
+    // The condition is on the diligence view as an open task, to complete, waive or leave open.
+    const tasks = await screen.findByRole('table', { name: 'Diligence tasks' });
+    expect(
+      await within(tasks).findByText('IC condition: Key person clause confirmed'),
+    ).toBeInTheDocument();
   }, 30_000);
 
   it('edits the allocations, shows the received total against the commitment and saves the whole list', async () => {

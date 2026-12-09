@@ -1,4 +1,5 @@
 import { D } from '@pb/calc';
+import definitions from '../../../../../config/definitions.json';
 import templatesConfig from '../../../../../config/diligence_templates.json';
 import {
   allocationsPutBody,
@@ -41,6 +42,7 @@ import {
   dealStageMachine,
   diligenceGate,
   fitFlagApplies,
+  icConditionTasks,
   icDecisionApproved,
   opportunityMatches,
   tieOutFromTotals,
@@ -96,6 +98,9 @@ import type { SimContext } from './common.js';
  * API uses (controls-closing.ts in @pb/workflows), read over the session's own order of events
  * (SimEventOrder in state.ts), since the contract carries no instant for a task or a decision.
  */
+
+/** Where a condition of an IC approval is filed as a task (config/definitions.json, rule 9). */
+const IC_CONDITION_TASK = definitions.pipeline.icConditionTask;
 
 const NOT_FOUND = 'Opportunity not found';
 const TASK_NOT_FOUND = 'Diligence task not found';
@@ -826,7 +831,10 @@ export const diligenceTaskCommandRoute = defineSimRoute({
   },
 });
 
-/** POST /api/v1/opportunities/{id}/ic-decisions (approver): the committee's decision while the deal is at IC; one per date. */
+/**
+ * POST /api/v1/opportunities/{id}/ic-decisions (approver): the committee's decision while the deal
+ * is at IC; one per date. The conditions of an approval become open diligence tasks with it.
+ */
 export const icDecisionRoute = defineSimRoute({
   method: 'POST',
   path: '/api/v1/opportunities/{id}/ic-decisions',
@@ -874,6 +882,36 @@ export const icDecisionRoute = defineSimRoute({
       from: null,
       to: body.decision,
     });
+    // The conditions of an approval become open tasks of the deal lead, once only, by the rule
+    // the API follows (icConditionTasks, decision 0033); each is recorded as a task created.
+    const made = icConditionTasks(
+      body,
+      sim.tasks.map((t) => t.title),
+      IC_CONDITION_TASK,
+    );
+    for (const { title } of made) {
+      const task: DiligenceTask = {
+        id: ctx.env.newId(),
+        workstream: IC_CONDITION_TASK.workstream,
+        title,
+        owner: sim.row.owner,
+        dueDate: null,
+        status: 'open',
+        requiredForIc: false,
+        evidenceDocumentId: null,
+        waivedReason: null,
+      };
+      sim.tasks.push(task);
+      sim.order.tasks.set(task.id, nextEventKey(sim.order));
+      recordActivity(ctx, req.actor, {
+        action: 'diligence_task.create',
+        entity: 'diligence_task',
+        entityId: task.id,
+        reason: null,
+        from: null,
+        to: 'open',
+      });
+    }
     return answer(ctx, req.actor, sim, 201);
   },
 });

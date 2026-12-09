@@ -12,6 +12,7 @@ import {
 import type { ClosingDetail, DealStage, OpportunityDetail, OpportunityRow } from '@pb/contracts';
 import { dealStageMachine, forbiddenPairs, opportunityMatches } from '@pb/workflows';
 import type { OpportunitySearch } from '@pb/workflows';
+import definitions from '../../../../../config/definitions.json';
 import type { PreviewFixtures, PreviewUser } from '../fixtures.js';
 import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
@@ -942,6 +943,99 @@ describe('pass, reopen and the refusals', () => {
         )
       ).status,
     ).toBe(409);
+  });
+
+  it('makes each condition of an approval an open diligence task, once only, as the API does', async () => {
+    const { f, state } = setup();
+    const id = IDS.opportunity.ic;
+    const route = `${path(id)}/ic-decisions`;
+    const config = definitions.pipeline.icConditionTask;
+    const titleOf = (condition: string): string => `${config.titlePrefix}${condition}`;
+    const fromConditions = (d: OpportunityDetail) =>
+      d.diligenceTasks
+        .filter((t) => t.title.startsWith(config.titlePrefix))
+        .map((t) => ({ title: t.title, status: t.status }))
+        .sort((a, b) => a.title.localeCompare(b.title));
+    const read = async (): Promise<OpportunityDetail> =>
+      detailOf(await send(f, USERS.viewer.externalId, 'GET', path(id)));
+    const before = await read();
+    const conditions = ['Side letter agreed', 'Key person terms confirmed'];
+
+    // Refused, and nothing made: a role that may not record, and a deal that is not at IC.
+    const refused = { decisionDate: '2024-01-09', decision: 'approved', conditions };
+    expect((await send(f, USERS.deal.externalId, 'POST', route, refused)).status).toBe(403);
+    expect(
+      (
+        await send(
+          f,
+          USERS.head.externalId,
+          'POST',
+          `${path(IDS.opportunity.sourced)}/ic-decisions`,
+          refused,
+        )
+      ).status,
+    ).toBe(422);
+    // The conditions of a decision that is not an approval make no task.
+    const declined = await send(f, USERS.head.externalId, 'POST', route, {
+      decisionDate: '2024-01-10',
+      decision: 'declined',
+      conditions,
+    });
+    expect(declined.status, declined.text).toBe(201);
+    expect(opportunityDetail.parse(declined.json).diligenceTasks).toHaveLength(
+      before.diligenceTasks.length,
+    );
+
+    const body = {
+      decisionDate: '2024-01-11',
+      decision: 'approved',
+      conditions: [...conditions, 'Side letter agreed'],
+    };
+    const sent = await send(f, USERS.head.externalId, 'POST', route, body);
+    expect(sent.status, sent.text).toBe(201);
+    const approved = opportunityDetail.parse(sent.json);
+    const made = approved.diligenceTasks.filter((t) => t.title.startsWith(config.titlePrefix));
+    expect(made.map((t) => t.title).sort()).toEqual(conditions.map(titleOf).sort());
+    for (const t of made)
+      expect(t).toMatchObject({
+        workstream: config.workstream,
+        status: 'open',
+        requiredForIc: false,
+        dueDate: null,
+        owner: before.owner,
+      });
+    expect(approved.gates.diligence).toEqual(before.gates.diligence);
+    // The activity the task path records, one a task.
+    expect(
+      state.audit.filter((a) => a.action === 'diligence_task.create').map((a) => a.entityId),
+    ).toEqual(made.map((t) => t.id));
+
+    // Once only: a second read makes nothing, and a retry is the conflict of the date.
+    expect(fromConditions(await read())).toHaveLength(2);
+    expect((await send(f, USERS.head.externalId, 'POST', route, body)).status).toBe(409);
+    expect(fromConditions(await read())).toHaveLength(2);
+
+    // The task moves by the task table like any other.
+    const first = made.find((t) => t.title === titleOf('Side letter agreed'))!;
+    const taskRoute = `${path(id)}/diligence-tasks/${first.id}/commands`;
+    expect(
+      (await send(f, USERS.deal.externalId, 'POST', taskRoute, { command: 'reopen' })).status,
+    ).toBe(409);
+    expect(
+      (await send(f, USERS.deal.externalId, 'POST', taskRoute, { command: 'complete' })).status,
+    ).toBe(200);
+
+    // A later approval that repeats a condition makes only the new one; the done task stays done.
+    const later = await send(f, USERS.head.externalId, 'POST', route, {
+      decisionDate: '2024-01-12',
+      decision: 'approved',
+      conditions: ['Side letter agreed', 'Tax opinion received'],
+    });
+    expect(fromConditions(opportunityDetail.parse(later.json))).toEqual([
+      { title: titleOf('Key person terms confirmed'), status: 'open' },
+      { title: titleOf('Side letter agreed'), status: 'done' },
+      { title: titleOf('Tax opinion received'), status: 'open' },
+    ]);
   });
 
   it('checks the allocation list before writing: distinct lines, known vehicles, two decimals; a client id travels', async () => {

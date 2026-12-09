@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
-import { fitFlagApplies, fundFitFlags, opportunityMatches } from './controls-pipeline.js';
+import {
+  fitFlagApplies,
+  fundFitFlags,
+  icConditionTasks,
+  opportunityMatches,
+} from './controls-pipeline.js';
 
 const CO_INVEST = 'deal_type.co_invest_equity';
 const FLOORS = { fund_relationship: '0', size_fit: '0', sector_room: '10' } as const;
@@ -123,5 +128,44 @@ describe('searching the pipeline list (the pass log, decision 0033)', () => {
       true,
     );
     expect(opportunityMatches(row, { q: 'kitti', sponsorId: 's-2' })).toBe(false);
+  });
+});
+
+describe('IC conditions become diligence tasks (docs/04 M7, decision 0033)', () => {
+  const config = { workstream: 'diligence_workstream.legal', titlePrefix: 'IC condition: ' };
+  const approved = (conditions: string[]) => ({ decision: 'approved', conditions });
+
+  it('makes one task of each condition of an approval, in the order given', () => {
+    expect(
+      icConditionTasks(approved(['Side letter agreed', 'Key person terms confirmed']), [], config),
+    ).toEqual([
+      { condition: 0, title: 'IC condition: Side letter agreed' },
+      { condition: 1, title: 'IC condition: Key person terms confirmed' },
+    ]);
+  });
+
+  it('makes none of a decision that is not an approval, whatever it lists', () => {
+    for (const decision of ['declined', 'deferred'])
+      expect(
+        icConditionTasks({ decision, conditions: ['Side letter agreed'] }, [], config),
+      ).toEqual([]);
+    expect(icConditionTasks(approved([]), [], config)).toEqual([]);
+  });
+
+  it('makes a condition once only: not again when a task of the deal already carries it, and not twice from one list', () => {
+    expect(
+      icConditionTasks(
+        approved(['Side letter agreed', 'Tax opinion received', ' Side letter agreed ']),
+        ['Quality of earnings review', 'IC condition: Side letter agreed'],
+        config,
+      ),
+    ).toEqual([{ condition: 1, title: 'IC condition: Tax opinion received' }]);
+    expect(icConditionTasks(approved(['Same', 'Same']), [], config)).toEqual([
+      { condition: 0, title: 'IC condition: Same' },
+    ]);
+  });
+
+  it('drops a condition of spaces only', () => {
+    expect(icConditionTasks(approved(['   ']), [], config)).toEqual([]);
   });
 });

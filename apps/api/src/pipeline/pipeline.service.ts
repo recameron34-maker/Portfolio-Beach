@@ -52,7 +52,7 @@ import { convertToInvestment } from './convert.js';
 import { fitFlagFloorsOf, fitOf, fitThresholdsOf, loadFitBook, loadOpportunityFit } from './fit.js';
 import type { Conversion } from './convert.js';
 import { createTask, createTemplateTasks, diligenceGate, taskCommand } from './diligence.js';
-import { latestDecisionApproved, recordDecision } from './ic.js';
+import { icConditionTaskConfigOf, latestDecisionApproved, recordDecision } from './ic.js';
 import { requireTaxonomyCodes } from './refs.js';
 import {
   ENTITY,
@@ -106,7 +106,7 @@ export class PipelineService {
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DILIGENCE_TEMPLATES) private readonly templates: DiligenceTemplates,
     @Inject(CLOSING_CHECKLIST) private readonly checklist: ClosingChecklist,
-    @Inject(DEFINITIONS) private readonly definitions: { dealFit?: unknown },
+    @Inject(DEFINITIONS) private readonly definitions: { dealFit?: unknown; pipeline?: unknown },
   ) {}
 
   /**
@@ -417,7 +417,10 @@ export class PipelineService {
     });
   }
 
-  /** The committee's decision, recorded by an approver while the deal is at IC. */
+  /**
+   * The committee's decision, recorded by an approver while the deal is at IC; the conditions of
+   * an approval become open diligence tasks in the same write.
+   */
   async recordIcDecision(
     principal: Principal,
     requestId: string,
@@ -425,9 +428,10 @@ export class PipelineService {
     body: IcDecisionBody,
   ): Promise<OpportunityDetail> {
     requireUuid(id, NOT_FOUND);
+    const config = icConditionTaskConfigOf(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const locked = await lockOpportunity(tx, id);
-      await recordDecision(tx, audit, locked, body, principal.userId);
+      await recordDecision(tx, audit, locked, body, principal.userId, config);
       return this.loadDetail(tx, id);
     });
   }

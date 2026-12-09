@@ -79,9 +79,9 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 **Purpose:** front-office record from first look to close.
 **Features**
 - Pipeline board and grid by stage (Sourced, Screening, Prescreen, Diligence, IC, Approved, Closing, Closed, Passed); stage history.
-- Required pass reason code + note; searchable pass history.
+- Required pass reason code + note; searchable pass history (the pass log: deal or company name, sponsor, reason code and the day of the pass, decision 0033).
 - Allocation tracking: requested vs. received by vehicle and client.
-- Fund-fit flag when the sponsor has no fund commitment from the firm.
+- Fund-fit flag when the sponsor has no fund commitment from the firm: on the board's cards, with the other fit measures config gives a floor (`docs/08` section 8, decision 0033), a draft measure.
 - A fund commitment deal (decision 0027): a deal of type "Fund commitment" names the fund we would commit to (required, whatever the fund's strategy) and asks for no company; a company name on such a deal is display text only. It closes into one pooled commitment per vehicle, each with its position (`docs/18` section 4), and the deal page shows from Approved on whether it can close.
 - Deal Workspace with tabs per `docs/06`; one shared Reporting Period selector.
 - Contact pickers limited to the deal's own sponsor contacts.
@@ -118,7 +118,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Tasks: owner, due date, status, evidence link, comments, reminders, required-for-IC flag.
 - IC gate: cannot enter IC with open required tasks; an Approver can override with a reason (audited).
 - Generators: prescreen deck (one pass from the record), IC memo sections, DDQ answers from an approved answer library, all labeled AI draft.
-- IC Decision record; conditions become tasks.
+- IC Decision record; conditions become tasks: each condition of an approval is an open diligence task of the deal lead, made once only (decision 0033).
 - Background check requests (M23) appear as diligence tasks.
 **Prototype scope:** fully built; generators use the mock AI client.
 **Depends on:** M5.

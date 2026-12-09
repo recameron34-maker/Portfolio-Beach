@@ -85,3 +85,43 @@ export function opportunityMatches(
   if (search.enteredTo !== undefined && row.stageEnteredOn > search.enteredTo) return false;
   return true;
 }
+
+/** Where a condition of an IC approval is filed as a task (config/definitions.json pipeline.icConditionTask). */
+export interface IcConditionTaskConfig {
+  /** A diligence_workstream code. */
+  workstream: string;
+  /** What the task's title starts with, so a reader sees it came from the committee. */
+  titlePrefix: string;
+}
+
+/** A task an approval makes of one of its conditions: the title, and which condition by its place in the list. */
+export interface IcConditionTask {
+  condition: number;
+  title: string;
+}
+
+/**
+ * The diligence tasks an IC decision makes of its conditions (docs/04 M7). Only an approval makes
+ * any: the conditions of a decision that declines or defers are a record, not work. Each condition
+ * is made once only: not again when a task of the deal already carries its title, whatever that
+ * task's status (a later approval that repeats a condition leaves the first task as it stands),
+ * and not twice from one list. The caller creates what this answers through the task path, in the
+ * same write as the decision.
+ */
+export function icConditionTasks(
+  decision: { decision: string; conditions: readonly string[] },
+  existingTitles: readonly string[],
+  config: IcConditionTaskConfig,
+): IcConditionTask[] {
+  if (decision.decision !== 'approved') return [];
+  const taken = new Set(existingTitles);
+  const made: IcConditionTask[] = [];
+  decision.conditions.forEach((text, condition) => {
+    const words = text.trim();
+    const title = `${config.titlePrefix}${words}`;
+    if (words === '' || taken.has(title)) return;
+    taken.add(title);
+    made.push({ condition, title });
+  });
+  return made;
+}

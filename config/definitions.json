@@ -102,6 +102,11 @@
       "IC": 14,
       "Approved": 30,
       "Closing": 45
+    },
+    "icConditionTask": {
+      "_note": "IC conditions become diligence tasks (docs/04 M7, decision 0033): each condition of an approved IC decision is filed as an open task in this workstream (a diligence_workstream taxonomy code), its title the prefix followed by the condition as recorded.",
+      "workstream": "diligence_workstream.legal",
+      "titlePrefix": "IC condition: "
     }
   },
   "aiBudgets": {

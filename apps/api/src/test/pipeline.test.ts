@@ -912,6 +912,117 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
       );
     });
 
+    it('makes each condition of an approval an open diligence task, once only, through the task path', async () => {
+      const id = tagged('ic_pending');
+      const route = `/api/v1/opportunities/${id}/ic-decisions`;
+      const parsed = (res: Response): OpportunityDetail => opportunityDetail.parse(res.body);
+      const config = (
+        h.runtime.definitions as unknown as {
+          pipeline: { icConditionTask: { workstream: string; titlePrefix: string } };
+        }
+      ).pipeline.icConditionTask;
+      const titleOf = (condition: string): string => `${config.titlePrefix}${condition}`;
+      const fromConditions = (d: OpportunityDetail) =>
+        d.diligenceTasks
+          .filter((t) => t.title.startsWith(config.titlePrefix))
+          .map((t) => ({ title: t.title, status: t.status }))
+          .sort((a, b) => a.title.localeCompare(b.title));
+      const before = await detail('viewer.one', id);
+      expect(fromConditions(before)).toEqual([]);
+
+      // Refused, and nothing made: a role that may not record, and a deal that is not at IC.
+      const conditions = ['Side letter agreed', 'Key person terms confirmed'];
+      await post('deal.one', route, {
+        decisionDate: '2024-01-09',
+        decision: 'approved',
+        conditions,
+      }).expect(403);
+      const sourced = tagged('sourced_deal');
+      expectProblem(
+        await post('head.one', `/api/v1/opportunities/${sourced}/ic-decisions`, {
+          decisionDate: '2024-01-09',
+          decision: 'approved',
+          conditions,
+        }),
+        422,
+        'workflow-precondition',
+      );
+      expect(fromConditions(await detail('viewer.one', sourced))).toEqual([]);
+      // The conditions of a decision that is not an approval make no task.
+      const declined = parsed(
+        await post('head.one', route, {
+          decisionDate: '2024-01-10',
+          decision: 'declined',
+          conditions,
+        }).expect(201),
+      );
+      expect(declined.diligenceTasks).toHaveLength(before.diligenceTasks.length);
+
+      // An approval: one open task a condition, owned by the deal lead, not required for IC.
+      const body = {
+        decisionDate: '2024-01-11',
+        decision: 'approved',
+        amount: '5000000.00',
+        conditions: [...conditions, 'Side letter agreed'],
+      };
+      const key = { 'idempotency-key': 'ic-conditions-1' };
+      const approved = parsed(
+        await post('head.one', route, body, 'req-ic-cond').set(key).expect(201),
+      );
+      const made = approved.diligenceTasks.filter((t) => t.title.startsWith(config.titlePrefix));
+      expect(made.map((t) => t.title).sort()).toEqual(conditions.map(titleOf).sort());
+      for (const t of made)
+        expect(t).toMatchObject({
+          workstream: config.workstream,
+          status: 'open',
+          requiredForIc: false,
+          dueDate: null,
+          owner: before.owner,
+          evidenceDocumentId: null,
+        });
+      expect(approved.gates.diligence).toEqual(before.gates.diligence);
+      // The audit event of the task path, one a task, naming the decision it came from.
+      const decisionId = approved.icDecisions.find((d) => d.decisionDate === '2024-01-11')!.id;
+      const created = await audits('diligence_task.create', 'req-ic-cond');
+      expect(created.map((e) => e.details.icDecisionId)).toEqual([decisionId, decisionId]);
+      expect(created.map((e) => e.details.condition)).toEqual([0, 1]);
+      const recorded = await audits('ic_decision.record', 'req-ic-cond');
+      expect(recorded[0]!.details).toMatchObject({ conditions: 3, conditionTasks: 2 });
+
+      // Once only: a second read makes nothing, a retry with its key repeats the answer, and a
+      // retry without one is the conflict of a second decision on the date.
+      expect(fromConditions(await detail('viewer.one', id))).toHaveLength(2);
+      expect(fromConditions(await detail('viewer.one', id))).toHaveLength(2);
+      const again = parsed(await post('head.one', route, body).set(key).expect(201));
+      expect(fromConditions(again)).toHaveLength(2);
+      expectProblem(await post('head.one', route, body), 409, 'conflict');
+      expect(fromConditions(await detail('viewer.one', id))).toHaveLength(2);
+
+      // The task is a diligence task like any other: its moves are the table's, and no more.
+      const first = made.find((t) => t.title === titleOf('Side letter agreed'))!;
+      expectProblem(
+        await taskCommand('deal.one', id, first.id, { command: 'reopen' }),
+        409,
+        'workflow-transition',
+      );
+      await taskCommand('viewer.one', id, first.id, { command: 'complete' }).expect(403);
+      await taskCommand('deal.one', id, first.id, { command: 'complete' }).expect(200);
+
+      // A later approval that repeats a condition makes only the new one; the done task stays done.
+      const later = parsed(
+        await post('head.one', route, {
+          decisionDate: '2024-01-12',
+          decision: 'approved',
+          conditions: ['Side letter agreed', 'Tax opinion received'],
+        }).expect(201),
+      );
+      expect(fromConditions(later)).toEqual([
+        { title: titleOf('Key person terms confirmed'), status: 'open' },
+        { title: titleOf('Side letter agreed'), status: 'done' },
+        { title: titleOf('Tax opinion received'), status: 'open' },
+      ]);
+    });
+
     it('checks the allocation list before writing: distinct lines, known vehicles and clients, two decimals', async () => {
       const id = tagged('ic_pending');
       const vehicle = h.dataset.vehicles[0]!;
