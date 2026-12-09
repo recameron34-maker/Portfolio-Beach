@@ -233,11 +233,14 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
   const [filters, setFilters] = useState<PipelineFilters>({ ownerId: '', dealType: '' });
   const canCreate = mayUse(roles, PIPELINE_ROLES.createOpportunity);
   const newBlocked = blockedTitle({ allowed: canCreate, roles: PIPELINE_ROLES.createOpportunity });
-  const rows = filterOpportunities(page.items, filters);
+  // The card draws the deals in flight and the closed ones; the passed ones are the pass log's, so
+  // neither the card's count nor its filters read them.
+  const drawn = page.items.filter((r) => r.stage !== 'Passed');
+  const rows = filterOpportunities(drawn, filters);
   const columns = groupByStage(rows);
   const closed = rows.filter((r) => r.stage === 'Closed');
-  const owners = ownerOptions(page.items);
-  const dealTypes = dealTypeOptions(page.items);
+  const owners = ownerOptions(drawn);
+  const dealTypes = dealTypeOptions(drawn);
   const owner = owners.find((o) => o.id === filters.ownerId);
   const c = counts(page.items);
   const partial = page.nextCursor !== null;
@@ -282,7 +285,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
         <CountTile label="Passed" count={c.passed} hint="With a reason code" partial={partial} />
       </div>
       <Card testId="pipeline-card">
-        <SectionHeader aside={`${rows.length} of ${plural(page.items.length, 'deal')}`}>
+        <SectionHeader aside={`${rows.length} of ${plural(drawn.length, 'deal')}`}>
           Board
         </SectionHeader>
         <Toolbar>
@@ -329,6 +332,12 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
           <EmptyState
             title="No opportunities yet"
             detail="Deals appear here once the deal team logs a new opportunity."
+            testId="pipeline-empty"
+          />
+        ) : drawn.length === 0 ? (
+          <EmptyState
+            title="No deal is in flight or closed"
+            detail="Every deal on record was passed: the pass log below lists them."
             testId="pipeline-empty"
           />
         ) : rows.length === 0 ? (

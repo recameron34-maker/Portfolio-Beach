@@ -292,20 +292,21 @@ describe('pipeline board', () => {
     mockApi(routes(['viewer']));
     renderWithQuery(<PipelinePage />);
     await screen.findByTestId('pipeline-board');
-    expect(screen.getByText('9 of 9 deals')).toBeInTheDocument();
+    // The card counts what it draws: the passed deal is counted by the pass log, not here.
+    expect(screen.getByText('8 of 8 deals')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('combobox', { name: 'Deal type' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Direct loan' }, TIMEOUT));
-    expect(await screen.findByText('1 of 9 deals')).toBeInTheDocument();
+    expect(await screen.findByText('1 of 8 deals')).toBeInTheDocument();
     expect(screen.getByTestId(`opportunity-card-${OPP_ID.screening}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`opportunity-card-${OPP_ID.diligence}`)).toBeNull();
     expect(screen.getByTestId('pipeline-column-Diligence')).toHaveTextContent('Diligence0None');
     await userEvent.click(screen.getByRole('combobox', { name: 'Deal lead' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Blake Mbeki' }, TIMEOUT));
     // The Screening deal is led by Blake Mbeki too, so it stays; the lead-less Sourced deal never shows.
-    expect(await screen.findByText('1 of 9 deals')).toBeInTheDocument();
+    expect(await screen.findByText('1 of 8 deals')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('combobox', { name: 'Deal type' }));
     await userEvent.click(await screen.findByRole('option', { name: 'All deal types' }, TIMEOUT));
-    expect(await screen.findByText('8 of 9 deals')).toBeInTheDocument();
+    expect(await screen.findByText('7 of 8 deals')).toBeInTheDocument();
     expect(screen.queryByTestId(`opportunity-card-${OPP_ID.sourced}`)).toBeNull();
   });
 
@@ -314,6 +315,15 @@ describe('pipeline board', () => {
     renderWithQuery(<PipelinePage />);
     expect(await screen.findByText('No opportunities yet')).toBeInTheDocument();
     expect(screen.queryByTestId('pipeline-board')).toBeNull();
+    cleanup();
+    vi.restoreAllMocks();
+
+    // Only passed deals on record: the card points at the pass log, not at its own filters.
+    const passed = opportunityBoardRows().filter((r) => r.stage === 'Passed');
+    mockApi(routes(['viewer'], { [PIPE_PATHS.board]: ok(opportunityPageFixture(passed)) }));
+    renderWithQuery(<PipelinePage />);
+    expect(await screen.findByText('No deal is in flight or closed')).toBeInTheDocument();
+    expect(screen.getByText('0 of 0 deals')).toBeInTheDocument();
     cleanup();
     vi.restoreAllMocks();
 
