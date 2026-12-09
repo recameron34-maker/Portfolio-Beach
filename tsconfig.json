@@ -26,6 +26,9 @@
       "path": "packages/xlsx"
     },
     {
+      "path": "packages/docx"
+    },
+    {
       "path": "packages/pdf"
     },
     {
