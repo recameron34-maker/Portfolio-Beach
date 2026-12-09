@@ -40,7 +40,7 @@ export const CAPTURE_SWITCH = 'adapter.mail';
 /** The roles that work with sponsors: they opt in, capture and remove what they captured. */
 const CAPTURE_ROLES: readonly AppRole[] = ['deal_team', 'approver', 'operations'];
 
-/** Why a message a run read left no row. A walled deal is counted as excluded, so the count never confirms a wall. */
+/** Why a message a run read left no row. Anything behind a wall is counted as excluded, so the count never confirms a wall. */
 export const SKIP_REASONS = [
   'internal_only',
   'automated',
@@ -221,7 +221,9 @@ export class CaptureService {
     const participants = (m: MailMessage): string[] => [m.from, ...m.to].map(lower);
     const addresses = [...new Set(messages.flatMap(participants))];
 
-    // The contacts the person can see: a contact of a walled sponsor is unknown outside the wall.
+    // The contacts the person can see. A contact of a walled sponsor is not among them outside the
+    // wall, and a message with such a participant is left alone (below): read as an unknown
+    // address it would be summarized, names and all, under another sponsor (SEC-5.3).
     const known =
       addresses.length === 0
         ? []
@@ -232,7 +234,14 @@ export class CaptureService {
               .where(inArray(contact.email, addresses)),
           );
     const contactByEmail = new Map(known.map((c) => [c.email, c]));
-    const background = await this.background(messages.map((m) => m.id));
+    const background = await this.background(
+      messages.map((m) => m.id),
+      addresses,
+    );
+    const visible = new Set(known.map((c) => c.id));
+    const behindWall = new Set(
+      background.contacts.filter((c) => !visible.has(c.id)).map((c) => lower(c.email)),
+    );
     const seen = new Set(background.captured);
     const ref = promptRef('interaction_summary');
     const candidates: Candidate[] = [];
@@ -248,6 +257,10 @@ export class CaptureService {
       const localPart = sender.split('@')[0] ?? '';
       if (settings.automatedSenderPrefixes.some((prefix) => localPart.startsWith(prefix))) {
         skipped.automated += 1;
+        continue;
+      }
+      if (participants(message).some((address) => behindWall.has(address))) {
+        skipped.excluded += 1;
         continue;
       }
       const contacts = [...new Set(participants(message))].flatMap((address) => {
@@ -272,7 +285,8 @@ export class CaptureService {
       const text = `${message.subject}\n${message.body}`.toLowerCase();
       if (
         settings.excludedMarkers.some((marker) => text.includes(marker)) ||
-        background.walledNames.some((name) => text.includes(name))
+        // A walled sponsor may be named in its own interactions, which sit behind its wall.
+        background.walledNames.some((w) => w.sponsorId !== sponsorId && mentions(text, w.name))
       ) {
         skipped.excluded += 1;
         continue;
@@ -407,13 +421,19 @@ export class CaptureService {
   /**
    * What a run needs that the person may not read, looked up as the system actor and never
    * returned: which of the messages are already captured (by anyone, removed ones included),
-   * the names of walled deals and of the companies of walled positions (lowercased), so a message
-   * about one is never summarized (SEC-5.3), and who has opted in, so a colleague is named as an
-   * attendee only then (SEC-13.1).
+   * every contact among the participants, so one the person cannot see is told from a stranger,
+   * the names of walled deals, of the companies of walled positions and of walled sponsors and
+   * their people (lowercased), so a message about one is never summarized (SEC-5.3), and who has
+   * opted in, so a colleague is named as an attendee only then (SEC-13.1).
    */
-  private background(messageIds: readonly string[]): Promise<{
+  private background(
+    messageIds: readonly string[],
+    addresses: readonly string[],
+  ): Promise<{
     captured: string[];
-    walledNames: string[];
+    contacts: { id: string; email: string }[];
+    /** A walled sponsor's names carry its id; a deal's and a company's apply under every sponsor. */
+    walledNames: { name: string; sponsorId: string | null }[];
     optedIn: { id: string; email: string }[];
   }> {
     return this.db.runAsSystem(async (tx) => {
@@ -424,6 +444,13 @@ export class CaptureService {
               .select({ id: interaction.sourceMessageId })
               .from(interaction)
               .where(inArray(interaction.sourceMessageId, [...messageIds]));
+      const contacts =
+        addresses.length === 0
+          ? []
+          : await tx
+              .select({ id: contact.id, email: contact.email })
+              .from(contact)
+              .where(inArray(contact.email, [...addresses]));
       const walled = (entity: string) =>
         tx
           .select({ id: schema.walledRecord.entityId })
@@ -441,21 +468,32 @@ export class CaptureService {
           eq(schema.portfolioCompany.id, schema.investment.portfolioCompanyId),
         )
         .where(inArray(schema.investment.id, walled('investment')));
+      const sponsors = await tx
+        .select({ sponsorId: schema.sponsor.id, name: schema.sponsor.name })
+        .from(schema.sponsor)
+        .where(inArray(schema.sponsor.id, walled('sponsor')));
+      const people = await tx
+        .select({ sponsorId: contact.sponsorId, name: contact.fullName })
+        .from(contact)
+        .where(inArray(contact.sponsorId, walled('sponsor')));
       const optedIn = await tx
         .select({ id: schema.appUser.id, email: schema.appUser.email })
         .from(captureOptin)
         .innerJoin(schema.appUser, eq(schema.appUser.id, captureOptin.userId))
         .where(sql`'mail' = any (${captureOptin.scopes})`);
       const names = [
-        ...deals.flatMap((d) => [d.name, d.company]),
-        ...positions.map((p) => p.company),
+        ...[...deals.flatMap((d) => [d.name, d.company]), ...positions.map((p) => p.company)].map(
+          (name) => ({ name, sponsorId: null }),
+        ),
+        ...sponsors,
+        ...people,
       ];
       return {
         captured: captured.map((r) => r.id),
-        // A name too short to be told from an ordinary word is left out of the match.
-        walledNames: [...new Set(names.map((n) => n.trim().toLowerCase()))].filter(
-          (n) => n.length >= 4,
-        ),
+        contacts,
+        walledNames: names
+          .map((w) => ({ ...w, name: w.name.trim().toLowerCase() }))
+          .filter((w) => w.name !== ''),
         optedIn: optedIn.map((u) => ({ id: u.id, email: u.email.trim().toLowerCase() })),
       };
     });
@@ -465,6 +503,21 @@ export class CaptureService {
     if (!principal.roles.some((role) => CAPTURE_ROLES.includes(role)))
       throw new ProblemError(403, 'forbidden', 'Mail capture is for people who work with sponsors');
   }
+}
+
+/**
+ * Whether a lowercased text names a lowercased name. A name of four characters or more is matched
+ * anywhere; a shorter one only as a word of its own, so it is still matched and an ordinary word
+ * that happens to hold it is not.
+ */
+export function mentions(text: string, name: string): boolean {
+  if (name === '') return false;
+  if (name.length >= 4) return text.includes(name);
+  const inWord = (char: string | undefined): boolean =>
+    char !== undefined && /[\p{L}\p{N}]/u.test(char);
+  for (let at = text.indexOf(name); at !== -1; at = text.indexOf(name, at + 1))
+    if (!inWord(text[at - 1]) && !inWord(text[at + name.length])) return true;
+  return false;
 }
 
 /** An error by its class name alone, for a log line that must carry no content. */

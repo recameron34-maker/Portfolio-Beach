@@ -13,7 +13,7 @@ import { createLogger } from '../common/logging.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { FlagsService } from '../flags/flags.service.js';
-import { CAPTURE_SWITCH, CaptureService } from '../relationships/capture.service.js';
+import { CAPTURE_SWITCH, CaptureService, mentions } from '../relationships/capture.service.js';
 import type { CaptureResult } from '../relationships/capture.service.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
@@ -34,6 +34,9 @@ describe('mail capture', () => {
   const logLines: string[] = [];
   const modelInputs: string[] = [];
   const mailboxesRead: string[] = [];
+  /** Messages a later test adds to the mailbox, and the summaries the model holds, by message key. */
+  const laterMessages: MailMessage[] = [];
+  const recorded = new Map<string, string>();
 
   const principal = (externalId: string): Principal => {
     const u = h.dataset.users.find((x) => x.externalId === externalId)!;
@@ -99,9 +102,12 @@ describe('mail capture', () => {
       mail: {
         info: mail.info,
         healthCheck: () => mail.healthCheck(),
-        listMessages: (mailbox, since) => {
+        listMessages: async (mailbox, since) => {
           mailboxesRead.push(mailbox);
-          return mail.listMessages(mailbox, since);
+          return [
+            ...(await mail.listMessages(mailbox, since)),
+            ...laterMessages.filter((m) => m.to.includes(mailbox)),
+          ];
         },
       },
     };
@@ -113,7 +119,8 @@ describe('mail capture', () => {
       h.app.get(FlagsService),
     );
     const ai = h.runtime.adapters.ai as MockAiClient;
-    const summarize = fixtureSummarizer(new Map(Object.entries(h.mailbox.summaries)));
+    for (const [key, summary] of Object.entries(h.mailbox.summaries)) recorded.set(key, summary);
+    const summarize = fixtureSummarizer(recorded);
     await service.optIn(principal('deal.one'), 'req-capture-optin');
     // A model that fails with everything it was given in its error: the worst case for a log.
     ai.register('interaction_summary', (input: string) => {
@@ -263,6 +270,104 @@ describe('mail capture', () => {
     const repeated = messageOf('already_captured');
     const seeded = h.dataset.interactions!.find((i) => i.sourceMessageId === repeated.id)!;
     expect((await rowOf(repeated.id))!.id).toBe(seeded.id);
+  });
+
+  it('a sponsor behind a wall stays there: a message with one of its people, or its name, is not summarized outside (SEC-5.3)', async () => {
+    const contacts = h.dataset.contacts!;
+    const inMailbox = new Set(h.mailbox.messages.flatMap((m) => [m.from, ...m.to]));
+    const open = contacts.find((c) => c.email === messageOf('capturable').from)!;
+    // A sponsor no other message of the mailbox comes from, put behind a wall deal.two is inside.
+    const walled = h.dataset.sponsors.find(
+      (s) =>
+        contacts.some((c) => c.sponsorId === s.id) &&
+        !contacts.some((c) => c.sponsorId === s.id && inMailbox.has(c.email)),
+    )!;
+    const behind = contacts.find((c) => c.sponsorId === walled.id)!;
+    const outsider = principal('deal.one');
+    const insider = principal('deal.two');
+    const mailOf = (p: Principal): string => h.dataset.users.find((u) => u.id === p.userId)!.email;
+    const wall = '5c0ffee0-0000-4000-8000-00000000d00d';
+    await h.runtime.db.query('insert into core.wall (id, name) values ($1, $2)', [
+      wall,
+      'Project Sandbar',
+    ]);
+    await h.runtime.db.query(
+      "insert into core.walled_record (wall_id, entity, entity_id) values ($1, 'sponsor', $2)",
+      [wall, walled.id],
+    );
+    await h.runtime.db.query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [
+      wall,
+      insider.userId,
+    ]);
+    const later = (n: number, from: string, to: string[], body: string): MailMessage => {
+      const message: MailMessage = {
+        id: `msg-wall-${n}`,
+        receivedAt: messageOf('capturable').receivedAt,
+        from,
+        to,
+        subject: `Timetable note ${n}`,
+        body,
+        isInternalOnly: false,
+      };
+      laterMessages.push(message);
+      // The worst case: the model's summary names the sponsor behind the wall.
+      recorded.set(
+        messageKey(message.id),
+        `A note that concerns ${walled.name} and its timetable.`,
+      );
+      return message;
+    };
+    const both = [mailOf(outsider), mailOf(insider)];
+    const mixed = later(
+      1,
+      behind.email,
+      [...both, open.email],
+      'Hello all,\n\nThe three of us should compare notes on the timetable next week.',
+    );
+    const naming = later(
+      2,
+      open.email,
+      both,
+      `Hello,\n\nWe hear that ${walled.name} opens its next fund in the autumn and wondered whether you had met the team.`,
+    );
+    const person = later(
+      3,
+      open.email,
+      both,
+      `Hello,\n\nI sat next to ${behind.fullName} at dinner last week and the timetable came up.`,
+    );
+    const own = later(
+      4,
+      behind.email,
+      [mailOf(insider)],
+      `Hello,\n\nA short update from ${walled.name}: our next fund opens to investors in the autumn.`,
+    );
+
+    // Outside the wall: none of the three is read by the model, and none leaves a row.
+    const asked = modelInputs.length;
+    const outside = await service.capture(outsider, 'req-capture-wall-outside');
+    expect(outside.captured).toBe(0);
+    // The privileged marker, the model's SKIP and the walled deal as before, and the three here.
+    expect(outside.skipped.excluded).toBe(3 + 3);
+    expect(modelInputs.slice(asked).join('\n')).not.toContain('Timetable note');
+    for (const m of [mixed, naming, person, own]) expect(await rowOf(m.id), m.id).toBeUndefined();
+
+    // Inside it: the mixed message is two sponsors, a message stored under another sponsor still
+    // may not name this one, and the sponsor's own message is captured under the sponsor.
+    await service.optIn(insider, 'req-capture-wall-optin');
+    const inside = await service.capture(insider, 'req-capture-wall-inside');
+    expect(inside).toMatchObject({ read: 4, captured: 1 });
+    expect(inside.skipped).toMatchObject({ several_sponsors: 1, excluded: 2 });
+    expect((await rowOf(own.id))!.sponsor_id).toBe(walled.id);
+    for (const m of [mixed, naming, person]) expect(await rowOf(m.id), m.id).toBeUndefined();
+  });
+
+  it('matches a short name as a word of its own, and a longer one anywhere', () => {
+    expect(mentions('a call with orl partners on monday', 'orl')).toBe(true);
+    expect(mentions('the world of private markets', 'orl')).toBe(false);
+    expect(mentions('news from (orl).', 'orl')).toBe(true);
+    expect(mentions('the harborlights team', 'harborlight')).toBe(true);
+    expect(mentions('anything at all', '')).toBe(false);
   });
 
   it('a person who has not opted in is not captured', async () => {
