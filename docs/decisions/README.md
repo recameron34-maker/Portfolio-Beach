@@ -23,4 +23,5 @@ Status values: Proposed, Accepted, Superseded (link the replacement).
 - 0027: Outside credit funds first, direct loans second (a commitment to a credit fund is a fund commitment; our account and the fund as its manager reports it; 28 decisions)
 - 0028: Easy to install, easy to connect to Microsoft and to other servers (one registry of connections, sign-in with Microsoft, installation as code; 29 decisions; accepts 0019 in part)
 - 0029: The marks of record in the app (the stamp, the locked seal, the postmark, the fund stamps and the sign-in picture, drawn from the data they stand for; supersedes the three-bar mark and the sign-in without a picture of 0026)
-- 0030: Contacts and interactions (four `rel` tables, one sponsor per interaction, capture from the mock mailbox with redaction, no raw body stored or logged; 13 decisions)
+- 0030: The website follows the marks (the site takes the stamp, read from the web app's tab icon and never drawn again, with its brochures and its recordings' title card; all its media made again; then a calmer page, which issue 33's second pull request completes)
+- 0032: Contacts and interactions (four `rel` tables, one sponsor per interaction, capture from the mock mailbox with redaction, no raw body stored or logged; 13 decisions)

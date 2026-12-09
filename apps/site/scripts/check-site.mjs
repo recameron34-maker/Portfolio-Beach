@@ -705,6 +705,14 @@ for (const target of PAGES)
             ? 'not shown'
             : `${Math.round(box.width)} by ${Math.round(box.height)} at x ${Math.round(box.x)}`,
         );
+        // The header's link is the stamp alone on these phones: it keeps the size it has beside
+        // the name, with nothing squeezing the drawing to the link's width.
+        const stamp = await page.locator('.site-header .wordmark > .mark').boundingBox();
+        check(
+          `${target.name}, ${theme}, ${view.name}: the header's stamp keeps its 24 by 24 pixels`,
+          stamp !== null && stamp.width === 24 && stamp.height === 24,
+          stamp === null ? 'not shown' : `${stamp.width} by ${stamp.height}`,
+        );
         // The header's name gives way to the mark on the narrowest phones. The footer has room,
         // so its name must still show there.
         const footerName = await page.locator('.wordmark-footer > span').boundingBox();

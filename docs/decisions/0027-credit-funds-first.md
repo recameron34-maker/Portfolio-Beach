@@ -1,6 +1,6 @@
 # 0027: Outside credit funds first, direct loans second
 
-- **Status:** Accepted for the prototype. Built in five groups of slices (A to E); "As built" is added at the close of the last group
+- **Status:** Accepted for the prototype, then parked by the owner on 2026-12-09 after Group A ("Parked", below). Designed in five groups of slices (A to E): Group A is built and merged, groups B to E are not built
 - **Date:** 2026-12-02 (designed 2026-11-25, reviewed twice and revised)
 - **Deciders:** repo owner (the direction); the build (every choice below, under the owner's standing instruction)
 
@@ -131,6 +131,19 @@ SEC-2.1 (every new column classified); SEC-5.1 (each rule in the page, the API a
 - No fast-moving outside interface is used: no Microsoft Graph, Office, Teams, Azure or model provider call is added or changed by this decision, so no version of one is recorded here.
 - The public practice was read through search summaries only (see Context). Before a real manager's report or a public template is relied on, the primary documents are read.
 - What each slice verified is in `docs/SESSION_LOG.md`.
+
+## Parked (2026-12-09)
+
+The owner, 2026-12-09, as typed: "the credit funds are a minor part of our team, youve done enough there for now (we also dont do direct loans)". And then: "any loan would be a granular part of a sponsors portfolio and we would get limited data on it from teh overall fund financials and quarterly report. actual credit position metrics would be much more important much further in the build when we get to the credit and portfolio management teams that feed into the greater ultimate CFO page; which is also a second priority to finishing the PE portal".
+
+The reading taken (ours, not the owner's words):
+
+- The build stops after Group A (slices S1 to S5: the record, the first calculations, the commitment's position and its wall with four labels, a fund position read like a position, and the mark a capital account statement suggests, with the NAV column on Commitments and the Positions filter). Groups B to E are not built, and issue 36, which was to build Group B, is closed as not planned.
+- The team makes no direct loans. "Direct loans second" in this record's title described what the app already held, not work to come: nothing more is built for a direct loan as a position of its own.
+- A loan reaches the team as one line of a sponsor's or a fund's portfolio, with the little data the fund's financial statements and quarterly report give. It belongs with look-through data, not with position monitoring.
+- Credit position metrics (terms, leverage, coverage and covenants loan by loan) belong to a later stage, with the credit and portfolio management teams whose work feeds a page for the firm's finance side. That stage comes after the private equity portal.
+- What Group A built, and the direct-loan pages and words that existed before it, stay as built and tested. Removing working code was not asked for; what becomes of those pages is decided when the credit stage is designed.
+- This record and `docs/handoff/spec-credit-funds.md` stay as the design to start from then. The documents its first slice corrected (`docs/01`, `03`, `04`, `05`, `06`, `07`, `08` section 13, `09`, `11`, `14` section 13 and `18` section 15) describe the whole feature and so run ahead of the code: the note at the head of `docs/03` section 3 says which migrations exist. The numbers its later groups named (migrations 0026 and 0027, golden fixture 34) are free again: a build lists the repository and takes the next free number.
 
 ## Points considered and not taken
 

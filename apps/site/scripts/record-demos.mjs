@@ -36,6 +36,7 @@ import {
   shownDate,
 } from './lib/preview.mjs';
 import { serveStatic } from './lib/serve.mjs';
+import { stampInline } from './lib/stamp.mjs';
 import { lightTokensCss } from './lib/tokens.mjs';
 
 const OUT = join(MEDIA_DIR, 'videos');
@@ -917,6 +918,7 @@ async function take(demo, attempt) {
   });
   await context.addInitScript(installOverlay, {
     tokens,
+    stamp: stampInline(32, 'title'),
     title: demo.title,
     subtitle: demo.subtitle,
     captionHeight: CAPTION_HEIGHT,

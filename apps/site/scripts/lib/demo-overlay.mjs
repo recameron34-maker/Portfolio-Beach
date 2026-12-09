@@ -4,17 +4,23 @@
 // target (Playwright's recordings carry no mouse pointer), a ripple on every click and a ring around
 // the part of the page a caption talks about. All of it is decorative, ignores the pointer and
 // lives outside the app's own root, so the app under it behaves exactly as it does in the demo.
+// The title card is the site's own look (decisions 0026 and 0030): a flat card in the page colour,
+// the stamp beside the name, labels in sentence case, and nothing here moves but by transition.
 
 export const CAPTION_HEIGHT = 92;
 
 /**
  * Runs in the page before any of its scripts (context.addInitScript).
- * @param {{ tokens: string, title: string, subtitle: string, captionHeight: number }} options
+ * @param {{ tokens: string, stamp: string, title: string, subtitle: string, captionHeight: number }} options
+ *   `stamp` is the product's mark as inline SVG (stampInline in ./stamp.mjs).
  */
 export function installOverlay(options) {
   const doc = globalThis.document;
+  // The page keeps no scrollbar in a recording: it would take 15px of the frame's right edge, so
+  // the title card and the caption bar would stop short of it. The page scrolls as before.
   const css = `
 ${options.tokens}
+html { scrollbar-width: none; }
 #pbd-root, #pbd-root * { box-sizing: border-box; }
 #pbd-root { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; font-family: var(--pb-font-ui); }
 #pbd-caption { position: absolute; left: 0; right: 0; bottom: 0; height: ${options.captionHeight}px; display: flex; align-items: center; justify-content: center; padding: 0 56px; background: var(--pb-deep); border-top: 3px solid var(--pb-accent); color: var(--pb-on-deep); opacity: 0; transition: opacity 160ms ease; }
@@ -23,20 +29,18 @@ ${options.tokens}
 #pbd-caption-text.swap { opacity: 0; }
 #pbd-cursor { position: absolute; left: 0; top: 0; width: 28px; height: 28px; opacity: 0; transform: translate(640px, 320px); transition: transform 170ms cubic-bezier(0.3, 0.6, 0.3, 1), opacity 120ms ease; filter: drop-shadow(0 2px 3px rgba(var(--pb-text-rgb), 0.35)); }
 #pbd-cursor.on { opacity: 1; }
-.pbd-ripple { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 3px solid var(--pb-accent); background: rgba(var(--pb-accent-rgb), 0.22); animation: pbd-ripple 300ms ease-out forwards; }
-@keyframes pbd-ripple { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
+.pbd-ripple { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 3px solid var(--pb-accent); background: rgba(var(--pb-accent-rgb), 0.22); transform: scale(0.3); transition: transform 300ms ease-out, opacity 300ms ease-out; }
+.pbd-ripple.out { transform: scale(1.5); opacity: 0; }
 #pbd-ring { position: absolute; border-radius: 12px; border: 3px solid var(--pb-accent); box-shadow: 0 0 0 6px rgba(var(--pb-accent-rgb), 0.18), 0 10px 30px -12px rgba(var(--pb-primary-rgb), 0.5); opacity: 0; transition: opacity 120ms ease; }
 #pbd-ring.on { opacity: 1; }
-#pbd-title { position: absolute; inset: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 150px; text-align: center; background: linear-gradient(180deg, var(--pb-scene-sky-top) 0%, var(--pb-scene-sky-top) 22%, var(--pb-scene-sky) 61%, var(--pb-scene-sea-far) 61%, var(--pb-scene-sea-near) 84%, var(--pb-scene-sand) 84%, var(--pb-scene-sand-end) 100%); opacity: 1; transition: opacity 320ms ease; }
+#pbd-title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 150px; text-align: center; background: var(--pb-bg); opacity: 1; transition: opacity 320ms ease; }
 #pbd-title.off { opacity: 0; }
-#pbd-title::before { content: ''; position: absolute; left: 0; right: 0; top: 61%; height: 1px; background: var(--pb-scene-horizon); }
-#pbd-title::after { content: ''; position: absolute; left: 50%; top: calc(61% - 150px); width: 620px; height: 300px; margin-left: -310px; background: radial-gradient(ellipse 50% 50% at 50% 50%, var(--pb-scene-glow) 0%, transparent 70%); opacity: 0.8; }
-#pbd-title > * { position: relative; z-index: 1; }
-.pbd-wordmark { margin: 0 0 6px; font-family: var(--pb-font-display); font-size: 30px; line-height: 1.2; color: var(--pb-primary); letter-spacing: 0.01em; }
-.pbd-kicker { margin: 0 0 44px; font-size: 13px; line-height: 1.4; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--pb-accent-ink); }
-.pbd-heading { margin: 0 0 16px; max-width: 980px; font-family: var(--pb-font-display); font-weight: 400; font-size: 62px; line-height: 1.08; letter-spacing: -0.01em; color: var(--pb-primary); }
-.pbd-sub { margin: 0; max-width: 820px; font-size: 24px; line-height: 1.4; color: var(--pb-muted); }
-.pbd-note { position: absolute !important; left: 0; right: 0; bottom: 34px; margin: 0; font-size: 16px; line-height: 1.4; font-weight: 600; letter-spacing: 0.04em; color: var(--pb-primary); }
+.pbd-wordmark { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; font-size: 22px; line-height: 1.2; font-weight: 600; color: var(--pb-text); }
+.pbd-wordmark > svg { flex: none; margin-inline: calc(32px / -8); }
+.pbd-kicker { margin: 0 0 44px; font-size: 16px; line-height: 1.4; font-weight: 500; color: var(--pb-muted); }
+.pbd-heading { margin: 0 0 16px; max-width: 980px; font-weight: 600; font-size: 62px; line-height: 1.08; letter-spacing: -0.02em; color: var(--pb-text); }
+.pbd-sub { margin: 0; max-width: 820px; font-size: 24px; line-height: 1.4; color: var(--pb-muted); text-wrap: balance; }
+.pbd-note { position: absolute; left: 56px; right: 56px; bottom: 0; margin: 0; padding: 20px 0 30px; border-top: 1px solid var(--pb-border); font-size: 16px; line-height: 1.4; color: var(--pb-muted); }
 `;
   const root = doc.createElement('div');
   root.id = 'pbd-root';
@@ -52,8 +56,12 @@ ${options.tokens}
     el.textContent = text;
     return el;
   };
+  // The product's stamp before its name, as the site's header sets it: parsed as SVG, never as HTML.
+  const name = line('pbd-wordmark', 'Portfolio Beach');
+  const stamp = new globalThis.DOMParser().parseFromString(options.stamp, 'image/svg+xml');
+  name.prepend(doc.importNode(stamp.documentElement, true));
   title.append(
-    line('pbd-wordmark', 'Portfolio Beach'),
+    name,
     line('pbd-kicker', 'Demo video'),
     line('pbd-heading', options.title),
     line('pbd-sub', options.subtitle),
@@ -120,6 +128,9 @@ ${options.tokens}
       ripple.style.left = `${pointer.x}px`;
       ripple.style.top = `${pointer.y}px`;
       root.append(ripple);
+      // The ripple grows and fades by transition: its box is read once, so it starts from small.
+      void ripple.offsetWidth;
+      ripple.classList.add('out');
       globalThis.setTimeout(() => ripple.remove(), 400);
     },
     true,

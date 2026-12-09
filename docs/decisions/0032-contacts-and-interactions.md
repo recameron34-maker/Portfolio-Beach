@@ -1,4 +1,4 @@
-# 0030: Contacts and interactions (the record and mail capture)
+# 0032: Contacts and interactions (the record and mail capture)
 
 - **Status:** Accepted for the prototype. Issue 41 built the record and the capture service; the routes, the pages and the preview follow in the same issue.
 - **Date:** 2026-12-09
