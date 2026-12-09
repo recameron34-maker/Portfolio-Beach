@@ -2205,3 +2205,42 @@ Built by the build workflow on `pb/37-report-files` from `docs/handoff/spec-repo
 - The lint cannot tell a short clause with no point from a label; a person reading the templates file does, and a test holds the hash of every template version.
 - Not confirmed, as decision 0031 already says: that a desktop spreadsheet program opens the file, and whether the hosted demo's frame allows a download. Look inside works without one.
 - The demo artifact is not republished by this session; the built folder is `apps/web/dist-preview`.
+
+### Session 23 (2026-12-09): issue 43, the pipeline finish and pacing targets (decision 0033)
+
+Built by the build workflow on `pb/43-pipeline-pacing`, one builder after another, then one adversarial review, its fixes and this close. Synthetic data only. Nothing new for credit funds or direct loans.
+
+**What changed**
+
+- Pipeline (`b6fee21`, `941a3c6`, `dd9c37b`, `0e6111f`): a draft fund-fit flag on the board's cards for each fit measure at or below its floor in config; a pass log searched through the route by deal or company name, sponsor, reason and the day of the pass; each condition of an IC approval becomes an open diligence task of the deal lead, once only; journey 6 covers all three.
+- Pacing and targets (`f9d03ea`, `f36082a`, `f9b0dc2`, `e3f076a`): rules 14.1 and 14.2 of `docs/08` with golden files and the Python cross-check; `config/pacing.json` behind a contract; `GET /api/v1/analytics/pacing`; the "Pacing and targets" tab of Analytics, recorded for each made-up person in the preview. Actuals against plan, never a forecast. No migration.
+
+**The review (eight findings) and what was done**
+
+- Blocking, the `partial` flag told a reader outside a wall that a walled record exists, and with the as-of date the day it entered the book (SEC-5.3): fixed (`98564de`). The system-actor count and the flag are gone from the service and the contract; the page tells every reader alike that the figures count only what that reader may read.
+- Blocking, a plan set for a client's separate account was shown to readers not entitled to the client, beside a false zero (SEC-5.2, rule 10): fixed (`98564de`). A plan whose vehicle the reader reads no commitment of is listed only for a reader entitled to every client. The review's own remedy (count past entitlement and walls) was set aside: the vehicle would appear or vanish with a walled commitment.
+- Should fix, the pass log took its empty state, total and choices from the board's first page: fixed (`ab0b2df`). It reads the passed deals themselves.
+- Minor, a plan year still ahead was answered with a shortfall that only the page blanked: fixed (`98564de`), the API answers no difference and no share, reason `plan_year_ahead`.
+- Minor, the two new config groups were read at each request: fixed (`215a36a`), the API refuses to start without them. The second half (a plan naming no vehicle on record is dropped silently) is open, below.
+- Minor, a condition task's title could pass the 200 characters of the task contract: fixed (`215a36a`), cut at the bound; the whole text stays on the decision.
+- Minor, the flag's words said what a floor of 0 means: fixed (`215a36a`), each measure reads "at its floor".
+- Minor, no session log entry, the whole gates not run, one large pull request: this entry and the gates below; the size is open, below.
+
+**Gates, once, on the merged code (`2a47a75`, `main` at `46c2533` merged in)**
+
+- `pnpm typecheck` clean; `pnpm lint` clean.
+- `pnpm exec vitest run`: 333 files, 6,918 tests passed, in 371 seconds (327 and 6,849 on `main`).
+- `pnpm test:calc` 201 tests in 10 files, 76 Python tests, the cross-check 920 cases with 0 mismatches; `pnpm test:rls` 2,147 passed; `pnpm test:workflows` 388 passed (371 on `main`).
+- `pnpm check:classification` OK, 1,107 columns; `pnpm openapi:generate` 99 paths, the tree clean after it.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 252 passed, 0 failed, 0 skipped.
+- `e2e/journey6.spec.ts` and `e2e/vehicles-sponsors.spec.ts`: 9 passed.
+- `bash scripts/check-style.sh` OK over 1,382 files; `pnpm check:employer-data` OK over 1,383.
+- Not run here: the whole browser suite (the pull request's checks run it), `pnpm check:dependencies` and `pnpm check:infra` (no dependency file or template changed).
+
+**Open**
+
+- A plan in `config/pacing.json` whose vehicle name matches no vehicle on record is dropped without a word. Naming it in the view would show a plan's name to readers who may not be entitled to it; an operations check is the place.
+- A vehicle with a plan and no commitment yet is shown only to a reader entitled to every client (decision 0033, item 26).
+- The branch is one pull request of about 5,600 changed lines (about 4,900 without the golden file), far past the target of about 800. It is one commit a slice, to be read commit by commit; it was not split into four.
+- Left by decision 0033: a forecast of calls, distributions and NAV; a plan kept as a record with edits and approval; position sizing targets. Not built in Phase 5: the relationship score, warm paths and cooling alerts, the coverage map and AGM calendar, a fund commitment deal's close, the generators and the background check.
+- The demo artifact is not republished by this session; the built folder is `apps/web/dist-preview`.
