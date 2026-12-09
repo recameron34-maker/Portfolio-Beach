@@ -32,7 +32,7 @@ import {
   fileLockOf,
   fileRefusalOf,
   lintTemplates,
-  packageFileRenderer,
+  packageFilesRenderer,
   parseFileMaxBytes,
   parsePackageNotes,
   qaPassed,
@@ -40,7 +40,7 @@ import {
 } from '@pb/report-engine';
 import type {
   PackageContent,
-  PackageFileRenderer,
+  PackageFilesRenderer,
   RenderSettings,
   PackageNotes,
   PositionSource,
@@ -94,11 +94,12 @@ import type { SimContext, SimRequest } from './common.js';
  * never the caller. Every command runs through reportingPackageMachine, and everything that can
  * refuse comes before the first change.
  *
- * An approval keeps the package's file as the API's does (decision 0031, D10 and D13): the
- * shared renderer, made with the size limit and the placeholder of config, renders it in the
- * browser from the content, the template the content names and the lock, and the session holds
- * the bytes. Nothing is added to the recorded files. The file route answers those bytes to
- * whoever reads the package.
+ * An approval keeps the package's files as the API's does (decision 0031, D10 and D13; "As
+ * built: Group D, S21"): the shared renderer, made with the size limit and the placeholder of
+ * config, renders in the browser the workbook and a Word document for each vehicle of the
+ * content, from the content, the templates and the lock, and the session holds the bytes.
+ * Nothing is added to the recorded files. The file route answers those bytes to whoever reads
+ * the package, a document by the place of its vehicle in the query.
  *
  * A package is read by whoever reads its client and every position in it (decision 0031, D11):
  * a package that holds a position behind a wall the reader is outside is 404 with its file, by
@@ -201,10 +202,10 @@ export function previewRenderSettings(): RenderSettings {
   return renderCache;
 }
 
-let rendererCache: PackageFileRenderer | null = null;
-/** The package renderer as the API makes it at start, with the settings above. */
-export function previewFileRenderer(): PackageFileRenderer {
-  rendererCache ??= packageFileRenderer(previewRenderSettings());
+let rendererCache: PackageFilesRenderer | null = null;
+/** The renderer of a package's files as the API makes it at start, with the settings above. */
+export function previewFileRenderer(): PackageFilesRenderer {
+  rendererCache ??= packageFilesRenderer(previewRenderSettings());
   return rendererCache;
 }
 
@@ -309,9 +310,10 @@ const detailOf = ({
 });
 
 /**
- * The system step of an approval (docs/18 section 18), as the API's keepFiles: the file the
- * package can have, rendered from its content, the template the content names and the lock,
- * with the SHA-256 of its bytes. A package that can have no file keeps none.
+ * The system step of an approval (docs/18 section 18), as the API's keepFiles: every file the
+ * package can have (its workbook, then a document for each vehicle of its content), rendered
+ * from its content, the templates and the lock, each with the SHA-256 of its bytes. A package
+ * that can have no file keeps none.
  */
 async function renderFiles(
   sim: SimReportPackage,
@@ -326,26 +328,33 @@ async function renderFiles(
     fileLockOf({ version: sim.version, contentHash, approvedAt }),
   );
   if ('refused' in rendered) return [];
-  const named = sim.content.template;
-  // The renderer returned a file, so the content names a template the templates file holds.
-  const template = templates.templates.find(
-    (t) => t.code === named?.code && t.version === named.version,
+  // Listed as the API lists them: by code, then by the vehicle's place, no vehicle first.
+  const place = (ref: string | null): number => (ref === null ? 0 : Number(ref));
+  const ordered = [...rendered].sort(
+    (a, b) =>
+      (a.code < b.code ? -1 : a.code > b.code ? 1 : 0) || place(a.vehicleRef) - place(b.vehicleRef),
   );
+  return Promise.all(
+    ordered.map(async (made) => ({
+      code: made.code,
+      templateVersion: made.templateVersion,
+      format: made.format,
+      vehicleRef: made.vehicleRef,
+      title: titleOfTemplate(templates, made.code, made.templateVersion),
+      fileName: made.fileName,
+      mediaType: made.mediaType,
+      bytes: made.bytes.length,
+      sha256: await sha256Hex(made.bytes),
+      body: made.bytes,
+    })),
+  );
+}
+
+/** The title of the template a file was made with: the renderer made it, so the file holds it. */
+function titleOfTemplate(templates: ReportTemplateFile, code: string, version: number): string {
+  const template = templates.templates.find((t) => t.code === code && t.version === version);
   if (template === undefined) throw new Error('a rendered file has no template on record');
-  return [
-    {
-      code: template.code,
-      templateVersion: template.version,
-      format: template.format,
-      vehicleRef: null,
-      title: template.title,
-      fileName: rendered.fileName,
-      mediaType: rendered.mediaType,
-      bytes: rendered.bytes.length,
-      sha256: await sha256Hex(rendered.bytes),
-      body: rendered.bytes,
-    },
-  ];
+  return template.title;
 }
 
 /** The list row: the package without what only its detail carries. */
@@ -821,7 +830,8 @@ export const reportPackageCommandRoute = defineSimRoute({
       try {
         files = await renderFiles(sim, contentHash, now);
       } catch (error) {
-        // As the API: a cell the workbook cannot hold is a 422 naming the cell, never its value.
+        // As the API: a cell the workbook cannot hold, or text a document cannot keep, is a 422
+        // naming the place, never the value, and the package keeps no file.
         if (error instanceof FileNotWritableError)
           return problem(422, error.problem, error.message, { instance, simulated: true });
         throw error;

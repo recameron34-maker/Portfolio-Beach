@@ -18,7 +18,8 @@ import {
   valueCreationRollup,
 } from '@pb/calc';
 import { canonicalJson } from '@pb/contracts';
-import { runReportQa } from '@pb/report-engine';
+import { readDocumentLayout } from '@pb/docx';
+import { contentVehicles, pdfFigure, runReportQa } from '@pb/report-engine';
 import { accountingExports, failingPackageCase, generateDataset } from '@pb/synthetic';
 import { readsRegister } from '@pb/workflows';
 import { readPdf } from '@pb/pdf';
@@ -3412,6 +3413,24 @@ async function sheetsOf(bytes) {
   }
 }
 const rowsOf = (sheets, name) => sheets.find((s) => s.name === name)?.rows ?? [];
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+/** A kept document read back with the product's own reader: its blocks, or why it will not read. */
+async function blocksOf(bytes) {
+  try {
+    return {
+      blocks: (await readDocumentLayout(bytes, { inflateRaw: nodeInflateRaw })).blocks,
+      problem: '',
+    };
+  } catch (error) {
+    return { blocks: [], problem: error instanceof Error ? error.message : String(error) };
+  }
+}
+/** The first table of a document after the paragraph that reads `heading`, each row as the text of its cells. */
+const tableUnder = (blocks, heading) => {
+  const at = blocks.findIndex((b) => b.kind === 'paragraph' && b.text === heading);
+  const table = at < 0 ? undefined : blocks.slice(at + 1).find((b) => b.kind === 'table');
+  return (table?.rows ?? []).map((row) => row.map((cell) => cell.text));
+};
 const shown = (figure) => figure ?? missingValue;
 /**
  * The figures of a file that are not the strings its content stores. Positions: investment
@@ -3487,9 +3506,16 @@ const openingAnswer = await fileOf(
 );
 const opening = await sheetsOf(openingAnswer.bytes);
 const openingWrong = wrongFiguresOf(openingPackage?.content, opening.sheets);
+// The vehicles of the package's content, by the rule its files are made by: a document each.
+const openingVehicles =
+  openingPackage?.content?.names === undefined ? [] : contentVehicles(openingPackage.content);
 check(
-  'packages: the opening package has one file, whose bytes read back with every figure the string the package stores, inside reporting.fileMaxBytes',
-  openingPackage?.files?.length === 1 &&
+  'packages: the opening package has its workbook, whose bytes read back with every figure the string the package stores, inside reporting.fileMaxBytes, and a Word document for each vehicle of its content',
+  openingVehicles.length > 0 &&
+    isDeepStrictEqual(
+      openingPackage?.files?.map((f) => [f.format, f.vehicleRef]),
+      [['xlsx', null], ...openingVehicles.map((v) => ['docx', v.ref])],
+    ) &&
     openingPackage.fileRefusal === null &&
     openingAnswer.status === 200 &&
     createHash('sha256').update(openingAnswer.bytes).digest('hex') === openingFile.sha256 &&
@@ -3505,23 +3531,129 @@ check(
     ? opening.problem
     : `${openingFile?.fileName}, ${openingAnswer.bytes.length} bytes; ${opening.sheets.map((s) => `${s.name} ${s.rows.length}`).join(', ')}; wrong: ${oneLine(JSON.stringify(openingWrong.slice(0, 2)))}`,
 );
+// The document of each vehicle (decision 0031, "As built: S21"): the route answers it by the
+// vehicle's place, and it reads back holding that vehicle's lines and no other's, each figure
+// the package's own to the cent.
+const openingDocuments = [];
+for (const file of (openingPackage?.files ?? []).slice(1)) {
+  const vehicle = openingVehicles.find((v) => v.ref === file.vehicleRef);
+  const answer = await fileOf(
+    'ops.one',
+    `${PACKAGES}/${openingId}/files/${file.code}?vehicle=${file.vehicleRef}`,
+    DOCX,
+  );
+  const read = await blocksOf(answer.bytes);
+  const own = openingPackage.content.lines.filter(
+    (l) => openingPackage.content.names.lines[l.ref]?.vehicle === vehicle?.name,
+  );
+  const positions = tableUnder(read.blocks, 'Positions').slice(1);
+  const cellsOf = read.blocks.flatMap((b) =>
+    b.kind === 'table' ? b.rows.flatMap((row) => row.map((cell) => cell.text)) : [],
+  );
+  openingDocuments.push({
+    file,
+    vehicle,
+    read,
+    positions,
+    ok:
+      answer.status === 200 &&
+      answer.simulated &&
+      answer.mediaType === DOCX &&
+      answer.disposition === `attachment; filename="${file.fileName}"` &&
+      answer.bytes.length === file.bytes &&
+      createHash('sha256').update(answer.bytes).digest('hex') === file.sha256 &&
+      read.problem === '' &&
+      own.length > 0 &&
+      isDeepStrictEqual(
+        positions.map((row) => [row[0], row[7]]),
+        own.map((l) => [l.ref, l.endNav === null ? missingValue : pdfFigure(l.endNav, 'money')]),
+      ) &&
+      cellsOf.includes(vehicle?.name) &&
+      // No line of another vehicle is anywhere in it.
+      !openingPackage.content.lines.some((l) => !own.includes(l) && cellsOf.includes(l.ref)),
+  });
+}
+const documentPath = `${PACKAGES}/${openingId}/files/${openingDocuments[0]?.file.code}`;
+check(
+  'packages: the document of each vehicle is answered by its place in the query and reads back with that vehicle alone: its lines, each End NAV the figure the package stores to the cent, and no line of another vehicle; with no vehicle, another one or a name there is no file',
+  openingDocuments.length === openingVehicles.length &&
+    openingDocuments.every((document) => document.ok) &&
+    openingDocuments.reduce((sum, document) => sum + document.positions.length, 0) ===
+      openingPackage.content.lines.length &&
+    (await fileOf('ops.one', documentPath, DOCX)).status === 404 &&
+    (await fileOf('ops.one', `${documentPath}?vehicle=99`, DOCX)).status === 404 &&
+    (await fileOf('ops.one', `${documentPath}?vehicle=first`, DOCX)).status === 400 &&
+    (
+      await fileOf(
+        'ops.one',
+        `${PACKAGES}/${openingId}/files/${openingFile?.code}?vehicle=1`,
+        WORKBOOK,
+      )
+    ).status === 404 &&
+    (await fileOf('viewer.one', `${documentPath}?vehicle=1`, DOCX)).status === 403,
+  openingDocuments
+    .map(
+      (document) =>
+        `${document.file.fileName}: ${document.read.problem || `${document.positions.length} positions`}${document.ok ? '' : ' (wrong)'}`,
+    )
+    .join('; '),
+);
 await switchTo(preparer);
 await page.goto(`${origin}/#/reporting/packages`);
 // The first click of the reporting area reaches a file: the list's one row, then its Files card.
 const openingRow = page.getByRole('table', { name: 'Client packages' }).getByRole('row').nth(1);
 await openingRow.getByRole('link', { name: openingPackage?.client?.name }).click();
-await page.getByTestId('package-files').getByRole('button', { name: 'Look inside' }).click();
-await page.getByTestId('file-inside').getByRole('tab').first().waitFor();
+const openingFileRows = page.getByTestId('package-files').getByTestId('package-file');
+const workbookRow = openingFileRows.first();
+await workbookRow.getByRole('button', { name: 'Look inside' }).click();
+await workbookRow.getByTestId('file-inside').getByRole('tab').first().waitFor();
 check(
-  'packages: the Packages list opens on that package, and one click reaches its file: Download and Look inside, with a tab per sheet',
+  'packages: the Packages list opens on that package, and one click reaches its files: Download and Look inside on each, with a tab per sheet of the workbook',
   new URL(page.url()).hash === `#/reporting/packages/${openingId}` &&
-    (await page.getByTestId('package-files').getByRole('button', { name: 'Download' }).count()) ===
-      1 &&
+    (await openingFileRows.getByRole('button', { name: 'Download' }).count()) ===
+      openingPackage.files.length &&
+    (await openingFileRows.getByRole('button', { name: 'Look inside' }).count()) ===
+      openingPackage.files.length &&
     isDeepStrictEqual(
-      await page.getByTestId('file-inside').getByRole('tab').allInnerTexts(),
+      await workbookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts(),
       opening.sheets.map((s) => s.name),
     ),
-  `${new URL(page.url()).hash}; ${(await page.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}`,
+  `${new URL(page.url()).hash}; ${(await workbookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}`,
+);
+// Under the workbook, a Word document for each vehicle, with no click: named by the vehicle, and
+// Look inside draws its headings and the rows of its tables as the same bytes hold them.
+const documentRow = openingFileRows.nth(1);
+await documentRow.getByRole('button', { name: 'Look inside' }).click();
+const documentInside = documentRow.getByTestId('file-inside');
+await documentInside.getByRole('table', { name: 'Positions' }).waitFor();
+const fileTitles = await openingFileRows.locator('.pb-pkg-file-title').allInnerTexts();
+const documentHeadings = await documentInside.getByRole('heading').allInnerTexts();
+const documentRows = await documentInside
+  .getByRole('table', { name: 'Positions' })
+  .locator('tbody tr')
+  .evaluateAll((rows) =>
+    rows.map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent ?? '')),
+  );
+check(
+  'packages: the Files card lists a Word document for each vehicle under the workbook, by the name of the vehicle, and Look inside draws the headings and the table rows of the same bytes on the page',
+  isDeepStrictEqual(
+    fileTitles,
+    openingPackage.files.map((f) =>
+      f.vehicleRef === null
+        ? f.title
+        : `${f.title}: ${openingVehicles.find((v) => v.ref === f.vehicleRef)?.name}`,
+    ),
+  ) &&
+    (await documentRow.innerText()).includes('Word document') &&
+    isDeepStrictEqual(
+      documentHeadings,
+      openingDocuments[0]?.read.blocks
+        .filter((b) => b.kind === 'paragraph' && b.style !== 'body' && b.style !== 'note')
+        .map((b) => b.text),
+    ) &&
+    documentRows.length > 0 &&
+    isDeepStrictEqual(documentRows, openingDocuments[0]?.positions),
+  `${fileTitles.join(' | ')}; ${documentHeadings.join(', ')}; ${documentRows.length} rows`,
 );
 // The weekly report keeps its files the same way (decision 0031, D29), and its page opens on an
 // issue as the Packages list opens on a package: after the reset the preview issues the report
@@ -3842,7 +3974,8 @@ const fileAnswer = await fileOf(
 const fileHash = createHash('sha256').update(fileAnswer.bytes).digest('hex');
 check(
   'packages: the file route answers the workbook the approval kept, under its name, with the size and SHA-256 the package lists, inside reporting.fileMaxBytes',
-  approvedPackage?.files?.length === 1 &&
+  approvedPackage?.files?.[0]?.vehicleRef === null &&
+    approvedPackage.files.slice(1).every((f) => f.format === 'docx' && f.vehicleRef !== null) &&
     fileAnswer.status === 200 &&
     fileAnswer.simulated &&
     fileAnswer.mediaType === WORKBOOK &&
@@ -3874,8 +4007,9 @@ check(
     : `${fileSheets.map((s) => `${s.name} ${s.rows.length}`).join(', ')}; wrong: ${oneLine(JSON.stringify(wrongFigures.slice(0, 2)))}`,
 );
 const filesCard = page.getByTestId('package-files');
-await filesCard.getByRole('button', { name: 'Look inside' }).click();
-const fileInside = page.getByTestId('file-inside');
+// The workbook is the first file listed; the documents of the vehicles follow it.
+await filesCard.getByRole('button', { name: 'Look inside' }).first().click();
+const fileInside = filesCard.getByTestId('file-inside');
 await fileInside.waitFor();
 const sheetTabs = await fileInside.getByRole('tab').allInnerTexts();
 await fileInside.getByRole('tab', { name: 'Positions' }).click();

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
+  DOCUMENT_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
   canonicalJson,
   reportPackageDetail,
@@ -15,8 +16,9 @@ import {
   STALE_FOOTNOTE,
   buildPackageContent,
   buildPackageSnapshot,
+  contentVehicles,
   fileLockOf,
-  packageFileRenderer,
+  packageFilesRenderer,
   parseFileMaxBytes,
   parsePackageNotes,
   qaPassed,
@@ -1660,9 +1662,13 @@ describe('reporting packages in the preview: the record as the session leaves it
 
 const FILE_NOT_FOUND = 'Report file not found';
 const WORKBOOK = 'client_quarterly_workbook';
+const DOCUMENT = 'vehicle_quarterly_document';
 const filePath = (id: string, code = WORKBOOK): string => `${BASE}/${id}/files/${code}`;
+/** The document of one vehicle, by the vehicle's place in the query. */
+const documentPath = (id: string, vehicle: string): string =>
+  `${filePath(id, DOCUMENT)}?vehicle=${encodeURIComponent(vehicle)}`;
 /** The renderer as the API makes it at start: the size limit and the placeholder of config. */
-const renderAsTheApi = packageFileRenderer({
+const renderAsTheApi = packageFilesRenderer({
   maxBytes: parseFileMaxBytes(definitions.reporting.fileMaxBytes),
   missing: brand.missingValue,
 });
@@ -1717,54 +1723,93 @@ describe('reporting packages in the preview: the file of an approval', () => {
       }),
     );
     if ('refused' in rendered) throw new Error(`no file: ${rendered.refused}`);
-    const template = previewReportTemplates().templates.find((t) => t.code === WORKBOOK);
-    expect(rendered.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1\.xlsx$/);
-    expect(d.files).toEqual([
-      {
-        code: WORKBOOK,
-        templateVersion: template?.version,
-        format: 'xlsx',
-        vehicleRef: null,
-        title: template?.title,
-        fileName: rendered.fileName,
-        mediaType: WORKBOOK_MEDIA_TYPE,
-        bytes: rendered.bytes.length,
-        sha256: await sha256Hex(rendered.bytes),
-      },
+    const titleOf = (code: string): string | undefined =>
+      previewReportTemplates().templates.find((t) => t.code === code)?.title;
+    // The workbook, then a document for each vehicle of the content, by its place.
+    const made = contentOf(d);
+    if (made.names === undefined) throw new Error('the content names no vehicle');
+    const vehicles = contentVehicles({ lines: made.lines, names: made.names });
+    expect(vehicles.length).toBeGreaterThan(0);
+    expect(rendered.map((file) => [file.code, file.vehicleRef])).toEqual([
+      [WORKBOOK, null],
+      ...vehicles.map((v) => [DOCUMENT, v.ref]),
     ]);
+    expect(d.files).toEqual(
+      await Promise.all(
+        rendered.map(async (file) => ({
+          code: file.code,
+          templateVersion: file.templateVersion,
+          format: file.format,
+          vehicleRef: file.vehicleRef,
+          title: titleOf(file.code),
+          fileName: file.fileName,
+          mediaType: file.mediaType,
+          bytes: file.bytes.length,
+          sha256: await sha256Hex(file.bytes),
+        })),
+      ),
+    );
     expect(d.fileRefusal).toBeNull();
-    expect(rendered.bytes.length).toBeLessThanOrEqual(definitions.reporting.fileMaxBytes);
+    const [workbook, ...documents] = rendered;
+    if (workbook === undefined) throw new Error('no workbook');
+    expect(workbook.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1\.xlsx$/);
+    for (const file of rendered)
+      expect(file.bytes.length).toBeLessThanOrEqual(definitions.reporting.fileMaxBytes);
+
+    // The document of each vehicle answers by the vehicle's place, with its own bytes.
+    for (const document of documents) {
+      expect(document.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1-vehicle-[1-9]\d*\.docx$/);
+      const read = await fileOf(f, 'ops.one', documentPath(draft.id, document.vehicleRef ?? ''));
+      expect(read.status).toBe(200);
+      expect(read.headers.get('content-type')).toBe(DOCUMENT_MEDIA_TYPE);
+      expect(read.headers.get('content-disposition')).toBe(
+        `attachment; filename="${document.fileName}"`,
+      );
+      expect(read.bytes).toEqual(document.bytes);
+    }
 
     const got = await fileOf(f, 'audit.one', filePath(draft.id));
     expect(got.status).toBe(200);
     expect(got.headers.get('content-type')).toBe(WORKBOOK_MEDIA_TYPE);
     expect(got.headers.get('content-disposition')).toBe(
-      `attachment; filename="${rendered.fileName}"`,
+      `attachment; filename="${workbook.fileName}"`,
     );
     expect(got.headers.get('cache-control')).toBe('no-store');
-    expect(got.headers.get('content-length')).toBe(String(rendered.bytes.length));
+    expect(got.headers.get('content-length')).toBe(String(workbook.bytes.length));
     expect(got.headers.get('x-pb-simulated')).toBe('true');
-    expect(got.bytes).toEqual(rendered.bytes);
+    expect(got.bytes).toEqual(workbook.bytes);
 
-    // A Released package serves the file of its approval, and lists it unchanged.
+    // A Released package serves the files of its approval, and lists them unchanged.
     const out = await run(f, 'ops.one', draft.id, { command: 'release' });
     expect(out.files).toEqual(d.files);
-    expect((await fileOf(f, 'ir.one', filePath(draft.id))).bytes).toEqual(rendered.bytes);
+    expect((await fileOf(f, 'ir.one', filePath(draft.id))).bytes).toEqual(workbook.bytes);
 
-    // Each download is one event that names the file and holds nothing of it (SEC-11.4).
+    // Each download is one event that names the file and holds nothing of it (SEC-11.4): a
+    // document's names its vehicle by its place, the workbook's names none.
     const downloads = downloadsOf(state, draft.id);
-    expect(downloads.map((e) => e.actorExternalId)).toEqual(['audit.one', 'ir.one']);
+    expect(downloads.map((e) => e.actorExternalId)).toEqual([
+      ...documents.map(() => 'ops.one'),
+      'audit.one',
+      'ir.one',
+    ]);
     expect(downloads[0]).toMatchObject({
       entity: 'report_package',
       reason: null,
       from: null,
       to: null,
-      details: {
-        code: WORKBOOK,
-        format: 'xlsx',
-        sha256: d.files[0]?.sha256,
-        bytes: rendered.bytes.length,
-      },
+    });
+    expect(downloads[0]?.details).toEqual({
+      code: DOCUMENT,
+      format: 'docx',
+      sha256: d.files[1]?.sha256,
+      bytes: documents[0]?.bytes.length,
+      vehicleRef: '1',
+    });
+    expect(downloads.at(-1)?.details).toEqual({
+      code: WORKBOOK,
+      format: 'xlsx',
+      sha256: d.files[0]?.sha256,
+      bytes: workbook.bytes.length,
     });
     expect(window.__pbPreviewMisses).toEqual([]);
   });
@@ -1774,19 +1819,33 @@ describe('reporting packages in the preview: the file of an approval', () => {
     const draft = await started(f, 'ir.one', clientB, prior);
     await inReview(f, draft.id);
     await run(f, 'head.one', draft.id, { command: 'approve' });
-    // Investor relations of another client, a code the package has no file of, no such package.
+    // Investor relations of another client, a code the package has no file of, no such package;
+    // a document with no vehicle, the workbook with one, and a vehicle the content does not have.
     for (const [who, path] of [
       ['ir.two', filePath(draft.id)],
+      ['ir.two', documentPath(draft.id, '1')],
       ['ir.one', filePath(draft.id, 'client_quarterly_deck')],
       ['ir.one', filePath(NO_SUCH_ID)],
+      ['ir.one', filePath(draft.id, DOCUMENT)],
+      ['ir.one', `${filePath(draft.id)}?vehicle=1`],
+      ['ir.one', documentPath(draft.id, '99')],
+      ['ir.one', documentPath(NO_SUCH_ID, '1')],
     ] as const) {
       const refused = await send(f, who, 'GET', path);
       expect(refused.status, `${who} ${path}`).toBe(404);
       expect(problemOf(refused)).toEqual({ code: 'not-found', detail: FILE_NOT_FOUND });
     }
+    // A vehicle named in any way but its place is a query the route refuses, as the API does.
+    for (const vehicle of ['0', '01', 'Harbor Fund', '']) {
+      const refused = await send(f, 'ir.one', 'GET', documentPath(draft.id, vehicle));
+      expect(refused.status, vehicle).toBe(400);
+      expect(problemOf(refused)).toEqual({ code: 'validation', detail: 'Invalid query' });
+    }
     // The roles that read no package never reach the route.
-    for (const who of ['viewer.one', 'admin.one'])
+    for (const who of ['viewer.one', 'admin.one']) {
       expect((await send(f, who, 'GET', filePath(draft.id))).status, who).toBe(403);
+      expect((await send(f, who, 'GET', documentPath(draft.id, '1'))).status, who).toBe(403);
+    }
     expect(downloadsOf(state, draft.id)).toEqual([]);
   });
 
@@ -1821,7 +1880,35 @@ describe('reporting packages in the preview: the file of an approval', () => {
     expect(sim).toMatchObject({ state: 'InReview', contentHash: null, files: [] });
     line.nav = stored;
     const d = await run(f, 'head.one', draft.id, { command: 'approve' });
-    expect(d.files).toHaveLength(1);
+    expect(d.files[0]?.code).toBe(WORKBOOK);
+  });
+
+  it('answers a 422 naming the position, and never the text, for a name a document cannot keep, and keeps no file at all', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await inReview(f, draft.id);
+    const sim = state.reportPackages.get(draft.id);
+    const ref = sim?.content?.lines[0]?.ref ?? '';
+    const names = sim?.content?.names?.lines[ref];
+    if (sim === undefined || names === undefined) throw new Error('no line to change');
+    const stored = names.company;
+    for (const broken of [`${stored}\tLtd`, `${stored}\nLtd`]) {
+      // A tab or a line break inside a name: a workbook keeps it, a document does not.
+      names.company = broken;
+      const refused = await command(f, 'head.one', draft.id, { command: 'approve' });
+      expect(refused.status).toBe(422);
+      const problem = problemOf(refused);
+      expect(problem.code).toBe('report-file-not-writable');
+      expect(problem.detail).toBe(
+        `The document cannot be made: the row of ${ref} in the section Positions (row 1 of its table, column 2) holds text a document cannot keep as it is stored.`,
+      );
+      expect(problem.detail).not.toContain(stored);
+      // The workbook, which keeps such text, is not kept either.
+      expect(sim).toMatchObject({ state: 'InReview', contentHash: null, files: [] });
+    }
+    names.company = stored;
+    const d = await run(f, 'head.one', draft.id, { command: 'approve' });
+    expect(d.files.map((file) => file.format)).toContain('docx');
   });
 
   it('hides a package that holds a position behind a wall, and its file, from an entitled reader outside the wall', async () => {
@@ -1968,12 +2055,22 @@ describe('reporting packages in the preview: the package the demo opens on', () 
       `report_package.release ${preparer.externalId}`,
     ]);
 
-    // The file of that approval, and its bytes.
+    // The files of that approval and their bytes: the workbook, and a Word document for each
+    // vehicle of the content, there without a click.
     expect(d.fileRefusal).toBeNull();
-    expect(d.files.map((file) => file.code)).toEqual([WORKBOOK]);
+    expect(d.files.map((file) => [file.code, file.format, file.vehicleRef])).toEqual([
+      [WORKBOOK, 'xlsx', null],
+      ...contentVehicles(content).map((v) => [DOCUMENT, 'docx', v.ref]),
+    ]);
+    expect(d.files.length).toBeGreaterThan(1);
     const got = await fileOf(f, 'ops.one', filePath(row.id));
     expect(got.status).toBe(200);
     expect(await sha256Hex(got.bytes)).toBe(d.files[0]?.sha256);
+    for (const document of d.files.slice(1)) {
+      const read = await fileOf(f, 'ops.one', documentPath(row.id, document.vehicleRef ?? ''));
+      expect(read.status).toBe(200);
+      expect(await sha256Hex(read.bytes)).toBe(document.sha256);
+    }
 
     // Made once: the next reads find the same package and make no other.
     const again = reportPackageList.parse((await send(f, 'head.one', 'GET', BASE)).json).items;
