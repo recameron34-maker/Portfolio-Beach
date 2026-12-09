@@ -161,22 +161,16 @@ describe('the Pacing and targets tab (M17, decision 0033)', () => {
     expect(screen.queryByText(/not shown to you/)).not.toBeInTheDocument();
   });
 
-  it('says when a figure is partial, for a vehicle and for the exposure, and no more', async () => {
-    const view = pacingFixture();
-    view.vehicles[0]!.partial = true;
-    view.exposure.partial = true;
-    mockApi({ [PACING]: ok(view) });
+  it('tells every reader alike that the figures count only what that reader may read, and marks nothing as left out (SEC-5.3)', async () => {
+    mockApi({ [PACING]: ok(pacingFixture()) });
     renderWithQuery(<PacingTab />);
     expect(
       await screen.findByText(
-        'Partial: the record holds commitments of this vehicle that are not shown to you. These figures count only the commitments you may read.',
+        /Every figure counts only the commitments and positions you may read\./,
       ),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Partial: the book holds active positions that are not shown to you. The base, the shares and the flags count only the positions you may read.',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/Partial/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not shown to you/)).not.toBeInTheDocument();
   });
 
   it('says so when nothing can be set beside a plan or a range', async () => {

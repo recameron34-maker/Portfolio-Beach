@@ -2,41 +2,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import { asc, inArray } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import { CALC_VERSION, exposureAgainstRanges, pacingByVintage } from '@pb/calc';
-import { EXPOSURE_DIMENSIONS, pacingPlanFor } from '@pb/contracts';
+import { EXPOSURE_DIMENSIONS, pacingPlanFor, seesAllClients } from '@pb/contracts';
 import type { PacingConfig, PacingExposureLine, PacingVehicle, PacingView } from '@pb/contracts';
-import { asSystemActor, schema } from '@pb/db';
-import type { Tx } from '@pb/db';
+import { schema } from '@pb/db';
 import { compareDecimalDesc, compareText } from '../common/order.js';
 import { PACING_CONFIG } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { loadPacingCommitments } from '../portfolio/commitments.js';
-import type { PacingCommitmentRow } from '../portfolio/commitments.js';
-import { asOfStatus, enteredBy, loadInvestmentRows } from '../portfolio/loaders.js';
 import { loadCompanyExposures } from './analytics.service.js';
-
-/** The commitments of each vehicle, counted. */
-function countByVehicle(rows: readonly PacingCommitmentRow[]): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const row of rows) counts.set(row.vehicleId, (counts.get(row.vehicleId) ?? 0) + 1);
-  return counts;
-}
-
-/**
- * What the whole record holds, counted as the system actor and never returned as rows: the
- * commitments of each vehicle made by the date and the positions held on it. The caller is told
- * only whether their own figures count fewer (decision 0033), never by how much.
- */
-async function countWholeRecord(
-  tx: Tx,
-  asOf: string,
-): Promise<{ commitments: Map<string, number>; activePositions: number }> {
-  return asSystemActor(tx, async (stx) => ({
-    commitments: countByVehicle(await loadPacingCommitments(stx, asOf)),
-    activePositions: (await loadInvestmentRows(stx, { where: enteredBy(asOf) })).filter(
-      (row) => asOfStatus(row, asOf).isActive,
-    ).length,
-  }));
-}
 
 /**
  * Pacing and exposure targets (docs/04 M17): rules 14.1 and 14.2 of docs/08 over the stored
@@ -53,14 +26,19 @@ export class PacingService {
   /**
    * Every figure is built from what the caller may read (row-level security decides: client
    * entitlement, SEC-5.2, and information walls, SEC-5.3), a vehicle at a time and never across
-   * currencies. Where the record holds more than the caller reads, the figure is marked partial.
-   * A plan year after the year of the date is listed and marked ahead, and stays out of the total.
-   * A vehicle is listed when the caller reads a commitment of it or config plans for it by name.
+   * currencies. Nothing is counted past what the caller reads, and nothing in the answer marks
+   * that more exists: a wall never reveals that a record is there (decision 0033, item 25).
+   * A vehicle is listed when the caller reads a commitment of it. A plan of config whose vehicle
+   * the caller reads nothing of is listed only for a caller entitled to every client: for anyone
+   * else it could be a client's plan, beside a zero the record does not prove (item 26).
+   * A plan year after the year of the date is listed, compared with nothing and out of the total.
    */
   async view(principal: Principal, requestId: string, asOf: string): Promise<PacingView> {
     return this.db.run(principal, requestId, async (tx, audit) => {
       const own = await loadPacingCommitments(tx, asOf);
-      const planned = this.config.plans.map((plan) => plan.vehicle);
+      const planned = seesAllClients(principal.roles)
+        ? this.config.plans.map((plan) => plan.vehicle)
+        : [];
       const plannedVehicles =
         planned.length === 0
           ? []
@@ -74,7 +52,6 @@ export class PacingService {
               .where(inArray(schema.vehicle.name, planned))
               .orderBy(asc(schema.vehicle.name));
       const held = await loadCompanyExposures(tx, asOf);
-      const whole = await countWholeRecord(tx, asOf);
 
       const asOfYear = Number(asOf.slice(0, 4));
       const listed = new Map(
@@ -111,9 +88,20 @@ export class PacingService {
             ...vehicle,
             hasPlan: plan !== null,
             commitments: rows.length,
-            partial: (whole.commitments.get(vehicle.vehicleId) ?? 0) > rows.length,
             ...every,
-            years: every.years.map((year) => ({ ...year, ahead: year.year > asOfYear })),
+            // A plan year that has not begun is compared with nothing, for every reader of the
+            // route: no shortfall is answered for a year still ahead (item 27).
+            years: every.years.map((year) =>
+              year.year > asOfYear && year.planned !== null
+                ? {
+                    ...year,
+                    difference: null,
+                    shareOfPlan: null,
+                    reason: 'plan_year_ahead' as const,
+                    ahead: true,
+                  }
+                : { ...year, ahead: year.year > asOfYear },
+            ),
             total: toDate.total,
           };
         });
@@ -145,7 +133,6 @@ export class PacingService {
           base: this.config.exposure.base,
           heldNav: held.heldNav,
           activePositions: held.activePositions,
-          partial: whole.activePositions > held.activePositions,
           dimensions,
         },
         calcVersion: CALC_VERSION,

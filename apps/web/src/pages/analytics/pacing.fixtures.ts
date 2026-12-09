@@ -11,7 +11,8 @@ const year = (
   year: y,
   committed,
   planned,
-  difference: planned === null ? null : String(Number(committed) - Number(planned)),
+  // A plan year ahead is answered with no comparison (decision 0033, item 27).
+  difference: planned === null || ahead ? null : String(Number(committed) - Number(planned)),
   shareOfPlan,
   reason,
   ahead,
@@ -32,14 +33,13 @@ export function pacingFixture(overrides: Partial<PacingView> = {}): PacingView {
         currency: 'USD',
         hasPlan: true,
         commitments: 11,
-        partial: false,
         years: [
           year(2014, '34000000', null, null, 'no_plan'),
           year(2015, '56000000', '50000000', '1.12', null),
           year(2016, '31000000', '40000000', '0.775', null),
           year(2018, '100000000', '100000000', '1', null),
           year(2020, '0', '0', null, 'zero_plan'),
-          year(2026, '0', '50000000', '0', null, true),
+          year(2026, '0', '50000000', null, 'plan_year_ahead', true),
         ],
         total: {
           committed: '187000000',
@@ -58,7 +58,6 @@ export function pacingFixture(overrides: Partial<PacingView> = {}): PacingView {
         currency: 'USD',
         hasPlan: false,
         commitments: 2,
-        partial: false,
         years: [
           year(2018, '14000000', null, null, 'no_plan'),
           year(2022, '14000000', null, null, 'no_plan'),
@@ -79,7 +78,6 @@ export function pacingFixture(overrides: Partial<PacingView> = {}): PacingView {
       base: 'held_nav',
       heldNav: '416994954.65',
       activePositions: 15,
-      partial: false,
       dimensions: [
         {
           dimension: 'sector',

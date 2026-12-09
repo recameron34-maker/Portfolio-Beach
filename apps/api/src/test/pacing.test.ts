@@ -99,14 +99,31 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
         });
         expect(vehicle).toMatchObject({
           ...expected,
-          years: expected.years.map((year) => ({ ...year, ahead: year.year > asOfYear })),
+          // A plan year still ahead is compared with nothing, here and for every reader of the route.
+          years: expected.years.map((year) =>
+            year.year > asOfYear && year.planned !== null
+              ? {
+                  ...year,
+                  difference: null,
+                  shareOfPlan: null,
+                  reason: 'plan_year_ahead',
+                  ahead: true,
+                }
+              : { ...year, ahead: year.year > asOfYear },
+          ),
           total: toDate.total,
           commitments: rows.length,
-          partial: false,
         });
         expect(vehicle.hasPlan).toBe(vehicle.vehicleName === PROGRAM);
         if (vehicle.hasPlan) {
-          expect(vehicle.years.some((year) => year.ahead)).toBe(true);
+          const ahead = vehicle.years.filter((year) => year.ahead);
+          expect(ahead.length).toBeGreaterThan(0);
+          for (const year of ahead)
+            expect(year).toMatchObject({
+              difference: null,
+              shareOfPlan: null,
+              reason: 'plan_year_ahead',
+            });
           expect(vehicle.total.plannedYears).toBe(
             vehicle.years.filter((y) => !y.ahead && y.planned !== null).length,
           );
@@ -187,21 +204,36 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
     }
   });
 
-  it('builds the base only from the positions the caller may read and says the figure is partial (SEC-5.3)', async () => {
-    const outside = await pacingFor('viewer.one');
-    const inside = await pacingFor('deal.three');
-    expect(outside.exposure.partial).toBe(true);
-    expect(inside.exposure.partial).toBe(false);
-    expect(outside.exposure.activePositions).toBe(inside.exposure.activePositions - 1);
-    expect(D(outside.exposure.heldNav!).lt(inside.exposure.heldNav!)).toBe(true);
-    // What a reader outside the wall is not shown changes a flag: the figure is theirs, and partial.
+  it('builds the base only from the positions the caller may read, and tells a reader outside a wall nothing a reader inside is not told (SEC-5.3)', async () => {
+    const raw = async (who: string): Promise<{ body: unknown; view: PacingView }> => {
+      const res = await h
+        .http()
+        .get(`/api/v1/analytics/pacing?asOf=${h.dataset.asOf}`)
+        .set('authorization', h.as(who))
+        .expect(200);
+      return { body: res.body, view: pacingView.parse(res.body) };
+    };
+    const outside = await raw('viewer.one');
+    const inside = await raw('deal.three');
+    expect(outside.view.exposure.activePositions).toBe(inside.view.exposure.activePositions - 1);
+    expect(D(outside.view.exposure.heldNav!).lt(inside.view.exposure.heldNav!)).toBe(true);
+    // What a reader outside the wall is not shown changes a flag: the figure is the reader's own.
     const flagged = (view: PacingView): number =>
       view.exposure.dimensions.find((d) => d.dimension === 'geography')!.outOfRange;
-    expect(flagged(outside)).not.toBe(flagged(inside));
-    // Partial is said and nothing more: no count, amount, name or id of what is left out.
-    expect(Object.keys(outside.exposure).sort()).toEqual(
-      ['activePositions', 'base', 'dimensions', 'heldNav', 'partial'].sort(),
-    );
+    expect(flagged(outside.view)).not.toBe(flagged(inside.view));
+    // A wall never reveals that a record exists: the answer outside has the keys of the answer
+    // inside and no mark of what is left out, on this date or an earlier one.
+    const keysOf = (body: unknown): string[] =>
+      Object.keys((body as { exposure: Record<string, unknown> }).exposure).sort();
+    expect(keysOf(outside.body)).toEqual(['activePositions', 'base', 'dimensions', 'heldNav']);
+    expect(keysOf(outside.body)).toEqual(keysOf(inside.body));
+    expect(JSON.stringify(outside.body)).not.toContain('partial');
+    const earlier = await h
+      .http()
+      .get('/api/v1/analytics/pacing?asOf=2020-12-31')
+      .set('authorization', h.as('viewer.one'))
+      .expect(200);
+    expect(JSON.stringify(earlier.body)).not.toContain('partial');
   });
 });
 
@@ -238,7 +270,7 @@ describe('GET /analytics/pacing when a commitment sits behind a wall', () => {
     await h.close();
   });
 
-  it('leaves the commitment out of every figure and marks the vehicle partial, for every caller outside the wall', async () => {
+  it('leaves the commitment out of every figure and says nothing of it, for every caller outside the wall (SEC-5.3)', async () => {
     for (const who of ['viewer.one', 'ops.one']) {
       const res = await h
         .http()
@@ -250,8 +282,7 @@ describe('GET /analytics/pacing when a commitment sits behind a wall', () => {
       const all = h.dataset.commitments.filter(
         (c) => h.dataset.vehicles.find((v) => v.id === c.vehicleId)?.name === PROGRAM,
       );
-      expect(program.partial, who).toBe(true);
-      expect(program.commitments).toBe(all.length - 1);
+      expect(program.commitments, who).toBe(all.length - 1);
       const whole = all.reduce((sum, c) => sum.plus(c.amount), D('0'));
       expect(
         D(program.committedAllYears)
@@ -259,9 +290,48 @@ describe('GET /analytics/pacing when a commitment sits behind a wall', () => {
           .eq(whole.minus(hidden.amount)),
       ).toBe(true);
       expect(JSON.stringify(res.body)).not.toContain(hidden.id);
-      // A client's account the caller reads whole is not partial.
-      for (const other of view.vehicles.filter((v) => v.vehicleName !== PROGRAM))
-        expect(other.partial).toBe(false);
+      // No mark of what is left out: a reader outside the wall is not told a record exists.
+      expect(JSON.stringify(res.body)).not.toContain('partial');
+    }
+  });
+
+  it('gives the plan of a vehicle only to a reader who reads a commitment of it or is entitled to every client (SEC-5.2)', async () => {
+    const empty = h.dataset.vehicles.find(
+      (v) => !h.dataset.commitments.some((c) => c.vehicleId === v.id),
+    )!;
+    const plans = h.runtime.pacing.plans;
+    plans.push(
+      { vehicle: ACCOUNT, currency: 'USD', years: { '2019': '7000000.00', '2021': '9000000.00' } },
+      { vehicle: empty.name, currency: 'USD', years: { '2020': '5000000.00' } },
+    );
+    try {
+      const read = async (who: string): Promise<{ text: string; view: PacingView }> => {
+        const res = await h
+          .http()
+          .get(`/api/v1/analytics/pacing?asOf=${h.dataset.asOf}`)
+          .set('authorization', h.as(who))
+          .expect(200);
+        return { text: JSON.stringify(res.body), view: pacingView.parse(res.body) };
+      };
+      // A viewer is entitled to no client: neither the account nor its plan is given, and a
+      // planned vehicle the viewer reads nothing of is not listed with a zero it cannot prove.
+      const viewer = await read('viewer.one');
+      expect(viewer.view.vehicles.map((v) => v.vehicleName)).toEqual([PROGRAM]);
+      expect(viewer.text).not.toContain(ACCOUNT);
+      expect(viewer.text).not.toContain('7000000');
+      expect(viewer.text).not.toContain(empty.name);
+      // Operations reads every client: the account beside its plan, and the vehicle with a plan
+      // and nothing committed yet, which is wholly under it.
+      const ops = await read('ops.one');
+      const account = ops.view.vehicles.find((v) => v.vehicleName === ACCOUNT)!;
+      expect(account.hasPlan).toBe(true);
+      expect(account.years.find((y) => y.year === 2019)).toMatchObject({ planned: '7000000' });
+      const planned = ops.view.vehicles.find((v) => v.vehicleName === empty.name)!;
+      expect(planned).toMatchObject({ hasPlan: true, commitments: 0 });
+      expect(planned.total).toMatchObject({ committed: '0', planned: '5000000' });
+      expect(D(planned.total.difference!).eq('-5000000')).toBe(true);
+    } finally {
+      plans.splice(-2);
     }
   });
 });

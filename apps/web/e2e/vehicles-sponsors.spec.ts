@@ -182,9 +182,13 @@ test('a viewer reads commitments against plan and exposure against target ranges
   });
   await expect(plan).toBeVisible();
   await expect(plan).toContainText('Plan year ahead');
-  // The viewer is outside one deal's wall: the exposure is built from what the viewer may read,
-  // and the page says so (decision 0033, item 25).
-  await expect(page.getByTestId('pacing-exposure-partial')).toBeVisible();
+  // The viewer is outside one deal's wall: the exposure is built from what the viewer may read.
+  // The page tells every reader so in the same words and marks nothing as left out, because a
+  // wall never reveals that a record exists (SEC-5.3; decision 0033, item 25).
+  await expect(
+    page.getByText('Every figure counts only the commitments and positions you may read.'),
+  ).toBeVisible();
+  await expect(page.getByText(/Partial|not shown to you/)).toHaveCount(0);
   const sector = page.getByRole('table', { name: 'Sector against target ranges' });
   await expect(sector).toContainText('Above range');
   await expect(page.getByTestId('pacing-sector-outside')).toContainText('outside');

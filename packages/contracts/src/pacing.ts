@@ -95,9 +95,13 @@ export function pacingPlanFor(config: PacingConfig, vehicleName: string): Pacing
 /*
  * The pacing view (GET /analytics/pacing): what rules 14.1 and 14.2 answer over the commitments
  * and the held NAV the caller may read, beside the plan and the ranges of config. Actuals against
- * a plan, never a forecast. A figure built from less than the record holds says so (`partial`)
- * and says no more: no count, amount, name or id of what the caller may not read.
+ * a plan, never a forecast. Every figure is the caller's own: nothing in the answer says whether
+ * the record holds more than the caller reads, because a wall never reveals that a record exists
+ * (SEC-5.3). The page says so in words, to every reader alike.
  */
+
+/** Why a year is not compared: the rule's own reasons, and a plan year that has not begun. */
+export const PACING_YEAR_REASONS = [...PACING_REASONS, 'plan_year_ahead'] as const;
 
 /** A year's or a total's figures beside the plan; null is the missing value, and `reason` says why. */
 const pacingFigures = {
@@ -120,15 +124,14 @@ export const pacingVehicle = z.object({
   hasPlan: z.boolean(),
   /** The commitments counted: those of the vehicle the caller may read, made by the date. */
   commitments: z.number().int(),
-  /** The record holds commitments of this vehicle the caller may not read; the figures leave them out. */
-  partial: z.boolean(),
   /** Every year with a commitment or a plan figure, earliest first. */
   years: z.array(
     z.object({
       year: z.number().int(),
       ...pacingFigures,
       committed: decimalString,
-      /** The year is after the year of the as-of date: its plan is not yet to be met, and it is not in the total. */
+      reason: z.enum(PACING_YEAR_REASONS).nullable(),
+      /** The year is after the year of the as-of date: its plan is not yet to be met, it is compared with nothing and it is not in the total. */
       ahead: z.boolean(),
     }),
   ),
@@ -163,15 +166,13 @@ export type PacingExposureLine = z.infer<typeof pacingExposureLine>;
 
 export const pacingView = z.object({
   asOf: isoDate,
-  /** The vehicles with a commitment the caller may read or a plan in config, by name. */
+  /** The vehicles with a commitment the caller may read, and for a caller entitled to every client those with a plan in config, by name. */
   vehicles: z.array(pacingVehicle),
   exposure: z.object({
     base: z.enum(EXPOSURE_BASES),
     /** The base itself: the latest Locked marks of the active positions the caller may read. */
     heldNav: decimalString.nullable(),
     activePositions: z.number().int(),
-    /** The book holds active positions the caller may not read; the base and the shares leave them out. */
-    partial: z.boolean(),
     dimensions: z.array(
       z.object({
         dimension: z.enum(EXPOSURE_DIMENSIONS),

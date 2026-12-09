@@ -1718,6 +1718,12 @@ check(
     pacingProgram.years.every(
       (y) => y.ahead === y.year > Number(pacingOf['viewer.one'].json.asOf.slice(0, 4)),
     ) &&
+    // A year ahead is compared with nothing: no shortfall for a year that has not begun.
+    pacingProgram.years
+      .filter((y) => y.ahead && y.planned !== null)
+      .every(
+        (y) => y.difference === null && y.shareOfPlan === null && y.reason === 'plan_year_ahead',
+      ) &&
     pacingProgram.total.plannedYears ===
       pacingProgram.years.filter((y) => !y.ahead && y.planned !== null).length,
 );
@@ -1739,14 +1745,30 @@ const pacingTiesToExposure = (who) => {
     )
   );
 };
+/** The keys of an answer, at every depth of its objects: the shape a reader is given. */
+const keysDeep = (value) =>
+  Array.isArray(value)
+    ? [...new Set(value.flatMap(keysDeep))].sort()
+    : value !== null && typeof value === 'object'
+      ? [
+          ...new Set(
+            Object.entries(value).flatMap(([key, inner]) => [
+              key,
+              ...keysDeep(inner).map((k) => `${key}.${k}`),
+            ]),
+          ),
+        ].sort()
+      : [];
 check(
-  'pacing: outside the wall the shares are those of the Exposure tab and the figure says it is partial',
-  pacingTiesToExposure('viewer.one') && pacingOf['viewer.one'].json.exposure.partial === true,
+  'pacing: outside the wall the shares are those of the Exposure tab, in the shape a reader inside is given: nothing marks what is left out (SEC-5.3)',
+  pacingTiesToExposure('viewer.one') &&
+    !JSON.stringify(pacingOf['viewer.one'].json).includes('partial') &&
+    JSON.stringify(keysDeep(pacingOf['viewer.one'].json.exposure)) ===
+      JSON.stringify(keysDeep(pacingOf['deal.three'].json.exposure)),
 );
 check(
-  'pacing: inside the wall the base is larger and nothing is partial',
+  'pacing: inside the wall the base is larger',
   pacingTiesToExposure('deal.three') &&
-    pacingOf['deal.three'].json.exposure.partial === false &&
     D(pacingOf['deal.three'].json.exposure.heldNav).gt(
       pacingOf['viewer.one'].json.exposure.heldNav,
     ),

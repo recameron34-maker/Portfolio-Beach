@@ -130,8 +130,8 @@ export function buildPlan(dataset, { dealTypes }) {
           '/api/v1/reports/weekly',
           '/api/v1/commitments',
           // Pacing and targets (M17, decision 0033): recorded for every user like the commitments
-          // and the summary it is built from, so each credential's figures and its `partial` are
-          // the API's own (client entitlement and walls decide) and nothing is worked out here.
+          // and the summary it is built from, so each credential's figures are the API's own
+          // (client entitlement and walls decide) and nothing is worked out here.
           '/api/v1/analytics/pacing',
           '/api/v1/clients',
         ],

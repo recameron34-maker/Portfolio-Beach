@@ -8,7 +8,6 @@ import {
   Badge,
   Card,
   EmptyState,
-  Notice,
   NumCell,
   PageContext,
   PageSkeleton,
@@ -47,7 +46,7 @@ type PlanFigures = Pick<PacingYear, 'planned' | 'difference' | 'reason'>;
 const isZero = (figure: string): boolean => !/[1-9]/.test(figure);
 
 /** Where the committed figure stands against the plan, read from the sign of the API's difference. */
-function planFlag(figures: PlanFigures, vehicle: PacingVehicle, ahead: boolean): Flag {
+function planFlag(figures: PlanFigures, vehicle: PacingVehicle): Flag {
   if (figures.reason === 'plan_in_another_currency')
     return { text: 'Plan in another currency', tone: null };
   if (figures.reason === 'no_plan')
@@ -55,7 +54,8 @@ function planFlag(figures: PlanFigures, vehicle: PacingVehicle, ahead: boolean):
       text: vehicle.hasPlan ? 'No plan for this year' : 'No plan for this vehicle',
       tone: null,
     };
-  if (ahead) return { text: 'Plan year ahead', tone: null };
+  // A plan year that has not begun: the API answers no comparison for it (decision 0033).
+  if (figures.reason === 'plan_year_ahead') return { text: 'Plan year ahead', tone: null };
   const difference = figures.difference ?? '0';
   if (isZero(difference))
     return figures.reason === 'zero_plan'
@@ -136,12 +136,10 @@ function PlanRow({
   label,
   figures,
   vehicle,
-  ahead,
 }: {
   label: string;
   figures: Omit<PacingYear, 'year' | 'ahead' | 'committed'> & { committed: string | null };
   vehicle: PacingVehicle;
-  ahead: boolean;
 }): ReactNode {
   const money = (value: string | null): string => formatMoneyMIn(value, vehicle.currency);
   return (
@@ -149,10 +147,9 @@ function PlanRow({
       <th scope="row">{label}</th>
       <NumCell>{money(figures.committed)}</NumCell>
       <NumCell>{money(figures.planned)}</NumCell>
-      {/* A plan year that has not begun is compared with nothing (decision 0033). */}
-      <NumCell>{ahead ? MISSING : withSign(money(figures.difference))}</NumCell>
-      <NumCell>{ahead ? MISSING : formatPct(figures.shareOfPlan)}</NumCell>
-      <FlagCell flag={planFlag(figures, vehicle, ahead)} />
+      <NumCell>{withSign(money(figures.difference))}</NumCell>
+      <NumCell>{formatPct(figures.shareOfPlan)}</NumCell>
+      <FlagCell flag={planFlag(figures, vehicle)} />
     </tr>
   );
 }
@@ -168,12 +165,6 @@ function VehicleCard({ vehicle }: { vehicle: PacingVehicle }): ReactNode {
       >
         {vehicle.vehicleName}
       </SectionHeader>
-      {vehicle.partial ? (
-        <Notice tone="watch" testId="pacing-partial">
-          Partial: the record holds commitments of this vehicle that are not shown to you. These
-          figures count only the commitments you may read.
-        </Notice>
-      ) : null}
       {vehicle.years.length === 0 ? (
         <EmptyState
           title="No commitment in a vintage year"
@@ -199,13 +190,12 @@ function VehicleCard({ vehicle }: { vehicle: PacingVehicle }): ReactNode {
                   label={String(year.year)}
                   figures={year}
                   vehicle={vehicle}
-                  ahead={year.ahead}
                 />
               ))}
             </tbody>
             {total.plannedYears > 0 ? (
               <tfoot>
-                <PlanRow label="Total to date" figures={total} vehicle={vehicle} ahead={false} />
+                <PlanRow label="Total to date" figures={total} vehicle={vehicle} />
               </tfoot>
             ) : null}
           </table>
@@ -322,7 +312,7 @@ export function PacingTab(): ReactNode {
           `Held NAV ${formatMoneyM(exposure.heldNav)}`,
           'Locked marks only',
         ]}
-        note="Actuals against plan, not a forecast: what is committed and held on this date, beside the plan and the target ranges. Nothing here projects a call, a distribution or a NAV."
+        note="Actuals against plan, not a forecast: what is committed and held on this date, beside the plan and the target ranges. Nothing here projects a call, a distribution or a NAV. Every figure counts only the commitments and positions you may read."
       />
       {view.vehicles.length === 0 ? (
         <Card>
@@ -334,12 +324,6 @@ export function PacingTab(): ReactNode {
       ) : (
         view.vehicles.map((vehicle) => <VehicleCard key={vehicle.vehicleId} vehicle={vehicle} />)
       )}
-      {exposure.partial ? (
-        <Notice tone="watch" testId="pacing-exposure-partial">
-          Partial: the book holds active positions that are not shown to you. The base, the shares
-          and the flags count only the positions you may read.
-        </Notice>
-      ) : null}
       {exposure.heldNav === null || exposure.dimensions.length === 0 ? (
         <Card>
           <EmptyState
