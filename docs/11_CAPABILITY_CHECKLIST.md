@@ -96,7 +96,7 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 |---|---|---|---|
 | G1 | Zero-entry email capture with AI summary (own mailbox) | M6 | N |
 | G2 | Sent items and meeting capture | M6 | N |
-| G3 | Relationship score, warm paths, Sponsor 360 | M6 | P (Sponsor 360 on firm-side data: funds, aliases, positions, commitments; contacts, interactions and the score arrive with M6) |
+| G3 | Relationship score, warm paths, Sponsor 360 | M6 | P (Sponsor 360: funds, aliases, positions, commitments, and since issue 41 the contacts and the interaction timeline with draft summaries, also in brief on a deal; the score, warm paths, cooling alerts and a capture button are not built) |
 | G4 | **New:** GP coverage map with delegates during leave | M18 | N |
 | G5 | **New:** AGM calendar, RSVP, travel-by date, attendees | M18 | N |
 | G6 | **New:** AGM notes agent (statements about the GP, not a recap) | M18 | N |

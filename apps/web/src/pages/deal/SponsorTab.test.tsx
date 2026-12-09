@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
+import type { SponsorContactList, SponsorInteractionPage } from '@pb/contracts';
 import { ID } from '../../test/fixtures.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import { DEAL_PATHS, dealDetailFixture, sponsorDetailFixture } from '../../test/fixtures-deal.js';
 import { renderWithQuery } from '../../test/render.js';
+import { RELATIONSHIPS_LATER } from '../sponsors/Relationships.js';
 import { SponsorTab } from './SponsorTab.js';
 
 vi.mock('@tanstack/react-router', async () => {
@@ -13,6 +15,34 @@ vi.mock('@tanstack/react-router', async () => {
 });
 
 const EM_DASH = String.fromCharCode(0x2014);
+
+/** One made-up contact of the sponsor and one captured message with that contact. */
+const CONTACTS: SponsorContactList = {
+  items: [
+    {
+      id: '7e1a0000-0000-4000-8000-000000000001',
+      fullName: 'Ines Halloran',
+      title: 'Managing Partner',
+      email: 'ines.halloran@kelpwood.example',
+      interactions: 1,
+      lastInteractionAt: '2025-06-12T14:00:00.000Z',
+    },
+  ],
+};
+const INTERACTIONS: SponsorInteractionPage = {
+  items: [
+    {
+      id: '7e1a0000-0000-4000-8000-000000000011',
+      type: 'email',
+      occurredAt: '2025-06-12T14:00:00.000Z',
+      aiSummary: 'The sponsor confirmed the timing of the fund close.',
+      contacts: [{ id: '7e1a0000-0000-4000-8000-000000000001', fullName: 'Ines Halloran' }],
+      colleagues: ['Dana Whitlock'],
+      capturedBy: 'Dana Whitlock',
+    },
+  ],
+  nextCursor: null,
+};
 
 describe('sponsor and contacts tab', () => {
   afterEach(() => {
@@ -24,6 +54,8 @@ describe('sponsor and contacts tab', () => {
     mockApi({
       [DEAL_PATHS.detail]: ok(dealDetailFixture()),
       [DEAL_PATHS.sponsor]: ok(sponsorDetailFixture()),
+      [`${DEAL_PATHS.sponsor}/contacts`]: ok(CONTACTS),
+      [`${DEAL_PATHS.sponsor}/interactions`]: ok(INTERACTIONS),
     });
     renderWithQuery(<SponsorTab />);
 
@@ -74,11 +106,22 @@ describe('sponsor and contacts tab', () => {
     expect(items[1]).toHaveTextContent('Beach CV Opportunities ICv single asset');
     expect(funds.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // Contacts are one muted line, not a section of their own.
-    const contacts = screen.getByTestId('deal-contacts');
-    expect(contacts.tagName).toBe('P');
-    expect(contacts).toHaveTextContent('Contacts and interactions are not built yet');
-    expect(contacts).toHaveTextContent('Relationship score, warm paths and coverage');
+    // The sponsor's people and the latest interactions with them, in brief, before the funds.
+    const relationship = screen.getByTestId('sponsor-relationship');
+    const people = await within(relationship).findByRole('table', { name: 'Contacts' });
+    expect(within(people).getAllByRole('row')[1]).toHaveTextContent(
+      'Ines HalloranManaging PartnerJun 12, 2025',
+    );
+    const latest = await within(relationship).findByRole('list', { name: 'Latest interactions' });
+    expect(within(latest).getByRole('listitem')).toHaveTextContent(
+      'Ines Halloran, with Dana Whitlock',
+    );
+    expect(within(latest).getByText('AI draft')).toBeInTheDocument();
+    expect(relationship).toHaveTextContent(RELATIONSHIPS_LATER);
+    expect(
+      relationship.compareDocumentPosition(funds) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain('not built yet');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
@@ -94,14 +137,14 @@ describe('sponsor and contacts tab', () => {
     expect(await screen.findByText('No other positions with this sponsor')).toBeInTheDocument();
   });
 
-  it('degrades a 501 to the not-built wording and keeps the contacts note', async () => {
+  it('degrades a 501 to the not-built wording, with no contacts section for a sponsor that did not load', async () => {
     mockApi({
       [DEAL_PATHS.detail]: ok(dealDetailFixture()),
       [DEAL_PATHS.sponsor]: failing(501, DEAL_PATHS.sponsor),
     });
     renderWithQuery(<SponsorTab />);
     expect(await screen.findByText('The sponsor: not available yet')).toBeInTheDocument();
-    expect(screen.getByTestId('deal-contacts')).toBeInTheDocument();
+    expect(screen.queryByTestId('sponsor-relationship')).not.toBeInTheDocument();
     expect(screen.queryByTestId('error-state')).not.toBeInTheDocument();
   });
 

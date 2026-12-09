@@ -121,11 +121,52 @@ test('a sponsor opens from the Sponsors list', async ({ page }) => {
   await expect(page.getByRole('group', { name: 'NAV by position' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Funds' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Our positions' })).toBeVisible();
+  // Contacts are personal data: a viewer is told who reads them, and sees none.
+  await expect(page.getByTestId('sponsor-relationship')).toContainText(
+    'Contacts and interactions: not visible to your role',
+  );
+  await expect(page.getByRole('table', { name: 'Contacts' })).toHaveCount(0);
   await page
     .getByRole('navigation', { name: 'Breadcrumb' })
     .getByRole('link', { name: 'Sponsors', exact: true })
     .click();
   await expect(page.getByRole('table', { name: 'Sponsors' })).toBeVisible();
+});
+
+test('the deal team reads the contacts and the interaction timeline of a sponsor', async ({
+  page,
+}) => {
+  const sponsor = busiestSponsor();
+  const contacts = (full.contacts ?? []).filter((c) => c.sponsorId === sponsor.id);
+  const interactions = (full.interactions ?? [])
+    .filter((i) => i.sponsorId === sponsor.id)
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
+  expect(contacts.length, 'the seed gives the sponsor contacts').toBeGreaterThan(0);
+  expect(interactions.length, 'the seed gives the sponsor a history').toBeGreaterThan(0);
+  await signInAs(page, 'deal.one', d);
+  await page.goto(`/sponsors/${sponsor.id}`);
+  const people = page.getByRole('table', { name: 'Contacts' });
+  await expect(people.getByRole('row')).toHaveCount(contacts.length + 1);
+  for (const c of contacts) await expect(people).toContainText(c.fullName);
+  const entries = page.getByRole('list', { name: 'Interactions' }).getByRole('listitem');
+  await expect(entries).toHaveCount(interactions.length);
+  // Newest first, each summary a draft, and what M6 still owes said once under them.
+  await expect(entries.first()).toContainText(interactions[0]!.aiSummary ?? '');
+  await expect(entries.first()).toContainText('AI draft');
+  await expect(page.getByTestId('sponsor-relationship-later')).toHaveCount(1);
+  await expect(page.getByText('Not built yet')).toHaveCount(0);
+
+  // The same people in brief on a deal with this sponsor.
+  const position = full.investments.find((i) => i.sponsorId === sponsor.id && i.isActive);
+  if (position === undefined) throw new Error('the busiest sponsor has no active position');
+  await page.goto(`/portfolio/${position.id}/sponsor`);
+  const brief = page.getByTestId('sponsor-relationship');
+  await expect(brief.getByRole('table', { name: 'Contacts' }).getByRole('row')).toHaveCount(
+    contacts.length + 1,
+  );
+  await expect(
+    brief.getByRole('list', { name: 'Latest interactions' }).getByRole('listitem'),
+  ).toHaveCount(Math.min(3, interactions.length));
 });
 
 test('vehicles and sponsors pages @a11y', async ({ page }) => {

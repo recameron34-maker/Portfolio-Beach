@@ -111,3 +111,37 @@ does not confirm the wall. No client data is read, so client entitlement does no
 3. api: the capture service (opt in, opt out, capture, remove) with the rule tests; the decision
    record (`docs/decisions`, "contacts and interactions").
 4. Part 2: contract routes, API controller, Sponsors page section, Sponsor tab, preview routes.
+
+## 7. Part 2 as built: the read side and the pages
+
+Routes (`packages/contracts`, tag `relationships`; `apps/api/src/relationships/relationships.*`):
+
+| Route | Answers |
+|---|---|
+| `GET /api/v1/sponsors/{id}/contacts` | The contacts by name, each with the count and the latest date of its interactions |
+| `GET /api/v1/sponsors/{id}/interactions` | The interactions newest first, paged on (occurred at, id): type, date, the draft summary, the contacts and the colleagues on it, and whose mailbox it came from |
+
+Both are read by the deal team, approvers, operations and the auditor; every other role is
+answered 403 (section 3, SEC-5.4). A sponsor behind a wall, an unknown id and a malformed id are
+the same 404 (SEC-5.3). The subject hash, the message id and the lineage columns never leave the
+API; a removed interaction is in no list and no counter. The reads are not audited: the data is
+confidential, not Restricted (SEC-11.1), and the open of the sponsor already is.
+
+Pages: `apps/web/src/pages/sponsors/Relationships.tsx` shows both lists in full on the Sponsors
+page and in brief (contacts, the latest three interactions) on the deal's Sponsor tab. Each
+summary carries the "AI draft" mark of docs/06. A role answered 403 is told once who reads the
+data. What M6 still owes (the score, warm paths, cooling alerts, coverage) is one line under the
+lists. The preview records both routes for every user (`apps/web/scripts/preview-plan.mjs`), so
+each credential replays the API's own 200, 403 or 404.
+
+Decisions of part 2:
+- No command route in this slice: capture, the opt-in and removal stay service methods with
+  their own tests. Reason: the preview answers a command only through code it shares with the
+  API, and the capture rules live in the API service; a button that the preview could not answer
+  the same way would break that rule. Next: move the rules of `capture` that need no database
+  into a shared module, then add `POST /relationships/capture`, the opt-in routes and the
+  removal, and simulate them in `apps/web/src/preview/routes`.
+- Two lists, not one combined read. Reason: the timeline pages, the contacts do not.
+- The counters are counted on read, not stored. Reason: one source, and removal needs no upkeep.
+- The email address shows on the Sponsors page and not on a deal. Reason: the deal tab is a
+  brief; the address is one click away for the same readers.
