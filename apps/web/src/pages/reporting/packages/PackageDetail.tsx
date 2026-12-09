@@ -47,6 +47,7 @@ import {
   endNavCell,
   entityWords,
   explanationRows,
+  fileVehicleName,
   findingResult,
   findingValue,
   footnoteSentence,
@@ -174,8 +175,9 @@ function ReleaseGateCard({
 
 /**
  * The files of the package's approval (decision 0031, D10): made once, when it is approved, and
- * never changed. Before that the card says when the file is made; for a package that can have
- * none it says why.
+ * never changed: its workbook, and a Word document for each vehicle, named by the vehicle as the
+ * package's own content names it. Before that the card says when the file is made; for a package
+ * that can have none it says why.
  */
 function FilesCard({ detail, log }: { detail: ReportPackageDetail; log: ActionLog }): ReactNode {
   const none = noFileWords(detail);
@@ -188,7 +190,8 @@ function FilesCard({ detail, log }: { detail: ReportPackageDetail; log: ActionLo
         <KeptFiles
           ownerId={detail.id}
           files={detail.files}
-          read={(file) => fetchPackageFile(detail.id, file.code)}
+          about={(file) => fileVehicleName(detail.content, file.vehicleRef)}
+          read={(file) => fetchPackageFile(detail.id, file)}
           log={log}
         />
       )}

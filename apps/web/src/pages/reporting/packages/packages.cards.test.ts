@@ -331,7 +331,7 @@ describe('the words of the Files card', () => {
   it('says when the file is made until the approval, and never that a file is still to come after it', () => {
     expect(noFileWords({ fileRefusal: null, contentHash: null })).toEqual({
       title: 'No file yet',
-      detail: 'The file is made when the package is approved.',
+      detail: 'The files are made when the package is approved.',
     });
     expect(noFileWords({ fileRefusal: null, contentHash: 'a'.repeat(64) })).toEqual({
       title: 'No file',

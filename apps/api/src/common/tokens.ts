@@ -18,7 +18,7 @@ export const DILIGENCE_TEMPLATES = 'PB_DILIGENCE_TEMPLATES';
 export const PACING_CONFIG = 'PB_PACING_CONFIG';
 /** config/report_templates.json, parsed and linted at startup (ReportTemplates from @pb/contracts; decision 0031, D6). */
 export const REPORT_TEMPLATES = 'PB_REPORT_TEMPLATES';
-/** The renderer of a package's files, made at startup from config (PackageFileRenderer of @pb/report-engine; decision 0031, D1 and D5). */
+/** The renderer of a package's files, made at startup from config (PackageFilesRenderer of @pb/report-engine; decision 0031, D1 and D5). */
 export const PACKAGE_FILE_RENDERER = 'PB_PACKAGE_FILE_RENDERER';
 /** The renderer of a weekly issue's files, made at startup from the same config (WeeklyFileRenderer of @pb/report-engine; decision 0031, D29). */
 export const WEEKLY_FILE_RENDERER = 'PB_WEEKLY_FILE_RENDERER';

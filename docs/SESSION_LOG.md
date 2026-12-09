@@ -2279,6 +2279,41 @@ Built by the build workflow on `pb/37-weekly-files` from `docs/handoff/spec-repo
 - The pull request adds about 9,600 lines (about 3,900 of code, 3,000 of tests, 2,600 of snapshots, fixtures and the template file), far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
 - The demo artifact is Version 27, from `main` at `cbcfb35`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
 
+### Session 25 (2026-12-09): report files, Group D, slices S20 to S23: a Word document per vehicle and a summary deck for an approved package (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-word-and-deck` from `docs/handoff/spec-report-files.md`, one builder a slice, then one adversarial review, its fixes and this close, with `pb/37-weekly-files` and then `main` at `e2a1003` merged in (`157d841`). Synthetic data only.
+
+**What changed, slice by slice**
+
+- S20 (`b502cee`, `bd5fe35`, `363cf8f`, `7c4ec59`): `@pb/docx`, a Word writer and layout reader with no dependency, on the zip and XML layer of `@pb/xlsx`.
+- S22 (`e09c6a1`, `2a6c3aa`, `ea85e0a`, `a02e7d7`, `4e46a2a`): `@pb/pptx`, a deck writer and layout reader on the same layer; a grid of text boxes stands in for a table (D22).
+- S21 (`f2cdc0f`, `2ab8dc2`, `41b28e8`, `09aace4`, `1dd469e`): migration 0031; one document per vehicle kept at approval beside the workbook, served by the one file route and listed on the one Files card with Download and Look inside, in the API and the preview.
+- S23 (`7ccc497`, `f97b274`, `8edce58`, `146c22d`): the summary deck in the brand's colours, made and kept at approval; Look inside draws its slides at scale.
+
+**The review's findings** (one adversarial review; no blocking finding)
+
+- Should fix, real, fixed (`b4df8dd`): a document broke a figure from 100 million up across two lines of its cell. A figure is now measured in Helvetica (Arial's metrics) at the cell's size, and one wider than its column refuses the approval with the 422 that names the place.
+- Minor, real, not taken: the deck cuts words by a count of characters, so a long name in capitals can wrap onto the row below. A measured cut is more than a few lines (Open).
+- Minor, real, fixed (`8e44b2d`): a line with no End NAV drew the empty frame of a zero; it now draws neither bar nor frame.
+- Minor, real, fixed (`ce7a9e8`): a read of an approved package that kept no file could fail on a render; it now tells no reason instead (tested through the preview's read; the API has the same catch).
+- Minor, latent, fixed (`ce7a9e8`): the API lists file codes in the C collation, as the preview does.
+- Minor, real, fixed (`463fd9f`): two sentences of the Files card now speak of the files in the plural.
+- Found by the gates (`a501a63`): the readiness test's list of templates lacked the document and the deck.
+
+**Gates, on the final code**
+
+- `pnpm typecheck` and `pnpm lint` clean. `pnpm exec vitest run`: 356 files, 7,248 passed and 1 failed (`api.test.ts`: a random request id held the digits the test searches for; fixed in `8c069bb`, and the file then passed alone, 26 tests).
+- `pnpm test:rls` 2,244 passed; `pnpm test:workflows` 397 passed; `pnpm check:classification` OK, 1,124 columns; `pnpm openapi:generate` 102 paths, the tree clean after it.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 260 passed, 0 failed, 0 skipped. `e2e/report-packages.spec.ts`: 1 passed. `bash scripts/check-style.sh` OK over 1,463 files; `pnpm check:employer-data` OK over 1,464.
+- Not run: `pnpm test:calc` (`packages/calc` did not change), the whole browser suite, `pnpm check:dependencies` (no dependency changed) and `pnpm check:infra`.
+
+**Open**
+
+- The deck's cut of words (above). A money column of the document holds up to 99,999,999.99; a larger figure refuses the approval until a template version widens it.
+- S24 to S26, groups B, C, E, F, H and I, and S38 are not built.
+- The pull request adds about 9,200 hand-written lines (about 5,100 of code, 4,000 of tests) and 2,000 of snapshots, fixtures and the template file, far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
+- The demo artifact is Version 28, from `main` at `e2a1003`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
+
 ### Session 26 (2026-12-09): issue 48, the demo walked as a visitor sees it, one fix (branch `pb/48-demo-walk`)
 
 The walk signed in as every persona at 1440 and 390 pixels on the preview built from `main` at `e2a1003` (Session 25 is on `pb/37-word-and-deck`, so this entry takes 26). One adversarial review followed; its findings and what was done:
