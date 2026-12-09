@@ -1,5 +1,12 @@
+import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
-import { isQuarterEnd } from '@pb/calc';
+import templatesConfig from '../../../../../config/report_templates.json';
+import {
+  addMonths,
+  containingQuarterEnd,
+  isQuarterEnd,
+  latestQuarterEndOnOrBefore,
+} from '@pb/calc';
 import {
   canonicalJson,
   clientList,
@@ -7,16 +14,37 @@ import {
   reportPackageCommandBody,
   reportPackageContent,
   reportPackageCreateBody,
+  reportTemplates,
   seesAllClients,
 } from '@pb/contracts';
 import type {
+  ClientList,
   QaFindingRow,
+  ReportFileRefusal,
   ReportPackageDetail,
   ReportPackageList,
   ReportPackageRow,
 } from '@pb/contracts';
-import { buildPackageSnapshot, qaPassed, runReportQa, snapshotRequestOf } from '@pb/report-engine';
-import type { PositionSource, QaSettings } from '@pb/report-engine';
+import {
+  FileNotWritableError,
+  buildPackageContent,
+  fileLockOf,
+  fileRefusalOf,
+  lintTemplates,
+  packageFileRenderer,
+  parseFileMaxBytes,
+  parsePackageNotes,
+  qaPassed,
+  runReportQa,
+} from '@pb/report-engine';
+import type {
+  PackageContent,
+  PackageFileRenderer,
+  PackageNotes,
+  PositionSource,
+  QaSettings,
+  ReportTemplateFile,
+} from '@pb/report-engine';
 import {
   attempt,
   packageCommandRecord,
@@ -26,11 +54,13 @@ import {
 import type { ReportingPackageCommand } from '@pb/workflows';
 import { sha256Hex, subtleCrypto } from '../hash.js';
 import { versionsNow } from '../overlay.js';
-import { jsonResponse, problem, workflowProblem } from '../problems.js';
+import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
 import { ensureValuations } from '../state.js';
-import type { SimActor, SimReportPackage } from '../state.js';
+import type { SimActor, SimReportFile, SimReportPackage } from '../state.js';
+import type { PreviewBook } from '../book.js';
 import {
   SYSTEM_ACTOR,
+  actorFor,
   byText,
   canOpen,
   defineSimRoute,
@@ -43,28 +73,42 @@ import type { SimContext, SimRequest } from './common.js';
 /*
  * Reporting packages in the static preview (docs/04 M14, docs/18 section 5, docs/08 section 7,
  * decision 0024), the way apps/api/src/packages/packages.service.ts serves them. Nothing is
- * recorded: the synthetic book seeds no package, so the session holds only the packages investor
- * relations start in it, and a reload or a reset forgets them.
+ * recorded: the synthetic book seeds no package, so the session holds the package the area opens
+ * on, which the simulation makes with its own commands (the end of this file), and the packages
+ * investor relations start in it; a reload or a reset forgets them and makes the first again.
  *
  * A package is client data. The roles of the contract read it (the dispatcher's guard), each
  * within the clients it reads: the roles that read every client, and investor relations
  * entitled to the client. Anything else is 404, never 403, so nothing says a package exists.
  *
- * Generating builds the snapshot the API builds, by the same shared rule (snapshotRequestOf and
- * buildPackageSnapshot of @pb/report-engine), from what the acting credential's own recordings
- * hold: the client's commitments in its recorded client list, and the one-pager of every
- * position it may open. The marks are the versions as they stand in this session, so a mark
+ * Generating writes the content the API writes, by the same shared rule (buildPackageContent of
+ * @pb/report-engine), from what the acting credential's own recordings hold: the client's
+ * commitments in its recorded client list, and the one-pager of every position it may open,
+ * with the names on it. The sentences of the notes are those of config/definitions.json, the
+ * block the API reads (decision 0031, D7). The marks are the versions as they stand in this session, so a mark
  * locked here counts and one reopened here no longer does, each for the quarter it reports for
  * by the tolerance the API reads; the flows are the recorded ones. The
  * QA rules then run over the snapshot and the system step states the outcome (qaPass or qaFail),
  * never the caller. Every command runs through reportingPackageMachine, and everything that can
  * refuse comes before the first change.
+ *
+ * An approval keeps the package's file as the API's does (decision 0031, D10 and D13): the
+ * shared renderer, made with the size limit and the placeholder of config, renders it in the
+ * browser from the content, the template the content names and the lock, and the session holds
+ * the bytes. Nothing is added to the recorded files. The file route answers those bytes to
+ * whoever reads the package.
+ *
+ * A package is read by whoever reads its client and every position in it (decision 0031, D11):
+ * a package that holds a position behind a wall the reader is outside is 404 with its file, by
+ * the rule the other simulated routes ask a wall with (canOpen).
  */
 
 const NOT_FOUND = 'Reporting package not found';
+const FILE_NOT_FOUND = 'Report file not found';
 const CLIENT_NOT_FOUND = 'Client not found';
 const EXPLANATION_NOT_HELD = 'An explanation names a position the package does not hold';
 const CLIENTS_PATH = '/api/v1/clients';
+const PACKAGES_PATH = '/api/v1/report-packages';
 
 const notFound = (instance: string): Response =>
   problem(404, 'not-found', NOT_FOUND, { instance, simulated: true });
@@ -108,13 +152,86 @@ export function previewPeriodEndToleranceDays(): number {
   return days;
 }
 
+let notesCache: PackageNotes | null = null;
+/**
+ * The sentence of each note a package may cite (`reporting.packageNotes`, the block the API
+ * reads). A missing or malformed block throws, naming the key; no default stands in for it.
+ */
+export function previewPackageNotes(): PackageNotes {
+  notesCache ??= parsePackageNotes(
+    (definitions as { reporting?: { packageNotes?: unknown } }).reporting?.packageNotes,
+  );
+  return notesCache;
+}
+
+let templatesCache: ReportTemplateFile | null = null;
+/**
+ * config/report_templates.json as the API loads it at start: read against its contract, then
+ * linted (decision 0031, D6). A file with a problem throws, naming where; none is used.
+ */
+export function previewReportTemplates(): ReportTemplateFile {
+  if (templatesCache === null) {
+    const file = reportTemplates.parse(templatesConfig);
+    const problems = lintTemplates(file);
+    if (problems.length > 0)
+      throw new Error(`config/report_templates.json: ${problems.join('; ')}`);
+    templatesCache = file;
+  }
+  return templatesCache;
+}
+
+let rendererCache: PackageFileRenderer | null = null;
+/**
+ * The renderer as the API makes it at start (apps/api/src/composition.ts): the size limit of
+ * `reporting.fileMaxBytes` and the missing-value placeholder of config/brand.json. A missing or
+ * malformed key throws, naming it; no default stands in for it.
+ */
+export function previewFileRenderer(): PackageFileRenderer {
+  if (rendererCache === null) {
+    const maxBytes = parseFileMaxBytes(
+      (definitions as { reporting?: { fileMaxBytes?: unknown } }).reporting?.fileMaxBytes,
+    );
+    const missing: unknown = (brand as { missingValue?: unknown }).missingValue;
+    if (typeof missing !== 'string' || missing.trim() === '')
+      throw new Error('config/brand.json: missingValue is missing or empty');
+    rendererCache = packageFileRenderer({ maxBytes, missing });
+  }
+  return rendererCache;
+}
+
 /** Whether the actor is entitled to the client; a reader whose entitlements are not known is entitled to none. */
 const entitled = (actor: SimActor, clientId: string): boolean =>
   (actor.clientIds ?? []).includes(clientId);
 
-/** Who reads a package (the select policy of rpt.package): the roles that read every client, and whoever is entitled to its client. */
-const visibleTo = (actor: SimActor, sim: SimReportPackage): boolean =>
-  seesAllClients(actor.roles) || entitled(actor, sim.client.id);
+/**
+ * Whether the credential reads every position the package's content holds (the wall half of the
+ * select policy, pb.content_lines_visible): each line's position, and each position its prior
+ * release is keyed by, is one it may open. A number
+ * the book and the session do not know is not readable. A package with no content holds none.
+ */
+function linesVisible(ctx: SimContext, credential: string, sim: SimReportPackage): boolean {
+  // The lines, and the positions the prior release is keyed by: one may no longer be a line.
+  const refs = [
+    ...(sim.content?.lines ?? []).map((line) => line.ref),
+    ...Object.keys(sim.content?.priorRelease?.endNav ?? {}),
+  ];
+  if (refs.length === 0) return true;
+  const idOf = new Map<string, string>();
+  for (const inv of ctx.book?.investments ?? []) idOf.set(inv.investmentNumber, inv.id);
+  for (const [id, created] of ctx.state.investments) idOf.set(created.detail.investmentNumber, id);
+  return refs.every((ref) => {
+    const id = idOf.get(ref);
+    return id !== undefined && canOpen(ctx, credential, id);
+  });
+}
+
+/**
+ * Who reads a package (the select policy of rpt.package): the roles that read every client and
+ * whoever is entitled to its client, each only when they read every position in it.
+ */
+const visibleTo = (ctx: SimContext, req: SimRequest<unknown>, sim: SimReportPackage): boolean =>
+  (seesAllClients(req.actor.roles) || entitled(req.actor, sim.client.id)) &&
+  linesVisible(ctx, req.credential, sim);
 
 /**
  * Who may move a package. Its update policy first: investor relations entitled to its client,
@@ -149,14 +266,78 @@ function qaOf(sim: Pick<SimReportPackage, 'findings'>): ReportPackageRow['qa'] {
   };
 }
 
-/** The detail of the contract: the package as the session holds it, less what only the machine reads. */
+/**
+ * Why a package has no file, or null when it has one or may still get one, as the API tells it
+ * (fileRefusalFor): before approval what the content and the templates tell without a render;
+ * after an approval that kept none, the renderer's own answer for that approval's lock.
+ */
+function fileRefusalFor(
+  sim: Pick<SimReportPackage, 'content' | 'files' | 'contentHash' | 'approvedAt' | 'version'>,
+): ReportFileRefusal | null {
+  if (sim.content === null || sim.files.length > 0) return null;
+  const early = fileRefusalOf(sim.content, previewReportTemplates());
+  if (early !== null || sim.contentHash === null || sim.approvedAt === null) return early;
+  const again = previewFileRenderer()(
+    sim.content,
+    previewReportTemplates(),
+    fileLockOf({
+      version: sim.version,
+      contentHash: sim.contentHash,
+      approvedAt: sim.approvedAt,
+    }),
+  );
+  return 'refused' in again ? again.refused : null;
+}
+
+/** The detail of the contract: the package as the session holds it, less what only the machine reads and the bytes of its files. */
 const detailOf = ({
   submittedBy: _submittedBy,
   ...sim
 }: SimReportPackage): ReportPackageDetail => ({
   ...sim,
   qa: qaOf(sim),
+  files: sim.files.map(({ body: _body, ...file }) => file),
+  fileRefusal: fileRefusalFor(sim),
 });
+
+/**
+ * The system step of an approval (docs/18 section 18), as the API's keepFiles: the file the
+ * package can have, rendered from its content, the template the content names and the lock,
+ * with the SHA-256 of its bytes. A package that can have no file keeps none.
+ */
+async function renderFiles(
+  sim: SimReportPackage,
+  contentHash: string,
+  approvedAt: string,
+): Promise<SimReportFile[]> {
+  if (sim.content === null) return [];
+  const templates = previewReportTemplates();
+  const rendered = previewFileRenderer()(
+    sim.content,
+    templates,
+    fileLockOf({ version: sim.version, contentHash, approvedAt }),
+  );
+  if ('refused' in rendered) return [];
+  const named = sim.content.template;
+  // The renderer returned a file, so the content names a template the templates file holds.
+  const template = templates.templates.find(
+    (t) => t.code === named?.code && t.version === named.version,
+  );
+  if (template === undefined) throw new Error('a rendered file has no template on record');
+  return [
+    {
+      code: template.code,
+      templateVersion: template.version,
+      format: template.format,
+      title: template.title,
+      fileName: rendered.fileName,
+      mediaType: rendered.mediaType,
+      bytes: rendered.bytes.length,
+      sha256: await sha256Hex(rendered.bytes),
+      body: rendered.bytes,
+    },
+  ];
+}
 
 /** The list row: the package without what only its detail carries. */
 function rowOf(sim: SimReportPackage): ReportPackageRow {
@@ -187,9 +368,10 @@ export const reportPackagesRoute = defineSimRoute({
   path: '/api/v1/report-packages',
   what: 'query',
   body: null,
-  handle: (req, ctx) => {
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
     const items = [...ctx.state.reportPackages.values()]
-      .filter((sim) => visibleTo(req.actor, sim))
+      .filter((sim) => visibleTo(ctx, req, sim))
       .sort(
         (a, b) =>
           byText(b.periodEnd, a.periodEnd) ||
@@ -209,10 +391,49 @@ export const reportPackageRoute = defineSimRoute({
   path: '/api/v1/report-packages/{id}',
   what: 'package',
   body: null,
-  handle: (req, ctx) => {
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
     const sim = ctx.state.reportPackages.get(req.params.id ?? '');
-    if (sim === undefined || !visibleTo(req.actor, sim)) return notFound(req.url.pathname);
+    if (sim === undefined || !visibleTo(ctx, req, sim)) return notFound(req.url.pathname);
     return answer(sim);
+  },
+});
+
+/**
+ * GET /api/v1/report-packages/{id}/files/{code}: the kept file of the package's approval, by its
+ * template code, as an attachment. 404 for a package, a file or a position that is not the
+ * reader's. Each download is one event that names the file and holds nothing of it (SEC-11.1,
+ * SEC-11.4).
+ */
+export const reportPackageFileRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/report-packages/{id}/files/{code}',
+  what: 'file',
+  body: null,
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
+    const instance = req.url.pathname;
+    const sim = ctx.state.reportPackages.get(req.params.id ?? '');
+    const file =
+      sim === undefined || !visibleTo(ctx, req, sim)
+        ? undefined
+        : sim.files.find((f) => f.code === req.params.code);
+    if (sim === undefined || file === undefined)
+      return problem(404, 'not-found', FILE_NOT_FOUND, { instance, simulated: true });
+    recordActivity(ctx, req.actor, {
+      action: 'report_package.file_download',
+      entity: 'report_package',
+      entityId: sim.id,
+      reason: null,
+      from: null,
+      to: null,
+      details: { code: file.code, format: file.format, sha256: file.sha256, bytes: file.bytes },
+    });
+    return bytesResponse(file.body, {
+      mediaType: file.mediaType,
+      fileName: file.fileName,
+      simulated: true,
+    });
   },
 });
 
@@ -229,7 +450,8 @@ export const createReportPackageRoute = defineSimRoute({
   what: 'body',
   body: reportPackageCreateBody,
   idempotent: true,
-  handle: (req, ctx) => {
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
     const instance = req.url.pathname;
     const body = req.body;
     const refusal = { instance, simulated: true } as const;
@@ -311,6 +533,7 @@ export const createReportPackageRoute = defineSimRoute({
       tieOutExplanations: {},
       changeLog: [],
       submittedBy: null,
+      files: [],
     };
     packages.set(sim.id, sim);
     recordActivity(ctx, req.actor, {
@@ -356,6 +579,9 @@ function positionsOf(
     out.push({
       ref: detail.investmentNumber,
       vehicleRef: detail.vehicleId,
+      companyName: detail.companyName,
+      vehicleName: detail.vehicleName,
+      sponsorName: detail.sponsorName,
       entryDate: detail.entryDate,
       exitDate: detail.exitDate,
       valuations: versionsNow(
@@ -370,7 +596,56 @@ function positionsOf(
 }
 
 /**
- * generate and regenerate: the snapshot from the record as the caller reads it, the QA rules
+ * The content of a package from the record as the credential reads it, by the shared rule the
+ * API writes it with (buildPackageContent): the client's commitments in the credential's own
+ * recorded client list, the positions it may open, the releases of this session and the
+ * sentences and templates of config.
+ */
+function contentFor(
+  ctx: SimContext,
+  book: PreviewBook,
+  credential: string,
+  client: ClientList['items'][number],
+  pkg: Pick<SimReportPackage, 'periodEnd' | 'asOf' | 'label' | 'basis'>,
+  explanations: Readonly<Record<string, string>>,
+): PackageContent {
+  return buildPackageContent(
+    {
+      clientRef: client.id,
+      // The name the package was started under is the one the recorded client list holds.
+      clientName: client.name,
+      periodEnd: pkg.periodEnd,
+      asOf: pkg.asOf,
+      label: pkg.label,
+      basis: pkg.basis,
+      commitments: client.vehicles.map((v) => ({
+        vehicleRef: v.vehicleId,
+        ownershipPct: v.ownershipPct,
+      })),
+      positions: positionsOf(
+        ctx,
+        credential,
+        book.investments.map((i) => i.id),
+      ),
+      // The packages released in this session to the client on the basis: nothing is recorded,
+      // so a release made here is the prior release of the next one until a reload or a reset.
+      released: [...ctx.state.reportPackages.values()]
+        .filter((p) => p.client.id === client.id && p.basis === pkg.basis && p.state === 'Released')
+        .map((p) => ({
+          periodEnd: p.periodEnd,
+          version: p.version,
+          lines: p.content?.lines ?? null,
+        })),
+      explanations,
+      moversCount: previewQaSettings().moversCount,
+      toleranceDays: previewPeriodEndToleranceDays(),
+    },
+    { notes: previewPackageNotes(), templates: previewReportTemplates() },
+  );
+}
+
+/**
+ * generate and regenerate: the content from the record as the caller reads it, the QA rules
  * over it, and the outcome stated by the system step. Two writes in the API (the snapshot as
  * the preparer, the outcome as the system), so the row version moves by two.
  */
@@ -391,38 +666,7 @@ function generate(
     return unavailable(instance, 'This preview carries no book to build a package from');
   const kept = { ...sim.tieOutExplanations, ...explanations };
 
-  const snapshot = buildPackageSnapshot(
-    snapshotRequestOf({
-      clientRef: sim.client.id,
-      periodEnd: sim.periodEnd,
-      asOf: sim.asOf,
-      label: sim.label,
-      basis: sim.basis,
-      commitments: client.vehicles.map((v) => ({
-        vehicleRef: v.vehicleId,
-        ownershipPct: v.ownershipPct,
-      })),
-      positions: positionsOf(
-        ctx,
-        req.credential,
-        ctx.book.investments.map((i) => i.id),
-      ),
-      // The packages released in this session to the client on the basis: nothing is recorded,
-      // so a release made here is the prior release of the next one until a reload or a reset.
-      released: [...ctx.state.reportPackages.values()]
-        .filter(
-          (p) => p.client.id === sim.client.id && p.basis === sim.basis && p.state === 'Released',
-        )
-        .map((p) => ({
-          periodEnd: p.periodEnd,
-          version: p.version,
-          lines: p.content?.lines ?? null,
-        })),
-      explanations: kept,
-      moversCount: previewQaSettings().moversCount,
-      toleranceDays: previewPeriodEndToleranceDays(),
-    }),
-  );
+  const snapshot = contentFor(ctx, ctx.book, req.credential, client, sim, kept);
   // An explanation is for a position of this package: one for any other number is refused
   // before anything changes, in the API's words.
   const held = new Set(snapshot.lines.map((line) => line.ref));
@@ -494,7 +738,8 @@ function generate(
  * machine (403 role, 409 transition, 422 a missing reason, or someone who prepared the package
  * overriding its failed checks or approving it), then the write. overrideQa stamps the reason, the approver and the time on every failed finding of the
  * latest run. approve locks the content with SHA-256 over its canonical JSON, the text the API
- * hashes; where the browser offers no SHA-256 the answer is 503 and nothing changes.
+ * hashes, and keeps the package's file; where the browser offers no SHA-256 the answer is 503
+ * and nothing changes.
  */
 export const reportPackageCommandRoute = defineSimRoute({
   method: 'POST',
@@ -503,10 +748,11 @@ export const reportPackageCommandRoute = defineSimRoute({
   body: reportPackageCommandBody,
   idempotent: true,
   handle: async (req, ctx) => {
+    await openReporting(ctx);
     const instance = req.url.pathname;
     const body = req.body;
     const sim = ctx.state.reportPackages.get(req.params.id ?? '');
-    if (sim === undefined || !visibleTo(req.actor, sim) || !movableBy(req.actor, sim, body.command))
+    if (sim === undefined || !visibleTo(ctx, req, sim) || !movableBy(req.actor, sim, body.command))
       return notFound(instance);
     const stale = staleIfMatch(req.headers, sim.rowVersion, instance);
     if (stale !== null) return stale;
@@ -550,7 +796,19 @@ export const reportPackageCommandRoute = defineSimRoute({
           instance,
           'This browser offers SHA-256 only on secure (https) pages, so the content hash cannot be computed here.',
         );
-      sim.contentHash = await sha256Hex(canonicalJson(sim.content));
+      // The hash and the file come first: a render that throws leaves the package In review.
+      const contentHash = await sha256Hex(canonicalJson(sim.content));
+      let files: SimReportFile[];
+      try {
+        files = await renderFiles(sim, contentHash, now);
+      } catch (error) {
+        // As the API: a cell the workbook cannot hold is a 422 naming the cell, never its value.
+        if (error instanceof FileNotWritableError)
+          return problem(422, error.problem, error.message, { instance, simulated: true });
+        throw error;
+      }
+      sim.contentHash = contentHash;
+      sim.files = files;
       sim.reviewer = personOf(req.actor);
       sim.approvedAt = now;
     } else if (body.command === 'release') {
@@ -574,3 +832,150 @@ export const reportPackageCommandRoute = defineSimRoute({
     return answer(sim);
   },
 });
+
+/* ---- The package the reporting area opens on (decision 0031, D34; docs/14 section 14) ---- */
+
+/**
+ * The id of the opening package: the same in every session, so a link to it still opens after a
+ * reload or a reset has made it again.
+ */
+export const OPENING_PACKAGE_ID = '0a9e4c10-0000-4000-8000-000000000001';
+
+interface OpeningCase {
+  preparer: SimActor;
+  approver: SimActor;
+  clientId: string;
+  periodEnd: string;
+}
+
+/** Whether a wall covers the position: the detail of someone in the recordings answered 404. */
+const walled = (ctx: SimContext, investmentId: string): boolean =>
+  ctx.recordings.users.some(
+    (u) =>
+      ctx.recordings.status(
+        u.externalId,
+        `/api/v1/investments/${encodeURIComponent(investmentId)}`,
+      ) === 404,
+  );
+
+/**
+ * The case the reporting area opens on, found by its properties and never by a name (docs/14
+ * section 14): the quarter before the latest one the recordings have reached, and the first
+ * client, in the order an approver's client list answers, that reports gross, has an investor
+ * relations user entitled to it, is committed to no vehicle that holds a position behind a
+ * wall, and whose preliminary gross package passes every rule of the gate and can have a file.
+ * The rules are asked here, over the content the generation below will write, so nobody has to
+ * override anything. Null where the recordings give no such case.
+ */
+function openingCase(ctx: SimContext): OpeningCase | null {
+  const book = ctx.book;
+  if (book === null) return null;
+  const actors = ctx.recordings.users.flatMap((u) => actorFor(ctx, u.externalId) ?? []);
+  const approver = actors.find((a) => a.roles.includes('approver'));
+  if (approver === undefined) return null;
+  const asOf = ctx.recordings.asOf;
+  const periodEnd = containingQuarterEnd(addMonths(latestQuarterEndOnOrBefore(asOf), -3));
+  const listed = ctx.recordings.read(approver.externalId, CLIENTS_PATH, clientList)?.items ?? [];
+  for (const { id, reportingBases } of listed) {
+    if (!reportingBases.includes('gross')) continue;
+    const preparer = actors.find(
+      (a) =>
+        a.userId !== approver.userId && a.roles.includes('investor_relations') && entitled(a, id),
+    );
+    if (preparer === undefined) continue;
+    // The client as the preparer's own recording holds it: the package is built from that.
+    const client = ctx.recordings
+      .read(preparer.externalId, CLIENTS_PATH, clientList)
+      ?.items.find((c) => c.id === id);
+    if (client === undefined) continue;
+    const vehicles = new Set(client.vehicles.map((v) => v.vehicleId));
+    if (book.investments.some((i) => vehicles.has(i.vehicleId) && walled(ctx, i.id))) continue;
+    const content = contentFor(
+      ctx,
+      book,
+      preparer.externalId,
+      client,
+      { periodEnd, asOf, label: 'preliminary', basis: 'gross' },
+      {},
+    );
+    if (
+      content.lines.length > 0 &&
+      runReportQa(content, previewQaSettings()).every((f) => f.passed) &&
+      fileRefusalOf(content, previewReportTemplates()) === null
+    )
+      return { preparer, approver, clientId: id, periodEnd };
+  }
+  return null;
+}
+
+/**
+ * Makes the opening package with the simulation's own commands, each by the person the gate
+ * requires: investor relations entitled to the client start it, generate it and submit it, an
+ * approver who prepared none of it approves it, which keeps its file, and investor relations
+ * release it. Every step runs through the routes above, so it is refused where a person's
+ * would be, and it is on the session's activity under their names. Nothing is started where
+ * nothing could be approved (a browser with no SHA-256). A reset while it is being made stops
+ * it quietly: the next request of the area makes it afresh.
+ */
+async function makeOpeningPackage(ctx: SimContext): Promise<void> {
+  if (subtleCrypto() === undefined) return;
+  const found = openingCase(ctx);
+  if (found === null) return;
+  // The routes as a person's request reaches them, less the wait for this very package.
+  const own: SimContext = { ...ctx, opensOnPackage: false };
+  const request = (actor: SimActor, path: string, body: unknown): SimRequest<unknown> => ({
+    credential: actor.externalId,
+    actor,
+    url: new URL(path, window.location.href),
+    headers: new Headers(),
+    params: path === PACKAGES_PATH ? {} : { id: OPENING_PACKAGE_ID },
+    body,
+    query: undefined,
+  });
+  const started = await createReportPackageRoute.handle(
+    request(
+      found.preparer,
+      PACKAGES_PATH,
+      reportPackageCreateBody.parse({
+        clientId: found.clientId,
+        periodEnd: found.periodEnd,
+        basis: 'gross',
+        label: 'preliminary',
+      }),
+    ),
+    { ...own, env: { ...ctx.env, newId: () => OPENING_PACKAGE_ID } },
+  );
+  if (!started.ok) throw new Error(`the start answered ${started.status}`);
+  const made = ctx.state.reportPackages.get(OPENING_PACKAGE_ID);
+  const steps: [ReportingPackageCommand, SimActor][] = [
+    ['generate', found.preparer],
+    ['submit', found.preparer],
+    ['approve', found.approver],
+    ['release', found.preparer],
+  ];
+  for (const [command, actor] of steps) {
+    if (ctx.state.reportPackages.get(OPENING_PACKAGE_ID) !== made) return;
+    const answered = await reportPackageCommandRoute.handle(
+      request(
+        actor,
+        `${PACKAGES_PATH}/${OPENING_PACKAGE_ID}/commands`,
+        reportPackageCommandBody.parse({ command }),
+      ),
+      own,
+    );
+    if (!answered.ok) throw new Error(`${command} answered ${answered.status}`);
+  }
+}
+
+/**
+ * Waits for the opening package, making it when the reporting area first loads in the session
+ * (and again after a reset). A fault is logged, which the probe fails on, and the area then
+ * opens without it: no request of the area fails for it.
+ */
+function openReporting(ctx: SimContext): Promise<void> {
+  if (!ctx.opensOnPackage) return Promise.resolve();
+  ctx.state.openingPackage ??= makeOpeningPackage(ctx).catch((error: unknown) => {
+    console.error('preview: the opening package could not be made', error);
+  });
+  return ctx.state.openingPackage;
+}

@@ -1,0 +1,423 @@
+{
+  "template": "client_quarterly_workbook.v1",
+  "sheets": [
+    {
+      "name": "Cover",
+      "columnWidths": [
+        {
+          "column": 0,
+          "width": "26"
+        },
+        {
+          "column": 1,
+          "width": "72"
+        }
+      ],
+      "frozen": null,
+      "fixed": [
+        {
+          "reference": "A1",
+          "style": "title",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "A3",
+          "style": "label",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "B3",
+          "style": "text",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "A4",
+          "style": "label",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "B4",
+          "style": "text",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "A5",
+          "style": "label",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "B5",
+          "style": "text",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "A6",
+          "style": "label",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "B6",
+          "style": "text",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "A7",
+          "style": "label",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "B7",
+          "style": "text",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "A8",
+          "style": "label",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "B8",
+          "style": "text",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "A9",
+          "style": "label",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "B9",
+          "style": "integer",
+          "numberFormat": "#,##0"
+        },
+        {
+          "reference": "A10",
+          "style": "label",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "B10",
+          "style": "integer",
+          "numberFormat": "#,##0"
+        },
+        {
+          "reference": "A12",
+          "style": "label",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "B12",
+          "style": "text",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "A13",
+          "style": "label",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "B13",
+          "style": "text",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "A15",
+          "style": "note",
+          "numberFormat": "General"
+        },
+        {
+          "reference": "A16",
+          "style": "note",
+          "numberFormat": "General"
+        }
+      ],
+      "table": null
+    },
+    {
+      "name": "Positions",
+      "columnWidths": [
+        {
+          "column": 0,
+          "width": "18"
+        },
+        {
+          "column": 1,
+          "width": "32"
+        },
+        {
+          "column": 2,
+          "width": "30"
+        },
+        {
+          "column": 3,
+          "width": "26"
+        },
+        {
+          "column": 4,
+          "width": "18"
+        },
+        {
+          "column": 5,
+          "width": "18"
+        },
+        {
+          "column": 6,
+          "width": "18"
+        },
+        {
+          "column": 7,
+          "width": "18"
+        },
+        {
+          "column": 8,
+          "width": "18"
+        },
+        {
+          "column": 9,
+          "width": "16"
+        },
+        {
+          "column": 10,
+          "width": "10"
+        }
+      ],
+      "frozen": {
+        "rows": 1,
+        "columns": 0
+      },
+      "fixed": [],
+      "table": {
+        "headerRow": 1,
+        "columns": [
+          {
+            "header": {
+              "reference": "A1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          },
+          {
+            "header": {
+              "reference": "B1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          },
+          {
+            "header": {
+              "reference": "C1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          },
+          {
+            "header": {
+              "reference": "D1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          },
+          {
+            "header": {
+              "reference": "E1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "money",
+            "numberFormat": "#,##0.00"
+          },
+          {
+            "header": {
+              "reference": "F1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "money",
+            "numberFormat": "#,##0.00"
+          },
+          {
+            "header": {
+              "reference": "G1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "money",
+            "numberFormat": "#,##0.00"
+          },
+          {
+            "header": {
+              "reference": "H1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "money",
+            "numberFormat": "#,##0.00"
+          },
+          {
+            "header": {
+              "reference": "I1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "money",
+            "numberFormat": "#,##0.00"
+          },
+          {
+            "header": {
+              "reference": "J1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          },
+          {
+            "header": {
+              "reference": "K1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Client share",
+      "columnWidths": [
+        {
+          "column": 0,
+          "width": "18"
+        },
+        {
+          "column": 1,
+          "width": "32"
+        },
+        {
+          "column": 2,
+          "width": "24"
+        },
+        {
+          "column": 3,
+          "width": "20"
+        }
+      ],
+      "frozen": null,
+      "fixed": [],
+      "table": {
+        "headerRow": 1,
+        "columns": [
+          {
+            "header": {
+              "reference": "A1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          },
+          {
+            "header": {
+              "reference": "B1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          },
+          {
+            "header": {
+              "reference": "C1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "percent",
+            "numberFormat": "0.00%"
+          },
+          {
+            "header": {
+              "reference": "D1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "money",
+            "numberFormat": "#,##0.00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Notes",
+      "columnWidths": [
+        {
+          "column": 0,
+          "width": "8"
+        },
+        {
+          "column": 1,
+          "width": "18"
+        },
+        {
+          "column": 2,
+          "width": "32"
+        },
+        {
+          "column": 3,
+          "width": "90"
+        }
+      ],
+      "frozen": null,
+      "fixed": [],
+      "table": {
+        "headerRow": 1,
+        "columns": [
+          {
+            "header": {
+              "reference": "A1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          },
+          {
+            "header": {
+              "reference": "B1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          },
+          {
+            "header": {
+              "reference": "C1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          },
+          {
+            "header": {
+              "reference": "D1",
+              "style": "header",
+              "numberFormat": "General"
+            },
+            "style": "text",
+            "numberFormat": "General"
+          }
+        ]
+      }
+    }
+  ]
+}

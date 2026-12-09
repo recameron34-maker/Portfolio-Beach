@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { canonicalJson } from './lock.js';
 import { buildOpenApi } from './openapi.js';
 import {
+  contentVersionOf,
   reportPackageCommandBody,
+  reportPackageContent,
   reportPackageCreateBody,
   reportPackageDetail,
   reportPackageRun,
 } from './reporting.js';
+import { REPORTING_ROUTES } from './routes-reporting.js';
 import type { ReportPackageDetail } from './reporting.js';
 
 /*
@@ -38,6 +42,8 @@ const draft: ReportPackageDetail = {
   findings: [],
   tieOutExplanations: {},
   changeLog: [],
+  files: [],
+  fileRefusal: null,
 };
 
 const run = {
@@ -168,5 +174,188 @@ describe('reasons and explanations on a package: measured and kept without the s
       reportPackageCommandBody.safeParse({ command: 'overrideQa', reason: 'agreed\u0000 with ops' })
         .success,
     ).toBe(false);
+  });
+});
+
+/*
+ * The content of a package by version (decision 0031, D5). Content stored before names and
+ * notes entered it carries no version and is version 1: it still parses and is never rewritten.
+ * Version 2 carries the names and the sentences a file prints, and the contract keeps them, so
+ * the hash over the canonical text covers them on both sides.
+ */
+describe('the content of a package: read by version', () => {
+  const stored = {
+    periodEnd: '2025-06-30',
+    asOf: '2025-08-09',
+    status: 'final',
+    basis: 'gross',
+    lines: [
+      {
+        ref: 'INV-0007',
+        enteredInPeriod: false,
+        beginNav: '100',
+        contributions: '0',
+        distributions: '0',
+        gainLoss: '0',
+        endNav: '100',
+        endNavPeriodEnd: '2025-03-31',
+        endNavMarkDate: '2025-03-31',
+        recordedQuarterStartNav: '100',
+        latestFigureDate: '2025-03-31',
+      },
+    ],
+    movers: ['INV-0007'],
+    commentary: [],
+    footnotes: [{ ref: 'INV-0007', code: 'stale_valuation' }],
+    clientLines: [],
+    priorRelease: null,
+  };
+  const named = {
+    ...stored,
+    contentVersion: 2,
+    names: {
+      client: 'Client Alpha Pension',
+      lines: {
+        'INV-0007': {
+          company: 'Tidewater Analytics',
+          vehicle: 'Harbor Co-Invest Fund I',
+          sponsor: 'Longshore Partners',
+        },
+      },
+    },
+    notes: [{ code: 'stale_valuation', text: 'Carried at the mark of {markDate}.' }],
+  };
+
+  it('content without contentVersion parses and is version 1', () => {
+    const content = reportPackageContent.parse(stored);
+    expect(content).toEqual(stored);
+    expect(contentVersionOf(content)).toBe(1);
+    expect('contentVersion' in content).toBe(false);
+  });
+
+  it('content keeps the template it was generated with, by code and version, or that it has none', () => {
+    const template = { code: 'client_quarterly_workbook', version: 1 };
+    expect(reportPackageContent.parse({ ...named, template }).template).toEqual(template);
+    expect(reportPackageContent.parse({ ...named, template: null }).template).toBeNull();
+    expect('template' in reportPackageContent.parse(named)).toBe(false);
+    expect(
+      reportPackageContent.safeParse({ ...named, template: { ...template, version: 1.5 } }).success,
+    ).toBe(false);
+    expect(
+      reportPackageContent.safeParse({ ...named, template: 'client_quarterly_workbook' }).success,
+    ).toBe(false);
+  });
+
+  it('content of version 2 keeps its names and its notes, and no other version is read', () => {
+    const content = reportPackageContent.parse(named);
+    expect(content).toEqual(named);
+    expect(contentVersionOf(content)).toBe(2);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 3 }).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 1 }).success).toBe(false);
+    const { sponsor: _sponsor, ...unnamed } = named.names.lines['INV-0007'];
+    expect(
+      reportPackageContent.safeParse({
+        ...named,
+        names: { ...named.names, lines: { 'INV-0007': unnamed } },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('the canonical text, which the content hash is taken over, changes when a name or the sentence of a note changes', () => {
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    const base = text(named);
+    expect(text({ ...named })).toBe(base);
+    expect(text({ ...named, names: { ...named.names, client: 'Client Alpha Trust' } })).not.toBe(
+      base,
+    );
+    expect(
+      text({
+        ...named,
+        names: {
+          ...named.names,
+          lines: { 'INV-0007': { ...named.names.lines['INV-0007'], company: 'Tidewater Data' } },
+        },
+      }),
+    ).not.toBe(base);
+    expect(
+      text({ ...named, notes: [{ code: 'stale_valuation', text: 'Held at {markDate}.' }] }),
+    ).not.toBe(base);
+  });
+});
+
+/*
+ * The kept file of an approved package (docs/18 section 18, decision 0031 D10 and D11): the
+ * detail lists the files served for it, or says by a reason code why it has none, and one route
+ * answers a file's bytes.
+ */
+describe('the reporting package detail: its files', () => {
+  const file = {
+    code: 'client_quarterly_workbook',
+    templateVersion: 1,
+    format: 'xlsx',
+    title: 'Quarterly report',
+    fileName: '2025-q2-gross-v1.xlsx',
+    mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    bytes: 6412,
+    sha256: 'a'.repeat(64),
+  };
+
+  it('lists each file with its template, its name, its size and the SHA-256 of its bytes', () => {
+    expect(reportPackageDetail.parse({ ...draft, files: [file] }).files).toEqual([file]);
+    expect(
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, sha256: 'A1' }] }).success,
+    ).toBe(false);
+    expect(
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, format: 'pdf' }] }).success,
+    ).toBe(false);
+    expect(
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, bytes: 0 }] }).success,
+    ).toBe(false);
+    const { files: _files, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+  });
+
+  it('says why a package has no file by one of four reason codes, and by nothing else', () => {
+    for (const reason of ['net_basis', 'content_before_files', 'too_large', 'template_missing'])
+      expect(reportPackageDetail.parse({ ...draft, fileRefusal: reason }).fileRefusal).toBe(reason);
+    expect(reportPackageDetail.safeParse({ ...draft, fileRefusal: 'no_reason' }).success).toBe(
+      false,
+    );
+  });
+
+  it('the file route is read by the roles of the list route and answers a workbook, not JSON', () => {
+    const list = REPORTING_ROUTES.find(
+      (r) => r.method === 'GET' && r.path.endsWith('/report-packages'),
+    );
+    const route = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}'));
+    expect(route?.method).toBe('GET');
+    expect(route?.path).toBe('/api/v1/report-packages/{id}/files/{code}');
+    expect(route?.roles).toEqual(list?.roles);
+    expect(route?.responseContentType).toBe(file.mediaType);
+    expect(route?.idempotent).toBeUndefined();
+  });
+
+  it('OpenAPI describes the file as a raw binary body: its media type and a schema with no type', () => {
+    const doc = buildOpenApi('test') as unknown as {
+      paths: Record<
+        string,
+        {
+          get?: {
+            responses: Record<
+              string,
+              { content?: Record<string, { schema: Record<string, unknown> }> }
+            >;
+          };
+        }
+      >;
+    };
+    const content =
+      doc.paths['/api/v1/report-packages/{id}/files/{code}']?.get?.responses['200']?.content;
+    expect(Object.keys(content ?? {})).toEqual([file.mediaType]);
+    // OpenAPI 3.1.1, section 4.4.2: raw binary has no `type`; the media type says what it is.
+    const schema = content?.[file.mediaType]?.schema;
+    expect(schema).toMatchObject({ contentMediaType: file.mediaType });
+    expect(schema).not.toHaveProperty('type');
+    expect(schema).not.toHaveProperty('format');
   });
 });

@@ -159,6 +159,165 @@ describe('RLS access matrix', () => {
   });
 
   /*
+   * The wall on reading a package (migration 0027, SEC-5.3, decision 0031 D17). A package is
+   * read by whoever reads its client and every position its content holds; its findings follow
+   * it, and so do the past images of both. Checked by id and not only by count.
+   */
+  describe('a package under the walls of its positions', () => {
+    const context = (name: ActorName, roles?: readonly string[]) => {
+      const actor = actorByName(name);
+      return {
+        userId: actor.userId,
+        roles: (roles ?? actor.roles) as typeof actor.roles,
+        ...(actor.clientIds ? { clientIds: actor.clientIds } : {}),
+      };
+    };
+    const idsAs = async (
+      name: ActorName,
+      query: string,
+      roles?: readonly string[],
+    ): Promise<string[]> =>
+      withUserContext(handle.db, context(name, roles), async (tx) => {
+        const r = await tx.execute<{ id: string }>(sql.raw(query));
+        return r.rows.map((x) => x.id);
+      });
+    const walled = ids.packageWalledA;
+    const INSIDE: readonly ActorName[] = ['wall_member(deal_team)', 'service'];
+
+    for (const name of ACTOR_NAMES) {
+      const inside = INSIDE.includes(name);
+      it(`${name} ${inside ? 'reads' : 'does not read'} the package that holds a walled position, nor its findings`, async () => {
+        const seen = {
+          package: await idsAs(name, `select id from rpt.package where id = '${walled}'`),
+          findings: await idsAs(
+            name,
+            `select id from rpt.qa_result where package_id = '${walled}'`,
+          ),
+        };
+        expect(seen).toEqual(
+          inside
+            ? { package: [walled], findings: [ids.qaResultWalledA] }
+            : { package: [], findings: [] },
+        );
+      });
+    }
+
+    // What each actor counted before the migration, in the order of ACTOR_NAMES, once the
+    // package with the walled line, the Draft and the two Approved packages of migration 0028
+    // are set aside: every line of the two packages is the open position, so the new clause
+    // leaves each count as it was.
+    const BEFORE: Record<string, readonly number[]> = {
+      [`rpt.package where id not in ('${walled}', '${ids.packageDraftA}', '${ids.packageApprovedA}', '${ids.packageApprovedWalledA}')`]:
+        [0, 2, 2, 2, 1, 0, 2, 2, 2],
+      [`rpt.qa_result where package_id <> '${walled}'`]: [0, 3, 3, 3, 2, 0, 3, 3, 3],
+    };
+    for (const [rows, expected] of Object.entries(BEFORE)) {
+      ACTOR_NAMES.forEach((name, i) => {
+        it(`${name} still counts ${expected[i]} row(s) of ${rows}`, async () => {
+          expect(await countAs(name, rows)).toBe(expected[i]);
+        });
+      });
+    }
+
+    it('a package with no content is read as before: by whoever reads its client', async () => {
+      const draft = `select id from rpt.package where id = '${ids.packageDraftA}'`;
+      for (const name of ACTOR_NAMES)
+        expect(await idsAs(name, draft), name).toEqual(
+          name === 'viewer' || name === 'platform_admin' ? [] : [ids.packageDraftA],
+        );
+    });
+
+    it('the history of a package is no wider than the package, and its findings likewise', async () => {
+      const images = `select row_id as id from rpt.package_history where row_id = '${walled}'`;
+      const findingImages = `select row_id as id from rpt.qa_result_history where row_id = '${ids.qaResultWalledA}'`;
+      for (const name of ACTOR_NAMES) {
+        expect(await idsAs(name, images), name).toEqual([]);
+        expect(await idsAs(name, findingImages), name).toEqual([]);
+      }
+      // The clause hides the walled images and no others: a history reader still reads the
+      // image of the open package and of the Draft, whose content is null.
+      for (const name of ['operations', 'approver', 'auditor'] as const)
+        expect(
+          await idsAs(
+            name,
+            `select row_id as id from rpt.package_history where row_id in ('${ids.packageA}', '${ids.packageDraftA}') order by row_id`,
+          ),
+          name,
+        ).toEqual([ids.packageA, ids.packageDraftA]);
+      // An approver inside the wall reads both images.
+      const member = 'wall_member(deal_team)';
+      expect(await idsAs(member, images, ['approver'])).toEqual([walled]);
+      expect(await idsAs(member, findingImages, ['approver'])).toEqual([ids.qaResultWalledA]);
+    });
+
+    it('an approver inside the wall moves the package; one outside does not', async () => {
+      const move = `update rpt.package set label = 'preliminary' where id = '${walled}' returning id`;
+      const attempt = withUserContext(
+        handle.db,
+        context('wall_member(deal_team)', ['approver']),
+        async (tx) => {
+          const moved = await tx.execute<{ id: string }>(sql.raw(move));
+          expect(moved.rows.map((x) => x.id)).toEqual([walled]);
+          throw new Rollback();
+        },
+      );
+      await expect(attempt).rejects.toBeInstanceOf(Rollback);
+      expect(await idsAs('approver', move)).toEqual([]);
+    });
+
+    it('pb.content_lines_visible fails closed: every line is a position the caller reads', async () => {
+      const visible = async (name: ActorName, content: string): Promise<boolean | null> =>
+        withUserContext(handle.db, context(name), async (tx) => {
+          const r = await tx.execute<{ v: boolean | null }>(
+            sql.raw(`select pb.content_lines_visible(${content}) as v`),
+          );
+          return r.rows[0]?.v ?? null;
+        });
+      const json = (value: unknown): string => `'${JSON.stringify(value)}'::jsonb`;
+      const outside = 'investor_relations(A)';
+      // Nothing to hide: no content (a Draft), the null of a history image, and no lines.
+      expect(await visible(outside, 'null::jsonb')).toBe(true);
+      expect(await visible(outside, json(null))).toBe(true);
+      expect(await visible(outside, json({}))).toBe(true);
+      expect(await visible(outside, json({ lines: [] }))).toBe(true);
+      expect(await visible(outside, json({ lines: [{ ref: 'INV-0001' }] }))).toBe(true);
+      // A walled line, a number that is no position, a line with no number, lines that are no list.
+      const hidden = [
+        { lines: [{ ref: 'INV-0001' }, { ref: 'INV-0002' }] },
+        { lines: [{ ref: 'INV-9999' }] },
+        { lines: [{}] },
+        { lines: [{ ref: null }] },
+        { lines: 'INV-0001' },
+        { lines: null },
+      ];
+      for (const content of hidden)
+        expect(await visible(outside, json(content)), JSON.stringify(content)).toBe(false);
+      expect(await visible('wall_member(deal_team)', json(hidden[0]))).toBe(true);
+
+      // The prior release is keyed by position number too, and may name a position that is no
+      // longer a line: every key is a position the caller reads, or the content is not read.
+      const open = [{ ref: 'INV-0001' }];
+      expect(await visible(outside, json({ lines: open, priorRelease: null }))).toBe(true);
+      expect(
+        await visible(
+          outside,
+          json({ lines: open, priorRelease: { endNav: { 'INV-0001': '5' } } }),
+        ),
+      ).toBe(true);
+      const hiddenPrior = [
+        { lines: open, priorRelease: { endNav: { 'INV-0001': '5', 'INV-0002': '7' } } },
+        { lines: [], priorRelease: { endNav: { 'INV-9999': null } } },
+        { priorRelease: { endNav: { 'INV-0002': '7' } } },
+        { lines: open, priorRelease: { endNav: ['INV-0001'] } },
+        { lines: open, priorRelease: { endNav: null } },
+      ];
+      for (const content of hiddenPrior)
+        expect(await visible(outside, json(content)), JSON.stringify(content)).toBe(false);
+      expect(await visible('wall_member(deal_team)', json(hiddenPrior[0]))).toBe(true);
+    });
+  });
+
+  /*
    * The client lines of a deal (migration 0017, review finding D1-06): which lines an actor
    * reads, by id and not only by count, and that a writer reads every line it may replace, so a
    * replace of the list leaves no line behind.

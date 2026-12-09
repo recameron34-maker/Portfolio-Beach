@@ -117,3 +117,19 @@ export function textResponse(
     h.set('content-disposition', `attachment; filename="${options.fileName}"`);
   return new Response(text, { status, headers: h });
 }
+
+/**
+ * A file's answer as the API gives it (decision 0031, D11): the bytes as they were kept, as an
+ * attachment under the file's name, with their length and never left in a cache.
+ */
+export function bytesResponse(
+  bytes: Uint8Array,
+  options: { mediaType: string; fileName: string; simulated?: boolean },
+): Response {
+  const h = headers(options.mediaType, options.simulated === true);
+  h.set('content-disposition', `attachment; filename="${options.fileName}"`);
+  h.set('content-length', String(bytes.length));
+  h.set('cache-control', 'no-store');
+  // The bytes are handed over as they are; the cast is for the typed-array generics alone.
+  return new Response(bytes as BodyInit, { status: 200, headers: h });
+}

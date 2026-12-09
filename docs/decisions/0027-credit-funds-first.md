@@ -1,6 +1,6 @@
 # 0027: Outside credit funds first, direct loans second
 
-- **Status:** Accepted for the prototype, then parked by the owner on 2026-12-09 after Group A ("Parked", below). Designed in five groups of slices (A to E): Group A is built and merged, groups B to E are not built
+- **Status:** Accepted for the prototype, then parked by the owner on 2026-12-09 after Group A ("Parked", below). Designed in five groups of slices (A to E): Group A is built and merged, groups B to E are not built. The commitment block of a report package (D22) is not designed (decision 0031, D32)
 - **Date:** 2026-12-02 (designed 2026-11-25, reviewed twice and revised)
 - **Deciders:** repo owner (the direction); the build (every choice below, under the owner's standing instruction)
 

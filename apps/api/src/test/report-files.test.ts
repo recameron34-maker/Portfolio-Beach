@@ -1,0 +1,438 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
+import { REPORTING_ROUTES, problemDetails, reportPackageDetail } from '@pb/contracts';
+import type { ReportPackageDetail } from '@pb/contracts';
+import {
+  XLSX_MEDIA_TYPE,
+  fileLockOf,
+  packageFileRenderer,
+  parseFileMaxBytes,
+} from '@pb/report-engine';
+import { loadPackageFileRenderer } from '../composition.js';
+import { startHarness } from './harness.js';
+import type { Harness } from './harness.js';
+
+const BASE = '/api/v1/report-packages';
+const CODE = 'client_quarterly_workbook';
+const FILE_NOT_FOUND = 'Report file not found';
+
+/**
+ * The kept file of an approved package (docs/04 M14, docs/18 section 18, decision 0031 D10 and
+ * D11): made by the system step inside the approval's transaction, kept with the SHA-256 of
+ * its bytes, served as an attachment to whoever reads the package and every position in it,
+ * and audited at each download with no content.
+ */
+describe('reporting packages: the kept file', () => {
+  let h: Harness;
+  let period: string;
+  let prior: string;
+  let clientA: string;
+  let clientC: string;
+  let approved: ReportPackageDetail;
+
+  const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  let keys = 0;
+  const get = (who: string, path: string) =>
+    h.http().get(path).set('authorization', h.as(who)).set('x-request-id', 'req-pkg-file');
+  const download = (who: string, id: string, code = CODE) =>
+    get(who, `${BASE}/${id}/files/${code}`).responseType('blob');
+  const post = (who: string, path: string, body: Record<string, unknown>) =>
+    h
+      .http()
+      .post(path)
+      .set('authorization', h.as(who))
+      .set('x-request-id', 'req-pkg-file')
+      .set('idempotency-key', `pkg-file-${String(++keys).padStart(6, '0')}`)
+      .send(body);
+  const command = (who: string, id: string, body: Record<string, unknown>) =>
+    post(who, `${BASE}/${id}/commands`, body);
+  const detailOf = (body: unknown): ReportPackageDetail => reportPackageDetail.parse(body);
+  const read = async (who: string, id: string): Promise<ReportPackageDetail> =>
+    detailOf((await get(who, `${BASE}/${id}`).expect(200)).body);
+  /** A package of `who`'s client taken to In review: generated, the gate overridden if it failed, submitted. */
+  const inReview = async (
+    who: string,
+    clientId: string,
+    periodEnd: string,
+    basis = 'gross',
+  ): Promise<ReportPackageDetail> => {
+    const body = { clientId, periodEnd, asOf: h.dataset.asOf, basis, label: 'preliminary' };
+    const { id } = detailOf((await post(who, BASE, body).expect(201)).body);
+    const generated = detailOf((await command(who, id, { command: 'generate' }).expect(200)).body);
+    if (generated.state === 'QAFailed')
+      await command('head.one', id, {
+        command: 'overrideQa',
+        reason: 'Reviewed with operations; the breaks are understood',
+      }).expect(200);
+    return detailOf((await command(who, id, { command: 'submit' }).expect(200)).body);
+  };
+  const approve = async (id: string): Promise<ReportPackageDetail> =>
+    detailOf((await command('head.one', id, { command: 'approve' }).expect(200)).body);
+  const keptRows = (id: string) =>
+    h.runtime.db.query<{
+      code: string;
+      sha256: string;
+      taken: string;
+      content_hash: string;
+      byte_size: number;
+      length: number;
+      at_approval: boolean;
+    }>(
+      `select f.code, f.sha256, encode(sha256(f.bytes), 'hex') as taken, f.content_hash, f.byte_size, octet_length(f.bytes) as length, f.locked_at = p.approved_at as at_approval
+         from rpt.report_file f join rpt.package p on p.id = f.package_id where f.package_id = $1`,
+      [id],
+    );
+  /** The telemetry lines of one event, as the logger was handed them. */
+  const telemetry = (spy: { mock: { calls: unknown[][] } }, event: string): unknown[] =>
+    spy.mock.calls
+      .map((call) => call[0])
+      .filter((line) => (line as { event?: unknown }).event === event);
+
+  beforeAll(async () => {
+    h = await startHarness();
+    period = latestQuarterEndOnOrBefore(h.dataset.asOf);
+    prior = containingQuarterEnd(addMonths(period, -3));
+    const entitled = (externalId: string): string => {
+      const id = h.dataset.users.find((u) => u.externalId === externalId)?.clientIds[0];
+      if (id === undefined) throw new Error(`${externalId} has no client`);
+      return id;
+    };
+    clientA = entitled('ir.one');
+    clientC = entitled('ir.two');
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it("approving a gross package of version 2 keeps one file whose SHA-256 is that of its bytes and whose content hash is the package's", async () => {
+    const before = await inReview('ir.one', clientA, period);
+    expect(before.files).toEqual([]);
+    expect(before.fileRefusal).toBeNull();
+    const info = vi.spyOn(h.runtime.logger, 'info');
+    approved = await approve(before.id);
+    const made = telemetry(info, 'report_file.made');
+    info.mockRestore();
+
+    expect(approved.state).toBe('Approved');
+    expect(approved.fileRefusal).toBeNull();
+    expect(approved.files).toHaveLength(1);
+    const file = approved.files[0]!;
+    expect(file).toMatchObject({
+      code: CODE,
+      templateVersion: 1,
+      format: 'xlsx',
+      title: 'Quarterly report',
+      mediaType: XLSX_MEDIA_TYPE,
+    });
+    // The name tells the period, the basis and the version, and never the client (D11).
+    expect(file.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1\.xlsx$/);
+    expect(await keptRows(approved.id)).toEqual([
+      {
+        code: CODE,
+        sha256: file.sha256,
+        taken: file.sha256,
+        content_hash: approved.contentHash,
+        byte_size: file.bytes,
+        length: file.bytes,
+        at_approval: true,
+      },
+    ]);
+
+    // The bytes are the shared renderer's for this content, these templates and this lock.
+    const brand = JSON.parse(
+      readFileSync(join(h.runtime.config.PB_CONFIG_DIR, 'brand.json'), 'utf8'),
+    ) as { missingValue: string };
+    const reporting = (h.runtime.definitions as { reporting: { fileMaxBytes?: unknown } })
+      .reporting;
+    const render = packageFileRenderer({
+      maxBytes: parseFileMaxBytes(reporting.fileMaxBytes),
+      missing: brand.missingValue,
+    });
+    const again = render(
+      approved.content!,
+      h.runtime.reportTemplates,
+      fileLockOf({
+        version: approved.version,
+        contentHash: approved.contentHash!,
+        approvedAt: approved.approvedAt!,
+      }),
+    );
+    expect('refused' in again ? again.refused : sha256(again.bytes)).toBe(file.sha256);
+
+    // The approval's audit event lists the file made; the telemetry names the template and no more.
+    const events = await h.runtime.db.query<{ details: { files?: unknown } }>(
+      `select details from audit.event where action = 'report_package.approve' and entity_id = $1`,
+      [approved.id],
+    );
+    expect(events.map((e) => e.details.files)).toEqual([
+      [{ code: CODE, templateVersion: 1, sha256: file.sha256, bytes: file.bytes }],
+    ]);
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ format: 'xlsx', code: CODE, template_version: 1 });
+    expect(Object.keys(made[0] as object).sort()).toEqual(
+      ['code', 'duration_ms', 'event', 'format', 'template_version'].sort(),
+    );
+  });
+
+  it('the file route answers the kept bytes with the attachment headers and no-store', async () => {
+    const file = approved.files[0]!;
+    for (const who of ['ir.one', 'head.one', 'ops.one', 'audit.one']) {
+      const res = await download(who, approved.id).expect(200);
+      expect(res.headers['content-type'], who).toBe(XLSX_MEDIA_TYPE);
+      expect(res.headers['content-disposition'], who).toBe(
+        `attachment; filename="${file.fileName}"`,
+      );
+      expect(res.headers['cache-control'], who).toBe('no-store');
+      expect(res.headers['content-length'], who).toBe(String(file.bytes));
+      expect(sha256(res.body as Buffer), who).toBe(file.sha256);
+    }
+    // The body is a zip, the container of a workbook.
+    const bytes = (await download('ir.one', approved.id).expect(200)).body as Buffer;
+    expect(bytes.subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004');
+    // The contract names the media type the route answers.
+    const route = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}'));
+    expect(route?.responseContentType).toBe(XLSX_MEDIA_TYPE);
+  });
+
+  it('a download writes one audit event with code, format, SHA-256 and size, and no content', async () => {
+    const file = approved.files[0]!;
+    const count = async (): Promise<number> =>
+      (
+        await h.runtime.db.query<{ n: number }>(
+          `select count(*)::int as n from audit.event where action = 'report_package.file_download' and entity_id = $1`,
+          [approved.id],
+        )
+      )[0]?.n ?? -1;
+    const before = await count();
+    const info = vi.spyOn(h.runtime.logger, 'info');
+    await download('audit.one', approved.id).expect(200);
+    const downloaded = telemetry(info, 'report_file.downloaded');
+    info.mockRestore();
+    expect(await count()).toBe(before + 1);
+    const auditor = h.dataset.users.find((u) => u.externalId === 'audit.one');
+    const last = (
+      await h.runtime.db.query<{
+        actor_id: string;
+        entity: string;
+        details: unknown;
+        reason: string | null;
+      }>(
+        `select actor_id, entity, details, reason from audit.event where action = 'report_package.file_download' and entity_id = $1 order by id desc limit 1`,
+        [approved.id],
+      )
+    )[0];
+    expect(last).toEqual({
+      actor_id: auditor?.id,
+      entity: 'rpt.package',
+      details: { code: CODE, format: 'xlsx', sha256: file.sha256, bytes: file.bytes },
+      reason: null,
+    });
+    expect(downloaded).toEqual([
+      { event: 'report_file.downloaded', format: 'xlsx', code: CODE, template_version: 1 },
+    ]);
+    // A read that finds nothing writes nothing.
+    await download('audit.one', approved.id, 'no_such_template').expect(404);
+    expect(await count()).toBe(before + 1);
+  });
+
+  it('answers 404 for a file that is not kept, and 403 to a role that reads no package', async () => {
+    const waiting = await inReview('ir.two', clientC, prior);
+    for (const [id, code] of [
+      [waiting.id, CODE],
+      [approved.id, 'client_quarterly_summary'],
+      [approved.id, 'Not A Code'],
+      ['00000000-0000-4000-8000-00000000abcd', CODE],
+      ['not-a-uuid', CODE],
+    ] as const) {
+      await download('head.one', id, encodeURIComponent(code)).expect(404);
+    }
+    const refused = await get('head.one', `${BASE}/${waiting.id}/files/${CODE}`).expect(404);
+    expect(problemDetails.parse(refused.body)).toMatchObject({
+      type: expect.stringContaining('not-found') as unknown,
+      detail: FILE_NOT_FOUND,
+    });
+    await get('viewer.one', `${BASE}/${approved.id}/files/${CODE}`).expect(403);
+    await h.http().get(`${BASE}/${approved.id}/files/${CODE}`).expect(401);
+  });
+
+  it('the approval and its file are one transaction: a render that throws leaves the package In review', async () => {
+    const waiting = await inReview('ir.two', clientC, period);
+    // A block the binder cannot fill stands in the template for this one approval.
+    const blocks = h.runtime.reportTemplates.templates[0]!.sheets[0]!.blocks;
+    blocks.unshift({ kind: 'field', label: 'Broken', token: 'no.such.token' } as never);
+    try {
+      await command('head.one', waiting.id, { command: 'approve' }).expect(500);
+    } finally {
+      blocks.shift();
+    }
+    const after = await read('head.one', waiting.id);
+    expect(after).toMatchObject({
+      state: 'InReview',
+      contentHash: null,
+      approvedAt: null,
+      reviewer: null,
+      rowVersion: waiting.rowVersion,
+      files: [],
+    });
+    expect(await keptRows(waiting.id)).toEqual([]);
+    // With the template as shipped the same approval goes through, with its file.
+    const done = await approve(waiting.id);
+    expect(done.files.map((f) => f.code)).toEqual([CODE]);
+  });
+
+  it('approving a net package, or content of version 1, keeps no file and the detail says why', async () => {
+    const net = await inReview('ir.one', clientA, period, 'net');
+    // The reason is known as soon as the package has content, before anyone approves it.
+    expect(net.fileRefusal).toBe('net_basis');
+    const old = await inReview('ir.one', clientA, prior);
+    // Content as it was stored before names and notes (version 1), written as the database owner.
+    await h.runtime.db.exec(
+      `update rpt.package set content = content - 'contentVersion' - 'names' - 'notes' - 'template' where id = '${old.id}'`,
+    );
+    expect((await read('ir.one', old.id)).fileRefusal).toBe('content_before_files');
+
+    const info = vi.spyOn(h.runtime.logger, 'info');
+    const netApproved = await approve(net.id);
+    const oldApproved = await approve(old.id);
+    const refused = telemetry(info, 'report_file.refused');
+    info.mockRestore();
+    for (const [d, reason] of [
+      [netApproved, 'net_basis'],
+      [oldApproved, 'content_before_files'],
+    ] as const) {
+      expect(d.state).toBe('Approved');
+      expect(d.contentHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(d.files).toEqual([]);
+      expect(d.fileRefusal).toBe(reason);
+      expect(await keptRows(d.id)).toEqual([]);
+      await download('head.one', d.id).expect(404);
+    }
+    expect(refused).toEqual([
+      { event: 'report_file.refused', reason: 'net_basis' },
+      { event: 'report_file.refused', reason: 'content_before_files' },
+    ]);
+  });
+
+  it('a Released package serves the file of its approval', async () => {
+    const file = approved.files[0]!;
+    const released = detailOf(
+      (await command('ops.one', approved.id, { command: 'release' }).expect(200)).body,
+    );
+    expect(released.state).toBe('Released');
+    expect(released.files).toEqual(approved.files);
+    const res = await download('ir.one', approved.id).expect(200);
+    expect(sha256(res.body as Buffer)).toBe(file.sha256);
+    expect(await keptRows(approved.id)).toHaveLength(1);
+  });
+
+  it('a client whose ownership share is not a round number gets its share of NAV to the cent, and a figure the workbook cannot hold ends the approval with a named 422', async () => {
+    // A third, to the eight places the record keeps, on every commitment of the client.
+    const shares = await h.runtime.db.query<{ id: string; pct: string | null }>(
+      'select id, ownership_pct::text as pct from core.lp_commitment where client_id = $1',
+      [clientC],
+    );
+    await h.runtime.db.query(
+      'update core.lp_commitment set ownership_pct = 0.33333333 where client_id = $1',
+      [clientC],
+    );
+    let uneven: ReportPackageDetail;
+    try {
+      // Two quarters back: no package of this client is in progress there.
+      uneven = await inReview('ir.two', clientC, containingQuarterEnd(addMonths(prior, -3)));
+    } finally {
+      for (const share of shares)
+        await h.runtime.db.query(
+          'update core.lp_commitment set ownership_pct = $2::numeric where id = $1',
+          [share.id, share.pct],
+        );
+    }
+    const clientLines = uneven.content?.clientLines ?? [];
+    expect(clientLines.length).toBeGreaterThan(0);
+    for (const line of clientLines) {
+      expect(line.ownershipPct, line.ref).toBe('0.33333333');
+      expect(line.nav, line.ref).toMatch(/^-?\d+(\.\d{1,2})?$/);
+    }
+    expect(uneven.fileRefusal).toBeNull();
+
+    // A figure of more digits than a spreadsheet keeps, written as the database owner.
+    const stored = uneven.content!.clientLines[0]!.nav;
+    const setNav = (nav: string) =>
+      h.runtime.db.query(
+        `update rpt.package set content = jsonb_set(content, '{clientLines,0,nav}', to_jsonb($2::text)) where id = $1`,
+        [uneven.id, nav],
+      );
+    await setNav('4115226.2621810703');
+    const refused = await command('head.one', uneven.id, { command: 'approve' }).expect(422);
+    const problem = problemDetails.parse(refused.body);
+    expect(problem.type).toMatch(/report-file-not-writable$/);
+    // The cell and its sheet are named; the figure is not told.
+    expect(problem.detail).toMatch(/cell D2 on sheet Client share /);
+    expect(problem.detail).not.toMatch(/4115226/);
+    expect(await read('head.one', uneven.id)).toMatchObject({
+      state: 'InReview',
+      contentHash: null,
+      approvedAt: null,
+      files: [],
+    });
+    expect(await keptRows(uneven.id)).toEqual([]);
+
+    // With the content as it was generated, the approval keeps its file.
+    await setNav(stored);
+    const done = await approve(uneven.id);
+    expect(done.state).toBe('Approved');
+    expect(done.files.map((f) => f.code)).toEqual([CODE]);
+    expect(done.fileRefusal).toBeNull();
+  });
+
+  it('a reader not entitled to the client, or outside a wall of any position in the package, gets 404 from the detail and the file route', async () => {
+    // Investor relations of another client: the package and its file do not exist for them.
+    await get('ir.two', `${BASE}/${approved.id}`).expect(404);
+    const other = await get('ir.two', `${BASE}/${approved.id}/files/${CODE}`).expect(404);
+    expect(problemDetails.parse(other.body).detail).toBe(FILE_NOT_FOUND);
+
+    // The seeded wall is placed on one position of the package, as the database owner.
+    const wall = h.dataset.walls[0];
+    const ref = approved.content?.lines[0]?.ref;
+    if (wall === undefined || ref === undefined) throw new Error('no wall or no position');
+    await h.runtime.db.query(
+      "insert into core.walled_record (wall_id, entity, entity_id) select $1::uuid, 'investment', i.id from core.investment i where i.investment_number = $2",
+      [wall.id, ref],
+    );
+    for (const who of ['ir.one', 'ops.one', 'audit.one']) {
+      await get(who, `${BASE}/${approved.id}`).expect(404);
+      const refused = await get(who, `${BASE}/${approved.id}/files/${CODE}`).expect(404);
+      expect(problemDetails.parse(refused.body).detail, who).toBe(FILE_NOT_FOUND);
+    }
+    // The seeded wall names a deal team member and the approver: both still read the file.
+    for (const who of ['deal.three', 'head.one']) {
+      expect((await read(who, approved.id)).files, who).toEqual(approved.files);
+      const res = await download(who, approved.id).expect(200);
+      expect(sha256(res.body as Buffer), who).toBe(approved.files[0]!.sha256);
+    }
+  });
+});
+
+describe("the renderer of a package's files, made at start from config", () => {
+  const configDir = join(import.meta.dirname, '../../../../config');
+  const definitions = JSON.parse(readFileSync(join(configDir, 'definitions.json'), 'utf8')) as {
+    reporting: Record<string, unknown>;
+  };
+
+  it('is made from reporting.fileMaxBytes and the missing-value placeholder of the brand config', () => {
+    expect(typeof loadPackageFileRenderer(configDir, definitions)).toBe('function');
+  });
+
+  it('refuses to start without the size limit, naming the key, and without a brand config', () => {
+    const { fileMaxBytes: _limit, ...reporting } = definitions.reporting;
+    expect(() => loadPackageFileRenderer(configDir, { ...definitions, reporting })).toThrow(
+      /reporting\.fileMaxBytes/,
+    );
+    expect(() => loadPackageFileRenderer(configDir, {})).toThrow(/reporting\.fileMaxBytes/);
+    expect(() => loadPackageFileRenderer(join(configDir, 'no-such-dir'), definitions)).toThrow(
+      /config file is missing: brand\.json/,
+    );
+  });
+});

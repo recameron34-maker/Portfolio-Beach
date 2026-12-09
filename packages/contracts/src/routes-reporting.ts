@@ -1,6 +1,6 @@
 import * as r from './reporting.js';
 import type { RouteDefinition } from './route.js';
-import { API_PREFIX } from './route.js';
+import { API_PREFIX, WORKBOOK_MEDIA_TYPE } from './route.js';
 
 /**
  * The reporting package routes (docs/04 M14, docs/18 section 5). A package is client data: the
@@ -35,6 +35,17 @@ export const REPORTING_ROUTES: readonly RouteDefinition[] = [
     roles: PACKAGE_READ_ROLES,
     auth: true,
     response: r.reportPackageDetail,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/report-packages/{id}/files/{code}`,
+    summary:
+      "The kept file of an approved package, by its template code: the bytes made at the approval, as an attachment that is never cached. 404 when the package, the file or any position in it is not the caller's. Each download is audited",
+    tags: ['reporting'],
+    roles: PACKAGE_READ_ROLES,
+    auth: true,
+    response: r.reportFileBytes,
+    responseContentType: WORKBOOK_MEDIA_TYPE,
   },
   {
     method: 'POST',

@@ -6,6 +6,7 @@ export {
   ZERO,
   ONE,
   RESULT_PLACES,
+  toCents,
   toDecimalString,
   trimFractionZeros,
 } from './decimal.js';
