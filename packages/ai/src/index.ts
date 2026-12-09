@@ -33,6 +33,8 @@ export {
   redact,
   redactPages,
   redactionMarker,
+  zeroRedactionCounts,
+  addRedactionCounts,
   isAbaRoutingNumber,
   type RedactionKind,
   type RedactionResult,
@@ -114,6 +116,20 @@ export {
   type TruthField,
   type ExtractFn,
 } from './models/extractor.js';
+export {
+  SKIP_SUMMARY,
+  SUMMARY_MAX_CHARS,
+  fixtureSummarizer,
+  interactionSummarySchema,
+  messagePage,
+  normalizeSubject,
+  quotesMessage,
+  summaryProblem,
+  type InteractionSummary,
+  type QuoteLimits,
+  type SummarizeFn,
+  type SummaryProblem,
+} from './models/summarizer.js';
 export { type GoldCase } from './evals/types.js';
 export {
   EVAL_THRESHOLDS,

@@ -99,6 +99,11 @@ describe('activity tab', () => {
     expect(
       await screen.findByText('Capital notices are not in this timeline yet'),
     ).toBeInTheDocument();
+    // The notices list is built: the note says what the timeline shows, never that a list is not built.
+    expect(
+      screen.getByText('The timeline shows cash flows and valuation versions only.'),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/not built/);
     expect(timelineTexts()).toHaveLength(6);
     expect(timelineTexts().some((t) => t.includes('Notice'))).toBe(false);
     expect(screen.queryByTestId('error-state')).not.toBeInTheDocument();

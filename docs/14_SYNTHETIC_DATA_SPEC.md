@@ -91,6 +91,10 @@ A `small` profile (20 investments) exists for fast unit tests.
 ## 5. Synthetic mail and calendar
 JSON fixtures shaped like Microsoft Graph message and event objects (metadata + body), including personal, privileged and automated messages that must be filtered out.
 
+Built for mail (docs/04 M6, `tools/synthetic/src/relationships.ts`, `docs/handoff/spec-relationships.md`); calendar events are not built.
+- **In the dataset:** two or three contacts for every sponsor on a made-up `.example` domain, the opt-ins of three people (`deal.one`, `deal.two`, `head.one`) and a captured history of two to five messages per sponsor over the past year: metadata and a summary, never a body or a subject. A summary names the sponsor and never a deal.
+- **In the mailbox** (`pnpm synth` writes `<out>/mail/messages.json` and `summaries.json`): fourteen new messages in the two weeks before the as-of date, one per scenario. Five are captured (`capturable`, `colleague_opted_in`, `colleague_not_opted_in`, `injection`, `bank_details`); the others must leave no row (`already_captured`, `internal_only`, `automated`, `unknown_sender`, `several_sponsors`, `privileged`, `personal`, `walled_deal`, and `not_opted_in`, addressed to a person with no opt-in). The summaries file holds what the prototype model answers for each message it is asked about, by message key, and `SKIP` for the personal one.
+
 ## 6. Accounting exports (M2 accounting-import)
 `accountingExport(dataset, { scenario })` in `tools/synthetic` writes the generic export of `config/accounting_layout.json`: one row per active equity or CV position for the latest quarter end on or before the as-of date, with the Locked fair value for that quarter, in the layout's column order. A sponsor that closes its books a few days off the quarter end (`period_end_shift`) is exported with its own period end, as the accounting system writes it, so the import's aligned-quarter path is exercised. Three scenarios, each deterministic:
 - `clean`: every row matches the record, so an import stages only unchanged rows.

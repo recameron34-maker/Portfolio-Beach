@@ -221,6 +221,18 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'sponsor detail',
         paths: dataset.sponsors.map((s) => segment('/api/v1/sponsors', s.id)),
       },
+      // Contacts and interactions (docs/04 M6): personal data, so the API's role gate answers a
+      // viewer, investor relations and a platform admin 403, and that is what they replay.
+      {
+        name: 'sponsor contacts',
+        paths: dataset.sponsors.map((s) => `${segment('/api/v1/sponsors', s.id)}/contacts`),
+      },
+      {
+        name: 'sponsor interactions',
+        paths: dataset.sponsors.map((s) =>
+          withQuery(`${segment('/api/v1/sponsors', s.id)}/interactions`, { limit: LIST_LIMIT }),
+        ),
+      },
       {
         name: 'capital notice detail',
         paths: dataset.capitalNotices.map((n) => segment('/api/v1/capital-notices', n.id)),

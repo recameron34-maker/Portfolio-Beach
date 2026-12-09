@@ -156,6 +156,14 @@ export const ids = {
   // The underwritten base cases (migration 0021): a Confirmed case on each investment, and on the
   // walled one a Draft re-underwriting too, so the open position has room for a new Draft (there
   // is one Draft per position) and the Draft that is edited and confirmed sits inside the wall.
+  // Contacts and interactions (docs/04 M6): a second sponsor behind the wall, a contact at each
+  // sponsor, and an interaction with each contact. The deal team captured the open one and the
+  // wall member the walled one; both have opted in, and nobody else has.
+  sponsorWalled: 'e1000000-0000-4000-8000-000000000001',
+  contactOpen: 'e1000000-0000-4000-8000-000000000002',
+  contactWalled: 'e1000000-0000-4000-8000-000000000003',
+  interactionOpen: 'e1000000-0000-4000-8000-000000000004',
+  interactionWalled: 'e1000000-0000-4000-8000-000000000005',
   underwritingCaseOpen: 'd0000000-0000-4000-8000-000000000001',
   underwritingCaseWalled: 'd0000000-0000-4000-8000-000000000002',
   underwritingCaseWalledDraft: 'd0000000-0000-4000-8000-000000000003',
@@ -495,5 +503,26 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.capitalNoticeFundWalled}', 'notice_type.capital_call', '${ids.vehicle}', null, '${ids.commitmentFundWalled}', '2024-09-10', '2024-09-24', 1200000);
     insert into mon.cash_flow (id, investment_id, commitment_id, flow_date, flow_type, amount, status) values
       ('${ids.cashFlowFundWalled}', null, '${ids.commitmentFundWalled}', '2024-04-15', 'flow_type.contribution', -1800000, 'record_status.approved');
+  `);
+  // Contacts and interactions (docs/04 M6): a sponsor behind the wall beside the open one, a
+  // contact and an interaction at each, each interaction with its contact and its capturer as
+  // attendees. The deal team and the wall member have opted in.
+  await handle.exec(`
+    insert into core.sponsor (id, name, canonical_name, tier) values ('${ids.sponsorWalled}', 'Kestrel Point Partners', 'kestrel point partners', 'sponsor_tier.new');
+    insert into core.walled_record (wall_id, entity, entity_id) values ('${ids.wall}', 'sponsor', '${ids.sponsorWalled}');
+    insert into rel.contact (id, sponsor_id, full_name, email, title) values
+      ('${ids.contactOpen}', '${ids.sponsor}', 'Marta Lindqvist', 'marta.lindqvist@harborlight.example', 'Partner'),
+      ('${ids.contactWalled}', '${ids.sponsorWalled}', 'Tomas Okafor', 'tomas.okafor@kestrelpoint.example', 'Principal');
+    insert into rel.capture_optin (user_id, scopes, opted_in_at) values
+      ('${u.dealTeam}', '{mail}', '2024-08-01T09:00:00Z'),
+      ('${u.wallMember}', '{mail}', '2024-08-01T09:00:00Z');
+    insert into rel.interaction (id, sponsor_id, type, occurred_at, subject_hash, ai_summary, captured_by, source_message_id, prompt_id, prompt_version, model_id) values
+      ('${ids.interactionOpen}', '${ids.sponsor}', 'email', '2024-09-03T14:00:00Z', repeat('a', 64), 'The sponsor confirmed the date of the annual meeting.', '${u.dealTeam}', 'fixture-message-open', 'interaction_summary', '1', 'mock'),
+      ('${ids.interactionWalled}', '${ids.sponsorWalled}', 'email', '2024-09-04T10:00:00Z', repeat('b', 64), 'The sponsor asked for a call on the new fund.', '${u.wallMember}', 'fixture-message-walled', 'interaction_summary', '1', 'mock');
+    insert into rel.interaction_attendee (interaction_id, sponsor_id, contact_id, user_id) values
+      ('${ids.interactionOpen}', '${ids.sponsor}', '${ids.contactOpen}', null),
+      ('${ids.interactionOpen}', '${ids.sponsor}', null, '${u.dealTeam}'),
+      ('${ids.interactionWalled}', '${ids.sponsorWalled}', '${ids.contactWalled}', null),
+      ('${ids.interactionWalled}', '${ids.sponsorWalled}', null, '${u.wallMember}');
   `);
 }

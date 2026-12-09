@@ -25,3 +25,4 @@ Status values: Proposed, Accepted, Superseded (link the replacement).
 - 0029: The marks of record in the app (the stamp, the locked seal, the postmark, the fund stamps and the sign-in picture, drawn from the data they stand for; supersedes the three-bar mark and the sign-in without a picture of 0026)
 - 0030: The website follows the marks (the site takes the stamp, read from the web app's tab icon and never drawn again, with its brochures and its recordings' title card; all its media made again; then a calmer page, which issue 33's second pull request completes)
 - 0031: The files a report package becomes, and the rest of Phase 4 (deterministic TypeScript writers, templates as config, a file made once at approval and kept; 34 decisions; amends 0011, closes the open items of 0024)
+- 0032: Contacts and interactions (four `rel` tables, one sponsor per interaction, capture from the mock mailbox with redaction, no raw body stored or logged; 13 decisions)

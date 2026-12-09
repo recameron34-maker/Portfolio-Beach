@@ -48,6 +48,17 @@ export {
 export type { AliasGuard, AliasSource, AliasedDataset, CompanyAlias } from './aliases.js';
 export { csvCell, csvText } from './csv.js';
 export {
+  CAPTURED_MAIL_SCENARIOS,
+  MAIL_SCENARIOS,
+  OPTED_IN_USERS,
+  SEEDED_SUMMARY_SOURCE,
+  MAILBOX_FILES,
+  generateMailbox,
+  mailboxFiles,
+  messageKey,
+} from './relationships.js';
+export type { MailScenario, Mailbox } from './relationships.js';
+export {
   INTAKE_DEFAULTS,
   PIPELINE_DEFAULTS,
   intakeDecimal,

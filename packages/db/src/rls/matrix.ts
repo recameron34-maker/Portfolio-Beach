@@ -60,7 +60,8 @@ const row = (
 export const READ_MATRIX: Record<string, Row> = {
   // Three positions: the open one, the walled one and the walled fund position (migration 0025).
   'core.investment': row(1, 1, 1, 1, 1, 1, 1, 3, 3),
-  'core.sponsor': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
+  // The second sponsor is behind the wall (the contacts and interactions fixture).
+  'core.sponsor': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'core.vehicle': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
   // Client data (SEC-5.2, SEC-5.4): operations, the investment team (the deal team and approvers)
   // and the auditor read every client (pb.sees_all_clients, migration 0017: the owner's decision
@@ -81,7 +82,8 @@ export const READ_MATRIX: Record<string, Row> = {
   // (migration 0025) share the fixture wall, and the second wall covers the walled investment
   // too. A member reads the rows of their own walls only (three of the four), and the service
   // role reads them all to carry the walls of a deal to the position it becomes (migration 0016).
-  'core.walled_record': row(0, 0, 0, 4, 0, 4, 0, 3, 4),
+  // One more since the walled sponsor of the contacts and interactions fixture.
+  'core.walled_record': row(0, 0, 0, 5, 0, 5, 0, 4, 5),
   'mon.quarterly_performance': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'mon.valuation': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   // Three flows on the two positions, and one keyed by the commitment whose position is walled
@@ -186,6 +188,16 @@ export const READ_MATRIX: Record<string, Row> = {
   // and the supersession.
   'mon.valuation_suggestion': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
   'mon.valuation_suggestion_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  // Contacts and interactions (docs/04 M6, SEC-5.3, SEC-5.4, SEC-13.1): the deal team, approvers,
+  // operations, the auditor and the system actor read them under the wall of the sponsor; a
+  // viewer, investor relations and a platform admin read none. One contact and one interaction
+  // (two attendees) at the open sponsor, and the same again behind the wall. An opt-in is read
+  // by its own person, the auditor and the system actor: the deal team and the wall member
+  // have one each.
+  'rel.contact': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
+  'rel.interaction': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
+  'rel.interaction_attendee': row(0, 2, 2, 2, 0, 0, 2, 4, 4),
+  'rel.capture_optin': row(0, 1, 0, 0, 0, 0, 2, 1, 2),
 };
 
 export interface WriteCase {
@@ -843,5 +855,56 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'book a cash flow on the pooled commitment',
     sql: "insert into mon.cash_flow (commitment_id, flow_date, flow_type, amount) values ('50000000-0000-4000-8000-000000000001', '2024-10-15', 'flow_type.contribution', -600000)",
     allowed: ['operations', 'service'],
+  },
+  // Contacts and interactions (docs/04 M6). The system actor maintains contacts and never
+  // captures: capture is a signed-in person's own act, after that person opted in.
+  {
+    name: 'insert a contact at the open sponsor',
+    sql: "insert into rel.contact (sponsor_id, full_name, email) values ('20000000-0000-4000-8000-000000000001', 'Ines Varga', 'ines.varga@harborlight.example')",
+    allowed: ['deal_team', 'operations', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'insert a contact at the walled sponsor',
+    sql: "insert into rel.contact (sponsor_id, full_name, email) values ('e1000000-0000-4000-8000-000000000001', 'Ines Varga', 'ines.varga@kestrelpoint.example')",
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'opt in to capture as themselves',
+    before: 'delete from rel.capture_optin where user_id = pb.current_user_id()',
+    sql: "insert into rel.capture_optin (user_id, scopes) values (pb.current_user_id(), '{mail}')",
+    allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: 'opt the approver in',
+    sql: "insert into rel.capture_optin (user_id, scopes) values ('10000000-0000-4000-8000-000000000004', '{mail}')",
+    // Only the approver: an opt-in is never given on another person's behalf.
+    allowed: ['approver'],
+  },
+  {
+    name: 'capture an interaction as themselves',
+    sql: "insert into rel.interaction (sponsor_id, type, occurred_at, subject_hash, captured_by, source_message_id) values ('20000000-0000-4000-8000-000000000001', 'email', '2024-10-01T10:00:00Z', repeat('c', 64), pb.current_user_id(), 'matrix-message')",
+    // The two people who have opted in; operations and the approver have the role and no opt-in.
+    allowed: ['deal_team', 'wall_member(deal_team)'],
+  },
+  {
+    name: "capture an interaction in the deal team's name",
+    sql: "insert into rel.interaction (sponsor_id, type, occurred_at, subject_hash, captured_by, source_message_id) values ('20000000-0000-4000-8000-000000000001', 'email', '2024-10-01T10:00:00Z', repeat('c', 64), '10000000-0000-4000-8000-000000000002', 'matrix-message')",
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'remove the interaction the deal team captured',
+    sql: "update rel.interaction set removed_at = now(), ai_summary = null, subject_hash = null where id = 'e1000000-0000-4000-8000-000000000004'",
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'add an attendee to the interaction the deal team captured',
+    sql: "insert into rel.interaction_attendee (interaction_id, sponsor_id, user_id) values ('e1000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000003')",
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'delete an interaction',
+    sql: "delete from rel.interaction where id = 'e1000000-0000-4000-8000-000000000004'",
+    // Removal is an update that keeps the message id, so nobody holds the delete grant.
+    allowed: [],
   },
 ];

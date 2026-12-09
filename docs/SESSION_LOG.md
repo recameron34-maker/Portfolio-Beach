@@ -2126,6 +2126,30 @@ Built on `pb/33-site-calm` from `main` at `4af0740` in seven commits (`4c6e85c` 
 - **No media was made again:** no committed picture, brochure or recording shows the site's own page; all show the tool.
 - **Open:** the pull request is opened by the lead session and goes in after Part 1's (pull request 38); until then it lists Part 1's commits too. The name column's width between 641px and about 760px. `isIconName` is exported from `icons.ts` for the tests only. `docs/06` does not yet say the website uses the tool's quiet table and notice.
 
+### Session 21 (2026-12-09): issue 41, the front office gaps: a deal's own lists, a sponsor's contacts and interactions, and mail capture on the mock mailbox (decision 0032)
+
+Built on `pb/41-front-office` from `main` at `4af0740`: ten build commits (`53900fb` to `9b45e37`), one adversarial review, three fix commits, `main` merged in (`5d8ca3b`, the website's two pull requests) and this record. Nothing was built for credit funds or direct loans.
+
+- **The deal workspace** (`53900fb`, `9ae281c`, `c6a4469`): the tabs no longer say a built list is not built, and the Tasks tab lists the open work on the position, derived from the built modules, with who the next step is with.
+- **The record** (`dbae0d8`, `27ae80c`): migration `0026_relationships.sql`, four tables in `rel` (contacts, the capture opt-in, interactions, attendees), classified, with their rows in the access matrix; a seed of fictional contacts, a captured history and a mailbox of new messages.
+- **Capture** (`eded114`, `2c8dd12`, `4574624`): the `interaction_summary` prompt and its prototype model, the mock mailbox behind the `adapter.mail` switch, and a capture service: opt-in first, redaction before the model, one interaction per message, no subject, body or address stored or logged. It has no route: nothing in the product starts a capture.
+- **Reading** (`f16223e`, `9b45e37`): two contract routes (a sponsor's contacts, a sponsor's interactions), role-gated in the API and by row-level security, answered by the preview too; a section on the Sponsors page and a brief on the deal's Sponsor tab.
+- **The review, seven findings, none blocking.**
+  - A walled sponsor was not protected by capture (should fix): real. Fixed in `d7acb4e`: a message with a participant who is a contact the person cannot see is left alone; walled sponsors' names and their people's join the walled names; a short name is matched as a word. The test walls a sponsor and failed first with three rows stored.
+  - Rule 4 rested on the prototype model (should fix): real. Fixed in `793a28c`: a summary that holds a whole sentence of its message, or twelve of its words in a row (both in config), is refused. The tests run a model that answers its input and failed first with six messages stored as summaries.
+  - The port is shaped for mailbox-wide access (minor): real. Recorded in decision 0032, point 14, and on the port: a prototype call that a real adapter's decision record replaces (`47f020f`).
+  - A mailbox-scoped message id would store a message twice (minor): real. The port's contract now says the id is the same in every mailbox, with a test that the colleague captures a shared message second as a duplicate (`47f020f`).
+  - `subject_hash` is unsalted and unread (minor): real, not taken: twelve files and the access matrix, not a few lines. Open, in decision 0032.
+  - The contacts read counted in the page's process (minor): real. The database now counts from the sponsor index (`47f020f`).
+  - Records out of step (minor): real. `docs/03`'s note and rows, `docs/11` E5 and G1, the classification of `prompt_version` and `model_id`, and this entry.
+- **Main merged:** main held decision 0030 (the website follows the marks), so this branch's record is 0032; 0031 is kept for the report files branch. Migration 0026 keeps its number.
+- **Verified on the merged code** (`5d8ca3b`, then the records): `pnpm typecheck` exit 0; `pnpm lint` exit 0, "All matched files use Prettier code style!"; `pnpm exec vitest run` "Test Files 312 passed (312)", "Tests 6616 passed (6616)" in 404 seconds; `pnpm test:rls` "Tests 2046 passed (2046)"; `pnpm test:workflows` "Tests 371 passed (371)"; `pnpm test:evals` "Tests 16 passed (16)"; `pnpm check:classification` "OK (1090 columns classified)"; `pnpm openapi:generate` "wrote openapi.json (97 paths)", tree clean; the preview built and its probe "242 passed, 0 failed, 0 skipped"; `e2e/vehicles-sponsors.spec.ts` "7 passed"; `bash scripts/check-style.sh` and `pnpm check:employer-data` OK. The whole browser suite was not run here: the pull request's checks run it.
+- **Open:**
+  - The three items of decision 0032's "Open after the review": the subject hash; a summary stored before a wall was raised; no route to capture, opt out or remove (SEC-13.2). Capture gets no route before the first two are settled.
+  - The `interaction_summary` prompt has no gold eval set: the prototype model answers recorded summaries. One is needed before a real model is called.
+  - A real mail adapter, calendar capture and any app-level permission each need their own decision record (rule 3).
+  - Not built in Phase 5: the relationship score, warm paths and cooling alerts; the fund-fit flag and pass log search; pacing; the coverage map and AGM calendar; a fund commitment deal's close.
+
 ### Report files, Group A (2026-12-09): the preview's built size around slice S8 (decision 0031)
 
 A short note the specification asks of slice S8; the close of Group A (slice S10) writes the full record.
@@ -2135,7 +2159,7 @@ A short note the specification asks of slice S8; the close of Group A (slice S10
 - After S8: entry 2,958,940 bytes (3,023 more: the Files card, the download helper, the seal's placement), shim 347,960 bytes (14,469 more: the renderer and the file route).
 - No recorded file was added to the artifact, and `MAX_FIXTURE_BYTES` is untouched.
 
-### Session 21 (2026-12-09): report files, Group A: one approved package becomes one real Excel workbook (decision 0031, issue 37, pull request 40)
+### Session 22 (2026-12-09): report files, Group A: one approved package becomes one real Excel workbook (decision 0031, issue 37, pull request 40)
 
 Built by the build workflow on `pb/37-report-files` from `docs/handoff/spec-report-files.md`, one builder after another, then one adversarial review, its fixes and this close. Synthetic data only.
 

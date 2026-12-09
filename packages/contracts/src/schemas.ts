@@ -618,6 +618,58 @@ export type SponsorDetail = z.infer<typeof sponsorDetail>;
 export type SponsorSummary = z.infer<typeof sponsorSummary>;
 export type VehicleSummary = z.infer<typeof vehicleSummary>;
 
+/* ---- Contacts and interactions (M6) ---- */
+
+/**
+ * The roles that read a sponsor's contacts and interactions. Contact names and addresses, mail
+ * metadata and summaries are personal data, so they are role-gated (docs/05 section 2): a viewer,
+ * investor relations and a platform admin read none of it (SEC-5.4).
+ */
+export const RELATIONSHIP_READ_ROLES = ['deal_team', 'approver', 'operations', 'auditor'] as const;
+
+/** A person at a sponsor, with the counters of the interactions on record (docs/04 M6). */
+export const sponsorContact = z.object({
+  id: uuid,
+  fullName: z.string(),
+  title: z.string().nullable(),
+  email: z.string(),
+  /** Interactions on record that name this contact; a removed interaction never counts. */
+  interactions: z.number().int().nonnegative(),
+  /** When the latest of them happened; null when there is none. */
+  lastInteractionAt: z.string().nullable(),
+});
+export type SponsorContact = z.infer<typeof sponsorContact>;
+
+export const sponsorContactList = z.object({ items: z.array(sponsorContact) });
+export type SponsorContactList = z.infer<typeof sponsorContactList>;
+
+export const interactionType = z.enum(['email', 'meeting', 'call', 'event']);
+
+/**
+ * One captured interaction: when, who was on it and the summary a model drafted from the redacted
+ * message. There is no subject and no body: neither is stored (rule 4, SEC-6.4).
+ */
+export const sponsorInteraction = z.object({
+  id: uuid,
+  type: interactionType,
+  occurredAt: z.string(),
+  /** A draft a model wrote and nobody approved; null when the record holds none. */
+  aiSummary: z.string().nullable(),
+  /** The sponsor's contacts who were on it, by name. */
+  contacts: z.array(z.object({ id: uuid, fullName: z.string() })),
+  /** Our people who were on it, by display name: only those who opted in to capture (SEC-13.1). */
+  colleagues: z.array(z.string()),
+  /** The person whose mailbox it was captured from. */
+  capturedBy: z.string(),
+});
+export type SponsorInteraction = z.infer<typeof sponsorInteraction>;
+
+export const sponsorInteractionPage = z.object({
+  items: z.array(sponsorInteraction),
+  nextCursor: z.string().nullable(),
+});
+export type SponsorInteractionPage = z.infer<typeof sponsorInteractionPage>;
+
 /* ---- Valuations (M10) ---- */
 
 export const valuationState = z.enum([

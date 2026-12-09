@@ -13,6 +13,7 @@ export const PROMPT_IDS = [
   'document_classifier',
   'quarterly_extraction',
   'capital_account_extraction',
+  'interaction_summary',
 ] as const;
 export type PromptId = (typeof PROMPT_IDS)[number];
 
@@ -51,15 +52,29 @@ function numbered(rules: readonly string[]): string {
   return rules.map((rule, index) => `${index + 1}. ${rule}`).join('\n');
 }
 
-function systemPromptText(task: string, output: string): string {
-  return [
+/** What a document prompt reads, and how its input is laid out. */
+const DOCUMENT_READER = {
+  opening:
     'You are a careful analyst working for a private equity investor. You read one document and answer in strict JSON.',
+  input: `The input starts with a metadata block of "key: value" lines (file_name, content_hash, page_count, and the investment number and company name when the document is linked), then the document text between ${DOCUMENT_START} and ${DOCUMENT_END}, one page per "[page N]" heading.`,
+};
+
+/** What the message prompt reads: one message, already redacted (SEC-8.7), under one page heading. */
+const MESSAGE_READER = {
+  opening:
+    'You are a careful analyst working for a private equity investor. You read one message and answer in strict JSON.',
+  input: `The input starts with a metadata block of "key: value" lines (message_key), then the message between ${DOCUMENT_START} and ${DOCUMENT_END} under one "[page 1]" heading: a "Subject:" line, then the text. Addresses, phone numbers and bank details were replaced by "[redacted:<kind>]" markers before you received it.`,
+};
+
+function systemPromptText(task: string, output: string, reader = DOCUMENT_READER): string {
+  return [
+    reader.opening,
     '',
     'Rules:',
     numbered(UNIVERSAL_RULES),
     '',
     'Input:',
-    `The input starts with a metadata block of "key: value" lines (file_name, content_hash, page_count, and the investment number and company name when the document is linked), then the document text between ${DOCUMENT_START} and ${DOCUMENT_END}, one page per "[page N]" heading.`,
+    reader.input,
     numbered(DATA_BOUNDARY_RULES),
     '',
     'Task:',
@@ -111,6 +126,16 @@ const STATEMENT_TASK = [
 const EXTRACTION_OUTPUT =
   'A JSON object: { "fields": { <key>: { "value": decimal text or YYYY-MM-DD or null, "unit": one of USD, USD_K, USD_M, USD_B, PCT, COUNT, DATE, or null, "page": page number or null, "quote": text or null, "confidence": a decimal between 0 and 1 as text } for every key listed }, "highlights": [ text ], "commentary": text or null }.';
 
+/** docs/07 section 5, the discretion rules, in the words the model reads. */
+const SUMMARY_TASK = [
+  'Summarize the business substance of the message in one or two sentences: the deal, fund, meeting, request or deadline it is about.',
+  'Leave out personal matters, compensation and health details, and never quote the message word for word.',
+  'If the message is mainly personal or sensitive, answer the literal text SKIP as the summary.',
+].join('\n');
+
+const SUMMARY_OUTPUT =
+  'A JSON object: { "summary": one or two sentences of at most 1000 characters, or the literal text SKIP }.';
+
 export const PROMPTS: Readonly<Record<PromptId, PromptDefinition>> = {
   document_classifier: {
     id: 'document_classifier',
@@ -137,6 +162,15 @@ export const PROMPTS: Readonly<Record<PromptId, PromptDefinition>> = {
       'Extract the lines of a capital account statement (our account for one position, or in a fund) with page citations and no narrative (docs/04 M4, decision 0023).',
     systemPrompt: systemPromptText(STATEMENT_TASK, EXTRACTION_OUTPUT),
     placeholders: ['field_list'],
+    inputTemplate: INPUT_TEMPLATE,
+  },
+  interaction_summary: {
+    id: 'interaction_summary',
+    version: '1',
+    purpose:
+      'Summarize a captured sponsor message in one or two sentences under the discretion rules, or answer SKIP (docs/04 M6, docs/07 section 5).',
+    systemPrompt: systemPromptText(SUMMARY_TASK, SUMMARY_OUTPUT, MESSAGE_READER),
+    placeholders: [],
     inputTemplate: INPUT_TEMPLATE,
   },
 };

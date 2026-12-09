@@ -1676,6 +1676,44 @@ expectStatus(
   tooLate.json?.detail?.includes('is after the current quarter end') === true,
 );
 
+// ---- Contacts and interactions (M6): recorded reads, role-gated by the API ---------------------
+
+const relationshipSponsor = d.sponsors[0].id;
+const contactsOfSponsor = await api(
+  'deal.one',
+  'GET',
+  `/api/v1/sponsors/${relationshipSponsor}/contacts`,
+);
+expectStatus(
+  'relationships: deal.one reads the contacts of a sponsor (200, the recorded answer)',
+  contactsOfSponsor,
+  200,
+  !contactsOfSponsor.simulated &&
+    contactsOfSponsor.json?.items?.length ===
+      (d.contacts ?? []).filter((c) => c.sponsorId === relationshipSponsor).length,
+);
+const interactionsOfSponsor = await api(
+  'deal.one',
+  'GET',
+  `/api/v1/sponsors/${relationshipSponsor}/interactions?limit=200`,
+);
+const interactionDates = (interactionsOfSponsor.json?.items ?? []).map((i) => i.occurredAt);
+expectStatus(
+  'relationships: its interactions come newest first, each with a summary and no subject',
+  interactionsOfSponsor,
+  200,
+  interactionDates.length > 0 &&
+    interactionDates.every((at, i) => i === 0 || at <= interactionDates[i - 1]) &&
+    interactionsOfSponsor.json.items.every(
+      (i) => typeof i.aiSummary === 'string' && !('subject' in i) && !('subjectHash' in i),
+    ),
+);
+expectStatus(
+  "relationships: a viewer replays the API's own 403 for the contacts (personal data)",
+  await api('viewer.one', 'GET', `/api/v1/sponsors/${relationshipSponsor}/contacts`),
+  403,
+);
+
 // ---- The pipeline (M5) and the closing (M8, M22) at the API level -----------------------------
 
 const sponsor = d.sponsors[0];

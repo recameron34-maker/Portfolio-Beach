@@ -485,3 +485,9 @@ tr.pb-deal-note-row > td {
     transition: none;
   }
 }
+
+/* Tasks tab: an item names its record in a few words, so its column keeps a readable measure on a
+   phone, where the table scrolls sideways. */
+.pb-deal-task-item {
+  min-width: 18ch;
+}
