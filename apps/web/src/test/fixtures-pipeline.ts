@@ -10,6 +10,7 @@ import type {
   OpportunityDetail,
   OpportunityFit,
   OpportunityPage,
+  OpportunityBoardRow,
   OpportunityRow,
   Taxonomy,
 } from '@pb/contracts';
@@ -191,8 +192,24 @@ export function opportunityRows(): OpportunityRow[] {
   ];
 }
 
+/**
+ * The same rows as the board is answered them, each with its fund-fit flag: Project Shoal
+ * (Sourced) on two measures, Project Dune (Diligence) on one, the other deals in flight on none,
+ * and the settled deals with no flag worked out.
+ */
+export function opportunityBoardRows(): OpportunityBoardRow[] {
+  const flags: Record<string, OpportunityBoardRow['fitFlags']> = {
+    [OPP_ID.sourced]: ['sector_room', 'sponsor_room'],
+    [OPP_ID.diligence]: ['fund_relationship'],
+  };
+  return opportunityRows().map((r) => ({
+    ...r,
+    fitFlags: r.stage === 'Closed' || r.stage === 'Passed' ? null : (flags[r.id] ?? []),
+  }));
+}
+
 export function opportunityPageFixture(
-  items: OpportunityRow[] = opportunityRows(),
+  items: OpportunityBoardRow[] = opportunityBoardRows(),
   nextCursor: string | null = null,
 ): OpportunityPage {
   return { items, nextCursor };

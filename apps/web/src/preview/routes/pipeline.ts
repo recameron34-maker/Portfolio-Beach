@@ -15,6 +15,7 @@ import {
   opportunityCreateBody,
   opportunityFit,
   opportunityListQuery,
+  opportunityPage,
   sponsorPage,
   vehicleList,
 } from '@pb/contracts';
@@ -23,6 +24,7 @@ import type {
   DiligenceTask,
   DiligenceTemplates,
   InvestmentDetail,
+  OpportunityBoardRow,
   OpportunityDetail,
   OpportunityGates,
   OpportunityPage,
@@ -38,6 +40,7 @@ import {
   closingMachine,
   dealStageMachine,
   diligenceGate,
+  fitFlagApplies,
   icDecisionApproved,
   tieOutFromTotals,
   totalsForReader,
@@ -48,6 +51,7 @@ import { recordMiss } from '../monitor.js';
 import { overlayRecordedBody } from '../overlay.js';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
 import {
+  OPPORTUNITIES_PATH,
   createdInvestmentVisible,
   ensureClosings,
   ensureOpportunities,
@@ -245,14 +249,24 @@ export const opportunitiesRoute = defineSimRoute({
   handle: (req, ctx) => {
     const instance = req.url.pathname;
     const { stage, ownerId, limit, cursor } = req.query;
-    const rows = [...ensureOpportunities(ctx.state, ctx.recordings).values()]
+    // The fund-fit flag is the API's and the reader's own (decision 0033): what this credential's
+    // recorded board says of a deal still in flight, and none for a deal made in the preview.
+    const recorded = new Map(
+      (ctx.recordings.read(req.credential, OPPORTUNITIES_PATH, opportunityPage)?.items ?? []).map(
+        (r) => [r.id, r.fitFlags],
+      ),
+    );
+    const rows: OpportunityBoardRow[] = [...ensureOpportunities(ctx.state, ctx.recordings).values()]
       .filter(
         (o) =>
           opportunityVisibleTo(ctx, req.credential, o) &&
           (stage === undefined || o.row.stage === stage) &&
           (ownerId === undefined || o.row.owner?.id === ownerId),
       )
-      .map((o) => o.row)
+      .map((o) => ({
+        ...o.row,
+        fitFlags: fitFlagApplies(o.row.stage) ? (recorded.get(o.row.id) ?? null) : null,
+      }))
       .sort((a, b) => byText(b.receivedDate, a.receivedDate) || byText(b.id, a.id));
     let start = 0;
     if (cursor !== undefined) {

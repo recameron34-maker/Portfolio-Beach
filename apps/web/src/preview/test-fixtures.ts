@@ -9,6 +9,7 @@ import type {
   ClosingItem,
   DataHealth,
   DiligenceTask,
+  FitMeasureKey,
   InvestmentDetail,
   InvestmentPerformance,
   LegalTerm,
@@ -1804,7 +1805,16 @@ export function buildWorld(
       const visibleDeals = opportunities.filter((d) => !opportunityWalled(d.id) || member);
       b.add(c, OPPORTUNITIES_PATH, {
         items: [...visibleDeals]
-          .map(rowOf)
+          // The fund-fit flag is the reader's own: a wall member's book differs, so does the flag.
+          .map((d) => ({
+            ...rowOf(d),
+            fitFlags:
+              d.stage === 'Closed' || d.stage === 'Passed'
+                ? null
+                : d.id === o.sourced && !member
+                  ? (['fund_relationship'] as FitMeasureKey[])
+                  : [],
+          }))
           .sort((x, y) =>
             x.receivedDate < y.receivedDate ? 1 : x.receivedDate > y.receivedDate ? -1 : 0,
           ),

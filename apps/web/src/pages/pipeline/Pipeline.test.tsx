@@ -6,8 +6,8 @@ import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import {
   OPP_ID,
+  opportunityBoardRows,
   opportunityPageFixture,
-  opportunityRows,
   PIPE_PATHS,
   taxonomyFixture,
 } from '../../test/fixtures-pipeline.js';
@@ -39,6 +39,29 @@ describe('pipeline board', () => {
     vi.restoreAllMocks();
     navigate.mockClear();
     clearTaxonomyLabels();
+  });
+
+  it('puts the fund-fit flag on a flagged card, in words and as a draft measure, and on no other', async () => {
+    mockApi(routes(['viewer']));
+    renderWithQuery(<PipelinePage />);
+    const board = await screen.findByTestId('pipeline-board');
+    const one = within(board).getByTestId(`opportunity-card-${OPP_ID.diligence}`);
+    expect(within(one).getByTestId('fit-flag').textContent).toBe(
+      'Draft fit flag: no fund commitment with the sponsor',
+    );
+    const two = within(board).getByTestId(`opportunity-card-${OPP_ID.sourced}`);
+    expect(within(two).getByTestId('fit-flag').textContent).toBe(
+      'Draft fit flag: no room left in the sector; no room left with the sponsor',
+    );
+    // A deal in flight with no measure at its floor carries no flag line at all.
+    const clear = within(board).getByTestId(`opportunity-card-${OPP_ID.ic}`);
+    expect(within(clear).queryByTestId('fit-flag')).toBeNull();
+    // The settled deals follow as a table and carry none either.
+    expect(screen.getAllByTestId('fit-flag')).toHaveLength(2);
+    // What the flag is, once, under the board.
+    expect(screen.getByTestId('pipeline-fit-note').textContent).toBe(
+      'Draft fit flag: a deal in flight is flagged when one of its portfolio fit scores sits at its floor. A score with a missing input raises nothing; open the deal for the figures behind it.',
+    );
   });
 
   it('shows one column per live stage in docs/18 order, a card per deal, and Closed and Passed as a table', async () => {
@@ -202,7 +225,7 @@ describe('pipeline board', () => {
 
     mockApi(
       routes(['viewer'], {
-        [PIPE_PATHS.board]: ok(opportunityPageFixture(opportunityRows(), 'next')),
+        [PIPE_PATHS.board]: ok(opportunityPageFixture(opportunityBoardRows(), 'next')),
       }),
     );
     renderWithQuery(<PipelinePage />);

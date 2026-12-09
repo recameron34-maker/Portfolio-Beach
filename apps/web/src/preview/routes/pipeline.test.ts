@@ -140,6 +140,41 @@ describe('reads', () => {
     expect((await send(f, USERS.admin.externalId, 'GET', LIST)).status).toBe(403);
   });
 
+  it('answers each reader the fund-fit flag the API answered that reader, and none for a settled deal or one made here', async () => {
+    const { f } = setup();
+    const rows = async (who: string) =>
+      opportunityPage.parse((await send(f, who, 'GET', LIST)).json).items;
+    const flagsOf = (items: Awaited<ReturnType<typeof rows>>, id: string) =>
+      items.find((o) => o.id === id)?.fitFlags;
+    const viewer = await rows(USERS.viewer.externalId);
+    expect(flagsOf(viewer, IDS.opportunity.sourced)).toEqual(['fund_relationship']);
+    expect(flagsOf(viewer, IDS.opportunity.ic)).toEqual([]);
+    expect(flagsOf(viewer, IDS.opportunity.passed)).toBeNull();
+    expect(flagsOf(viewer, IDS.opportunity.closed)).toBeNull();
+    // The flag is the reader's own: a wall member's recording says otherwise, and is answered as it says.
+    const member = await rows(USERS.dealWall.externalId);
+    expect(flagsOf(member, IDS.opportunity.sourced)).toEqual([]);
+    // The detail is the record: it carries no flag.
+    const detail = await send(
+      f,
+      USERS.viewer.externalId,
+      'GET',
+      `/api/v1/opportunities/${IDS.opportunity.sourced}`,
+    );
+    expect(detail.json).not.toHaveProperty('fitFlags');
+
+    // A deal passed in this session is settled: its flag goes with it.
+    const passed = await send(
+      f,
+      USERS.deal.externalId,
+      'POST',
+      `/api/v1/opportunities/${IDS.opportunity.sourced}/commands`,
+      { command: 'pass', passReasonCode: 'pass_reason.sector', note: 'Outside the sector focus' },
+    );
+    expect(passed.status, passed.text).toBe(200);
+    expect(flagsOf(await rows(USERS.viewer.externalId), IDS.opportunity.sourced)).toBeNull();
+  });
+
   it('shows the detail with its history, tasks, decisions, allocations, closing summary and gates; the walled deal is 404 outside', async () => {
     const { f } = setup();
     const closing = detailOf(

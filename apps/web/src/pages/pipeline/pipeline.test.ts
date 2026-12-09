@@ -20,6 +20,7 @@ import {
   closingLock,
   conditionsFromText,
   daysInStageLabel,
+  fitFlagText,
   dealTypeOptions,
   filterOpportunities,
   gateLines,
@@ -102,6 +103,25 @@ describe('stages and aging', () => {
     expect(nextStage('Approved')).toBe('Closing');
     expect(nextStage('Closed')).toBeNull();
     expect(nextStage('Passed')).toBeNull();
+  });
+});
+
+describe('the fund-fit flag in words', () => {
+  it('names each flagged measure plainly, in the order answered', () => {
+    expect(fitFlagText(['fund_relationship'])).toBe(
+      'Draft fit flag: no fund commitment with the sponsor',
+    );
+    expect(fitFlagText(['sector_room', 'sponsor_room', 'geography_room', 'size_fit'])).toBe(
+      'Draft fit flag: no room left in the sector; no room left with the sponsor; no room left in the geography; target outside the size range',
+    );
+    expect(fitFlagText(['sponsor_relationship', 'track_record'])).toBe(
+      'Draft fit flag: sponsor tier at its floor; track record at its floor',
+    );
+  });
+
+  it('says nothing when no measure is flagged or none was worked out', () => {
+    expect(fitFlagText([])).toBeNull();
+    expect(fitFlagText(null)).toBeNull();
   });
 });
 

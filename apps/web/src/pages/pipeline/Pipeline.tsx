@@ -4,7 +4,12 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
 import { Add16Regular } from '@fluentui/react-icons';
-import type { DealStage, OpportunityPage, OpportunityRow } from '@pb/contracts';
+import type {
+  DealStage,
+  OpportunityBoardRow,
+  OpportunityPage,
+  OpportunityRow,
+} from '@pb/contracts';
 import { dealStageMachine } from '@pb/workflows';
 import { meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -33,6 +38,8 @@ import {
   agingTone,
   dealTypeOptions,
   filterOpportunities,
+  FIT_FLAG_NOTE,
+  fitFlagText,
   groupByStage,
   isAging,
   mayUse,
@@ -97,10 +104,12 @@ function DaysInStage({ row }: { row: OpportunityRow }): ReactNode {
 /**
  * A deal on the board: the same rows on every card, in the same order, so cards compare down a
  * column: the deal, the company, the sponsor and fund, the deal type, the deal lead, then the
- * figures (the target on the left, the days in stage on the right). Each line wraps rather than
- * being cut short, so nothing on a card is lost at any width. The whole card opens the deal.
+ * figures (the target on the left, the days in stage on the right), and last the fund-fit flag
+ * when the API answered one (a draft measure, decision 0033). Each line wraps rather than being
+ * cut short, so nothing on a card is lost at any width. The whole card opens the deal.
  */
-function OpportunityCard({ row }: { row: OpportunityRow }): ReactNode {
+function OpportunityCard({ row }: { row: OpportunityBoardRow }): ReactNode {
+  const flag = fitFlagText(row.fitFlags);
   return (
     <li
       className="pb-pipe-card"
@@ -120,6 +129,11 @@ function OpportunityCard({ row }: { row: OpportunityRow }): ReactNode {
         <Target value={row.targetCommitment} />
         <DaysInStage row={row} />
       </span>
+      {flag === null ? null : (
+        <span className="pb-pipe-card-flag" data-testid="fit-flag">
+          {flag}
+        </span>
+      )}
     </li>
   );
 }
@@ -130,7 +144,7 @@ function Column({
   index,
 }: {
   stage: DealStage;
-  rows: readonly OpportunityRow[];
+  rows: readonly OpportunityBoardRow[];
   index: number;
 }): ReactNode {
   const name = humanizeState(stage);
@@ -335,6 +349,11 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
                 <Column key={stage} stage={stage} rows={columns.get(stage) ?? []} index={i} />
               ))}
             </ol>
+            {rows.some((r) => fitFlagText(r.fitFlags) !== null) ? (
+              <p className="pb-meta pb-pipe-note" data-testid="pipeline-fit-note">
+                {FIT_FLAG_NOTE}
+              </p>
+            ) : null}
             {settled.length === 0 ? null : <SettledTable rows={settled} />}
           </>
         )}

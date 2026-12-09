@@ -8,6 +8,7 @@ import type {
   ClosingSummary,
   DealStage,
   DiligenceTask,
+  FitMeasureKey,
   IcDecision,
   LegalTerm,
   OpportunityGates,
@@ -78,6 +79,31 @@ export function agingHint(stage: DealStage, daysInStage: number): string | null 
   return `Over the ${limit}-day guide for ${stage}`;
 }
 
+/** Each fit measure at its floor, in the plain words a card can carry (decision 0033). */
+const FIT_FLAG_WORDS: Record<FitMeasureKey, string> = {
+  sponsor_relationship: 'sponsor tier at its floor',
+  track_record: 'track record at its floor',
+  fund_relationship: 'no fund commitment with the sponsor',
+  sector_room: 'no room left in the sector',
+  sponsor_room: 'no room left with the sponsor',
+  geography_room: 'no room left in the geography',
+  size_fit: 'target outside the size range',
+};
+
+/** What the flag is, once, under the board: a draft, like the scores it reads. */
+export const FIT_FLAG_NOTE =
+  'Draft fit flag: a deal in flight is flagged when one of its portfolio fit scores sits at its floor. A score with a missing input raises nothing; open the deal for the figures behind it.';
+
+/**
+ * The fund-fit flag of a card in words: the measures the API answered as at or below their floor
+ * (config/definitions.json dealFit.flagAtOrBelow), said to be a draft on the card itself. Null
+ * when none is, or when none was worked out; nothing is scored or compared here.
+ */
+export function fitFlagText(flags: readonly FitMeasureKey[] | null): string | null {
+  if (flags === null || flags.length === 0) return null;
+  return `Draft fit flag: ${flags.map((key) => FIT_FLAG_WORDS[key]).join('; ')}`;
+}
+
 export interface PipelineFilters {
   /** The deal lead's user id; '' for every owner. */
   ownerId: string;
@@ -85,10 +111,10 @@ export interface PipelineFilters {
   dealType: string;
 }
 
-export function filterOpportunities(
-  rows: readonly OpportunityRow[],
+export function filterOpportunities<R extends OpportunityRow>(
+  rows: readonly R[],
   f: PipelineFilters,
-): OpportunityRow[] {
+): R[] {
   return rows.filter(
     (r) =>
       (f.ownerId === '' || r.owner?.id === f.ownerId) &&
@@ -97,8 +123,8 @@ export function filterOpportunities(
 }
 
 /** Rows per stage column, every stage present; the longest in its stage first, then by name. */
-export function groupByStage(rows: readonly OpportunityRow[]): Map<DealStage, OpportunityRow[]> {
-  const columns = new Map<DealStage, OpportunityRow[]>(STAGES.map((s) => [s, []]));
+export function groupByStage<R extends OpportunityRow>(rows: readonly R[]): Map<DealStage, R[]> {
+  const columns = new Map<DealStage, R[]>(STAGES.map((s) => [s, []]));
   for (const r of rows) columns.get(r.stage)?.push(r);
   for (const list of columns.values())
     list.sort((a, b) => b.daysInStage - a.daysInStage || a.name.localeCompare(b.name));

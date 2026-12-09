@@ -567,6 +567,19 @@ export const closingSummary = z.object({
 });
 export type ClosingSummary = z.infer<typeof closingSummary>;
 
+/** The measures, in the order they are answered and drawn (FIT_MEASURES of @pb/calc). */
+export const FIT_MEASURE_KEYS = [
+  'sponsor_relationship',
+  'track_record',
+  'fund_relationship',
+  'sector_room',
+  'sponsor_room',
+  'geography_room',
+  'size_fit',
+] as const;
+export const fitMeasureKey = z.enum(FIT_MEASURE_KEYS);
+export type FitMeasureKey = z.infer<typeof fitMeasureKey>;
+
 export const opportunityRow = z.object({
   id: s.uuid,
   name: z.string(),
@@ -640,19 +653,6 @@ export const opportunityDetail = opportunityRow.extend({
 export type OpportunityDetail = z.infer<typeof opportunityDetail>;
 
 /* ---- Deal fit (docs/08 section 8, decision 0018): a draft set of measures for the radar chart ---- */
-
-/** The measures, in the order they are answered and drawn (FIT_MEASURES of @pb/calc). */
-export const FIT_MEASURE_KEYS = [
-  'sponsor_relationship',
-  'track_record',
-  'fund_relationship',
-  'sector_room',
-  'sponsor_room',
-  'geography_room',
-  'size_fit',
-] as const;
-export const fitMeasureKey = z.enum(FIT_MEASURE_KEYS);
-export type FitMeasureKey = z.infer<typeof fitMeasureKey>;
 
 /** Why a measure has no score (FitMissing of @pb/calc). */
 export const fitMissing = z.enum([
@@ -840,9 +840,21 @@ export const opportunityListQuery = s.pageQuery.extend({
   ownerId: s.uuid.optional(),
 });
 
+/**
+ * A row of the board: the opportunity with its fund-fit flag (docs/08 section 8, decision 0033),
+ * the fit measures that sit at or below their configured floor against the book the caller may
+ * see today. A draft measure, like the scores it reads. Empty when no measure does; null when the
+ * flag is not worked out (a settled deal, Closed or Passed). The flag is the reader's own, so it
+ * travels on the list and not on the record.
+ */
+export const opportunityBoardRow = opportunityRow.extend({
+  fitFlags: z.array(fitMeasureKey).nullable(),
+});
+export type OpportunityBoardRow = z.infer<typeof opportunityBoardRow>;
+
 /** The board groups rows by stage client side. */
 export const opportunityPage = z.object({
-  items: z.array(opportunityRow),
+  items: z.array(opportunityBoardRow),
   nextCursor: z.string().nullable(),
 });
 export type OpportunityPage = z.infer<typeof opportunityPage>;

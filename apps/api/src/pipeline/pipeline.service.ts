@@ -8,6 +8,7 @@ import type {
   DiligenceTaskCommandBody,
   DiligenceTaskCreateBody,
   DiligenceTemplates,
+  FitMeasureKey,
   IcDecisionBody,
   OpportunityCommandBody,
   OpportunityCreateBody,
@@ -25,6 +26,8 @@ import {
   attempt,
   closingMachine,
   dealStageMachine,
+  fitFlagApplies,
+  fundFitFlags,
   totalsForReader,
 } from '@pb/workflows';
 import type { ClosingState } from '@pb/workflows';
@@ -46,7 +49,7 @@ import {
   replaceAllocations,
 } from './allocations.js';
 import { convertToInvestment } from './convert.js';
-import { fitThresholdsOf, loadOpportunityFit } from './fit.js';
+import { fitFlagFloorsOf, fitOf, fitThresholdsOf, loadFitBook, loadOpportunityFit } from './fit.js';
 import type { Conversion } from './convert.js';
 import { createTask, createTemplateTasks, diligenceGate, taskCommand } from './diligence.js';
 import { latestDecisionApproved, recordDecision } from './ic.js';
@@ -125,6 +128,8 @@ export class PipelineService {
         ),
       );
     }
+    const thresholds = fitThresholdsOf(this.definitions);
+    const floors = fitFlagFloorsOf(this.definitions);
     return this.db.run(principal, requestId, async (tx) => {
       const rows = await loadOpportunities(tx, {
         where: and(...conditions),
@@ -133,8 +138,15 @@ export class PipelineService {
       });
       const page = rows.slice(0, opts.limit);
       const last = page[page.length - 1];
+      // The fund-fit flag of every deal in flight, from one read of the book the caller may see
+      // today; a page of settled deals (the pass log) reads no book at all.
+      const book = page.some((r) => fitFlagApplies(r.stage)) ? await loadFitBook(tx, today) : null;
+      const flagsOf = (r: (typeof page)[number]): FitMeasureKey[] | null =>
+        book === null || !fitFlagApplies(r.stage)
+          ? null
+          : fundFitFlags(fitOf(book, r, thresholds).measures, floors, r.dealType);
       return {
-        items: page.map((r) => toOpportunityRow(r, today)),
+        items: page.map((r) => ({ ...toOpportunityRow(r, today), fitFlags: flagsOf(r) })),
         nextCursor:
           rows.length > opts.limit && last !== undefined
             ? encodeCursor([last.receivedDate, last.id])
