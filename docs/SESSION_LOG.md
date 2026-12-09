@@ -2277,4 +2277,4 @@ Built by the build workflow on `pb/37-weekly-files` from `docs/handoff/spec-repo
 - An issue kept with its workbook when the PDF alone cannot be written needs a stored reason for the Files card; until then one such name blocks every issue that names it (decision 0031, "As built: Group G").
 - S38 and groups B to F, H and I of the specification are not built.
 - The pull request adds about 9,600 lines (about 3,900 of code, 3,000 of tests, 2,600 of snapshots, fixtures and the template file), far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
-- The demo artifact is Version 26, from `main` at `46c2533`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
+- The demo artifact is Version 27, from `main` at `cbcfb35`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
