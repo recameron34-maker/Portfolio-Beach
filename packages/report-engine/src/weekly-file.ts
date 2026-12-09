@@ -144,14 +144,20 @@ const ISSUE: Readonly<Record<WeeklyTokensOf<'issue'>, (bound: Bound) => Value>> 
   'issue.calcVersion': (b) => b.content.report.calcVersion,
 };
 
+/** Words that stand in a cell in place of its figure: text, whatever the token's kind. */
+interface Said {
+  said: string;
+}
+type Cell<Row> = (row: Row, content: WeeklyFileContent) => Value | Said;
+
 /** The rows of one table and what each of its tokens gives of a row. */
 interface Table<Row, Token extends string> {
   rows: (content: WeeklyFileContent) => readonly Row[];
-  cells: Readonly<Record<Token, (row: Row) => Value>>;
+  cells: Readonly<Record<Token, Cell<Row>>>;
 }
 const table = <Row, Token extends string>(
   rows: (content: WeeklyFileContent) => readonly Row[],
-  cells: Readonly<Record<Token, (row: Row) => Value>>,
+  cells: Readonly<Record<Token, Cell<Row>>>,
 ): Table<Row, Token> => ({ rows, cells });
 
 type TableRows = Exclude<WeeklyRows, 'issue'>;
@@ -167,10 +173,12 @@ const TABLES = {
     'summary.rvpi': (s) => s.rvpi,
     'summary.tvpi': (s) => s.tvpi,
     'summary.grossMoic': (s) => s.grossMoic,
-    // A flagged IRR is never printed as a figure: the placeholder stands, and the report's own
-    // footnote says why.
-    'summary.grossIrr': (s) =>
-      s.irrFlag !== null && IRR_NOT_MEANINGFUL.includes(s.irrFlag) ? null : s.grossIrr,
+    // An IRR that is not meaningful is never printed as a figure, and is not a missing one:
+    // the word the page shows stands, the one the report's own footnote names.
+    'summary.grossIrr': (s, c) =>
+      s.irrFlag !== null && IRR_NOT_MEANINGFUL.includes(s.irrFlag)
+        ? { said: c.words.irrNotMeaningful }
+        : s.grossIrr,
   }),
   vehicles: table<Report['byVehicle'][number], WeeklyTokensOf<'vehicles'>>(
     (c) => c.report.byVehicle,
@@ -275,7 +283,11 @@ export function bindWeeklyTemplate(
           const token = tokenOf(column.token, rows);
           const cell = cells[token];
           if (cell === undefined) throw new Error(`"${token}" has nothing to give`);
-          return cellOf(cell(row), WEEKLY_TOKENS[token].kind, column.style, words);
+          const value = cell(row, content);
+          // Words in place of a figure are set as the placeholder is: text, in the body style.
+          return typeof value === 'object' && value !== null
+            ? { t: 'text', v: value.said, style: 'text' }
+            : cellOf(value, WEEKLY_TOKENS[token].kind, column.style, words);
         }),
       );
     },

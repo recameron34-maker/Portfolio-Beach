@@ -1250,6 +1250,8 @@ export const weeklyIssueContent = z.object({
   commitments: z.array(uuid),
   /** The sentence of each note the issue's files print, as config worded it at the issue. */
   notes: z.array(z.object({ code: z.enum(['classification']), text: z.string() })),
+  /** The words the files print in place of a figure, as config worded them at the issue. */
+  words: z.object({ irrNotMeaningful: z.string().min(1) }),
   report: weeklyReport.omit({ positions: true }),
 });
 export type WeeklyIssueContent = z.infer<typeof weeklyIssueContent>;

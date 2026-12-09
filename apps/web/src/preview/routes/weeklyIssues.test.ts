@@ -14,7 +14,7 @@ import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
 import { browserInflateRaw } from '../../lib/inflate.js';
 import { previewReportTemplates } from './reportPackages.js';
-import { OPENING_ISSUE_ID, previewWeeklyNotes } from './weeklyIssues.js';
+import { OPENING_ISSUE_ID, previewWeeklySettings } from './weeklyIssues.js';
 import { generateDataset, previewBook } from '@pb/synthetic';
 import { parseBook } from '../book.js';
 import type { PreviewFixtures } from '../fixtures.js';
@@ -259,9 +259,7 @@ describe('weekly issues in the preview', () => {
       issuedAt: NOW,
     });
     expect(first.contentHash).toBe(
-      await sha256Hex(
-        canonicalJson(buildWeeklyIssueContent(live, { notes: previewWeeklyNotes() })),
-      ),
+      await sha256Hex(canonicalJson(buildWeeklyIssueContent(live, previewWeeklySettings()))),
     );
     // It says how many positions it holds of how many on record: the walled one is not held.
     expect(first.positionsOnRecord).toBe(onRecord.length);
@@ -368,7 +366,7 @@ describe('weekly issues in the preview', () => {
     const { f } = session();
     const ops = USERS.ops.externalId;
     const first = issued(await issue(f, ops));
-    const content = buildWeeklyIssueContent(first.report, { notes: previewWeeklyNotes() });
+    const content = buildWeeklyIssueContent(first.report, previewWeeklySettings());
     const renderedAs = (format: string) => {
       const template = weeklyTemplatesOf(previewReportTemplates()).find((t) => t.format === format);
       if (template === undefined) throw new Error(`the templates file holds no weekly ${format}`);

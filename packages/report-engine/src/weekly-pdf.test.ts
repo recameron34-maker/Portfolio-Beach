@@ -155,10 +155,10 @@ describe('the PDF of a weekly issue', () => {
           summary.grossMoic,
         ].map(stored),
       );
-      // A flagged IRR is not a figure to print (docs/06): the placeholder stands for it.
-      expect(rate(totals[8]![0]!)).toBe(
-        summary.irrFlag === null ? stored(summary.grossIrr) : MISSING,
-      );
+      // A flagged IRR is not a figure to print (docs/06): the word of the content stands for it,
+      // the word the page shows and the report's own note names.
+      if (summary.irrFlag === null) expect(rate(totals[8]![0]!)).toBe(stored(summary.grossIrr));
+      else expect(totals[8]).toEqual([content.words.irrNotMeaningful]);
       expect(await column(bytes, 'Vehicles', 1)).toEqual(byVehicle.map((v) => String(v.count)));
       const vehicleFigures = [
         byVehicle.map((v) => v.invested),

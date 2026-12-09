@@ -37,6 +37,7 @@ export const FIXED_ISSUE: FixtureContent = {
   ],
   commitments: [],
   notes: [CLASSIFICATION],
+  words: { irrNotMeaningful: 'NM' },
   report: {
     asOf: '2025-07-11',
     periodEnd: '2025-06-30',
@@ -170,6 +171,7 @@ export const CHANGED_ISSUE: FixtureContent = {
   ],
   commitments: [FUND_COMMITMENT],
   notes: [CLASSIFICATION],
+  words: { irrNotMeaningful: 'NM' },
   report: {
     asOf: '2025-10-10',
     periodEnd: '2025-09-30',

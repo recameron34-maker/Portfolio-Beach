@@ -51,7 +51,7 @@ export const WEEKLY_TOKENS = {
   'summary.rvpi': of('totals', 'multiple'),
   'summary.tvpi': of('totals', 'multiple'),
   'summary.grossMoic': of('totals', 'multiple'),
-  /** The pooled gross IRR as a rate; nothing when the content flags it as not meaningful. */
+  /** The pooled gross IRR as a rate; the content's word for it where it is flagged as not meaningful. */
   'summary.grossIrr': of('totals', 'rate'),
   'vehicle.name': of('vehicles'),
   'vehicle.positions': of('vehicles', 'integer'),

@@ -5,12 +5,13 @@ import {
   buildWeeklyIssueContent,
   issueLockOf,
   parseWeeklyNotes,
+  parseWeeklyWords,
   positionsHeld,
   weeklyFileRenderer,
   weeklyReportOf,
   weeklyTemplatesOf,
 } from '@pb/report-engine';
-import type { WeeklyFileRenderer, WeeklyNotes } from '@pb/report-engine';
+import type { WeeklyContentSettings, WeeklyFileRenderer } from '@pb/report-engine';
 import definitions from '../../../../../config/definitions.json';
 import { attempt, weeklyIssueMachine } from '@pb/workflows';
 import { sha256Hex, subtleCrypto } from '../hash.js';
@@ -41,16 +42,23 @@ const COMMITMENTS = '/api/v1/commitments';
 const NOT_FOUND = 'Issued report not found';
 const FILE_NOT_FOUND = 'Report file not found';
 
-let notesCache: WeeklyNotes | null = null;
+let settingsCache: WeeklyContentSettings | null = null;
 /**
- * The sentence of each note an issue's files print (`reporting.weeklyNotes`, the block the API
- * reads). A missing or malformed block throws, naming the key; no default stands in for it.
+ * What an issue reads beside the report, from the blocks the API reads: the sentence of each
+ * note its files print (`reporting.weeklyNotes`) and the word that stands for an IRR that is
+ * not meaningful (`irr.displayShortPeriodAs`). A missing or malformed key throws, naming it; no
+ * default stands in for it.
  */
-export function previewWeeklyNotes(): WeeklyNotes {
-  notesCache ??= parseWeeklyNotes(
-    (definitions as { reporting?: { weeklyNotes?: unknown } }).reporting?.weeklyNotes,
-  );
-  return notesCache;
+export function previewWeeklySettings(): WeeklyContentSettings {
+  const config = definitions as {
+    irr?: { displayShortPeriodAs?: unknown };
+    reporting?: { weeklyNotes?: unknown };
+  };
+  settingsCache ??= {
+    notes: parseWeeklyNotes(config.reporting?.weeklyNotes),
+    words: parseWeeklyWords(config.irr?.displayShortPeriodAs),
+  };
+  return settingsCache;
 }
 
 let rendererCache: WeeklyFileRenderer | null = null;
@@ -154,7 +162,7 @@ export const issueWeeklyReportRoute = defineSimRoute({
         `The preview holds the weekly report of ${report.asOf} only, so only that date can be issued here.`,
         { instance, simulated: true },
       );
-    const content = buildWeeklyIssueContent(report, { notes: previewWeeklyNotes() });
+    const content = buildWeeklyIssueContent(report, previewWeeklySettings());
     const contentHash = await sha256Hex(canonicalJson(content));
     const issues = [...ctx.state.weeklyIssues.values()].filter((i) => i.asOf === asOf);
     const issuedRow = {

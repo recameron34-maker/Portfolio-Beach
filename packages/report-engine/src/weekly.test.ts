@@ -4,6 +4,7 @@ import {
   WEEKLY_CONTENT_VERSION,
   buildWeeklyIssueContent,
   parseWeeklyNotes,
+  parseWeeklyWords,
   positionsHeld,
   weeklyReportOf,
 } from './weekly.js';
@@ -56,8 +57,9 @@ const report = (over: Partial<Report> = {}): Report => ({
 });
 
 const NOTES = { classification: 'Highly Confidential: internal report of the investment team.' };
+const WORDS = { irrNotMeaningful: 'NM' };
 const build = <R extends WeeklyReportSource>(source: R) =>
-  buildWeeklyIssueContent(source, { notes: NOTES });
+  buildWeeklyIssueContent(source, { notes: NOTES, words: WORDS });
 
 describe('the content of a weekly issue', () => {
   it('is the report as its issuer reads it: every field, with its positions as the lines', () => {
@@ -67,6 +69,8 @@ describe('the content of a weekly issue', () => {
     expect(content.lines).toEqual(source.positions);
     // The sentence a file prints is in the content, so the hash covers it (decision 0031, D5).
     expect(content.notes).toEqual([{ code: 'classification', text: NOTES.classification }]);
+    // So is the word that stands for an IRR that is not meaningful, as config words it that day.
+    expect(content.words).toEqual(WORDS);
     expect(content.report).not.toHaveProperty('positions');
     const { positions: _positions, ...rest } = source;
     expect(content.report).toEqual(rest);
@@ -154,6 +158,14 @@ describe('one ranking of movers for a package and the weekly report', () => {
     // Largest change by size first, up or down; a zero prior mark is not calculable and not a mover.
     expect(rankMovers(lines, 2)).toEqual(['INV-0102', 'INV-0101']);
     expect(rankMovers(lines, 5)).toEqual(['INV-0102', 'INV-0101', 'INV-0104']);
+  });
+});
+
+describe('parseWeeklyWords: irr.displayShortPeriodAs of config/definitions.json', () => {
+  it('reads the word, and refuses a missing or an empty one by its key', () => {
+    expect(parseWeeklyWords('NM')).toEqual(WORDS);
+    for (const bad of [undefined, 7, '', '  '])
+      expect(() => parseWeeklyWords(bad)).toThrow('irr.displayShortPeriodAs');
   });
 });
 

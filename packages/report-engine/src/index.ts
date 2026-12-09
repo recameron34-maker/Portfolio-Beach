@@ -5,6 +5,7 @@ export {
   WEEKLY_NOTE_CODES,
   buildWeeklyIssueContent,
   parseWeeklyNotes,
+  parseWeeklyWords,
   positionsHeld,
   weeklyReportOf,
 } from './weekly.js';
@@ -15,6 +16,7 @@ export type {
   WeeklyNotes,
   WeeklyPosition,
   WeeklyReportSource,
+  WeeklyWords,
 } from './weekly.js';
 export { WEEKLY_TOKENS, isWeeklyToken } from './weekly-tokens.js';
 export type { WeeklyRows, WeeklyToken, WeeklyTokensOf } from './weekly-tokens.js';

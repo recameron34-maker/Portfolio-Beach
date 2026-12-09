@@ -19,6 +19,7 @@ import {
   issueLockOf,
   parseFileMaxBytes,
   parseWeeklyNotes,
+  parseWeeklyWords,
   pdfSections,
   weeklyFileRenderer,
   weeklyTemplatesOf,
@@ -66,6 +67,16 @@ describe('weekly issues', () => {
         missingValue: string;
       }
     ).missingValue;
+  /** The word config gives an IRR that is not meaningful: the page's, and so the files'. */
+  const irrWord = (): string =>
+    (h.runtime.definitions as { irr: { displayShortPeriodAs: string } }).irr.displayShortPeriodAs;
+  /** What an issue reads of config beside the report, as the service reads it. */
+  const settingsOf = () => ({
+    notes: parseWeeklyNotes(
+      (h.runtime.definitions as { reporting: { weeklyNotes?: unknown } }).reporting.weeklyNotes,
+    ),
+    words: parseWeeklyWords(irrWord()),
+  });
   const count = async (statement: string, params: unknown[] = []): Promise<number> =>
     (await h.runtime.db.query<{ n: number }>(statement, params))[0]?.n ?? -1;
 
@@ -88,11 +99,10 @@ describe('weekly issues', () => {
     expect(first.report.preparedFor).toBe(issuer?.displayName);
     // The hash is that of the content: the report with its positions as the lines.
     // With the sentence its files print, as config words it on the day (decision 0031, D15).
-    const reporting = (h.runtime.definitions as { reporting: { weeklyNotes?: unknown } }).reporting;
-    const content = buildWeeklyIssueContent(first.report, {
-      notes: parseWeeklyNotes(reporting.weeklyNotes),
-    });
+    const content = buildWeeklyIssueContent(first.report, settingsOf());
     expect(content.notes.map((n) => n.code)).toEqual(['classification']);
+    // And with the word that stands for an IRR that is not meaningful, the page's own.
+    expect(content.words).toEqual({ irrNotMeaningful: irrWord() });
     expect(first.contentHash).toBe(
       createHash('sha256').update(canonicalJson(content)).digest('hex'),
     );
@@ -241,9 +251,7 @@ describe('weekly issues', () => {
       maxBytes: parseFileMaxBytes(reporting.fileMaxBytes),
       missing: missing(),
     });
-    const content = buildWeeklyIssueContent(first.report, {
-      notes: parseWeeklyNotes(reporting.weeklyNotes),
-    });
+    const content = buildWeeklyIssueContent(first.report, settingsOf());
     for (const template of weeklyTemplatesOf(h.runtime.reportTemplates)) {
       const again = render(content, template, issueLockOf(first));
       expect('refused' in again ? again.refused : sha256(again.bytes), template.code).toBe(
@@ -339,9 +347,10 @@ describe('weekly issues', () => {
     expect(fields.get('Positions held')).toBe(String(first.positionsHeld));
     expect(fields.get('Positions on record')).toBe(String(first.positionsOnRecord));
     expect(fields.get('Content hash (SHA-256)')).toBe(first.contentHash);
+    // An IRR that is not meaningful reads the page's word, never the placeholder of a missing one.
     const shownIrr =
       summary.irrFlag === 'short_period' || summary.irrFlag === 'multiple_irr'
-        ? null
+        ? irrWord()
         : summary.grossIrr;
     expect(under('Totals')).toEqual([
       [

@@ -102,6 +102,31 @@ describe('the workbook of a weekly issue', () => {
     expect(await geometryOf(file(empty).bytes)).toEqual(JSON.parse(snapshot('geometry.json')));
   });
 
+  it('a pooled IRR that is not meaningful reads the word the report own note names, never the placeholder', async () => {
+    const word = CHANGED_ISSUE.words.irrNotMeaningful;
+    const note = `The portfolio gross IRR is shown as ${word} (held under one year).`;
+    const flagged = (irrFlag: string, grossIrr: string | null): FixtureContent => ({
+      ...CHANGED_ISSUE,
+      report: {
+        ...CHANGED_ISSUE.report,
+        summary: { ...CHANGED_ISSUE.report.summary, irrFlag, grossIrr },
+        footnotes: [note],
+      },
+    });
+    for (const flag of ['short_period', 'multiple_irr']) {
+      const { bytes } = file(flagged(flag, '0.91'), CHANGED_ISSUE_LOCK);
+      const shown = (await tableOf(bytes, 'Totals'))[0]?.[8];
+      // The cell and the note of one file say the same word, the word of the page.
+      expect(shown, flag).toBe(word);
+      expect(shown).not.toBe(MISSING);
+      expect((await tableOf(bytes, 'Notes')).map((row) => row[0])).toEqual([note]);
+      expect(note).toContain(`shown as ${shown} `);
+    }
+    // An IRR that could not be worked out at all is missing, which the placeholder says.
+    const none = file(flagged('no_root', null), CHANGED_ISSUE_LOCK);
+    expect((await tableOf(none.bytes, 'Totals'))[0]?.[8]).toBe(MISSING);
+  });
+
   it('token-fill snapshot: the grid read back equals the snapshot', async () => {
     expect(await gridOf(file().bytes)).toEqual(JSON.parse(snapshot('grid.json')));
   });
@@ -129,8 +154,8 @@ describe('the workbook of a weekly issue', () => {
           figure(summary.rvpi),
           figure(summary.tvpi),
           figure(summary.grossMoic),
-          // A flagged IRR is not a figure to print (docs/06): the placeholder stands for it.
-          summary.irrFlag === null ? figure(summary.grossIrr) : MISSING,
+          // A flagged IRR is not a figure to print (docs/06): the word of the content stands for it.
+          summary.irrFlag === null ? figure(summary.grossIrr) : content.words.irrNotMeaningful,
         ],
       ]);
       expect((await tableOf(bytes, 'Vehicles')).map((row) => row.slice(1, 6))).toEqual(
@@ -170,7 +195,7 @@ describe('the workbook of a weekly issue', () => {
     expect(cell('Totals', 'D2')).toMatchObject({ kind: 'number', style: 'money' });
     expect(cell('Totals', 'H2')).toMatchObject({ kind: 'number', style: 'money' });
     expect(cell('Totals', 'I2')).toMatchObject({ kind: 'number', style: 'percent' });
-    // A flagged IRR and a multiple that is not calculable are the placeholder, as text.
+    // A flagged IRR is its word and a multiple that is not calculable the placeholder, as text.
     const changed = await readLayout(file(CHANGED_ISSUE, CHANGED_ISSUE_LOCK).bytes, read);
     expect(cell('Totals', 'I2', changed)).toMatchObject({ kind: 'text', style: 'text' });
     expect(cell('Totals', 'H2', changed)).toMatchObject({ kind: 'text', style: 'text' });

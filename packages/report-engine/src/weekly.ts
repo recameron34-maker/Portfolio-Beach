@@ -78,9 +78,26 @@ export function parseWeeklyNotes(value: unknown): WeeklyNotes {
   return { classification: sentence('classification') };
 }
 
+/** The words an issue's files print where a figure is not one to show. */
+export interface WeeklyWords {
+  /** What stands for a pooled IRR that is not meaningful, as the page shows it (docs/06). */
+  irrNotMeaningful: string;
+}
+
+/**
+ * `irr.displayShortPeriodAs` of config/definitions.json as an issue reads it: the one word the
+ * page, the report's own footnote and the files say. Throws naming the key (rule 9).
+ */
+export function parseWeeklyWords(irrNotMeaningful: unknown): WeeklyWords {
+  if (typeof irrNotMeaningful !== 'string' || irrNotMeaningful.trim() === '')
+    throw new Error('config/definitions.json: irr.displayShortPeriodAs is missing or empty');
+  return { irrNotMeaningful };
+}
+
 /** What an issue reads beside the report. */
 export interface WeeklyContentSettings {
   notes: WeeklyNotes;
+  words: WeeklyWords;
 }
 
 export interface WeeklyIssueContent<R extends WeeklyReportSource = WeeklyReportSource> {
@@ -98,6 +115,11 @@ export interface WeeklyIssueContent<R extends WeeklyReportSource = WeeklyReportS
    * issue: the content hash covers every word a file prints (decision 0031, D5 and D15).
    */
   notes: { code: WeeklyNoteCode; text: string }[];
+  /**
+   * The words the files print in place of a figure, as config worded them on the day of the
+   * issue, so a file says what the page and the report's own footnote say, under the hash.
+   */
+  words: WeeklyWords;
   /** The report as its issuer read it; its positions are the lines. */
   report: Omit<R, 'positions'>;
 }
@@ -145,6 +167,7 @@ export function buildWeeklyIssueContent<R extends WeeklyReportSource>(
     lines: [...positions].sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)),
     commitments: commitmentsNamed(report.capitalActivity),
     notes: WEEKLY_NOTE_CODES.map((code) => ({ code, text: settings.notes[code] })),
+    words: { irrNotMeaningful: settings.words.irrNotMeaningful },
     report: rest,
   };
 }

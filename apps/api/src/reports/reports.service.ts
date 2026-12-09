@@ -285,7 +285,8 @@ export class ReportsService {
       return await this.db.run(principal, requestId, async (tx, audit) => {
         const content = buildWeeklyIssueContent(
           await this.assemble(tx, principal, asOf, settings),
-          { notes },
+          // The word the page and the report's footnote say for an IRR that is not meaningful.
+          { notes, words: { irrNotMeaningful: settings.shortPeriodAs } },
         );
         // The canonical JSON of @pb/contracts: the text the static preview hashes too.
         const contentHash = createHash('sha256').update(canonicalJson(content)).digest('hex');

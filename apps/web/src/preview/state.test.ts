@@ -248,7 +248,10 @@ describe('seeding from the recordings', () => {
           staleValuations: [],
           capitalActivity: [],
         }),
-        { notes: { classification: 'Highly Confidential: a test sentence of no real report.' } },
+        {
+          notes: { classification: 'Highly Confidential: a test sentence of no real report.' },
+          words: { irrNotMeaningful: 'NM' },
+        },
       ),
     });
     // A reporting package exists only in the session, so a reset leaves none.
