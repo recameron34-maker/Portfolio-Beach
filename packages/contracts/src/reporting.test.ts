@@ -9,6 +9,7 @@ import {
   reportPackageDetail,
   reportPackageRun,
 } from './reporting.js';
+import { REPORTING_ROUTES } from './routes-reporting.js';
 import type { ReportPackageDetail } from './reporting.js';
 
 /*
@@ -284,7 +285,8 @@ describe('the content of a package: read by version', () => {
 
 /*
  * The kept file of an approved package (docs/18 section 18, decision 0031 D10 and D11): the
- * detail lists the files served for it, or says by a reason code why it has none.
+ * detail lists the files served for it, or says by a reason code why it has none, and one route
+ * answers a file's bytes.
  */
 describe('the reporting package detail: its files', () => {
   const file = {
@@ -319,5 +321,41 @@ describe('the reporting package detail: its files', () => {
     expect(reportPackageDetail.safeParse({ ...draft, fileRefusal: 'no_reason' }).success).toBe(
       false,
     );
+  });
+
+  it('the file route is read by the roles of the list route and answers a workbook, not JSON', () => {
+    const list = REPORTING_ROUTES.find(
+      (r) => r.method === 'GET' && r.path.endsWith('/report-packages'),
+    );
+    const route = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}'));
+    expect(route?.method).toBe('GET');
+    expect(route?.path).toBe('/api/v1/report-packages/{id}/files/{code}');
+    expect(route?.roles).toEqual(list?.roles);
+    expect(route?.responseContentType).toBe(file.mediaType);
+    expect(route?.idempotent).toBeUndefined();
+  });
+
+  it('OpenAPI describes the file as a raw binary body: its media type and a schema with no type', () => {
+    const doc = buildOpenApi('test') as unknown as {
+      paths: Record<
+        string,
+        {
+          get?: {
+            responses: Record<
+              string,
+              { content?: Record<string, { schema: Record<string, unknown> }> }
+            >;
+          };
+        }
+      >;
+    };
+    const content =
+      doc.paths['/api/v1/report-packages/{id}/files/{code}']?.get?.responses['200']?.content;
+    expect(Object.keys(content ?? {})).toEqual([file.mediaType]);
+    // OpenAPI 3.1.1, section 4.4.2: raw binary has no `type`; the media type says what it is.
+    const schema = content?.[file.mediaType]?.schema;
+    expect(schema).toMatchObject({ contentMediaType: file.mediaType });
+    expect(schema).not.toHaveProperty('type');
+    expect(schema).not.toHaveProperty('format');
   });
 });

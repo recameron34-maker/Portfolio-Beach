@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
-import { reportPackageDetail } from '@pb/contracts';
+import { REPORTING_ROUTES, problemDetails, reportPackageDetail } from '@pb/contracts';
 import type { ReportPackageDetail } from '@pb/contracts';
 import {
   XLSX_MEDIA_TYPE,
@@ -17,11 +17,13 @@ import type { Harness } from './harness.js';
 
 const BASE = '/api/v1/report-packages';
 const CODE = 'client_quarterly_workbook';
+const FILE_NOT_FOUND = 'Report file not found';
 
 /**
  * The kept file of an approved package (docs/04 M14, docs/18 section 18, decision 0031 D10 and
- * D11): made by the system step inside the approval's transaction and kept with the SHA-256 of
- * its bytes; a package that can have no file is approved all the same, and says why.
+ * D11): made by the system step inside the approval's transaction, kept with the SHA-256 of
+ * its bytes, served as an attachment to whoever reads the package and every position in it,
+ * and audited at each download with no content.
  */
 describe('reporting packages: the kept file', () => {
   let h: Harness;
@@ -35,6 +37,8 @@ describe('reporting packages: the kept file', () => {
   let keys = 0;
   const get = (who: string, path: string) =>
     h.http().get(path).set('authorization', h.as(who)).set('x-request-id', 'req-pkg-file');
+  const download = (who: string, id: string, code = CODE) =>
+    get(who, `${BASE}/${id}/files/${code}`).responseType('blob');
   const post = (who: string, path: string, body: Record<string, unknown>) =>
     h
       .http()
@@ -173,6 +177,87 @@ describe('reporting packages: the kept file', () => {
     );
   });
 
+  it('the file route answers the kept bytes with the attachment headers and no-store', async () => {
+    const file = approved.files[0]!;
+    for (const who of ['ir.one', 'head.one', 'ops.one', 'audit.one']) {
+      const res = await download(who, approved.id).expect(200);
+      expect(res.headers['content-type'], who).toBe(XLSX_MEDIA_TYPE);
+      expect(res.headers['content-disposition'], who).toBe(
+        `attachment; filename="${file.fileName}"`,
+      );
+      expect(res.headers['cache-control'], who).toBe('no-store');
+      expect(res.headers['content-length'], who).toBe(String(file.bytes));
+      expect(sha256(res.body as Buffer), who).toBe(file.sha256);
+    }
+    // The body is a zip, the container of a workbook.
+    const bytes = (await download('ir.one', approved.id).expect(200)).body as Buffer;
+    expect(bytes.subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004');
+    // The contract names the media type the route answers.
+    const route = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}'));
+    expect(route?.responseContentType).toBe(XLSX_MEDIA_TYPE);
+  });
+
+  it('a download writes one audit event with code, format, SHA-256 and size, and no content', async () => {
+    const file = approved.files[0]!;
+    const count = async (): Promise<number> =>
+      (
+        await h.runtime.db.query<{ n: number }>(
+          `select count(*)::int as n from audit.event where action = 'report_package.file_download' and entity_id = $1`,
+          [approved.id],
+        )
+      )[0]?.n ?? -1;
+    const before = await count();
+    const info = vi.spyOn(h.runtime.logger, 'info');
+    await download('audit.one', approved.id).expect(200);
+    const downloaded = telemetry(info, 'report_file.downloaded');
+    info.mockRestore();
+    expect(await count()).toBe(before + 1);
+    const auditor = h.dataset.users.find((u) => u.externalId === 'audit.one');
+    const last = (
+      await h.runtime.db.query<{
+        actor_id: string;
+        entity: string;
+        details: unknown;
+        reason: string | null;
+      }>(
+        `select actor_id, entity, details, reason from audit.event where action = 'report_package.file_download' and entity_id = $1 order by id desc limit 1`,
+        [approved.id],
+      )
+    )[0];
+    expect(last).toEqual({
+      actor_id: auditor?.id,
+      entity: 'rpt.package',
+      details: { code: CODE, format: 'xlsx', sha256: file.sha256, bytes: file.bytes },
+      reason: null,
+    });
+    expect(downloaded).toEqual([
+      { event: 'report_file.downloaded', format: 'xlsx', code: CODE, template_version: 1 },
+    ]);
+    // A read that finds nothing writes nothing.
+    await download('audit.one', approved.id, 'no_such_template').expect(404);
+    expect(await count()).toBe(before + 1);
+  });
+
+  it('answers 404 for a file that is not kept, and 403 to a role that reads no package', async () => {
+    const waiting = await inReview('ir.two', clientC, prior);
+    for (const [id, code] of [
+      [waiting.id, CODE],
+      [approved.id, 'client_quarterly_summary'],
+      [approved.id, 'Not A Code'],
+      ['00000000-0000-4000-8000-00000000abcd', CODE],
+      ['not-a-uuid', CODE],
+    ] as const) {
+      await download('head.one', id, encodeURIComponent(code)).expect(404);
+    }
+    const refused = await get('head.one', `${BASE}/${waiting.id}/files/${CODE}`).expect(404);
+    expect(problemDetails.parse(refused.body)).toMatchObject({
+      type: expect.stringContaining('not-found') as unknown,
+      detail: FILE_NOT_FOUND,
+    });
+    await get('viewer.one', `${BASE}/${approved.id}/files/${CODE}`).expect(403);
+    await h.http().get(`${BASE}/${approved.id}/files/${CODE}`).expect(401);
+  });
+
   it('the approval and its file are one transaction: a render that throws leaves the package In review', async () => {
     const waiting = await inReview('ir.two', clientC, period);
     // A block the binder cannot fill stands in the template for this one approval.
@@ -223,11 +308,51 @@ describe('reporting packages: the kept file', () => {
       expect(d.files).toEqual([]);
       expect(d.fileRefusal).toBe(reason);
       expect(await keptRows(d.id)).toEqual([]);
+      await download('head.one', d.id).expect(404);
     }
     expect(refused).toEqual([
       { event: 'report_file.refused', reason: 'net_basis' },
       { event: 'report_file.refused', reason: 'content_before_files' },
     ]);
+  });
+
+  it('a Released package serves the file of its approval', async () => {
+    const file = approved.files[0]!;
+    const released = detailOf(
+      (await command('ops.one', approved.id, { command: 'release' }).expect(200)).body,
+    );
+    expect(released.state).toBe('Released');
+    expect(released.files).toEqual(approved.files);
+    const res = await download('ir.one', approved.id).expect(200);
+    expect(sha256(res.body as Buffer)).toBe(file.sha256);
+    expect(await keptRows(approved.id)).toHaveLength(1);
+  });
+
+  it('a reader not entitled to the client, or outside a wall of any position in the package, gets 404 from the detail and the file route', async () => {
+    // Investor relations of another client: the package and its file do not exist for them.
+    await get('ir.two', `${BASE}/${approved.id}`).expect(404);
+    const other = await get('ir.two', `${BASE}/${approved.id}/files/${CODE}`).expect(404);
+    expect(problemDetails.parse(other.body).detail).toBe(FILE_NOT_FOUND);
+
+    // The seeded wall is placed on one position of the package, as the database owner.
+    const wall = h.dataset.walls[0];
+    const ref = approved.content?.lines[0]?.ref;
+    if (wall === undefined || ref === undefined) throw new Error('no wall or no position');
+    await h.runtime.db.query(
+      "insert into core.walled_record (wall_id, entity, entity_id) select $1::uuid, 'investment', i.id from core.investment i where i.investment_number = $2",
+      [wall.id, ref],
+    );
+    for (const who of ['ir.one', 'ops.one', 'audit.one']) {
+      await get(who, `${BASE}/${approved.id}`).expect(404);
+      const refused = await get(who, `${BASE}/${approved.id}/files/${CODE}`).expect(404);
+      expect(problemDetails.parse(refused.body).detail, who).toBe(FILE_NOT_FOUND);
+    }
+    // The seeded wall names a deal team member and the approver: both still read the file.
+    for (const who of ['deal.three', 'head.one']) {
+      expect((await read(who, approved.id)).files, who).toEqual(approved.files);
+      const res = await download(who, approved.id).expect(200);
+      expect(sha256(res.body as Buffer), who).toBe(approved.files[0]!.sha256);
+    }
   });
 });
 

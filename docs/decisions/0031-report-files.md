@@ -79,6 +79,8 @@ Not confirmed, because nothing here can run one: that a desktop spreadsheet prog
 - The framework answers a byte body from a `StreamableFile` made from a Uint8Array, with the headers set on the response.
 - OpenAPI 3.1 describes a raw binary body by its media type alone: the schema leaves out `type` (and may be left out), and `format: binary` of 3.0 has no effect. The route's success answer is the workbook's media type with an empty schema.
 
+As built in S7: the detail's `fileRefusal` is told as soon as a package has content (the renderer's own check, `fileRefusalOf`, with no render); after an approval that kept no file the renderer is asked again with that approval's lock, so the size is told too. A file's name is the quarter, the basis and the version (`2025-q2-gross-v1.xlsx`), with no client name (D11). The lock's day is the UTC date of the approval time (`fileLockOf`, shared with the preview). Telemetry is three log events with no business content: `report_file.made` (format, code, template version, render time), `report_file.refused` (reason) and `report_file.downloaded`.
+
 ## SEC IDs affected
 
 SEC-2.1, SEC-2.2, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-5.6, SEC-8.3, SEC-8.6, SEC-9.1, SEC-9.3, SEC-9.5, SEC-9.6, SEC-10.3, SEC-10.5, SEC-11.1, SEC-11.4, SEC-16.2. The specification's section 4.11 says how each is met.

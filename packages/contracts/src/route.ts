@@ -7,6 +7,10 @@ import type { z } from 'zod';
  * API_PREFIX before it is initialised).
  */
 
+/** The media type of an Excel workbook (.xlsx): the body of a route that serves one. */
+export const WORKBOOK_MEDIA_TYPE =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export interface RouteDefinition {
@@ -21,8 +25,8 @@ export interface RouteDefinition {
   body?: z.ZodTypeAny;
   response: z.ZodTypeAny;
   responseStatus?: number;
-  /** The success body's media type; application/json unless a route serves a file such as a CSV export. */
-  responseContentType?: 'application/json' | 'text/csv';
+  /** The success body's media type; application/json unless a route serves a file such as a CSV export or a workbook. */
+  responseContentType?: 'application/json' | 'text/csv' | typeof WORKBOOK_MEDIA_TYPE;
   /**
    * The route accepts an Idempotency-Key header and a repeat returns the original result (docs/17
    * section 3): every command and create that changes a financial record.

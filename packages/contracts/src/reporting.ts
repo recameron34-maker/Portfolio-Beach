@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WORKBOOK_MEDIA_TYPE } from './route.js';
 import * as s from './schemas.js';
 
 /*
@@ -186,10 +187,10 @@ const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 
 /**
  * One kept file of a package (rpt.report_file, decision 0031 D10): made at the approval, from
- * the template the content names, and never changed.
+ * the template the content names, and never changed. The bytes come from the file route.
  */
 export const reportPackageFile = z.object({
-  /** The template's code. */
+  /** The template's code: the last part of the file route's path. */
   code: z.string(),
   templateVersion: z.number().int(),
   format: z.enum(['xlsx']),
@@ -203,6 +204,11 @@ export const reportPackageFile = z.object({
   sha256: sha256Hex,
 });
 export type ReportPackageFile = z.infer<typeof reportPackageFile>;
+
+/** The body of the file route: the kept bytes of a workbook, as they were made. */
+export const reportFileBytes = z
+  .instanceof(Uint8Array)
+  .meta({ contentMediaType: WORKBOOK_MEDIA_TYPE });
 
 export const reportPackageDetail = reportPackageRow.extend({
   correctionReason: z.string().nullable(),

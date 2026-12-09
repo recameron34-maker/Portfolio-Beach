@@ -70,8 +70,9 @@ import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
  * Approval also makes the package's file (docs/18 section 18, decision 0031 D10 and D11): in the
  * approval's own transaction the system step renders it from the stored content, the template
  * the content names and the lock, and keeps the bytes in rpt.report_file with their SHA-256. A
- * package that can have no file is approved all the same, and its detail says why. A file is
- * listed only while its content hash and approval time are the package's.
+ * package that can have no file is approved all the same, and its detail says why. The file is
+ * served, to whoever reads the package and every position in it, only while its content hash
+ * and approval time are the package's; each download is audited with no content (SEC-11.4).
  */
 
 const pkg = schema.reportingPackage;
@@ -84,6 +85,8 @@ const overrider = alias(schema.appUser, 'qa_overrider');
 
 const ENTITY = 'rpt.package';
 const NOT_FOUND = 'Reporting package not found';
+// One answer whether the package, the file or a position in it is not the caller's (D11).
+const FILE_NOT_FOUND = 'Report file not found';
 const CLIENT_NOT_FOUND = 'Client not found';
 const EXPLANATION_NOT_HELD = 'An explanation names a position the package does not hold';
 
@@ -95,6 +98,13 @@ interface Definitions {
 }
 
 type PackageRecord = typeof pkg.$inferSelect;
+
+/** The bytes of a kept file with what the response says about them. */
+export interface KeptFile {
+  fileName: string;
+  mediaType: string;
+  bytes: Uint8Array;
+}
 
 /**
  * One generation run as rpt.package.change_log holds it: the person is the user id, and the
@@ -136,6 +146,55 @@ export class PackagesService {
   async detail(principal: Principal, requestId: string, id: string): Promise<ReportPackageDetail> {
     requireUuid(id, NOT_FOUND);
     return this.db.run(principal, requestId, (tx) => this.loadDetail(tx, id));
+  }
+
+  /**
+   * The kept file of a package's approval, by its template code. The row is read under the
+   * caller's own row-level security, so a package of another client, or one that holds a
+   * position behind a wall the caller is outside, has no file for this request (SEC-5.2,
+   * SEC-5.3, SEC-5.5). A file of an approval the package no longer holds is not served.
+   */
+  async file(principal: Principal, requestId: string, id: string, code: string): Promise<KeptFile> {
+    requireUuid(id, FILE_NOT_FOUND);
+    return this.db.run(principal, requestId, async (tx, audit) => {
+      const kept = (
+        await tx
+          .select({ row: file })
+          .from(file)
+          .innerJoin(
+            pkg,
+            and(
+              eq(pkg.id, file.packageId),
+              eq(pkg.contentHash, file.contentHash),
+              eq(pkg.approvedAt, file.lockedAt),
+            ),
+          )
+          .where(and(eq(file.packageId, id), eq(file.code, code)))
+      )[0]?.row;
+      if (kept === undefined) throw new ProblemError(404, 'not-found', FILE_NOT_FOUND);
+      // Which file left the product, for whom and when: never what it holds (SEC-11.1, SEC-11.4).
+      await audit({
+        action: 'report_package.file_download',
+        entity: ENTITY,
+        entityId: id,
+        details: {
+          code: kept.code,
+          format: kept.format,
+          sha256: kept.sha256,
+          bytes: kept.byteSize,
+        },
+      });
+      this.logger.info(
+        {
+          event: 'report_file.downloaded',
+          format: kept.format,
+          code: kept.code,
+          template_version: kept.templateVersion,
+        },
+        'report file downloaded',
+      );
+      return { fileName: kept.fileName, mediaType: kept.mediaType, bytes: kept.bytes };
+    });
   }
 
   async create(
