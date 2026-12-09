@@ -1,5 +1,4 @@
-import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -17,12 +16,10 @@ import type { PacingView } from '@pb/contracts';
 import type { DbHandle } from '@pb/db';
 import { createTestDb } from '@pb/db/testing';
 import pacingJson from '../../../../config/pacing.json' with { type: 'json' };
-import { createLogger } from '../common/logging.js';
 import type { Logger } from '../common/logging.js';
-import { buildRuntime } from '../composition.js';
-import { loadConfig } from '../config.js';
 import { DbService } from '../db/db.service.js';
 import { openCommitmentPosition } from '../portfolio/commitment-position.js';
+import { startOverConfig } from './config-copy.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -34,31 +31,16 @@ const ACCOUNT = 'Client Gamma Separate Account';
  * Builds the runtime over a record, with config/pacing.json's plans replaced by the ones given:
  * null when it starts, else what stopped it.
  */
-async function startWithPlans(
+const startWithPlans = (
   db: DbHandle,
   plans: readonly unknown[],
-  logger: Logger = createLogger('silent'),
-): Promise<unknown> {
-  const dir = mkdtempSync(join(tmpdir(), 'pb-config-'));
-  cpSync(new URL('../../../../config/', import.meta.url).pathname, dir, { recursive: true });
-  writeFileSync(join(dir, 'pacing.json'), JSON.stringify({ ...pacingJson, plans }));
-  const scratch = mkdtempSync(join(tmpdir(), 'pb-api-'));
-  return buildRuntime(
-    loadConfig({
-      NODE_ENV: 'test',
-      PB_LOG_LEVEL: 'silent',
-      PB_CONFIG_DIR: dir,
-      PB_DOCUMENT_ROOT: join(scratch, 'documents'),
-      PB_ACCOUNTING_ROOT: join(scratch, 'accounting'),
-      PB_DROP_ROOT: join(scratch, 'drops'),
-      PB_MAIL_ROOT: join(scratch, 'mail'),
-    }),
-    { db, logger, mockUsers: [] },
-  ).then(
-    () => null,
-    (error: unknown) => error,
+  logger?: Logger,
+): Promise<unknown> =>
+  startOverConfig(
+    db,
+    (dir) => writeFileSync(join(dir, 'pacing.json'), JSON.stringify({ ...pacingJson, plans })),
+    logger,
   );
-}
 
 describe('config/pacing.json at startup, beside the record', () => {
   it('starts over a record with no vehicle yet, and says the vehicles of the plans were not checked', async () => {
