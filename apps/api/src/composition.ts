@@ -212,7 +212,8 @@ export function loadPacingConfig(configDir: string): PacingConfig {
  * other check at start reads the record; this one reads core.vehicle once, as the system actor
  * since no person asks, and that holds while the process runs because no route of the API writes
  * a vehicle (the seed or a load does). A record with no vehicle has no book loaded yet and would
- * refuse every name, so it is not checked and a warning says so, as for no made-up people.
+ * refuse every name, so it is not checked and a warning says so, as for no made-up people; the
+ * pacing view checks the plans once vehicles are on record (PacingService, decision 0033 item 33).
  */
 async function loadPacingConfigOnRecord(
   configDir: string,
@@ -229,7 +230,7 @@ async function loadPacingConfigOnRecord(
   if (vehicles.length === 0) {
     logger.warn(
       { plans: pacing.plans.length },
-      'no vehicle on record, so the vehicles of the pacing plans were not checked',
+      'no vehicle on record, so the vehicles of the pacing plans were not checked at start; the pacing view checks them once vehicles are on record',
     );
     return pacing;
   }

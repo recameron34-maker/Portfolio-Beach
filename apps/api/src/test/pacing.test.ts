@@ -16,6 +16,7 @@ import type { PacingView } from '@pb/contracts';
 import type { DbHandle } from '@pb/db';
 import { createTestDb } from '@pb/db/testing';
 import pacingJson from '../../../../config/pacing.json' with { type: 'json' };
+import { PacingService } from '../analytics/pacing.service.js';
 import type { Logger } from '../common/logging.js';
 import { DbService } from '../db/db.service.js';
 import { openCommitmentPosition } from '../portfolio/commitment-position.js';
@@ -58,9 +59,30 @@ describe('config/pacing.json at startup, beside the record', () => {
     expect(warned).toEqual([
       expect.objectContaining({
         plans: pacingJson.plans.length,
-        msg: 'no vehicle on record, so the vehicles of the pacing plans were not checked',
+        msg: 'no vehicle on record, so the vehicles of the pacing plans were not checked at start; the pacing view checks them once vehicles are on record',
       }),
     ]);
+  });
+
+  it('reports no plan off the record from the view while the record holds no vehicle', async () => {
+    // No book is loaded to hold the names yet, so a plan cannot be told to be misnamed.
+    const lines: string[] = [];
+    const logger = pino({ level: 'info' }, { write: (line: string) => void lines.push(line) });
+    const operations: Principal = {
+      userId: '7e000000-0000-4000-8000-000000000049',
+      externalId: 'ops.empty',
+      displayName: 'Operations on an empty record',
+      roles: ['operations'],
+      clientIds: [],
+    };
+    const db = await createTestDb();
+    try {
+      const service = new PacingService(new DbService(db), config, logger);
+      expect((await service.view(operations, 'req-empty', '2025-12-31')).vehicles).toEqual([]);
+    } finally {
+      await db.close();
+    }
+    expect(lines).toEqual([]);
   });
 });
 
@@ -105,6 +127,41 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
     expect((refusal as Error).message).toBe(
       'config file is not valid (pacing.json): plans.1.vehicle: the vehicle is not on record',
     );
+  });
+
+  it('reports a plan whose vehicle is not on record once, at error level and by its path, when the book came after the start', async () => {
+    // A start over a record with no vehicle yet checks no plan (the test above); once the book is
+    // loaded, the view reads the vehicles the plans name for a reader entitled to every client,
+    // and says the first time it finds a plan that names none. The API keeps serving.
+    const principalOf = (externalId: string): Principal => {
+      const user = h.dataset.users.find((u) => u.externalId === externalId)!;
+      return {
+        userId: user.id,
+        externalId: user.externalId,
+        displayName: user.displayName,
+        roles: [...user.roles],
+        clientIds: [...user.clientIds],
+      };
+    };
+    const lines: string[] = [];
+    const logger = pino({ level: 'info' }, { write: (line: string) => void lines.push(line) });
+    const typo = { vehicle: 'Beach Primary Programme', currency: 'USD', years: { '2024': '1.00' } };
+    const service = new PacingService(
+      h.app.get(DbService),
+      pacingConfig.parse({ ...pacingJson, plans: [...pacingJson.plans, typo] }),
+      logger,
+    );
+    // A reader who is shown no plan of a vehicle without commitments reads no planned name.
+    await service.view(principalOf('viewer.one'), 'req-off-record-0', h.dataset.asOf);
+    expect(lines).toEqual([]);
+    const ops = principalOf('ops.one');
+    const first = await service.view(ops, 'req-off-record-1', h.dataset.asOf);
+    await service.view(ops, 'req-off-record-2', h.dataset.asOf);
+    expect(first.vehicles.map((v) => v.vehicleName)).toContain(PROGRAM);
+    expect(lines.map((line) => JSON.parse(line) as Record<string, unknown>)).toEqual([
+      expect.objectContaining({ level: 50, file: 'pacing.json', path: 'plans.1.vehicle' }),
+    ]);
+    expect(lines.join('\n')).not.toContain('Programme');
   });
 
   it('requires authentication, defaults the date to the clock and refuses unknown query keys', async () => {
