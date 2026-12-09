@@ -78,12 +78,15 @@ The marks of record (decision 0029: the product's stamp, a fund's stamp, the sea
 ## 3. Number and date display
 - $M with one decimal in tables; multiples 1 decimal + "x"; MOIC 2 decimals; IRR 1 decimal %; yields and spreads 2 decimals % (spreads may also show in basis points); coverage ratios 1 decimal + "x"; LTV 1 decimal %.
 - Dollars to the cent ("$12,450,950.25") only where two figures are compared with each other and a rounded million would hide the difference between them: what a report check expected and what it found (decision 0024). Worked from the digits of the decimal string, never through a float.
+- In a generated workbook (decision 0031, D16): money is dollars to the cent, as a number written from the stored decimal string; a missing figure is the `MISSING` placeholder as text, never zero and never an empty cell; a date is words.
 - Missing or not meaningful: a single `MISSING` constant (a hyphen or "NM"); never 0, Infinity or -100%.
 - Prior Year means the same fiscal quarter one year earlier only.
 - Dates: "Jan 15, 2026"; investment dates "January 2026"; UTC-safe formatter.
 
 ## 4. Generated documents
 Template-driven (pptx, docx, xlsx) with stable chart sizes and positions between periods; change logs stored outside the output; disclosures inserted from a disclosure library.
+
+No mark of decision 0029 is drawn inside a file (decision 0031, D14). The cover prints the seal's data (the content hash and the approval date) and the postmark's data (the period and the as-of date) in words, in fixed cells. On the package's page the Locked seal sits beside the content hash from Approved on: its seventh placement.
 
 ## 5. Motion, and the co-investment map
 - Motion is decoration: nothing a reader needs is said only by an animation, and nothing moves under the reduced motion setting (`prefers-reduced-motion`, or a slow display). Every animated or transitioned selector is repeated, exactly as it is declared, in a reduced motion block at the foot of its own stylesheet, where it is switched off (a media block adds no specificity, so a shorter selector would lose): the app's in `styles.css` ("Motion policy", which also stops Fluent's spinner), the map's at the foot of `pages/analytics/map/map.css`, the charts' at the foot of `components/charts/charts.css`, the pipeline pages' at the foot of `pages/pipeline/pipeline.css`, the extraction run's at the foot of `pages/extraction/extraction.css`, the valuation suggestions' at the foot of `pages/valuations/valuations.css`, the client packages' at the foot of `pages/reporting/packages/packages.css`, the analytics tabs' sort mark at the foot of `pages/analytics/analytics.css`, the marks' at the foot of `components/marks/marks.css`, and each other stylesheet that animates at its own foot. `apps/web/src/components/motion.test.ts` reads every stylesheet of the web app and fails on a selector left moving.

@@ -1,5 +1,5 @@
 # 0011: A dependency-free XLSX reader and writer (`packages/xlsx`)
-- **Status:** Accepted for the prototype
+- **Status:** Accepted for the prototype. Amended by decision 0031 (D4): the writer gains typed cells (text, number, empty), a small closed set of styles, column widths and frozen rows, with a layout reader and a second export entry for the zip and XML layer. `writeWorkbook` keeps its signature and its bytes
 - **Date:** 2026-10-14
 - **Deciders:** repo owner (asked to continue Phase 1); built in Claude Code
 ## Context

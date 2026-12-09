@@ -1,0 +1,69 @@
+# 0031: The files a report package becomes, and the rest of Phase 4
+
+- **Status:** Accepted for the prototype. A design: each decision is built by the slice that `docs/handoff/spec-report-files.md` names for it (S1 to S43, in nine groups, A to I). "As built" is added at the close of each group
+- **Date:** 2026-12-09
+- **Deciders:** repo owner (the roadmap line and the directions of 2026-12-09); the build (every choice below, under the owner's standing instruction of 2026-11-18)
+
+## Context
+
+`docs/09` leaves most of Phase 4 unbuilt: the files a report package becomes, the weekly report's files, what a client package holds, the disclosure library, approved statistics, the distribution log, mover commentary and the reporting views. The specification (`docs/handoff/spec-report-files.md`, section 2) holds the reason and the option set aside for every decision below. This record lists what was decided, one line each. A later group that changes one amends this record in its own record-first slice.
+
+## Decisions
+
+- **D1.** A file is made by deterministic TypeScript writers in the workspace, and one renderer (`packages/report-engine`) serves the API and the static preview.
+- **D2.** Python stays the independent check of a produced file, never the renderer.
+- **D3.** The first file is the Excel workbook of one approved gross client package.
+- **D4.** `@pb/xlsx` gains typed cells, a small closed set of styles, column widths and frozen rows, a layout reader and a second export entry; decision 0011 is amended.
+- **D5.** A file is a pure function of the package's stored content, a template version and the lock, and the content gains what a file prints.
+- **D6.** A template is typed data in `config/report_templates.json`, bound through a closed list of tokens, and a lint refuses free text; `rpt.template` is not a table.
+- **D7.** Until the disclosure library exists, the wording a file prints lives in one config block, by code.
+- **D8.** "Layout lock" and "geometry snapshot" mean three tests on every template version: geometry snapshot, layout lock, token-fill snapshot.
+- **D9.** The change log lives on the package and never in the file.
+- **D10.** A file is made once, at approval, by the system step, and kept in the database (`rpt.report_file`).
+- **D11.** A file is read by whoever may read the package and every position in it; anyone else gets 404.
+- **D12.** A net package gets no file.
+- **D13.** In the static preview the same renderer runs in the browser, and the download is offered two ways.
+- **D14.** No mark of decision 0029 is drawn inside a file; the seal's and the postmark's data are printed in words, and the seal joins the package's page (a seventh placement).
+- **D15.** A file carries a fixed classification line; who took it and when is the audit event, not a stamp in the bytes.
+- **D16.** Money in a workbook is dollars to the cent, as a number; a missing figure is the missing placeholder as text; a date is words.
+- **D17.** Walls apply to a package in two places: reading from Group A, preparing in Group B.
+- **D18.** "Send back with a reason" is one command, `sendBack`, to Draft.
+- **D19.** A review copy lets a person see the file before approving it.
+- **D20.** The client package's contents grow by rule first: golden files for the engine, then totals and since-inception figures as `docs/08` section 14.
+- **D21.** The change log between periods is its own column on the package, shown on the page.
+- **D22.** Word and PowerPoint are two new dependency-free writers on the shared zip and XML layer, each with a layout reader.
+- **D23.** A report override changes one marked element of one package, with a reason, and only while the package is being prepared.
+- **D24.** Which files a client's package becomes is config.
+- **D25.** The disclosure library is `rpt.disclosure`, versioned, with two people.
+- **D26.** An approved statistic is a named query from a closed registry, proposed by one person and approved by another, with an expiry judged twice.
+- **D27.** The product sends nothing; the distribution log is a person's record.
+- **D28.** Mover commentary is drafted by the mock model from approved facts, validated by rule, and decided by a person before a package can be submitted.
+- **D29.** The weekly report becomes files through an issue step: PDF and XLSX, from a frozen row.
+- **D30.** Reporting views are five views that apply the caller's row-level security, proved by a test per role.
+- **D31.** The exit is proved on data that exists: the two missing scenario tags are tags on existing positions, and critical journey 5 runs on the stale valuation case.
+- **D32.** Set aside by the owner's direction of 2026-12-09: no direct-loan section, row type or column in any report, no branch of a report by credit vehicle, no credit statistic, and no view built for a credit or portfolio management team.
+- **D33.** Asked for by the documents and not built here, each with its reason in the specification: net figures, request routing, the consent workflow, the subline section, the accounting tie-out, editing last period's file, the other Reporting agents, a sensitivity label and a per-reader watermark, the Power BI project, more than one currency, an uploaded Office file as a template.
+- **D34.** Two reviews a slice, about 800 changed lines a slice, and the demo first.
+
+## What this changes in earlier records
+
+- **0011:** amended by D4. `writeWorkbook` keeps its signature and its bytes.
+- **0024:** "Still open" item 1 (walls, D17), item 2 (the way back, D18) and how content from before a field existed is read (D5) are closed here.
+- **0027:** the commitment block of a package (its D22) is not designed (D32).
+- **0029:** the Locked seal gains a seventh placement, beside the content hash on the package's page from Approved on (D14).
+
+## Open for the day a tenant exists
+
+A sensitivity label on a generated file and a watermark with the reader and the time (SEC-2.2). Until then: the fixed classification line and the audit event of each download (D15).
+
+## What was read before relying on it
+
+Each slice that the specification's section 4.13 names adds its entry here, with the edition or version it read.
+
+## SEC IDs affected
+
+SEC-2.1, SEC-2.2, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-5.6, SEC-8.3, SEC-8.6, SEC-9.1, SEC-9.3, SEC-9.5, SEC-9.6, SEC-10.3, SEC-10.5, SEC-11.1, SEC-11.4, SEC-16.2. The specification's section 4.11 says how each is met.
+
+## Verification
+
+Each slice's tests are named in its entry of the specification's section 6. The session log records the output at the close of each group.
