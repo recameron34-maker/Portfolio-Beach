@@ -20,6 +20,7 @@ import {
   parseFileMaxBytes,
   parseWeeklyNotes,
   parseWeeklyWords,
+  pdfFigure,
   pdfSections,
   weeklyFileRenderer,
   weeklyTemplatesOf,
@@ -312,25 +313,31 @@ describe('weekly issues', () => {
     await h.http().get(`${ISSUES}/${first.id}/files/xlsx`).expect(401);
   });
 
-  it("every figure of the PDF's vehicle table equals the issue's content, digit for digit", async () => {
+  it("every figure of the PDF's vehicle table equals the issue's content, rounded as the workbook shows it", async () => {
     const bytes = (await download('ops.one', first.id, 'pdf').expect(200)).body as Buffer;
     const document = await readPdf(new Uint8Array(bytes), { inflate: nodeInflate });
     const template = weeklyTemplatesOf(h.runtime.reportTemplates).find((t) => t.format === 'pdf')!;
     const vehicles = pdfSections(document, template).find((s) => s.name === 'Vehicles')!;
-    /** The figures that end where a column's header ends, without their separators. */
+    /** The figures that end where a column's header ends, as the page shows them. */
     const figures = (column: number): string[] => {
       const header = vehicles.header[column]!;
       const right = header.x + header.width;
       return vehicles.body
         .filter((run) => Math.abs(run.x + run.width - right) < 0.01)
-        .map((run) => run.text.replaceAll(',', ''));
+        .map((run) => run.text);
     };
+    /** A stored figure as the PDF shows it: to the two places of the workbook's money style. */
+    const shown = (value: string | null): string =>
+      value === null ? missing() : pdfFigure(value, 'money');
     const { byVehicle } = first.report;
     expect(byVehicle.length).toBeGreaterThan(0);
     expect(figures(1)).toEqual(byVehicle.map((v) => String(v.count)));
-    expect(figures(2)).toEqual(byVehicle.map((v) => v.invested ?? missing()));
-    expect(figures(4)).toEqual(byVehicle.map((v) => v.nav ?? missing()));
-    expect(figures(5)).toEqual(byVehicle.map((v) => v.grossMoic ?? missing()));
+    expect(figures(2)).toEqual(byVehicle.map((v) => shown(v.invested)));
+    expect(figures(4)).toEqual(byVehicle.map((v) => shown(v.nav)));
+    expect(figures(5)).toEqual(byVehicle.map((v) => shown(v.grossMoic)));
+    // A multiple reads to two places, as the page and the workbook show it.
+    for (const multiple of figures(5).filter((text) => text !== missing()))
+      expect(multiple).toMatch(/^-?[\d,]+\.\d{2}$/);
     // The first page says what the issue holds, and its hash.
     expect(document.pages[0]?.text).toContain(`Content hash (SHA-256) ${first.contentHash}`);
     expect(document.info.title).toBe('Weekly report');

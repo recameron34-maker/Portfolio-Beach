@@ -1,3 +1,4 @@
+import { D, Decimal } from '@pb/calc';
 import { PdfError, measureText } from '@pb/pdf';
 import type { StandardFont } from '@pb/pdf';
 
@@ -74,7 +75,26 @@ export function pdfWidth(text: string, face: PdfFace): number | { unwritable: st
   }
 }
 
-/** Dollars with a separator at every third digit of the whole part; every stored digit stays. */
+/** A decimal string: a sign, digits, and a fraction or none. Anything else is printed as it is. */
+const DECIMAL = /^-?\d+(\.\d+)?$/;
+
+/**
+ * The places a PDF shows a figure to, by its style: those the workbook's number format of the
+ * same style shows (`#,##0.00` for the money style, which a multiple takes too, and `0.00%` for
+ * a rate), so one figure reads the same in the PDF, in the workbook and on the page.
+ */
+export const PDF_PLACES = { money: 2, percent: 2 } as const;
+
+/**
+ * A decimal rounded to so many places, half away from zero as a spreadsheet program shows a
+ * cell, in decimal arithmetic: nothing passes through a float. What rounds to nothing has no sign.
+ */
+function rounded(value: Decimal, places: number): string {
+  const kept = value.toDecimalPlaces(places, Decimal.ROUND_HALF_UP);
+  return (kept.isZero() ? kept.abs() : kept).toFixed(places);
+}
+
+/** A separator at every third digit of the whole part. */
 function grouped(decimal: string): string {
   const match = /^(-?)(\d+)(\.\d+)?$/.exec(decimal);
   if (match === null) return decimal;
@@ -85,23 +105,15 @@ function grouped(decimal: string): string {
   return `${match[1]}${separated}${match[3] ?? ''}`;
 }
 
-/** A rate as a percentage: the point moves two places and no digit is rounded away. */
-function percentage(decimal: string): string {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(decimal);
-  if (match === null) return decimal;
-  const fraction = (match[3] ?? '').padEnd(2, '0');
-  const whole = `${match[2]}${fraction.slice(0, 2)}`.replace(/^0+(?=\d)/, '');
-  const rest = fraction.slice(2);
-  return `${match[1]}${whole}${rest === '' ? '' : `.${rest}`}%`;
-}
-
 /**
  * A figure as a PDF prints it. A PDF has no number format to round a figure for the eye, so
- * the stored decimal string is printed digit for digit: dollars with separators, a rate as a
- * percentage, a count as it is. Nothing here passes through a float.
+ * the binder rounds the stored decimal string itself, to the places the workbook shows the
+ * same figure to: dollars and a multiple with separators, a rate as a percentage, a count as
+ * it is. The content keeps every stored digit, and so does the workbook's cell.
  */
 export function pdfFigure(decimal: string, style: string): string {
-  if (style === 'money') return grouped(decimal);
-  if (style === 'percent') return percentage(decimal);
+  if (!DECIMAL.test(decimal)) return decimal;
+  if (style === 'money') return grouped(rounded(D(decimal), PDF_PLACES.money));
+  if (style === 'percent') return `${rounded(D(decimal).times(100), PDF_PLACES.percent)}%`;
   return decimal;
 }

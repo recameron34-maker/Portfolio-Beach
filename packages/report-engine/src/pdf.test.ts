@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { columnOf, longIssue, moneyOf, rateOf, readBack } from './fixtures/pdf-read.js';
+import { columnOf, longIssue, readBack } from './fixtures/pdf-read.js';
 import { FIXED_ISSUE, FIXED_ISSUE_LOCK, PREPARED_FOR } from './fixtures/weekly-content.js';
 import type { FixtureContent } from './fixtures/weekly-content.js';
-import { PDF_MAX_CHARACTERS, PDF_MEDIA_TYPE, PDF_PAGE } from './pdf-page.js';
+import { PDF_MAX_CHARACTERS, PDF_MEDIA_TYPE, PDF_PAGE, pdfFigure } from './pdf-page.js';
 import { pdfGeometry, pdfSections } from './pdf-geometry.js';
 import { FileNotWritableError } from './render.js';
 import { lintTemplates } from './template.js';
@@ -95,20 +95,37 @@ describe('the PDF binder', () => {
     });
   });
 
-  it('prints dollars with separators and a rate as a percentage, digit for digit; a missing figure is the placeholder, never zero', async () => {
+  it('prints a figure to the places the workbook shows it: dollars and a multiple to two, a rate as a percentage to two, half up and through no float', () => {
+    // The money style: two places, with a separator at every third digit of the whole part.
+    expect(pdfFigure('21250000.00', 'money')).toBe('21,250,000.00');
+    expect(pdfFigure('1.4305555556', 'money')).toBe('1.43');
+    expect(pdfFigure('1.225', 'money')).toBe('1.23');
+    expect(pdfFigure('1234567.895', 'money')).toBe('1,234,567.90');
+    expect(pdfFigure('12', 'money')).toBe('12.00');
+    expect(pdfFigure('-0.005', 'money')).toBe('-0.01');
+    // More digits than a float holds round where they stand.
+    expect(pdfFigure('12345678901234567890.125', 'money')).toBe('12,345,678,901,234,567,890.13');
+    // A figure that rounds to nothing is not a negative nothing.
+    expect(pdfFigure('-0.001', 'money')).toBe('0.00');
+    // The percent style: the rate as a percentage, to two places.
+    expect(pdfFigure('0.1423000001', 'percent')).toBe('14.23%');
+    expect(pdfFigure('-0.0916666667', 'percent')).toBe('-9.17%');
+    expect(pdfFigure('0.15', 'percent')).toBe('15.00%');
+    expect(pdfFigure('0.00005', 'percent')).toBe('0.01%');
+    expect(pdfFigure('-0.00001', 'percent')).toBe('0.00%');
+    // A count is as it is, and so is what is not a decimal.
+    expect(pdfFigure('3', 'integer')).toBe('3');
+    expect(pdfFigure('n/a', 'money')).toBe('n/a');
+  });
+
+  it('prints dollars with separators and a rate as a percentage, rounded as the workbook shows them; a missing figure is the placeholder, never zero', async () => {
     const bytes = bytesOf();
     const { movers } = FIXED_ISSUE.report;
     expect(await column(bytes, 'Movers', 2)).toEqual(['9,000,000.00', '12,000,000.00', MISSING]);
-    expect(await column(bytes, 'Movers', 4)).toEqual(['15%', '-9.16666667%', MISSING]);
-    // Undone, each is the stored decimal string.
-    expect((await column(bytes, 'Movers', 3)).map((shown) => moneyOf(shown, MISSING))).toEqual(
-      movers.map((m) => moneyOf(m.fairValue, MISSING)),
+    expect(await column(bytes, 'Movers', 3)).toEqual(
+      movers.map((m) => pdfFigure(m.fairValue, 'money')),
     );
-    expect((await column(bytes, 'Movers', 4)).map((shown) => rateOf(shown, MISSING))).toEqual([
-      '0.15',
-      '-0.0916666667',
-      MISSING,
-    ]);
+    expect(await column(bytes, 'Movers', 4)).toEqual(['15.00%', '-9.17%', MISSING]);
   });
 
   it('sets a section under its name, a field beside its label, and wraps words inside their column', async () => {
@@ -135,8 +152,8 @@ describe('the PDF binder', () => {
     );
     expect(withHeader.length).toBeGreaterThan(1);
     expect(await column(bytes, 'Movers', 0)).toEqual(content.lines.map((l) => l.ref));
-    expect((await column(bytes, 'Movers', 3)).map((shown) => moneyOf(shown, MISSING))).toEqual(
-      content.report.movers.map((m) => moneyOf(m.fairValue, MISSING)),
+    expect(await column(bytes, 'Movers', 3)).toEqual(
+      content.report.movers.map((m) => pdfFigure(m.fairValue, 'money')),
     );
     // Every page says which it is of how many, and nothing is set under the foot.
     document.pages.forEach((page, index) => {

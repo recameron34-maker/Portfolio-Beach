@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { canonical, columnOf, longIssue, moneyOf, rateOf, readBack } from './fixtures/pdf-read.js';
+import { columnOf, longIssue, readBack } from './fixtures/pdf-read.js';
 import {
   CHANGED_ISSUE,
   CHANGED_ISSUE_LOCK,
@@ -9,7 +9,7 @@ import {
   FIXED_ISSUE_LOCK,
 } from './fixtures/weekly-content.js';
 import type { FixtureContent } from './fixtures/weekly-content.js';
-import { PDF_MEDIA_TYPE, PDF_PAGE } from './pdf-page.js';
+import { PDF_MEDIA_TYPE, PDF_PAGE, pdfFigure } from './pdf-page.js';
 import { pdfGeometry } from './pdf-geometry.js';
 import { parseFileMaxBytes } from './render.js';
 import type { RenderedFile } from './render.js';
@@ -65,9 +65,17 @@ async function fieldsOf(bytes: Uint8Array): Promise<Map<string, string>> {
   return found;
 }
 
-const money = (shown: string): string => moneyOf(shown, MISSING);
-const rate = (shown: string): string => rateOf(shown, MISSING);
-const stored = (value: string | null): string => (value === null ? MISSING : canonical(value));
+/**
+ * A stored figure as the PDF shows it: rounded by the one function the binder prints with, to
+ * the places the workbook's style of the same kind shows (pdf.test.ts holds that function to
+ * its rule, figure by figure). A figure the content does not hold is the placeholder.
+ */
+const shown =
+  (style: 'money' | 'percent') =>
+  (value: string | null): string =>
+    value === null ? MISSING : pdfFigure(value, style);
+const money = shown('money');
+const rate = shown('percent');
 
 describe('the PDF of a weekly issue', () => {
   it('the shipped template passes the lint, and an issue keeps one file of each weekly template', () => {
@@ -126,7 +134,15 @@ describe('the PDF of a weekly issue', () => {
     expect(pages).toEqual(JSON.parse(snapshot('text.json')));
   });
 
-  it("every figure read back from the PDF equals the issue's content", async () => {
+  it('shows a multiple and a rate as the workbook and the page do, never every stored decimal', async () => {
+    const { bytes } = file();
+    // Stored as 1.4305555556 and 1.2916666667; 0.1423000001; 0.15, -0.0916666667 and none.
+    expect(await column(bytes, 'Vehicles', 5)).toEqual(['1.43', '1.29']);
+    expect(await column(bytes, 'Totals', 8)).toEqual(['14.23%']);
+    expect(await column(bytes, 'Movers', 5)).toEqual(['15.00%', '-9.17%', MISSING]);
+  });
+
+  it("every figure read back from the PDF equals the issue's content, rounded as the workbook shows it", async () => {
     for (const [content, lock] of [
       [FIXED_ISSUE, FIXED_ISSUE_LOCK],
       [CHANGED_ISSUE, CHANGED_ISSUE_LOCK],
@@ -144,7 +160,7 @@ describe('the PDF of a weekly issue', () => {
       );
       expect(totals.map((cells) => cells.length)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1]);
       expect(totals[0]).toEqual([String(summary.activeInvestments)]);
-      expect(totals.slice(1, 8).map((cells) => money(cells[0]!))).toEqual(
+      expect(totals.slice(1, 8).map((cells) => cells[0])).toEqual(
         [
           summary.invested,
           summary.distributions,
@@ -153,11 +169,11 @@ describe('the PDF of a weekly issue', () => {
           summary.rvpi,
           summary.tvpi,
           summary.grossMoic,
-        ].map(stored),
+        ].map(money),
       );
       // A flagged IRR is not a figure to print (docs/06): the word of the content stands for it,
       // the word the page shows and the report's own note names.
-      if (summary.irrFlag === null) expect(rate(totals[8]![0]!)).toBe(stored(summary.grossIrr));
+      if (summary.irrFlag === null) expect(totals[8]).toEqual([rate(summary.grossIrr)]);
       else expect(totals[8]).toEqual([content.words.irrNotMeaningful]);
       expect(await column(bytes, 'Vehicles', 1)).toEqual(byVehicle.map((v) => String(v.count)));
       const vehicleFigures = [
@@ -167,23 +183,15 @@ describe('the PDF of a weekly issue', () => {
         byVehicle.map((v) => v.grossMoic),
       ];
       for (const [offset, figures] of vehicleFigures.entries())
-        expect((await column(bytes, 'Vehicles', offset + 2)).map(money)).toEqual(
-          figures.map(stored),
-        );
-      expect((await column(bytes, 'Movers', 3)).map(money)).toEqual(
-        movers.map((m) => stored(m.priorFairValue)),
+        expect(await column(bytes, 'Vehicles', offset + 2)).toEqual(figures.map(money));
+      expect(await column(bytes, 'Movers', 3)).toEqual(movers.map((m) => money(m.priorFairValue)));
+      expect(await column(bytes, 'Movers', 4)).toEqual(movers.map((m) => money(m.fairValue)));
+      expect(await column(bytes, 'Movers', 5)).toEqual(movers.map((m) => rate(m.changePct)));
+      expect(await column(bytes, 'Capital activity', 8)).toEqual(
+        capitalActivity.map((n) => money(n.amount)),
       );
-      expect((await column(bytes, 'Movers', 4)).map(money)).toEqual(
-        movers.map((m) => stored(m.fairValue)),
-      );
-      expect((await column(bytes, 'Movers', 5)).map(rate)).toEqual(
-        movers.map((m) => stored(m.changePct)),
-      );
-      expect((await column(bytes, 'Capital activity', 8)).map(money)).toEqual(
-        capitalActivity.map((n) => stored(n.amount)),
-      );
-      expect((await column(bytes, 'Capital activity', 10)).map(money)).toEqual(
-        capitalActivity.map((n) => stored(n.settledAmount)),
+      expect(await column(bytes, 'Capital activity', 10)).toEqual(
+        capitalActivity.map((n) => money(n.settledAmount)),
       );
       // Every row of the content is in the file, in the content's order, and no other.
       expect(await column(bytes, 'Positions', 0)).toEqual(content.lines.map((l) => l.ref));
@@ -203,7 +211,7 @@ describe('the PDF of a weekly issue', () => {
     expect(await column(bytes, 'Capital activity', 0)).toEqual(['Capital call', 'Distribution']);
     expect(await column(bytes, 'Positions', 3)).toEqual(['Yes', 'Yes', 'Yes', 'No']);
     expect(await column(bytes, 'Totals', 3)).toEqual(['36,750,000.00']);
-    expect(await column(bytes, 'Totals', 8)).toEqual(['14.23000001%']);
+    expect(await column(bytes, 'Totals', 8)).toEqual(['14.23%']);
     expect(await column(bytes, 'Vehicles', 3)).toEqual(['4,500,000.00', MISSING]);
     // The classification line is the note the content cites, on the first page.
     expect((await readBack(bytes)).pages[0]?.text).toContain(FIXED_ISSUE.notes[0]!.text);
