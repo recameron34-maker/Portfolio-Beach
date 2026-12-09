@@ -10,15 +10,18 @@ import {
   diligenceTemplates,
   lookthroughMapping,
   opsDropTemplates,
+  reportTemplates,
 } from '@pb/contracts';
 import type {
   ClosingChecklist,
   DiligenceTemplates,
   LookthroughMapping,
   OpsDropTemplates,
+  ReportTemplates,
 } from '@pb/contracts';
 import { APP_ROLES, createDb, dbConfigFromEnv, migrate } from '@pb/db';
 import type { DbHandle, FieldCipher } from '@pb/db';
+import { lintTemplates } from '@pb/report-engine';
 import { z } from 'zod';
 import type { ApiConfig } from './config.js';
 import { fieldCipherFor } from './common/fieldCipher.js';
@@ -59,6 +62,8 @@ export interface Runtime {
   closingChecklist: ClosingChecklist;
   /** config/diligence_templates.json, checked at startup: the tasks per deal type on entering Diligence (docs/04 M7). */
   diligenceTemplates: DiligenceTemplates;
+  /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
+  reportTemplates: ReportTemplates;
   /** The recorded truths of <PB_DOCUMENT_ROOT>/truth/<contentHash>.json, the prototype extractor's fixtures (decision 0012). */
   truths: ReadonlyMap<string, Truth>;
   /** The cipher behind mon.wire_instruction.bank_details_enc (SEC-12.2): the environment's key, or the prototype key outside production. */
@@ -166,6 +171,21 @@ export function loadClosingChecklist(configDir: string): ClosingChecklist {
 /** config/diligence_templates.json: the diligence tasks per deal type (docs/04 M7, docs/18 section 4). */
 export function loadDiligenceTemplates(configDir: string): DiligenceTemplates {
   return loadStrict(configDir, 'diligence_templates.json', diligenceTemplates);
+}
+
+/**
+ * config/report_templates.json: the templates a reporting package's files are made from (docs/04
+ * M14, decision 0031 D6). Read against its contract, then linted: a label that is a sentence, a
+ * token or a style outside the closed lists or a note that is not a code stops the process, so
+ * no file is ever made from a template with free text in it (docs/04 M19).
+ */
+export function loadReportTemplates(configDir: string): ReportTemplates {
+  const fileName = 'report_templates.json';
+  const file = loadStrict(configDir, fileName, reportTemplates);
+  const problems = lintTemplates(file);
+  if (problems.length > 0)
+    throw new Error(`config file is not valid (${fileName}): ${problems.join('; ')}`);
+  return file;
 }
 
 /** config/extraction_schema.json through @pb/ai's loader (docs/04 M4): a missing or unusable file stops the process. */
@@ -313,6 +333,7 @@ export async function buildRuntime(
     extractionSchemas,
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
+    reportTemplates: loadReportTemplates(config.PB_CONFIG_DIR),
     truths,
     fieldCipher,
   };

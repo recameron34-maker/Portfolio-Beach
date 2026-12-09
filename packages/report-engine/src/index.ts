@@ -3,6 +3,7 @@ export type { QaFinding, QaLine, QaRule, QaSettings, QaSnapshot } from './qa.js'
 export {
   CONTENT_VERSION,
   MARK_DATE_PLACEHOLDER,
+  PACKAGE_FILE_TEMPLATE,
   PACKAGE_NOTE_CODES,
   buildPackageContent,
   parsePackageNotes,

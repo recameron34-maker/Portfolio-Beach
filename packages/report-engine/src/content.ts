@@ -2,13 +2,15 @@ import { STALE_FOOTNOTE } from './qa.js';
 import type { QaSnapshot } from './qa.js';
 import { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
 import type { SnapshotSource } from './snapshot.js';
+import type { ReportTemplateFile } from './template.js';
 
 /*
  * The content of a package (decision 0031, D5 and D7): the snapshot the QA rules read, and with
  * it every word a file prints. Generation writes the client's name, each line's company,
  * vehicle and sponsor and the sentence of each note the package cites, as they read on that day;
  * nothing is read from a live record when a file is made, so the content hash covers every
- * word and figure a client reads. Pure: the API and the static preview both call it.
+ * word and figure a client reads, and the template's own labels through the code and version
+ * recorded beside them (D6). Pure: the API and the static preview both call it.
  */
 
 /** The version this engine writes. Content stored without one is version 1: it has no names and no notes. */
@@ -73,9 +75,34 @@ export function parsePackageNotes(value: unknown): PackageNotes {
   };
 }
 
+/**
+ * The template a package's file is made from. Which files a client's package becomes is config
+ * once config/client_reports.json exists (decision 0031, D24); until then it is this one.
+ */
+export const PACKAGE_FILE_TEMPLATE = 'client_quarterly_workbook';
+
 /** What generation reads beside the record. */
 export interface ContentSettings {
   notes: PackageNotes;
+  /** config/report_templates.json, linted where it was loaded. */
+  templates: ReportTemplateFile;
+}
+
+/**
+ * The template a package is generated with: the highest version of the package's template that
+ * serves its basis, or none when no version does (every template serves gross only, so a net
+ * package has none and gets no file: decision 0031, D12).
+ */
+function templateServing(
+  file: ReportTemplateFile,
+  basis: 'gross' | 'net' | null,
+): { code: string; version: number } | null {
+  const versions = file.templates
+    .filter((t) => t.code === PACKAGE_FILE_TEMPLATE && basis !== null && t.bases.includes(basis))
+    .map((t) => t.version);
+  return versions.length === 0
+    ? null
+    : { code: PACKAGE_FILE_TEMPLATE, version: Math.max(...versions) };
 }
 
 export interface PackageContent extends QaSnapshot {
@@ -86,6 +113,11 @@ export interface PackageContent extends QaSnapshot {
     lines: Record<string, { company: string; vehicle: string; sponsor: string }>;
   };
   notes: { code: PackageNoteCode; text: string }[];
+  /**
+   * The template the package's file is made from, by code and version: a file is rendered with
+   * exactly this one, whatever versions the config holds later. Null when none serves the basis.
+   */
+  template: { code: string; version: number } | null;
 }
 
 /**
@@ -124,5 +156,6 @@ export function buildPackageContent(
       code,
       text: settings.notes[code],
     })),
+    template: templateServing(settings.templates, snapshot.basis),
   };
 }

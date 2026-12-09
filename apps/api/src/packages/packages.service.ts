@@ -15,6 +15,7 @@ import type {
   ReportPackageRow,
   ReportPackageRun,
   ReportPackageState,
+  ReportTemplates,
 } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -29,7 +30,7 @@ import {
 import { configDecimal, configError, configInteger } from '../common/definitions.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
-import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
+import { ADAPTERS, DEFINITIONS, REPORT_TEMPLATES } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
@@ -97,6 +98,7 @@ export class PackagesService {
     private readonly db: DbService,
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
+    @Inject(REPORT_TEMPLATES) private readonly templates: ReportTemplates,
   ) {}
 
   async list(principal: Principal, requestId: string): Promise<ReportPackageList> {
@@ -443,7 +445,7 @@ export class PackagesService {
         moversCount,
         toleranceDays,
       },
-      { notes },
+      { notes, templates: this.templates },
     );
     // An explanation is for a position of this package. One for any other number is refused
     // before anything is written, so nothing is kept for a position the package does not hold.

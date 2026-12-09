@@ -29,6 +29,7 @@ import { sha256Hex } from '../hash.js';
 import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
 import { VALUATIONS_PATH, createPreviewState } from '../state.js';
+import { previewReportTemplates } from './reportPackages.js';
 import type { PreviewState } from '../state.js';
 import {
   FixtureBuilder,
@@ -265,7 +266,7 @@ function contentFromDataset(
       toleranceDays: TOLERANCE_DAYS,
       ...request,
     },
-    { notes: NOTES },
+    { notes: NOTES, templates: previewReportTemplates() },
   );
 }
 
@@ -525,6 +526,8 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     // Version 2 (decision 0031, D5 and D7): the client and every line by name, as the record
     // names them, and the sentence of each note the package cites, as config words it.
     expect(content.contentVersion).toBe(2);
+    // The template its file is made from, chosen at generation as the API chooses it (D6).
+    expect(content.template).toEqual({ code: 'client_quarterly_workbook', version: 1 });
     expect(content.names?.client).toBe(clientNameOf(clientA));
     expect(Object.keys(content.names?.lines ?? {}).sort()).toEqual(
       content.lines.map((l) => l.ref).sort(),

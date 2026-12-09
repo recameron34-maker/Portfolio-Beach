@@ -230,6 +230,19 @@ describe('the content of a package: read by version', () => {
     expect('contentVersion' in content).toBe(false);
   });
 
+  it('content keeps the template it was generated with, by code and version, or that it has none', () => {
+    const template = { code: 'client_quarterly_workbook', version: 1 };
+    expect(reportPackageContent.parse({ ...named, template }).template).toEqual(template);
+    expect(reportPackageContent.parse({ ...named, template: null }).template).toBeNull();
+    expect('template' in reportPackageContent.parse(named)).toBe(false);
+    expect(
+      reportPackageContent.safeParse({ ...named, template: { ...template, version: 1.5 } }).success,
+    ).toBe(false);
+    expect(
+      reportPackageContent.safeParse({ ...named, template: 'client_quarterly_workbook' }).success,
+    ).toBe(false);
+  });
+
   it('content of version 2 keeps its names and its notes, and no other version is read', () => {
     const content = reportPackageContent.parse(named);
     expect(content).toEqual(named);

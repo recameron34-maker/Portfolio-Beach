@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTENT_VERSION,
   MARK_DATE_PLACEHOLDER,
+  PACKAGE_FILE_TEMPLATE,
   PACKAGE_NOTE_CODES,
   buildPackageContent,
   parsePackageNotes,
 } from './content.js';
-import type { PackageNotes } from './content.js';
+import type { ContentSettings, PackageNotes } from './content.js';
 import { STALE_FOOTNOTE } from './qa.js';
 import { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
 import type { PositionSource, SnapshotSource } from './snapshot.js';
+import type { ReportTemplate, ReportTemplateFile } from './template.js';
 
 /*
  * The content of a package (decision 0031, D5 and D7): the snapshot, and with it every word a
@@ -26,6 +28,31 @@ const NOTES: PackageNotes = {
   entered_in_period: 'New this quarter: the position was entered in the quarter.',
   no_mark: 'Not calculable: no locked mark on or before the end of the quarter.',
 };
+
+/** A template of one field, at a version and for the bases given. */
+const workbook = (
+  version: number,
+  bases: ReportTemplate['bases'] = ['gross'],
+  code = 'client_quarterly_workbook',
+): ReportTemplate => ({
+  code,
+  version,
+  format: 'xlsx',
+  title: 'Quarterly report',
+  bases,
+  sheets: [
+    {
+      name: 'Cover',
+      columnWidths: [20, 40],
+      blocks: [{ kind: 'field', label: 'Client', token: 'client.name' }],
+    },
+  ],
+});
+const templates = (...list: ReportTemplate[]): ReportTemplateFile => ({
+  labelMaxLength: 40,
+  templates: list,
+});
+const SETTINGS: ContentSettings = { notes: NOTES, templates: templates(workbook(1)) };
 
 const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource => ({
   ref,
@@ -83,7 +110,7 @@ describe('buildPackageContent', () => {
         { vehicleRef: 'VEH-2', ownershipPct: '0.1' },
       ],
     });
-    const content = buildPackageContent(from, { notes: NOTES });
+    const content = buildPackageContent(from, SETTINGS);
 
     expect(CONTENT_VERSION).toBe(2);
     expect(content.contentVersion).toBe(2);
@@ -125,14 +152,15 @@ describe('buildPackageContent', () => {
       contentVersion: _version,
       names: _names,
       notes: _notes,
+      template: _template,
       ...snapshot
-    } = buildPackageContent(from, { notes: NOTES });
+    } = buildPackageContent(from, SETTINGS);
     expect(snapshot).toEqual(buildPackageSnapshot(snapshotRequestOf(from)));
   });
 
   it('cites a note only where the package has what the note is about', () => {
     const codes = (from: SnapshotSource): string[] =>
-      buildPackageContent(from, { notes: NOTES }).notes.map((n) => n.code);
+      buildPackageContent(from, SETTINGS).notes.map((n) => n.code);
     // Every line marked for the quarter: the classification line and the basis.
     expect(codes(source())).toEqual(['classification', 'basis_gross']);
     // A net package does not say its figures are gross.
@@ -149,9 +177,10 @@ describe('buildPackageContent', () => {
 
   it('names no position the package does not hold', () => {
     const outside = stored('INV-X', { vehicleRef: 'VEH-9', companyName: 'Elsewhere Holdings' });
-    const content = buildPackageContent(source({ positions: [stored('INV-A'), outside] }), {
-      notes: NOTES,
-    });
+    const content = buildPackageContent(
+      source({ positions: [stored('INV-A'), outside] }),
+      SETTINGS,
+    );
     expect(Object.keys(content.names.lines)).toEqual(['INV-A']);
     expect(JSON.stringify(content)).not.toContain('Elsewhere Holdings');
   });
@@ -159,23 +188,37 @@ describe('buildPackageContent', () => {
   it('gives a different content when a name or the sentence of a note changes, so the hash over it changes', () => {
     const from = source({ positions: [stored('INV-A'), stale] });
     const text = (content: unknown): string => JSON.stringify(content);
-    const base = text(buildPackageContent(from, { notes: NOTES }));
-    expect(text(buildPackageContent(from, { notes: NOTES }))).toBe(base);
+    const base = text(buildPackageContent(from, SETTINGS));
+    expect(text(buildPackageContent(from, SETTINGS))).toBe(base);
 
     const renamed = source({
       positions: [stored('INV-A', { companyName: 'Company INV-A Holdings' }), stale],
     });
-    expect(text(buildPackageContent(renamed, { notes: NOTES }))).not.toBe(base);
+    expect(text(buildPackageContent(renamed, SETTINGS))).not.toBe(base);
     expect(
-      text(
-        buildPackageContent(
-          { ...from, clientName: 'Client Alpha Pension Trust' },
-          { notes: NOTES },
-        ),
-      ),
+      text(buildPackageContent({ ...from, clientName: 'Client Alpha Pension Trust' }, SETTINGS)),
     ).not.toBe(base);
     const reworded = { ...NOTES, stale_valuation: 'Held at the mark of {markDate}.' };
-    expect(text(buildPackageContent(from, { notes: reworded }))).not.toBe(base);
+    const later = { ...SETTINGS, templates: templates(workbook(1), workbook(2)) };
+    expect(text(buildPackageContent(from, later))).not.toBe(base);
+    expect(text(buildPackageContent(from, { ...SETTINGS, notes: reworded }))).not.toBe(base);
+  });
+});
+
+describe('the template a package is generated with (decision 0031, D6)', () => {
+  const generated = (file: ReportTemplateFile, basis: 'gross' | 'net' = 'gross') =>
+    buildPackageContent(source({ basis }), { notes: NOTES, templates: file }).template;
+
+  it('records the highest version that serves the basis, and none for a net package', () => {
+    const file = templates(workbook(2), workbook(3, ['net']), workbook(1));
+    expect(generated(file)).toEqual({ code: 'client_quarterly_workbook', version: 2 });
+    expect(generated(templates(workbook(1), workbook(2)), 'net')).toBeNull();
+    expect(generated(file, 'net')).toEqual({ code: 'client_quarterly_workbook', version: 3 });
+  });
+
+  it('records none when the file holds no template of the code a package becomes', () => {
+    expect(generated(templates(workbook(4, ['gross'], 'weekly_report')))).toBeNull();
+    expect(PACKAGE_FILE_TEMPLATE).toBe('client_quarterly_workbook');
   });
 });
 

@@ -1,4 +1,5 @@
 import definitions from '../../../../../config/definitions.json';
+import templatesConfig from '../../../../../config/report_templates.json';
 import { isQuarterEnd } from '@pb/calc';
 import {
   canonicalJson,
@@ -7,6 +8,7 @@ import {
   reportPackageCommandBody,
   reportPackageContent,
   reportPackageCreateBody,
+  reportTemplates,
   seesAllClients,
 } from '@pb/contracts';
 import type {
@@ -15,8 +17,19 @@ import type {
   ReportPackageList,
   ReportPackageRow,
 } from '@pb/contracts';
-import { buildPackageContent, parsePackageNotes, qaPassed, runReportQa } from '@pb/report-engine';
-import type { PackageNotes, PositionSource, QaSettings } from '@pb/report-engine';
+import {
+  buildPackageContent,
+  lintTemplates,
+  parsePackageNotes,
+  qaPassed,
+  runReportQa,
+} from '@pb/report-engine';
+import type {
+  PackageNotes,
+  PositionSource,
+  QaSettings,
+  ReportTemplateFile,
+} from '@pb/report-engine';
 import {
   attempt,
   packageCommandRecord,
@@ -119,6 +132,22 @@ export function previewPackageNotes(): PackageNotes {
     (definitions as { reporting?: { packageNotes?: unknown } }).reporting?.packageNotes,
   );
   return notesCache;
+}
+
+let templatesCache: ReportTemplateFile | null = null;
+/**
+ * config/report_templates.json as the API loads it at start: read against its contract, then
+ * linted (decision 0031, D6). A file with a problem throws, naming where; none is used.
+ */
+export function previewReportTemplates(): ReportTemplateFile {
+  if (templatesCache === null) {
+    const file = reportTemplates.parse(templatesConfig);
+    const problems = lintTemplates(file);
+    if (problems.length > 0)
+      throw new Error(`config/report_templates.json: ${problems.join('; ')}`);
+    templatesCache = file;
+  }
+  return templatesCache;
 }
 
 /** Whether the actor is entitled to the client; a reader whose entitlements are not known is entitled to none. */
@@ -440,7 +469,7 @@ function generate(
       moversCount: previewQaSettings().moversCount,
       toleranceDays: previewPeriodEndToleranceDays(),
     },
-    { notes: previewPackageNotes() },
+    { notes: previewPackageNotes(), templates: previewReportTemplates() },
   );
   // An explanation is for a position of this package: one for any other number is refused
   // before anything changes, in the API's words.

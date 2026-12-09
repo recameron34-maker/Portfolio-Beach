@@ -245,6 +245,8 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     // as the record names them today, and carries the sentence of each note it cites as config
     // words it, so a file reads nothing from a live record.
     expect(content.contentVersion).toBe(2);
+    // The template its file is made from, chosen at generation (D6): the gross workbook.
+    expect(content.template).toEqual({ code: 'client_quarterly_workbook', version: 1 });
     expect(content.names?.client).toBe(h.dataset.clients.find((c) => c.id === clientA)?.name);
     expect(Object.keys(content.names?.lines ?? {}).sort()).toEqual(
       content.lines.map((l) => l.ref).sort(),

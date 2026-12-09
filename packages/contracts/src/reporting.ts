@@ -97,6 +97,12 @@ export const reportPackageContent = z.object({
     .optional(),
   /** One sentence per code; the stale footnote's keeps its mark date placeholder. */
   notes: z.array(z.object({ code: z.string(), text: z.string() })).optional(),
+  /**
+   * The template the package's file is made from, by code and version (decision 0031, D6),
+   * chosen at generation: the highest version that serves the basis. Null when none does (a net
+   * package); absent on content generated before templates, which names none either.
+   */
+  template: z.object({ code: z.string(), version: z.number().int() }).nullable().optional(),
 });
 export type ReportPackageContent = z.infer<typeof reportPackageContent>;
 
