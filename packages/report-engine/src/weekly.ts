@@ -33,10 +33,57 @@ export interface WeeklyReportSource {
   capitalActivity: readonly { investmentNumber: string | null }[];
 }
 
+/**
+ * The notes an issue cites, in the order its content lists them. Their sentences live in
+ * `reporting.weeklyNotes` of config/definitions.json until the disclosure library exists.
+ */
+export const WEEKLY_NOTE_CODES = ['classification'] as const;
+export type WeeklyNoteCode = (typeof WEEKLY_NOTE_CODES)[number];
+/** One sentence per code, as config words it. */
+export type WeeklyNotes = Readonly<Record<WeeklyNoteCode, string>>;
+
+const NOTES_KEY = 'reporting.weeklyNotes';
+
+/**
+ * `reporting.weeklyNotes` as an issue reads it: a sentence for every code and for no other, with
+ * no placeholder in it. A key that starts with an underscore is the file's own comment. Throws
+ * naming the key, and no default stands in for it (rule 9).
+ */
+export function parseWeeklyNotes(value: unknown): WeeklyNotes {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw new Error(`config/definitions.json: ${NOTES_KEY} is missing or not a block`);
+  const block = value as Record<string, unknown>;
+  const known: readonly string[] = WEEKLY_NOTE_CODES;
+  for (const key of Object.keys(block))
+    if (!key.startsWith('_') && !known.includes(key))
+      throw new Error(`config/definitions.json: ${NOTES_KEY}.${key} is not a note code`);
+  const sentence = (code: WeeklyNoteCode): string => {
+    const text = block[code];
+    if (typeof text !== 'string' || text.trim() === '')
+      throw new Error(`config/definitions.json: ${NOTES_KEY}.${code} is missing or empty`);
+    if (/[{}]/.test(text))
+      throw new Error(
+        `config/definitions.json: ${NOTES_KEY}.${code} holds a placeholder it is not filled with`,
+      );
+    return text;
+  };
+  return { classification: sentence('classification') };
+}
+
+/** What an issue reads beside the report. */
+export interface WeeklyContentSettings {
+  notes: WeeklyNotes;
+}
+
 export interface WeeklyIssueContent<R extends WeeklyReportSource = WeeklyReportSource> {
   contentVersion: typeof WEEKLY_CONTENT_VERSION;
   /** Every position the report names, by number. */
   lines: WeeklyPosition[];
+  /**
+   * The sentence of each note the issue's files print, as config worded it on the day of the
+   * issue: the content hash covers every word a file prints (decision 0031, D5 and D15).
+   */
+  notes: { code: WeeklyNoteCode; text: string }[];
   /** The report as its issuer read it; its positions are the lines. */
   report: Omit<R, 'positions'>;
 }
@@ -47,6 +94,7 @@ export interface WeeklyIssueContent<R extends WeeklyReportSource = WeeklyReportS
  */
 export function buildWeeklyIssueContent<R extends WeeklyReportSource>(
   report: R,
+  settings: WeeklyContentSettings,
 ): WeeklyIssueContent<R> {
   const { positions, ...rest } = report;
   const listed = new Set<string>();
@@ -63,6 +111,7 @@ export function buildWeeklyIssueContent<R extends WeeklyReportSource>(
   return {
     contentVersion: WEEKLY_CONTENT_VERSION,
     lines: [...positions].sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)),
+    notes: WEEKLY_NOTE_CODES.map((code) => ({ code, text: settings.notes[code] })),
     report: rest,
   };
 }

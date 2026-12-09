@@ -1,6 +1,13 @@
 import { canonicalJson, weeklyIssueBody, weeklyReport } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyIssueList, WeeklyIssueSummary } from '@pb/contracts';
-import { buildWeeklyIssueContent, positionsHeld, weeklyReportOf } from '@pb/report-engine';
+import {
+  buildWeeklyIssueContent,
+  parseWeeklyNotes,
+  positionsHeld,
+  weeklyReportOf,
+} from '@pb/report-engine';
+import type { WeeklyNotes } from '@pb/report-engine';
+import definitions from '../../../../../config/definitions.json';
 import { attempt, weeklyIssueMachine } from '@pb/workflows';
 import { sha256Hex } from '../hash.js';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
@@ -21,6 +28,18 @@ import type { SimContext } from './common.js';
 
 const LIVE = '/api/v1/reports/weekly';
 const NOT_FOUND = 'Issued report not found';
+
+let notesCache: WeeklyNotes | null = null;
+/**
+ * The sentence of each note an issue's files print (`reporting.weeklyNotes`, the block the API
+ * reads). A missing or malformed block throws, naming the key; no default stands in for it.
+ */
+export function previewWeeklyNotes(): WeeklyNotes {
+  notesCache ??= parseWeeklyNotes(
+    (definitions as { reporting?: { weeklyNotes?: unknown } }).reporting?.weeklyNotes,
+  );
+  return notesCache;
+}
 
 const summaryOf = (sim: SimWeeklyIssue): WeeklyIssueSummary => ({
   id: sim.id,
@@ -78,7 +97,7 @@ export const issueWeeklyReportRoute = defineSimRoute({
         `The preview holds the weekly report of ${report.asOf} only, so only that date can be issued here.`,
         { instance, simulated: true },
       );
-    const content = buildWeeklyIssueContent(report);
+    const content = buildWeeklyIssueContent(report, { notes: previewWeeklyNotes() });
     const contentHash = await sha256Hex(canonicalJson(content));
     const issues = [...ctx.state.weeklyIssues.values()].filter((i) => i.asOf === asOf);
     const sim: SimWeeklyIssue = {

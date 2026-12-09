@@ -14,3 +14,15 @@ export const LABEL_WORDS: Readonly<Record<'preliminary' | 'final', string>> = {
   preliminary: 'Preliminary',
   final: 'Final',
 };
+
+/** Whether a position a weekly issue names was held on the as-of date. */
+export const HELD_WORDS = { held: 'Yes', notHeld: 'No' } as const;
+
+/**
+ * A stored code in words, where no list of words exists for it: "capital_call" is "Capital
+ * call". Underscores become spaces and the first letter a capital; nothing else changes.
+ */
+export function codeWords(code: string): string {
+  const words = code.split('_').join(' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}

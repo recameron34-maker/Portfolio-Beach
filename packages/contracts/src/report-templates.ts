@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { reportPackageBasis } from './reporting.js';
 
 /*
- * config/report_templates.json (docs/04 M14, decision 0031 D6): the templates a reporting
- * package's files are made from. A template is typed data, never an Office file: a code, a whole
+ * config/report_templates.json (docs/04 M12 and M14, decision 0031 D6 and D29): the templates
+ * a reporting package's files, and a weekly issue's, are made from. A template is typed data, never an Office file: a code, a whole
  * version, a format, the bases it serves and sheets of blocks. This contract holds the shape and
  * refuses a key it does not know, so no free text can sit in a template under another name. The
  * closed lists (tokens, styles, note codes) and the rules on labels and tables are the lint's
@@ -12,6 +12,9 @@ import { reportPackageBasis } from './reporting.js';
 
 /** The formats a writer exists for. */
 export const REPORT_TEMPLATE_FORMATS = ['xlsx'] as const;
+
+/** What a template's tokens and notes are drawn from: the content of a package or of a weekly issue. */
+export const REPORT_TEMPLATE_CONTENTS = ['package', 'weekly_issue'] as const;
 
 /** A short label: the lint bounds its length and refuses one that ends a sentence. */
 const label = z.string().min(1);
@@ -50,6 +53,8 @@ export const reportTemplate = z
     code: z.string().regex(/^[a-z][a-z0-9_]*$/),
     version: z.number().int().min(1),
     format: z.enum(REPORT_TEMPLATE_FORMATS),
+    /** The content the template is bound to: a package's when none is named (decision 0031 D29). */
+    content: z.enum(REPORT_TEMPLATE_CONTENTS).optional(),
     title: label,
     bases: z.array(reportPackageBasis).min(1),
     sheets: z.array(reportTemplateSheet).min(1),

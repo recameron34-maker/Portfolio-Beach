@@ -8,7 +8,7 @@ import {
   weeklyReport,
 } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
-import { buildWeeklyIssueContent } from '@pb/report-engine';
+import { buildWeeklyIssueContent, parseWeeklyNotes } from '@pb/report-engine';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -60,7 +60,12 @@ describe('weekly issues', () => {
     expect(first.issuedBy).toBe(issuer?.displayName);
     expect(first.report.preparedFor).toBe(issuer?.displayName);
     // The hash is that of the content: the report with its positions as the lines.
-    const content = buildWeeklyIssueContent(first.report);
+    // With the sentence its files print, as config words it on the day (decision 0031, D15).
+    const reporting = (h.runtime.definitions as { reporting: { weeklyNotes?: unknown } }).reporting;
+    const content = buildWeeklyIssueContent(first.report, {
+      notes: parseWeeklyNotes(reporting.weeklyNotes),
+    });
+    expect(content.notes.map((n) => n.code)).toEqual(['classification']);
     expect(first.contentHash).toBe(
       createHash('sha256').update(canonicalJson(content)).digest('hex'),
     );

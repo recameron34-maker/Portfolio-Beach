@@ -84,7 +84,7 @@ export function fileNotes(content: FileContent, missing: string): FileNote[] {
 }
 
 /** What a token gives: text or a decimal string, or null when the content does not hold it. */
-type Value = string | null;
+export type Value = string | null;
 
 interface Bound {
   content: FileContent;
@@ -161,7 +161,7 @@ function tokenOf<R extends TokenRows>(token: string, rows: R): TokensOf<R> {
 }
 
 /** The cell of a value: words in a text style, a figure in its number style, the placeholder for none. */
-function cellOf(value: Value, kind: TokenKind, style: string, words: FileWords): StyledCell {
+export function cellOf(value: Value, kind: TokenKind, style: string, words: FileWords): StyledCell {
   if (value === null) return { t: 'text', v: words.missing, style: 'text' };
   if (kind !== 'text') return { t: 'number', v: value, style: NUMBER_STYLE[kind] };
   // The writer refuses a style outside its list, naming the cell.
@@ -195,39 +195,53 @@ function tableRows(
   }
 }
 
+/**
+ * What a binder gives the blocks of a template from its content: the cell beside a field's
+ * label, the sentence of a note, and the rows under a table's header.
+ */
+export interface BlockResolver {
+  field(token: string): StyledCell;
+  /** Empty for a note the content does not cite: its cell is kept, and holds no words. */
+  note(code: string): string;
+  rows(columns: readonly TemplateColumn[]): StyledCell[][];
+}
+
 /** The rows of one block; a table gives its header row first. */
 function blockRows(
   block: TemplateBlock,
   template: ReportTemplate,
-  bound: Bound,
-  words: FileWords,
+  resolve: BlockResolver,
 ): StyledCell[][] {
   switch (block.kind) {
     case 'title':
       return [[{ t: 'text', v: template.title, style: 'title' }]];
     case 'gap':
       return [[]];
-    case 'field': {
-      const token = tokenOf(block.token, 'package');
-      const kind = TEMPLATE_TOKENS[token].kind;
-      return [
-        [
-          { t: 'text', v: block.label, style: 'label' },
-          cellOf(PACKAGE[token](bound), kind, 'text', words),
-        ],
-      ];
-    }
-    case 'note': {
-      // A note the content does not cite has nothing to say: its cell is kept, and holds no words.
-      const sentence = bound.content.notes.find((n) => n.code === block.code)?.text ?? '';
-      return [[{ t: 'text', v: sentence, style: 'note' }]];
-    }
+    case 'field':
+      return [[{ t: 'text', v: block.label, style: 'label' }, resolve.field(block.token)]];
+    case 'note':
+      return [[{ t: 'text', v: resolve.note(block.code), style: 'note' }]];
     case 'table':
       return [
         block.columns.map((c): StyledCell => ({ t: 'text', v: c.label, style: 'header' })),
-        ...tableRows(block.columns, bound, words),
+        ...resolve.rows(block.columns),
       ];
   }
+}
+
+/** The workbook of a template, block by block: the one walk behind every binder. */
+export function bindBlocks(template: ReportTemplate, resolve: BlockResolver): StyledWorkbookInput {
+  const sheets = template.sheets.map((sheet): StyledSheetInput => {
+    const rows: StyledCell[][] = [];
+    let frozenRows = 0;
+    for (const block of sheet.blocks) {
+      // The header of a table is its first row: it and every row above it stay in view.
+      if (block.kind === 'table' && block.freezeHeader === true) frozenRows = rows.length + 1;
+      rows.push(...blockRows(block, template, resolve));
+    }
+    return { name: sheet.name, rows, columnWidths: sheet.columnWidths, frozenRows };
+  });
+  return { sheets };
 }
 
 /** The workbook a template makes of a package's content and the lock of its file. */
@@ -238,15 +252,12 @@ export function bindTemplate(
   words: FileWords,
 ): StyledWorkbookInput {
   const bound: Bound = { content, lock, notes: fileNotes(content, words.missing) };
-  const sheets = template.sheets.map((sheet): StyledSheetInput => {
-    const rows: StyledCell[][] = [];
-    let frozenRows = 0;
-    for (const block of sheet.blocks) {
-      // The header of a table is its first row: it and every row above it stay in view.
-      if (block.kind === 'table' && block.freezeHeader === true) frozenRows = rows.length + 1;
-      rows.push(...blockRows(block, template, bound, words));
-    }
-    return { name: sheet.name, rows, columnWidths: sheet.columnWidths, frozenRows };
+  return bindBlocks(template, {
+    field: (name) => {
+      const token = tokenOf(name, 'package');
+      return cellOf(PACKAGE[token](bound), TEMPLATE_TOKENS[token].kind, 'text', words);
+    },
+    note: (code) => bound.content.notes.find((n) => n.code === code)?.text ?? '',
+    rows: (columns) => tableRows(columns, bound, words),
   });
-  return { sheets };
 }

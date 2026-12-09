@@ -1220,6 +1220,8 @@ export type WeeklyReport = z.infer<typeof weeklyReport>;
 export const weeklyIssueContent = z.object({
   contentVersion: z.literal(1),
   lines: z.array(weeklyPosition),
+  /** The sentence of each note the issue's files print, as config worded it at the issue. */
+  notes: z.array(z.object({ code: z.enum(['classification']), text: z.string() })),
   report: weeklyReport.omit({ positions: true }),
 });
 export type WeeklyIssueContent = z.infer<typeof weeklyIssueContent>;

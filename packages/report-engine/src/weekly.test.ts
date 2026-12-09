@@ -3,6 +3,7 @@ import { rankMovers } from './qa.js';
 import {
   WEEKLY_CONTENT_VERSION,
   buildWeeklyIssueContent,
+  parseWeeklyNotes,
   positionsHeld,
   weeklyReportOf,
 } from './weekly.js';
@@ -41,12 +42,18 @@ const report = (over: Partial<Report> = {}): Report => ({
   ...over,
 });
 
+const NOTES = { classification: 'Highly Confidential: internal report of the investment team.' };
+const build = <R extends WeeklyReportSource>(source: R) =>
+  buildWeeklyIssueContent(source, { notes: NOTES });
+
 describe('the content of a weekly issue', () => {
   it('is the report as its issuer reads it: every field, with its positions as the lines', () => {
     const source = report();
-    const content = buildWeeklyIssueContent(source);
+    const content = build(source);
     expect(content.contentVersion).toBe(WEEKLY_CONTENT_VERSION);
     expect(content.lines).toEqual(source.positions);
+    // The sentence a file prints is in the content, so the hash covers it (decision 0031, D5).
+    expect(content.notes).toEqual([{ code: 'classification', text: NOTES.classification }]);
     expect(content.report).not.toHaveProperty('positions');
     const { positions: _positions, ...rest } = source;
     expect(content.report).toEqual(rest);
@@ -55,18 +62,16 @@ describe('the content of a weekly issue', () => {
   });
 
   it('says how many positions it holds: the lines held on the as-of date, not those a notice names', () => {
-    expect(positionsHeld(buildWeeklyIssueContent(report()))).toBe(2);
+    expect(positionsHeld(build(report()))).toBe(2);
     expect(
       positionsHeld(
-        buildWeeklyIssueContent(
-          report({ positions: [], movers: [], staleValuations: [], capitalActivity: [] }),
-        ),
+        build(report({ positions: [], movers: [], staleValuations: [], capitalActivity: [] })),
       ),
     ).toBe(0);
   });
 
   it('lists its lines by position number, whatever order the report gives them in', () => {
-    const content = buildWeeklyIssueContent(
+    const content = build(
       report({ positions: [position('INV-0103'), position('INV-0101'), position('INV-0102')] }),
     );
     expect(content.lines.map((l) => l.ref)).toEqual(['INV-0101', 'INV-0102', 'INV-0103']);
@@ -79,14 +84,14 @@ describe('the content of a weekly issue', () => {
       { staleValuations: [outside] },
       { capitalActivity: [outside] },
     ])
-      expect(() => buildWeeklyIssueContent(report(over))).toThrow(
+      expect(() => build(report(over))).toThrow(
         'the weekly report names INV-0999 and does not list it among its positions',
       );
   });
 
   it('lists a position once', () => {
     expect(() =>
-      buildWeeklyIssueContent(report({ positions: [position('INV-0101'), position('INV-0101')] })),
+      build(report({ positions: [position('INV-0101'), position('INV-0101')] })),
     ).toThrow('the weekly report lists INV-0101 twice');
   });
 
@@ -96,7 +101,7 @@ describe('the content of a weekly issue', () => {
       capitalActivity: [],
     });
     const before = JSON.stringify(source);
-    buildWeeklyIssueContent(Object.freeze(source));
+    build(Object.freeze(source));
     expect(JSON.stringify(source)).toBe(before);
   });
 });
@@ -112,5 +117,25 @@ describe('one ranking of movers for a package and the weekly report', () => {
     // Largest change by size first, up or down; a zero prior mark is not calculable and not a mover.
     expect(rankMovers(lines, 2)).toEqual(['INV-0102', 'INV-0101']);
     expect(rankMovers(lines, 5)).toEqual(['INV-0102', 'INV-0101', 'INV-0104']);
+  });
+});
+
+describe('parseWeeklyNotes: reporting.weeklyNotes of config/definitions.json', () => {
+  it('reads a sentence for every code, and passes over the comment of the block', () => {
+    expect(parseWeeklyNotes({ _note: 'What the code is for.', ...NOTES })).toEqual(NOTES);
+  });
+
+  it('refuses a missing block, a missing or empty sentence, a code it does not know and a placeholder', () => {
+    expect(() => parseWeeklyNotes(undefined)).toThrow('reporting.weeklyNotes');
+    expect(() => parseWeeklyNotes({})).toThrow('reporting.weeklyNotes.classification');
+    expect(() => parseWeeklyNotes({ classification: '  ' })).toThrow(
+      'reporting.weeklyNotes.classification',
+    );
+    expect(() => parseWeeklyNotes({ ...NOTES, basis_gross: 'Gross of fees.' })).toThrow(
+      'reporting.weeklyNotes.basis_gross',
+    );
+    expect(() => parseWeeklyNotes({ classification: 'Prepared for {name}.' })).toThrow(
+      'reporting.weeklyNotes.classification',
+    );
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { canonicalJson, weeklyIssueDetail, weeklyIssueList, weeklyReport } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
 import { buildWeeklyIssueContent } from '@pb/report-engine';
+import { previewWeeklyNotes } from './weeklyIssues.js';
 import { generateDataset, previewBook } from '@pb/synthetic';
 import { parseBook } from '../book.js';
 import type { PreviewFixtures } from '../fixtures.js';
@@ -136,7 +137,11 @@ describe('weekly issues in the preview', () => {
       issuedBy: USERS.ops.displayName,
       issuedAt: NOW,
     });
-    expect(first.contentHash).toBe(await sha256Hex(canonicalJson(buildWeeklyIssueContent(live))));
+    expect(first.contentHash).toBe(
+      await sha256Hex(
+        canonicalJson(buildWeeklyIssueContent(live, { notes: previewWeeklyNotes() })),
+      ),
+    );
     // It says how many positions it holds of how many on record: the walled one is not held.
     expect(first.positionsOnRecord).toBe(onRecord.length);
     expect(first.positionsHeld).toBe(onRecord.length - 1);

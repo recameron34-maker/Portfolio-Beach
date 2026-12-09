@@ -24,14 +24,16 @@ import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
   buildWeeklyIssueContent,
+  parseWeeklyNotes,
   positionsHeld,
   rankMovers,
   weeklyReportOf,
 } from '@pb/report-engine';
+import type { WeeklyNotes } from '@pb/report-engine';
 import { attempt, weeklyIssueMachine } from '@pb/workflows';
 import { DUE_ORDER, buildNoticeRows } from '../capital/notices.js';
 import { fmtDate } from '../common/dates.js';
-import { configInteger, configString } from '../common/definitions.js';
+import { configError, configInteger, configString } from '../common/definitions.js';
 import type { Logger } from '../common/logging.js';
 import { pgErrorCode } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
@@ -52,6 +54,7 @@ interface Definitions {
     capitalActivityWindowDays?: unknown;
     staleValuationFootnote?: unknown;
     noValuationFootnote?: unknown;
+    weeklyNotes?: unknown;
   };
   [key: string]: unknown;
 }
@@ -245,9 +248,13 @@ export class ReportsService {
     });
     if (!step.ok) throw workflowProblem(step);
     const settings = this.settings();
+    const notes = this.weeklyNotes();
     try {
       return await this.db.run(principal, requestId, async (tx, audit) => {
-        const content = buildWeeklyIssueContent(await this.assemble(tx, principal, asOf, settings));
+        const content = buildWeeklyIssueContent(
+          await this.assemble(tx, principal, asOf, settings),
+          { notes },
+        );
         // The canonical JSON of @pb/contracts: the text the static preview hashes too.
         const contentHash = createHash('sha256').update(canonicalJson(content)).digest('hex');
         const held = positionsHeld(content);
@@ -304,6 +311,18 @@ export class ReportsService {
           'The report was issued for this date a moment ago. Issue it again for the next version.',
         );
       throw error;
+    }
+  }
+
+  /**
+   * The sentence of each note an issue's files print (`reporting.weeklyNotes`, decision 0031
+   * D15), read when the report is issued. A block that cannot be read is a 500 naming the key.
+   */
+  private weeklyNotes(): WeeklyNotes {
+    try {
+      return parseWeeklyNotes(this.definitions.reporting?.weeklyNotes);
+    } catch {
+      throw configError('reporting.weeklyNotes');
     }
   }
 
