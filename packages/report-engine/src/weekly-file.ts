@@ -14,7 +14,7 @@ import { positionsHeld } from './weekly.js';
 import type { WeeklyIssueContent, WeeklyPosition, WeeklyReportSource } from './weekly.js';
 import { WEEKLY_TOKENS, isWeeklyToken } from './weekly-tokens.js';
 import type { WeeklyRows, WeeklyTokensOf } from './weekly-tokens.js';
-import { HELD_WORDS, codeWords } from './words.js';
+import { HELD_WORDS, listCodeWords } from './words.js';
 
 /*
  * The files of a weekly issue (decision 0031, D29): each a pure function of the issue's stored
@@ -202,7 +202,7 @@ const TABLES = {
   notices: table<Report['capitalActivity'][number], WeeklyTokensOf<'notices'>>(
     (c) => c.report.capitalActivity,
     {
-      'notice.type': (n) => codeWords(n.noticeType),
+      'notice.type': (n) => listCodeWords(n.noticeType),
       'notice.state': (n) => n.state,
       'notice.vehicle': (n) => n.vehicleName,
       'notice.ref': (n) => n.investmentNumber,

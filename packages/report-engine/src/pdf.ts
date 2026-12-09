@@ -143,10 +143,18 @@ class Pages {
   }
 }
 
+/** The lines a row takes: those of its tallest cell, and one where every cell is empty. */
+const linesOf = (cells: readonly Laid[]): number =>
+  Math.max(1, ...cells.map((cell) => cell.lines.length));
+
+/** How far a row takes the page down: the drop to its first line and a line's drop for each one more. */
+const heightOf = (cells: readonly Laid[], first: number): number =>
+  first + (linesOf(cells) - 1) * PDF_DROPS.line;
+
 /** Sets one row; `again` is what stands at the top of a page the row goes on to. */
 function setRow(pages: Pages, cells: readonly Laid[], first: number, again: () => void): void {
-  const lines = Math.max(1, ...cells.map((cell) => cell.lines.length));
-  const height = first + (lines - 1) * PDF_DROPS.line;
+  const lines = linesOf(cells);
+  const height = heightOf(cells, first);
   // A row stays whole on one page where a page can hold it at all.
   if (!pages.fits(height) && height <= TOP - LOWEST - PDF_DROPS.header) {
     pages.turn();
@@ -221,9 +229,16 @@ function setSection(
     });
   };
 
-  // A heading is never left at the foot of a page without what it heads: a table's header and
-  // its first row, or the first line under it.
-  const under = tableAt === 0 ? PDF_DROPS.header + PDF_DROPS.row : PDF_DROPS.row;
+  // A header is never left at the foot of a page without a row under it: it goes on with its
+  // first row, whole, however many lines that row wraps to (a row taller than a page aside).
+  const firstRow =
+    tableAt >= 0 && tableAt + 1 < rows.length
+      ? heightOf(layRow(tableAt + 1, columns), PDF_DROPS.row)
+      : PDF_DROPS.row;
+  const headed =
+    PDF_DROPS.header + (firstRow <= TOP - LOWEST - PDF_DROPS.header ? firstRow : PDF_DROPS.row);
+  // Nor a heading without what it heads: a table's header and first row, or the first line.
+  const under = tableAt === 0 ? headed : PDF_DROPS.row;
   if (!titled) {
     if (!pages.fits(PDF_DROPS.heading + under) && pages.y < TOP) pages.turn();
     pages.y -= PDF_DROPS.heading;
@@ -244,7 +259,7 @@ function setSection(
         setRow(pages, layRow(index, fields), PDF_DROPS.row, none);
         return;
       case 'table':
-        if (!pages.fits(PDF_DROPS.header + PDF_DROPS.row) && pages.y < TOP) pages.turn();
+        if (!pages.fits(headed) && pages.y < TOP) pages.turn();
         setHeader();
         for (let row = index + 1; row < rows.length; row += 1)
           setRow(pages, layRow(row, columns), PDF_DROPS.row, setHeader);

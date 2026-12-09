@@ -1,5 +1,5 @@
 import { DECIMAL_PATTERN } from '@pb/contracts';
-import { codeWords } from '@pb/report-engine';
+import { listCodeWords } from '@pb/report-engine';
 import brand from '../../../../config/brand.json';
 
 /** Display rules from docs/06 section 3. Inputs are decimal strings or null; null renders the missing placeholder. */
@@ -252,7 +252,7 @@ export function labelOf(code: string | null | undefined): string {
   const known = TAXONOMY_LABELS.get(code);
   if (known !== undefined) return known;
   // The words a file prints for a code with no label of its own (rule 7: one home).
-  return codeWords(code.includes('.') ? code.slice(code.indexOf('.') + 1) : code);
+  return listCodeWords(code);
 }
 
 /** IRR display per docs/06 and docs/08: short holds and multiple roots show NM, never a misleading number. */

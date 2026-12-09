@@ -4,7 +4,7 @@ import { columnOf, longIssue, moneyOf, rateOf, readBack } from './fixtures/pdf-r
 import { FIXED_ISSUE, FIXED_ISSUE_LOCK, PREPARED_FOR } from './fixtures/weekly-content.js';
 import type { FixtureContent } from './fixtures/weekly-content.js';
 import { PDF_MAX_CHARACTERS, PDF_MEDIA_TYPE, PDF_PAGE } from './pdf-page.js';
-import { pdfGeometry } from './pdf-geometry.js';
+import { pdfGeometry, pdfSections } from './pdf-geometry.js';
 import { FileNotWritableError } from './render.js';
 import { lintTemplates } from './template.js';
 import type { ReportTemplate, TemplateSheet } from './template.js';
@@ -145,6 +145,33 @@ describe('the PDF binder', () => {
     });
     // More rows move nothing but the length of their table.
     expect(pdfGeometry(document, SAMPLE)).toEqual(pdfGeometry(await readBack(bytesOf()), SAMPLE));
+  });
+
+  it('never leaves a heading or a header at the foot of a page: both go on with a first row that wraps past it', async () => {
+    // A first paragraph of several lines in a narrow column, under a table of every length
+    // that brings the section to the foot of a page.
+    const paragraph = Array.from({ length: 30 }, () => 'figures').join(' ');
+    let turned = 0;
+    for (let rows = 30; rows < 48; rows += 1) {
+      const long = longIssue(rows);
+      const content: FixtureContent = {
+        ...long,
+        report: {
+          ...long.report,
+          commentary: { ...long.report.commentary, paragraphs: [paragraph] },
+        },
+      };
+      const sections = pdfSections(await readBack(bytesOf(content)), SAMPLE);
+      const commentary = sections.find((section) => section.name === 'Commentary');
+      const movers = sections.find((section) => section.name === 'Movers');
+      const first = commentary?.body[0];
+      expect(first?.page, `${rows} rows`).toBe(commentary?.heading.page);
+      expect(commentary?.header[0]?.page, `${rows} rows`).toBe(first?.page);
+      if (commentary?.heading.page !== movers?.body.at(-1)?.page) turned += 1;
+    }
+    // Some of those lengths did send the section to a new page: the rule was asked.
+    expect(turned).toBeGreaterThan(0);
+    expect(turned).toBeLessThan(18);
   });
 
   it('a name the PDF writer cannot write refuses the file with a sentence naming the position', () => {

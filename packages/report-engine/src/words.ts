@@ -26,3 +26,12 @@ export function codeWords(code: string): string {
   const words = code.split('_').join(' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/**
+ * A code of a list in words, where no list of words exists for it: the list's name before the
+ * point is not said, so "notice_type.principal_repayment" is "Principal repayment", as a bare
+ * "principal_repayment" is.
+ */
+export function listCodeWords(code: string): string {
+  return codeWords(code.slice(code.indexOf('.') + 1));
+}

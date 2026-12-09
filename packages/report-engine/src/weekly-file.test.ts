@@ -188,6 +188,26 @@ describe('the workbook of a weekly issue', () => {
     ]);
   });
 
+  it('says a notice type in words whether it is stored bare or as a code of its list', async () => {
+    const [notice] = FIXED_ISSUE.report.capitalActivity;
+    if (notice === undefined) throw new Error('the fixture has no notice');
+    const content = {
+      ...FIXED_ISSUE,
+      report: {
+        ...FIXED_ISSUE.report,
+        capitalActivity: [
+          { ...notice, noticeType: 'notice_type.principal_repayment' },
+          { ...notice, noticeType: 'distribution' },
+        ],
+      },
+    };
+    const { bytes } = file(content);
+    expect((await tableOf(bytes, 'Capital activity')).map((row) => row[0])).toEqual([
+      'Principal repayment',
+      'Distribution',
+    ]);
+  });
+
   it('says a date in words, a notice type in words, and whether a position is held', async () => {
     const { bytes } = file();
     const fields = await fieldsOf(bytes);
