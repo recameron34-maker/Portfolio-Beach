@@ -1,6 +1,8 @@
 import { STYLE_NAMES, TEXT_STYLES, sheetNameProblem } from '@pb/xlsx';
 import type { StyleName } from '@pb/xlsx';
 import { PACKAGE_NOTE_CODES, STALE_NOTE } from './content.js';
+import { documentCharacters } from './document-page.js';
+import type { DocumentPage } from './document-page.js';
 import { PDF_FACES, PDF_MAX_CHARACTERS, pdfColumnRoom, pdfWidth } from './pdf-page.js';
 import { WEEKLY_NOTE_CODES } from './weekly.js';
 import { WEEKLY_TOKENS } from './weekly-tokens.js';
@@ -8,7 +10,8 @@ import { WEEKLY_TOKENS } from './weekly-tokens.js';
 /*
  * A report template (decision 0031, D6): typed data of config/report_templates.json, bound to a
  * package's content, or to a weekly issue's, through the closed list of tokens of that content.
- * Text in a template is a short label only;
+ * A template of a package is a workbook or a Word document, and may be made once for each
+ * vehicle of the content. Text in a template is a short label only;
  * every sentence a file prints is a note of the content, named here by its code. The lint below
  * is what makes that true of a file on disk: it runs in a test over the shipped file and
  * wherever the file is loaded, and a file with a problem is not used.
@@ -45,10 +48,18 @@ export type TemplateContent = 'package' | 'weekly_issue';
 export interface ReportTemplate {
   code: string;
   version: number;
-  /** A workbook, or a PDF (of a weekly issue only: decision 0031, D29). */
-  format: 'xlsx' | 'pdf';
+  /**
+   * A workbook, a PDF (of a weekly issue only: decision 0031, D29) or a Word document (of a
+   * package only: D22), where a sheet is a section under its name as a heading.
+   */
+  format: 'xlsx' | 'pdf' | 'docx';
   /** The content the template's tokens and notes are drawn from; a package's when none is named. */
   content?: TemplateContent | undefined;
+  /** One file for each vehicle of a package's content, from that vehicle's lines alone. */
+  per?: 'vehicle' | undefined;
+  /** The page of a document, and the font it names and never embeds. */
+  page?: DocumentPage | undefined;
+  font?: string | undefined;
   title: string;
   bases: readonly ('gross' | 'net')[];
   sheets: readonly TemplateSheet[];
@@ -89,6 +100,8 @@ function of(rows: TokenRows, kind: TokenKind = 'text'): TokenSpec {
  */
 export const TEMPLATE_TOKENS = {
   'client.name': of('package'),
+  /** The vehicle a file is for: the one every line of its content is in. */
+  'file.vehicle': of('package'),
   /** The quarter of the period end, in words. */
   'period.quarter': of('package'),
   'period.end': of('package'),
@@ -133,6 +146,9 @@ export type TokensOf<R extends TokenRows> = {
 export function isTemplateToken(value: string): value is TemplateToken {
   return Object.hasOwn(TEMPLATE_TOKENS, value);
 }
+
+/** The token only a template made for each vehicle may hold. */
+const VEHICLE_TOKEN: TemplateToken = 'file.vehicle';
 
 /** The closed list of styles: the workbook writer's own (decision 0031, D4). */
 export const TEMPLATE_STYLES: readonly StyleName[] = STYLE_NAMES;
@@ -225,8 +241,17 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
       continue;
     }
     const vocabulary = VOCABULARIES[content];
-    if (content === 'package' && template.format !== 'xlsx')
-      problems.push(`${where}: a template of a package is a workbook`);
+    if (content === 'package' && template.format === 'pdf')
+      problems.push(`${where}: a template of a package is a workbook or a document`);
+    if (content === 'weekly_issue' && template.format === 'docx')
+      problems.push(`${where}: a template of a weekly issue is a workbook or a PDF`);
+    if (content !== 'package' && template.per !== undefined)
+      problems.push(`${where}: only a template of a package is made for each vehicle`);
+    const paged = template.page !== undefined && template.font !== undefined;
+    if (template.format === 'docx' && !paged)
+      problems.push(`${where}: a document names its page and its font`);
+    if (template.format !== 'docx' && (template.page !== undefined || template.font !== undefined))
+      problems.push(`${where}: only a document names a page or a font`);
     template.bases.forEach((basis, i) => {
       if (template.bases.indexOf(basis) !== i)
         problems.push(`${where}: the basis ${basis} is listed twice`);
@@ -248,6 +273,15 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
             `${onSheet}: the widths add up to ${characters} characters and a PDF page holds ${PDF_MAX_CHARACTERS}`,
           );
       }
+      if (template.format === 'docx' && template.page !== undefined) {
+        // A section of a document is as wide as the text of its page at most.
+        const characters = sheet.columnWidths.reduce((sum, width) => sum + width, 0);
+        const room = documentCharacters(template.page);
+        if (characters > room)
+          problems.push(
+            `${onSheet}: the widths add up to ${characters} characters and the page holds ${room}`,
+          );
+      }
       let tableSeen = false;
       sheet.blocks.forEach((block, index) => {
         const at = `${onSheet}, block ${index + 1}`;
@@ -257,6 +291,15 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
         }
         tableSeen = block.kind === 'table';
         problems.push(...blockProblems(block, max, sheet, vocabulary).map((p) => `${at}${p}`));
+        if (block.kind === 'field' && block.token === VEHICLE_TOKEN && template.per !== 'vehicle')
+          problems.push(`${at}: "${block.token}" is a token of a template made for each vehicle`);
+        // A run of fields is one table of a document, and its writer keeps two tables apart.
+        if (
+          template.format === 'docx' &&
+          block.kind === 'table' &&
+          sheet.blocks[index - 1]?.kind === 'field'
+        )
+          problems.push(`${at}: a table follows a field with no gap between`);
         if (template.format === 'pdf')
           problems.push(...pdfLabelProblems(block, sheet).map((p) => `${at}${p}`));
       });

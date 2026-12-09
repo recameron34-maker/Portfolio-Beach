@@ -70,6 +70,9 @@ export type {
   TokensOf,
 } from './template.js';
 export { bindTemplate, fileNotes } from './bind.js';
+export { contentVehicles, vehicleContent } from './vehicles.js';
+export type { ContentVehicle } from './vehicles.js';
+export type { DocumentPage } from './document-page.js';
 export type { FileContent, FileLock, FileNote, FileWords } from './bind.js';
 export { BASIS_WORDS, HELD_WORDS, LABEL_WORDS, codeWords, listCodeWords } from './words.js';
 export { PDF_MEDIA_TYPE, PDF_PAGE, PDF_PLACES, pdfFigure } from './pdf-page.js';

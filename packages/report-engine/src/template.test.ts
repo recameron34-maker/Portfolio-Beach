@@ -62,6 +62,8 @@ const ON_RECORD: Readonly<Record<string, string>> = {
     '728c033e253b9a57a028fde3daeb848673c150601ef71b836a512c4d38ba2d77',
   'weekly_workbook.v1': '9cc56ce1d9427a87e4c240e47d73b3b00427a57af31995db4e3660f4227b72bf',
   'weekly_pdf.v1': '63555962a06d707b3e6fb6ba23ce522876f3c94110c5eb39562dbe0ae41741d2',
+  'vehicle_quarterly_document.v1':
+    '3518f108700b69187337841ab666a6464d2f5e41e23299939db3dc518fd5bfca',
 };
 
 describe('lintTemplates', () => {
@@ -280,7 +282,7 @@ describe('lintTemplates, a template of a weekly issue', () => {
 
   it('refuses a PDF of a package: only a weekly issue has a PDF', () => {
     expect(lint([FIELD], { format: 'pdf' })).toEqual([
-      'sample_workbook v1: a template of a package is a workbook',
+      'sample_workbook v1: a template of a package is a workbook or a document',
     ]);
   });
 
@@ -288,6 +290,77 @@ describe('lintTemplates, a template of a weekly issue', () => {
     expect(lint([FIELD], { content: 'client_letter' as never })).toEqual([
       expect.stringContaining('sample_workbook v1: "client_letter" is not a kind of content'),
     ]);
+  });
+});
+
+describe('lintTemplates, a document', () => {
+  const PAGE = {
+    width: 12240,
+    height: 15840,
+    margins: { top: 1440, right: 1200, bottom: 1440, left: 1200 },
+  };
+  const DOCUMENT = { format: 'docx', per: 'vehicle', page: PAGE, font: 'Calibri' } as const;
+  const VEHICLE: TemplateBlock = { kind: 'field', label: 'Vehicle', token: 'file.vehicle' };
+  const document = (blocks: TemplateBlock[], over: Partial<ReportTemplate> = {}): string[] =>
+    lint(blocks, { ...DOCUMENT, ...over });
+
+  it('takes a document of a package, made for each vehicle, with its page and its font', () => {
+    expect(
+      document([
+        { kind: 'title' },
+        FIELD,
+        VEHICLE,
+        { kind: 'gap' },
+        { kind: 'note', code: 'classification' },
+        TABLE,
+      ]),
+    ).toEqual([]);
+  });
+
+  it('refuses a document without a page or a font, and a page or a font on a workbook', () => {
+    const { page: _page, ...unpaged } = DOCUMENT;
+    const { font: _font, ...unnamed } = DOCUMENT;
+    expect(lint([FIELD], unpaged)).toEqual([
+      'sample_workbook v1: a document names its page and its font',
+    ]);
+    expect(lint([FIELD], unnamed)).toEqual([
+      'sample_workbook v1: a document names its page and its font',
+    ]);
+    expect(lint([FIELD], { page: PAGE })).toEqual([
+      'sample_workbook v1: only a document names a page or a font',
+    ]);
+    expect(lint([FIELD], { font: 'Calibri' })).toEqual([
+      'sample_workbook v1: only a document names a page or a font',
+    ]);
+  });
+
+  it('refuses columns wider than the text of the page', () => {
+    // The page keeps 9840 twentieths of a point between its margins: 82 characters of 120.
+    const sheets = (columnWidths: number[]) => [{ name: 'Cover', columnWidths, blocks: [FIELD] }];
+    expect(document([], { sheets: sheets([20, 62]) })).toEqual([]);
+    expect(document([], { sheets: sheets([20, 63]) })).toEqual([
+      'sample_workbook v1, sheet Cover: the widths add up to 83 characters and the page holds 82',
+    ]);
+  });
+
+  it('refuses a table straight after a field: a document keeps a paragraph between two tables', () => {
+    expect(document([FIELD, TABLE])).toEqual([
+      'sample_workbook v1, sheet Cover, block 2: a table follows a field with no gap between',
+    ]);
+    expect(lint([FIELD, TABLE])).toEqual([]);
+  });
+
+  it('refuses the vehicle of a file where a file is of the whole package, and a file per vehicle of an issue', () => {
+    expect(lint([VEHICLE])).toEqual([
+      'sample_workbook v1, sheet Cover, block 1: "file.vehicle" is a token of a template made for each vehicle',
+    ]);
+    expect(lint([VEHICLE], { per: 'vehicle' })).toEqual([]);
+    expect(lint([{ kind: 'gap' }], { content: 'weekly_issue', per: 'vehicle' })).toEqual([
+      'sample_workbook v1: only a template of a package is made for each vehicle',
+    ]);
+    expect(
+      lint([{ kind: 'gap' }], { ...DOCUMENT, content: 'weekly_issue', per: undefined }),
+    ).toEqual(['sample_workbook v1: a template of a weekly issue is a workbook or a PDF']);
   });
 });
 

@@ -12,6 +12,7 @@ import type {
   TokenRows,
   TokensOf,
 } from './template.js';
+import { soleVehicle } from './vehicles.js';
 import { BASIS_WORDS, LABEL_WORDS } from './words.js';
 
 /*
@@ -101,6 +102,7 @@ function nameOf(bound: Bound, ref: string, part: 'company' | 'vehicle' | 'sponso
 
 const PACKAGE: Readonly<Record<TokensOf<'package'>, (bound: Bound) => Value>> = {
   'client.name': (b) => b.content.names.client,
+  'file.vehicle': (b) => soleVehicle(b.content),
   'period.quarter': (b) => quarterWords(b.content.periodEnd),
   'period.end': (b) => dateWords(b.content.periodEnd),
   'period.asOf': (b) => dateWords(b.content.asOf),

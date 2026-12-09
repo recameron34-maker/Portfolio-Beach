@@ -4,14 +4,15 @@ import { reportPackageBasis } from './reporting.js';
 /*
  * config/report_templates.json (docs/04 M12 and M14, decision 0031 D6 and D29): the templates
  * a reporting package's files, and a weekly issue's, are made from. A template is typed data, never an Office file: a code, a whole
- * version, a format, the bases it serves and sheets of blocks. This contract holds the shape and
+ * version, a format, the bases it serves and sheets of blocks; a document also names its page
+ * and its font, and a template made for each vehicle says so. This contract holds the shape and
  * refuses a key it does not know, so no free text can sit in a template under another name. The
  * closed lists (tokens, styles, note codes) and the rules on labels and tables are the lint's
  * (lintTemplates of @pb/report-engine), which runs on the parsed file wherever it is loaded.
  */
 
-/** The formats a writer exists for. */
-export const REPORT_TEMPLATE_FORMATS = ['xlsx', 'pdf'] as const;
+/** The formats a writer exists for: a workbook, a PDF and a Word document. */
+export const REPORT_TEMPLATE_FORMATS = ['xlsx', 'pdf', 'docx'] as const;
 
 /** What a template's tokens and notes are drawn from: the content of a package or of a weekly issue. */
 export const REPORT_TEMPLATE_CONTENTS = ['package', 'weekly_issue'] as const;
@@ -42,9 +43,23 @@ export const reportTemplateBlock = z.discriminatedUnion('kind', [
 export const reportTemplateSheet = z
   .object({
     name,
-    /** Widths from the first column on, in whole characters. */
+    /** Widths from the first column on, in whole characters (in a document, of 120 twentieths of a point each). */
     columnWidths: z.array(z.number().int().min(1).max(255)).min(1),
     blocks: z.array(reportTemplateBlock).min(1),
+  })
+  .strict();
+
+/** A measure of a page, in twentieths of a point: the unit a Word document stores. */
+const twentieths = z.number().int().min(0).max(31_680);
+
+/** The page of a document: its size and its margins. */
+export const reportTemplatePage = z
+  .object({
+    width: twentieths,
+    height: twentieths,
+    margins: z
+      .object({ top: twentieths, right: twentieths, bottom: twentieths, left: twentieths })
+      .strict(),
   })
   .strict();
 
@@ -55,6 +70,12 @@ export const reportTemplate = z
     format: z.enum(REPORT_TEMPLATE_FORMATS),
     /** The content the template is bound to: a package's when none is named (decision 0031 D29). */
     content: z.enum(REPORT_TEMPLATE_CONTENTS).optional(),
+    /** One file for each vehicle of a package's content, holding that vehicle's lines alone. */
+    per: z.literal('vehicle').optional(),
+    /** A document's page; a document names one, and nothing else does (the lint holds both). */
+    page: reportTemplatePage.optional(),
+    /** The font a document names and never embeds: a name, at most the 31 characters Word keeps. */
+    font: z.string().min(1).max(31).optional(),
     title: label,
     bases: z.array(reportPackageBasis).min(1),
     sheets: z.array(reportTemplateSheet).min(1),

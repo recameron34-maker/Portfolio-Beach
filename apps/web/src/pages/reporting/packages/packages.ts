@@ -493,6 +493,7 @@ export function gateSteps(pkg: Pick<ReportPackageRow, 'state' | 'qa'>): Step[] {
 export const FILE_FORMAT_WORDS: Readonly<Record<ReportPackageFile['format'], string>> = {
   xlsx: 'Excel workbook',
   pdf: 'PDF',
+  docx: 'Word document',
 };
 
 /** Why a package has no file and can have none as it stands, one sentence for each reason. */
