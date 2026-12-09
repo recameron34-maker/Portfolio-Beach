@@ -66,7 +66,12 @@ interface TokenSpec {
   kind: TokenKind;
 }
 
-const of = (rows: TokenRows, kind: TokenKind = 'text'): TokenSpec => ({ rows, kind });
+/** A token's spec with its rows and kind kept as they are written, so the binder is checked against them. */
+function of<R extends TokenRows>(rows: R): { rows: R; kind: 'text' };
+function of<R extends TokenRows, K extends TokenKind>(rows: R, kind: K): { rows: R; kind: K };
+function of(rows: TokenRows, kind: TokenKind = 'text'): TokenSpec {
+  return { rows, kind };
+}
 
 /**
  * The closed list of tokens, drawn from the content of a package and the lock of its file. None
@@ -111,6 +116,10 @@ export const TEMPLATE_TOKENS = {
   'footnote.sentence': of('footnotes'),
 } as const satisfies Record<string, TokenSpec>;
 export type TemplateToken = keyof typeof TEMPLATE_TOKENS;
+/** The tokens about one kind of row: the package as a whole, or a row of one of its lists. */
+export type TokensOf<R extends TokenRows> = {
+  [K in TemplateToken]: (typeof TEMPLATE_TOKENS)[K]['rows'] extends R ? K : never;
+}[TemplateToken];
 
 export function isTemplateToken(value: string): value is TemplateToken {
   return Object.hasOwn(TEMPLATE_TOKENS, value);

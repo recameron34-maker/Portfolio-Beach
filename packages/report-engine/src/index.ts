@@ -32,4 +32,8 @@ export type {
   TemplateToken,
   TokenKind,
   TokenRows,
+  TokensOf,
 } from './template.js';
+export { bindTemplate, fileNotes } from './bind.js';
+export type { FileContent, FileLock, FileNote, FileWords } from './bind.js';
+export { BASIS_WORDS, LABEL_WORDS } from './words.js';

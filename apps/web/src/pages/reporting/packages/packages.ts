@@ -20,7 +20,7 @@ import type {
   ReportPackageRun,
   ReportPackageState,
 } from '@pb/contracts';
-import { MARK_DATE_PLACEHOLDER, STALE_FOOTNOTE } from '@pb/report-engine';
+import { BASIS_WORDS, LABEL_WORDS, MARK_DATE_PLACEHOLDER, STALE_FOOTNOTE } from '@pb/report-engine';
 import type { QaRule } from '@pb/report-engine';
 import { reportingPackageMachine } from '@pb/workflows';
 import type { ReportingPackageCommand } from '@pb/workflows';
@@ -659,11 +659,8 @@ export type PackageLabel = ReportPackageRow['label'];
 export const PACKAGE_BASES: readonly PackageBasis[] = reportPackageBasis.options;
 export const PACKAGE_LABELS: readonly PackageLabel[] = reportPackageLabel.options;
 
-export const BASIS_WORDS: Readonly<Record<PackageBasis, string>> = { gross: 'Gross', net: 'Net' };
-export const LABEL_WORDS: Readonly<Record<PackageLabel, string>> = {
-  preliminary: 'Preliminary',
-  final: 'Final',
-};
+/** The words for a basis and a label are the report engine's, the ones a file prints (rule 7). */
+export { BASIS_WORDS, LABEL_WORDS };
 
 export function isPackageBasis(value: string): value is PackageBasis {
   return (PACKAGE_BASES as readonly string[]).includes(value);
