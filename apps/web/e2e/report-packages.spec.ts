@@ -397,10 +397,14 @@ test('the packages journey: a failing package is started, overridden with a reas
   // page sideways (a table scrolls inside its own frame, the page itself never does).
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(hash).toBeVisible();
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
-    'the approved package page is wider than a 390px screen',
-  ).toBeLessThanOrEqual(0);
+  // Asked until it holds: the shell takes its narrow layout a moment after the window does, and
+  // one reading taken at once can still see the wide one.
+  await expect
+    .poll(
+      () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      'the approved package page is wider than a 390px screen',
+    )
+    .toBeLessThanOrEqual(0);
   const hashBox = await hash.locator('.pb-pkg-hash-value').boundingBox();
   expect((hashBox?.x ?? 0) + (hashBox?.width ?? 0)).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -469,10 +473,12 @@ test('the packages journey: a failing package is started, overridden with a reas
   // On a phone the open sheet scrolls inside its own frame and the page keeps its width.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(inside).toBeVisible();
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
-    'the package page with a sheet open is wider than a 390px screen',
-  ).toBeLessThanOrEqual(0);
+  await expect
+    .poll(
+      () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      'the package page with a sheet open is wider than a 390px screen',
+    )
+    .toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 1280, height: 720 });
   // Closed again before anybody else signs in: an open sheet is read anew for whoever takes the
   // page over, and that read would be on the trail under their name.
