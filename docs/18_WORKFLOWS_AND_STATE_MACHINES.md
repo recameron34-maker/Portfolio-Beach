@@ -248,3 +248,14 @@ Designed by decision 0031 and built by the slices of `docs/handoff/spec-report-f
 - The distribution log is append-only and only for a Released package's served file.
 
 Forbidden, each with a rejection test: inserting a file for a package that is not Approved, or with another content hash; inserting as any role but the service role; updating or deleting a file; a review copy at Draft, Generated, QAFailed, Approved or Released; a file or a review copy for a net package; any file route for a reader who does not read the package and every position in it (404).
+
+## 23. Weekly issue (`rpt.weekly_issue`, decision 0031 D29)
+The weekly report (M12) is each reader's own live page until operations issue it. An issue is the report as its issuer read it, frozen with its content hash and with how many positions it holds of how many are on record. `weeklyIssueMachine` in `packages/workflows/src/machines.ts`; sections 19 to 22 belong to groups of `docs/handoff/spec-report-files.md` that are not built, so their numbers are kept free.
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| (none) | Issued | Operations | `issue`, for an as-of date. The content holds only positions the issuer reads. A second issue of a date is a new row with the next version, never a move of the first |
+
+Issued is the only state a row has, and nothing leaves it: no column of an issue is updated and no row is deleted (`pb.reject_mutation`, and no grant). An issue is read by whoever reads every position its content lists (`pb.content_lines_visible`, the wall of a package), under any role; a reader who does not gets 404 and still has the live page. The files of an issue are kept by its own system step (section 18), for its content hash and issue time.
+
+Forbidden, each with a rejection test: any change to an issue; an issue by another role, the system actor included, or in another person's name; an issue that lists a position its issuer does not read; an issue whose count of positions is not that of its held lines, or whose content is not of the row's dates; a file for an issue written by anything but the system step, or for another content hash or issue time.

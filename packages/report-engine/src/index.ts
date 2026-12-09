@@ -1,5 +1,12 @@
 export { QA_RULES, STALE_FOOTNOTE, moversKey, qaPassed, rankMovers, runReportQa } from './qa.js';
-export type { QaFinding, QaLine, QaRule, QaSettings, QaSnapshot } from './qa.js';
+export type { MoverLine, QaFinding, QaLine, QaRule, QaSettings, QaSnapshot } from './qa.js';
+export {
+  WEEKLY_CONTENT_VERSION,
+  buildWeeklyIssueContent,
+  positionsHeld,
+  weeklyReportOf,
+} from './weekly.js';
+export type { WeeklyIssueContent, WeeklyPosition, WeeklyReportSource } from './weekly.js';
 export {
   CONTENT_VERSION,
   MARK_DATE_PLACEHOLDER,

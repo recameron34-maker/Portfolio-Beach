@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { rankMovers } from './qa.js';
+import {
+  WEEKLY_CONTENT_VERSION,
+  buildWeeklyIssueContent,
+  positionsHeld,
+  weeklyReportOf,
+} from './weekly.js';
+import type { WeeklyPosition, WeeklyReportSource } from './weekly.js';
+
+/*
+ * The content of a weekly issue (decision 0031 D29, docs/18 section 23): the weekly report as
+ * its issuer read it, with every position it names listed as a line, so the wall that reads a
+ * package's lines reads an issue's too. Fictional names throughout.
+ */
+
+const position = (ref: string, over: Partial<WeeklyPosition> = {}): WeeklyPosition => ({
+  ref,
+  companyName: `Company ${ref}`,
+  vehicleName: 'Beach Co-Invest Fund I',
+  held: true,
+  ...over,
+});
+
+interface Report extends WeeklyReportSource {
+  preparedFor: string;
+  summary: { nav: string | null };
+  footnotes: string[];
+}
+
+const report = (over: Partial<Report> = {}): Report => ({
+  asOf: '2025-08-08',
+  periodEnd: '2025-06-30',
+  preparedFor: 'Operations One',
+  summary: { nav: '1250000.00' },
+  positions: [position('INV-0101'), position('INV-0102'), position('INV-0103', { held: false })],
+  movers: [{ investmentNumber: 'INV-0102' }],
+  staleValuations: [{ investmentNumber: 'INV-0101' }],
+  capitalActivity: [{ investmentNumber: 'INV-0103' }, { investmentNumber: null }],
+  footnotes: ['Figures are gross, before fees and carry.'],
+  ...over,
+});
+
+describe('the content of a weekly issue', () => {
+  it('is the report as its issuer reads it: every field, with its positions as the lines', () => {
+    const source = report();
+    const content = buildWeeklyIssueContent(source);
+    expect(content.contentVersion).toBe(WEEKLY_CONTENT_VERSION);
+    expect(content.lines).toEqual(source.positions);
+    expect(content.report).not.toHaveProperty('positions');
+    const { positions: _positions, ...rest } = source;
+    expect(content.report).toEqual(rest);
+    // Read back, an issue is the report it was made from, figure for figure.
+    expect(weeklyReportOf(content)).toEqual(source);
+  });
+
+  it('says how many positions it holds: the lines held on the as-of date, not those a notice names', () => {
+    expect(positionsHeld(buildWeeklyIssueContent(report()))).toBe(2);
+    expect(
+      positionsHeld(
+        buildWeeklyIssueContent(
+          report({ positions: [], movers: [], staleValuations: [], capitalActivity: [] }),
+        ),
+      ),
+    ).toBe(0);
+  });
+
+  it('lists its lines by position number, whatever order the report gives them in', () => {
+    const content = buildWeeklyIssueContent(
+      report({ positions: [position('INV-0103'), position('INV-0101'), position('INV-0102')] }),
+    );
+    expect(content.lines.map((l) => l.ref)).toEqual(['INV-0101', 'INV-0102', 'INV-0103']);
+  });
+
+  it('names no position it does not list: a mover, a stale mark or a notice outside the lines is refused', () => {
+    const outside = { investmentNumber: 'INV-0999' };
+    for (const over of [
+      { movers: [outside] },
+      { staleValuations: [outside] },
+      { capitalActivity: [outside] },
+    ])
+      expect(() => buildWeeklyIssueContent(report(over))).toThrow(
+        'the weekly report names INV-0999 and does not list it among its positions',
+      );
+  });
+
+  it('lists a position once', () => {
+    expect(() =>
+      buildWeeklyIssueContent(report({ positions: [position('INV-0101'), position('INV-0101')] })),
+    ).toThrow('the weekly report lists INV-0101 twice');
+  });
+
+  it('leaves the report it was given as it was', () => {
+    const source = report({
+      positions: [position('INV-0102'), position('INV-0101')],
+      capitalActivity: [],
+    });
+    const before = JSON.stringify(source);
+    buildWeeklyIssueContent(Object.freeze(source));
+    expect(JSON.stringify(source)).toBe(before);
+  });
+});
+
+describe('one ranking of movers for a package and the weekly report', () => {
+  it('ranks what the weekly report knows of a position: its number and its two marks', () => {
+    const lines = [
+      { ref: 'INV-0101', beginNav: '100', endNav: '110', enteredInPeriod: false },
+      { ref: 'INV-0102', beginNav: '100', endNav: '80', enteredInPeriod: false },
+      { ref: 'INV-0103', beginNav: '0', endNav: '80', enteredInPeriod: false },
+      { ref: 'INV-0104', beginNav: '50', endNav: '55', enteredInPeriod: false },
+    ];
+    // Largest change by size first, up or down; a zero prior mark is not calculable and not a mover.
+    expect(rankMovers(lines, 2)).toEqual(['INV-0102', 'INV-0101']);
+    expect(rankMovers(lines, 5)).toEqual(['INV-0102', 'INV-0101', 'INV-0104']);
+  });
+});

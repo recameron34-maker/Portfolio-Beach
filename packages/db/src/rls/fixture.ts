@@ -143,6 +143,10 @@ export const ids = {
   packageApprovedWalledA: 'c0000000-0000-4000-8000-00000000000a',
   reportFileA: 'c0000000-0000-4000-8000-00000000000b',
   reportFileWalledA: 'c0000000-0000-4000-8000-00000000000c',
+  // The weekly issue (the weekly issue migration): two issues of one date, the second holding the walled
+  // position too.
+  weeklyIssueOpen: 'c0000000-0000-4000-8000-00000000000d',
+  weeklyIssueWalled: 'c0000000-0000-4000-8000-00000000000e',
   /** A second notice on the open investment with no ticket yet, so a ticket can be drafted on it. */
   capitalNoticeOpenDistribution: 'b0000000-0000-4000-8000-00000000001a',
   // The review fixes (migration 0014): a quarter-end exception about each change request (CR-QE-01),
@@ -265,6 +269,26 @@ export function fixtureFileValues(
 ): string {
   const f = { code: 'client_quarterly_workbook', ...FIXTURE_FILE, ...over };
   return `'${f.code}', 1, 'xlsx', '${fileName}', '${f.mediaType}', ${f.byteSize}, '${f.sha256}', '${f.contentHash}', '\\x${f.hex}', '${f.lockedAt}'`;
+}
+
+/** What the fixture's weekly issues share (the weekly issue migration): their dates and the hash the guard reads. */
+export const FIXTURE_ISSUE = {
+  asOf: '2024-08-09',
+  periodEnd: '2024-06-30',
+  contentHash: createHash('sha256').update('fixture weekly issue content').digest('hex'),
+  issuedAt: '2024-08-09T16:00:00Z',
+} as const;
+
+/** The content of a weekly issue that holds the positions named, as JSON text for SQL. */
+export function fixtureIssueContent(
+  refs: readonly string[],
+  over: Partial<Record<'asOf' | 'periodEnd', string>> = {},
+): string {
+  return JSON.stringify({
+    contentVersion: 1,
+    lines: refs.map((ref) => ({ ref, held: true })),
+    report: { asOf: FIXTURE_ISSUE.asOf, periodEnd: FIXTURE_ISSUE.periodEnd, ...over },
+  });
 }
 
 export async function loadFixture(handle: DbHandle): Promise<void> {
@@ -425,6 +449,9 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
       ('${ids.reportFileA}', '${ids.packageApprovedA}', ${fixtureFileValues('2023-q3-gross-v1.xlsx')}),
       ('${ids.reportFileWalledA}', '${ids.packageApprovedWalledA}', ${fixtureFileValues('2023-q2-gross-v1.xlsx')});
+    insert into rpt.weekly_issue (id, as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values
+      ('${ids.weeklyIssueOpen}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.issuedAt}'),
+      ('${ids.weeklyIssueWalled}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 2, '${fixtureIssueContent(['INV-0001', 'INV-0002'])}', '${FIXTURE_ISSUE.contentHash}', 2, 2, '${u.operations2}', '2024-08-09T17:00:00Z');
     insert into ops.data_exception (id, source, entity, entity_id, rule_id, expected, actual, severity, state) values
       ('${ids.exceptionOpenChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestOpen}', 'CR-QE-01', 'Applied by 2024-09-30', 'Submitted', 'exception_severity.medium', 'open'),
       ('${ids.exceptionWalledChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestWalled}', 'CR-QE-01', 'Applied by 2024-09-30', 'Routed', 'exception_severity.medium', 'open');

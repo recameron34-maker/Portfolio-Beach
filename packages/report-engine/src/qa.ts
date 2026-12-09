@@ -104,8 +104,11 @@ function read(value: string | null): Decimal | null | 'bad' {
 
 const text = (value: Decimal | null): string | null => toDecimalString(value);
 
+/** What the ranking reads of a line: a package's line, or a position of the weekly report. */
+export type MoverLine = Pick<QaLine, 'ref' | 'beginNav' | 'endNav' | 'enteredInPeriod'>;
+
 /** The movers of a set of lines: largest value change by size first, ties by position number. */
-export function rankMovers(lines: readonly QaLine[], count: number): string[] {
+export function rankMovers(lines: readonly MoverLine[], count: number): string[] {
   const ranked: { ref: string; size: Decimal }[] = [];
   for (const line of lines) {
     if (line.enteredInPeriod) continue;

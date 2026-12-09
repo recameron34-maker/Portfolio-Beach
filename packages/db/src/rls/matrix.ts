@@ -1,5 +1,12 @@
 import { encryptBankDetails, maskBankDetails } from '../fieldCrypto.js';
-import { FIXTURE_BANK_DETAILS, fixtureCipher, fixtureFileValues, ids } from './fixture.js';
+import {
+  FIXTURE_BANK_DETAILS,
+  FIXTURE_ISSUE,
+  fixtureCipher,
+  fixtureFileValues,
+  fixtureIssueContent,
+  ids,
+} from './fixture.js';
 
 /**
  * The access matrix (docs/12 section 1): expected visible row counts per actor and table on the
@@ -162,6 +169,12 @@ export const READ_MATRIX: Record<string, Row> = {
   // reads the first, and only the wall member and the system actor read the file of the
   // package that holds the walled position. It has no history table: a row never changes.
   'rpt.report_file': row(0, 1, 1, 1, 1, 0, 1, 2, 2),
+  // The weekly issue (the weekly issue migration, decision 0031 D29): the weekly report as its issuer read
+  // it, read by whoever reads every position in it and by no role in particular. Two issues of
+  // one date: every actor reads the open position, so every actor reads the first; the second
+  // holds the walled position too and stays inside the wall. No history table: a row never
+  // changes. Neither issue has a file in the fixture, so rpt.report_file counts as before.
+  'rpt.weekly_issue': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   // Their history is read by operations, approvers and the auditor, and nobody else. A
   // package's history holds every snapshot it ever showed, so investor relations entitled to
   // the client, who read the package itself, do not read its past images, and neither does the
@@ -685,6 +698,23 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'delete the kept file of client Alpha',
     sql: `delete from rpt.report_file where id = '${ids.reportFileA}'`,
+    allowed: [],
+  },
+  // The weekly issue (the weekly issue migration, docs/18 section 23): issued by operations, in the
+  // issuer's own name, and never changed or deleted by anyone.
+  {
+    name: 'issue the weekly report',
+    sql: `insert into rpt.weekly_issue (as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values ('${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 3, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, pb.current_user_id(), now())`,
+    allowed: ['operations'],
+  },
+  {
+    name: 'change an issued weekly report',
+    sql: `update rpt.weekly_issue set positions_on_record = 9 where id = '${ids.weeklyIssueOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete an issued weekly report',
+    sql: `delete from rpt.weekly_issue where id = '${ids.weeklyIssueOpen}'`,
     allowed: [],
   },
   // The underwritten base cases (migrations 0021 and 0022, docs/18 section 13). The policies say

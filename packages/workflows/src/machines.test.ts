@@ -23,6 +23,7 @@ import {
   underwritingCaseMachine,
   valuationMachine,
   valuationSuggestionMachine,
+  weeklyIssueMachine,
   wireInstructionMachine,
 } from './machines.js';
 
@@ -1526,5 +1527,51 @@ describe('a combined precondition', () => {
     expect(both({ ...ctx, record: { done: true } })).toBe('a reason is required');
     expect(both({ ...ctx, record: { done: true }, reason: 'why' })).toBeNull();
     expect(both.checks.map((c) => c(ctx))).toEqual(['not done', 'a reason is required']);
+  });
+});
+
+describe('weekly issue (docs/18 section 23)', () => {
+  it('is registered with its two states, its one command and Issued as the end', () => {
+    expect(MACHINES.weeklyIssue).toBe(weeklyIssueMachine);
+    expect(weeklyIssueMachine.name).toBe('weekly_issue');
+    expect(weeklyIssueMachine.states).toEqual(['NotIssued', 'Issued']);
+    expect(weeklyIssueMachine.commands).toEqual(['issue']);
+    expect(weeklyIssueMachine.initial).toBe('NotIssued');
+    expect(weeklyIssueMachine.terminal).toEqual(['Issued']);
+  });
+
+  it('lists exactly one move: operations issue the report', () => {
+    expect(
+      weeklyIssueMachine.transitions.map(
+        (t) => `${t.from} ${t.command} ${t.to}: ${t.roles.join(', ')}`,
+      ),
+    ).toEqual(['NotIssued issue Issued: operations']);
+    expect(attempt(weeklyIssueMachine, 'NotIssued', 'issue', ctx(['operations']))).toEqual({
+      ok: true,
+      to: 'Issued',
+    });
+    // A person who holds operations beside another role issues as operations.
+    expect(
+      attempt(weeklyIssueMachine, 'NotIssued', 'issue', ctx(['viewer', 'operations'])).ok,
+    ).toBe(true);
+  });
+
+  it('is issued by no other role, the system actor and the approver included', () => {
+    for (const role of EVERY_ROLE.filter((r) => r !== 'operations'))
+      expect(attempt(weeklyIssueMachine, 'NotIssued', 'issue', ctx([role]))).toEqual({
+        ok: false,
+        code: 'role',
+        message: 'weekly_issue: issue from NotIssued requires one of: operations',
+      });
+  });
+
+  it('never changes once Issued: a second issue of a date is a new version, not a move', () => {
+    expect(forbiddenPairs(weeklyIssueMachine)).toEqual([{ from: 'Issued', command: 'issue' }]);
+    for (const role of EVERY_ROLE)
+      expect(attempt(weeklyIssueMachine, 'Issued', 'issue', ctx([role]))).toEqual({
+        ok: false,
+        code: 'forbidden',
+        message: 'weekly_issue: issue is not allowed from Issued',
+      });
   });
 });
