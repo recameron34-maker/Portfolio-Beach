@@ -316,7 +316,7 @@ figcaption {
   color: var(--pb-muted);
 }
 .ledger tbody th {
-  width: 14em;
+  width: 17em;
   padding-right: 24px;
   font-size: 16px;
   line-height: 1.3;
@@ -764,7 +764,8 @@ figcaption {
   height: 1px;
   background: var(--pb-border-strong);
 }
-/* What is planned: a list under a rule, each one a dot and its state, then its name. */
+/* What is planned: under a rule, a quiet table of each area and what is next. The lead says
+   once that all of it is planned, so no row repeats the state. */
 .roadmap {
   margin-top: clamp(72px, 9vw, 120px);
   padding-top: 24px;
@@ -773,50 +774,10 @@ figcaption {
 .roadmap-head {
   display: grid;
   gap: 8px;
-  margin-bottom: 32px;
+  margin-bottom: 24px;
 }
 .roadmap-head p {
   color: var(--pb-muted);
-}
-.roadmap-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px 40px;
-}
-.roadmap-list h4 {
-  margin: 8px 0 4px;
-  font-size: 16px;
-  line-height: 1.3;
-  font-weight: 600;
-  color: var(--pb-text);
-}
-.roadmap-list p {
-  font-size: 15px;
-  line-height: 1.55;
-  color: var(--pb-muted);
-}
-.status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  line-height: 16px;
-  font-weight: 500;
-  color: var(--pb-muted);
-}
-.status::before {
-  content: '';
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--pb-border-strong);
-}
-.status-progress {
-  color: var(--pb-watch);
-}
-.status-progress::before {
-  background: var(--pb-watch);
 }
 
 /* ---- Controls: the dark band ---- */
@@ -1163,9 +1124,6 @@ figcaption {
   .video-flip .video-frame {
     order: 0;
   }
-  .roadmap-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .brochure-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1179,7 +1137,6 @@ figcaption {
   }
   .flow,
   .control-grid,
-  .roadmap-list,
   .video-grid,
   .brochure-grid {
     grid-template-columns: minmax(0, 1fr);

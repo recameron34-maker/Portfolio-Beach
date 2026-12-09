@@ -13,7 +13,7 @@ import {
   TOUR,
   VIDEOS,
 } from '../content/site.js';
-import type { Feature, RoadmapStatus } from '../content/site.js';
+import type { Feature } from '../content/site.js';
 import { html } from './html.js';
 import type { Markup } from './html.js';
 import { icon } from './icons.js';
@@ -288,8 +288,6 @@ function feature(media: Media, item: Feature, index: number): Markup {
   </article>`;
 }
 
-const inProgress = (status: RoadmapStatus): boolean => status === 'In progress';
-
 function tour(media: Media): Markup {
   const { roadmap } = TOUR;
   const features: readonly Feature[] = TOUR.features;
@@ -320,18 +318,7 @@ function tour(media: Media): Markup {
           <h3 class="subhead">${roadmap.title}</h3>
           <p>${roadmap.lead}</p>
         </div>
-        <ul class="roadmap-list">
-          ${roadmap.items.map(
-            (item) =>
-              html`<li>
-                <span class="status ${inProgress(item.status) ? 'status-progress' : ''}"
-                  >${item.status}</span
-                >
-                <h4>${item.name}</h4>
-                <p>${item.text}</p>
-              </li>`,
-          )}
-        </ul>
+        ${ledger(roadmap.title, roadmap.columns, roadmap.items)}
       </div>
     </div>
   </section>`;

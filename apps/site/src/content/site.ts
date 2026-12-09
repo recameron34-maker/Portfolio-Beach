@@ -376,6 +376,8 @@ export const TOUR = {
   roadmap: {
     title: 'On the roadmap',
     lead: 'Planned work, in the order of the prototype roadmap. None of it is claimed as built.',
+    /** The headers of the table's two columns. */
+    columns: ['Area', 'What is next'],
     items: [
       {
         status: 'Planned',

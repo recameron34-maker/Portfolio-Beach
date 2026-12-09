@@ -603,6 +603,25 @@ describe('the calmer page (issue 33)', () => {
     expect(declarations('.band-deep .notice')).toMatch(/background:\s*var\(--pb-deep-card\)/);
     expect(declarations('.band-deep .notice')).toMatch(/color:\s*var\(--pb-on-deep-muted\)/);
   });
+
+  it('lists the roadmap in a quiet table, and says once, over it, that all of it is planned', () => {
+    const { roadmap } = content.TOUR;
+    const { markup, columns, rows } = table(roadmap.title);
+    expect(columns).toEqual([...roadmap.columns]);
+    expect(rows).toEqual(named(roadmap.items));
+    expect(markup.split('<tr').length - 1).toBe(roadmap.items.length + 1);
+    expect(markup.split(/<t[hd]\b/).length - 1).toBe(2 + 2 * roadmap.items.length);
+    expect(markup).not.toMatch(/<svg|<img|class="(icon|status)/);
+    // No card and no state on each row: the lead over the table says it for every row, which
+    // holds only while every item is planned.
+    const from = page.indexOf('<div class="roadmap"');
+    const block = page.slice(from, page.indexOf('</table>', from));
+    expect(block).toContain(`<p>${escapeHtml(roadmap.lead)}</p>`);
+    expect(roadmap.lead).toMatch(/^Planned work\b/);
+    expect(new Set(roadmap.items.map((item) => item.status))).toEqual(new Set(['Planned']));
+    expect(page).not.toMatch(/class="(roadmap-list|status)\b/);
+    expect(SITE_CSS).not.toMatch(/\.roadmap-list\b|\.status\b/);
+  });
 });
 
 describe('the artifact fragment', () => {
