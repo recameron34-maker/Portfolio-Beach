@@ -205,17 +205,22 @@ const entitled = (actor: SimActor, clientId: string): boolean =>
 
 /**
  * Whether the credential reads every position the package's content holds (the wall half of the
- * select policy, pb.content_lines_visible): each line's position is one it may open. A number
+ * select policy, pb.content_lines_visible): each line's position, and each position its prior
+ * release is keyed by, is one it may open. A number
  * the book and the session do not know is not readable. A package with no content holds none.
  */
 function linesVisible(ctx: SimContext, credential: string, sim: SimReportPackage): boolean {
-  const lines = sim.content?.lines ?? [];
-  if (lines.length === 0) return true;
+  // The lines, and the positions the prior release is keyed by: one may no longer be a line.
+  const refs = [
+    ...(sim.content?.lines ?? []).map((line) => line.ref),
+    ...Object.keys(sim.content?.priorRelease?.endNav ?? {}),
+  ];
+  if (refs.length === 0) return true;
   const idOf = new Map<string, string>();
   for (const inv of ctx.book?.investments ?? []) idOf.set(inv.investmentNumber, inv.id);
   for (const [id, created] of ctx.state.investments) idOf.set(created.detail.investmentNumber, id);
-  return lines.every((line) => {
-    const id = idOf.get(line.ref);
+  return refs.every((ref) => {
+    const id = idOf.get(ref);
     return id !== undefined && canOpen(ctx, credential, id);
   });
 }

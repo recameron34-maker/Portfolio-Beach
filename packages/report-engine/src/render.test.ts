@@ -138,23 +138,18 @@ describe('the file of a package', () => {
     expect(MISSING).not.toBe('0');
   });
 
-  it("no part of the file holds the change log, an override reason, a tie-out explanation or a person's name", async () => {
+  it('no part of the file holds what the content carries and no template prints: a tie-out explanation, a commentary key', async () => {
     const MARKERS = {
-      changeLog: 'MARKER-CHANGE-LOG-7Q',
-      overrideReason: 'MARKER-OVERRIDE-REASON-7Q',
+      commentaryKey: 'MARKER-COMMENTARY-KEY-7Q',
       tieOut: 'MARKER-TIE-OUT-7Q',
-      person: 'Marker Person Seven',
     };
-    // A package as its detail holds it. The renderer is handed its content and nothing else;
-    // the tie-out explanations of the prior release are the one marker inside the content.
+    // Both markers sit inside the content, so the binder could reach them. What is outside the
+    // content (the change log, an override reason, a person) the renderer is never handed: the
+    // type test below holds it to three inputs.
     const detail = {
-      preparedBy: { displayName: MARKERS.person },
-      changeLog: [{ runNo: 1, by: { displayName: MARKERS.person }, note: MARKERS.changeLog }],
-      findings: [{ override: { reason: MARKERS.overrideReason, approver: MARKERS.person } }],
-      tieOutExplanations: { 'INV-0102': MARKERS.tieOut },
       content: {
         ...FIXED_CONTENT,
-        commentary: [{ ref: 'INV-0101', moversKey: MARKERS.changeLog }],
+        commentary: [{ ref: 'INV-0101', moversKey: MARKERS.commentaryKey }],
         priorRelease: {
           endNav: { 'INV-0101': '12450950.25' },
           explanations: { 'INV-0102': MARKERS.tieOut },

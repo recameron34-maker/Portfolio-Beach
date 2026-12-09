@@ -9,15 +9,17 @@
 -- history_read on rpt.package_history and rpt.qa_result_history as audit.add_history writes
 -- it (the three history roles only), then drop function pb.content_lines_visible(jsonb).
 
--- True when every line of a content is a position the caller reads. The clause runs under the
--- caller's own row-level security on core.investment, so walls and roles apply once, in one
--- place (the precedent is pb.intake_row_visible of migration 0009). A content with no lines
--- hides nothing: a Draft has no content, and the image of one in the history holds a JSON null.
+-- True when every line of a content is a position the caller reads, and so is every position
+-- its prior release is keyed by (priorRelease.endNav names positions by number, and may name
+-- one that is no longer a line). The clause runs under the caller's own row-level security on
+-- core.investment, so walls and roles apply once, in one place (the precedent is
+-- pb.intake_row_visible of migration 0009). A content with no lines and no prior release hides
+-- nothing: a Draft has no content, and the image of one in the history holds a JSON null.
 -- Anything else fails closed: a number that is no position, a line with no number, lines that
--- are not a list.
+-- are not a list, prior end NAVs that are not an object.
 create or replace function pb.content_lines_visible(content jsonb) returns boolean
 language sql stable as $$
-  select case
+  select (case
     when content is null or content->'lines' is null then true
     when jsonb_typeof(content->'lines') <> 'array' then false
     else not exists (
@@ -25,7 +27,15 @@ language sql stable as $$
       from jsonb_array_elements(content->'lines') as line
       where not exists (
         select 1 from core.investment i where i.investment_number = line->>'ref'))
-  end
+  end) and (case
+    when content is null or content #> '{priorRelease,endNav}' is null then true
+    when jsonb_typeof(content #> '{priorRelease,endNav}') <> 'object' then false
+    else not exists (
+      select 1
+      from jsonb_object_keys(content #> '{priorRelease,endNav}') as prior_ref
+      where not exists (
+        select 1 from core.investment i where i.investment_number = prior_ref))
+  end)
 $$;
 
 -- The system actor reads every package: it runs the QA step and sees walled records (migration

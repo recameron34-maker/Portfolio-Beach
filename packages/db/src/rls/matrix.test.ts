@@ -293,6 +293,27 @@ describe('RLS access matrix', () => {
       for (const content of hidden)
         expect(await visible(outside, json(content)), JSON.stringify(content)).toBe(false);
       expect(await visible('wall_member(deal_team)', json(hidden[0]))).toBe(true);
+
+      // The prior release is keyed by position number too, and may name a position that is no
+      // longer a line: every key is a position the caller reads, or the content is not read.
+      const open = [{ ref: 'INV-0001' }];
+      expect(await visible(outside, json({ lines: open, priorRelease: null }))).toBe(true);
+      expect(
+        await visible(
+          outside,
+          json({ lines: open, priorRelease: { endNav: { 'INV-0001': '5' } } }),
+        ),
+      ).toBe(true);
+      const hiddenPrior = [
+        { lines: open, priorRelease: { endNav: { 'INV-0001': '5', 'INV-0002': '7' } } },
+        { lines: [], priorRelease: { endNav: { 'INV-9999': null } } },
+        { priorRelease: { endNav: { 'INV-0002': '7' } } },
+        { lines: open, priorRelease: { endNav: ['INV-0001'] } },
+        { lines: open, priorRelease: { endNav: null } },
+      ];
+      for (const content of hiddenPrior)
+        expect(await visible(outside, json(content)), JSON.stringify(content)).toBe(false);
+      expect(await visible('wall_member(deal_team)', json(hiddenPrior[0]))).toBe(true);
     });
   });
 
