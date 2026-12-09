@@ -108,6 +108,7 @@ export type {
   PackageFilesRenderer,
   PackageFilesResult,
   RenderResult,
+  PackageRenderSettings,
   RenderSettings,
   RenderedFile,
   StoredContent,

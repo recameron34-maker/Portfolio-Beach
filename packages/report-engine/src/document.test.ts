@@ -7,6 +7,7 @@ import type { DocumentLayout, LayoutTable } from '@pb/docx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
 import type { FileLock } from './bind.js';
+import { parseBrandColors } from './deck-page.js';
 import { DOCX_MEDIA_TYPE, documentGeometry } from './document.js';
 import {
   CHANGED_CONTENT,
@@ -39,14 +40,20 @@ const snapshot = (name: string): string =>
     'utf8',
   );
 
-const TEMPLATES = config('report_templates.json') as ReportTemplateFile;
+const SHIPPED = config('report_templates.json') as ReportTemplateFile;
+/** The shipped templates without the summary deck, whose own tests hold it (deck.test.ts). */
+const TEMPLATES: ReportTemplateFile = {
+  ...SHIPPED,
+  templates: SHIPPED.templates.filter((t) => t.code !== 'client_summary_deck'),
+};
 const CODE = 'vehicle_quarterly_document';
 const V1 = TEMPLATES.templates.find((t) => t.code === CODE && t.version === 1)!;
 const MISSING = (config('brand.json') as { missingValue: string }).missingValue;
 const MAX_BYTES = parseFileMaxBytes(
   (config('definitions.json') as { reporting: { fileMaxBytes?: unknown } }).reporting.fileMaxBytes,
 );
-const SETTINGS = { maxBytes: MAX_BYTES, missing: MISSING };
+const BRAND = parseBrandColors((config('brand.json') as { colors: unknown }).colors);
+const SETTINGS = { maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND };
 const render = packageFilesRenderer(SETTINGS);
 
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');

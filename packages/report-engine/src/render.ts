@@ -1,10 +1,15 @@
 import { quarterOf, yearOf } from '@pb/calc';
 import { DocumentError, writeDocument } from '@pb/docx';
+import { DeckError, writeDeck } from '@pb/pptx';
 import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
-import { bindTemplate, packageRowRefs } from './bind.js';
+import { bindTemplate, markStateOf, packageRowRefs } from './bind.js';
 import type { FileContent, FileLock, FileWords } from './bind.js';
 import { CONTENT_VERSION } from './content.js';
 import type { PackageContent } from './content.js';
+import { DeckFitError, bindDeck } from './deck.js';
+import type { DeckPlace } from './deck.js';
+import { PPTX_MEDIA_TYPE } from './deck-page.js';
+import type { BrandColors } from './deck-page.js';
 import { DOCX_MEDIA_TYPE, bindDocument } from './document.js';
 import type { QaSnapshot } from './qa.js';
 import { templateContentOf } from './template.js';
@@ -37,7 +42,8 @@ export type FileRefusal = (typeof FILE_REFUSALS)[number];
  * A cell of the file holds a value its format cannot keep: in a workbook a figure of more
  * digits than a spreadsheet keeps exactly or text where a number goes; in a PDF a character
  * its writer cannot write or a figure wider than its column (the binder gives that sentence);
- * in a document a tab, a line break or another character its writer does not keep.
+ * in a document or a deck a tab, a line break or another character its writer does not keep,
+ * and on a slide a figure wider than its box.
  * The message names the place and never the value; the API and the static preview answer it as
  * a 422 with `problem`.
  */
@@ -76,6 +82,12 @@ export type RenderResult = RenderedFile | { refused: FileRefusal };
 export interface RenderSettings extends FileWords {
   /** `reporting.fileMaxBytes` of config/definitions.json. */
   maxBytes: number;
+}
+
+/** What the renderer of a package's files is made with: a deck is drawn in the brand's colours. */
+export interface PackageRenderSettings extends RenderSettings {
+  /** `colors` of config/brand.json (`parseBrandColors`): the only colours a file is drawn in. */
+  brand: BrandColors;
 }
 
 /** The renderer: the content, the templates the content's own is looked up in, and the lock. */
@@ -207,12 +219,58 @@ function documentBytes(
   }
 }
 
+/**
+ * The bytes of a deck, or a refusal that names the place of what a slide cannot hold: text its
+ * writer cannot keep, or a figure wider than its box. A row under a table's header is told by
+ * the position it is about; never anything by its text.
+ */
+function deckBytes(
+  template: ReportTemplate,
+  content: FileContent,
+  lock: FileLock,
+  settings: PackageRenderSettings,
+): Uint8Array {
+  const refuse = (place: DeckPlace, held: string, cause: unknown): never => {
+    const sheet = template.sheets.findIndex((s) => s.name === place.section);
+    const ref =
+      place.under > 0
+        ? packageRowRefs(template, content, settings)[sheet]?.[place.under - 1]
+        : undefined;
+    const column = place.column + 1;
+    const where =
+      ref === undefined
+        ? `row ${place.row + 1}, column ${column} of the slide ${place.section}`
+        : `the row of ${ref} on the slide ${place.section} (row ${place.under} of its table, column ${column})`;
+    throw new FileNotWritableError(
+      { sheet: place.section, cell: `row ${place.row + 1}, column ${column}` },
+      { cause, sentence: `The deck cannot be made: ${where} holds ${held}.` },
+    );
+  };
+  const cells = bindTemplate(template, content, lock, settings);
+  const states = content.lines.map((line) => markStateOf(content, line));
+  let bound: ReturnType<typeof bindDeck>;
+  try {
+    bound = bindDeck(template, cells, { brand: settings.brand, states });
+  } catch (error) {
+    if (error instanceof DeckFitError) refuse(error.place, 'a figure wider than its column', error);
+    throw error;
+  }
+  try {
+    return writeDeck(bound.deck);
+  } catch (error) {
+    const at = error instanceof DeckError ? error.at : undefined;
+    const place = at === undefined ? undefined : bound.places[at.slide]?.[at.shape ?? -1];
+    if (place === undefined) throw error;
+    return refuse(place, 'text a deck cannot keep as it is stored', error);
+  }
+}
+
 /** One file of a template: of the whole content, or of the one vehicle the content was cut to. */
 function makeFile(
   template: ReportTemplate,
   content: FileContent,
   lock: FileLock,
-  settings: RenderSettings,
+  settings: PackageRenderSettings,
   vehicle: ContentVehicle | null = null,
 ): RenderedFile {
   const fileName = fileNameOf(content, lock, template.format, vehicle);
@@ -221,6 +279,12 @@ function makeFile(
       fileName,
       mediaType: DOCX_MEDIA_TYPE,
       bytes: documentBytes(template, content, lock, settings),
+    };
+  if (template.format === 'pptx')
+    return {
+      fileName,
+      mediaType: PPTX_MEDIA_TYPE,
+      bytes: deckBytes(template, content, lock, settings),
     };
   const workbook = bindTemplate(template, content, lock, settings);
   try {
@@ -234,7 +298,7 @@ function makeFile(
 }
 
 /** A renderer with its settings from config. What it returns takes three inputs and nothing else. */
-export function packageFileRenderer(settings: RenderSettings): PackageFileRenderer {
+export function packageFileRenderer(settings: PackageRenderSettings): PackageFileRenderer {
   return (content, templates, lock) => {
     const found = templateOf(content, templates);
     if ('refused' in found) return found;
@@ -290,7 +354,7 @@ function companionTemplates(
  * template has none at all, and one file over the size limit refuses them all: the files of an
  * approval are made together or not at all.
  */
-export function packageFilesRenderer(settings: RenderSettings): PackageFilesRenderer {
+export function packageFilesRenderer(settings: PackageRenderSettings): PackageFilesRenderer {
   return (content, templates, lock) => {
     const found = templateOf(content, templates);
     if ('refused' in found) return found;

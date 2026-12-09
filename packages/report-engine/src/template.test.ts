@@ -64,6 +64,7 @@ const ON_RECORD: Readonly<Record<string, string>> = {
   'weekly_pdf.v1': '63555962a06d707b3e6fb6ba23ce522876f3c94110c5eb39562dbe0ae41741d2',
   'vehicle_quarterly_document.v1':
     '3518f108700b69187337841ab666a6464d2f5e41e23299939db3dc518fd5bfca',
+  'client_summary_deck.v1': '1de5eec78be305f567e88d184c5c9df808d8f6c0ce31eaf219a1e3ad8059b1ad',
 };
 
 describe('lintTemplates', () => {

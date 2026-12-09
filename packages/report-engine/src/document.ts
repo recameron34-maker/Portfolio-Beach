@@ -54,11 +54,11 @@ function documentPlan(template: ReportTemplate): Planned[] {
 }
 
 /** A column of figures is set right, as its header is; words are set left. */
-const alignOf = (column: TemplateColumn): 'left' | 'right' =>
+export const alignOf = (column: TemplateColumn): 'left' | 'right' =>
   isTemplateToken(column.token) && TEMPLATE_TOKENS[column.token].kind !== 'text' ? 'right' : 'left';
 
-/** What a cell says in a document: its words, or its figure to the places the workbook shows. */
-function textOf(cell: StyledCell | undefined): string {
+/** What a cell says in a document or on a slide: its words, or its figure to the places the workbook shows. */
+export function textOf(cell: StyledCell | undefined): string {
   if (cell === undefined || cell.t === 'empty') return '';
   return cell.t === 'number' ? pdfFigure(cell.v, cell.style) : cell.v;
 }

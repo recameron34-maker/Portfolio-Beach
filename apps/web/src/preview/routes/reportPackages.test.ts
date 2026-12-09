@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
+  DECK_MEDIA_TYPE,
   DOCUMENT_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
   canonicalJson,
@@ -20,6 +21,7 @@ import {
   fileLockOf,
   packageFilesRenderer,
   parseFileMaxBytes,
+  parseBrandColors,
   parsePackageNotes,
   qaPassed,
   runReportQa,
@@ -1663,6 +1665,7 @@ describe('reporting packages in the preview: the record as the session leaves it
 const FILE_NOT_FOUND = 'Report file not found';
 const WORKBOOK = 'client_quarterly_workbook';
 const DOCUMENT = 'vehicle_quarterly_document';
+const DECK = 'client_summary_deck';
 const filePath = (id: string, code = WORKBOOK): string => `${BASE}/${id}/files/${code}`;
 /** The document of one vehicle, by the vehicle's place in the query. */
 const documentPath = (id: string, vehicle: string): string =>
@@ -1671,6 +1674,7 @@ const documentPath = (id: string, vehicle: string): string =>
 const renderAsTheApi = packageFilesRenderer({
   maxBytes: parseFileMaxBytes(definitions.reporting.fileMaxBytes),
   missing: brand.missingValue,
+  brand: parseBrandColors(brand.colors),
 });
 
 /** One read of the file route, with the body as bytes. */
@@ -1725,7 +1729,7 @@ describe('reporting packages in the preview: the file of an approval', () => {
     if ('refused' in rendered) throw new Error(`no file: ${rendered.refused}`);
     const titleOf = (code: string): string | undefined =>
       previewReportTemplates().templates.find((t) => t.code === code)?.title;
-    // The workbook, then a document for each vehicle of the content, by its place.
+    // The workbook, then a document for each vehicle of the content, by its place, then the deck.
     const made = contentOf(d);
     if (made.names === undefined) throw new Error('the content names no vehicle');
     const vehicles = contentVehicles({ lines: made.lines, names: made.names });
@@ -1733,10 +1737,15 @@ describe('reporting packages in the preview: the file of an approval', () => {
     expect(rendered.map((file) => [file.code, file.vehicleRef])).toEqual([
       [WORKBOOK, null],
       ...vehicles.map((v) => [DOCUMENT, v.ref]),
+      [DECK, null],
     ]);
+    // The package lists its files by code, then by the vehicle's place.
+    const listed = [...rendered].sort((a, b) =>
+      a.code === b.code ? Number(a.vehicleRef) - Number(b.vehicleRef) : a.code < b.code ? -1 : 1,
+    );
     expect(d.files).toEqual(
       await Promise.all(
-        rendered.map(async (file) => ({
+        listed.map(async (file) => ({
           code: file.code,
           templateVersion: file.templateVersion,
           format: file.format,
@@ -1750,8 +1759,10 @@ describe('reporting packages in the preview: the file of an approval', () => {
       ),
     );
     expect(d.fileRefusal).toBeNull();
-    const [workbook, ...documents] = rendered;
-    if (workbook === undefined) throw new Error('no workbook');
+    const [workbook] = rendered;
+    const documents = rendered.filter((file) => file.code === DOCUMENT);
+    const deck = rendered.find((file) => file.code === DECK);
+    if (workbook === undefined || deck === undefined) throw new Error('no workbook or no deck');
     expect(workbook.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1\.xlsx$/);
     for (const file of rendered)
       expect(file.bytes.length).toBeLessThanOrEqual(definitions.reporting.fileMaxBytes);
@@ -1767,6 +1778,16 @@ describe('reporting packages in the preview: the file of an approval', () => {
       );
       expect(read.bytes).toEqual(document.bytes);
     }
+
+    // The deck answers by its code alone, with its own bytes and its media type.
+    const slides = await fileOf(f, 'ops.one', filePath(draft.id, DECK));
+    expect(slides.status).toBe(200);
+    expect(slides.headers.get('content-type')).toBe(DECK_MEDIA_TYPE);
+    expect(slides.headers.get('content-disposition')).toBe(
+      `attachment; filename="${deck.fileName}"`,
+    );
+    expect(deck.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1\.pptx$/);
+    expect(slides.bytes).toEqual(deck.bytes);
 
     const got = await fileOf(f, 'audit.one', filePath(draft.id));
     expect(got.status).toBe(200);
@@ -1789,9 +1810,16 @@ describe('reporting packages in the preview: the file of an approval', () => {
     const downloads = downloadsOf(state, draft.id);
     expect(downloads.map((e) => e.actorExternalId)).toEqual([
       ...documents.map(() => 'ops.one'),
+      'ops.one',
       'audit.one',
       'ir.one',
     ]);
+    expect(downloads[documents.length]?.details).toEqual({
+      code: DECK,
+      format: 'pptx',
+      sha256: await sha256Hex(deck.bytes),
+      bytes: deck.bytes.length,
+    });
     expect(downloads[0]).toMatchObject({
       entity: 'report_package',
       reason: null,
@@ -1801,7 +1829,7 @@ describe('reporting packages in the preview: the file of an approval', () => {
     expect(downloads[0]?.details).toEqual({
       code: DOCUMENT,
       format: 'docx',
-      sha256: d.files[1]?.sha256,
+      sha256: d.files.find((file) => file.code === DOCUMENT)?.sha256,
       bytes: documents[0]?.bytes.length,
       vehicleRef: '1',
     });
@@ -2055,21 +2083,26 @@ describe('reporting packages in the preview: the package the demo opens on', () 
       `report_package.release ${preparer.externalId}`,
     ]);
 
-    // The files of that approval and their bytes: the workbook, and a Word document for each
-    // vehicle of the content, there without a click.
+    // The files of that approval and their bytes: the workbook, the summary deck and a Word
+    // document for each vehicle of the content, there without a click.
     expect(d.fileRefusal).toBeNull();
     expect(d.files.map((file) => [file.code, file.format, file.vehicleRef])).toEqual([
       [WORKBOOK, 'xlsx', null],
+      [DECK, 'pptx', null],
       ...contentVehicles(content).map((v) => [DOCUMENT, 'docx', v.ref]),
     ]);
     expect(d.files.length).toBeGreaterThan(1);
     const got = await fileOf(f, 'ops.one', filePath(row.id));
     expect(got.status).toBe(200);
     expect(await sha256Hex(got.bytes)).toBe(d.files[0]?.sha256);
-    for (const document of d.files.slice(1)) {
-      const read = await fileOf(f, 'ops.one', documentPath(row.id, document.vehicleRef ?? ''));
+    for (const file of d.files.slice(1)) {
+      const path =
+        file.vehicleRef === null
+          ? filePath(row.id, file.code)
+          : documentPath(row.id, file.vehicleRef);
+      const read = await fileOf(f, 'ops.one', path);
       expect(read.status).toBe(200);
-      expect(await sha256Hex(read.bytes)).toBe(document.sha256);
+      expect(await sha256Hex(read.bytes)).toBe(file.sha256);
     }
 
     // Made once: the next reads find the same package and make no other.

@@ -26,11 +26,16 @@ import type { DbHandle, FieldCipher } from '@pb/db';
 import {
   lintTemplates,
   packageFilesRenderer,
+  parseBrandColors,
   parseFileMaxBytes,
   parseWeeklyNotes,
   weeklyFileRenderer,
 } from '@pb/report-engine';
-import type { PackageFilesRenderer, RenderSettings, WeeklyFileRenderer } from '@pb/report-engine';
+import type {
+  PackageFilesRenderer,
+  PackageRenderSettings,
+  WeeklyFileRenderer,
+} from '@pb/report-engine';
 import { z } from 'zod';
 import type { ApiConfig } from './config.js';
 import { fieldCipherFor } from './common/fieldCipher.js';
@@ -212,29 +217,33 @@ export function loadReportTemplates(configDir: string): ReportTemplates {
 }
 
 /**
- * The two things a renderer takes from config and never from what it renders: the size limit
- * (`reporting.fileMaxBytes` of definitions.json) and the missing-value placeholder
- * (`missingValue` of brand.json, the one home of that character, docs/06). Either one missing
- * stops the process, naming the key.
+ * The three things a renderer takes from config and never from what it renders: the size limit
+ * (`reporting.fileMaxBytes` of definitions.json), the missing-value placeholder
+ * (`missingValue` of brand.json, the one home of that character, docs/06) and the brand's
+ * colours (`colors` of brand.json), the only colours a deck is drawn in. Any one missing stops
+ * the process, naming the key.
  */
 function loadRenderSettings(
   configDir: string,
   definitions: Record<string, unknown>,
-): RenderSettings {
+): PackageRenderSettings {
   const reporting = definitions.reporting as { fileMaxBytes?: unknown } | undefined;
   const maxBytes = parseFileMaxBytes(reporting?.fileMaxBytes);
   const fileName = 'brand.json';
   const path = join(configDir, fileName);
   if (!existsSync(path)) throw new Error(`config file is missing: ${fileName}`);
-  const brand = JSON.parse(readFileSync(path, 'utf8')) as { missingValue?: unknown };
+  const brand = JSON.parse(readFileSync(path, 'utf8')) as {
+    missingValue?: unknown;
+    colors?: unknown;
+  };
   if (typeof brand.missingValue !== 'string' || brand.missingValue.trim() === '')
     throw new Error(`config file is not valid (${fileName}): missingValue is missing or empty`);
-  return { maxBytes, missing: brand.missingValue };
+  return { maxBytes, missing: brand.missingValue, brand: parseBrandColors(brand.colors) };
 }
 
 /**
- * The renderer a package's files are made with (decision 0031, D1 and D5): its workbook and,
- * for each vehicle of its content, a document.
+ * The renderer a package's files are made with (decision 0031, D1 and D5): its workbook, its
+ * summary deck and, for each vehicle of its content, a document.
  */
 export function loadPackageFileRenderer(
   configDir: string,

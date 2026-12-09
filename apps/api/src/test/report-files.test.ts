@@ -13,6 +13,7 @@ import {
   fileLockOf,
   packageFilesRenderer,
   parseFileMaxBytes,
+  parseBrandColors,
 } from '@pb/report-engine';
 import { loadPackageFileRenderer } from '../composition.js';
 import { startHarness } from './harness.js';
@@ -21,6 +22,7 @@ import type { Harness } from './harness.js';
 const BASE = '/api/v1/report-packages';
 const CODE = 'client_quarterly_workbook';
 const DOCUMENT = 'vehicle_quarterly_document';
+const DECK = 'client_summary_deck';
 const FILE_NOT_FOUND = 'Report file not found';
 
 /**
@@ -130,11 +132,13 @@ describe('reporting packages: the kept file', () => {
 
     expect(approved.state).toBe('Approved');
     expect(approved.fileRefusal).toBeNull();
-    // The workbook of the whole package first, then one document for each vehicle of the content.
+    // The workbook of the whole package first, then its summary deck, then one document for
+    // each vehicle of the content.
     const vehicles = contentVehicles(approved.content as never);
     expect(vehicles.length).toBeGreaterThan(1);
     expect(approved.files.map((f) => [f.code, f.vehicleRef])).toEqual([
       [CODE, null],
+      [DECK, null],
       ...vehicles.map((v) => [DOCUMENT, v.ref]),
     ]);
     const file = approved.files[0]!;
@@ -175,12 +179,13 @@ describe('reporting packages: the kept file', () => {
     // The bytes are the shared renderer's for this content, these templates and this lock.
     const brand = JSON.parse(
       readFileSync(join(h.runtime.config.PB_CONFIG_DIR, 'brand.json'), 'utf8'),
-    ) as { missingValue: string };
+    ) as { missingValue: string; colors: unknown };
     const reporting = (h.runtime.definitions as { reporting: { fileMaxBytes?: unknown } })
       .reporting;
     const render = packageFilesRenderer({
       maxBytes: parseFileMaxBytes(reporting.fileMaxBytes),
       missing: brand.missingValue,
+      brand: parseBrandColors(brand.colors),
     });
     const again = render(
       approved.content!,
@@ -191,20 +196,29 @@ describe('reporting packages: the kept file', () => {
         approvedAt: approved.approvedAt!,
       }),
     );
-    // Each document is the shared renderer's for its vehicle: that vehicle's lines and no other's.
-    expect(
+    // Each file is the shared renderer's: a document for its vehicle, that vehicle's lines and
+    // no other's. The renderer makes them in the templates' order; the package lists them by code.
+    const rendered =
       'refused' in again
-        ? again.refused
-        : again.map((f) => [f.code, f.vehicleRef, f.fileName, sha256(f.bytes)]),
-    ).toEqual(approved.files.map((f) => [f.code, f.vehicleRef, f.fileName, f.sha256]));
+        ? []
+        : again.map((f) => [f.code, f.vehicleRef, f.fileName, sha256(f.bytes)].join(' '));
+    expect(rendered.sort()).toEqual(
+      approved.files.map((f) => [f.code, f.vehicleRef, f.fileName, f.sha256].join(' ')).sort(),
+    );
+    expect(rendered).toHaveLength(vehicles.length + 2);
 
     // The approval's audit event lists the files made; the telemetry names each template and no more.
     const events = await h.runtime.db.query<{ details: { files?: unknown } }>(
       `select details from audit.event where action = 'report_package.approve' and entity_id = $1`,
       [approved.id],
     );
+    // In the order they were made: the workbook, each vehicle's document, then the deck.
+    const inOrder = [
+      ...approved.files.filter((f) => f.code !== DECK),
+      ...approved.files.filter((f) => f.code === DECK),
+    ];
     expect(events.map((e) => e.details.files)).toEqual([
-      approved.files.map((f) => ({
+      inOrder.map((f) => ({
         code: f.code,
         templateVersion: 1,
         sha256: f.sha256,
@@ -215,6 +229,7 @@ describe('reporting packages: the kept file', () => {
     expect(made).toHaveLength(approved.files.length);
     expect(made[0]).toMatchObject({ format: 'xlsx', code: CODE, template_version: 1 });
     expect(made[1]).toMatchObject({ format: 'docx', code: DOCUMENT, template_version: 1 });
+    expect(made.at(-1)).toMatchObject({ format: 'pptx', code: DECK, template_version: 1 });
     for (const line of made)
       expect(Object.keys(line as object).sort()).toEqual(
         ['code', 'duration_ms', 'event', 'format', 'template_version'].sort(),
@@ -366,7 +381,7 @@ describe('reporting packages: the kept file', () => {
     expect(await keptRows(waiting.id)).toEqual([]);
     // With the template as shipped the same approval goes through, with its files.
     const done = await approve(waiting.id);
-    expect([...new Set(done.files.map((f) => f.code))]).toEqual([CODE, DOCUMENT]);
+    expect([...new Set(done.files.map((f) => f.code))]).toEqual([CODE, DECK, DOCUMENT]);
   });
 
   it('a name a document cannot keep (a tab, a line break) ends the approval with a 422 naming the place and the position, and no file is kept', async () => {
