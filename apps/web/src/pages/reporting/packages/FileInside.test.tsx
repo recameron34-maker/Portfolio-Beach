@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
+import { DOCUMENT_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
+import { writeDocument } from '@pb/docx';
 import { writeStyledWorkbook } from '@pb/xlsx';
 import type { MockRoutes } from '../../../test/api-mock.js';
 import { mockApi, okBytes } from '../../../test/api-mock.js';
@@ -67,9 +68,85 @@ function open(routes: MockRoutes): void {
     <FileInside
       ownerId={PKG_ID.released}
       file={FILE}
-      read={() => fetchPackageFile(PKG_ID.released, FILE.code)}
+      read={() => fetchPackageFile(PKG_ID.released, FILE)}
     />,
   );
+}
+
+/** The document of one vehicle, as the package's own template lays one out, with fictional names. */
+const DOCUMENT = packageFileFixture({
+  code: 'vehicle_quarterly_document',
+  format: 'docx',
+  vehicleRef: '2',
+  fileName: '2025-q2-gross-v1-vehicle-2.docx',
+  mediaType: DOCUMENT_MEDIA_TYPE,
+});
+const DOCUMENT_PATH = `/api/v1/report-packages/${PKG_ID.released}/files/${DOCUMENT.code}?vehicle=2`;
+const DOCUMENT_BYTES = writeDocument({
+  page: {
+    width: 15840,
+    height: 12240,
+    margins: { top: 1080, right: 1080, bottom: 1080, left: 1080 },
+  },
+  font: 'Calibri',
+  blocks: [
+    { kind: 'paragraph', style: 'title', runs: [{ text: 'Quarterly report' }] },
+    {
+      kind: 'table',
+      columnWidths: [3360, 10320],
+      headerRows: 0,
+      rows: [
+        [{ text: 'Client', bold: true }, { text: 'Harbor Light Pension Plan' }],
+        [{ text: 'Vehicle', bold: true }, { text: 'Beach CV Fund II' }],
+      ],
+    },
+    { kind: 'paragraph', style: 'body', runs: [] },
+    { kind: 'paragraph', style: 'note', runs: [{ text: 'Figures are gross of fees.' }] },
+    { kind: 'paragraph', style: 'heading1', runs: [{ text: 'Positions' }] },
+    {
+      kind: 'table',
+      columnWidths: [2400, 5280, 3000, 3000],
+      headerRows: 1,
+      rows: [
+        [
+          { text: 'Investment', bold: true },
+          { text: 'Company', bold: true },
+          { text: 'End NAV', bold: true, align: 'right' },
+          { text: 'Notes', bold: true },
+        ],
+        [
+          { text: 'INV-0002' },
+          { text: 'Juniper Vale Group' },
+          { text: '4,074,999.50', align: 'right' },
+          { text: '1' },
+        ],
+        [
+          { text: 'INV-0003' },
+          { text: 'Cobalt Reef Holdings' },
+          { text: '-', align: 'right' },
+          { text: '' },
+        ],
+      ],
+    },
+  ],
+});
+
+function openDocument(routes: MockRoutes): void {
+  mockApi(routes);
+  renderWithQuery(
+    <FileInside
+      ownerId={PKG_ID.released}
+      file={DOCUMENT}
+      read={() => fetchPackageFile(PKG_ID.released, DOCUMENT)}
+    />,
+  );
+}
+
+/** Every row of a table shown, header rows too, each as the text of its cells. */
+function cells(table: HTMLElement): string[][] {
+  return within(table)
+    .getAllByRole('row')
+    .map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent ?? ''));
 }
 
 /** Every row of the sheet shown, each as the text of its cells after the row number. */
@@ -151,6 +228,64 @@ describe('Look inside', () => {
       'This file could not be read back, so its sheets cannot be shown.',
     );
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it("shows a Word document's headings, paragraphs and tables in the file's order, as read back from the bytes", async () => {
+    openDocument({ [DOCUMENT_PATH]: okBytes(DOCUMENT_BYTES, DOCUMENT_MEDIA_TYPE) });
+    const inside = await screen.findByTestId('file-inside');
+    expect(inside).toHaveTextContent(
+      'Read back from the file: its headings, paragraphs and tables, in the order the file holds them.',
+    );
+    // A document has no sheets and no pages to choose between.
+    expect(within(inside).queryByRole('tablist')).not.toBeInTheDocument();
+    // The document's title sits a level under the card's own heading, its sections a level under that.
+    expect(
+      within(inside)
+        .getAllByRole('heading')
+        .map((h) => [h.tagName, h.textContent]),
+    ).toEqual([
+      ['H3', 'Quarterly report'],
+      ['H4', 'Positions'],
+    ]);
+    expect(within(inside).getByText('Figures are gross of fees.')).toHaveClass('pb-meta');
+    // A table takes the name of the heading it stands under.
+    const facts = within(inside).getByRole('table', { name: 'Quarterly report' });
+    expect(cells(facts)).toEqual([
+      ['Client', 'Harbor Light Pension Plan'],
+      ['Vehicle', 'Beach CV Fund II'],
+    ]);
+    expect(
+      within(facts)
+        .getAllByRole('rowheader')
+        .map((th) => th.textContent),
+    ).toEqual(['Client', 'Vehicle']);
+    const positions = within(inside).getByRole('table', { name: 'Positions' });
+    expect(
+      within(positions)
+        .getAllByRole('columnheader')
+        .map((th) => th.textContent),
+    ).toEqual(['Investment', 'Company', 'End NAV', 'Notes']);
+    // Each figure is the text the file holds, set right where the file sets it right.
+    expect(cells(positions).slice(1)).toEqual([
+      ['INV-0002', 'Juniper Vale Group', '4,074,999.50', '1'],
+      ['INV-0003', 'Cobalt Reef Holdings', '-', ''],
+    ]);
+    expect(within(positions).getByText('4,074,999.50')).toHaveClass('num');
+    expect(within(positions).getByText('End NAV')).toHaveClass('num');
+    expect(within(positions).getByText('Juniper Vale Group')).not.toHaveClass('num');
+    // The empty paragraph the file spaces its blocks with draws nothing.
+    expect(inside.querySelectorAll('p:empty')).toHaveLength(0);
+  });
+
+  it('says in a sentence that a Word document will not read, and shows nothing of it', async () => {
+    openDocument({
+      [DOCUMENT_PATH]: okBytes(new Uint8Array([80, 75, 1, 2, 3]), DOCUMENT_MEDIA_TYPE),
+    });
+    const problem = await screen.findByTestId('file-inside-problem');
+    expect(problem).toHaveTextContent(
+      'This file could not be read back, so its text cannot be shown.',
+    );
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 

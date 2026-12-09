@@ -22,7 +22,13 @@ import type {
   ReportPackageRun,
   ReportPackageState,
 } from '@pb/contracts';
-import { BASIS_WORDS, LABEL_WORDS, MARK_DATE_PLACEHOLDER, STALE_FOOTNOTE } from '@pb/report-engine';
+import {
+  BASIS_WORDS,
+  contentVehicles,
+  LABEL_WORDS,
+  MARK_DATE_PLACEHOLDER,
+  STALE_FOOTNOTE,
+} from '@pb/report-engine';
 import type { QaRule } from '@pb/report-engine';
 import { reportingPackageMachine } from '@pb/workflows';
 import type { ReportingPackageCommand } from '@pb/workflows';
@@ -495,6 +501,23 @@ export const FILE_FORMAT_WORDS: Readonly<Record<ReportPackageFile['format'], str
   pdf: 'PDF',
   docx: 'Word document',
 };
+
+/**
+ * The vehicle a file of one vehicle is for, by the name the package's own content gives it: the
+ * file names the vehicle by its place among the content's vehicles (contentVehicles of
+ * @pb/report-engine, the rule the file was made by). Null for a file of the whole package. Where
+ * the content names no vehicle at that place, the place stands in, never a guessed name.
+ */
+export function fileVehicleName(
+  content: { lines: readonly { ref: string }[]; names?: ReportPackageContent['names'] } | null,
+  vehicleRef: string | null,
+): string | null {
+  if (vehicleRef === null) return null;
+  const names = content?.names;
+  const vehicles =
+    content === null || names === undefined ? [] : contentVehicles({ lines: content.lines, names });
+  return vehicles.find((v) => v.ref === vehicleRef)?.name ?? `Vehicle ${vehicleRef}`;
+}
 
 /** Why a package has no file and can have none as it stands, one sentence for each reason. */
 export const FILE_REFUSAL_WORDS: Readonly<Record<ReportFileRefusal, string>> = {

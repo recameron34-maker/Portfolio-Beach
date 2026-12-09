@@ -28,6 +28,7 @@
     { "path": "../../packages/calc" },
     { "path": "../../packages/contracts" },
     { "path": "../../packages/db" },
+    { "path": "../../packages/docx" },
     { "path": "../../packages/pdf" },
     { "path": "../../packages/report-engine" },
     { "path": "../../packages/validation" },

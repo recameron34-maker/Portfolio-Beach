@@ -17,13 +17,16 @@ export interface ContentVehicle {
 }
 
 /** The vehicle a line of a content is in, or null when the content does not name the line. */
-function vehicleOf(content: FileContent, ref: string): string | null {
+function vehicleOf(content: Pick<FileContent, 'names'>, ref: string): string | null {
   const lines = content.names.lines;
   return Object.hasOwn(lines, ref) ? (lines[ref]?.vehicle ?? null) : null;
 }
 
 /** The vehicles of a content, in the order its lines first name them, numbered from 1. */
-export function contentVehicles(content: FileContent): ContentVehicle[] {
+export function contentVehicles(content: {
+  lines: readonly { ref: string }[];
+  names: FileContent['names'];
+}): ContentVehicle[] {
   const names: string[] = [];
   for (const line of content.lines) {
     const name = vehicleOf(content, line.ref);

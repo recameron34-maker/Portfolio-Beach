@@ -419,10 +419,13 @@ test('the packages journey: a failing package is started, overridden with a reas
 
   /* ---- The file of the approval: the Files card, the download read back, Look inside ---- */
   const file = approved.files[0];
-  if (approved.files.length !== 1 || file === undefined)
-    throw new Error('an approved gross package has one file');
-  const fileRow = page.getByTestId('package-files').getByTestId('package-file');
-  await expect(fileRow).toHaveCount(1);
+  if (approved.files.length < 2 || file?.vehicleRef !== null)
+    throw new Error('an approved gross package has its workbook, then a document for each vehicle');
+  // The workbook is listed first; a Word document for each vehicle follows it.
+  const fileRows = page.getByTestId('package-files').getByTestId('package-file');
+  await expect(fileRows).toHaveCount(approved.files.length);
+  await expect(fileRows.nth(1)).toContainText('Word document');
+  const fileRow = fileRows.first();
   await expect(fileRow).toContainText(file.title);
   await expect(fileRow).toContainText('Excel workbook');
   await expect(fileRow).toContainText(`${new Intl.NumberFormat('en-US').format(file.bytes)} bytes`);

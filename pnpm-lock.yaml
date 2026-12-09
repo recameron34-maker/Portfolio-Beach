@@ -171,6 +171,9 @@ importers:
       '@pb/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@pb/docx':
+        specifier: workspace:*
+        version: link:../../packages/docx
       '@pb/pdf':
         specifier: workspace:*
         version: link:../../packages/pdf

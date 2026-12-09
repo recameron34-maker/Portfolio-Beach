@@ -42,6 +42,7 @@ import {
   watchlist,
   weeklyReport,
   PDF_MEDIA_TYPE,
+  DOCUMENT_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
 } from '@pb/contracts';
 import type {
@@ -49,6 +50,7 @@ import type {
   ExpectedDocumentStatus,
   ProblemDetails,
   ReportFile,
+  ReportPackageFile,
 } from '@pb/contracts';
 import { api, ApiError } from '../api/client.js';
 import { retryUnlessUnavailable } from '../lib/unavailable.js';
@@ -351,13 +353,22 @@ export async function fetchMonitoringExport(filters: MonitoringBoardFilters = {}
 
 /**
  * GET /api/v1/report-packages/{id}/files/{code}: the kept file of a package's approval, as the
- * bytes it was made of (decision 0031, D11). 404 for a package, a file or a position that is not
- * the reader's.
+ * bytes it was made of (decision 0031, D11). A file of one vehicle is asked for with the
+ * vehicle's place in the query. 404 for a package, a file or a position that is not the
+ * reader's.
  */
-export async function fetchPackageFile(id: string, code: string): Promise<Uint8Array> {
+export async function fetchPackageFile(
+  id: string,
+  file: Pick<ReportPackageFile, 'code' | 'format' | 'vehicleRef'>,
+): Promise<Uint8Array> {
+  // The query of the contract (reportPackageFileQuery): the vehicle, for a file of one.
+  const query =
+    file.vehicleRef === null
+      ? ''
+      : `?${new URLSearchParams({ vehicle: file.vehicleRef }).toString()}`;
   const res = await fetchRaw(
-    `/api/v1/report-packages/${encodeURIComponent(id)}/files/${encodeURIComponent(code)}`,
-    WORKBOOK_MEDIA_TYPE,
+    `/api/v1/report-packages/${encodeURIComponent(id)}/files/${encodeURIComponent(file.code)}${query}`,
+    file.format === 'docx' ? DOCUMENT_MEDIA_TYPE : WORKBOOK_MEDIA_TYPE,
   );
   return reportFileBytes.parse(new Uint8Array(await res.arrayBuffer()));
 }

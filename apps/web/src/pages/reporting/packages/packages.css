@@ -232,6 +232,39 @@
   fill: var(--pb-text);
   font-family: var(--pb-font-ui);
 }
+/* A Word document as the file holds it: its title and section headings in the page's own type,
+   a step under the card's heading, and its tables at their own width with the blocks spaced by
+   the page, never by the file's empty paragraphs. */
+.pb-pkg-doc > * + * {
+  margin-top: var(--pb-space-3);
+}
+.pb-pkg-doc-title,
+.pb-pkg-doc-heading1,
+.pb-pkg-doc-heading2 {
+  margin-bottom: 0;
+  font-weight: 600;
+  color: var(--pb-text);
+}
+.pb-pkg-doc-title {
+  font-size: var(--pb-text-xl);
+  line-height: var(--pb-text-xl-lh);
+}
+.pb-pkg-doc-heading1 {
+  font-size: var(--pb-text-lg);
+  line-height: var(--pb-text-lg-lh);
+}
+.pb-pkg-doc-heading2 {
+  font-size: var(--pb-text-md);
+  line-height: var(--pb-text-md-lh);
+}
+.pb-pkg-doc-text {
+  max-width: 78ch;
+  margin-bottom: 0;
+}
+.pb-table.pb-pkg-doc-table td,
+.pb-table.pb-pkg-doc-table th {
+  white-space: nowrap;
+}
 /* A sheet as the file stores it: the row numbers and column letters read as a grid's own frame. */
 .pb-table.pb-pkg-grid th {
   color: var(--pb-muted);
