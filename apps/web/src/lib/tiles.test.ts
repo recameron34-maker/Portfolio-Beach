@@ -33,7 +33,13 @@ describe('even rows of tiles', () => {
 });
 
 describe('balanceTiles', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  // Each grid is put in the document, as a mounted grid is: from jsdom 31, as in a browser, an
+  // element outside a document has no computed style, so --pb-tile-min would read empty. jsdom 31
+  // also reads the zero of minmax back as 0px, as browsers do, so the columns match either form.
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
 
   it('does nothing without ResizeObserver, so the CSS columns stand', () => {
     vi.stubGlobal('ResizeObserver', undefined);
@@ -57,6 +63,7 @@ describe('balanceTiles', () => {
       },
     );
     const grid = document.createElement('div');
+    document.body.append(grid);
     grid.style.setProperty('--pb-tile-min', '172px');
     grid.style.columnGap = '12px';
     Object.defineProperty(grid, 'clientWidth', { value: 996 });
@@ -64,7 +71,7 @@ describe('balanceTiles', () => {
     const cleanup = balanceTiles(grid);
     expect(observed).toEqual([grid]);
     // 996px fits five 172px tiles with 12px gaps; eight tiles go 4 + 4.
-    expect(grid.style.gridTemplateColumns).toBe('repeat(4, minmax(0, 1fr))');
+    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(4, minmax\(0(?:px)?, 1fr\)\)$/);
     cleanup?.();
     expect(disconnect).toHaveBeenCalled();
   });
@@ -81,6 +88,7 @@ describe('balanceTiles', () => {
       },
     );
     const grid = document.createElement('div');
+    document.body.append(grid);
     grid.style.setProperty('--pb-tile-min', '172px');
     grid.style.columnGap = '12px';
     // 358px fits two 172px tiles with one 12px gap; five tiles go 2 + 2 + 1.
@@ -88,12 +96,12 @@ describe('balanceTiles', () => {
     const tiles = Array.from({ length: 5 }, () => document.createElement('div'));
     grid.append(...tiles);
     balanceTiles(grid);
-    expect(grid.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))');
+    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(2, minmax\(0(?:px)?, 1fr\)\)$/);
     expect(tiles.map((t) => t.style.gridColumn)).toEqual(['', '', '', '', '1 / -1']);
     // Wide enough for 3 + 2 the last row holds two tiles, and nothing stretches.
     Object.defineProperty(grid, 'clientWidth', { value: 540, configurable: true });
     balanceTiles(grid);
-    expect(grid.style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))');
+    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(3, minmax\(0(?:px)?, 1fr\)\)$/);
     expect(tiles.every((t) => t.style.gridColumn === '')).toBe(true);
   });
 });

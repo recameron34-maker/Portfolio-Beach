@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest';
+import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
+import {
+  fitFlagApplies,
+  fundFitFlags,
+  DILIGENCE_TASK_TITLE_MAX,
+  icConditionTasks,
+  opportunityMatches,
+} from './controls-pipeline.js';
+
+const CO_INVEST = 'deal_type.co_invest_equity';
+const FLOORS = { fund_relationship: '0', size_fit: '0', sector_room: '10' } as const;
+
+const measure = (key: string, score: string | null) => ({ key, score });
+
+describe('the fund-fit flag (docs/08 section 8, decision 0033)', () => {
+  it('flags a measure whose score is at or below its configured floor, in the order answered', () => {
+    expect(
+      fundFitFlags(
+        [
+          measure('fund_relationship', '0.0000000000'),
+          measure('sector_room', '10'),
+          measure('size_fit', '0'),
+        ],
+        FLOORS,
+        CO_INVEST,
+      ),
+    ).toEqual(['fund_relationship', 'sector_room', 'size_fit']);
+  });
+
+  it('raises nothing for a score above its floor', () => {
+    expect(
+      fundFitFlags(
+        [
+          measure('fund_relationship', '60'),
+          measure('sector_room', '10.0000000001'),
+          measure('size_fit', '0.0000000001'),
+        ],
+        FLOORS,
+        CO_INVEST,
+      ),
+    ).toEqual([]);
+  });
+
+  it('never flags a measure with no score: a missing input is not a finding', () => {
+    expect(
+      fundFitFlags([measure('size_fit', null), measure('sector_room', null)], FLOORS, CO_INVEST),
+    ).toEqual([]);
+  });
+
+  it('never flags a measure configuration gives no floor', () => {
+    expect(fundFitFlags([measure('sponsor_room', '0')], FLOORS, CO_INVEST)).toEqual([]);
+    expect(fundFitFlags([measure('fund_relationship', '0')], {}, CO_INVEST)).toEqual([]);
+  });
+
+  it('does not read the fund relationship of a fund commitment deal: the deal is the commitment', () => {
+    expect(
+      fundFitFlags(
+        [measure('fund_relationship', '0'), measure('size_fit', '0')],
+        FLOORS,
+        FUND_COMMITMENT_DEAL_TYPE,
+      ),
+    ).toEqual(['size_fit']);
+  });
+
+  it('applies to a deal in flight and to no settled one', () => {
+    for (const stage of ['Sourced', 'Screening', 'Prescreen', 'Diligence', 'IC', 'Approved'])
+      expect(fitFlagApplies(stage), stage).toBe(true);
+    expect(fitFlagApplies('Closing')).toBe(true);
+    expect(fitFlagApplies('Closed')).toBe(false);
+    expect(fitFlagApplies('Passed')).toBe(false);
+  });
+});
+
+describe('searching the pipeline list (the pass log, decision 0033)', () => {
+  const row = {
+    name: 'Project Kittiwake',
+    companyName: 'Saltmarsh Freight Group',
+    sponsor: { id: 's-1' },
+    passReasonCode: 'pass_reason.valuation',
+    stageEnteredOn: '2025-04-12',
+  };
+
+  it('matches everything when nothing is asked', () => {
+    expect(opportunityMatches(row, {})).toBe(true);
+  });
+
+  it('finds the text anywhere in the deal name or the company name, whatever the case', () => {
+    expect(opportunityMatches(row, { q: 'kitti' })).toBe(true);
+    expect(opportunityMatches(row, { q: 'FREIGHT' })).toBe(true);
+    expect(opportunityMatches(row, { q: 'Project Kittiwake' })).toBe(true);
+    expect(opportunityMatches(row, { q: 'heron' })).toBe(false);
+  });
+
+  it('reads the text as text: a wildcard character is a character', () => {
+    expect(opportunityMatches(row, { q: '%' })).toBe(false);
+    expect(opportunityMatches(row, { q: '_' })).toBe(false);
+    expect(opportunityMatches({ ...row, name: '100% Kelp' }, { q: '0%' })).toBe(true);
+  });
+
+  it('matches the sponsor and the pass reason exactly', () => {
+    expect(opportunityMatches(row, { sponsorId: 's-1' })).toBe(true);
+    expect(opportunityMatches(row, { sponsorId: 's-2' })).toBe(false);
+    expect(opportunityMatches(row, { passReasonCode: 'pass_reason.valuation' })).toBe(true);
+    expect(opportunityMatches(row, { passReasonCode: 'pass_reason.sector' })).toBe(false);
+    expect(
+      opportunityMatches(
+        { ...row, passReasonCode: null },
+        { passReasonCode: 'pass_reason.sector' },
+      ),
+    ).toBe(false);
+  });
+
+  it('takes the day the stage was entered within the range, both ends included', () => {
+    expect(opportunityMatches(row, { enteredFrom: '2025-04-12', enteredTo: '2025-04-12' })).toBe(
+      true,
+    );
+    expect(opportunityMatches(row, { enteredFrom: '2025-04-13' })).toBe(false);
+    expect(opportunityMatches(row, { enteredTo: '2025-04-11' })).toBe(false);
+    expect(opportunityMatches(row, { enteredFrom: '2025-01-01' })).toBe(true);
+    // A range that ends before it starts holds no day.
+    expect(opportunityMatches(row, { enteredFrom: '2025-05-01', enteredTo: '2025-04-01' })).toBe(
+      false,
+    );
+  });
+
+  it('needs every filter asked for to hold', () => {
+    expect(opportunityMatches(row, { q: 'kitti', sponsorId: 's-1', enteredTo: '2025-12-31' })).toBe(
+      true,
+    );
+    expect(opportunityMatches(row, { q: 'kitti', sponsorId: 's-2' })).toBe(false);
+  });
+});
+
+describe('IC conditions become diligence tasks (docs/04 M7, decision 0033)', () => {
+  const config = { workstream: 'diligence_workstream.legal', titlePrefix: 'IC condition: ' };
+  const approved = (conditions: string[]) => ({ decision: 'approved', conditions });
+
+  it('makes one task of each condition of an approval, in the order given', () => {
+    expect(
+      icConditionTasks(approved(['Side letter agreed', 'Key person terms confirmed']), [], config),
+    ).toEqual([
+      { condition: 0, title: 'IC condition: Side letter agreed' },
+      { condition: 1, title: 'IC condition: Key person terms confirmed' },
+    ]);
+  });
+
+  it('keeps a task title within the bound the task contract sets, cutting a long condition there', () => {
+    const room = DILIGENCE_TASK_TITLE_MAX - config.titlePrefix.length;
+    const fits = 'a'.repeat(room);
+    const long = 'b'.repeat(500);
+    const made = icConditionTasks(approved([fits, long]), [], config);
+    // At the edge the title is the whole condition; one character more and it is cut.
+    expect(made[0]).toEqual({ condition: 0, title: `${config.titlePrefix}${fits}` });
+    expect(made[0]!.title).toHaveLength(DILIGENCE_TASK_TITLE_MAX);
+    expect(made[1]!.title).toHaveLength(DILIGENCE_TASK_TITLE_MAX);
+    expect(made[1]!.title).toBe(`${config.titlePrefix}${'b'.repeat(room - 3)}...`);
+    // The same long condition again is the same title, so it is still made once only.
+    expect(icConditionTasks(approved([long]), [made[1]!.title], config)).toEqual([]);
+  });
+
+  it('makes none of a decision that is not an approval, whatever it lists', () => {
+    for (const decision of ['declined', 'deferred'])
+      expect(
+        icConditionTasks({ decision, conditions: ['Side letter agreed'] }, [], config),
+      ).toEqual([]);
+    expect(icConditionTasks(approved([]), [], config)).toEqual([]);
+  });
+
+  it('makes a condition once only: not again when a task of the deal already carries it, and not twice from one list', () => {
+    expect(
+      icConditionTasks(
+        approved(['Side letter agreed', 'Tax opinion received', ' Side letter agreed ']),
+        ['Quality of earnings review', 'IC condition: Side letter agreed'],
+        config,
+      ),
+    ).toEqual([{ condition: 1, title: 'IC condition: Tax opinion received' }]);
+    expect(icConditionTasks(approved(['Same', 'Same']), [], config)).toEqual([
+      { condition: 0, title: 'IC condition: Same' },
+    ]);
+  });
+
+  it('drops a condition of spaces only', () => {
+    expect(icConditionTasks(approved(['   ']), [], config)).toEqual([]);
+  });
+});

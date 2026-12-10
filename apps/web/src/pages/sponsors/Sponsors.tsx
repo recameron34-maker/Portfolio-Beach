@@ -38,6 +38,7 @@ import {
   sponsorCountLabel,
   tierTone,
 } from './sponsor-ui.js';
+import { SponsorRelationships } from './Relationships.js';
 import './sponsors.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -108,7 +109,7 @@ export function SponsorsPage(): ReactNode {
               </span>
             ) : null}
             <span>Funds, positions and commitments by sponsor</span>
-            <span>Contacts and interactions are not built yet</span>
+            <span>Contacts and interactions on each sponsor&apos;s page</span>
           </span>
         }
         actions={
@@ -496,7 +497,7 @@ function SponsorUnavailable({ error }: { error: Error }): ReactNode {
 
 /**
  * Sponsor 360 (docs/04 M6): the sponsor's figures, then its funds, our positions with the NAV of
- * each, and our commitments; contacts and interactions follow in Phase 5.
+ * each, our commitments, and its contacts with the interactions captured with them.
  */
 export function SponsorDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/sponsors/$id' });
@@ -532,13 +533,7 @@ export function SponsorDetailPage(): ReactNode {
       <PositionsCard sponsor={s} />
       {s.positions.length > 0 ? <ExposureCard sponsor={s} /> : null}
       <CommitmentsCard sponsor={s} />
-      <Card testId="sponsor-relationship">
-        <SectionHeader>Contacts and interactions</SectionHeader>
-        <EmptyLine>
-          Not built yet. This section will hold contacts, the relationship score, warm paths,
-          coverage and AGM notes.
-        </EmptyLine>
-      </Card>
+      <SponsorRelationships sponsorId={s.id} />
       <p className="pb-note" data-testid="sponsor-calc-version">
         Figures use calculation rules version {s.calcVersion}.
       </p>

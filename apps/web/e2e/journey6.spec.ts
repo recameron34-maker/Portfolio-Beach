@@ -127,6 +127,17 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     .getByTestId('pipeline-column-Sourced')
     .getByTestId(`opportunity-card-${sourcedId}`);
   await expect(card).toContainText(deal.companyName);
+  // A deal whose fit sits at a floor says so on its card, as a draft (decision 0033), and the pass
+  // log under the board is searched through the route: by a name nobody has, then cleared.
+  await expect(page.getByTestId('pipeline-board').getByTestId('fit-flag').first()).toContainText(
+    'Draft fit flag:',
+  );
+  const passLog = page.getByTestId('pass-log');
+  await expect(passLog.getByRole('table', { name: 'Pass log' })).toBeVisible();
+  await passLog.getByLabel('Deal or company').fill('no deal is called this');
+  await expect(passLog.getByTestId('pass-log-empty')).toBeVisible();
+  await passLog.getByRole('button', { name: 'Clear search' }).click();
+  await expect(passLog.getByRole('table', { name: 'Pass log' })).toBeVisible();
   await card.getByRole('link', { name: deal.name }).click();
   await expect(page).toHaveURL(new RegExp(`/pipeline/${sourcedId}$`));
   const banner = page.getByTestId('opportunity-banner');
@@ -217,6 +228,10 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   );
   await expect(page.getByTestId('ic-decisions')).toContainText('Approved');
   await expect(page.getByTestId('opportunity-gates')).toContainText('An IC decision is recorded.');
+  // The condition of the approval is now an open diligence task of the deal (decision 0033).
+  await expect(page.getByTestId('diligence-tasks')).toContainText(
+    'IC condition: Confirmatory legal review complete before signing',
+  );
   await advance(page, 'Approved');
 
   // Approved > Closing: the deal team opens the closing with the close date and the commitment
@@ -485,6 +500,7 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
       .getByTestId('diligence-tasks')
       .getByRole('table', { name: 'Diligence tasks' })
       .getByRole('row'),
-  ).toHaveCount(tasks.length + 1);
+    // The header, the template tasks and the one task the IC condition became.
+  ).toHaveCount(tasks.length + 2);
   await expect(page.getByTestId('ic-decisions')).toContainText('Approved');
 });

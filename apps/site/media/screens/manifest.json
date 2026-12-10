@@ -12,23 +12,23 @@
       "height": 900,
       "file": "home.webp",
       "file2x": "home-2x.webp",
-      "bytes": 94182,
-      "bytes2x": 185862,
+      "bytes": 94204,
+      "bytes2x": 186174,
       "smaller": [
         {
           "width": 720,
           "file": "home-720.webp",
-          "bytes": 32578
+          "bytes": 32884
         },
         {
           "width": 960,
           "file": "home-960.webp",
-          "bytes": 48490
+          "bytes": 49124
         },
         {
           "width": 1200,
           "file": "home-1200.webp",
-          "bytes": 69548
+          "bytes": 69590
         }
       ]
     },
@@ -38,8 +38,8 @@
       "height": 900,
       "file": "one-pager.webp",
       "file2x": "one-pager-2x.webp",
-      "bytes": 56414,
-      "bytes2x": 109506
+      "bytes": 55564,
+      "bytes2x": 109776
     },
     {
       "name": "performance",
@@ -47,8 +47,8 @@
       "height": 900,
       "file": "performance.webp",
       "file2x": "performance-2x.webp",
-      "bytes": 75344,
-      "bytes2x": 146596
+      "bytes": 75416,
+      "bytes2x": 146858
     },
     {
       "name": "deal-value-creation",
@@ -56,8 +56,8 @@
       "height": 900,
       "file": "deal-value-creation.webp",
       "file2x": "deal-value-creation-2x.webp",
-      "bytes": 85484,
-      "bytes2x": 162260
+      "bytes": 85572,
+      "bytes2x": 162524
     },
     {
       "name": "base-case",
@@ -65,8 +65,8 @@
       "height": 900,
       "file": "base-case.webp",
       "file2x": "base-case-2x.webp",
-      "bytes": 75492,
-      "bytes2x": 143964
+      "bytes": 73572,
+      "bytes2x": 143396
     },
     {
       "name": "analytics",
@@ -74,8 +74,8 @@
       "height": 900,
       "file": "analytics.webp",
       "file2x": "analytics-2x.webp",
-      "bytes": 70298,
-      "bytes2x": 138038
+      "bytes": 70274,
+      "bytes2x": 138312
     },
     {
       "name": "analytics-performance",
@@ -83,8 +83,8 @@
       "height": 900,
       "file": "analytics-performance.webp",
       "file2x": "analytics-performance-2x.webp",
-      "bytes": 64418,
-      "bytes2x": 120426
+      "bytes": 63352,
+      "bytes2x": 120690
     },
     {
       "name": "analytics-credit",
@@ -92,8 +92,8 @@
       "height": 900,
       "file": "analytics-credit.webp",
       "file2x": "analytics-credit-2x.webp",
-      "bytes": 79574,
-      "bytes2x": 151264
+      "bytes": 78316,
+      "bytes2x": 151536
     },
     {
       "name": "analytics-realizations",
@@ -101,8 +101,8 @@
       "height": 900,
       "file": "analytics-realizations.webp",
       "file2x": "analytics-realizations-2x.webp",
-      "bytes": 68448,
-      "bytes2x": 132874
+      "bytes": 68458,
+      "bytes2x": 133166
     },
     {
       "name": "value-creation",
@@ -110,8 +110,8 @@
       "height": 900,
       "file": "value-creation.webp",
       "file2x": "value-creation-2x.webp",
-      "bytes": 80368,
-      "bytes2x": 154684
+      "bytes": 80372,
+      "bytes2x": 154942
     },
     {
       "name": "entry-metrics",
@@ -119,8 +119,8 @@
       "height": 900,
       "file": "entry-metrics.webp",
       "file2x": "entry-metrics-2x.webp",
-      "bytes": 74714,
-      "bytes2x": 148400
+      "bytes": 74734,
+      "bytes2x": 148572
     },
     {
       "name": "map",
@@ -128,8 +128,8 @@
       "height": 900,
       "file": "map.webp",
       "file2x": "map-2x.webp",
-      "bytes": 71098,
-      "bytes2x": 134654
+      "bytes": 71114,
+      "bytes2x": 134914
     },
     {
       "name": "intake",
@@ -137,8 +137,8 @@
       "height": 900,
       "file": "intake.webp",
       "file2x": "intake-2x.webp",
-      "bytes": 83784,
-      "bytes2x": 162672
+      "bytes": 83758,
+      "bytes2x": 162904
     },
     {
       "name": "extraction",
@@ -146,8 +146,8 @@
       "height": 900,
       "file": "extraction.webp",
       "file2x": "extraction-2x.webp",
-      "bytes": 57090,
-      "bytes2x": 112974
+      "bytes": 57128,
+      "bytes2x": 113296
     },
     {
       "name": "monitoring",
@@ -155,8 +155,8 @@
       "height": 900,
       "file": "monitoring.webp",
       "file2x": "monitoring-2x.webp",
-      "bytes": 105978,
-      "bytes2x": 202858
+      "bytes": 108852,
+      "bytes2x": 208570
     },
     {
       "name": "valuation-lock",
@@ -164,8 +164,8 @@
       "height": 900,
       "file": "valuation-lock.webp",
       "file2x": "valuation-lock-2x.webp",
-      "bytes": 83656,
-      "bytes2x": 160902
+      "bytes": 88008,
+      "bytes2x": 170814
     },
     {
       "name": "capital-notice",
@@ -173,8 +173,8 @@
       "height": 900,
       "file": "capital-notice.webp",
       "file2x": "capital-notice-2x.webp",
-      "bytes": 81042,
-      "bytes2x": 158336
+      "bytes": 81020,
+      "bytes2x": 158640
     },
     {
       "name": "closing",
@@ -182,8 +182,8 @@
       "height": 900,
       "file": "closing.webp",
       "file2x": "closing-2x.webp",
-      "bytes": 77228,
-      "bytes2x": 151550
+      "bytes": 77352,
+      "bytes2x": 151852
     },
     {
       "name": "pipeline",
@@ -191,8 +191,8 @@
       "height": 900,
       "file": "pipeline.webp",
       "file2x": "pipeline-2x.webp",
-      "bytes": 111922,
-      "bytes2x": 218560
+      "bytes": 111904,
+      "bytes2x": 218840
     },
     {
       "name": "deal-fit",
@@ -200,8 +200,8 @@
       "height": 900,
       "file": "deal-fit.webp",
       "file2x": "deal-fit-2x.webp",
-      "bytes": 88496,
-      "bytes2x": 178662
+      "bytes": 88576,
+      "bytes2x": 178912
     },
     {
       "name": "allocations-viewer",
@@ -209,8 +209,8 @@
       "height": 900,
       "file": "allocations-viewer.webp",
       "file2x": "allocations-viewer-2x.webp",
-      "bytes": 86566,
-      "bytes2x": 165232
+      "bytes": 86598,
+      "bytes2x": 165488
     },
     {
       "name": "package",
@@ -218,8 +218,8 @@
       "height": 900,
       "file": "package.webp",
       "file2x": "package-2x.webp",
-      "bytes": 85880,
-      "bytes2x": 163118
+      "bytes": 85900,
+      "bytes2x": 163346
     },
     {
       "name": "valuation-suggestions",
@@ -227,8 +227,8 @@
       "height": 900,
       "file": "valuation-suggestions.webp",
       "file2x": "valuation-suggestions-2x.webp",
-      "bytes": 74200,
-      "bytes2x": 147572
+      "bytes": 74274,
+      "bytes2x": 147846
     }
   ]
 }

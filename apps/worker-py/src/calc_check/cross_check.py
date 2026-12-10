@@ -13,7 +13,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, cast
 
-from calc_check import CTX, credit, fit, fund, marks, multiples, pme, rollup
+from calc_check import CTX, credit, fit, fund, marks, multiples, pacing, pme, rollup
 from calc_check import attribution as attr
 from calc_check import bridge as vc
 from calc_check import suggestion as sg
@@ -199,6 +199,11 @@ def check_case(case: dict[str, Any]) -> list[str]:
         moved = fund.reported_change(inp["current"], inp["prior"])
         problems.extend(uw.differences(moved, ts["change"], "change"))
         problems.extend(uw.differences(fund.net_value_change(inp["net"]), ts["net"], "net"))
+    elif kind == "pacing":
+        paced = pacing.pacing_by_vintage(inp["pacing"])
+        problems.extend(uw.differences(paced, ts["pacing"], "pacing"))
+        exposed = pacing.exposure_against_ranges(inp["lines"], inp["ranges"])
+        problems.extend(uw.differences(exposed, ts["exposure"], "exposure"))
     else:
         problems.append(f"unknown kind {kind}")
     return problems

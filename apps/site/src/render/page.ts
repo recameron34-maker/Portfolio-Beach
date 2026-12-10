@@ -13,18 +13,13 @@ import {
   TOUR,
   VIDEOS,
 } from '../content/site.js';
-import type { Feature, RoadmapStatus } from '../content/site.js';
+import type { Feature } from '../content/site.js';
 import { html } from './html.js';
 import type { Markup } from './html.js';
-import { icon, isIconName } from './icons.js';
+import { icon } from './icons.js';
 import { lengthText, sizeText } from './media.js';
 import type { Brochure, DemoVideo, Media } from './media.js';
 import { mark } from './mark.js';
-
-function namedIcon(name: string, size = 24): Markup {
-  if (!isIconName(name)) throw new Error(`the site has no icon named ${name}`);
-  return icon(name, size);
-}
 
 /** Keeps a hyphenated term on one line: a break after its hyphen reads badly ("SHA-" then "256"). */
 function unbroken(text: string, term: string): Markup {
@@ -56,6 +51,35 @@ function demoLink(href: string, label: string, classes: string, withArrow: boole
 
 function eyebrow(text: string): Markup {
   return html`<p class="eyebrow">${text}</p>`;
+}
+
+/**
+ * A quiet table of two columns, as the tool sets one: a name, and what is said about it. Every
+ * part also names its role, because on a phone each row stacks, and a browser may drop the role
+ * of a table part whose display a stylesheet changes.
+ */
+function ledger(
+  label: string,
+  columns: readonly [string, string],
+  rows: readonly { name: string; text: string }[],
+): Markup {
+  return html`<table class="ledger" role="table" aria-label="${label}">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th role="columnheader" scope="col">${columns[0]}</th>
+        <th role="columnheader" scope="col">${columns[1]}</th>
+      </tr>
+    </thead>
+    <tbody role="rowgroup">
+      ${rows.map(
+        (row) =>
+          html`<tr role="row">
+            <th role="rowheader" scope="row">${row.name}</th>
+            <td role="cell">${row.text}</td>
+          </tr>`,
+      )}
+    </tbody>
+  </table>`;
 }
 
 /**
@@ -103,7 +127,7 @@ function screenshot(
 function header(demoHref: string | null): Markup {
   return html`<header class="site-header" data-header>
     <div class="container site-header-inner">
-      <a class="wordmark" href="#top">${mark()}<span>${SITE.name}</span></a>
+      <a class="wordmark" href="#top">${mark(24, 'header')}<span>${SITE.name}</span></a>
       <button
         class="icon-button menu-toggle"
         type="button"
@@ -132,7 +156,11 @@ function header(demoHref: string | null): Markup {
   </header>`;
 }
 
-/** The opening: the name, what it is, the two actions, then the product itself in a plain frame. */
+/**
+ * The opening, in one centred column: the notice, the name, what it is, the two actions and the
+ * note. Then the product itself in a plain frame, standing on a band of panel grey that starts
+ * behind it.
+ */
 function hero(media: Media, demoHref: string | null): Markup {
   const shot = OVERVIEW.heroShot;
   return html`<section class="hero" id="top" aria-labelledby="hero-title">
@@ -148,7 +176,9 @@ function hero(media: Media, demoHref: string | null): Markup {
         <a class="button button-quiet" href="#videos">${icon('play', 18)}${HERO.secondary}</a>
       </div>
       <p class="hero-note">${HERO.note}</p>
-      <figure class="lead-shot" data-reveal>
+    </div>
+    <div class="hero-band">
+      <figure class="container lead-shot" data-reveal>
         ${screenshot(media, shot.name, shot.alt, {
           sizes: '(min-width: 1240px) 1180px, 94vw',
           eager: true,
@@ -175,34 +205,24 @@ function overview(): Markup {
 
       <div class="together" data-reveal>
         <h3 class="visually-hidden">${together.title}</h3>
-        <div class="together-from">
+        <div class="together-list">
           <p class="together-label">${together.fromLabel}</p>
-          <ul class="scatter">
+          <ul class="points">
             ${together.from.map((item) => html`<li>${item}</li>`)}
           </ul>
         </div>
-        <div class="together-arrow" aria-hidden="true">${icon('arrow', 28)}</div>
-        <div class="together-to">
+        <div class="together-list">
           <p class="together-label">${together.toLabel}</p>
-          <ul class="ticks">
-            ${together.to.map((item) => html`<li>${icon('check', 18)}<span>${item}</span></li>`)}
+          <ul class="points">
+            ${together.to.map((item) => html`<li>${item}</li>`)}
           </ul>
         </div>
-        <p class="together-boundary">${together.boundary}</p>
+        <p class="notice">${together.boundary}</p>
       </div>
 
       <div class="subsection" data-reveal>
         <h3 class="subhead">${roles.title}</h3>
-        <ul class="roles">
-          ${roles.items.map(
-            (role) =>
-              html`<li class="role">
-                <span class="role-icon">${namedIcon(role.icon)}</span>
-                <h4>${role.name}</h4>
-                <p>${role.text}</p>
-              </li>`,
-          )}
-        </ul>
+        ${ledger(roles.title, roles.columns, roles.items)}
         <p class="fine">${roles.also}</p>
       </div>
 
@@ -268,8 +288,6 @@ function feature(media: Media, item: Feature, index: number): Markup {
   </article>`;
 }
 
-const inProgress = (status: RoadmapStatus): boolean => status === 'In progress';
-
 function tour(media: Media): Markup {
   const { roadmap } = TOUR;
   const features: readonly Feature[] = TOUR.features;
@@ -300,18 +318,7 @@ function tour(media: Media): Markup {
           <h3 class="subhead">${roadmap.title}</h3>
           <p>${roadmap.lead}</p>
         </div>
-        <ul class="roadmap-list">
-          ${roadmap.items.map(
-            (item) =>
-              html`<li>
-                <span class="status ${inProgress(item.status) ? 'status-progress' : ''}"
-                  >${item.status}</span
-                >
-                <h4>${item.name}</h4>
-                <p>${item.text}</p>
-              </li>`,
-          )}
-        </ul>
+        ${ledger(roadmap.title, roadmap.columns, roadmap.items)}
       </div>
     </div>
   </section>`;
@@ -333,13 +340,12 @@ function controls(): Markup {
         ${CONTROLS.items.map(
           (item) =>
             html`<li class="control" data-reveal>
-              <span class="control-icon">${namedIcon(item.icon)}</span>
               <h3>${item.name}</h3>
               <p>${item.text}</p>
             </li>`,
         )}
       </ul>
-      <p class="boundary" data-reveal>${CONTROLS.boundary}</p>
+      <p class="notice" data-reveal>${CONTROLS.boundary}</p>
     </div>
   </section>`;
 }
@@ -490,7 +496,7 @@ function demo(demoHref: string | null): Markup {
 function footer(): Markup {
   return html`<footer class="site-footer">
     <div class="container site-footer-inner">
-      <p class="wordmark wordmark-footer">${mark()}<span>${SITE.name}</span></p>
+      <p class="wordmark wordmark-footer">${mark(24, 'footer')}<span>${SITE.name}</span></p>
       <p class="footer-notice">${SITE.footer}</p>
     </div>
   </footer>`;

@@ -8,7 +8,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { bytea, standardColumns } from './columns.js';
 
 export const rpt = pgSchema('rpt');
 
@@ -53,7 +53,12 @@ export const reportingPackage = rpt.table('package', {
   correctionReason: text('correction_reason'),
   /** What changed between generations; never written into an output file. */
   changeLog: jsonb('change_log').notNull().default([]),
-  /** The snapshot the package shows (docs/08 section 7): null while Draft, an object after. */
+  /** Each send back to Draft (migration 0032): when, who, the state it left and the reason. */
+  sendBacks: jsonb('send_backs').notNull().default([]),
+  /**
+   * The snapshot the package shows (docs/08 section 7): null until its first generation, an
+   * object after, kept through a send back to Draft until the next generation replaces it.
+   */
   content: jsonb('content'),
   /** Why a begin NAV differs from the last released package, by position number. */
   tieOutExplanations: jsonb('tie_out_explanations').notNull().default({}),
@@ -74,5 +79,60 @@ export const qaResult = rpt.table('qa_result', {
   overrideReason: text('override_reason'),
   approverId: uuid('approver_id'),
   overriddenAt: timestamp('overridden_at', { withTimezone: true }),
+  ...standardColumns,
+});
+
+/**
+ * The kept file of an approved package (migration 0028, docs/18 section 18): made once by the
+ * system step of an approval, with the SHA-256 and the size of its own bytes, the content hash
+ * it was made from and the approval time it belongs to. Never updated or deleted.
+ */
+export const reportFile = rpt.table('report_file', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** The approved package the file belongs to; null on a file of a weekly issue. */
+  packageId: uuid('package_id'),
+  /** The weekly issue the file belongs to (the weekly issue migration); exactly one of the two is set. */
+  weeklyIssueId: uuid('weekly_issue_id'),
+  /** The template's code and version (config/report_templates.json). */
+  code: text('code').notNull(),
+  templateVersion: integer('template_version').notNull(),
+  format: text('format').notNull(),
+  /**
+   * The vehicle a file of one vehicle is for (migration 0031): its place among the vehicles of
+   * the content the file was made from, from 1, as digits. Null on a file of the whole package
+   * and on a file of a weekly issue.
+   */
+  vehicleRef: text('vehicle_ref'),
+  fileName: text('file_name').notNull(),
+  mediaType: text('media_type').notNull(),
+  byteSize: integer('byte_size').notNull(),
+  /** SHA-256 of the bytes, hex. */
+  sha256: text('sha256').notNull(),
+  /** The package's content hash the file was made from. */
+  contentHash: text('content_hash').notNull(),
+  bytes: bytea('bytes').notNull(),
+  /** The approval time of the package the file was made at, or the issue time of its issue. */
+  lockedAt: timestamp('locked_at', { withTimezone: true }).notNull(),
+  ...standardColumns,
+});
+
+/**
+ * An issue of the weekly report (the weekly issue migration, docs/18 section 23): the report as its issuer
+ * read it, with its hash and how many positions it holds of those on record. A second issue of
+ * a date is a new version. Never updated or deleted.
+ */
+export const weeklyIssue = rpt.table('weekly_issue', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  asOf: date('as_of').notNull(),
+  periodEnd: date('period_end').notNull(),
+  version: integer('version').notNull(),
+  /** The report, with every position it names under `lines`. */
+  content: jsonb('content').notNull(),
+  /** SHA-256 of the content's canonical JSON, hex. */
+  contentHash: text('content_hash').notNull(),
+  positionsHeld: integer('positions_held').notNull(),
+  positionsOnRecord: integer('positions_on_record').notNull(),
+  issuedBy: uuid('issued_by').notNull(),
+  issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
   ...standardColumns,
 });

@@ -21,6 +21,7 @@ import {
   entrySnapshot,
   entryStake,
   evToEbitda,
+  exposureAgainstRanges,
   gainByDriver,
   hasFlowBetween,
   heldMultipleMark,
@@ -39,6 +40,7 @@ import {
   navRollForward,
   netDebtToEbitda,
   netValueChange,
+  pacingByVintage,
   parRollForward,
   planHeadline,
   planMetrics,
@@ -72,6 +74,8 @@ import type {
   CashFlow,
   Decimal,
   DistributionPart,
+  ExposureLineInput,
+  ExposureRange,
   FundFlow,
   FundMark,
   HeldMultipleInput,
@@ -80,6 +84,7 @@ import type {
   NetValueChangeInput,
   OperatingFigures,
   OurReturns,
+  PacingInput,
   PaymentFrequency,
   PeriodRow,
   PlanFigures,
@@ -900,6 +905,38 @@ describe('golden fixtures', () => {
               tol,
             );
           });
+          break;
+        }
+        case 'pacing_and_exposure': {
+          const input = fx.input as {
+            pacing: PacingInput[];
+            exposure: { lines: ExposureLineInput[]; ranges: Record<string, ExposureRange> }[];
+            /** What each implementation must refuse, by the rule that refuses it. */
+            refused: (
+              | ({ rule: 'pacing' } & PacingInput)
+              | {
+                  rule: 'exposure';
+                  lines: ExposureLineInput[];
+                  ranges: Record<string, ExposureRange>;
+                }
+            )[];
+          };
+          // Each answer as it travels: the golden strings, to the letter.
+          expect(input.pacing.map((c) => pacingByVintage(c))).toEqual(fx.expected.pacing);
+          expect(input.exposure.map((c) => exposureAgainstRanges(c.lines, c.ranges))).toEqual(
+            fx.expected.exposure,
+          );
+          const codes = input.refused.map((c) => {
+            try {
+              if (c.rule === 'pacing') pacingByVintage(c);
+              else exposureAgainstRanges(c.lines, c.ranges);
+            } catch (error) {
+              if (error instanceof CalcError) return error.code;
+              throw error;
+            }
+            return null;
+          });
+          expect(codes).toEqual(fx.expected.refused);
           break;
         }
         case 'takahashi_alexander': {

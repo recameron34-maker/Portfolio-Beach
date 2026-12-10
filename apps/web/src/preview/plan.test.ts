@@ -28,8 +28,11 @@ import {
   meQuery,
   mockUsersQuery,
   monitoringBoardQuery,
+  pacingQuery,
   realizationOutlookQuery,
   reviewQueueQuery,
+  sponsorContactsQuery,
+  sponsorInteractionsQuery,
   sponsorQuery,
   sponsorsQuery,
   taxonomyQuery,
@@ -54,6 +57,7 @@ import {
   lookthroughRunsQuery,
 } from '../pages/lookthrough/lookthrough-queries.js';
 import { reportPackageQuery, reportPackagesQuery } from '../pages/reporting/packages/api.js';
+import { weeklyIssueQuery, weeklyIssuesQuery } from '../pages/reporting/weekly-issues.js';
 import { suggestionQuery, suggestionsQuery } from '../pages/valuations/suggestions-api.js';
 import { weeklyDropsQuery, weeklyFileQuery, weeklyFilesQuery } from '../pages/weekly/queries.js';
 import { getKey, isPublicPath, normalizeKey } from './keys.js';
@@ -206,6 +210,7 @@ describe('the recording plan', () => {
       watchlistQuery,
       weeklyReportQuery,
       commitmentsQuery,
+      pacingQuery,
       clientsQuery,
       sponsorsQuery,
       taxonomyQuery,
@@ -227,6 +232,8 @@ describe('the recording plan', () => {
       investmentValueCreationQuery(INV),
       underwritingQuery(INV),
       sponsorQuery(SPO),
+      sponsorContactsQuery(SPO),
+      sponsorInteractionsQuery(SPO),
       vehicleQuery(VEH),
       capitalNoticeQuery(NOT),
       valuationsQuery(),
@@ -260,6 +267,8 @@ describe('the recording plan', () => {
       suggestionQuery(INV),
       reportPackagesQuery(),
       reportPackageQuery(INV),
+      weeklyIssuesQuery,
+      weeklyIssueQuery(INV),
     ];
     for (const limit of [undefined, ...INVESTMENT_LIMITS])
       for (const dealType of [undefined, ...DEAL_TYPES])
@@ -325,6 +334,9 @@ describe('the recording plan', () => {
       // the list and each package from what the session started.
       '/api/v1/report-packages',
       `/api/v1/report-packages/${INV}`,
+      // Nor are the issued weekly reports: one exists only once operations issue it in the session.
+      '/api/v1/reports/weekly/issues',
+      `/api/v1/reports/weekly/issues/${INV}`,
     ]);
     // The hub's empty state, each investment's documents, its outlook and its base case are
     // recorded all the same, so the recordings hold the API's own answer before the simulation
@@ -366,6 +378,18 @@ describe('the recording plan', () => {
     expect(planned.has(keyOf(`/api/v1/investments/${INV}`))).toBe(true);
   });
 
+  it('records nothing for the issued weekly reports: the shim answers them from the session', () => {
+    const issues = '/api/v1/reports/weekly/issues';
+    for (const path of [issues, `${issues}/${INV}`]) {
+      expect(simulatedGet(path), path).toBe(true);
+      expect(planned.has(keyOf(path)), path).toBe(false);
+    }
+    expect(SIM_ROUTES.some((r) => r.method === 'POST' && r.match(issues) !== null)).toBe(true);
+    // What an issue freezes is recorded for every user: the weekly report as each reads it.
+    expect(planned.has(keyOf('/api/v1/reports/weekly'))).toBe(true);
+    expect(simulatedGet('/api/v1/reports/weekly')).toBe(false);
+  });
+
   it('records every id for every family that takes one, and the audit trail first', () => {
     const paths = (name: string): string[] =>
       plan.families.find((f) => f.name === name)?.paths ?? [];
@@ -382,6 +406,12 @@ describe('the recording plan', () => {
     );
     expect(paths('vehicle detail')).toEqual([`/api/v1/vehicles/${VEH}`]);
     expect(paths('sponsor detail')).toEqual([`/api/v1/sponsors/${SPO}`]);
+    // Contacts and interactions (docs/04 M6): recorded for every user, so the role gate's 403 and
+    // a wall's 404 are the API's own.
+    expect(paths('sponsor contacts')).toEqual([`/api/v1/sponsors/${SPO}/contacts`]);
+    expect(paths('sponsor interactions')).toEqual([
+      `/api/v1/sponsors/${SPO}/interactions?limit=200`,
+    ]);
     expect(paths('capital notice detail')).toEqual([`/api/v1/capital-notices/${NOT}`]);
     expect(paths('investment documents')).toEqual(
       each((id) => `/api/v1/documents?investmentId=${id}&limit=200`),

@@ -20,6 +20,7 @@ from calc_check import (
     marks,
     multiples,
     operating,
+    pacing,
     periods,
     pme,
     rollforward,
@@ -605,6 +606,31 @@ def _ta(inp: dict[str, Any], exp: dict[str, Any], tol: str) -> None:
             close(cast(Decimal, r[key]), e[key], tol, key)
 
 
+def _pacing_and_exposure(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+    answers = {
+        "pacing": [pacing.pacing_by_vintage(c) for c in inp["pacing"]],
+        "exposure": [
+            pacing.exposure_against_ranges(c["lines"], c["ranges"]) for c in inp["exposure"]
+        ],
+        "refused": [_pacing_refusal(c) for c in inp["refused"]],
+    }
+    assert set(answers) == set(exp)
+    for name, mine in answers.items():
+        _fail_on(uw.differences(mine, exp[name], name))
+
+
+def _pacing_refusal(case: dict[str, Any]) -> str | None:
+    """The code the rule a case names refuses it with; nothing when it is taken."""
+    try:
+        if case["rule"] == "pacing":
+            pacing.pacing_by_vintage(case)
+        else:
+            pacing.exposure_against_ranges(case["lines"], case["ranges"])
+    except pacing.PacingError as error:
+        return error.code
+    return None
+
+
 HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "xirr": _xirr,
     "xirr_and_unfunded": _xirr_and_unfunded,
@@ -622,6 +648,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "value_creation_rollup": _rollup,
     "entry_bands": _bands,
     "deal_fit": _deal_fit,
+    "pacing_and_exposure": _pacing_and_exposure,
     "plan_tracking": _plan_tracking,
     "underwriting_comparison": _underwriting,
     "statement_mark": _statement_mark,

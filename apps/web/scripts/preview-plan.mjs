@@ -129,6 +129,10 @@ export function buildPlan(dataset, { dealTypes }) {
           '/api/v1/monitoring/watchlist',
           '/api/v1/reports/weekly',
           '/api/v1/commitments',
+          // Pacing and targets (M17, decision 0033): recorded for every user like the commitments
+          // and the summary it is built from, so each credential's figures are the API's own
+          // (client entitlement and walls decide) and nothing is worked out here.
+          '/api/v1/analytics/pacing',
           '/api/v1/clients',
         ],
       },
@@ -220,6 +224,18 @@ export function buildPlan(dataset, { dealTypes }) {
       {
         name: 'sponsor detail',
         paths: dataset.sponsors.map((s) => segment('/api/v1/sponsors', s.id)),
+      },
+      // Contacts and interactions (docs/04 M6): personal data, so the API's role gate answers a
+      // viewer, investor relations and a platform admin 403, and that is what they replay.
+      {
+        name: 'sponsor contacts',
+        paths: dataset.sponsors.map((s) => `${segment('/api/v1/sponsors', s.id)}/contacts`),
+      },
+      {
+        name: 'sponsor interactions',
+        paths: dataset.sponsors.map((s) =>
+          withQuery(`${segment('/api/v1/sponsors', s.id)}/interactions`, { limit: LIST_LIMIT }),
+        ),
       },
       {
         name: 'capital notice detail',

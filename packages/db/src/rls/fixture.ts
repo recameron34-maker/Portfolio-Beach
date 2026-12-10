@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { DbHandle } from '../client.js';
 import { withUserContext } from '../context.js';
@@ -28,7 +29,11 @@ import type { AppRole } from '../roles.js';
  * suggestion that one replaced; the position of a pooled commitment (migration 0025): a second
  * fund of the same sponsor, a credit fund, with the company that stands for it, a walled fund
  * position in it, the pooled commitment that names that position, and one notice and one cash
- * flow keyed by that commitment, so all four must stay inside the wall. Loaded as the owner,
+ * flow keyed by that commitment, so all four must stay inside the wall; the wall on reading a
+ * package (migration 0027): the two packages each hold the open position, a third of client
+ * Alpha holds the walled position too, with one finding, and a Draft has no content; the kept
+ * file (migration 0028): two Approved packages of client Alpha, one holding the open position
+ * and one the walled position too, each with the file kept at its approval. Loaded as the owner,
  * outside RLS.
  */
 export const ids = {
@@ -126,6 +131,29 @@ export const ids = {
   qaResultFailedA: 'c0000000-0000-4000-8000-000000000003',
   qaResultPassedA: 'c0000000-0000-4000-8000-000000000004',
   qaResultB: 'c0000000-0000-4000-8000-000000000005',
+  // The wall on reading a package (migration 0027): a package of client Alpha that holds the
+  // open and the walled position, with one finding on the walled line, and a Draft of client
+  // Alpha that has no content yet.
+  packageWalledA: 'c0000000-0000-4000-8000-000000000006',
+  qaResultWalledA: 'c0000000-0000-4000-8000-000000000007',
+  packageDraftA: 'c0000000-0000-4000-8000-000000000008',
+  // The kept file (migration 0028): two Approved packages of client Alpha, the second holding
+  // the walled position too, and the file kept at the approval of each.
+  packageApprovedA: 'c0000000-0000-4000-8000-000000000009',
+  packageApprovedWalledA: 'c0000000-0000-4000-8000-00000000000a',
+  reportFileA: 'c0000000-0000-4000-8000-00000000000b',
+  reportFileWalledA: 'c0000000-0000-4000-8000-00000000000c',
+  // A send back (migration 0032): the first Approved package was approved once before, sent
+  // back and approved again with the same content. The file of that first approval stays as a
+  // record that no person reads.
+  reportFileSentBackA: 'c0000000-0000-4000-8000-000000000010',
+  // The weekly issue (the weekly issue migration): two issues of one date, the second holding the walled
+  // position too.
+  weeklyIssueOpen: 'c0000000-0000-4000-8000-00000000000d',
+  weeklyIssueWalled: 'c0000000-0000-4000-8000-00000000000e',
+  // A third, of an earlier date: it lists the separate account commitment of Client Beta, which
+  // a notice in it is read through, and holds the open position alone.
+  weeklyIssueClient: 'c0000000-0000-4000-8000-00000000000f',
   /** A second notice on the open investment with no ticket yet, so a ticket can be drafted on it. */
   capitalNoticeOpenDistribution: 'b0000000-0000-4000-8000-00000000001a',
   // The review fixes (migration 0014): a quarter-end exception about each change request (CR-QE-01),
@@ -139,6 +167,14 @@ export const ids = {
   // The underwritten base cases (migration 0021): a Confirmed case on each investment, and on the
   // walled one a Draft re-underwriting too, so the open position has room for a new Draft (there
   // is one Draft per position) and the Draft that is edited and confirmed sits inside the wall.
+  // Contacts and interactions (docs/04 M6): a second sponsor behind the wall, a contact at each
+  // sponsor, and an interaction with each contact. The deal team captured the open one and the
+  // wall member the walled one; both have opted in, and nobody else has.
+  sponsorWalled: 'e1000000-0000-4000-8000-000000000001',
+  contactOpen: 'e1000000-0000-4000-8000-000000000002',
+  contactWalled: 'e1000000-0000-4000-8000-000000000003',
+  interactionOpen: 'e1000000-0000-4000-8000-000000000004',
+  interactionWalled: 'e1000000-0000-4000-8000-000000000005',
   underwritingCaseOpen: 'd0000000-0000-4000-8000-000000000001',
   underwritingCaseWalled: 'd0000000-0000-4000-8000-000000000002',
   underwritingCaseWalledDraft: 'd0000000-0000-4000-8000-000000000003',
@@ -216,6 +252,60 @@ export async function countAs(handle: DbHandle, actor: Actor, table: string): Pr
       return r.rows[0]?.n ?? -1;
     },
   );
+}
+
+/**
+ * The kept file of the fixture (migration 0028): the 22 bytes of an empty zip stand for a
+ * workbook, with the SHA-256 of those bytes, and one hash and one approval time stand for the
+ * content hash and the approval of both Approved packages. The insert guard compares all three.
+ */
+const FIXTURE_FILE_BYTES = Buffer.from(`504b0506${'00'.repeat(18)}`, 'hex');
+export const FIXTURE_FILE = {
+  hex: FIXTURE_FILE_BYTES.toString('hex'),
+  byteSize: FIXTURE_FILE_BYTES.length,
+  sha256: createHash('sha256').update(FIXTURE_FILE_BYTES).digest('hex'),
+  contentHash: createHash('sha256').update('fixture package content').digest('hex'),
+  lockedAt: '2023-11-14T10:00:00Z',
+  /** The approval of the first Approved package before it was sent back (migration 0032). */
+  sentBackAt: '2023-11-13T10:00:00Z',
+  mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+} as const;
+
+/** The columns of rpt.report_file after id and package_id, as SQL values, for one file name. */
+export function fixtureFileValues(
+  fileName: string,
+  over: Partial<Record<'code' | 'sha256' | 'contentHash' | 'lockedAt', string>> = {},
+): string {
+  const f = { code: 'client_quarterly_workbook', ...FIXTURE_FILE, ...over };
+  return `'${f.code}', 1, 'xlsx', '${fileName}', '${f.mediaType}', ${f.byteSize}, '${f.sha256}', '${f.contentHash}', '\\x${f.hex}', '${f.lockedAt}'`;
+}
+
+/** What the fixture's weekly issues share (the weekly issue migration): their dates and the hash the guard reads. */
+export const FIXTURE_ISSUE = {
+  asOf: '2024-08-09',
+  periodEnd: '2024-06-30',
+  contentHash: createHash('sha256').update('fixture weekly issue content').digest('hex'),
+  issuedAt: '2024-08-09T16:00:00Z',
+  /** The date and the issue time of the issue that lists a client's commitment. */
+  clientAsOf: '2024-08-02',
+  clientIssuedAt: '2024-08-02T16:00:00Z',
+} as const;
+
+/**
+ * The content of a weekly issue that holds the positions named, as JSON text for SQL, with the
+ * commitments its notices are read through (none unless given).
+ */
+export function fixtureIssueContent(
+  refs: readonly string[],
+  over: Partial<Record<'asOf' | 'periodEnd', string>> = {},
+  commitments: readonly string[] = [],
+): string {
+  return JSON.stringify({
+    contentVersion: 1,
+    lines: refs.map((ref) => ({ ref, held: true })),
+    commitments,
+    report: { asOf: FIXTURE_ISSUE.asOf, periodEnd: FIXTURE_ISSUE.periodEnd, ...over },
+  });
 }
 
 export async function loadFixture(handle: DbHandle): Promise<void> {
@@ -361,12 +451,28 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.changeRequestOpen}', '${ids.investment1}', 'change_type.add_on_acquisition', '2024-08-15', 'Add-on acquisition of a regional competitor closed', null, '${u.dealTeam}', 'Submitted'),
       ('${ids.changeRequestWalled}', '${ids.investmentWalled}', 'change_type.recapitalization', '2024-08-20', 'Dividend recapitalization completed', '${u.operations}', '${u.wallMember}', 'Routed');
     insert into rpt.package (id, client_id, period_end, as_of, basis, label, state, prepared_by, content) values
-      ('${ids.packageA}', '${ids.clientA}', '2024-06-30', '2024-08-09', 'gross', 'final', 'QAFailed', '${u.investorRelationsA}', '{"lines": []}'),
-      ('${ids.packageB}', '${ids.clientB}', '2024-06-30', '2024-08-09', 'gross', 'final', 'Generated', '${u.operations}', '{"lines": []}');
+      ('${ids.packageA}', '${ids.clientA}', '2024-06-30', '2024-08-09', 'gross', 'final', 'QAFailed', '${u.investorRelationsA}', '{"lines": [{"ref": "INV-0001"}]}'),
+      ('${ids.packageB}', '${ids.clientB}', '2024-06-30', '2024-08-09', 'gross', 'final', 'Generated', '${u.operations}', '{"lines": [{"ref": "INV-0001"}]}'),
+      ('${ids.packageWalledA}', '${ids.clientA}', '2024-03-31', '2024-05-10', 'gross', 'final', 'QAPassed', '${u.wallMember}', '{"lines": [{"ref": "INV-0001"}, {"ref": "INV-0002"}]}'),
+      ('${ids.packageDraftA}', '${ids.clientA}', '2023-12-31', '2024-02-09', 'gross', 'preliminary', 'Draft', '${u.investorRelationsA}', null);
     insert into rpt.qa_result (id, package_id, run_no, rule, entity_ref, expected, actual, passed, detail) values
       ('${ids.qaResultFailedA}', '${ids.packageA}', 1, 'QA-RF-01', 'INV-0001', '120', '121.01', false, 'Begin NAV, flows and the gain or loss do not roll forward to the end NAV.'),
       ('${ids.qaResultPassedA}', '${ids.packageA}', 1, 'QA-RDY-01', 'INV-0001', null, '121.01', true, 'The position has an end NAV.'),
-      ('${ids.qaResultB}', '${ids.packageB}', 1, 'QA-RDY-01', 'INV-0001', null, '80.5', true, 'The position has an end NAV.');
+      ('${ids.qaResultB}', '${ids.packageB}', 1, 'QA-RDY-01', 'INV-0001', null, '80.5', true, 'The position has an end NAV.'),
+      ('${ids.qaResultWalledA}', '${ids.packageWalledA}', 1, 'QA-RDY-01', 'INV-0002', null, '64.25', true, 'The position has an end NAV.');
+    insert into rpt.package (id, client_id, period_end, as_of, basis, label, state, prepared_by, reviewer_id, approved_at, content_hash, content) values
+      ('${ids.packageApprovedA}', '${ids.clientA}', '2023-09-30', '2023-11-10', 'gross', 'final', 'Approved', '${u.investorRelationsA}', '${u.approver}', '${FIXTURE_FILE.sentBackAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}]}'),
+      ('${ids.packageApprovedWalledA}', '${ids.clientA}', '2023-06-30', '2023-08-11', 'gross', 'final', 'Approved', '${u.wallMember}', '${u.approver}', '${FIXTURE_FILE.lockedAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}, {"ref": "INV-0002"}]}');
+    insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
+      ('${ids.reportFileSentBackA}', '${ids.packageApprovedA}', ${fixtureFileValues('2023-q3-gross-v1.xlsx', { lockedAt: FIXTURE_FILE.sentBackAt })});
+    update rpt.package set approved_at = '${FIXTURE_FILE.lockedAt}' where id = '${ids.packageApprovedA}';
+    insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
+      ('${ids.reportFileA}', '${ids.packageApprovedA}', ${fixtureFileValues('2023-q3-gross-v1.xlsx')}),
+      ('${ids.reportFileWalledA}', '${ids.packageApprovedWalledA}', ${fixtureFileValues('2023-q2-gross-v1.xlsx')});
+    insert into rpt.weekly_issue (id, as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values
+      ('${ids.weeklyIssueOpen}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.issuedAt}'),
+      ('${ids.weeklyIssueWalled}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 2, '${fixtureIssueContent(['INV-0001', 'INV-0002'])}', '${FIXTURE_ISSUE.contentHash}', 2, 2, '${u.operations2}', '2024-08-09T17:00:00Z'),
+      ('${ids.weeklyIssueClient}', '${FIXTURE_ISSUE.clientAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'], { asOf: FIXTURE_ISSUE.clientAsOf }, [ids.commitmentSmaB])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.clientIssuedAt}');
     insert into ops.data_exception (id, source, entity, entity_id, rule_id, expected, actual, severity, state) values
       ('${ids.exceptionOpenChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestOpen}', 'CR-QE-01', 'Applied by 2024-09-30', 'Submitted', 'exception_severity.medium', 'open'),
       ('${ids.exceptionWalledChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestWalled}', 'CR-QE-01', 'Applied by 2024-09-30', 'Routed', 'exception_severity.medium', 'open');
@@ -445,5 +551,26 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.capitalNoticeFundWalled}', 'notice_type.capital_call', '${ids.vehicle}', null, '${ids.commitmentFundWalled}', '2024-09-10', '2024-09-24', 1200000);
     insert into mon.cash_flow (id, investment_id, commitment_id, flow_date, flow_type, amount, status) values
       ('${ids.cashFlowFundWalled}', null, '${ids.commitmentFundWalled}', '2024-04-15', 'flow_type.contribution', -1800000, 'record_status.approved');
+  `);
+  // Contacts and interactions (docs/04 M6): a sponsor behind the wall beside the open one, a
+  // contact and an interaction at each, each interaction with its contact and its capturer as
+  // attendees. The deal team and the wall member have opted in.
+  await handle.exec(`
+    insert into core.sponsor (id, name, canonical_name, tier) values ('${ids.sponsorWalled}', 'Kestrel Point Partners', 'kestrel point partners', 'sponsor_tier.new');
+    insert into core.walled_record (wall_id, entity, entity_id) values ('${ids.wall}', 'sponsor', '${ids.sponsorWalled}');
+    insert into rel.contact (id, sponsor_id, full_name, email, title) values
+      ('${ids.contactOpen}', '${ids.sponsor}', 'Marta Lindqvist', 'marta.lindqvist@harborlight.example', 'Partner'),
+      ('${ids.contactWalled}', '${ids.sponsorWalled}', 'Tomas Okafor', 'tomas.okafor@kestrelpoint.example', 'Principal');
+    insert into rel.capture_optin (user_id, scopes, opted_in_at) values
+      ('${u.dealTeam}', '{mail}', '2024-08-01T09:00:00Z'),
+      ('${u.wallMember}', '{mail}', '2024-08-01T09:00:00Z');
+    insert into rel.interaction (id, sponsor_id, type, occurred_at, subject_hash, ai_summary, captured_by, source_message_id, prompt_id, prompt_version, model_id) values
+      ('${ids.interactionOpen}', '${ids.sponsor}', 'email', '2024-09-03T14:00:00Z', repeat('a', 64), 'The sponsor confirmed the date of the annual meeting.', '${u.dealTeam}', 'fixture-message-open', 'interaction_summary', '1', 'mock'),
+      ('${ids.interactionWalled}', '${ids.sponsorWalled}', 'email', '2024-09-04T10:00:00Z', repeat('b', 64), 'The sponsor asked for a call on the new fund.', '${u.wallMember}', 'fixture-message-walled', 'interaction_summary', '1', 'mock');
+    insert into rel.interaction_attendee (interaction_id, sponsor_id, contact_id, user_id) values
+      ('${ids.interactionOpen}', '${ids.sponsor}', '${ids.contactOpen}', null),
+      ('${ids.interactionOpen}', '${ids.sponsor}', null, '${u.dealTeam}'),
+      ('${ids.interactionWalled}', '${ids.sponsorWalled}', '${ids.contactWalled}', null),
+      ('${ids.interactionWalled}', '${ids.sponsorWalled}', null, '${u.wallMember}');
   `);
 }

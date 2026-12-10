@@ -1,4 +1,5 @@
 import { D } from '@pb/calc';
+import definitions from '../../../../../config/definitions.json';
 import templatesConfig from '../../../../../config/diligence_templates.json';
 import {
   allocationsPutBody,
@@ -15,6 +16,7 @@ import {
   opportunityCreateBody,
   opportunityFit,
   opportunityListQuery,
+  opportunityPage,
   sponsorPage,
   vehicleList,
 } from '@pb/contracts';
@@ -23,6 +25,7 @@ import type {
   DiligenceTask,
   DiligenceTemplates,
   InvestmentDetail,
+  OpportunityBoardRow,
   OpportunityDetail,
   OpportunityGates,
   OpportunityPage,
@@ -38,7 +41,10 @@ import {
   closingMachine,
   dealStageMachine,
   diligenceGate,
+  fitFlagApplies,
+  icConditionTasks,
   icDecisionApproved,
+  opportunityMatches,
   tieOutFromTotals,
   totalsForReader,
 } from '@pb/workflows';
@@ -48,6 +54,7 @@ import { recordMiss } from '../monitor.js';
 import { overlayRecordedBody } from '../overlay.js';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
 import {
+  OPPORTUNITIES_PATH,
   createdInvestmentVisible,
   ensureClosings,
   ensureOpportunities,
@@ -91,6 +98,9 @@ import type { SimContext } from './common.js';
  * API uses (controls-closing.ts in @pb/workflows), read over the session's own order of events
  * (SimEventOrder in state.ts), since the contract carries no instant for a task or a decision.
  */
+
+/** Where a condition of an IC approval is filed as a task (config/definitions.json, rule 9). */
+const IC_CONDITION_TASK = definitions.pipeline.icConditionTask;
 
 const NOT_FOUND = 'Opportunity not found';
 const TASK_NOT_FOUND = 'Diligence task not found';
@@ -235,7 +245,10 @@ const answer = (ctx: SimContext, actor: SimActor, sim: SimOpportunity, status = 
     etag: sim.row.rowVersion,
   });
 
-/** GET /api/v1/opportunities: the board's rows the credential can see, newest received first, by stage and deal lead. */
+/**
+ * GET /api/v1/opportunities: the board's rows the credential can see, newest received first, by
+ * stage and deal lead, and searched as the pass log asks by the shared rule (opportunityMatches).
+ */
 export const opportunitiesRoute = defineSimRoute({
   method: 'GET',
   path: '/api/v1/opportunities',
@@ -244,15 +257,26 @@ export const opportunitiesRoute = defineSimRoute({
   query: opportunityListQuery,
   handle: (req, ctx) => {
     const instance = req.url.pathname;
-    const { stage, ownerId, limit, cursor } = req.query;
-    const rows = [...ensureOpportunities(ctx.state, ctx.recordings).values()]
+    const { stage, ownerId, limit, cursor, ...search } = req.query;
+    // The fund-fit flag is the API's and the reader's own (decision 0033): what this credential's
+    // recorded board says of a deal still in flight, and none for a deal made in the preview.
+    const recorded = new Map(
+      (ctx.recordings.read(req.credential, OPPORTUNITIES_PATH, opportunityPage)?.items ?? []).map(
+        (r) => [r.id, r.fitFlags],
+      ),
+    );
+    const rows: OpportunityBoardRow[] = [...ensureOpportunities(ctx.state, ctx.recordings).values()]
       .filter(
         (o) =>
           opportunityVisibleTo(ctx, req.credential, o) &&
           (stage === undefined || o.row.stage === stage) &&
-          (ownerId === undefined || o.row.owner?.id === ownerId),
+          (ownerId === undefined || o.row.owner?.id === ownerId) &&
+          opportunityMatches(o.row, search),
       )
-      .map((o) => o.row)
+      .map((o) => ({
+        ...o.row,
+        fitFlags: fitFlagApplies(o.row.stage) ? (recorded.get(o.row.id) ?? null) : null,
+      }))
       .sort((a, b) => byText(b.receivedDate, a.receivedDate) || byText(b.id, a.id));
     let start = 0;
     if (cursor !== undefined) {
@@ -375,6 +399,8 @@ export const createOpportunityRoute = defineSimRoute({
       receivedDate: body.receivedDate,
       targetCommitment: body.targetCommitment ?? null,
       currency: 'USD',
+      // The first stage history row is written with the deal: Sourced is entered today.
+      stageEnteredOn: now.slice(0, 10),
       daysInStage: 0,
       passReasonCode: null,
       investmentId: null,
@@ -594,6 +620,7 @@ export const opportunityCommandRoute = defineSimRoute({
     const next: OpportunityRow = {
       ...sim.row,
       stage: to,
+      stageEnteredOn: ctx.env.now().slice(0, 10),
       daysInStage: 0,
       rowVersion: sim.row.rowVersion + 1,
     };
@@ -804,7 +831,10 @@ export const diligenceTaskCommandRoute = defineSimRoute({
   },
 });
 
-/** POST /api/v1/opportunities/{id}/ic-decisions (approver): the committee's decision while the deal is at IC; one per date. */
+/**
+ * POST /api/v1/opportunities/{id}/ic-decisions (approver): the committee's decision while the deal
+ * is at IC; one per date. The conditions of an approval become open diligence tasks with it.
+ */
 export const icDecisionRoute = defineSimRoute({
   method: 'POST',
   path: '/api/v1/opportunities/{id}/ic-decisions',
@@ -852,6 +882,36 @@ export const icDecisionRoute = defineSimRoute({
       from: null,
       to: body.decision,
     });
+    // The conditions of an approval become open tasks of the deal lead, once only, by the rule
+    // the API follows (icConditionTasks, decision 0033); each is recorded as a task created.
+    const made = icConditionTasks(
+      body,
+      sim.tasks.map((t) => t.title),
+      IC_CONDITION_TASK,
+    );
+    for (const { title } of made) {
+      const task: DiligenceTask = {
+        id: ctx.env.newId(),
+        workstream: IC_CONDITION_TASK.workstream,
+        title,
+        owner: sim.row.owner,
+        dueDate: null,
+        status: 'open',
+        requiredForIc: false,
+        evidenceDocumentId: null,
+        waivedReason: null,
+      };
+      sim.tasks.push(task);
+      sim.order.tasks.set(task.id, nextEventKey(sim.order));
+      recordActivity(ctx, req.actor, {
+        action: 'diligence_task.create',
+        entity: 'diligence_task',
+        entityId: task.id,
+        reason: null,
+        from: null,
+        to: 'open',
+      });
+    }
     return answer(ctx, req.actor, sim, 201);
   },
 });

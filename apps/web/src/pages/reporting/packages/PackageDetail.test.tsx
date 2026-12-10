@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { DECK_MEDIA_TYPE, DOCUMENT_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
 import type { ReportPackageDetail, ReportPackageLine } from '@pb/contracts';
 import type { MockRoutes } from '../../../test/api-mock.js';
-import { failing, mockApi, ok } from '../../../test/api-mock.js';
+import { failing, mockApi, ok, okBytes } from '../../../test/api-mock.js';
 import { investmentPageFixture } from '../../../test/fixtures.js';
 import {
   CLIENT_ID,
@@ -11,14 +12,23 @@ import {
   overriddenDetailFixture,
   packageContentFixture,
   packageDetailFixture,
+  packageFileFixture,
   PKG_ID,
   PKG_PERIOD,
   PKG_PERSON,
 } from '../../../test/fixtures-packages.js';
 import { activePositions, rolePrincipal } from '../../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../../test/render.js';
+import { writeStyledWorkbook } from '@pb/xlsx';
 import { PackageDetailPage } from './PackageDetail.js';
-import { NET_NOTICE, NEXT_STEP_WORDS, NO_END_MARK, NO_START_MARK } from './packages.js';
+import {
+  NET_NOTICE,
+  NEXT_STEP_WORDS,
+  NO_END_MARK,
+  NO_START_MARK,
+  REVIEW_COPIES_NOTE,
+  REVIEW_COPY_WORDS,
+} from './packages.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
 
@@ -176,7 +186,7 @@ describe('a reporting package page', () => {
     expect(document.body.textContent).not.toMatch(IDENTIFIER);
   });
 
-  it('says there is no way back once the checks have passed, by override or not', async () => {
+  it('says who may send a package back once the checks have passed, by override or not', async () => {
     const overridden = generatedDetailFixture();
     const findings = overridden.findings.map((f) =>
       f.passed
@@ -199,7 +209,11 @@ describe('a reporting package page', () => {
     });
     await screen.findByTestId('package-banner');
     expect(gate()[2]).toBe('QA passed by override: current');
-    expect(screen.getByTestId('package-next')).toHaveTextContent('There is no way back from here');
+    expect(screen.getByTestId('package-next')).toHaveTextContent(
+      'investor relations or an approver sends it back to Draft with a reason',
+    );
+    // Never sent back: the gate shows no list of send backs.
+    expect(screen.queryByRole('table', { name: 'Sent back' })).not.toBeInTheDocument();
     expect(
       within(screen.getByRole('table', { name: 'Who moved the package' })).getByRole('row', {
         name: /Checks/,
@@ -244,6 +258,111 @@ describe('a reporting package page', () => {
     expect(screen.getByTestId('package-next')).toHaveTextContent('Released packages are read only');
     // The reader's roles are not known here: nobody is offered the corrected version.
     expect(screen.queryByTestId('package-correct')).not.toBeInTheDocument();
+  });
+
+  it('shows every send back of a package in its release gate, newest first, with who, when, from which step and why', async () => {
+    open(
+      overriddenDetailFixture({
+        state: 'Draft',
+        rowVersion: 9,
+        sendBacks: [
+          {
+            at: '2025-08-16T10:00:00.000Z',
+            by: PKG_PERSON.preparer,
+            from: 'QAPassed',
+            reason: 'A position is missing its sponsor note',
+          },
+          {
+            at: '2025-08-18T15:00:00.000Z',
+            by: PKG_PERSON.approver,
+            from: 'Approved',
+            reason: 'The fee line of one vehicle is wrong',
+          },
+        ],
+      }),
+    );
+    await screen.findByTestId('package-banner');
+    const gateCard = screen.getByTestId('package-gate');
+    expect(within(gateCard).getByRole('table', { name: 'Sent back' })).toBeInTheDocument();
+    expect(cellsOf('Sent back')).toEqual([
+      [
+        'Aug 18, 2025 15:00:00 UTC',
+        PKG_PERSON.approver.name,
+        'Approved',
+        'The fee line of one vehicle is wrong',
+      ],
+      [
+        'Aug 16, 2025 10:00:00 UTC',
+        PKG_PERSON.preparer.name,
+        'QA passed',
+        'A position is missing its sponsor note',
+      ],
+    ]);
+    expect(within(gateCard).getByTestId('package-send-backs')).toHaveTextContent(
+      'Sent back to Draft. The files of an approval that was sent back are kept as records and can no longer be downloaded.',
+    );
+    // Back in Draft: no approval, no hash, no file.
+    expect(screen.getByTestId('package-next')).toHaveTextContent(
+      'Investor relations generates the package',
+    );
+    expect(screen.queryByTestId('package-hash')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(IDENTIFIER);
+  });
+
+  it('words its send backs as history once the package has moved on, and speaks of kept files only after an approval was sent back', async () => {
+    const approved = {
+      reviewer: PKG_PERSON.approver,
+      approvedAt: '2025-08-18T14:05:00.000Z',
+      contentHash: 'a1b2c3d4'.repeat(8),
+      rowVersion: 12,
+    };
+    const back = {
+      at: '2025-08-17T11:00:00.000Z',
+      by: PKG_PERSON.approver,
+      reason: 'The cover letter is to be redone first',
+    };
+    const block = async (): Promise<HTMLElement> => {
+      await screen.findByTestId('package-banner');
+      return within(screen.getByTestId('package-gate')).getByTestId('package-send-backs');
+    };
+    // Approved again after a send back from In review: no file was kept before it.
+    open(
+      overriddenDetailFixture({
+        state: 'Approved',
+        ...approved,
+        sendBacks: [{ ...back, from: 'InReview' }],
+      }),
+    );
+    expect(await block()).toHaveTextContent(
+      /^Sent back to Draft earlier, and generated again since\.When/,
+    );
+    expect(cellsOf('Sent back')).toEqual([
+      ['Aug 17, 2025 11:00:00 UTC', PKG_PERSON.approver.name, 'In review', back.reason],
+    ]);
+    cleanup();
+    vi.restoreAllMocks();
+    // Approved again after a send back from Approved: the earlier approval's files are records.
+    open(
+      overriddenDetailFixture({
+        state: 'Approved',
+        ...approved,
+        sendBacks: [{ ...back, from: 'Approved' }],
+      }),
+    );
+    expect(await block()).toHaveTextContent(
+      'Sent back to Draft earlier, and generated again since. The files of an approval that was sent back are kept as records and can no longer be downloaded.',
+    );
+    cleanup();
+    vi.restoreAllMocks();
+    // Back in Draft from QA passed: in Draft, and no approval was sent back.
+    open(
+      overriddenDetailFixture({
+        state: 'Draft',
+        rowVersion: 7,
+        sendBacks: [{ ...back, from: 'QAPassed' }],
+      }),
+    );
+    expect(await block()).toHaveTextContent(/^Sent back to Draft\.When/);
   });
 
   it('offers investor relations the corrected version of a released package, and nobody else', async () => {
@@ -583,6 +702,55 @@ describe('the cards of a reporting package', () => {
     expect(checkRow('Client share of NAV', 'INV-0001 Meridian Data Partners')[0]).toBe('Passed');
   });
 
+  it('shows the company beside its number when the content names it, and the sentence the content carries for a footnote', async () => {
+    const company = (name: string) => ({
+      company: name,
+      vehicle: 'Harbor Co-Invest Fund I',
+      sponsor: 'Longshore Partners',
+    });
+    const content = packageContentFixture({
+      contentVersion: 2,
+      names: {
+        client: 'Client Alpha Pension',
+        lines: {
+          'INV-0001': company('Meridian Data Holdings'),
+          'INV-0003': company('Saltmarsh Foods'),
+        },
+      },
+      notes: [
+        { code: 'classification', text: 'Highly Confidential.' },
+        { code: 'stale_valuation', text: 'Held at the mark of {markDate}, as approved.' },
+      ],
+    });
+    // The reader's own list names INV-0001 another way, and names INV-0002, which this content
+    // leaves unnamed.
+    const listed = activePositions();
+    open(generatedDetailFixture({}, content), {
+      [POSITIONS]: ok(
+        investmentPageFixture([
+          ...listed,
+          { ...listed[0]!, investmentNumber: 'INV-0002', companyName: 'Tidewater Analytics' },
+        ]),
+      ),
+    });
+    await screen.findByTestId('package-positions');
+    // Before the list answers: the names the content carries.
+    expect(cellsOf('Positions').map((cells) => cells[0])).toEqual([
+      'INV-0001 Meridian Data Holdings',
+      'INV-0002',
+      'INV-0003 Saltmarsh Foods',
+    ]);
+    // Once it has: the list names only what the content does not, and the package keeps the
+    // name it was generated with.
+    await waitFor(() => expect(cellsOf('Positions')[1]![0]).toBe('INV-0002 Tidewater Analytics'));
+    expect(cellsOf('Positions')[0]![0]).toBe('INV-0001 Meridian Data Holdings');
+    expect(cellsOf('Client share')[0]![0]).toBe('INV-0001 Meridian Data Holdings');
+    // The Footnotes card reads the content's sentence, filled with the date of the line's mark.
+    expect(cellsOf('Footnotes')).toEqual([
+      ['INV-0002 Tidewater Analytics', 'Held at the mark of Mar 31, 2025, as approved.'],
+    ]);
+  });
+
   it('says an override once, with who, when and why, and marks the check it covers', async () => {
     open(overriddenDetailFixture());
     const checks = await screen.findByTestId('package-checks');
@@ -625,6 +793,42 @@ describe('the cards of a reporting package', () => {
     open(overriddenDetailFixture({ state: 'InReview', rowVersion: 5 }));
     await screen.findByTestId('package-banner');
     expect(screen.queryByTestId('package-hash')).not.toBeInTheDocument();
+  });
+
+  it('draws the seal beside the content hash from Approved on, from that hash, and never before', async () => {
+    const hash = 'a1b2c3d4'.repeat(8);
+    const sealName = `Seal of the lock, drawn from its hash, which begins ${hash.slice(0, 8)}`;
+    for (const state of ['Approved', 'Released'] as const) {
+      open(
+        overriddenDetailFixture({
+          state,
+          reviewer: PKG_PERSON.approver,
+          approvedAt: '2025-08-18T14:05:00.000Z',
+          contentHash: hash,
+          rowVersion: 6,
+        }),
+      );
+      const shown = await screen.findByTestId('package-hash');
+      const seal = within(screen.getByTestId('package-gate')).getByRole('img', { name: sealName });
+      // One row: the seal first, then the hash it is drawn from. It lands still on a load.
+      expect(seal.parentElement?.firstElementChild).toBe(seal);
+      expect(seal.parentElement).toContainElement(shown);
+      expect(seal).toHaveClass('pb-mark', { exact: true });
+      cleanup();
+      vi.restoreAllMocks();
+    }
+    for (const fixture of [
+      packageDetailFixture(),
+      generatedDetailFixture(),
+      overriddenDetailFixture(),
+      overriddenDetailFixture({ state: 'InReview', rowVersion: 5 }),
+    ]) {
+      open(fixture);
+      await screen.findByTestId('package-banner');
+      expect(screen.queryByRole('img', { name: /Seal of the lock/ })).not.toBeInTheDocument();
+      cleanup();
+      vi.restoreAllMocks();
+    }
   });
 
   it('lists the tie-out explanations by position and says what a begin NAV is tied to', async () => {
@@ -714,5 +918,386 @@ describe('the cards of a reporting package', () => {
       'Built from the positions Avery Mbeki could read',
     );
     expect(PKG_PERIOD).toBe(detail.periodEnd);
+  });
+});
+
+describe('the files of a reporting package', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  const FILE = packageFileFixture();
+  const approved = (overrides: Partial<ReportPackageDetail> = {}): ReportPackageDetail =>
+    overriddenDetailFixture({
+      state: 'Approved',
+      reviewer: PKG_PERSON.approver,
+      approvedAt: '2025-08-18T14:05:00.000Z',
+      contentHash: 'a1b2c3d4'.repeat(8),
+      rowVersion: 6,
+      files: [FILE],
+      ...overrides,
+    });
+  const filePath = (id: string): string => `${detailPath(id)}/files/${FILE.code}`;
+
+  it('lists the file with its format, size and hash from Approved on, and says when it is made before that', async () => {
+    for (const detail of [approved(), approved({ state: 'Released' })]) {
+      open(detail);
+      const card = await screen.findByTestId('package-files');
+      expect(within(card).getByRole('heading', { name: 'Files' })).toBeInTheDocument();
+      const rows = within(card).getAllByTestId('package-file');
+      expect(rows).toHaveLength(1);
+      const row = rows[0]!;
+      expect(row).toHaveTextContent('Quarterly report');
+      expect(row).toHaveTextContent('Excel workbook');
+      expect(row).toHaveTextContent('8,412 bytes');
+      expect(row).toHaveTextContent('2025-q2-gross-v1.xlsx');
+      // The first and last characters of the hash; the whole value when the reader asks.
+      const hash = within(row).getByTestId('package-file-hash');
+      expect(hash).toHaveTextContent('01234567…89abcdef');
+      expect(hash).not.toHaveTextContent(FILE.sha256);
+      const whole = within(row).getByRole('button', { name: 'Show the whole hash' });
+      expect(whole).toHaveAttribute('aria-expanded', 'false');
+      await userEvent.click(whole);
+      expect(hash).toHaveTextContent(FILE.sha256);
+      expect(within(row).getByRole('button', { name: 'Show less of the hash' })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      expect(within(row).getByRole('button', { name: 'Download' })).toBeEnabled();
+      expect(card).not.toHaveTextContent(IDENTIFIER);
+      cleanup();
+      vi.restoreAllMocks();
+    }
+    for (const detail of [
+      packageDetailFixture(),
+      generatedDetailFixture(),
+      overriddenDetailFixture({ state: 'InReview', rowVersion: 5 }),
+    ]) {
+      open(detail);
+      const card = await screen.findByTestId('package-files');
+      expect(card).toHaveTextContent(
+        'No file yet. The files are made when the package is approved.',
+      );
+      expect(within(card).queryByTestId('package-file')).not.toBeInTheDocument();
+      expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+      cleanup();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('at QA passed and In review lists a review copy of each file the package will have, marked not approved, and reads each from the review route', async () => {
+    const { bytes: _bytes, sha256: _sha, ...kept } = FILE;
+    const workbook = { ...kept, fileName: '2025-q2-gross-v1-review.xlsx' };
+    const deck = {
+      ...workbook,
+      code: 'client_summary_deck',
+      format: 'pptx' as const,
+      title: 'Quarterly summary',
+      fileName: '2025-q2-gross-v1-review.pptx',
+      mediaType: DECK_MEDIA_TYPE,
+    };
+    const reviewPath = (id: string, code: string): string =>
+      `${detailPath(id)}/files/${code}/review`;
+    // The review copy of the workbook, as the product's own writer makes one: its cover says so.
+    const sheet = writeStyledWorkbook({
+      sheets: [
+        {
+          name: 'Cover',
+          rows: [
+            [
+              { t: 'text', v: 'Content hash (SHA-256)', style: 'label' },
+              { t: 'text', v: REVIEW_COPY_WORDS },
+            ],
+          ],
+        },
+      ],
+    });
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: () => 'blob:review-copy',
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+    for (const state of ['QAPassed', 'InReview'] as const) {
+      const clicked: string[] = [];
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        clicked.push(this.download);
+      });
+      const detail = overriddenDetailFixture({
+        state,
+        rowVersion: 5,
+        reviewCopies: [workbook, deck],
+      });
+      open(detail, { [reviewPath(detail.id, workbook.code)]: okBytes(sheet, WORKBOOK_MEDIA_TYPE) });
+      const card = await screen.findByTestId('package-files');
+      expect(card, state).toHaveTextContent(REVIEW_COPIES_NOTE);
+      expect(card).not.toHaveTextContent('No file yet');
+      const rows = within(card).getAllByTestId('package-file');
+      expect(rows.map((row) => row.querySelector('.pb-pkg-file-title')?.textContent)).toEqual([
+        'Quarterly report',
+        'Quarterly summary',
+      ]);
+      // A review copy is never kept: it has no size and no hash on record, and says it is not approved.
+      for (const row of rows) {
+        expect(within(row).getByTestId('package-file-review')).toHaveTextContent(
+          'Review copy, not approved',
+        );
+        expect(within(row).queryByTestId('package-file-hash')).not.toBeInTheDocument();
+        expect(row).not.toHaveTextContent('bytes');
+        expect(within(row).getByRole('button', { name: 'Download' })).toBeEnabled();
+        expect(within(row).getByRole('button', { name: 'Look inside' })).toBeEnabled();
+      }
+      expect(rows[0]).toHaveTextContent('Excel workbook');
+      expect(rows[0]).toHaveTextContent('2025-q2-gross-v1-review.xlsx');
+      expect(rows[1]).toHaveTextContent('PowerPoint deck');
+      // Download hands the browser the review copy under its own name, read from the review route.
+      await userEvent.click(within(rows[0]!).getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(clicked).toEqual(['2025-q2-gross-v1-review.xlsx']));
+      expect(await screen.findByTestId('package-action-status')).toHaveTextContent(
+        'Download started: 2025-q2-gross-v1-review.xlsx',
+      );
+      const call = vi
+        .mocked(globalThis.fetch)
+        .mock.calls.find(
+          ([input]) =>
+            typeof input === 'string' && input.endsWith(reviewPath(detail.id, workbook.code)),
+        );
+      expect(new Headers(call?.[1]?.headers).get('accept')).toBe(WORKBOOK_MEDIA_TYPE);
+      // Look inside reads the review copy's own bytes.
+      await userEvent.click(within(rows[0]!).getByRole('button', { name: 'Look inside' }));
+      expect(await within(rows[0]!).findByRole('table', { name: 'Cover' })).toHaveTextContent(
+        REVIEW_COPY_WORDS,
+      );
+      // Nothing is read from the route of a kept file.
+      expect(sentTo(filePath(detail.id))).toBe(false);
+      cleanup();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('says why a package can have no file, before the approval and after it', async () => {
+    const sentences = {
+      net_basis: 'Net figures are not worked out yet, so a net package has no file.',
+      content_before_files:
+        'This package was generated before files existed. Start a new version to get a file.',
+      too_large: 'One of the files would be over the size limit, so none was made.',
+      template_missing: 'No file template is on record for this package, so it has no file.',
+    } as const;
+    for (const [fileRefusal, sentence] of Object.entries(sentences) as [
+      keyof typeof sentences,
+      string,
+    ][]) {
+      for (const detail of [
+        generatedDetailFixture({ fileRefusal }),
+        approved({ files: [], fileRefusal }),
+      ]) {
+        open(detail);
+        const card = await screen.findByTestId('package-files');
+        expect(card, fileRefusal).toHaveTextContent(`No file. ${sentence}`);
+        expect(card).not.toHaveTextContent('is made when');
+        expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+        cleanup();
+        vi.restoreAllMocks();
+      }
+    }
+  });
+
+  it("hands the file's bytes to the browser under its name when the reader downloads it", async () => {
+    const bytes = new Uint8Array([80, 75, 3, 4, 20, 0, 0, 0, 255, 128]);
+    const created: Blob[] = [];
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: (blob: Blob) => {
+        created.push(blob);
+        return 'blob:package-file';
+      },
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+    const clicked: { href: string; download: string }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push({ href: this.href, download: this.download });
+    });
+    const detail = approved();
+    open(detail, { [filePath(detail.id)]: okBytes(bytes, WORKBOOK_MEDIA_TYPE) });
+    const row = await screen.findByTestId('package-file');
+    await userEvent.click(within(row).getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(clicked).toHaveLength(1));
+    expect(clicked[0]).toEqual({ href: 'blob:package-file', download: FILE.fileName });
+    expect(created[0]?.type).toBe(WORKBOOK_MEDIA_TYPE);
+    expect(new Uint8Array((await created[0]?.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(bytes);
+    // The read asks for the workbook, at the address the contract names.
+    const call = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.find(
+        ([input]) => typeof input === 'string' && input.endsWith(filePath(detail.id)),
+      );
+    expect(new Headers(call?.[1]?.headers).get('accept')).toBe(WORKBOOK_MEDIA_TYPE);
+    expect(await screen.findByTestId('package-action-status')).toHaveTextContent(
+      `Download started: ${FILE.fileName}`,
+    );
+  });
+
+  it('says so when the file cannot be read, and hands the browser nothing', async () => {
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    const detail = approved();
+    // The mock answers 404 for the file route: the file is not the reader's.
+    open(detail);
+    const row = await screen.findByTestId('package-file');
+    await userEvent.click(within(row).getByRole('button', { name: 'Download' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('package-action-status')).toHaveTextContent(
+        `Download of ${FILE.fileName}: Not found`,
+      ),
+    );
+    expect(click).not.toHaveBeenCalled();
+    expect(within(row).getByRole('button', { name: 'Download' })).toBeEnabled();
+  });
+
+  it('lists a Word document for each vehicle under the workbook, by the name the content gives the vehicle, and reads each by its place', async () => {
+    const content = packageContentFixture();
+    // The content as generation writes it since files exist: the vehicle of each position.
+    const vehicles = ['Beach Co-Invest Fund I', 'Beach CV Fund II', 'Beach Co-Invest Fund I'];
+    const names = {
+      client: 'Client Alpha Pension',
+      lines: Object.fromEntries(
+        content.lines.map((line, i) => [
+          line.ref,
+          { company: `Company ${i + 1}`, vehicle: vehicles[i] ?? '', sponsor: 'Sponsor One' },
+        ]),
+      ),
+    };
+    const document = (vehicleRef: string) =>
+      packageFileFixture({
+        code: 'vehicle_quarterly_document',
+        format: 'docx',
+        vehicleRef,
+        fileName: `2025-q2-gross-v1-vehicle-${vehicleRef}.docx`,
+        mediaType: DOCUMENT_MEDIA_TYPE,
+        sha256: `${vehicleRef}123456789abcdef`.repeat(4),
+      });
+    const detail = approved({
+      state: 'Released',
+      content: { ...content, names },
+      files: [FILE, document('1'), document('2')],
+    });
+    const second = `${detailPath(detail.id)}/files/vehicle_quarterly_document?vehicle=2`;
+    const bytes = new Uint8Array([80, 75, 3, 4, 9]);
+    const created: Blob[] = [];
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: (blob: Blob) => {
+        created.push(blob);
+        return 'blob:package-file';
+      },
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push(this.download);
+    });
+    open(detail, { [second]: okBytes(bytes, DOCUMENT_MEDIA_TYPE) });
+    const rows = within(await screen.findByTestId('package-files')).getAllByTestId('package-file');
+    expect(rows.map((row) => row.querySelector('.pb-pkg-file-title')?.textContent)).toEqual([
+      'Quarterly report',
+      'Quarterly report: Beach Co-Invest Fund I',
+      'Quarterly report: Beach CV Fund II',
+    ]);
+    for (const row of rows) {
+      expect(within(row).getByRole('button', { name: 'Download' })).toBeEnabled();
+      expect(within(row).getByRole('button', { name: 'Look inside' })).toBeEnabled();
+    }
+    expect(rows[1]).toHaveTextContent('Word document');
+    expect(rows[1]).toHaveTextContent('2025-q2-gross-v1-vehicle-1.docx');
+    // The second vehicle's document is read at its own address, as a Word document.
+    await userEvent.click(within(rows[2]!).getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(clicked).toEqual(['2025-q2-gross-v1-vehicle-2.docx']));
+    expect(created[0]?.type).toBe(DOCUMENT_MEDIA_TYPE);
+    const call = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.find(([input]) => typeof input === 'string' && input.endsWith(second));
+    expect(new Headers(call?.[1]?.headers).get('accept')).toBe(DOCUMENT_MEDIA_TYPE);
+    // Nothing of another file was read for it.
+    expect(sentTo(filePath(detail.id))).toBe(false);
+  });
+
+  it('lists the summary deck of the package as a PowerPoint deck, with Download and Look inside, and reads it at its own address', async () => {
+    const deck = packageFileFixture({
+      code: 'client_summary_deck',
+      format: 'pptx',
+      title: 'Quarterly summary',
+      fileName: '2025-q2-gross-v1.pptx',
+      mediaType: DECK_MEDIA_TYPE,
+      sha256: 'fedcba9876543210'.repeat(4),
+    });
+    const detail = approved({ state: 'Released', files: [FILE, deck] });
+    const address = `${detailPath(detail.id)}/files/client_summary_deck`;
+    const bytes = new Uint8Array([80, 75, 3, 4, 7]);
+    const created: Blob[] = [];
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: (blob: Blob) => {
+        created.push(blob);
+        return 'blob:package-file';
+      },
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push(this.download);
+    });
+    open(detail, { [address]: okBytes(bytes, DECK_MEDIA_TYPE) });
+    const rows = within(await screen.findByTestId('package-files')).getAllByTestId('package-file');
+    expect(rows.map((row) => row.querySelector('.pb-pkg-file-title')?.textContent)).toEqual([
+      'Quarterly report',
+      'Quarterly summary',
+    ]);
+    const row = rows[1]!;
+    expect(row).toHaveTextContent('PowerPoint deck');
+    expect(row).toHaveTextContent('2025-q2-gross-v1.pptx');
+    expect(within(row).getByRole('button', { name: 'Look inside' })).toBeEnabled();
+    await userEvent.click(within(row).getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(clicked).toEqual(['2025-q2-gross-v1.pptx']));
+    expect(created[0]?.type).toBe(DECK_MEDIA_TYPE);
+    const call = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.find(([input]) => typeof input === 'string' && input.endsWith(address));
+    expect(new Headers(call?.[1]?.headers).get('accept')).toBe(DECK_MEDIA_TYPE);
+    // Nothing of the workbook was read for it.
+    expect(sentTo(filePath(detail.id))).toBe(false);
+  });
+
+  it('opens the inside of the file under its row when the reader asks, and closes it again', async () => {
+    const detail = approved();
+    // The bytes here are no workbook: the panel opens and says so, which is all this test asks.
+    open(detail, {
+      [filePath(detail.id)]: okBytes(new Uint8Array([1, 2, 3]), WORKBOOK_MEDIA_TYPE),
+    });
+    const row = await screen.findByTestId('package-file');
+    const look = within(row).getByRole('button', { name: 'Look inside' });
+    expect(look).toHaveAttribute('aria-expanded', 'false');
+    // Nothing is read until the reader asks.
+    expect(sentTo(filePath(detail.id))).toBe(false);
+    expect(screen.getByTestId('package-files')).toHaveTextContent(
+      'Look inside reads the same file on this page, where a download is not possible.',
+    );
+    await userEvent.click(look);
+    expect(look).toHaveAttribute('aria-expanded', 'true');
+    const panel = document.getElementById(look.getAttribute('aria-controls') ?? '');
+    expect(row).toContainElement(panel);
+    expect(await within(row).findByTestId('file-inside-problem')).toBeInTheDocument();
+    await userEvent.click(look);
+    expect(look).toHaveAttribute('aria-expanded', 'false');
+    expect(within(row).queryByTestId('file-inside-problem')).not.toBeInTheDocument();
   });
 });

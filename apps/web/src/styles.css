@@ -183,7 +183,7 @@ p:last-child {
   padding: var(--pb-space-2) var(--pb-space-2) var(--pb-space-5);
 }
 
-/* The wordmark: the mark in the brand ink with three bars of the page colour, then the name. */
+/* The wordmark: the product's stamp (components/marks, which colour it), then the name. */
 .pb-wordmark {
   display: inline-flex;
   align-items: center;
@@ -200,15 +200,10 @@ p:last-child {
   gap: var(--pb-space-2);
   white-space: nowrap;
 }
-.pb-wordmark-mark {
-  display: block;
-  flex: none;
-}
-.pb-wordmark-tile {
-  fill: var(--pb-brand-primary);
-}
-.pb-wordmark-bar {
-  fill: var(--pb-bg);
+/* The stamp's paper starts an eighth of its box in (8 of its 64 units): drawn out by as much on
+   each side, the paper sits on the text edge and the name 8px from it. */
+.pb-wordmark-lockup > .pb-mark {
+  margin-inline: calc(var(--pb-wordmark-stamp, 20px) / -8);
 }
 .pb-wordmark-name {
   font-size: var(--pb-text-lg);
@@ -522,6 +517,16 @@ p:last-child {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--pb-space-2);
+}
+/* A page's mark (the monitoring board's postmark) at the far right, across title and meta: a
+   little taller than the two, it overhangs them by 2px rather than push the page down. */
+.pb-banner:has(> .pb-banner-mark) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: 'crumbs crumbs crumbs' 'title actions mark' 'meta actions mark';
+}
+.pb-banner-mark {
+  grid-area: mark;
+  margin-block: -2px;
 }
 /* What follows a record's name inside its title (a version's quarter and number): lighter, in
    even figures, set off by a gap; the colon a screen reader hears is hidden from sight. */
@@ -2660,7 +2665,8 @@ p:last-child {
 
 /* ---- Sign-in page ---- */
 /* One column at the page's gutter under a bar like the app's: the wordmark and the data rule, then
-   the title, the users in one framed list grouped by role, the Entra note and the walkthroughs. */
+   the postcard, the title, the users in one framed list grouped by role, the Entra note and the
+   walkthroughs. */
 .pb-signin-page {
   min-height: 100vh;
   min-height: 100dvh;
@@ -2685,6 +2691,26 @@ p:last-child {
 .pb-signin-picker {
   max-width: calc(640px + var(--pb-space-6) * 2);
   padding: var(--pb-space-6) var(--pb-space-6) var(--pb-space-7);
+}
+/* The postcard (decision 0029): the view over the water at the reader's time of day, as wide as the
+   column at 16:10 in a frame, and its line under it. It is still: the column settles under it. */
+.pb-signin-postcard {
+  margin: 0 0 var(--pb-space-5);
+}
+.pb-signin-postcard-picture {
+  overflow: hidden;
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius-lg);
+}
+.pb-signin-postcard-picture > .pb-lake {
+  aspect-ratio: 16 / 10;
+}
+.pb-signin-postcard-caption {
+  margin-top: var(--pb-space-2);
+  font-size: var(--pb-text-lg);
+  line-height: var(--pb-text-lg-lh);
+  font-weight: 600;
+  color: var(--pb-text);
 }
 .pb-signin-list {
   overflow: hidden;
@@ -2815,7 +2841,7 @@ p:last-child {
   .pb-main {
     padding: var(--pb-space-4) var(--pb-space-4) var(--pb-space-6);
   }
-  /* The page header in one column: the actions under the meta line, from the left. */
+  /* The page header in one column: a mark, then the actions, under the meta line, from the left. */
   .pb-banner {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'crumbs' 'title' 'meta' 'actions';
@@ -2823,6 +2849,14 @@ p:last-child {
   .pb-banner-actions {
     justify-self: start;
     margin-top: var(--pb-space-2);
+  }
+  .pb-banner-mark {
+    justify-self: start;
+    margin-block: var(--pb-space-2) 0;
+  }
+  .pb-banner:has(> .pb-banner-mark) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'crumbs' 'title' 'meta' 'mark' 'actions';
   }
   /* A table that scrolls sideways keeps its first column in view, with a hairline at its edge only
      while the table is wider than its frame (TableWrap marks data-overflow-x), so a table that fits
@@ -3280,12 +3314,12 @@ p:last-child {
   animation: pb-pulse 1200ms var(--pb-ease-inout) infinite alternate;
 }
 
-/* Sign-in: the column settles, then the users in turn, all by about half a second; then nothing
-   moves. SignIn.tsx sets each row's --i. */
-.pb-signin-picker > :not(.pb-banner) {
+/* Sign-in: under the postcard and the title, which stay still, the column settles, then the users
+   in turn, all by about half a second; then nothing moves. SignIn.tsx sets each row's --i. */
+.pb-signin-picker > :not(.pb-banner, .pb-signin-postcard) {
   animation: pb-enter var(--pb-dur-enter) var(--pb-ease) backwards;
 }
-.pb-signin-picker > :nth-child(n + 3) {
+.pb-signin-picker > :nth-child(n + 4) {
   animation-delay: 40ms;
 }
 .pb-signin-row {
@@ -3313,7 +3347,7 @@ p:last-child {
   .pb-skeleton,
   .pb-main > .pb-skeleton,
   .pb-skeleton-bar,
-  .pb-signin-picker > :not(.pb-banner),
+  .pb-signin-picker > :not(.pb-banner, .pb-signin-postcard),
   .pb-signin-row,
   .fui-Spinner > .fui-Spinner__spinner,
   .fui-Spinner__spinner > .fui-Spinner__spinnerTail {

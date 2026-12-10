@@ -1,13 +1,41 @@
 /**
- * Writes a workbook with every cell as an inline string (`t="inlineStr"`), so a number written
- * as text comes back as exactly that text; nothing is parsed, rounded or formatted. The package
- * holds the six parts Excel needs to open a file (content types, root relationships, the
- * workbook, its relationships, one minimal style sheet, one part per sheet) and nothing else.
- * Output is deterministic: the same sheets give the same bytes.
+ * Two writers over one internal writer. `writeWorkbook` writes every cell as an inline string
+ * (`t="inlineStr"`), so a number written as text comes back as exactly that text; nothing is
+ * parsed, rounded or formatted. `writeStyledWorkbook` (decision 0031, D4) takes typed cells: text,
+ * a number written from its canonical decimal string (never through a float), or nothing; a
+ * style per cell from the closed list of `styles.ts`; column widths and frozen rows. Neither
+ * writes a formula, a date serial, a merged cell, a fill, a border, an image or a chart. The
+ * package holds the six kinds of part Excel needs to open a file (content types, root
+ * relationships, the workbook, its relationships, one style sheet, one part per sheet) and
+ * nothing else: no document properties, so no timestamp and no application name. Output is
+ * deterministic: the same input gives the same bytes.
  */
 import { encodeUtf8 } from './bytes.js';
-import { MAX_COLUMNS, MAX_ROWS, cellReference, encodeExcelEscapes } from './cells.js';
+import {
+  MAX_COLUMNS,
+  MAX_ROWS,
+  cellReference,
+  columnLetters,
+  decimalProblem,
+  encodeExcelEscapes,
+  type CellPosition,
+} from './cells.js';
 import { WorkbookError } from './errors.js';
+import { NS_RELATIONSHIPS_DOCUMENT, contentTypesXml, relationshipsXml } from './parts.js';
+import {
+  NS_MAIN,
+  NUMBER_STYLES,
+  STYLED_STYLES_XML,
+  STYLE_NAMES,
+  TEXT_ONLY_STYLES_XML,
+  TEXT_STYLES,
+  XML_DECLARATION,
+  isStyleName,
+  isTextStyle,
+  styleIndex,
+  type NumberStyleName,
+  type TextStyleName,
+} from './styles.js';
 import { escapeAttribute, escapeText, isXmlChar } from './xml.js';
 import { writeZip, type ZipWriteEntry } from './zip.js';
 
@@ -16,6 +44,28 @@ export interface SheetInput {
   rows: readonly (readonly string[])[];
 }
 
+/** A cell of a styled workbook. An empty cell is not written; a text cell with no style is `text`. */
+export type StyledCell =
+  | { t: 'text'; v: string; style?: TextStyleName }
+  | { t: 'number'; v: string; style: NumberStyleName }
+  | { t: 'empty' };
+
+export interface StyledSheetInput {
+  name: string;
+  rows: readonly (readonly StyledCell[])[];
+  /** Widths from column A on, each a whole number of characters from 1 to 255; a column past the list keeps the default. */
+  columnWidths?: readonly number[];
+  /** How many rows stay in view at the top when the sheet scrolls; none when 0 or absent. */
+  frozenRows?: number;
+}
+
+export interface StyledWorkbookInput {
+  sheets: readonly StyledSheetInput[];
+}
+
+/** The widest column Excel accepts, in characters. */
+export const MAX_COLUMN_WIDTH = 255;
+
 /** Excel's limits on a sheet name and on the text of one cell. */
 export const MAX_SHEET_NAME_LENGTH = 31;
 export const MAX_CELL_TEXT_LENGTH = 32_767;
@@ -23,36 +73,12 @@ export const MAX_CELL_TEXT_LENGTH = 32_767;
 const RESERVED_SHEET_NAME = 'history';
 const FORBIDDEN_IN_SHEET_NAME = /[\\/?*[\]:]/;
 
-const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
-const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
-const NS_RELATIONSHIPS_DOCUMENT =
-  'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const NS_PACKAGE_RELATIONSHIPS = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const NS_CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
-const TYPE_OFFICE_DOCUMENT = `${NS_RELATIONSHIPS_DOCUMENT}/officeDocument`;
-const TYPE_WORKSHEET = `${NS_RELATIONSHIPS_DOCUMENT}/worksheet`;
-const TYPE_STYLES = `${NS_RELATIONSHIPS_DOCUMENT}/styles`;
 const CONTENT_TYPE_WORKBOOK =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
 const CONTENT_TYPE_WORKSHEET =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
 const CONTENT_TYPE_STYLES =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml';
-const CONTENT_TYPE_RELATIONSHIPS = 'application/vnd.openxmlformats-package.relationships+xml';
-
-/**
- * The least a style sheet can hold and still open in Excel: one font, the two fills Excel
- * expects (none and the gray125 pattern), one empty border and the Normal cell style.
- */
-const STYLES_XML =
-  `${XML_DECLARATION}<styleSheet xmlns="${NS_MAIN}">` +
-  '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>' +
-  '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
-  '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
-  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-  '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>' +
-  '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
-  '</styleSheet>';
 
 /** Why a sheet name cannot be used, as a plain sentence, or null when it can. */
 export function sheetNameProblem(name: string): string | null {
@@ -98,8 +124,7 @@ export function validateSheetNames(names: readonly string[]): void {
 /** Leading or trailing whitespace, a tab or a line feed need `xml:space="preserve"` to survive Excel. */
 const NEEDS_PRESERVE = /^\s|\s$|[\t\n]/;
 
-function cellXml(text: unknown, position: { row: number; column: number }, sheet: string): string {
-  const reference = cellReference(position);
+function textCellXml(text: unknown, reference: string, sheet: string, style: number): string {
   if (typeof text !== 'string') {
     throw new WorkbookError(
       `Cell ${reference} on sheet ${sheet} is not text; every cell is written as the text given`,
@@ -114,17 +139,95 @@ function cellXml(text: unknown, position: { row: number; column: number }, sheet
   }
   const escaped = encodeExcelEscapes(text);
   const preserve = NEEDS_PRESERVE.test(escaped) ? ' xml:space="preserve"' : '';
-  return `<c r="${reference}" t="inlineStr"><is><t${preserve}>${escapeText(escaped)}</t></is></c>`;
+  const format = style === 0 ? '' : ` s="${style}"`;
+  return `<c r="${reference}"${format} t="inlineStr"><is><t${preserve}>${escapeText(escaped)}</t></is></c>`;
 }
 
-function sheetXml(sheet: SheetInput): string {
+/** The XML of one cell, or nothing for a cell that is not written. */
+type CellWriter = (cell: unknown, position: CellPosition, sheet: string) => string;
+
+const plainCell: CellWriter = (cell, position, sheet) =>
+  textCellXml(cell, cellReference(position), sheet, 0);
+
+const styledCell: CellWriter = (cell, position, sheet) => {
+  const reference = cellReference(position);
+  const refuse = (what: string): never => {
+    throw new WorkbookError(`Cell ${reference} on sheet ${sheet} ${what}`, 'invalid_input', {
+      at: { sheet, cell: reference },
+    });
+  };
+  if (typeof cell !== 'object' || cell === null) {
+    return refuse('is not a typed cell (text, number or empty)');
+  }
+  const { t, v, style } = cell as { t?: unknown; v?: unknown; style?: unknown };
+  if (t === 'empty') return '';
+  if (t !== 'text' && t !== 'number') return refuse('is not a typed cell (text, number or empty)');
+  if (style !== undefined && !isStyleName(style)) {
+    const shown = typeof style === 'string' ? `"${style.slice(0, 40)}"` : 'given';
+    return refuse(`has the style ${shown}, which is not one of ${STYLE_NAMES.join(', ')}`);
+  }
+  if (t === 'text') {
+    const name = style ?? 'text';
+    if (!isTextStyle(name)) {
+      return refuse(`is text with the number style ${name}; text takes ${TEXT_STYLES.join(', ')}`);
+    }
+    return textCellXml(v, reference, sheet, styleIndex(name));
+  }
+  if (style === undefined || isTextStyle(style)) {
+    return refuse(
+      `is a number with ${style === undefined ? 'no style' : `the text style ${style}`}; a number takes ${NUMBER_STYLES.join(', ')}`,
+    );
+  }
+  const problem = decimalProblem(v);
+  if (problem !== null) return refuse(problem);
+  // A canonical decimal string holds digits, a minus sign and a point only, so it needs no escaping.
+  return `<c r="${reference}" s="${styleIndex(style)}"><v>${v as string}</v></c>`;
+};
+
+/** What stands between the worksheet's opening tag and its cells: the frozen pane, then the column widths. */
+function sheetHead(sheet: StyledSheetInput): string {
+  const frozen = sheet.frozenRows ?? 0;
+  if (!Number.isInteger(frozen) || frozen < 0 || frozen >= MAX_ROWS) {
+    throw new WorkbookError(
+      `The frozen rows of sheet ${sheet.name} must be a whole number from 0 to ${MAX_ROWS - 1}`,
+      'invalid_input',
+    );
+  }
+  const widths = sheet.columnWidths ?? [];
+  if (widths.length > MAX_COLUMNS) {
+    throw new WorkbookError(
+      `Sheet ${sheet.name} gives widths for more than the ${MAX_COLUMNS} columns Excel allows`,
+      'invalid_input',
+    );
+  }
+  const columns = widths.map((width, i) => {
+    if (!Number.isInteger(width) || width < 1 || width > MAX_COLUMN_WIDTH) {
+      throw new WorkbookError(
+        `The width of column ${columnLetters(i)} of sheet ${sheet.name} must be a whole number of characters from 1 to ${MAX_COLUMN_WIDTH}`,
+        'invalid_input',
+      );
+    }
+    return `<col min="${i + 1}" max="${i + 1}" width="${width}" customWidth="1"/>`;
+  });
+  return (
+    (frozen > 0
+      ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${frozen}" topLeftCell="A${frozen + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
+      : '') + (columns.length > 0 ? `<cols>${columns.join('')}</cols>` : '')
+  );
+}
+
+function sheetXml(
+  sheet: { name: string; rows: readonly (readonly unknown[])[] },
+  cellOf: CellWriter,
+  head: string,
+): string {
   if (sheet.rows.length > MAX_ROWS) {
     throw new WorkbookError(
       `Sheet ${sheet.name} has more rows than the ${MAX_ROWS} Excel allows`,
       'invalid_input',
     );
   }
-  const parts: string[] = [XML_DECLARATION, `<worksheet xmlns="${NS_MAIN}"><sheetData>`];
+  const parts: string[] = [XML_DECLARATION, `<worksheet xmlns="${NS_MAIN}">${head}<sheetData>`];
   for (let row = 0; row < sheet.rows.length; row += 1) {
     const cells = sheet.rows[row] ?? [];
     if (cells.length > MAX_COLUMNS) {
@@ -133,86 +236,92 @@ function sheetXml(sheet: SheetInput): string {
         'invalid_input',
       );
     }
-    if (cells.length === 0) {
-      parts.push(`<row r="${row + 1}"/>`);
-      continue;
-    }
-    parts.push(`<row r="${row + 1}">`);
+    const written: string[] = [];
     for (let column = 0; column < cells.length; column += 1) {
-      parts.push(cellXml(cells[column], { row, column }, sheet.name));
+      const xml = cellOf(cells[column], { row, column }, sheet.name);
+      if (xml !== '') written.push(xml);
     }
-    parts.push('</row>');
+    if (written.length === 0) parts.push(`<row r="${row + 1}"/>`);
+    else parts.push(`<row r="${row + 1}">`, ...written, '</row>');
   }
   parts.push('</sheetData></worksheet>');
   return parts.join('');
 }
 
-function contentTypesXml(sheetCount: number): string {
-  const overrides: string[] = [
-    `<Override PartName="/xl/workbook.xml" ContentType="${CONTENT_TYPE_WORKBOOK}"/>`,
-    `<Override PartName="/xl/styles.xml" ContentType="${CONTENT_TYPE_STYLES}"/>`,
+function workbookContentTypesXml(sheetCount: number): string {
+  const overrides: [string, string][] = [
+    ['/xl/workbook.xml', CONTENT_TYPE_WORKBOOK],
+    ['/xl/styles.xml', CONTENT_TYPE_STYLES],
   ];
   for (let n = 1; n <= sheetCount; n += 1) {
-    overrides.push(
-      `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="${CONTENT_TYPE_WORKSHEET}"/>`,
-    );
+    overrides.push([`/xl/worksheets/sheet${n}.xml`, CONTENT_TYPE_WORKSHEET]);
   }
-  return (
-    `${XML_DECLARATION}<Types xmlns="${NS_CONTENT_TYPES}">` +
-    `<Default Extension="rels" ContentType="${CONTENT_TYPE_RELATIONSHIPS}"/>` +
-    '<Default Extension="xml" ContentType="application/xml"/>' +
-    `${overrides.join('')}</Types>`
-  );
+  return contentTypesXml(overrides);
 }
 
-function rootRelationshipsXml(): string {
-  return (
-    `${XML_DECLARATION}<Relationships xmlns="${NS_PACKAGE_RELATIONSHIPS}">` +
-    `<Relationship Id="rId1" Type="${TYPE_OFFICE_DOCUMENT}" Target="xl/workbook.xml"/>` +
-    '</Relationships>'
-  );
-}
-
-function workbookXml(names: readonly string[]): string {
+/** A sheet view names a workbook view by its place, so a styled workbook lists one. */
+function workbookXml(names: readonly string[], bookViews: boolean): string {
   const sheets = names.map(
     (name, i) => `<sheet name="${escapeAttribute(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`,
   );
   return (
     `${XML_DECLARATION}<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_RELATIONSHIPS_DOCUMENT}">` +
-    `<sheets>${sheets.join('')}</sheets></workbook>`
+    `${bookViews ? '<bookViews><workbookView/></bookViews>' : ''}<sheets>${sheets.join('')}</sheets></workbook>`
   );
 }
 
 function workbookRelationshipsXml(sheetCount: number): string {
-  const relationships: string[] = [];
-  for (let n = 1; n <= sheetCount; n += 1) {
-    relationships.push(
-      `<Relationship Id="rId${n}" Type="${TYPE_WORKSHEET}" Target="worksheets/sheet${n}.xml"/>`,
-    );
-  }
-  relationships.push(
-    `<Relationship Id="rId${sheetCount + 1}" Type="${TYPE_STYLES}" Target="styles.xml"/>`,
+  const targets: [string, string][] = [];
+  for (let n = 1; n <= sheetCount; n += 1) targets.push(['worksheet', `worksheets/sheet${n}.xml`]);
+  targets.push(['styles', 'styles.xml']);
+  return relationshipsXml(targets);
+}
+
+function packageOf(
+  names: readonly string[],
+  stylesXml: string,
+  bookViews: boolean,
+  sheetXmlOf: (index: number) => string,
+): Uint8Array {
+  validateSheetNames(names);
+  const entry = (name: string, xml: string): ZipWriteEntry => ({ name, data: encodeUtf8(xml) });
+  const entries: ZipWriteEntry[] = [
+    entry('[Content_Types].xml', workbookContentTypesXml(names.length)),
+    entry('_rels/.rels', relationshipsXml([['officeDocument', 'xl/workbook.xml']])),
+    entry('xl/workbook.xml', workbookXml(names, bookViews)),
+    entry('xl/_rels/workbook.xml.rels', workbookRelationshipsXml(names.length)),
+    entry('xl/styles.xml', stylesXml),
+  ];
+  names.forEach((_name, i) =>
+    entries.push(entry(`xl/worksheets/sheet${i + 1}.xml`, sheetXmlOf(i))),
   );
-  return (
-    `${XML_DECLARATION}<Relationships xmlns="${NS_PACKAGE_RELATIONSHIPS}">` +
-    `${relationships.join('')}</Relationships>`
-  );
+  return writeZip(entries);
 }
 
 /** Writes the sheets, in order, as an .xlsx; every cell is the text given. */
 export function writeWorkbook(sheets: readonly SheetInput[]): Uint8Array {
-  const names = sheets.map((s) => s.name);
-  validateSheetNames(names);
-  const entry = (name: string, xml: string): ZipWriteEntry => ({ name, data: encodeUtf8(xml) });
-  const entries: ZipWriteEntry[] = [
-    entry('[Content_Types].xml', contentTypesXml(sheets.length)),
-    entry('_rels/.rels', rootRelationshipsXml()),
-    entry('xl/workbook.xml', workbookXml(names)),
-    entry('xl/_rels/workbook.xml.rels', workbookRelationshipsXml(sheets.length)),
-    entry('xl/styles.xml', STYLES_XML),
-  ];
-  sheets.forEach((sheet, i) =>
-    entries.push(entry(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sheet))),
+  return packageOf(
+    sheets.map((s) => s.name),
+    TEXT_ONLY_STYLES_XML,
+    false,
+    (i) => sheetXml(sheets[i] ?? { name: '', rows: [] }, plainCell, ''),
   );
-  return writeZip(entries);
+}
+
+/**
+ * Writes the sheets, in order, as an .xlsx of typed, styled cells. Refuses, naming the cell, a
+ * number that is not a canonical decimal string or is past the digit limit, and a style outside
+ * the closed list or of the wrong kind for the cell.
+ */
+export function writeStyledWorkbook(input: StyledWorkbookInput): Uint8Array {
+  const sheets = input.sheets;
+  return packageOf(
+    sheets.map((s) => s.name),
+    STYLED_STYLES_XML,
+    true,
+    (i) => {
+      const sheet = sheets[i] ?? { name: '', rows: [] };
+      return sheetXml(sheet, styledCell, sheetHead(sheet));
+    },
+  );
 }

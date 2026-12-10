@@ -28,6 +28,7 @@ describe('prompt registry (docs/07, SEC-8.3)', () => {
       'document_classifier',
       'quarterly_extraction',
       'capital_account_extraction',
+      'interaction_summary',
     ]);
     expect(promptRef('capital_account_extraction')).toEqual({
       promptId: 'capital_account_extraction',

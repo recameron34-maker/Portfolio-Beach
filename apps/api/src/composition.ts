@@ -10,15 +10,40 @@ import {
   diligenceTemplates,
   lookthroughMapping,
   opsDropTemplates,
+  pacingConfig,
+  pacingPlansOffRecord,
+  reportTemplates,
 } from '@pb/contracts';
 import type {
   ClosingChecklist,
   DiligenceTemplates,
   LookthroughMapping,
   OpsDropTemplates,
+  PacingConfig,
+  ReportTemplates,
 } from '@pb/contracts';
-import { APP_ROLES, createDb, dbConfigFromEnv, migrate } from '@pb/db';
+import {
+  APP_ROLES,
+  SYSTEM_USER_ID,
+  createDb,
+  dbConfigFromEnv,
+  migrate,
+  schema,
+  withUserContext,
+} from '@pb/db';
 import type { DbHandle, FieldCipher } from '@pb/db';
+import {
+  lintTemplates,
+  packageFilesRenderer,
+  parseWeeklyNotes,
+  renderSettingsOf,
+  weeklyFileRenderer,
+} from '@pb/report-engine';
+import type {
+  PackageFilesRenderer,
+  PackageRenderSettings,
+  WeeklyFileRenderer,
+} from '@pb/report-engine';
 import { z } from 'zod';
 import type { ApiConfig } from './config.js';
 import { fieldCipherFor } from './common/fieldCipher.js';
@@ -27,6 +52,9 @@ import type { Logger } from './common/logging.js';
 import { zodIssues } from './common/problem.js';
 import type { MockUser, StandIns } from './connections/factories.mock.js';
 import { documentSettingsOf, extractionSettingsOf } from './documents/settings.js';
+import { fitFlagFloorsOf } from './pipeline/fit.js';
+import { icConditionTaskConfigOf } from './pipeline/ic.js';
+import { captureSettingsOf } from './relationships/settings.js';
 import { suggestionSchemasOf, suggestionSettingsOf } from './suggestions/settings.js';
 
 export interface Runtime {
@@ -59,6 +87,14 @@ export interface Runtime {
   closingChecklist: ClosingChecklist;
   /** config/diligence_templates.json, checked at startup: the tasks per deal type on entering Diligence (docs/04 M7). */
   diligenceTemplates: DiligenceTemplates;
+  /** config/pacing.json, checked at startup (each plan's vehicle against the record too): each vehicle's plan by vintage and the exposure target ranges (docs/04 M17). */
+  pacing: PacingConfig;
+  /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
+  reportTemplates: ReportTemplates;
+  /** The renderer of a package's files, with its size limit and its missing-value placeholder from config (decision 0031, D5). */
+  packageFileRenderer: PackageFilesRenderer;
+  /** The renderer of a weekly issue's files, with the same two settings (decision 0031, D29). */
+  weeklyFileRenderer: WeeklyFileRenderer;
   /** The recorded truths of <PB_DOCUMENT_ROOT>/truth/<contentHash>.json, the prototype extractor's fixtures (decision 0012). */
   truths: ReadonlyMap<string, Truth>;
   /** The cipher behind mon.wire_instruction.bank_details_enc (SEC-12.2): the environment's key, or the prototype key outside production. */
@@ -166,6 +202,103 @@ export function loadClosingChecklist(configDir: string): ClosingChecklist {
 /** config/diligence_templates.json: the diligence tasks per deal type (docs/04 M7, docs/18 section 4). */
 export function loadDiligenceTemplates(configDir: string): DiligenceTemplates {
   return loadStrict(configDir, 'diligence_templates.json', diligenceTemplates);
+}
+
+/** config/pacing.json: the plans and the target ranges the pacing view reads (docs/04 M17, docs/08 section 14). */
+export function loadPacingConfig(configDir: string): PacingConfig {
+  return loadStrict(configDir, 'pacing.json', pacingConfig);
+}
+
+/**
+ * config/pacing.json, with each plan's vehicle checked against the record: a plan whose vehicle is
+ * not on record stops the process, naming the plan by its path, never the vehicle
+ * (pacingPlansOffRecord). No
+ * other check at start reads the record; this one reads core.vehicle once, as the system actor
+ * since no person asks, and that holds while the process runs because no route of the API writes
+ * a vehicle (the seed or a load does). A record with no vehicle has no book loaded yet and would
+ * refuse every name, so it is not checked and a warning says so, as for no made-up people; the
+ * pacing view checks the plans once vehicles are on record (PacingService, decision 0033 item 33).
+ */
+async function loadPacingConfigOnRecord(
+  configDir: string,
+  db: DbHandle,
+  logger: Logger,
+): Promise<PacingConfig> {
+  const pacing = loadPacingConfig(configDir);
+  if (pacing.plans.length === 0) return pacing;
+  const vehicles = await withUserContext(
+    db.db,
+    { userId: SYSTEM_USER_ID, roles: ['service'] },
+    (tx) => tx.select({ name: schema.vehicle.name }).from(schema.vehicle),
+  );
+  if (vehicles.length === 0) {
+    logger.warn(
+      { plans: pacing.plans.length },
+      'no vehicle on record, so the vehicles of the pacing plans were not checked at start; the pacing view checks them once vehicles are on record',
+    );
+    return pacing;
+  }
+  const problems = pacingPlansOffRecord(pacing, new Set(vehicles.map((v) => v.name)));
+  if (problems.length > 0)
+    throw new Error(
+      `config file is not valid (pacing.json): ${problems.map((p) => `${p.path}: ${p.message}`).join('; ')}`,
+    );
+  return pacing;
+}
+
+/**
+ * config/report_templates.json: the templates a reporting package's files are made from (docs/04
+ * M14, decision 0031 D6). Read against its contract, then linted: a label that is a sentence, a
+ * token or a style outside the closed lists or a note that is not a code stops the process, so
+ * no file is ever made from a template with free text in it (docs/04 M19).
+ */
+export function loadReportTemplates(configDir: string): ReportTemplates {
+  const fileName = 'report_templates.json';
+  const file = loadStrict(configDir, fileName, reportTemplates);
+  const problems = lintTemplates(file);
+  if (problems.length > 0)
+    throw new Error(`config file is not valid (${fileName}): ${problems.join('; ')}`);
+  return file;
+}
+
+/**
+ * The three things a renderer takes from config and never from what it renders: the size limit
+ * of definitions.json, and the missing-value placeholder and the colours of brand.json, read by
+ * `renderSettingsOf`, the one reading the static preview and the runbook that verifies kept
+ * files share. Any one missing stops the process, naming the key.
+ */
+function loadRenderSettings(
+  configDir: string,
+  definitions: Record<string, unknown>,
+): PackageRenderSettings {
+  const fileName = 'brand.json';
+  const path = join(configDir, fileName);
+  if (!existsSync(path)) throw new Error(`config file is missing: ${fileName}`);
+  return renderSettingsOf(definitions, JSON.parse(readFileSync(path, 'utf8')) as unknown);
+}
+
+/**
+ * The renderer a package's files are made with (decision 0031, D1 and D5): its workbook, its
+ * summary deck and, for each vehicle of its content, a document.
+ */
+export function loadPackageFileRenderer(
+  configDir: string,
+  definitions: Record<string, unknown>,
+): PackageFilesRenderer {
+  return packageFilesRenderer(loadRenderSettings(configDir, definitions));
+}
+
+/**
+ * The renderer a weekly issue's files are made with (decision 0031, D29). The sentence an issue
+ * copies into its content (`reporting.weeklyNotes`) is read here once too, so a missing block
+ * stops the process, naming the key, before any report is issued without it.
+ */
+export function loadWeeklyFileRenderer(
+  configDir: string,
+  definitions: Record<string, unknown>,
+): WeeklyFileRenderer {
+  parseWeeklyNotes((definitions.reporting as { weeklyNotes?: unknown } | undefined)?.weeklyNotes);
+  return weeklyFileRenderer(loadRenderSettings(configDir, definitions));
 }
 
 /** config/extraction_schema.json through @pb/ai's loader (docs/04 M4): a missing or unusable file stops the process. */
@@ -297,6 +430,12 @@ export async function buildRuntime(
   // derivation: the API refuses to start without them, and with a statement schema that lacks a
   // line the rules read (decision 0023).
   suggestionSettingsOf(definitions);
+  // Mail capture reads its lookback and its two exclusion lists at every run (docs/04 M6).
+  captureSettingsOf(definitions);
+  // The pipeline board reads the floors of its fit flag at every list, and an IC decision reads
+  // where its conditions are filed as tasks (decision 0033).
+  fitFlagFloorsOf(definitions);
+  icConditionTaskConfigOf(definitions);
   const extractionSchemas = loadExtractionSchemaConfig(config.PB_CONFIG_DIR);
   suggestionSchemasOf(extractionSchemas);
   return {
@@ -313,6 +452,10 @@ export async function buildRuntime(
     extractionSchemas,
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
+    pacing: await loadPacingConfigOnRecord(config.PB_CONFIG_DIR, db, logger),
+    reportTemplates: loadReportTemplates(config.PB_CONFIG_DIR),
+    packageFileRenderer: loadPackageFileRenderer(config.PB_CONFIG_DIR, definitions),
+    weeklyFileRenderer: loadWeeklyFileRenderer(config.PB_CONFIG_DIR, definitions),
     truths,
     fieldCipher,
   };

@@ -345,7 +345,15 @@ export const dealStageMachine: Machine<DealStage, DealCommand> = {
 export type ReportingPackageState =
   'Draft' | 'Generated' | 'QAFailed' | 'QAPassed' | 'InReview' | 'Approved' | 'Released';
 export type ReportingPackageCommand =
-  'generate' | 'qaFail' | 'qaPass' | 'regenerate' | 'overrideQa' | 'submit' | 'approve' | 'release';
+  | 'generate'
+  | 'qaFail'
+  | 'qaPass'
+  | 'regenerate'
+  | 'overrideQa'
+  | 'submit'
+  | 'approve'
+  | 'release'
+  | 'sendBack';
 
 /*
  * Segregation of duties on a package (SEC-5.6). Its figures are the reading of whoever generated
@@ -376,6 +384,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
     'submit',
     'approve',
     'release',
+    'sendBack',
   ],
   initial: 'Draft',
   terminal: ['Released'],
@@ -424,6 +433,32 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       command: 'release',
       roles: ['investor_relations', 'operations'],
       note: 'Released is immutable; corrections create a new version.',
+    },
+    // The way back (D18): a package found wrong returns to Draft with a reason. The submitter,
+    // the reviewer, the approval time and the content hash are cleared; a kept file stays as a
+    // record and is no longer listed or served. Who started or generated it still never
+    // approves it, so sending back takes no second person.
+    {
+      from: 'QAPassed',
+      to: 'Draft',
+      command: 'sendBack',
+      roles: ['investor_relations', 'approver'],
+      precondition: requireReason,
+    },
+    {
+      from: 'InReview',
+      to: 'Draft',
+      command: 'sendBack',
+      roles: ['approver'],
+      precondition: requireReason,
+    },
+    {
+      from: 'Approved',
+      to: 'Draft',
+      command: 'sendBack',
+      roles: ['approver'],
+      precondition: requireReason,
+      note: 'The kept files stay as records and are no longer listed or served.',
     },
   ],
 };
@@ -884,6 +919,34 @@ export const valuationSuggestionMachine: Machine<
   ],
 };
 
+// ---- 23. Weekly issue (docs/18 section 23, decision 0031 D29) --------------------------------
+export type WeeklyIssueState = 'NotIssued' | 'Issued';
+export type WeeklyIssueCommand = 'issue';
+
+/**
+ * rpt.weekly_issue. The weekly report is each reader's live page until operations issue it for
+ * an as-of date: the issue is the report as its issuer read it, frozen with its hash. NotIssued
+ * is the report before any row exists (the table's "(none)"); Issued is every row, and nothing
+ * leaves it. A second issue of a date is a new row with the next version, never a move of the
+ * first. The files of an issue are kept by its own system step (section 18).
+ */
+export const weeklyIssueMachine: Machine<WeeklyIssueState, WeeklyIssueCommand> = {
+  name: 'weekly_issue',
+  states: ['NotIssued', 'Issued'],
+  commands: ['issue'],
+  initial: 'NotIssued',
+  terminal: ['Issued'],
+  transitions: [
+    {
+      from: 'NotIssued',
+      to: 'Issued',
+      command: 'issue',
+      roles: ['operations'],
+      note: 'Freezes the report as the issuer reads it; a second issue of a date is a new version.',
+    },
+  ],
+};
+
 export const MACHINES = {
   valuation: valuationMachine,
   staging: stagingMachine,
@@ -898,4 +961,5 @@ export const MACHINES = {
   closing: closingMachine,
   underwritingCase: underwritingCaseMachine,
   valuationSuggestion: valuationSuggestionMachine,
+  weeklyIssue: weeklyIssueMachine,
 } as const;

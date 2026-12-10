@@ -36,6 +36,19 @@ export function packageCommandRecord(pkg: {
   };
 }
 
+/**
+ * Whether a package in a state has review copies (docs/18 section 18, decision 0031 D19): its
+ * content is generated and passed or had its failures overridden, and it is not yet approved, so
+ * the content is the one an approval would lock. From Approved on a package has its kept files.
+ */
+export function packageHasReviewCopies(state: ReportingPackageState): boolean {
+  return state === 'QAPassed' || state === 'InReview';
+}
+
+/** The sentence of the 422 workflow-precondition a review copy answers in any other state. */
+export const REVIEW_COPY_REFUSAL =
+  'A review copy is made only while the package is QA passed or In review.';
+
 const INVESTOR_RELATIONS = 'investor_relations';
 
 /**

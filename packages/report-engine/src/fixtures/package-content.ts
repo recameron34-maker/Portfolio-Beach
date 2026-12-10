@@ -1,0 +1,237 @@
+import type { KeptLock } from '../bind.js';
+import type { PackageContent, PackageNoteCode } from '../content.js';
+
+/*
+ * Two hand-built contents of version 2 for the file tests (decision 0031, D8), with fictional
+ * names. Every figure is a decimal string as a package stores it, and each line rolls forward:
+ * begin NAV plus contributions, less distributions, plus the gain or loss, is the end NAV.
+ */
+
+const NOTES: Readonly<Record<PackageNoteCode, string>> = {
+  classification:
+    'Highly Confidential: client data, prepared for the client named in this package.',
+  basis_gross: 'These figures are gross of fees and carry.',
+  stale_valuation: 'Carried at the mark of {markDate}, rolled forward for cash flows since.',
+  entered_in_period:
+    'New this quarter: the position was entered in the quarter, so it has no begin NAV.',
+  no_mark: 'Not calculable: no locked mark on or before the end of the quarter.',
+};
+const notes = (...codes: PackageNoteCode[]): PackageContent['notes'] =>
+  codes.map((code) => ({ code, text: NOTES[code] }));
+
+const FUND_ONE = 'Harbor Co-Invest Fund I';
+const FUND_TWO = 'Harbor Continuation Fund II';
+
+/**
+ * The fixed fixture: a held line marked at the quarter end, a line carried at an earlier mark,
+ * a line entered in the quarter and a line with no mark to report.
+ */
+export const FIXED_CONTENT: PackageContent = {
+  periodEnd: '2025-06-30',
+  asOf: '2025-08-09',
+  status: 'final',
+  basis: 'gross',
+  lines: [
+    {
+      ref: 'INV-0101',
+      enteredInPeriod: false,
+      beginNav: '12450950.25',
+      contributions: '250000.00',
+      distributions: '0',
+      gainLoss: '1310499.75',
+      endNav: '14011450.00',
+      endNavPeriodEnd: '2025-06-30',
+      endNavMarkDate: '2025-06-30',
+      recordedQuarterStartNav: '12450950.25',
+      latestFigureDate: '2025-06-30',
+    },
+    {
+      ref: 'INV-0102',
+      enteredInPeriod: false,
+      beginNav: '8300000.00',
+      contributions: '0',
+      distributions: '125000.50',
+      gainLoss: '0',
+      endNav: '8174999.50',
+      endNavPeriodEnd: '2025-03-31',
+      endNavMarkDate: '2025-03-28',
+      recordedQuarterStartNav: '8300000.00',
+      latestFigureDate: '2025-05-14',
+    },
+    {
+      ref: 'INV-0103',
+      enteredInPeriod: true,
+      beginNav: null,
+      contributions: '5000000.00',
+      distributions: '0',
+      gainLoss: '150000.00',
+      endNav: '5150000.00',
+      endNavPeriodEnd: '2025-06-30',
+      endNavMarkDate: '2025-06-30',
+      recordedQuarterStartNav: null,
+      latestFigureDate: '2025-06-30',
+    },
+    {
+      ref: 'INV-0104',
+      enteredInPeriod: false,
+      beginNav: '2750000.00',
+      contributions: '0',
+      distributions: '0',
+      gainLoss: null,
+      endNav: null,
+      endNavPeriodEnd: null,
+      endNavMarkDate: null,
+      recordedQuarterStartNav: '2750000.00',
+      latestFigureDate: '2025-03-31',
+    },
+  ],
+  movers: ['INV-0101', 'INV-0103'],
+  commentary: [],
+  footnotes: [{ ref: 'INV-0102', code: 'stale_valuation' }],
+  clientLines: [
+    { clientRef: 'CLIENT-HL', ref: 'INV-0101', ownershipPct: '0.25', nav: '3502862.5' },
+    { clientRef: 'CLIENT-HL', ref: 'INV-0102', ownershipPct: '0.25', nav: '2043749.88' },
+    { clientRef: 'CLIENT-HL', ref: 'INV-0103', ownershipPct: '0.1', nav: '515000' },
+  ],
+  priorRelease: null,
+  contentVersion: 2,
+  names: {
+    client: 'Harbor Light Pension Plan',
+    lines: {
+      'INV-0101': {
+        company: 'Cobalt Reef Holdings',
+        vehicle: FUND_ONE,
+        sponsor: 'Tidewater Capital',
+      },
+      'INV-0102': {
+        company: 'Juniper Vale Group',
+        vehicle: FUND_ONE,
+        sponsor: 'Longshore Partners',
+      },
+      'INV-0103': {
+        company: 'Saltmarsh Logistics',
+        vehicle: FUND_TWO,
+        sponsor: 'Tidewater Capital',
+      },
+      'INV-0104': {
+        company: 'Pinecrest Diagnostics',
+        vehicle: FUND_TWO,
+        sponsor: 'Longshore Partners',
+      },
+    },
+  },
+  notes: notes('classification', 'basis_gross', 'stale_valuation', 'entered_in_period', 'no_mark'),
+  template: { code: 'client_quarterly_workbook', version: 1 },
+};
+
+/** The lock of the fixed fixture's kept file: the package's version, its content hash and the day it was approved. */
+export const FIXED_LOCK: KeptLock = {
+  version: 1,
+  contentHash: '5b1f0c6e9a4d27f3880e1c5a7d92b64f0e3a1c8d7b6f5e4d3c2b1a0f9e8d7c6b',
+  approvedOn: '2025-08-12',
+};
+
+/**
+ * The fixed fixture a quarter on, as a corrected version: every figure changed, the line entered
+ * last quarter gone, a new line added, and no line carried at an earlier mark.
+ */
+export const CHANGED_CONTENT: PackageContent = {
+  ...FIXED_CONTENT,
+  periodEnd: '2025-09-30',
+  asOf: '2025-11-07',
+  status: 'preliminary',
+  lines: [
+    {
+      ref: 'INV-0101',
+      enteredInPeriod: false,
+      beginNav: '14011450.00',
+      contributions: '0',
+      distributions: '1200000.00',
+      gainLoss: '-402115.40',
+      endNav: '12409334.60',
+      endNavPeriodEnd: '2025-09-30',
+      endNavMarkDate: '2025-09-30',
+      recordedQuarterStartNav: '14011450.00',
+      latestFigureDate: '2025-09-30',
+    },
+    {
+      ref: 'INV-0102',
+      enteredInPeriod: false,
+      beginNav: '8174999.50',
+      contributions: '75000.00',
+      distributions: '0',
+      gainLoss: '912000.25',
+      endNav: '9161999.75',
+      endNavPeriodEnd: '2025-09-30',
+      endNavMarkDate: '2025-10-02',
+      recordedQuarterStartNav: '8174999.50',
+      latestFigureDate: '2025-10-02',
+    },
+    {
+      ref: 'INV-0104',
+      enteredInPeriod: false,
+      beginNav: null,
+      contributions: '0',
+      distributions: '0',
+      gainLoss: null,
+      endNav: '2810000.00',
+      endNavPeriodEnd: '2025-09-30',
+      endNavMarkDate: '2025-09-30',
+      recordedQuarterStartNav: null,
+      latestFigureDate: '2025-09-30',
+    },
+    {
+      ref: 'INV-0105',
+      enteredInPeriod: true,
+      beginNav: null,
+      contributions: '3300000.00',
+      distributions: '0',
+      gainLoss: '0',
+      endNav: '3300000.00',
+      endNavPeriodEnd: '2025-09-30',
+      endNavMarkDate: '2025-09-30',
+      recordedQuarterStartNav: null,
+      latestFigureDate: '2025-09-18',
+    },
+  ],
+  movers: ['INV-0102', 'INV-0101'],
+  footnotes: [],
+  clientLines: [
+    { clientRef: 'CLIENT-HL', ref: 'INV-0101', ownershipPct: '0.25', nav: '3102333.65' },
+    { clientRef: 'CLIENT-HL', ref: 'INV-0102', ownershipPct: '0.25', nav: '2290499.94' },
+    { clientRef: 'CLIENT-HL', ref: 'INV-0104', ownershipPct: '0.1', nav: '281000' },
+    { clientRef: 'CLIENT-HL', ref: 'INV-0105', ownershipPct: '0.1', nav: '330000' },
+  ],
+  names: {
+    client: 'Harbor Light Pension Plan',
+    lines: {
+      'INV-0101': {
+        company: 'Cobalt Reef Holdings',
+        vehicle: FUND_ONE,
+        sponsor: 'Tidewater Capital',
+      },
+      'INV-0102': {
+        company: 'Juniper Vale Group',
+        vehicle: FUND_ONE,
+        sponsor: 'Longshore Partners',
+      },
+      'INV-0104': {
+        company: 'Pinecrest Diagnostics',
+        vehicle: FUND_TWO,
+        sponsor: 'Longshore Partners',
+      },
+      'INV-0105': {
+        company: 'Marlow Street Foods',
+        vehicle: FUND_TWO,
+        sponsor: 'Greyfriars Equity',
+      },
+    },
+  },
+  notes: notes('classification', 'basis_gross', 'entered_in_period'),
+};
+
+export const CHANGED_LOCK: KeptLock = {
+  version: 2,
+  contentHash: 'c04e7a2196d35f8b0a1e4d7c9b2f6a3e8d5c1b0f7e4a9d6c3b2f1e0a8d7c5b4e',
+  approvedOn: '2025-11-14',
+};

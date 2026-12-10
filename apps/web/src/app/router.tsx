@@ -19,6 +19,7 @@ import {
   EntryMetricsTab,
   ExposureTab,
   MapTab,
+  PacingTab,
   PerformanceAnalyticsTab,
   RealizationsTab,
   ValueCreationTab,
@@ -45,7 +46,7 @@ import { ActivityTab } from '../pages/deal/ActivityTab.js';
 import { CapitalTab } from '../pages/deal/CapitalTab.js';
 import { DealWorkspace } from '../pages/deal/DealWorkspace.js';
 import { DocumentsTab } from '../pages/deal/DocumentsTab.js';
-import { TasksTab } from '../pages/deal/LaterTabs.js';
+import { TasksTab } from '../pages/deal/TasksTab.js';
 import { PerformanceTab } from '../pages/deal/PerformanceTab.js';
 import { SponsorTab } from '../pages/deal/SponsorTab.js';
 import { ValuationsTab } from '../pages/deal/ValuationsTab.js';
@@ -67,7 +68,12 @@ import { DiligenceTab } from '../pages/deal/DiligenceTab.js';
 import { PortfolioPage } from '../pages/Portfolio.js';
 import { VehicleDetailPage, VehiclesPage } from '../pages/portfolio/Vehicles.js';
 import { WatchlistPage } from '../pages/portfolio/Watchlist.js';
-import { ClientsPage, DisclosuresPage, WeeklyReportPage } from '../pages/reporting/Reporting.js';
+import {
+  ClientsPage,
+  DisclosuresPage,
+  WeeklyIssuePage,
+  WeeklyReportPage,
+} from '../pages/reporting/Reporting.js';
 // Reporting packages (decision 0024): the list, starting one, and a package with its release gate.
 import { PackageDetailPage } from '../pages/reporting/packages/PackageDetail.js';
 import { PackagesPage } from '../pages/reporting/packages/Packages.js';
@@ -177,6 +183,8 @@ const capitalWiresRoute = child('/capital-activity/wires', WireRegisterPage);
 const capitalWireRoute = child('/capital-activity/wires/$id', WireInstructionPage);
 const capitalTicketsRoute = child('/capital-activity/tickets', TradeTicketsPage);
 const reportingRoute = child('/reporting', WeeklyReportPage);
+// An issued weekly report (decision 0031 D29): the stored content at its own address.
+const weeklyIssueRoute = child('/reporting/issues/$id', WeeklyIssuePage);
 const clientsRoute = child('/reporting/clients', ClientsPage);
 const disclosuresRoute = child('/reporting/disclosures', DisclosuresPage);
 // Reporting packages (decision 0024). The other Reporting pages are static segments, which
@@ -199,6 +207,7 @@ const analyticsRoute = createRoute({
 const analyticsTab = <P extends string>(path: P, component: () => ReactNode) =>
   createRoute({ getParentRoute: () => analyticsRoute, path, component });
 const analyticsExposureRoute = analyticsTab('/', ExposureTab);
+const analyticsPacingRoute = analyticsTab('/pacing', PacingTab);
 const analyticsPerformanceRoute = analyticsTab('/performance', PerformanceAnalyticsTab);
 /**
  * The two tabs that filter the value creation rows; the search carries the filters, so a filtered
@@ -312,12 +321,14 @@ const routeTree = rootRoute.addChildren([
     capitalWireRoute,
     capitalTicketsRoute,
     reportingRoute,
+    weeklyIssueRoute,
     clientsRoute,
     disclosuresRoute,
     packagesRoute,
     packageRoute,
     analyticsRoute.addChildren([
       analyticsExposureRoute,
+      analyticsPacingRoute,
       analyticsPerformanceRoute,
       analyticsValueCreationRoute,
       analyticsEntryMetricsRoute,

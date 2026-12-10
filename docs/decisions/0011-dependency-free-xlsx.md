@@ -1,5 +1,5 @@
 # 0011: A dependency-free XLSX reader and writer (`packages/xlsx`)
-- **Status:** Accepted for the prototype
+- **Status:** Accepted for the prototype. Amended by decision 0031 (D4): the writer gains typed cells (text, number, empty), a small closed set of styles, column widths and frozen rows, with a layout reader and a second export entry for the zip and XML layer. `writeWorkbook` keeps its signature and its bytes
 - **Date:** 2026-10-14
 - **Deciders:** repo owner (asked to continue Phase 1); built in Claude Code
 ## Context
@@ -21,3 +21,5 @@ Security: the one binary format an intake accepts is parsed by code the reposito
 SEC-9.1 (staging and validation of an intake's input), SEC-10.2 (input validation at the boundary), SEC-10.3 (file upload safety: size, part and cell limits, unsupported features refused), SEC-10.5 (no new third-party dependency for a parsing surface).
 ## Verification (what was checked, docs/versions consulted)
 `pnpm vitest run --project xlsx`: the zip layer (stored and deflate entries, the central directory, the zip64 locator refused, a declared size that lies), the XML parser (entities, CDATA, depth and node budgets, invalid characters), cells (references up to Excel's row and column limits, escape sequences), the reader (shared and inline strings, rich text, cached formula values, sparse rows, every limit at its boundary) and the writer (byte-for-byte determinism, sheet name rules, Excel's text length limit), 73 tests. The API ops-drop suite and the Playwright ops-drop journey read workbooks the synthetic generator wrote with this package; the preview probe reads them in Chromium through the browser inflater. Format references: ECMA-376 Part 1 (SpreadsheetML, 5th edition) and PKWARE APPNOTE 6.3.x for the zip layer.
+## Amendment (decision 0031, D4; built 2026-12-09)
+The writer was text cells only. A report file needs figures a reader can add up, so `writeStyledWorkbook` now writes typed cells (text, a number from its canonical decimal string, or nothing) with a style from a closed list of eight, column widths and frozen rows; `readLayout` reads that layout back; `@pb/xlsx/package` exposes the zip and XML layer. `writeWorkbook` keeps its signature and its bytes: a test holds the hash of its fixtures, and the ops-drop workbooks of the synthetic generator were compared before and after, byte for byte. Still refused or not written: formulas, date serials, merged cells, fills, borders, images, charts, macros, external links. What was read first is in decision 0031.

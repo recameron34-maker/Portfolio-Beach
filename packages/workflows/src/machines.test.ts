@@ -9,7 +9,7 @@ import {
   requireReason,
 } from './machine.js';
 import type { Check, Machine, TransitionContext, TransitionResult } from './machine.js';
-import type { ClosingState, DealStage } from './machines.js';
+import type { ClosingState, DealStage, ReportingPackageState } from './machines.js';
 import {
   MACHINES,
   SUPERSEDED_REASONS,
@@ -23,6 +23,7 @@ import {
   underwritingCaseMachine,
   valuationMachine,
   valuationSuggestionMachine,
+  weeklyIssueMachine,
   wireInstructionMachine,
 } from './machines.js';
 
@@ -693,6 +694,45 @@ describe('reporting package, documents and extraction (docs/18 sections 5 to 7)'
       code: 'precondition',
       message: 'reporting_package: a reason is required',
     });
+  });
+  it('sends a package back to Draft with a reason: from QA passed by investor relations or an approver, from In review and Approved by an approver (D18)', () => {
+    const sendBack = (
+      from: ReportingPackageState,
+      roles: string[],
+      reason: string | null = 'The cover letter names the wrong quarter',
+    ) => attempt(reportingPackageMachine, from, 'sendBack', ctx(roles, { reason }));
+    expect(sendBack('QAPassed', ['investor_relations'])).toEqual({ ok: true, to: 'Draft' });
+    expect(sendBack('QAPassed', ['approver'])).toEqual({ ok: true, to: 'Draft' });
+    for (const from of ['InReview', 'Approved'] as const) {
+      expect(sendBack(from, ['approver'])).toEqual({ ok: true, to: 'Draft' });
+      for (const role of ['investor_relations', 'operations', 'deal_team', 'auditor', 'service'])
+        expect(sendBack(from, [role]), `${from} ${role}`).toEqual({
+          ok: false,
+          code: 'role',
+          message: `reporting_package: sendBack from ${from} requires one of: approver`,
+        });
+    }
+    // The override's blank rule: no reason, an empty one or spaces alone are refused.
+    for (const from of ['QAPassed', 'InReview', 'Approved'] as const)
+      for (const reason of [null, '', '   '])
+        expect(sendBack(from, ['approver', 'investor_relations'], reason)).toEqual({
+          ok: false,
+          code: 'precondition',
+          message: 'reporting_package: a reason is required',
+        });
+    // Sending back takes no second person: the approver who found it wrong may approve it later.
+    const record = { preparedBy: OPS, generatedBy: [OPS2], submittedBy: DEAL };
+    expect(
+      attempt(reportingPackageMachine, 'Approved', 'sendBack', ctx(['approver'], { record })),
+    ).toEqual({ ok: true, to: 'Draft' });
+  });
+  it('never sends back from Draft, Generated, QA failed (which has regenerate) or Released (a correction is a new version)', () => {
+    for (const from of ['Draft', 'Generated', 'QAFailed', 'Released'] as const)
+      expect(attempt(reportingPackageMachine, from, 'sendBack', ctx(EVERY_ROLE))).toEqual({
+        ok: false,
+        code: 'forbidden',
+        message: `reporting_package: sendBack is not allowed from ${from}`,
+      });
   });
   it('auto-classification needs confidence above the threshold; duplicates need a matching hash', () => {
     expect(
@@ -1526,5 +1566,51 @@ describe('a combined precondition', () => {
     expect(both({ ...ctx, record: { done: true } })).toBe('a reason is required');
     expect(both({ ...ctx, record: { done: true }, reason: 'why' })).toBeNull();
     expect(both.checks.map((c) => c(ctx))).toEqual(['not done', 'a reason is required']);
+  });
+});
+
+describe('weekly issue (docs/18 section 23)', () => {
+  it('is registered with its two states, its one command and Issued as the end', () => {
+    expect(MACHINES.weeklyIssue).toBe(weeklyIssueMachine);
+    expect(weeklyIssueMachine.name).toBe('weekly_issue');
+    expect(weeklyIssueMachine.states).toEqual(['NotIssued', 'Issued']);
+    expect(weeklyIssueMachine.commands).toEqual(['issue']);
+    expect(weeklyIssueMachine.initial).toBe('NotIssued');
+    expect(weeklyIssueMachine.terminal).toEqual(['Issued']);
+  });
+
+  it('lists exactly one move: operations issue the report', () => {
+    expect(
+      weeklyIssueMachine.transitions.map(
+        (t) => `${t.from} ${t.command} ${t.to}: ${t.roles.join(', ')}`,
+      ),
+    ).toEqual(['NotIssued issue Issued: operations']);
+    expect(attempt(weeklyIssueMachine, 'NotIssued', 'issue', ctx(['operations']))).toEqual({
+      ok: true,
+      to: 'Issued',
+    });
+    // A person who holds operations beside another role issues as operations.
+    expect(
+      attempt(weeklyIssueMachine, 'NotIssued', 'issue', ctx(['viewer', 'operations'])).ok,
+    ).toBe(true);
+  });
+
+  it('is issued by no other role, the system actor and the approver included', () => {
+    for (const role of EVERY_ROLE.filter((r) => r !== 'operations'))
+      expect(attempt(weeklyIssueMachine, 'NotIssued', 'issue', ctx([role]))).toEqual({
+        ok: false,
+        code: 'role',
+        message: 'weekly_issue: issue from NotIssued requires one of: operations',
+      });
+  });
+
+  it('never changes once Issued: a second issue of a date is a new version, not a move', () => {
+    expect(forbiddenPairs(weeklyIssueMachine)).toEqual([{ from: 'Issued', command: 'issue' }]);
+    for (const role of EVERY_ROLE)
+      expect(attempt(weeklyIssueMachine, 'Issued', 'issue', ctx([role]))).toEqual({
+        ok: false,
+        code: 'forbidden',
+        message: 'weekly_issue: issue is not allowed from Issued',
+      });
   });
 });

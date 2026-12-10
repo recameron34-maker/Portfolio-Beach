@@ -158,8 +158,7 @@ export function CapitalTab(): ReactNode {
             subject="Capital notices"
             notReady={{
               title: 'Capital notices are not available yet',
-              detail:
-                'The notices list is not built in this version. The approved cash flows on record for this position are below.',
+              detail: 'The approved cash flows on record for this position are below.',
             }}
             errorTitle="Capital notices could not load"
             testId="deal-notices-unavailable"

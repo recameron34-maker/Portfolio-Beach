@@ -48,6 +48,12 @@ export interface DocumentStore extends Adapter {
 
 /** Mail metadata plus the body for in-memory processing only. The body is never persisted (SEC-6.4). */
 export interface MailMessage {
+  /**
+   * The same id in every mailbox that holds the message (the message's own id, never one scoped
+   * to a mailbox): capture stores one interaction per id, whoever captures it, and a removed
+   * message is never captured again by anyone. An adapter whose source gives mailbox-scoped ids
+   * maps them before it answers.
+   */
   id: string;
   receivedAt: string;
   from: string;
@@ -57,6 +63,13 @@ export interface MailMessage {
   isInternalOnly: boolean;
 }
 
+/**
+ * A prototype port, served by the fixture adapter alone. It names a mailbox by address, which
+ * only mailbox-wide access can answer for a real mailbox; rule 3 and decision 0028 (D28) allow
+ * delegated access only. The decision record of a real adapter replaces this call with one that
+ * takes the signed-in person's delegated context and no address, before any route is built on it
+ * (decision 0032).
+ */
 export interface MailSource extends Adapter {
   listMessages(mailbox: string, sinceIso: string): Promise<MailMessage[]>;
 }

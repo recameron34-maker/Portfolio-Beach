@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FIT_MEASURES } from '@pb/calc';
 import { MISSING } from '../../lib/format.js';
 import {
   allocationFixture,
@@ -20,6 +21,10 @@ import {
   closingLock,
   conditionsFromText,
   daysInStageLabel,
+  fitFlagText,
+  PASS_LOG_EMPTY,
+  passLogOptions,
+  passLogSearch,
   dealTypeOptions,
   filterOpportunities,
   gateLines,
@@ -102,6 +107,60 @@ describe('stages and aging', () => {
     expect(nextStage('Approved')).toBe('Closing');
     expect(nextStage('Closed')).toBeNull();
     expect(nextStage('Passed')).toBeNull();
+  });
+});
+
+describe('the fund-fit flag in words', () => {
+  it('names each flagged measure as at its floor, whatever score config sets the floor at, in the order answered', () => {
+    // The floors are config: the words say only what holds at any floor, never what a floor of 0 means.
+    expect(fitFlagText(['fund_relationship'])).toBe('Draft fit flag: fund commitment at its floor');
+    expect(fitFlagText(['sector_room', 'sponsor_room', 'geography_room', 'size_fit'])).toBe(
+      'Draft fit flag: sector room at its floor; sponsor room at its floor; geography room at its floor; deal size at its floor',
+    );
+    for (const key of FIT_MEASURES) expect(fitFlagText([key])).toMatch(/ at its floor$/);
+    expect(fitFlagText(['sponsor_relationship', 'track_record'])).toBe(
+      'Draft fit flag: sponsor tier at its floor; track record at its floor',
+    );
+  });
+
+  it('says nothing when no measure is flagged or none was worked out', () => {
+    expect(fitFlagText([])).toBeNull();
+    expect(fitFlagText(null)).toBeNull();
+  });
+});
+
+describe('the pass log search', () => {
+  it('sends only what is set: trimmed text, and a date once it is a whole day', () => {
+    expect(passLogSearch(PASS_LOG_EMPTY)).toEqual({});
+    expect(
+      passLogSearch({
+        q: '  dusk ',
+        sponsorId: 's',
+        reason: 'pass_reason.other',
+        from: '',
+        to: '',
+      }),
+    ).toEqual({ q: 'dusk', sponsorId: 's', passReasonCode: 'pass_reason.other' });
+    expect(
+      passLogSearch({ ...PASS_LOG_EMPTY, q: '   ', from: '2025-0', to: '2025-04-30' }),
+    ).toEqual({
+      enteredTo: '2025-04-30',
+    });
+  });
+
+  it('offers the sponsors and reasons on record among the passed deals, once each', () => {
+    const rows = opportunityRows();
+    const twice = [...rows, { ...rows.find((r) => r.stage === 'Passed')!, id: 'again' }];
+    expect(passLogOptions(twice)).toEqual({
+      passed: 2,
+      sponsors: [{ id: twice[0]!.sponsor.id, name: 'Kelpwood Capital Partners' }],
+      reasons: ['pass_reason.valuation'],
+    });
+    expect(passLogOptions(rows.filter((r) => r.stage !== 'Passed'))).toEqual({
+      passed: 0,
+      sponsors: [],
+      reasons: [],
+    });
   });
 });
 

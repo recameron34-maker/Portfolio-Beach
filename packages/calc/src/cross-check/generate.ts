@@ -63,6 +63,8 @@ import type {
   ReportedFigure,
   ReportedReturns,
 } from '../fund.js';
+import { exposureAgainstRanges, pacingByVintage } from '../pacing.js';
+import type { ExposureLineInput, ExposureRange, PacingInput } from '../pacing.js';
 import type { PerformanceScope, RecallablesBasis } from '../terms.js';
 import type { CashFlow, FlowKind, IndexPoint } from '../index.js';
 
@@ -1223,6 +1225,60 @@ function run(seed: number, perKind: number): Case[] {
       tolerance: '0',
       input: { current, prior, net },
       result: { change: reportedChange(current, prior), net: netValueChange(net) },
+    });
+  }
+
+  // Pacing and exposure targets (docs/08 section 14), last again: commitments with and without a
+  // vintage and in two currencies against a plan that may be missing, empty, in another currency
+  // or zero in a year; and buckets with and without an amount against floors and ceilings.
+  const year = (): number => int(2012, 2020);
+  for (let i = 0; i < perKind; i++) {
+    const planCurrency = pick(['USD', 'USD', 'USD', 'EUR']);
+    const pacing: PacingInput = {
+      currency: 'USD',
+      commitments: Array.from({ length: int(0, 9) }, () => ({
+        vintage: rnd() < 0.1 ? null : year(),
+        amount: amount(0, 90_000_000),
+        currency: pick(['USD', 'USD', 'USD', 'USD', 'EUR']),
+      })),
+      plan:
+        rnd() < 0.15
+          ? null
+          : {
+              currency: planCurrency,
+              years: Object.fromEntries(
+                Array.from({ length: int(0, 6) }, () => [
+                  String(year()),
+                  rnd() < 0.15 ? '0.00' : amount(1, 90_000_000),
+                ]),
+              ),
+            },
+    };
+    const keys = ['sector.a', 'sector.b', 'sector.c', 'sector.d', 'sector.e', 'unknown'];
+    const lines: ExposureLineInput[] = keys
+      .filter(() => rnd() < 0.7)
+      .map((key) => ({
+        key,
+        amount: rnd() < 0.1 ? null : rnd() < 0.1 ? '0.00' : amount(1, 900_000_000),
+      }));
+    const ranges: Record<string, ExposureRange> = {};
+    for (const key of [...keys, 'sector.f']) {
+      if (rnd() < 0.4) continue;
+      const [low, high] = [int(0, 5000), int(0, 5000)]
+        .sort((a, b) => a - b)
+        .map((n) => D(String(n)).div(10_000).toString()) as [string, string];
+      const which = pick(['both', 'both', 'low', 'high'] as const);
+      ranges[key] = {
+        low: which === 'high' ? null : low,
+        high: which === 'low' ? null : high,
+      };
+    }
+    cases.push({
+      id: id++,
+      kind: 'pacing',
+      tolerance: '0',
+      input: { pacing, lines, ranges },
+      result: { pacing: pacingByVintage(pacing), exposure: exposureAgainstRanges(lines, ranges) },
     });
   }
   return cases;

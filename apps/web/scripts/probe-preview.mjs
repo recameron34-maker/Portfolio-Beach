@@ -18,9 +18,15 @@ import {
   valueCreationRollup,
 } from '@pb/calc';
 import { canonicalJson } from '@pb/contracts';
-import { runReportQa } from '@pb/report-engine';
+import { readDocumentLayout } from '@pb/docx';
+import { contentVehicles, pdfFigure, runReportQa } from '@pb/report-engine';
 import { accountingExports, failingPackageCase, generateDataset } from '@pb/synthetic';
 import { readsRegister } from '@pb/workflows';
+import { readPdf } from '@pb/pdf';
+import { nodeInflate } from '@pb/pdf/node';
+import { EMU_PER_POINT, readDeckLayout } from '@pb/pptx';
+import { readWorkbook } from '@pb/xlsx';
+import { nodeInflateRaw } from '@pb/xlsx/node';
 import { keyFor } from './preview-plan.mjs';
 import { bankDetailLeaks } from './preview-wires.mjs';
 
@@ -86,6 +92,10 @@ const book = JSON.parse(readFileSync(join(root, 'preview', 'book.json'), 'utf8')
 /** The thresholds the pages and the simulation read (config/definitions.json). */
 const definitions = JSON.parse(
   readFileSync(new URL('../../../config/definitions.json', import.meta.url), 'utf8'),
+);
+/** The missing-value placeholder a file writes where a figure is not on record (config/brand.json). */
+const { missingValue } = JSON.parse(
+  readFileSync(new URL('../../../config/brand.json', import.meta.url), 'utf8'),
 );
 function recorded(credential, path) {
   const response = fixtures.responses[keyFor(credential, 'GET', path)];
@@ -734,13 +744,26 @@ check(
 const walkDocumentId = reviewed.documentId;
 const walkExtractionRunId = reviewed.id;
 
-// A reporting package exists only once somebody starts one in the session (the book seeds none).
+// The book seeds no reporting package: beside the one the demo opens on, which the simulation
+// makes itself (checked after the reset below), a package exists only once somebody starts it.
 // Investor relations starts one here and generates it, so the package route opens a real package
 // with its figures and its checks for every user of the walk (a viewer is told who reads them).
 // It is the net package of the client the generator names; the journey at the end of this file
 // starts the gross one after a reset.
 const packageCase = failingPackageCase(d);
 const PACKAGES = '/api/v1/report-packages';
+// The book seeds no issued weekly report either: the preview makes the one its page opens on
+// (version 1), and operations issue the report here as a person does, so the issue's route opens
+// a real issue for every user who reads each position in it.
+const walkIssue = await api('ops.one', 'POST', '/api/v1/reports/weekly/issues', {});
+const walkIssueId = walkIssue.json?.id;
+check(
+  'weekly report: operations issue it for the route walk (201, version 2 after the issue the preview opens on, its hash, simulated)',
+  walkIssue.status === 201 &&
+    walkIssue.json?.version === 2 &&
+    /^[0-9a-f]{64}$/.test(walkIssue.json?.contentHash ?? ''),
+  `${walkIssue.status} ${walkIssue.json?.detail ?? ''}`,
+);
 const walkPackage = await api(packageCase.user.externalId, 'POST', PACKAGES, {
   clientId: packageCase.client.id,
   periodEnd: quarterEnd,
@@ -822,6 +845,11 @@ function visitsFor(externalId, paths) {
       // for a role that reads packages, "not visible" for the rest.
       if (walkPackageId !== undefined) visits.push(path.replace('$id', walkPackageId));
       visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f0'));
+    } else if (path === '/reporting/issues/$id') {
+      // The issue made above ("Issued report not found" for a reader outside a wall on one of
+      // its positions), and the page of an id nobody issued.
+      if (walkIssueId !== undefined) visits.push(path.replace('$id', walkIssueId));
+      visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f1'));
     } else {
       throw new Error(`the probe does not know how to fill ${path}`);
     }
@@ -915,6 +943,49 @@ function api(credential, method, path, body, headers = {}) {
     },
     { credential, method, path, body: body ?? null, headers },
   );
+}
+/**
+ * Asks for a file as src/app/queries.ts does and hands back its bytes with the headers a browser
+ * reads. Same credential handling as `api`.
+ */
+async function fileOf(credential, path, accept) {
+  const answer = await page.evaluate(
+    async ({ credential, path, accept }) => {
+      let signedIn = null;
+      try {
+        signedIn = globalThis.sessionStorage.getItem('pb.credential');
+        globalThis.sessionStorage.setItem('pb.credential', credential);
+      } catch {
+        // Storage blocked: the header below still carries the credential.
+      }
+      let res;
+      try {
+        res = await globalThis.fetch(path, {
+          headers: { accept, authorization: `Bearer ${credential}` },
+        });
+      } finally {
+        try {
+          if (signedIn === null) globalThis.sessionStorage.removeItem('pb.credential');
+          else globalThis.sessionStorage.setItem('pb.credential', signedIn);
+        } catch {
+          // Storage blocked: nothing was changed.
+        }
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      let binary = '';
+      for (let at = 0; at < bytes.length; at += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+      return {
+        status: res.status,
+        base64: globalThis.btoa(binary),
+        mediaType: res.headers.get('content-type'),
+        disposition: res.headers.get('content-disposition'),
+        simulated: res.headers.get('x-pb-simulated') === 'true',
+      };
+    },
+    { credential, path, accept },
+  );
+  return { ...answer, bytes: Buffer.from(answer.base64, 'base64') };
 }
 const expectStatus = (name, answer, status, extra = true) =>
   check(
@@ -1624,6 +1695,154 @@ expectStatus(
   tooLate,
   422,
   tooLate.json?.detail?.includes('is after the current quarter end') === true,
+);
+
+// ---- Contacts and interactions (M6): recorded reads, role-gated by the API ---------------------
+
+const relationshipSponsor = d.sponsors[0].id;
+const contactsOfSponsor = await api(
+  'deal.one',
+  'GET',
+  `/api/v1/sponsors/${relationshipSponsor}/contacts`,
+);
+expectStatus(
+  'relationships: deal.one reads the contacts of a sponsor (200, the recorded answer)',
+  contactsOfSponsor,
+  200,
+  !contactsOfSponsor.simulated &&
+    contactsOfSponsor.json?.items?.length ===
+      (d.contacts ?? []).filter((c) => c.sponsorId === relationshipSponsor).length,
+);
+const interactionsOfSponsor = await api(
+  'deal.one',
+  'GET',
+  `/api/v1/sponsors/${relationshipSponsor}/interactions?limit=200`,
+);
+const interactionDates = (interactionsOfSponsor.json?.items ?? []).map((i) => i.occurredAt);
+expectStatus(
+  'relationships: its interactions come newest first, each with a summary and no subject',
+  interactionsOfSponsor,
+  200,
+  interactionDates.length > 0 &&
+    interactionDates.every((at, i) => i === 0 || at <= interactionDates[i - 1]) &&
+    interactionsOfSponsor.json.items.every(
+      (i) => typeof i.aiSummary === 'string' && !('subject' in i) && !('subjectHash' in i),
+    ),
+);
+expectStatus(
+  "relationships: a viewer replays the API's own 403 for the contacts (personal data)",
+  await api('viewer.one', 'GET', `/api/v1/sponsors/${relationshipSponsor}/contacts`),
+  403,
+);
+
+// ---- Pacing and targets (M17, decision 0033): recorded reads, each reader's own figures ---------
+
+const PACING = '/api/v1/analytics/pacing';
+const pacingOf = {};
+for (const who of ['viewer.one', 'ops.one', 'deal.three'])
+  pacingOf[who] = await api(who, 'GET', PACING);
+const sumOf = (amounts) => amounts.reduce((sum, amount) => sum.plus(amount), D('0'));
+/** Every vehicle's commitments add up to the rows of the same reader's recorded commitments list. */
+const pacingTiesToCommitments = (who) => {
+  const rows = recorded(who, '/api/v1/commitments').json?.items ?? [];
+  const vehicles = pacingOf[who].json?.vehicles ?? [];
+  return (
+    vehicles.length === new Set(rows.map((r) => r.vehicleId)).size &&
+    vehicles.every((v) => {
+      const own = rows.filter((r) => r.vehicleId === v.vehicleId);
+      return (
+        v.commitments === own.length &&
+        D(v.committedAllYears)
+          .plus(v.apart.noVintage.amount)
+          .eq(sumOf(own.map((r) => r.amount)))
+      );
+    })
+  );
+};
+expectStatus(
+  'pacing: a viewer reads the recorded answer, built from the commitments a viewer may read (no client account)',
+  pacingOf['viewer.one'],
+  200,
+  !pacingOf['viewer.one'].simulated &&
+    pacingTiesToCommitments('viewer.one') &&
+    (recorded('viewer.one', '/api/v1/commitments').json?.items ?? []).every(
+      (r) => r.clientName === null,
+    ),
+);
+const pacingAccount = (pacingOf['ops.one'].json?.vehicles ?? []).find((v) => !v.hasPlan);
+expectStatus(
+  'pacing: operations also reads the client account, with no plan: every plan figure missing, never zero',
+  pacingOf['ops.one'],
+  200,
+  pacingTiesToCommitments('ops.one') &&
+    pacingOf['ops.one'].json.vehicles.length > pacingOf['viewer.one'].json.vehicles.length &&
+    pacingAccount !== undefined &&
+    pacingAccount.total.planned === null &&
+    pacingAccount.years.length > 0 &&
+    pacingAccount.years.every((y) => y.planned === null && y.reason === 'no_plan'),
+);
+const pacingProgram = (pacingOf['viewer.one'].json?.vehicles ?? []).find((v) => v.hasPlan);
+check(
+  'pacing: a plan year after the as-of year is marked ahead and stays out of the total',
+  pacingProgram !== undefined &&
+    pacingProgram.years.some((y) => y.ahead) &&
+    pacingProgram.years.every(
+      (y) => y.ahead === y.year > Number(pacingOf['viewer.one'].json.asOf.slice(0, 4)),
+    ) &&
+    // A year ahead is compared with nothing: no shortfall for a year that has not begun.
+    pacingProgram.years
+      .filter((y) => y.ahead && y.planned !== null)
+      .every(
+        (y) => y.difference === null && y.shareOfPlan === null && y.reason === 'plan_year_ahead',
+      ) &&
+    pacingProgram.total.plannedYears ===
+      pacingProgram.years.filter((y) => !y.ahead && y.planned !== null).length,
+);
+/** Every share is the Exposure tab's own, from the same reader's recorded summary. */
+const pacingTiesToExposure = (who) => {
+  const exposures = recorded(who, '/api/v1/analytics/summary').json?.exposures;
+  const cuts = pacingOf[who].json?.exposure?.dimensions ?? [];
+  return (
+    exposures !== undefined &&
+    cuts.length === 2 &&
+    cuts.every(
+      (cut) =>
+        exposures[cut.dimension].every((bucket) => {
+          const line = cut.lines.find((l) => l.key === bucket.key);
+          return line?.share === bucket.navShare && line.amount === bucket.nav;
+        }) &&
+        cut.outOfRange ===
+          cut.lines.filter((l) => l.status === 'above' || l.status === 'below').length,
+    )
+  );
+};
+/** The keys of an answer, at every depth of its objects: the shape a reader is given. */
+const keysDeep = (value) =>
+  Array.isArray(value)
+    ? [...new Set(value.flatMap(keysDeep))].sort()
+    : value !== null && typeof value === 'object'
+      ? [
+          ...new Set(
+            Object.entries(value).flatMap(([key, inner]) => [
+              key,
+              ...keysDeep(inner).map((k) => `${key}.${k}`),
+            ]),
+          ),
+        ].sort()
+      : [];
+check(
+  'pacing: outside the wall the shares are those of the Exposure tab, in the shape a reader inside is given: nothing marks what is left out (SEC-5.3)',
+  pacingTiesToExposure('viewer.one') &&
+    !JSON.stringify(pacingOf['viewer.one'].json).includes('partial') &&
+    JSON.stringify(keysDeep(pacingOf['viewer.one'].json.exposure)) ===
+      JSON.stringify(keysDeep(pacingOf['deal.three'].json.exposure)),
+);
+check(
+  'pacing: inside the wall the base is larger',
+  pacingTiesToExposure('deal.three') &&
+    D(pacingOf['deal.three'].json.exposure.heldNav).gt(
+      pacingOf['viewer.one'].json.exposure.heldNav,
+    ),
 );
 
 // ---- The pipeline (M5) and the closing (M8, M22) at the API level -----------------------------
@@ -3160,10 +3379,11 @@ if (staleReport === undefined || staleStatement === undefined || statementExpect
 }
 
 // ---- Reporting packages (decision 0024): the release gate in the built preview --------------
-// Nothing is recorded: a package exists only once investor relations starts one in the session.
-// The session starts afresh, so the record is the recordings' own: the package the generator
+// Nothing is recorded: the session holds the package the demo opens on and those investor
+// relations start in it. The session starts afresh, so the record is the recordings' own: the package the generator
 // names as failing fails on the position with no Locked mark at the start of the quarter and,
-// labelled final, on the stale mark no session has locked yet.
+// labelled final, on the stale mark no session has locked yet. That position's begin NAV also
+// has nothing to tie with: the opening package is the same client's release of the quarter before.
 await api('viewer.one', 'POST', '/api/v1/preview/reset');
 const preparer = packageCase.user.externalId;
 const breakRef = packageCase.positionNumber;
@@ -3181,6 +3401,79 @@ const packageCommand = (who, id, body, headers) =>
   api(who, 'POST', `${PACKAGES}/${id}/commands`, body, headers);
 /** A card's or a row's text on one line, for the detail of a check. */
 const oneLine = (text) => text.replace(/\s+/g, ' ').slice(0, 160);
+const WORKBOOK = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** A kept file read back with the product's own reader: its sheets, or why it will not read. */
+async function sheetsOf(bytes) {
+  try {
+    return {
+      sheets: (await readWorkbook(bytes, { inflateRaw: nodeInflateRaw })).sheets,
+      problem: '',
+    };
+  } catch (error) {
+    return { sheets: [], problem: error instanceof Error ? error.message : String(error) };
+  }
+}
+const rowsOf = (sheets, name) => sheets.find((s) => s.name === name)?.rows ?? [];
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+/** A kept document read back with the product's own reader: its blocks, or why it will not read. */
+async function blocksOf(bytes) {
+  try {
+    return {
+      blocks: (await readDocumentLayout(bytes, { inflateRaw: nodeInflateRaw })).blocks,
+      problem: '',
+    };
+  } catch (error) {
+    return { blocks: [], problem: error instanceof Error ? error.message : String(error) };
+  }
+}
+const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+/** A kept deck read back with the product's own reader: its slides, or why it will not read. */
+async function slidesOf(bytes) {
+  try {
+    const layout = await readDeckLayout(bytes, { inflateRaw: nodeInflateRaw });
+    return { slides: layout.slides, size: layout.size, problem: '' };
+  } catch (error) {
+    return {
+      slides: [],
+      size: null,
+      problem: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+/** The shape a slide names `name`, and the rows of its table: each the shapes named `row.<n>.<part>`. */
+const shapeNamed = (slide, name) => slide.shapes.find((shape) => shape.name === name);
+const slideRows = (slide) => {
+  const rows = [];
+  for (let n = 1; shapeNamed(slide, `row.${n}.1`) !== undefined; n += 1)
+    rows.push((part) => shapeNamed(slide, `row.${n}.${part}`));
+  return rows;
+};
+/** The first table of a document after the paragraph that reads `heading`, each row as the text of its cells. */
+const tableUnder = (blocks, heading) => {
+  const at = blocks.findIndex((b) => b.kind === 'paragraph' && b.text === heading);
+  const table = at < 0 ? undefined : blocks.slice(at + 1).find((b) => b.kind === 'table');
+  return (table?.rows ?? []).map((row) => row.map((cell) => cell.text));
+};
+const shown = (figure) => figure ?? missingValue;
+/**
+ * The figures of a file that are not the strings its content stores. Positions: investment
+ * number, three names, then the five figures. Client share: the share and the NAV.
+ */
+const wrongFiguresOf = (content, sheets) =>
+  [
+    ...(content?.lines ?? []).map((line) => ({
+      ref: line.ref,
+      want: [line.beginNav, line.contributions, line.distributions, line.gainLoss, line.endNav].map(
+        shown,
+      ),
+      got: (rowsOf(sheets, 'Positions').find((r) => r[0] === line.ref) ?? []).slice(4, 9),
+    })),
+    ...(content?.clientLines ?? []).map((line) => ({
+      ref: `${line.ref} share`,
+      want: [line.ownershipPct, line.nav],
+      got: (rowsOf(sheets, 'Client share').find((r) => r[0] === line.ref) ?? []).slice(2, 4),
+    })),
+  ].filter((row) => !isDeepStrictEqual(row.want, row.got));
 /** A finding as the engine states it, for comparing the page's answer with the rules. */
 const findingKey = (f) => `${f.rule} ${f.entityRef}`;
 const asEngine = (findings) =>
@@ -3204,15 +3497,402 @@ const checkCells = (checkName, about) =>
     .getByRole('cell')
     .allInnerTexts();
 
+// The demo opens on a package (decision 0031, D34; docs/14 section 14): after the reset the
+// simulation makes it again with its own commands when the reporting area first loads. It is the
+// gross package of the quarter before the latest, Released with no check failed or overridden.
+const priorQuarterEnd = latestQuarterEndOnOrBefore(addDays(quarterEnd, -1));
+const openingList = (await api('ops.one', 'GET', PACKAGES)).json?.items ?? [];
+const openingId = openingList[0]?.id;
+const openingPackage = await packageOf('ops.one', openingId);
+const openingFindings = openingPackage?.findings ?? [];
 check(
-  'packages: none after a reset; a viewer and a platform admin are refused the list',
-  (await api(preparer, 'GET', PACKAGES)).json?.items?.length === 0 &&
+  'packages: after a reset the list holds one package, the one the demo opens on: Released, gross, the quarter before the latest, every check passed, approved by someone who did not prepare it; a viewer and a platform admin are refused the list',
+  openingList.length === 1 &&
+    openingPackage?.state === 'Released' &&
+    openingPackage.basis === 'gross' &&
+    openingPackage.periodEnd === priorQuarterEnd &&
+    openingPackage.version === 1 &&
+    openingFindings.length > 0 &&
+    openingFindings.every((f) => f.passed && f.override === null) &&
+    d.users.find((u) => u.id === openingPackage.reviewer?.id)?.roles.includes('approver') &&
+    openingPackage.reviewer.id !== openingPackage.preparedBy.id &&
+    openingPackage.contentHash === sha256(canonicalJson(openingPackage.content)) &&
     (await api('viewer.one', 'GET', PACKAGES)).status === 403 &&
     (await api('admin.one', 'GET', PACKAGES)).status === 403,
+  `${openingList.length} listed; ${openingPackage?.client?.name}, ${openingPackage?.periodEnd}, ${openingPackage?.basis}, ${openingPackage?.label}, ${openingPackage?.state}; ${openingFindings.length} findings`,
+);
+const openingFile = openingPackage?.files?.[0];
+const openingAnswer = await fileOf(
+  'ops.one',
+  `${PACKAGES}/${openingId}/files/${openingFile?.code}`,
+  WORKBOOK,
+);
+const opening = await sheetsOf(openingAnswer.bytes);
+const openingWrong = wrongFiguresOf(openingPackage?.content, opening.sheets);
+// The vehicles of the package's content, by the rule its files are made by: a document each.
+const openingVehicles =
+  openingPackage?.content?.names === undefined ? [] : contentVehicles(openingPackage.content);
+check(
+  'packages: the opening package has its workbook, whose bytes read back with every figure the string the package stores, inside reporting.fileMaxBytes, its summary deck, and a Word document for each vehicle of its content',
+  openingVehicles.length > 0 &&
+    isDeepStrictEqual(
+      openingPackage?.files?.map((f) => [f.format, f.vehicleRef]),
+      [['xlsx', null], ['pptx', null], ...openingVehicles.map((v) => ['docx', v.ref])],
+    ) &&
+    openingPackage.fileRefusal === null &&
+    openingAnswer.status === 200 &&
+    createHash('sha256').update(openingAnswer.bytes).digest('hex') === openingFile.sha256 &&
+    openingAnswer.bytes.length === openingFile.bytes &&
+    openingAnswer.bytes.length <= definitions.reporting.fileMaxBytes &&
+    opening.problem === '' &&
+    (openingPackage.content?.lines.length ?? 0) > 0 &&
+    rowsOf(opening.sheets, 'Positions').length === openingPackage.content.lines.length + 1 &&
+    rowsOf(opening.sheets, 'Client share').length ===
+      openingPackage.content.clientLines.length + 1 &&
+    openingWrong.length === 0,
+  opening.problem !== ''
+    ? opening.problem
+    : `${openingFile?.fileName}, ${openingAnswer.bytes.length} bytes; ${opening.sheets.map((s) => `${s.name} ${s.rows.length}`).join(', ')}; wrong: ${oneLine(JSON.stringify(openingWrong.slice(0, 2)))}`,
+);
+// The document of each vehicle (decision 0031, "As built: S21"): the route answers it by the
+// vehicle's place, and it reads back holding that vehicle's lines and no other's, each figure
+// the package's own to the cent.
+const openingDocuments = [];
+for (const file of (openingPackage?.files ?? []).filter((f) => f.format === 'docx')) {
+  const vehicle = openingVehicles.find((v) => v.ref === file.vehicleRef);
+  const answer = await fileOf(
+    'ops.one',
+    `${PACKAGES}/${openingId}/files/${file.code}?vehicle=${file.vehicleRef}`,
+    DOCX,
+  );
+  const read = await blocksOf(answer.bytes);
+  const own = openingPackage.content.lines.filter(
+    (l) => openingPackage.content.names.lines[l.ref]?.vehicle === vehicle?.name,
+  );
+  const positions = tableUnder(read.blocks, 'Positions').slice(1);
+  const cellsOf = read.blocks.flatMap((b) =>
+    b.kind === 'table' ? b.rows.flatMap((row) => row.map((cell) => cell.text)) : [],
+  );
+  openingDocuments.push({
+    file,
+    vehicle,
+    read,
+    positions,
+    ok:
+      answer.status === 200 &&
+      answer.simulated &&
+      answer.mediaType === DOCX &&
+      answer.disposition === `attachment; filename="${file.fileName}"` &&
+      answer.bytes.length === file.bytes &&
+      createHash('sha256').update(answer.bytes).digest('hex') === file.sha256 &&
+      read.problem === '' &&
+      own.length > 0 &&
+      isDeepStrictEqual(
+        positions.map((row) => [row[0], row[7]]),
+        own.map((l) => [l.ref, l.endNav === null ? missingValue : pdfFigure(l.endNav, 'money')]),
+      ) &&
+      cellsOf.includes(vehicle?.name) &&
+      // No line of another vehicle is anywhere in it.
+      !openingPackage.content.lines.some((l) => !own.includes(l) && cellsOf.includes(l.ref)),
+  });
+}
+const documentPath = `${PACKAGES}/${openingId}/files/${openingDocuments[0]?.file.code}`;
+check(
+  'packages: the document of each vehicle is answered by its place in the query and reads back with that vehicle alone: its lines, each End NAV the figure the package stores to the cent, and no line of another vehicle; with no vehicle, another one or a name there is no file',
+  openingDocuments.length === openingVehicles.length &&
+    openingDocuments.every((document) => document.ok) &&
+    openingDocuments.reduce((sum, document) => sum + document.positions.length, 0) ===
+      openingPackage.content.lines.length &&
+    (await fileOf('ops.one', documentPath, DOCX)).status === 404 &&
+    (await fileOf('ops.one', `${documentPath}?vehicle=99`, DOCX)).status === 404 &&
+    (await fileOf('ops.one', `${documentPath}?vehicle=first`, DOCX)).status === 400 &&
+    (
+      await fileOf(
+        'ops.one',
+        `${PACKAGES}/${openingId}/files/${openingFile?.code}?vehicle=1`,
+        WORKBOOK,
+      )
+    ).status === 404 &&
+    (await fileOf('viewer.one', `${documentPath}?vehicle=1`, DOCX)).status === 403,
+  openingDocuments
+    .map(
+      (document) =>
+        `${document.file.fileName}: ${document.read.problem || `${document.positions.length} positions`}${document.ok ? '' : ' (wrong)'}`,
+    )
+    .join('; '),
+);
+// The summary deck (decision 0031, "As built: S23"): one for the package, of no vehicle. Its
+// slides read back with a row for every position, in the content's order, each End NAV the
+// package's own figure to the cent, and a bar that is the line's share of the largest one.
+const deckFile = openingPackage?.files?.find((f) => f.format === 'pptx');
+const deckPath = `${PACKAGES}/${openingId}/files/${deckFile?.code}`;
+const deckAnswer = await fileOf('ops.one', deckPath, PPTX);
+const deck = await slidesOf(deckAnswer.bytes);
+const titleOf = (slide) => slide.shapes[0]?.text ?? '';
+const navRows = deck.slides
+  .filter((slide) => titleOf(slide) === 'End NAV by position')
+  .flatMap(slideRows);
+const deckLines = openingPackage?.content?.lines ?? [];
+const largestNav = deckLines.reduce(
+  (largest, l) => (l.endNav !== null && Number(l.endNav) > largest ? Number(l.endNav) : largest),
+  0,
+);
+const barsWrong = navRows.flatMap((row, i) => {
+  const line = deckLines[i];
+  const track = row('track')?.extent?.width ?? -1;
+  const bar = row('bar')?.extent?.width ?? -1;
+  // The engine rounds the share in decimal arithmetic; a float here is within a unit of it.
+  const share = line?.endNav === null || largestNav === 0 ? 0 : Number(line?.endNav) / largestNav;
+  const expected = share > 0 ? share * track : 0;
+  return track > 0 && Math.abs(bar - expected) <= 1 ? [] : [`${line?.ref}: ${bar} of ${track}`];
+});
+check(
+  'packages: the summary deck is answered under its name with the size and SHA-256 the package lists, and reads back with a row for every position in order, each End NAV the figure the package stores to the cent and each bar the share of the largest; with a vehicle in the query there is no file, and a viewer is refused',
+  deckFile?.title === 'Quarterly summary' &&
+    deckAnswer.status === 200 &&
+    deckAnswer.simulated &&
+    deckAnswer.mediaType === PPTX &&
+    deckAnswer.disposition === `attachment; filename="${deckFile.fileName}"` &&
+    deckAnswer.bytes.length === deckFile.bytes &&
+    deckAnswer.bytes.length <= definitions.reporting.fileMaxBytes &&
+    createHash('sha256').update(deckAnswer.bytes).digest('hex') === deckFile.sha256 &&
+    deck.problem === '' &&
+    titleOf(deck.slides[0] ?? { shapes: [] }) === deckFile.title &&
+    deckLines.length > 0 &&
+    isDeepStrictEqual(
+      navRows.map((row) => [row('1')?.text, row('4')?.text]),
+      deckLines.map((l) => [
+        l.ref,
+        l.endNav === null ? missingValue : pdfFigure(l.endNav, 'money'),
+      ]),
+    ) &&
+    barsWrong.length === 0 &&
+    (await fileOf('ops.one', `${deckPath}?vehicle=1`, PPTX)).status === 404 &&
+    (await fileOf('viewer.one', deckPath, PPTX)).status === 403,
+  deck.problem !== ''
+    ? deck.problem
+    : `${deckFile?.fileName}, ${deckAnswer.bytes.length} bytes; ${deck.slides.map(titleOf).join(', ')}; ${navRows.length} rows; bars wrong: ${oneLine(JSON.stringify(barsWrong.slice(0, 2)))}`,
 );
 await switchTo(preparer);
 await page.goto(`${origin}/#/reporting/packages`);
-await page.getByTestId('packages-empty').waitFor();
+// The first click of the reporting area reaches a file: the list's one row, then its Files card.
+const openingRow = page.getByRole('table', { name: 'Client packages' }).getByRole('row').nth(1);
+await openingRow.getByRole('link', { name: openingPackage?.client?.name }).click();
+const openingFileRows = page.getByTestId('package-files').getByTestId('package-file');
+const workbookRow = openingFileRows.first();
+await workbookRow.getByRole('button', { name: 'Look inside' }).click();
+await workbookRow.getByTestId('file-inside').getByRole('tab').first().waitFor();
+check(
+  'packages: the Packages list opens on that package, and one click reaches its files: Download and Look inside on each, with a tab per sheet of the workbook',
+  new URL(page.url()).hash === `#/reporting/packages/${openingId}` &&
+    (await openingFileRows.getByRole('button', { name: 'Download' }).count()) ===
+      openingPackage.files.length &&
+    (await openingFileRows.getByRole('button', { name: 'Look inside' }).count()) ===
+      openingPackage.files.length &&
+    isDeepStrictEqual(
+      await workbookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts(),
+      opening.sheets.map((s) => s.name),
+    ),
+  `${new URL(page.url()).hash}; ${(await workbookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}`,
+);
+// Under the workbook, the summary deck: Look inside draws each slide at scale, a tab per slide,
+// every rectangle and text box of the same bytes at the place and with the size the file gives.
+const deckRow = openingFileRows.nth(1);
+await deckRow.getByRole('button', { name: 'Look inside' }).click();
+const deckInside = deckRow.getByTestId('file-inside');
+await deckInside.getByRole('tab').first().waitFor();
+const slideTabs = await deckInside.getByRole('tab').allInnerTexts();
+const inPoints = (emu) => Math.round((emu / EMU_PER_POINT) * 1000) / 1000;
+/** What the page draws of one slide, and what the file holds of it, shape for shape. */
+const drawnSlides = [];
+for (const [i, slide] of deck.slides.entries()) {
+  await deckInside.getByRole('tab', { name: `Slide ${i + 1}`, exact: true }).click();
+  const sheet = deckInside.getByRole('group', { name: `Slide ${i + 1} of ${deckFile?.fileName}` });
+  await sheet.waitFor();
+  drawnSlides.push({
+    drawn: await sheet.evaluate((svg) => ({
+      box: svg.getAttribute('viewBox'),
+      shapes: [...svg.querySelectorAll('[data-shape]')].map((shape) => [
+        shape.getAttribute('data-shape'),
+        shape.tagName.toLowerCase() === 'rect' ? 'rectangle' : 'textBox',
+        ...['x', 'y', 'width', 'height'].map((a) => Number(shape.getAttribute(a))),
+        shape.tagName.toLowerCase() === 'rect'
+          ? (shape.getAttribute('fill') ?? '')
+          : [...shape.querySelectorAll('text')].map((text) => text.textContent ?? '').join('\n'),
+      ]),
+    })),
+    held: {
+      box: `0 0 ${inPoints(deck.size?.width ?? 0)} ${inPoints(deck.size?.height ?? 0)}`,
+      shapes: slide.shapes.map((shape) => [
+        shape.name,
+        shape.kind,
+        inPoints(shape.offset?.x ?? 0),
+        inPoints(shape.offset?.y ?? 0),
+        inPoints(shape.extent?.width ?? 0),
+        inPoints(shape.extent?.height ?? 0),
+        shape.kind === 'rectangle'
+          ? `#${shape.fill}`
+          : shape.paragraphs
+              .map((paragraph) => paragraph.text)
+              .filter((text) => text !== '')
+              .join('\n'),
+      ]),
+    },
+  });
+}
+const slidesWrong = drawnSlides.flatMap(({ drawn, held }, i) =>
+  isDeepStrictEqual(drawn, held) ? [] : [`slide ${i + 1}`],
+);
+check(
+  'packages: the Files card lists the summary deck under the workbook as a PowerPoint deck, and Look inside draws each slide at scale: a tab per slide, every rectangle and text box of the same bytes at its own offset and extent, with its fill or its text',
+  (await deckRow.locator('.pb-pkg-file-title').innerText()) === deckFile?.title &&
+    (await deckRow.innerText()).includes('PowerPoint deck') &&
+    deck.slides.length >= 3 &&
+    isDeepStrictEqual(
+      slideTabs,
+      deck.slides.map((_, i) => `Slide ${i + 1}`),
+    ) &&
+    drawnSlides.every(({ drawn }) => drawn.shapes.length > 0) &&
+    slidesWrong.length === 0,
+  `${slideTabs.join(', ')}; ${drawnSlides.map(({ drawn }) => drawn.shapes.length).join(', ')} shapes; wrong: ${slidesWrong.join(', ') || 'none'}`,
+);
+// Under the deck, a Word document for each vehicle, with no click: named by the vehicle, and
+// Look inside draws its headings and the rows of its tables as the same bytes hold them.
+const documentRow = openingFileRows.nth(2);
+await documentRow.getByRole('button', { name: 'Look inside' }).click();
+const documentInside = documentRow.getByTestId('file-inside');
+await documentInside.getByRole('table', { name: 'Positions' }).waitFor();
+const fileTitles = await openingFileRows.locator('.pb-pkg-file-title').allInnerTexts();
+const documentHeadings = await documentInside.getByRole('heading').allInnerTexts();
+const documentRows = await documentInside
+  .getByRole('table', { name: 'Positions' })
+  .locator('tbody tr')
+  .evaluateAll((rows) =>
+    rows.map((row) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent ?? '')),
+  );
+check(
+  'packages: the Files card lists a Word document for each vehicle under the workbook and the deck, by the name of the vehicle, and Look inside draws the headings and the table rows of the same bytes on the page',
+  isDeepStrictEqual(
+    fileTitles,
+    openingPackage.files.map((f) =>
+      f.vehicleRef === null
+        ? f.title
+        : `${f.title}: ${openingVehicles.find((v) => v.ref === f.vehicleRef)?.name}`,
+    ),
+  ) &&
+    (await documentRow.innerText()).includes('Word document') &&
+    isDeepStrictEqual(
+      documentHeadings,
+      openingDocuments[0]?.read.blocks
+        .filter((b) => b.kind === 'paragraph' && b.style !== 'body' && b.style !== 'note')
+        .map((b) => b.text),
+    ) &&
+    documentRows.length > 0 &&
+    isDeepStrictEqual(documentRows, openingDocuments[0]?.positions),
+  `${fileTitles.join(' | ')}; ${documentHeadings.join(', ')}; ${documentRows.length} rows`,
+);
+// The weekly report keeps its files the same way (decision 0031, D29), and its page opens on an
+// issue as the Packages list opens on a package: after the reset the preview issues the report
+// itself, as operations, when an issue is first asked for. Nobody issues anything below.
+const PDF = 'application/pdf';
+const ISSUES = '/api/v1/reports/weekly/issues';
+const openingIssues = (await api('ops.one', 'GET', ISSUES)).json?.items ?? [];
+const shownIssue = (await api('ops.one', 'GET', `${ISSUES}/${openingIssues[0]?.id}`)).json;
+const shownPdf = shownIssue?.files?.find((file) => file.format === 'pdf');
+const shownFile = shownIssue?.files?.find((file) => file.format === 'xlsx');
+check(
+  'weekly report: after a reset the list holds one issue, the one the demo opens on: version 1, issued by operations, with its content hash, a PDF and a workbook; a viewer reads it too',
+  openingIssues.length === 1 &&
+    shownIssue?.version === 1 &&
+    /^[0-9a-f]{64}$/.test(shownIssue.contentHash ?? '') &&
+    d.users.find((u) => u.displayName === shownIssue.issuedBy)?.roles.includes('operations') &&
+    shownIssue.files.length === 2 &&
+    shownPdf?.code === 'weekly_pdf' &&
+    shownFile?.code === 'weekly_workbook' &&
+    (await api('viewer.one', 'GET', `${ISSUES}/${shownIssue.id}`)).status === 200,
+  `${openingIssues.length} listed; version ${shownIssue?.version} by ${shownIssue?.issuedBy}; ${(shownIssue?.files ?? []).map((file) => file.fileName).join(', ')}`,
+);
+const shownAnswer = await fileOf('ops.one', `${ISSUES}/${shownIssue?.id}/files/xlsx`, WORKBOOK);
+const issueBook = await sheetsOf(shownAnswer.bytes);
+const shownTotals = issueBook.sheets.find((sheet) => sheet.name === 'Totals')?.rows[1] ?? [];
+const pdfAnswer = await fileOf('ops.one', `${ISSUES}/${shownIssue?.id}/files/pdf`, PDF);
+let issuePdf = { pages: [], problem: '' };
+try {
+  issuePdf = { ...(await readPdf(pdfAnswer.bytes, { inflate: nodeInflate })), problem: '' };
+} catch (error) {
+  issuePdf.problem = error instanceof Error ? error.message : String(error);
+}
+/** A money figure as the PDF prints it: the stored decimal, its whole part in groups of three. */
+const printed = (figure) => {
+  if (figure === null || figure === undefined) return missingValue;
+  const [whole = '', fraction] = figure.replace('-', '').split('.');
+  const groups = [];
+  for (let end = whole.length; end > 0; end -= 3)
+    groups.unshift(whole.slice(Math.max(0, end - 3), end));
+  return `${figure.startsWith('-') ? '-' : ''}${groups.join(',')}${fraction === undefined ? '' : `.${fraction}`}`;
+};
+const pdfTexts = issuePdf.pages.flatMap((p) => p.runs.map((run) => run.text));
+check(
+  "weekly report: both files of the opening issue are served as their own type with the bytes and the SHA-256 the issue lists, inside reporting.fileMaxBytes; the PDF reads back, and the NAV in each file is the issue's own figure",
+  shownAnswer.status === 200 &&
+    pdfAnswer.status === 200 &&
+    [
+      [shownAnswer, shownFile, WORKBOOK],
+      [pdfAnswer, shownPdf, PDF],
+    ].every(
+      ([answer, file, type]) =>
+        answer.bytes.length === file?.bytes &&
+        answer.bytes.length <= definitions.reporting.fileMaxBytes &&
+        createHash('sha256').update(answer.bytes).digest('hex') === file.sha256 &&
+        file.mediaType === type,
+    ) &&
+    issueBook.problem === '' &&
+    issuePdf.problem === '' &&
+    issuePdf.pages.length > 0 &&
+    shownTotals[3] === shown(shownIssue.report.summary.nav) &&
+    pdfTexts.includes(printed(shownIssue.report.summary.nav)),
+  `workbook ${shownAnswer.status}, ${shownAnswer.bytes?.length} bytes; PDF ${pdfAnswer.status}, ${pdfAnswer.bytes?.length} bytes, ${issuePdf.pages.length} pages ${issuePdf.problem}; NAV ${shownTotals[3]} and ${printed(shownIssue?.report?.summary?.nav)}`,
+);
+await switchTo('ops.one');
+await page.goto(`${origin}/#/reporting`);
+await page.getByRole('table', { name: 'Issued reports' }).waitFor();
+const issueRow = page.getByRole('table', { name: 'Issued reports' }).getByRole('row').nth(1);
+const issueRowText = await issueRow.innerText();
+await issueRow.getByRole('link').click();
+await page.getByTestId('weekly-issue-files').waitFor();
+const fileRows = page.getByTestId('weekly-issue-files').getByTestId('package-file');
+const pdfRow = fileRows.filter({ hasText: shownPdf?.fileName ?? 'no PDF' });
+const bookRow = fileRows.filter({ hasText: shownFile?.fileName ?? 'no workbook' });
+await pdfRow.getByRole('button', { name: 'Look inside' }).click();
+await pdfRow.getByTestId('file-inside').getByRole('tab').first().waitFor();
+await bookRow.getByRole('button', { name: 'Look inside' }).click();
+await bookRow.getByTestId('file-inside').getByRole('tab').first().waitFor();
+check(
+  'weekly report: the page lists the opening issue with its two files and one click reaches them: Download and Look inside on each, a tab per page of the PDF with the NAV on its first page, a tab per sheet of the workbook',
+  issueRowText.includes('PDF, Excel workbook') &&
+    new URL(page.url()).hash === `#/reporting/issues/${shownIssue?.id}` &&
+    (await fileRows.count()) === 2 &&
+    (await page
+      .getByTestId('weekly-issue-files')
+      .getByRole('button', { name: 'Download' })
+      .count()) === 2 &&
+    isDeepStrictEqual(
+      await pdfRow.getByTestId('file-inside').getByRole('tab').allInnerTexts(),
+      issuePdf.pages.map((p) => `Page ${p.number}`),
+    ) &&
+    (await pdfRow
+      .getByRole('group', { name: `Page 1 of ${shownPdf?.fileName}` })
+      .getByText(printed(shownIssue?.report?.summary?.nav), { exact: true })
+      .count()) > 0 &&
+    isDeepStrictEqual(
+      await bookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts(),
+      issueBook.sheets.map((sheet) => sheet.name),
+    ),
+  `${issueRowText.replace(/\s+/g, ' ')}; ${new URL(page.url()).hash}; ${(await pdfRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}; ${(await bookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}`,
+);
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/packages`);
+await page.getByRole('table', { name: 'Client packages' }).waitFor();
 await page.getByTestId('packages-card').getByRole('button', { name: 'Start package' }).click();
 const startForm = page.getByTestId('package-start-form');
 await startForm.getByRole('combobox', { name: 'Client' }).click();
@@ -3250,7 +3930,7 @@ const generatedPackage = await packageOf(preparer, packageId);
 const packageFindings = generatedPackage?.findings ?? [];
 const failedFindings = packageFindings.filter((f) => !f.passed);
 check(
-  'packages: Generate fails the gate on the position with no start mark and on the final label over the stale mark',
+  'packages: Generate fails the gate on the position with no start mark, which also does not tie to the opening release, and on the final label over the stale mark',
   generatedPackage?.state === 'QAFailed' &&
     generatedPackage.rowVersion === draftPackage.rowVersion + 2 &&
     isDeepStrictEqual(failedFindings.map(findingKey).sort(), [
@@ -3258,9 +3938,10 @@ check(
       `QA-QTD-01 ${breakRef}`,
       `QA-RF-01 ${breakRef}`,
       `QA-SIGN-01 ${breakRef}`,
+      `QA-TIE-01 ${breakRef}`,
     ]) &&
     (await packageStatus.innerText()) ===
-      `${packageWords} is now QA failed: 4 of ${packageFindings.length} checks failed in run 1 ${SIMULATED}`,
+      `${packageWords} is now QA failed: 5 of ${packageFindings.length} checks failed in run 1 ${SIMULATED}`,
   await packageStatus.innerText(),
 );
 check(
@@ -3291,7 +3972,7 @@ const startCells = await checkCells(
 const checksCard = await page.getByTestId('package-checks').innerText();
 check(
   'packages: the failed checks show what each expected and found, in words, with no rule code and no identifier',
-  (await page.getByRole('table', { name: 'Checks' }).locator('tbody tr').count()) === 4 &&
+  (await page.getByRole('table', { name: 'Checks' }).locator('tbody tr').count()) === 5 &&
     labelCells[0] === 'Failed' &&
     labelCells[3] === 'Preliminary' &&
     labelCells[4] === 'Final' &&
@@ -3377,10 +4058,10 @@ const overriddenPackage = await packageOf('head.one', packageId);
 check(
   'packages: an approver overrides the failed checks with a reason, recorded against each with their name',
   overrideSubject.includes(
-    'The reason is recorded against all 4 failed checks of this run, with your name.',
+    'The reason is recorded against all 5 failed checks of this run, with your name.',
   ) &&
     overriddenPackage?.state === 'QAPassed' &&
-    overriddenPackage.qa.overridden === 4 &&
+    overriddenPackage.qa.overridden === 5 &&
     overriddenPackage.findings
       .filter((f) => !f.passed)
       .every(
@@ -3390,9 +4071,70 @@ check(
       ) &&
     isDeepStrictEqual(overriddenPackage.content, generatedPackage.content) &&
     (await packageStatus.innerText()) ===
-      `${packageWords} is now QA passed: 4 failed checks overridden ${SIMULATED}` &&
+      `${packageWords} is now QA passed: 5 failed checks overridden ${SIMULATED}` &&
     (await page.getByTestId('package-override').innerText()).includes(`Reason: ${overrideReason}`),
   await packageStatus.innerText(),
+);
+
+// The review copies (decision 0031, D19): until the approval the Files card lists a review copy
+// of each file the package will have, made when it is asked for from the stored content with the
+// review lock, and never kept. Read back, it is the file the approval will keep with the words
+// below where the hash goes and no approval date.
+const REVIEW_WORDS = 'Review copy, not approved';
+const filesCard = page.getByTestId('package-files');
+const listedFiles = filesCard.getByTestId('package-file');
+const reviewCopies = overriddenPackage?.reviewCopies ?? [];
+const reviewWorkbook = reviewCopies[0];
+const reviewPath = `${PACKAGES}/${packageId}/files/${reviewWorkbook?.code}/review`;
+const keptPath = `${PACKAGES}/${packageId}/files/${reviewWorkbook?.code}`;
+await filesCard.getByTestId('package-file-review').first().waitFor();
+const reviewAnswer = await fileOf('head.one', reviewPath, WORKBOOK);
+const { sheets: reviewSheets, problem: reviewProblem } = await sheetsOf(reviewAnswer.bytes);
+const reviewCover = (label) => rowsOf(reviewSheets, 'Cover').find((r) => r[0] === label)?.[1];
+const keptTooEarly = await fileOf('head.one', keptPath, WORKBOOK);
+check(
+  'packages: at QA passed the Files card lists a review copy of each file the package will have, each marked as not approved, and the review route answers the workbook under a name that says review, with every figure the package stores, the review words where the hash goes and no approval date; nothing is kept',
+  overriddenPackage?.files.length === 0 &&
+    reviewCopies.length >= 3 &&
+    reviewWorkbook.format === 'xlsx' &&
+    reviewWorkbook.vehicleRef === null &&
+    reviewCopies[1].format === 'pptx' &&
+    reviewCopies.slice(2).every((c) => c.format === 'docx' && c.vehicleRef !== null) &&
+    reviewCopies.every((c) => c.fileName.endsWith(`-review.${c.format}`)) &&
+    (await listedFiles.count()) === reviewCopies.length &&
+    isDeepStrictEqual(
+      await filesCard.getByTestId('package-file-review').allInnerTexts(),
+      reviewCopies.map(() => REVIEW_WORDS),
+    ) &&
+    (await filesCard.getByTestId('package-file-hash').count()) === 0 &&
+    reviewAnswer.status === 200 &&
+    reviewAnswer.simulated &&
+    reviewAnswer.mediaType === WORKBOOK &&
+    reviewAnswer.disposition === `attachment; filename="${reviewWorkbook.fileName}"` &&
+    reviewProblem === '' &&
+    wrongFiguresOf(overriddenPackage.content, reviewSheets).length === 0 &&
+    reviewCover('Content hash (SHA-256)') === REVIEW_WORDS &&
+    reviewCover('Approved on') === missingValue &&
+    !reviewSheets.some((s) => s.rows.some((r) => r.some((cell) => /[0-9a-f]{64}/.test(cell)))) &&
+    keptTooEarly.status === 404 &&
+    (await packageOf('head.one', packageId))?.files.length === 0,
+  `${reviewCopies.map((c) => c.fileName).join(', ')}; review ${reviewAnswer.status}, kept ${keptTooEarly.status}; ${reviewProblem}`,
+);
+await listedFiles.first().getByRole('button', { name: 'Look inside' }).click();
+const reviewInside = listedFiles.first().getByTestId('file-inside');
+await reviewInside.waitFor();
+const reviewTabs = await reviewInside.getByRole('tab').allInnerTexts();
+await reviewInside.getByRole('tab', { name: 'Cover' }).click();
+const reviewCoverShown = await reviewInside.getByRole('tabpanel').innerText();
+check(
+  'packages: Look inside a review copy draws the sheets of the review route on the page, its cover with the review words and no hash',
+  isDeepStrictEqual(
+    reviewTabs,
+    reviewSheets.map((s) => s.name),
+  ) &&
+    reviewCoverShown.includes(REVIEW_WORDS) &&
+    !/[0-9a-f]{64}/.test(reviewCoverShown),
+  `${reviewTabs.join(', ')}; ${oneLine(reviewCoverShown)}`,
 );
 
 await switchTo(preparer);
@@ -3400,8 +4142,18 @@ await page.goto(`${origin}/#${packageHash}`);
 await packageActions.getByRole('button', { name: 'Submit' }).click();
 await packageStatus.filter({ hasText: 'is now In review' }).waitFor();
 const preparerApproves = await packageCommand(preparer, packageId, { command: 'approve' });
+// At In review investor relations reads the same review copy: the same content, the same lock.
+const reviewInReview = await fileOf(preparer, reviewPath, WORKBOOK);
 await switchTo('head.one');
 await page.goto(`${origin}/#${packageHash}`);
+await filesCard.getByTestId('package-file-review').first().waitFor();
+check(
+  'packages: at In review the Files card still lists the review copies, and the review route answers the same bytes as at QA passed, to investor relations as to the approver',
+  reviewInReview.status === 200 &&
+    Buffer.compare(reviewInReview.bytes, reviewAnswer.bytes) === 0 &&
+    (await filesCard.getByTestId('package-file-review').count()) === reviewCopies.length,
+  `${reviewInReview.status}; ${reviewInReview.bytes.length} bytes against ${reviewAnswer.bytes.length}`,
+);
 await packageActions.getByRole('button', { name: 'Approve' }).click();
 await packageStatus.filter({ hasText: 'is now Approved' }).waitFor();
 const approvedPackage = await packageOf('head.one', packageId);
@@ -3416,6 +4168,153 @@ check(
     hashShown.includes('Content hash (SHA-256)') &&
     hashShown.includes(approvedPackage.contentHash),
   `${approvedPackage?.state}; ${approvedPackage?.contentHash}`,
+);
+
+// The file of the approval (decision 0031): the route's bytes as the page lists them, read back
+// with the product's own reader, every figure the stored content's own string, and Look inside.
+const packageFile = approvedPackage?.files?.[0];
+const fileAnswer = await fileOf(
+  'head.one',
+  `${PACKAGES}/${packageId}/files/${packageFile?.code}`,
+  WORKBOOK,
+);
+const fileHash = createHash('sha256').update(fileAnswer.bytes).digest('hex');
+check(
+  'packages: the file route answers the workbook the approval kept, under its name, with the size and SHA-256 the package lists, inside reporting.fileMaxBytes',
+  approvedPackage?.files?.[0]?.vehicleRef === null &&
+    approvedPackage.files[1]?.format === 'pptx' &&
+    approvedPackage.files[1].vehicleRef === null &&
+    approvedPackage.files.slice(2).every((f) => f.format === 'docx' && f.vehicleRef !== null) &&
+    fileAnswer.status === 200 &&
+    fileAnswer.simulated &&
+    fileAnswer.mediaType === WORKBOOK &&
+    fileAnswer.disposition === `attachment; filename="${packageFile.fileName}"` &&
+    fileAnswer.bytes.length === packageFile.bytes &&
+    fileHash === packageFile.sha256 &&
+    Number.isInteger(definitions.reporting.fileMaxBytes) &&
+    fileAnswer.bytes.length <= definitions.reporting.fileMaxBytes,
+  `${fileAnswer.status}; ${fileAnswer.bytes.length} bytes of ${definitions.reporting.fileMaxBytes}; ${fileHash}`,
+);
+const { sheets: fileSheets, problem: fileProblem } = await sheetsOf(fileAnswer.bytes);
+const sheetRows = (name) => rowsOf(fileSheets, name);
+const fileContent = approvedPackage?.content;
+const wrongFigures = wrongFiguresOf(fileContent, fileSheets);
+const coverOf = (label) => sheetRows('Cover').find((r) => r[0] === label)?.[1];
+check(
+  'packages: the file reads back with every figure the string the package stores (a figure not on record as the placeholder), one row per position, and the hash of the content on its cover',
+  fileProblem === '' &&
+    (fileContent?.lines.length ?? 0) > 0 &&
+    sheetRows('Positions').length === fileContent.lines.length + 1 &&
+    sheetRows('Client share').length === fileContent.clientLines.length + 1 &&
+    wrongFigures.length === 0 &&
+    // The break position has no begin NAV: the file says so and never writes a zero.
+    fileContent.lines.some((l) => l.beginNav === null) &&
+    coverOf('Client') === packageCase.client.name &&
+    coverOf('Content hash (SHA-256)') === approvedPackage.contentHash,
+  fileProblem !== ''
+    ? fileProblem
+    : `${fileSheets.map((s) => `${s.name} ${s.rows.length}`).join(', ')}; wrong: ${oneLine(JSON.stringify(wrongFigures.slice(0, 2)))}`,
+);
+// The workbook is the first file listed; the deck and the documents of the vehicles follow it.
+await filesCard.getByRole('button', { name: 'Look inside' }).first().click();
+const fileInside = filesCard.getByTestId('file-inside');
+await fileInside.waitFor();
+const sheetTabs = await fileInside.getByRole('tab').allInnerTexts();
+await fileInside.getByRole('tab', { name: 'Positions' }).click();
+const insideRows = await fileInside
+  .getByRole('tabpanel')
+  .locator('tbody tr')
+  .evaluateAll((rows) =>
+    rows.map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent ?? '')),
+  );
+check(
+  'packages: Look inside shows a tab per sheet and the cells of the same bytes, on the page, with no download',
+  isDeepStrictEqual(
+    sheetTabs,
+    fileSheets.map((s) => s.name),
+  ) &&
+    sheetTabs.length > 0 &&
+    isDeepStrictEqual(
+      insideRows.map((row) => row.filter((cell) => cell !== '')),
+      sheetRows('Positions').map((row) => row.filter((cell) => cell !== '')),
+    ),
+  `${sheetTabs.join(', ')}; ${insideRows.length} rows`,
+);
+
+// Send back (decision 0031, D18): an approver who finds the approved package wrong sends it back
+// to Draft with a reason, in the dialog an override uses. The files of that approval stay as
+// records and are no longer listed or served; the reason stays in the package's history.
+const sendBackReason = 'probe: the cover letter is to be redone';
+const reviewWhenApproved = await fileOf('head.one', reviewPath, WORKBOOK);
+await packageActions.getByRole('button', { name: 'Send back' }).click();
+const sendBackDialog = page.getByRole('dialog');
+const sendBackSubject = await sendBackDialog.innerText();
+await sendBackDialog.getByRole('textbox', { name: /Reason/ }).fill(sendBackReason);
+await sendBackDialog.getByRole('button', { name: 'Send back' }).click();
+await packageStatus.filter({ hasText: 'is now Draft' }).waitFor();
+const sentBackPackage = await packageOf('head.one', packageId);
+const sentBackTable = page.getByRole('table', { name: 'Sent back' });
+await sentBackTable.waitFor();
+const oldFile = await fileOf('head.one', keptPath, WORKBOOK);
+const reviewWhenDraft = await fileOf('head.one', reviewPath, WORKBOOK);
+check(
+  'packages: an approver sends the approved package back to Draft with a reason; the reason is in its history with their name and the step, the files of that approval are gone from the Files card and the file route, and there is no review copy until it is QA passed again',
+  (approvedPackage?.reviewCopies?.length ?? -1) === 0 &&
+    reviewWhenApproved.status === 422 &&
+    sendBackSubject.includes(
+      'The files of this approval are kept as records and can no longer be downloaded.',
+    ) &&
+    sentBackPackage?.state === 'Draft' &&
+    sentBackPackage.contentHash === null &&
+    sentBackPackage.reviewer === null &&
+    sentBackPackage.files.length === 0 &&
+    sentBackPackage.reviewCopies.length === 0 &&
+    isDeepStrictEqual(
+      sentBackPackage.sendBacks.map((b) => [b.by.name, b.from, b.reason]),
+      [[by('head.one').displayName, 'Approved', sendBackReason]],
+    ) &&
+    (await sentBackTable.innerText()).includes(sendBackReason) &&
+    (await sentBackTable.innerText()).includes(by('head.one').displayName) &&
+    (await listedFiles.count()) === 0 &&
+    oldFile.status === 404 &&
+    reviewWhenDraft.status === 422,
+  `${sentBackPackage?.state}; old file ${oldFile.status}; review copy ${reviewWhenApproved.status} then ${reviewWhenDraft.status}`,
+);
+
+// Generated, overridden, submitted and approved again: the new approval keeps its own files.
+await switchTo(preparer);
+await page.goto(`${origin}/#${packageHash}`);
+await packageActions.getByRole('button', { name: 'Generate' }).click();
+await packageStatus.filter({ hasText: 'is now QA failed' }).waitFor();
+const overrideAgain = await packageCommand('head.one', packageId, {
+  command: 'overrideQa',
+  reason: overrideReason,
+});
+const submitAgain = await packageCommand(preparer, packageId, { command: 'submit' });
+await switchTo('head.one');
+await page.goto(`${origin}/#${packageHash}`);
+await packageActions.getByRole('button', { name: 'Approve' }).click();
+await packageStatus.filter({ hasText: 'is now Approved' }).waitFor();
+await listedFiles.first().waitFor();
+const approvedAgain = await packageOf('head.one', packageId);
+const fileAgain = await fileOf('head.one', keptPath, WORKBOOK);
+check(
+  'packages: generated, overridden, submitted and approved again, the package lists the files of the new approval, of the same content under the same hash, and the send back stays in its history',
+  overrideAgain.status === 200 &&
+    submitAgain.status === 200 &&
+    approvedAgain?.state === 'Approved' &&
+    approvedAgain.contentHash === approvedPackage.contentHash &&
+    isDeepStrictEqual(
+      approvedAgain.files.map((f) => f.fileName),
+      approvedPackage.files.map((f) => f.fileName),
+    ) &&
+    (await listedFiles.count()) === approvedAgain.files.length &&
+    (await filesCard.getByTestId('package-file-review').count()) === 0 &&
+    approvedAgain.sendBacks.length === 1 &&
+    (await sentBackTable.innerText()).includes(sendBackReason) &&
+    fileAgain.status === 200 &&
+    createHash('sha256').update(fileAgain.bytes).digest('hex') === approvedAgain.files[0].sha256,
+  `override ${overrideAgain.status}, submit ${submitAgain.status}; ${approvedAgain?.state}; file ${fileAgain.status}`,
 );
 
 await switchTo(preparer);
@@ -3463,13 +4362,17 @@ await page.goto(`${origin}/#/reporting/packages`);
 const packageListRow = page
   .getByRole('table', { name: 'Client packages' })
   .getByRole('row')
-  .filter({ hasText: packageCase.client.name });
+  .filter({ hasText: packageCase.client.name })
+  // The opening package is the same client's: the journey's own is the latest quarter's.
+  .filter({ hasText: quarterWords });
 await packageListRow.waitFor();
 check(
   'packages: the list shows the package Released, its checks as failed and overridden',
   (await packageListRow.innerText()).includes('Released') &&
-    (await packageListRow.innerText()).includes('4 failed, overridden') &&
-    (await page.getByTestId('package-count').innerText()).includes('0 packages not yet released'),
+    (await packageListRow.innerText()).includes('5 failed, overridden') &&
+    (await page.getByTestId('package-count').innerText()).includes(
+      'every package you can see is released',
+    ),
   oneLine(await packageListRow.innerText()),
 );
 // Who else opens the package: the other investor relations user finds none, a viewer is told
@@ -3493,10 +4396,19 @@ check(
   oneLine(viewerPackage),
 );
 await api('viewer.one', 'POST', '/api/v1/preview/reset');
+const afterReset = (await api(preparer, 'GET', PACKAGES)).json?.items ?? [];
+const openingAgain = await packageOf(preparer, openingId);
 check(
-  'packages: a reset forgets every package of the session',
-  (await api(preparer, 'GET', PACKAGES)).json?.items?.length === 0 &&
-    (await api(preparer, 'GET', `${PACKAGES}/${packageId}`)).status === 404,
+  'packages: a reset forgets every package of the session and makes the opening one again, under the same id, with the same content hash and file',
+  afterReset.length === 1 &&
+    afterReset[0].id === openingId &&
+    (await api(preparer, 'GET', `${PACKAGES}/${packageId}`)).status === 404 &&
+    openingAgain?.state === 'Released' &&
+    openingAgain.contentHash === openingPackage.contentHash &&
+    // The same approval date (the probe runs inside a day unless it straddles midnight UTC).
+    (openingAgain.approvedAt.slice(0, 10) !== openingPackage.approvedAt.slice(0, 10) ||
+      openingAgain.files?.[0]?.sha256 === openingFile.sha256),
+  `${afterReset.length} listed; ${openingAgain?.contentHash}; file ${openingAgain?.files?.[0]?.sha256}`,
 );
 
 check(

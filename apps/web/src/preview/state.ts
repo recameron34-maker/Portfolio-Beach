@@ -18,18 +18,8 @@ import type {
   ClassifierEvidence,
   ClosingItem,
   ClosingState,
-  DiligenceTask,
-  IcDecision,
-  InvestmentDetail,
-  LegalTerm,
-  OpportunityDetail,
-  OpportunityRow,
-  Person,
-  StageHistoryEntry,
-  TradeTicketState,
-  ValuationApproval,
-  WireInstructionRow,
   DataExceptionState,
+  DiligenceTask,
   DocumentReviewStatus,
   ExtractionBatchState,
   ExtractionDecision,
@@ -38,24 +28,38 @@ import type {
   ExtractionRunState,
   ExtractionUnit,
   ExtractionValidationState,
+  IcDecision,
   IntakeFinding,
   IntakeLink,
   IntakeRow,
   IntakeSource,
+  InvestmentDetail,
+  LegalTerm,
   LookthroughDifference,
   LookthroughRow,
+  OpportunityDetail,
+  OpportunityRow,
+  Person,
   QuarterSource,
   RealizationOutlookCode,
   ReportPackageDetail,
+  ReportFile,
+  ReportPackageFile,
+  StageHistoryEntry,
   StagingState,
   SuggestionBasis,
   SuggestionReason,
   SuggestionSupersededReason,
+  TradeTicketState,
   UnderwritingCaseVersion,
+  ValuationApproval,
   ValuationRow,
   ValuationStoredInputs,
   ValuationSuggestionState,
+  WeeklyIssueContent,
+  WeeklyIssueSummary,
   WeeklyPriorSource,
+  WireInstructionRow,
 } from '@pb/contracts';
 import type { AllocationTotals, WorkingInput } from '@pb/workflows';
 import type { z } from 'zod';
@@ -454,13 +458,17 @@ export interface SimAuditEvent {
     | 'investment'
     | 'underwriting_case'
     | 'valuation_suggestion'
-    | 'report_package';
+    | 'report_package'
+    | 'weekly_issue';
   entityId: string;
   reason: string | null;
   from: string | null;
   to: string | null;
-  /** Counts only, never row content (the intake events). */
-  details?: Readonly<Record<string, number>> | undefined;
+  /**
+   * Counts only, never row content (the intake events); for a file that left the product, what
+   * names it beside its size (its code, format and hash).
+   */
+  details?: Readonly<Record<string, number | string>> | undefined;
 }
 
 /* ---- The document hub, the extraction engine and the monitoring board (Phase 2, decision 0012) ---- */
@@ -682,14 +690,46 @@ export interface SimSuggestion {
 }
 
 /**
+ * An issue of the weekly report with the content it froze (rpt.weekly_issue) and the files kept
+ * when it was issued (rpt.report_file, decision 0031 D29), each with its bytes, held as a
+ * package's are.
+ */
+export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files'> & {
+  content: WeeklyIssueContent;
+  files: SimReportFile[];
+};
+
+/**
  * A reporting package (rpt.package, docs/18 section 5, decision 0024) as the session holds it,
  * with the findings of its latest QA run (rpt.qa_result): the package as its detail answers it,
  * less the counts of that run, which are read from the findings each time it is answered.
  * Nothing is recorded: the synthetic book seeds no package, so one exists only once investor
  * relations start it here. submittedBy is who sent it to review (rpt.package.submitted_by):
- * the machine reads it and no answer carries it.
+ * the machine reads it and no answer carries it. files are the files kept at its approval
+ * (rpt.report_file, decision 0031 D10), each with its bytes: held in the page's memory and gone
+ * with the session, never recorded. records are the files of an approval that was sent back
+ * (D18): kept as the API keeps them, and never listed or served.
  */
-export type SimReportPackage = Omit<ReportPackageDetail, 'qa'> & { submittedBy: string | null };
+export type SimReportPackage = Omit<
+  ReportPackageDetail,
+  'qa' | 'files' | 'fileRefusal' | 'reviewCopies'
+> & {
+  submittedBy: string | null;
+  files: SimPackageFile[];
+  records: SimPackageFile[];
+};
+
+/** A kept file as an issue lists it, with the bytes the file route answers. */
+export interface SimReportFile extends ReportFile {
+  /** The file as it was rendered at the approval; `bytes` above is its size. */
+  body: Uint8Array;
+}
+
+/** A kept file of a package: an issue's, and the vehicle a file of one vehicle is for. */
+export interface SimPackageFile extends ReportPackageFile {
+  /** The file as it was rendered at the approval; `bytes` above is its size. */
+  body: Uint8Array;
+}
 
 /** The key of a promoted quarter: its investment and period end. */
 export const quarterKey = (investmentId: string, periodEnd: string): string =>
@@ -759,6 +799,22 @@ export interface PreviewState {
    * here is the prior release of the next one only until the page is reloaded or reset.
    */
   reportPackages: Map<string, SimReportPackage>;
+  /**
+   * Weekly reports issued this session, by id (rpt.weekly_issue, decision 0031 D29): each the
+   * recorded report of its issuer, frozen. Gone with the session, never recorded.
+   */
+  weeklyIssues: Map<string, SimWeeklyIssue>;
+  /**
+   * The making of the package the reporting area opens on (decision 0031, D34): null until the
+   * area first loads in the session and again after a reset, so the package is made once and
+   * every request of the area waits for it.
+   */
+  openingPackage: Promise<void> | null;
+  /**
+   * The making of the issued weekly report the area opens on, kept the same way: null until an
+   * issue is first asked for in the session and again after a reset.
+   */
+  openingIssue: Promise<void> | null;
   audit: SimAuditEvent[];
   idempotency: Map<string, StoredResponse>;
 }
@@ -813,6 +869,9 @@ export function createPreviewState(): PreviewState {
     underwritingCases: null,
     suggestions: new Map(),
     reportPackages: new Map(),
+    weeklyIssues: new Map(),
+    openingPackage: null,
+    openingIssue: null,
     audit: [],
     idempotency: new Map(),
   };
@@ -843,6 +902,9 @@ export function resetPreviewState(state: PreviewState): void {
   state.underwritingCases = null;
   state.suggestions.clear();
   state.reportPackages.clear();
+  state.weeklyIssues.clear();
+  state.openingPackage = null;
+  state.openingIssue = null;
   state.audit.length = 0;
   state.idempotency.clear();
 }
@@ -1059,7 +1121,9 @@ export function seedOpportunities(recordings: Recordings): Map<string, SimOpport
   for (const list of recordedLists(recordings, (c) =>
     recordings.read(c, OPPORTUNITIES_PATH, opportunityPage),
   )) {
-    for (const row of list.items) {
+    for (const { fitFlags: _readerFlag, ...row } of list.items) {
+      // The fund-fit flag is one reader's (decision 0033): the list route answers each reader
+      // their own recorded one, so the record seeded here carries none.
       if (seeded.has(row.id)) continue;
       const detail = readFullest(
         recordings,

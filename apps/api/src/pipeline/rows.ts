@@ -14,7 +14,7 @@ import type {
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { CLOSING_CONFIRMED_REFUSAL } from '@pb/workflows';
-import type { StageMove } from '@pb/workflows';
+import type { OpportunitySearch, StageMove } from '@pb/workflows';
 import { ProblemError } from '../common/problem.js';
 
 /*
@@ -42,6 +42,31 @@ const OUTER_OPPORTUNITY_ID = sql.raw('"deal"."opportunity"."id"');
 const stageEnteredOn = sql<
   string | null
 >`(select to_char(max(h.changed_at) at time zone 'UTC', 'YYYY-MM-DD') from deal.opportunity_stage_history h where h.opportunity_id = ${OUTER_OPPORTUNITY_ID})`;
+
+/** The day the current stage was entered as the row answers it: the received date before any stage move. */
+const enteredOn = sql<string>`coalesce(${stageEnteredOn}, ${opp.receivedDate}::text)`;
+
+/**
+ * The search of the pipeline list as the database is asked it (the pass log, decision 0033); the
+ * shared rule opportunityMatches of @pb/workflows reads a row the same way, and the API test
+ * holds the two together. The text is compared as text, never as a pattern, and only against the
+ * deal's own two names.
+ */
+export function searchConditions(search: OpportunitySearch): SQL[] {
+  const conditions: SQL[] = [];
+  if (search.q !== undefined) {
+    const text = sql`lower(${search.q})`;
+    conditions.push(
+      sql`(position(${text} in lower(${opp.name})) > 0 or position(${text} in lower(${opp.companyName})) > 0)`,
+    );
+  }
+  if (search.sponsorId !== undefined) conditions.push(eq(opp.sponsorId, search.sponsorId));
+  if (search.passReasonCode !== undefined)
+    conditions.push(eq(opp.passReasonCode, search.passReasonCode));
+  if (search.enteredFrom !== undefined) conditions.push(sql`${enteredOn} >= ${search.enteredFrom}`);
+  if (search.enteredTo !== undefined) conditions.push(sql`${enteredOn} <= ${search.enteredTo}`);
+  return conditions;
+}
 
 /** An opportunity row with its names joined and the day its stage was entered. */
 export interface LoadedOpportunity {
@@ -193,6 +218,7 @@ export function toOpportunityRow(row: LoadedOpportunity, today: string): Opportu
     receivedDate: row.receivedDate,
     targetCommitment: row.targetCommitment,
     currency: row.currency,
+    stageEnteredOn: row.stageEnteredOn ?? row.receivedDate,
     daysInStage: daysInStage(row, today),
     passReasonCode: row.passReasonCode,
     investmentId: row.investmentId,

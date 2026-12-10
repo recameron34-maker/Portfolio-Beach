@@ -2,6 +2,7 @@ import {
   CALC_VERSION,
   CalcError,
   D,
+  FIT_MEASURES,
   ZERO,
   dealFit,
   linearScore,
@@ -10,10 +11,9 @@ import {
   toDecimalString,
 } from '@pb/calc';
 import type { Decimal, FundCommitment } from '@pb/calc';
-import type { FitThresholds, OpportunityFit } from '@pb/contracts';
+import type { FitMeasureKey, FitThresholds, OpportunityFit } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { eq } from 'drizzle-orm';
 import { configDecimal, configError } from '../common/definitions.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import { loadCommitmentRows } from '../portfolio/commitments.js';
@@ -107,6 +107,26 @@ export function fitThresholdsOf(definitions: { dealFit?: unknown }): FitThreshol
   return { tierScores, trackRecord, fundRelationship, caps, size };
 }
 
+/** The floors of the fund-fit flag by measure: a measure left out never raises it. */
+export type FitFlagFloors = Partial<Record<FitMeasureKey, string>>;
+
+/**
+ * `dealFit.flagAtOrBelow` of config/definitions.json: the score at or below which a measure
+ * raises the fund-fit flag on the board (decision 0033). Every key must be a fit measure and
+ * every floor a score from 0 to 100; the group must be there, though it may be empty.
+ */
+export function fitFlagFloorsOf(definitions: { dealFit?: unknown }): FitFlagFloors {
+  const group = groupOf((definitions.dealFit ?? {}) as Raw, 'flagAtOrBelow');
+  const floors: FitFlagFloors = {};
+  for (const name of Object.keys(group)) {
+    if (name.startsWith('_')) continue;
+    const key = FIT_MEASURES.find((k) => k === name);
+    if (key === undefined) throw configError('dealFit.flagAtOrBelow');
+    floors[key] = scoreOf(group, name, 'flagAtOrBelow');
+  }
+  return floors;
+}
+
 /** The opportunity fields the fit reads (the row rows.ts loads carries them). */
 export interface FitDeal {
   id: string;
@@ -119,6 +139,28 @@ export interface FitDeal {
   currency: string;
 }
 
+/**
+ * The book a fit is measured against, as the caller may see it on a date: read once, so the board
+ * can flag every deal in flight from one load and the fit card answers from the same figures.
+ */
+export interface FitBook {
+  asOf: string;
+  positions: Awaited<ReturnType<typeof loadInvestmentsWithMetrics>>;
+  /** Every pooled and separate commitment by the date, with its sponsor and fund. */
+  commitments: Awaited<ReturnType<typeof loadCommitmentRows>>;
+  /** The tier of each sponsor the caller may read. */
+  tiers: Map<string, string | null>;
+}
+
+export async function loadFitBook(tx: Tx, asOf: string): Promise<FitBook> {
+  const positions = await loadInvestmentsWithMetrics(tx, asOf);
+  const commitments = await loadCommitmentRows(tx, asOf);
+  const sponsors = await tx
+    .select({ id: schema.sponsor.id, tier: schema.sponsor.tier })
+    .from(schema.sponsor);
+  return { asOf, positions, commitments, tiers: new Map(sponsors.map((x) => [x.id, x.tier])) };
+}
+
 /** The fit of one opportunity the caller can already see, as of a date. */
 export async function loadOpportunityFit(
   tx: Tx,
@@ -126,7 +168,12 @@ export async function loadOpportunityFit(
   asOf: string,
   thresholds: FitThresholds,
 ): Promise<OpportunityFit> {
-  const positions = await loadInvestmentsWithMetrics(tx, asOf);
+  return fitOf(await loadFitBook(tx, asOf), deal, thresholds);
+}
+
+/** The fit of one opportunity against a book already read. */
+export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): OpportunityFit {
+  const { asOf, positions } = book;
   const held = positions.filter((p) => p.row.isActive);
 
   // Shares of held NAV, as the Exposure tab takes them: over the positions with a Locked mark.
@@ -140,12 +187,6 @@ export async function loadOpportunityFit(
       : toDecimalString(navOf(marked.filter(belongs)).div(totalNav));
 
   // The sponsor, as the sponsor page has it: every position with it, pooled, and its commitments.
-  const sponsor = (
-    await tx
-      .select({ tier: schema.sponsor.tier })
-      .from(schema.sponsor)
-      .where(eq(schema.sponsor.id, deal.sponsorId))
-  )[0];
   const withSponsor = positions.filter((p) => p.row.sponsorId === deal.sponsorId);
   const sponsorMoic = pooledPositionMetrics(
     withSponsor.map((p) => ({
@@ -156,9 +197,7 @@ export async function loadOpportunityFit(
     asOf,
   ).grossMoic;
   const funds = new Set(
-    (await loadCommitmentRows(tx, asOf, eq(schema.sponsor.id, deal.sponsorId))).map(
-      (c) => c.sponsorFundId,
-    ),
+    book.commitments.filter((c) => c.sponsorId === deal.sponsorId).map((c) => c.sponsorFundId),
   );
   let commitment: FundCommitment = 'none';
   if (deal.sponsorFundId !== null && funds.has(deal.sponsorFundId)) commitment = 'fund';
@@ -170,9 +209,7 @@ export async function loadOpportunityFit(
   // commitment drawn so far, which is another quantity (decision 0027).
   const sizes =
     deal.dealType === FUND_COMMITMENT_DEAL_TYPE
-      ? (await loadCommitmentRows(tx, asOf))
-          .filter((c) => c.positionId !== null)
-          .map((c) => c.amount)
+      ? book.commitments.filter((c) => c.positionId !== null).map((c) => c.amount)
       : held
           .filter((p) => p.row.dealType === deal.dealType && p.summary.invested !== null)
           .map((p) => p.summary.invested ?? '0');
@@ -185,7 +222,7 @@ export async function loadOpportunityFit(
       : toDecimalString(D(comparable).div(typical));
 
   const inputs: OpportunityFit['inputs'] = {
-    sponsorTier: sponsor?.tier ?? null,
+    sponsorTier: book.tiers.get(deal.sponsorId) ?? null,
     sponsorPositions: withSponsor.length,
     sponsorMoic,
     commitment,

@@ -11,6 +11,7 @@ import {
   CLIENT_ID,
   PKG_ID,
   PKG_PERIOD,
+  PKG_PERSON,
   PKG_PRIOR_PERIOD,
   packageRowFixture,
   packageRows,
@@ -23,7 +24,9 @@ import {
   entityWords,
   filterPackages,
   findingValue,
+  fileVehicleName,
   FOOTNOTE_WORDS,
+  footnoteSentence,
   footnoteWords,
   gateSteps,
   isPackageBasis,
@@ -35,12 +38,15 @@ import {
   packageWords,
   parsedStartBody,
   parsePackagesSearch,
+  packagePositionNames,
   personCommands,
   positionNames,
   positionWords,
   quarterChoices,
   RULE_WORDS,
   ruleWords,
+  sendBackRows,
+  sendBackSubject,
   START_ROLES,
   startBody,
   startFormFor,
@@ -187,6 +193,102 @@ describe('the words for a footnote', () => {
   });
 });
 
+/*
+ * Content of version 2 carries its own words (decision 0031, D5 and D7): the names of its lines
+ * and the sentence of each note it cites. The page shows those, and keeps its own words and the
+ * reader's own list only for content stored before them.
+ */
+describe('the words a package carries in its content', () => {
+  const lines = [
+    { ref: 'INV-0002', endNavMarkDate: '2025-03-28' },
+    { ref: 'INV-0005', endNavMarkDate: null },
+  ];
+  const note = { ref: 'INV-0002', code: STALE_FOOTNOTE };
+  const notes = [{ code: STALE_FOOTNOTE, text: 'Held at the mark of {markDate}, as approved.' }];
+
+  it("shows the content's sentence for a footnote, filled with the date of the line's mark", () => {
+    expect(footnoteSentence({ lines, notes }, note)).toBe(
+      'Held at the mark of Mar 28, 2025, as approved.',
+    );
+    // A date the line does not hold is the placeholder, never another date.
+    expect(footnoteSentence({ lines, notes }, { ...note, ref: 'INV-0005' })).toBe(
+      `Held at the mark of ${MISSING}, as approved.`,
+    );
+    expect(footnoteSentence({ lines, notes }, { ...note, ref: 'INV-0009' })).toBe(
+      `Held at the mark of ${MISSING}, as approved.`,
+    );
+  });
+
+  it("keeps the page's own words only for version 1, and for a code the content has no sentence for", () => {
+    expect(footnoteSentence({ lines }, note)).toBe(
+      'Carried at the mark of Mar 28, 2025, rolled forward for cash flows since.',
+    );
+    expect(footnoteSentence({ lines, notes }, { ref: 'INV-0002', code: 'no_end_nav' })).toBe(
+      'No end nav',
+    );
+  });
+
+  it("names a position by the content's company, and by the reader's own list only where the content names none", () => {
+    const listed = positionNames([
+      { investmentNumber: 'INV-0002', companyName: 'Renamed Since Holdings' },
+      { investmentNumber: 'INV-0009', companyName: 'Saltmarsh Foods' },
+    ]);
+    const named = packagePositionNames(
+      {
+        names: {
+          client: 'Client Alpha Pension',
+          lines: {
+            'INV-0002': {
+              company: 'Tidewater Analytics',
+              vehicle: 'Harbor Co-Invest Fund I',
+              sponsor: 'Longshore Partners',
+            },
+          },
+        },
+      },
+      listed,
+    );
+    // The name the package was generated with, whatever the record says today.
+    expect(positionWords('INV-0002', named)).toBe('INV-0002 Tidewater Analytics');
+    expect(positionWords('INV-0009', named)).toBe('INV-0009 Saltmarsh Foods');
+    // Version 1, and a Draft with no content: the reader's own list, as before.
+    expect(packagePositionNames({}, listed)).toBe(listed);
+    expect(packagePositionNames(null, listed)).toBe(listed);
+  });
+});
+
+describe('the vehicle a file is for', () => {
+  const lines = ['INV-1', 'INV-2', 'INV-3'].map((ref) => ({ ref }));
+  const names = {
+    client: 'Client Alpha Pension',
+    lines: {
+      'INV-1': {
+        company: 'Company One',
+        vehicle: 'Beach Co-Invest Fund I',
+        sponsor: 'Sponsor One',
+      },
+      'INV-2': { company: 'Company Two', vehicle: 'Beach CV Fund II', sponsor: 'Sponsor One' },
+      'INV-3': {
+        company: 'Company Three',
+        vehicle: 'Beach Co-Invest Fund I',
+        sponsor: 'Sponsor Two',
+      },
+    },
+  };
+
+  it('is the vehicle at that place among the vehicles the content names, in the order its lines first name them', () => {
+    expect(fileVehicleName({ lines, names }, '1')).toBe('Beach Co-Invest Fund I');
+    expect(fileVehicleName({ lines, names }, '2')).toBe('Beach CV Fund II');
+  });
+
+  it('is nothing for a file of the whole package, and the place alone where the content names no such vehicle', () => {
+    expect(fileVehicleName({ lines, names }, null)).toBeNull();
+    expect(fileVehicleName({ lines, names }, '3')).toBe('Vehicle 3');
+    expect(fileVehicleName({ lines }, '1')).toBe('Vehicle 1');
+    expect(fileVehicleName(null, '1')).toBe('Vehicle 1');
+  });
+});
+
 describe('the release gate as steps', () => {
   const steps = (
     state: ReportPackageState,
@@ -267,15 +369,21 @@ describe('the release gate as steps', () => {
     }
   });
 
-  it('says what happens next from every state, and that there is no way back once the checks passed', () => {
+  it('says what happens next from every state, and who may send a package back once the checks passed', () => {
     expect(Object.keys(NEXT_STEP_WORDS).sort()).toEqual([...REPORT_PACKAGE_STATES].sort());
     for (const state of REPORT_PACKAGE_STATES) {
       expect(NEXT_STEP_WORDS[state], state).toMatch(/^[A-Z].*\.$/);
       expect(NEXT_STEP_WORDS[state], state).not.toMatch(IDENTIFIER);
+      expect(NEXT_STEP_WORDS[state], state).not.toContain('no way back');
     }
-    expect(NEXT_STEP_WORDS.QAPassed).toContain('no way back');
-    expect(NEXT_STEP_WORDS.InReview).toContain('no way back');
+    // The way back (D18): from QA passed, In review and Approved, with a reason; never once released.
+    expect(NEXT_STEP_WORDS.QAPassed).toContain(
+      'investor relations or an approver sends it back to Draft with a reason',
+    );
+    for (const state of ['InReview', 'Approved'] as const)
+      expect(NEXT_STEP_WORDS[state], state).toContain('back to Draft with a reason');
     expect(NEXT_STEP_WORDS.Released).toContain('new version');
+    expect(NEXT_STEP_WORDS.Released).not.toContain('back');
   });
 
   it('says who may not override the failed checks or approve: whoever prepared the package', () => {
@@ -284,7 +392,7 @@ describe('the release gate as steps', () => {
       'Investor relations regenerates the package once the record is fixed, or an approver who did not start or generate it overrides the failed checks with a reason.',
     );
     expect(NEXT_STEP_WORDS.InReview).toBe(
-      'An approver who did not start, generate or submit the package approves it. There is no way back from here: a correction is a new version, started once this one is released.',
+      'An approver who did not start, generate or submit the package approves it, or sends it back to Draft with a reason.',
     );
   });
 });
@@ -346,13 +454,87 @@ describe('the commands a person may be offered', () => {
       'overrideQa:no',
     ]);
     expect(commands('QAFailed', ['approver'])).toEqual(['regenerate:no', 'overrideQa:yes']);
-    expect(commands('QAPassed', ['investor_relations'])).toEqual(['submit:yes']);
-    expect(commands('InReview', ['approver'])).toEqual(['approve:yes']);
+    expect(commands('QAPassed', ['investor_relations'])).toEqual(['submit:yes', 'sendBack:yes']);
+    expect(commands('QAPassed', ['approver'])).toEqual(['submit:no', 'sendBack:yes']);
+    expect(commands('InReview', ['approver'])).toEqual(['approve:yes', 'sendBack:yes']);
     expect(commands('InReview', ['investor_relations'])).toEqual(['approve:no']);
     expect(commands('Approved', ['operations'])).toEqual(['release:yes']);
     expect(commands('Approved', ['investor_relations'])).toEqual(['release:yes']);
-    expect(commands('Approved', ['approver'])).toEqual(['release:no']);
+    expect(commands('Approved', ['approver'])).toEqual(['release:no', 'sendBack:yes']);
     expect(commands('Released', ['investor_relations'])).toEqual([]);
+  });
+
+  it('offers the send back only to whoever may take it, with a reason, and never names the role it needs (D18)', () => {
+    // A step back is never the package's next step: it is not shown to anyone it would refuse.
+    for (const state of reportingPackageMachine.states)
+      for (const roles of [['deal_team'], ['auditor'], ['operations'], ['viewer']])
+        expect(
+          commands(state, roles).filter((c) => c.startsWith('sendBack')),
+          `${state} ${roles.join()}`,
+        ).toEqual([]);
+    for (const state of ['Draft', 'Generated', 'QAFailed', 'Released'] as const)
+      expect(
+        commands(state, ['investor_relations', 'approver', 'operations']).some((c) =>
+          c.startsWith('sendBack'),
+        ),
+        state,
+      ).toBe(false);
+    expect(personCommands('QAPassed', ['investor_relations'])[1]).toMatchObject({
+      command: 'sendBack',
+      to: 'Draft',
+      needsReason: true,
+      roles: ['investor_relations', 'approver'],
+      allowed: true,
+    });
+    expect(personCommands('Approved', ['approver'])[1]).toMatchObject({
+      command: 'sendBack',
+      to: 'Draft',
+      needsReason: true,
+      roles: ['approver'],
+    });
+  });
+
+  it('says in the dialog where a package sent back goes, and that the files of an approval are kept but no longer downloaded', () => {
+    const base = 'The package goes back to Draft, to be generated and checked again.';
+    const named = 'The reason is kept on the package with your name.';
+    for (const state of ['QAPassed', 'InReview'] as const)
+      expect(sendBackSubject(state), state).toBe(`${base} ${named}`);
+    expect(sendBackSubject('Approved')).toBe(
+      `${base} The files of this approval are kept as records and can no longer be downloaded. ${named}`,
+    );
+  });
+
+  it('lists the send backs of a package newest first: when, by whom, from which step and why', () => {
+    expect(sendBackRows([])).toEqual([]);
+    expect(
+      sendBackRows([
+        {
+          at: '2025-08-16T10:00:00.000Z',
+          by: PKG_PERSON.preparer,
+          from: 'QAPassed',
+          reason: 'A position is missing its sponsor note',
+        },
+        {
+          at: '2025-08-18T15:00:00.000Z',
+          by: PKG_PERSON.approver,
+          from: 'Approved',
+          reason: 'The fee line of one vehicle is wrong',
+        },
+      ]),
+    ).toEqual([
+      {
+        at: 'Aug 18, 2025 15:00:00 UTC',
+        by: PKG_PERSON.approver.name,
+        from: 'Approved',
+        reason: 'The fee line of one vehicle is wrong',
+      },
+      {
+        at: 'Aug 16, 2025 10:00:00 UTC',
+        by: PKG_PERSON.preparer.name,
+        from: 'QA passed',
+        reason: 'A position is missing its sponsor note',
+      },
+    ]);
   });
 
   it('never offers the steps the system takes, and never names the service account', () => {

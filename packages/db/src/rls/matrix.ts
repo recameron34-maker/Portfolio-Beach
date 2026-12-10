@@ -1,5 +1,12 @@
 import { encryptBankDetails, maskBankDetails } from '../fieldCrypto.js';
-import { FIXTURE_BANK_DETAILS, fixtureCipher } from './fixture.js';
+import {
+  FIXTURE_BANK_DETAILS,
+  FIXTURE_ISSUE,
+  fixtureCipher,
+  fixtureFileValues,
+  fixtureIssueContent,
+  ids,
+} from './fixture.js';
 
 /**
  * The access matrix (docs/12 section 1): expected visible row counts per actor and table on the
@@ -60,7 +67,8 @@ const row = (
 export const READ_MATRIX: Record<string, Row> = {
   // Three positions: the open one, the walled one and the walled fund position (migration 0025).
   'core.investment': row(1, 1, 1, 1, 1, 1, 1, 3, 3),
-  'core.sponsor': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
+  // The second sponsor is behind the wall (the contacts and interactions fixture).
+  'core.sponsor': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'core.vehicle': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
   // Client data (SEC-5.2, SEC-5.4): operations, the investment team (the deal team and approvers)
   // and the auditor read every client (pb.sees_all_clients, migration 0017: the owner's decision
@@ -81,7 +89,8 @@ export const READ_MATRIX: Record<string, Row> = {
   // (migration 0025) share the fixture wall, and the second wall covers the walled investment
   // too. A member reads the rows of their own walls only (three of the four), and the service
   // role reads them all to carry the walls of a deal to the position it becomes (migration 0016).
-  'core.walled_record': row(0, 0, 0, 4, 0, 4, 0, 3, 4),
+  // One more since the walled sponsor of the contacts and interactions fixture.
+  'core.walled_record': row(0, 0, 0, 5, 0, 5, 0, 4, 5),
   'mon.quarterly_performance': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'mon.valuation': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   // Three flows on the two positions, and one keyed by the commitment whose position is walled
@@ -143,17 +152,45 @@ export const READ_MATRIX: Record<string, Row> = {
   // system actor, the auditor and the platform admin included. The fixture holds one completed
   // key of operations and one pending key of the deal team.
   'ops.idempotency_key': row(0, 1, 1, 0, 0, 0, 0, 0, 0),
-  // Reporting packages and their QA findings (migration 0019, SEC-5.2): client data. The roles
-  // that read every client read both packages; investor relations (A) reads client Alpha's and
-  // its two findings; a viewer and a platform admin read none; the system actor reads both,
-  // because it runs the QA step.
-  'rpt.package': row(0, 2, 2, 2, 1, 0, 2, 2, 2),
-  'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 3, 3),
-  // Their history reads like every history table: operations, approvers and the auditor, and
-  // nobody else. A package's history holds every snapshot it ever showed, so investor relations
-  // entitled to the client, who read the package itself, do not read its past images, and
-  // neither does the deal team. One image per insert: two packages and three findings.
-  'rpt.package_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  // Reporting packages and their QA findings (migration 0019, SEC-5.2): client data, and from
+  // migration 0027 under the walls of the positions a package holds (SEC-5.3). Four packages:
+  // client Alpha's and client Beta's, each holding the open position; a second of client Alpha
+  // that also holds the walled position, with one finding; and a Draft of client Alpha with no
+  // content. The roles that read every client read the three with no walled line; investor
+  // relations (A), entitled to Alpha, reads Alpha's first package and the Draft and not the one
+  // with the walled line; the wall member and the system actor, which runs the QA step, read
+  // all four. A viewer and a platform admin read none. Findings follow their package. Two more
+  // packages are Approved and have no finding (migration 0028): one holds the open position and
+  // is read as Alpha's first; the other holds the walled position too and stays inside the wall.
+  'rpt.package': row(0, 4, 4, 4, 3, 0, 4, 6, 6),
+  'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 4, 4),
+  // The kept file of an approved package (migration 0028, decision 0031 D10 and D11): read as
+  // its package and no wider. One file on each Approved package: whoever reads client Alpha
+  // reads the first, and only the wall member and the system actor read the file of the
+  // package that holds the walled position. A file of one vehicle (migration 0031) is read as
+  // its package too: the column adds no reader. It has no history table: a row never changes.
+  // A person reads only the files of the package's current approval (migration 0032): the file
+  // of the first package's approval before its send back is a record only the system actor reads.
+  'rpt.report_file': row(0, 1, 1, 1, 1, 0, 1, 2, 3),
+  // The weekly issue (the weekly issue migration, decision 0031 D29): the weekly report as its issuer read
+  // it, read by whoever reads every position in it and by no role in particular. Two issues of
+  // one date: every actor reads the open position, so every actor reads the first; the second
+  // holds the walled position too and stays inside the wall. A third lists the separate account
+  // commitment of Client Beta, which a notice in it is read through: whoever reads that
+  // commitment reads it (SEC-5.2, SEC-5.4), so a viewer, investor relations (A) and a platform
+  // admin do not; the system actor, which keeps the files, reads every issue. No history
+  // table: a row never changes. No issue has a file in the fixture, so rpt.report_file counts
+  // as before.
+  'rpt.weekly_issue': row(1, 2, 2, 2, 1, 1, 2, 3, 3),
+  // Their history is read by operations, approvers and the auditor, and nobody else. A
+  // package's history holds every snapshot it ever showed, so investor relations entitled to
+  // the client, who read the package itself, do not read its past images, and neither does the
+  // deal team. One image per insert: four packages and four findings. The history is no wider
+  // than the table (migration 0027): the image of the package with the walled line, and of its
+  // finding, stay inside the wall, and none of the three history readers is inside it.
+  // The Approved package with no walled line adds one image the three history readers read,
+  // and a second when it is approved again after its send back (migration 0032).
+  'rpt.package_history': row(0, 0, 5, 5, 0, 0, 5, 0, 0),
   'rpt.qa_result_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The underwritten base cases (migration 0021) follow their position: everyone reads the case
   // of the open investment and its two plan points; the two cases of the walled investment (one
@@ -172,6 +209,16 @@ export const READ_MATRIX: Record<string, Row> = {
   // and the supersession.
   'mon.valuation_suggestion': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
   'mon.valuation_suggestion_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  // Contacts and interactions (docs/04 M6, SEC-5.3, SEC-5.4, SEC-13.1): the deal team, approvers,
+  // operations, the auditor and the system actor read them under the wall of the sponsor; a
+  // viewer, investor relations and a platform admin read none. One contact and one interaction
+  // (two attendees) at the open sponsor, and the same again behind the wall. An opt-in is read
+  // by its own person, the auditor and the system actor: the deal team and the wall member
+  // have one each.
+  'rel.contact': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
+  'rel.interaction': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
+  'rel.interaction_attendee': row(0, 2, 2, 2, 0, 0, 2, 4, 4),
+  'rel.capture_optin': row(0, 1, 0, 0, 0, 0, 2, 1, 2),
 };
 
 export interface WriteCase {
@@ -625,6 +672,14 @@ export const WRITE_MATRIX: WriteCase[] = [
     allowed: ['operations', 'approver', 'service'],
   },
   {
+    name: 'move the reporting package that holds a walled position on',
+    sql: "update rpt.package set label = 'preliminary' where id = 'c0000000-0000-4000-8000-000000000006'",
+    // A person who cannot read a package cannot move it (migration 0027): operations, the
+    // approver and investor relations (A) are outside the wall, and the wall member is deal
+    // team, which moves no package.
+    allowed: ['service'],
+  },
+  {
     name: 'record a QA finding on the package of client Alpha',
     sql: "insert into rpt.qa_result (package_id, run_no, rule, entity_ref, passed, detail) values ('c0000000-0000-4000-8000-000000000001', 2, 'QA-LBL-01', 'status', true, 'The package is labelled final.')",
     // The QA step is the system actor's; no person types a finding.
@@ -634,6 +689,47 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'override a failed QA finding on the package of client Alpha',
     sql: "update rpt.qa_result set override_reason = 'Agreed with the client', approver_id = '10000000-0000-4000-8000-000000000004', overridden_at = now() where id = 'c0000000-0000-4000-8000-000000000003'",
     allowed: ['approver', 'service'],
+  },
+  // The kept file (migration 0028, docs/18 section 18): made by the system step of an approval
+  // and by nobody else, and never changed or deleted by anyone.
+  {
+    name: 'keep a second file for the Approved package of client Alpha',
+    sql: `insert into rpt.report_file (package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values ('${ids.packageApprovedA}', ${fixtureFileValues('2023-q3-gross-v1-summary.xlsx', { code: 'client_quarterly_summary' })})`,
+    // The approver who approves the package does not write its file: the system step does.
+    allowed: ['service'],
+  },
+  {
+    // A file of one vehicle of the package (migration 0031) is written as any kept file is.
+    name: 'keep a document for one vehicle of the Approved package of client Alpha',
+    sql: `insert into rpt.report_file (package_id, vehicle_ref, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values ('${ids.packageApprovedA}', '1', ${fixtureFileValues('2023-q3-gross-v1-vehicle-1.docx', { code: 'vehicle_quarterly_document' }).replace(", 'xlsx', ", ", 'docx', ")})`,
+    allowed: ['service'],
+  },
+  {
+    name: 'change the kept file of client Alpha',
+    sql: `update rpt.report_file set file_name = 'renamed.xlsx' where id = '${ids.reportFileA}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete the kept file of client Alpha',
+    sql: `delete from rpt.report_file where id = '${ids.reportFileA}'`,
+    allowed: [],
+  },
+  // The weekly issue (the weekly issue migration, docs/18 section 23): issued by operations, in the
+  // issuer's own name, and never changed or deleted by anyone.
+  {
+    name: 'issue the weekly report',
+    sql: `insert into rpt.weekly_issue (as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values ('${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 3, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, pb.current_user_id(), now())`,
+    allowed: ['operations'],
+  },
+  {
+    name: 'change an issued weekly report',
+    sql: `update rpt.weekly_issue set positions_on_record = 9 where id = '${ids.weeklyIssueOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete an issued weekly report',
+    sql: `delete from rpt.weekly_issue where id = '${ids.weeklyIssueOpen}'`,
+    allowed: [],
   },
   // The underwritten base cases (migrations 0021 and 0022, docs/18 section 13). The policies say
   // who may write at all: the deal team records a case, the deal team and approvers move a case
@@ -803,5 +899,56 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'book a cash flow on the pooled commitment',
     sql: "insert into mon.cash_flow (commitment_id, flow_date, flow_type, amount) values ('50000000-0000-4000-8000-000000000001', '2024-10-15', 'flow_type.contribution', -600000)",
     allowed: ['operations', 'service'],
+  },
+  // Contacts and interactions (docs/04 M6). The system actor maintains contacts and never
+  // captures: capture is a signed-in person's own act, after that person opted in.
+  {
+    name: 'insert a contact at the open sponsor',
+    sql: "insert into rel.contact (sponsor_id, full_name, email) values ('20000000-0000-4000-8000-000000000001', 'Ines Varga', 'ines.varga@harborlight.example')",
+    allowed: ['deal_team', 'operations', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'insert a contact at the walled sponsor',
+    sql: "insert into rel.contact (sponsor_id, full_name, email) values ('e1000000-0000-4000-8000-000000000001', 'Ines Varga', 'ines.varga@kestrelpoint.example')",
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'opt in to capture as themselves',
+    before: 'delete from rel.capture_optin where user_id = pb.current_user_id()',
+    sql: "insert into rel.capture_optin (user_id, scopes) values (pb.current_user_id(), '{mail}')",
+    allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: 'opt the approver in',
+    sql: "insert into rel.capture_optin (user_id, scopes) values ('10000000-0000-4000-8000-000000000004', '{mail}')",
+    // Only the approver: an opt-in is never given on another person's behalf.
+    allowed: ['approver'],
+  },
+  {
+    name: 'capture an interaction as themselves',
+    sql: "insert into rel.interaction (sponsor_id, type, occurred_at, subject_hash, captured_by, source_message_id) values ('20000000-0000-4000-8000-000000000001', 'email', '2024-10-01T10:00:00Z', repeat('c', 64), pb.current_user_id(), 'matrix-message')",
+    // The two people who have opted in; operations and the approver have the role and no opt-in.
+    allowed: ['deal_team', 'wall_member(deal_team)'],
+  },
+  {
+    name: "capture an interaction in the deal team's name",
+    sql: "insert into rel.interaction (sponsor_id, type, occurred_at, subject_hash, captured_by, source_message_id) values ('20000000-0000-4000-8000-000000000001', 'email', '2024-10-01T10:00:00Z', repeat('c', 64), '10000000-0000-4000-8000-000000000002', 'matrix-message')",
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'remove the interaction the deal team captured',
+    sql: "update rel.interaction set removed_at = now(), ai_summary = null, subject_hash = null where id = 'e1000000-0000-4000-8000-000000000004'",
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'add an attendee to the interaction the deal team captured',
+    sql: "insert into rel.interaction_attendee (interaction_id, sponsor_id, user_id) values ('e1000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000003')",
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'delete an interaction',
+    sql: "delete from rel.interaction where id = 'e1000000-0000-4000-8000-000000000004'",
+    // Removal is an update that keeps the message id, so nobody holds the delete grant.
+    allowed: [],
   },
 ];

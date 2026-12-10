@@ -1,6 +1,12 @@
 import * as r from './reporting.js';
 import type { RouteDefinition } from './route.js';
-import { API_PREFIX } from './route.js';
+import {
+  API_PREFIX,
+  DECK_MEDIA_TYPE,
+  DOCUMENT_MEDIA_TYPE,
+  PDF_MEDIA_TYPE,
+  WORKBOOK_MEDIA_TYPE,
+} from './route.js';
 
 /**
  * The reporting package routes (docs/04 M14, docs/18 section 5). A package is client data: the
@@ -37,6 +43,41 @@ export const REPORTING_ROUTES: readonly RouteDefinition[] = [
     response: r.reportPackageDetail,
   },
   {
+    method: 'GET',
+    path: `${API_PREFIX}/report-packages/{id}/files/{code}`,
+    summary:
+      "The kept file of an approved package, by its template code, and by its vehicle for a file made for one (the workbook, the summary deck, or the Word document of a vehicle): the bytes made at the package's current approval, as an attachment that is never cached. 404 when the package, the file or any position in the package is not the caller's, and for a file of an approval that was sent back (kept as a record, never served). Each download is audited",
+    tags: ['reporting'],
+    roles: PACKAGE_READ_ROLES,
+    auth: true,
+    query: r.reportPackageFileQuery,
+    response: r.reportFileBytes,
+    responseContentType: [WORKBOOK_MEDIA_TYPE, DOCUMENT_MEDIA_TYPE, DECK_MEDIA_TYPE],
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/report-packages/{id}/files/{code}/review`,
+    summary:
+      'A review copy of a file a package will have at approval, by its template code, and by its vehicle for a file made for one: rendered on request from the stored content by the renderer of the kept file, saying "Review copy, not approved" where a kept file carries the content hash, with no hash and no approval date, never kept, as an attachment that is never cached. 422 workflow-precondition outside QA passed and In review. 404 when the package, the file or any position in the package is not the caller\'s, and for a package that can have no file. Each review copy is audited',
+    tags: ['reporting'],
+    roles: PACKAGE_READ_ROLES,
+    auth: true,
+    query: r.reportPackageFileQuery,
+    response: r.reportFileBytes,
+    responseContentType: [WORKBOOK_MEDIA_TYPE, DOCUMENT_MEDIA_TYPE, DECK_MEDIA_TYPE],
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/reports/weekly/issues/{id}/files/{format}`,
+    summary:
+      "The kept file of an issued weekly report, by its format (xlsx or pdf): the bytes made at the issue, as an attachment that is never cached. 404 when the issue, the file or any position in the issue is not the caller's. Each download is audited",
+    tags: ['reporting'],
+    roles: [],
+    auth: true,
+    response: r.reportFileBytes,
+    responseContentType: [WORKBOOK_MEDIA_TYPE, PDF_MEDIA_TYPE],
+  },
+  {
     method: 'POST',
     path: `${API_PREFIX}/report-packages`,
     summary:
@@ -53,7 +94,7 @@ export const REPORTING_ROUTES: readonly RouteDefinition[] = [
     method: 'POST',
     path: `${API_PREFIX}/report-packages/{id}/commands`,
     summary:
-      'Move a package through docs/18 section 5: generate and run QA, regenerate after a fix, override a failed QA with a reason (approver), submit, approve (never the preparer), release',
+      'Move a package through docs/18 section 5: generate and run QA, regenerate after a fix, override a failed QA with a reason (approver), submit, approve (never the preparer), release, or send back to Draft with a reason',
     tags: ['reporting'],
     roles: ['investor_relations', 'approver', 'operations'],
     auth: true,

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AdapterSet } from '@pb/adapters';
+import { z } from 'zod';
+import type { AdapterSet, MailMessage } from '@pb/adapters';
 import {
   FixtureMailSource,
   LocalFolderAccountingSystem,
@@ -12,7 +13,7 @@ import {
   SyntheticBenchmarkProvider,
 } from '@pb/adapters/mocks';
 import type { MockUser } from '@pb/adapters/mocks';
-import { fixtureExtractor, keywordClassifier, parseTruth } from '@pb/ai';
+import { fixtureExtractor, fixtureSummarizer, keywordClassifier, parseTruth } from '@pb/ai';
 import type { Truth } from '@pb/ai';
 import { dropFolders, loadMockUsers } from '../composition.js';
 import type { ApiConfig } from '../config.js';
@@ -79,6 +80,49 @@ export function loadTruths(documentRoot: string): Map<string, Truth> {
   return truths;
 }
 
+const mailMessage = z.strictObject({
+  id: z.string().min(1),
+  receivedAt: z.string().min(1),
+  from: z.string().min(1),
+  to: z.array(z.string().min(1)),
+  subject: z.string(),
+  body: z.string(),
+  isInternalOnly: z.boolean(),
+});
+
+/** A file of the mailbox folder as parsed JSON, or undefined when the folder or the file is not there. */
+function mailFile(mailRoot: string, name: string): unknown {
+  const path = join(mailRoot, name);
+  if (!existsSync(path)) return undefined;
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    throw new Error(`mail fixture is not usable (${name})`, { cause: error });
+  }
+}
+
+/**
+ * The mailbox of made-up messages the synthetic generator wrote (docs/14 section 5): what the
+ * stand-in mail adapter serves. Bodies stay in memory. A missing file means an empty mailbox; a
+ * file that does not parse stops the process by name.
+ */
+export function loadMailbox(mailRoot: string): MailMessage[] {
+  const raw = mailFile(mailRoot, 'messages.json');
+  if (raw === undefined) return [];
+  const parsed = z.array(mailMessage).safeParse(raw);
+  if (!parsed.success) throw new Error('mail fixture is not usable (messages.json)');
+  return parsed.data;
+}
+
+/** The summaries the prototype summarizer answers, by message key; none when the file is not there. */
+export function loadSummaries(mailRoot: string): Map<string, string> {
+  const raw = mailFile(mailRoot, 'summaries.json');
+  if (raw === undefined) return new Map();
+  const parsed = z.record(z.string(), z.string()).safeParse(raw);
+  if (!parsed.success) throw new Error('mail fixture is not usable (summaries.json)');
+  return new Map(Object.entries(parsed.data));
+}
+
 /**
  * The prototype models behind the mock client (decisions 0012 and 0023): the keyword classifier
  * answers the document_classifier prompt from the input, and the fixture extractor answers the
@@ -88,8 +132,11 @@ export function loadTruths(documentRoot: string): Map<string, Truth> {
 export function registerPrototypeModels(
   ai: AdapterSet['ai'],
   truths: ReadonlyMap<string, Truth>,
+  summaries: ReadonlyMap<string, string> = new Map(),
 ): void {
   if (!(ai instanceof MockAiClient)) return;
+  // The interaction summary (docs/04 M6): the recorded summary of the message key, never a guess.
+  ai.register('interaction_summary', fixtureSummarizer(summaries));
   ai.register('document_classifier', keywordClassifier);
   ai.register('quarterly_extraction', fixtureExtractor(truths));
   ai.register('capital_account_extraction', fixtureExtractor(truths));
@@ -114,7 +161,7 @@ export function prototypeModelsFor(
   ai: AdapterSet['ai'],
 ): ReadonlyMap<string, Truth> {
   const truths = loadTruths(config.PB_DOCUMENT_ROOT);
-  registerPrototypeModels(ai, truths);
+  registerPrototypeModels(ai, truths, loadSummaries(config.PB_MAIL_ROOT));
   return truths;
 }
 
@@ -143,7 +190,7 @@ export function openStandIns(config: ApiConfig, given?: readonly MockUser[]): St
     adapters: {
       identity,
       documents: new LocalFolderDocumentStore(config.PB_DOCUMENT_ROOT),
-      mail: new FixtureMailSource([]),
+      mail: new FixtureMailSource(loadMailbox(config.PB_MAIL_ROOT)),
       accounting: new LocalFolderAccountingSystem(config.PB_ACCOUNTING_ROOT),
       weeklyDrop: new LocalFolderDrop('weekly', drops.weekly, ['.csv']),
       opsDrop: new LocalFolderDrop('ops_drop', drops.opsDrop, ['.xlsx']),

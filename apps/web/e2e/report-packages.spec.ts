@@ -1,10 +1,21 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { auditPage, canonicalJson, reportPackageDetail, reportPackageList } from '@pb/contracts';
+import {
+  auditPage,
+  canonicalJson,
+  reportPackageDetail,
+  reportPackageList,
+  weeklyIssueDetail,
+} from '@pb/contracts';
 import type { QaFindingRow, ReportPackageDetail } from '@pb/contracts';
 import { failingPackageCase, generateDataset } from '@pb/synthetic';
+import { readPdf } from '@pb/pdf';
+import { nodeInflate } from '@pb/pdf/node';
+import { readWorkbook } from '@pb/xlsx';
+import { nodeInflateRaw } from '@pb/xlsx/node';
 import { apiCall, latestQuarter, loadDataset, settled, signInAs, switchTo } from './fixtures.js';
 
 /**
@@ -13,9 +24,13 @@ import { apiCall, latestQuarter, loadDataset, settled, signInAs, switchTo } from
  * of their clients, and the position with no Locked mark at the start of the quarter) is started
  * from the list as final, generated, and fails its checks. The page shows what each failed check
  * expected and found, the line with no begin NAV and no gain (never a zero), and offers no
- * Submit. An approver overrides the failed checks with a reason; investor relations submits; the
- * approver approves and the content hash shows; investor relations releases and the page is
- * read only. The audit trail lists every step with who took it.
+ * Submit. An approver overrides the failed checks with a reason; investor relations submits. At
+ * In review the approver opens a review copy (decision 0031, D19) and sends the package back to
+ * Draft with a reason (D18), and it goes round again: generated, overridden and submitted. The
+ * approver approves and the content hash shows, and with it the file of the approval (decision
+ * 0031): the Files card lists it, the download is read back and holds the figures the package
+ * stores, and Look inside shows the same sheets on the page. Investor relations releases and the
+ * page is read only. The audit trail lists every step with who took it.
  *
  * This is not critical journey 5 of docs/12 (fix data, regenerate with identical layout,
  * release): that one needs the template engine.
@@ -33,6 +48,9 @@ const quarter = latestQuarter(d);
 const BASE = '/api/v1/report-packages';
 const APPROVER = 'head.one';
 const REASON = 'Packages journey: the missing start mark is disclosed in the cover letter';
+const SEND_BACK_REASON = 'Packages journey: the cover letter is to be redone first';
+/** What a review copy says where a kept file carries its hash (decision 0031, D19). */
+const REVIEW_COPY = 'Review copy, not approved';
 
 const found = failingPackageCase(full);
 if (found === null) throw new Error('the dataset names no failing package');
@@ -57,6 +75,12 @@ const shownQuarter = (isoDate: string): string =>
  */
 const usdExact = (value: string): string =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value));
+
+/** Dollars in millions to one decimal, "$35.1M", as the positions table shows a figure. */
+const usdM = (value: string): string => `$${(Number(value) / 1_000_000).toFixed(1)}M`;
+
+/** The placeholder a file and a page write where a figure is not on record (config/brand.json). */
+const MISSING = '-';
 
 const userName = (externalId: string): string => {
   const user = d.users.find((u) => u.externalId === externalId);
@@ -357,7 +381,9 @@ test('the packages journey: a failing package is started, overridden with a reas
 
   /* ---- Investor relations submits; the approver approves and the hash shows ---- */
   await openAs(page, PREPARER, id);
-  await expect(page.getByTestId('package-next')).toContainText('There is no way back from here');
+  await expect(page.getByTestId('package-next')).toContainText(
+    'sends it back to Draft with a reason',
+  );
   await actions(page).getByRole('button', { name: 'Submit' }).click();
   await expect(status(page)).toHaveText(`${WORDS} is now In review (audited)`);
   await expect(currentStep(page)).toContainText('In review');
@@ -366,9 +392,101 @@ test('the packages journey: a failing package is started, overridden with a reas
 
   await openAs(page, APPROVER, id);
   await expect(page.getByTestId('package-hash')).toHaveCount(0);
-  await actions(page).getByRole('button', { name: 'Approve' }).click();
-  await expect(status(page)).toHaveText(`${WORDS} is now Approved (audited)`);
-  const approved = await read(page, id, APPROVER);
+
+  /* ---- Before the approval: a review copy, a send back, and the way round again ---- */
+  const approved =
+    await test.step('an approver opens a review copy at In review, sends the package back with a reason, and it is generated, submitted and approved again', async () => {
+      // The Files card lists a review copy of each file the package will have (decision 0031,
+      // D19), marked as not approved and with no hash: none of them is kept.
+      const inReview = await read(page, id, APPROVER);
+      expect(inReview.files).toEqual([]);
+      const copies = inReview.reviewCopies;
+      const workbookCopy = copies[0];
+      if (workbookCopy === undefined || copies.length < 3)
+        throw new Error(
+          'a gross package will have its workbook, its deck and a document per vehicle',
+        );
+      expect(copies.slice(0, 2).map((c) => c.format)).toEqual(['xlsx', 'pptx']);
+      for (const copy of copies)
+        expect(copy.fileName.endsWith(`-review.${copy.format}`)).toBe(true);
+      const files = page.getByTestId('package-files');
+      const listed = files.getByTestId('package-file');
+      await expect(listed).toHaveCount(copies.length);
+      await expect(files.getByTestId('package-file-review')).toHaveText(
+        copies.map(() => REVIEW_COPY),
+      );
+      await expect(files.getByTestId('package-file-hash')).toHaveCount(0);
+      // Download hands the browser the review copy under its own name: the cover says what it is
+      // where the hash goes, and has no approval date.
+      const copyRow = listed.first();
+      const [copyDownload] = await Promise.all([
+        page.waitForEvent('download'),
+        copyRow.getByRole('button', { name: 'Download' }).click(),
+      ]);
+      expect(copyDownload.suggestedFilename()).toBe(workbookCopy.fileName);
+      const copySheets = (
+        await readWorkbook(await readFile(await copyDownload.path()), {
+          inflateRaw: nodeInflateRaw,
+        })
+      ).sheets;
+      const copyCover = copySheets.find((s) => s.name === 'Cover')?.rows ?? [];
+      expect(copyCover).toContainEqual(['Content hash (SHA-256)', REVIEW_COPY]);
+      expect(copyCover).toContainEqual(['Approved on', MISSING]);
+      // Look inside reads the review copy and shows its cover on the page.
+      await copyRow.getByRole('button', { name: 'Look inside' }).click();
+      const copyInside = copyRow.getByTestId('file-inside');
+      await copyInside.getByRole('tab', { name: 'Cover' }).click();
+      await expect(copyInside.getByRole('tabpanel')).toContainText(REVIEW_COPY);
+      expect((await read(page, id, APPROVER)).files).toEqual([]);
+
+      // Found wrong, it goes back to Draft with a reason, in the dialog an override uses.
+      await actions(page).getByRole('button', { name: 'Send back' }).click();
+      const sendBack = page.getByRole('dialog');
+      await expect(sendBack).toContainText(
+        'The package goes back to Draft, to be generated and checked again. The reason is kept on the package with your name.',
+      );
+      await sendBack.getByRole('textbox', { name: /Reason/ }).fill(SEND_BACK_REASON);
+      await sendBack.getByRole('button', { name: 'Send back' }).click();
+      await expect(status(page)).toHaveText(`${WORDS} is now Draft (audited)`);
+      await expect(currentStep(page)).toContainText('Draft');
+      const history = page.getByRole('table', { name: 'Sent back' });
+      await expect(history).toContainText(SEND_BACK_REASON);
+      await expect(history).toContainText(userName(APPROVER));
+      await expect(history).toContainText('In review');
+      await expect(listed).toHaveCount(0);
+      const sentBack = await read(page, id, APPROVER);
+      expect(sentBack).toMatchObject({ state: 'Draft', files: [], reviewCopies: [] });
+      expect(sentBack.sendBacks.map((b) => [b.by.name, b.from, b.reason])).toEqual([
+        [userName(APPROVER), 'InReview', SEND_BACK_REASON],
+      ]);
+
+      // Generated again from the same record, the same checks fail: overridden, submitted and
+      // approved again, and the Files card lists the files of that approval.
+      await openAs(page, PREPARER, id);
+      await actions(page).getByRole('button', { name: 'Generate' }).click();
+      await expect(status(page)).toContainText(`${WORDS} is now QA failed`);
+      expect(failedOf(await read(page, id)).length).toBe(failed.length);
+      await openAs(page, APPROVER, id);
+      await actions(page).getByRole('button', { name: 'Override QA' }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('textbox', { name: /Reason/ })
+        .fill(REASON);
+      await page.getByRole('dialog').getByRole('button', { name: 'Override QA' }).click();
+      await expect(status(page)).toContainText(`${WORDS} is now QA passed`);
+      await openAs(page, PREPARER, id);
+      await actions(page).getByRole('button', { name: 'Submit' }).click();
+      await expect(status(page)).toHaveText(`${WORDS} is now In review (audited)`);
+      await openAs(page, APPROVER, id);
+      await expect(files.getByTestId('package-file-review')).toHaveCount(copies.length);
+      await actions(page).getByRole('button', { name: 'Approve' }).click();
+      await expect(status(page)).toHaveText(`${WORDS} is now Approved (audited)`);
+      const again = await read(page, id, APPROVER);
+      await expect(listed).toHaveCount(again.files.length);
+      await expect(files.getByTestId('package-file-review')).toHaveCount(0);
+      await expect(history).toContainText(SEND_BACK_REASON);
+      return again;
+    });
   expect(approved.state).toBe('Approved');
   expect(approved.reviewer?.name).toBe(userName(APPROVER));
   // The hash is taken over the content as stored, and the page shows it in full.
@@ -383,13 +501,157 @@ test('the packages journey: a failing package is started, overridden with a reas
   // page sideways (a table scrolls inside its own frame, the page itself never does).
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(hash).toBeVisible();
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
-    'the approved package page is wider than a 390px screen',
-  ).toBeLessThanOrEqual(0);
+  // Asked until it holds: the shell takes its narrow layout a moment after the window does, and
+  // one reading taken at once can still see the wide one.
+  await expect
+    .poll(
+      () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      'the approved package page is wider than a 390px screen',
+    )
+    .toBeLessThanOrEqual(0);
   const hashBox = await hash.locator('.pb-pkg-hash-value').boundingBox();
   expect((hashBox?.x ?? 0) + (hashBox?.width ?? 0)).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 1280, height: 720 });
+
+  /* ---- The file of the approval: the Files card, the download read back, Look inside ---- */
+  const file = approved.files[0];
+  if (approved.files.length < 3 || file?.vehicleRef !== null)
+    throw new Error(
+      'an approved gross package has its workbook, its deck, then a document for each vehicle',
+    );
+  // The workbook is listed first; the summary deck and a Word document for each vehicle follow.
+  const fileRows = page.getByTestId('package-files').getByTestId('package-file');
+  await expect(fileRows).toHaveCount(approved.files.length);
+  await expect(fileRows.nth(1)).toContainText('PowerPoint deck');
+  await expect(fileRows.nth(2)).toContainText('Word document');
+  const fileRow = fileRows.first();
+  await expect(fileRow).toContainText(file.title);
+  await expect(fileRow).toContainText('Excel workbook');
+  await expect(fileRow).toContainText(`${new Intl.NumberFormat('en-US').format(file.bytes)} bytes`);
+  await expect(fileRow).toContainText(file.fileName);
+  await fileRow.getByRole('button', { name: 'Show the whole hash' }).click();
+  await expect(fileRow.getByTestId('package-file-hash')).toHaveText(file.sha256);
+  // Download hands the browser the bytes the approval kept, under the file's name.
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    fileRow.getByRole('button', { name: 'Download' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe(file.fileName);
+  await expect(status(page)).toHaveText(`Download started: ${file.fileName}`);
+  const bytes = await readFile(await download.path());
+  expect(bytes.length).toBe(file.bytes);
+  expect(createHash('sha256').update(bytes).digest('hex')).toBe(file.sha256);
+  // Read back, every figure is the string the package stores: one not on record is the
+  // placeholder and never a zero (the break position has no begin NAV and no gain).
+  const { sheets } = await readWorkbook(bytes, { inflateRaw: nodeInflateRaw });
+  const rowsOf = (name: string): string[][] => sheets.find((s) => s.name === name)?.rows ?? [];
+  const figures = rowsOf('Positions').slice(1);
+  expect(figures.map((row) => [row[0], ...row.slice(4, 9)])).toEqual(
+    content.lines.map((l) => [
+      l.ref,
+      l.beginNav ?? MISSING,
+      l.contributions,
+      l.distributions,
+      l.gainLoss ?? MISSING,
+      l.endNav ?? MISSING,
+    ]),
+  );
+  expect(rowsOf('Client share').slice(1)).toHaveLength(content.clientLines.length);
+  expect(rowsOf('Cover')).toContainEqual(['Content hash (SHA-256)', approved.contentHash]);
+  // The page shows the same figures in millions: each end NAV of the file beside its position.
+  const shownPositions = page.getByTestId('package-positions');
+  for (const row of figures) {
+    const [ref, endNav] = [row[0] ?? '', row[8] ?? ''];
+    if (endNav === MISSING) continue;
+    await expect(
+      shownPositions.getByRole('row').filter({ hasText: ref }).getByRole('cell').nth(4),
+    ).toContainText(usdM(endNav));
+  }
+  // Look inside reads the same file on the page: a tab per sheet, the cells as the file holds them.
+  await fileRow.getByRole('button', { name: 'Look inside' }).click();
+  const inside = fileRow.getByTestId('file-inside');
+  await expect(inside.getByRole('tab')).toHaveText(sheets.map((s) => s.name));
+  await expect(inside.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
+  await inside.getByRole('tab', { name: 'Positions' }).click();
+  const insideRow = inside
+    .getByRole('tabpanel')
+    .getByRole('row')
+    .filter({ hasText: positionNumber });
+  await expect(insideRow.getByRole('cell').nth(4)).toHaveText(MISSING);
+  await expect(insideRow.getByRole('cell').nth(8)).toHaveText(line.endNav);
+  await expectNoSeriousViolations(page);
+  // On a phone the open sheet scrolls inside its own frame and the page keeps its width.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(inside).toBeVisible();
+  await expect
+    .poll(
+      () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      'the package page with a sheet open is wider than a 390px screen',
+    )
+    .toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  // Closed again before anybody else signs in: an open sheet is read anew for whoever takes the
+  // page over, and that read would be on the trail under their name.
+  await fileRow.getByRole('button', { name: 'Look inside' }).click();
+  await expect(inside).toHaveCount(0);
+
+  await test.step('the summary deck is listed under the workbook, and Look inside draws its slides at scale', async () => {
+    const deck = approved.files[1];
+    if (deck?.format !== 'pptx' || deck.vehicleRef !== null)
+      throw new Error('the deck of a package is listed after its workbook, and is of no vehicle');
+    const deckRow = fileRows.nth(1);
+    await expect(deckRow).toContainText(deck.title);
+    await expect(deckRow).toContainText(deck.fileName);
+    await expect(deckRow.getByRole('button', { name: 'Download' })).toBeEnabled();
+    await deckRow.getByRole('button', { name: 'Look inside' }).click();
+    const slides = deckRow.getByTestId('file-inside');
+    await expect(slides.getByRole('tab').first()).toHaveText('Slide 1');
+    const opening = slides.getByRole('group', { name: `Slide 1 of ${deck.fileName}` });
+    await expect(opening).toContainText(deck.title);
+    await expect(opening).toContainText(client.name);
+    // The second slide holds a row for each position: the figure the package stores, to the
+    // cent, and a bar that starts where its track does and is never wider than it. A line with
+    // no End NAV draws neither, so it never reads as zero.
+    await slides.getByRole('tab', { name: 'Slide 2', exact: true }).click();
+    const bars = slides.getByRole('group', { name: `Slide 2 of ${deck.fileName}` });
+    await expect(bars).toContainText(positionNumber);
+    await expect(bars).toContainText(usdExact(line.endNav ?? '').replace('$', ''));
+    const frames = await bars.evaluate((svg) =>
+      [...svg.querySelectorAll('rect[data-shape$=".bar"]')].map((bar) => {
+        const name = bar.getAttribute('data-shape') ?? '';
+        const track = svg.querySelector(`rect[data-shape="${name.replace(/bar$/, 'track')}"]`);
+        const of = (shape: Element | null, a: string): number => Number(shape?.getAttribute(a));
+        return {
+          sameStart: of(bar, 'x') === of(track, 'x') && of(bar, 'y') === of(track, 'y'),
+          share:
+            of(track, 'width') > 0
+              ? of(bar, 'width') / of(track, 'width')
+              : of(bar, 'width') === 0
+                ? 0
+                : -1,
+        };
+      }),
+    );
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.every((frame) => frame.sameStart && frame.share >= 0 && frame.share <= 1)).toBe(
+      true,
+    );
+    // The largest End NAV fills its track.
+    expect(Math.max(...frames.map((frame) => frame.share))).toBe(1);
+    await expectNoSeriousViolations(page);
+    // On a phone the slide scrolls inside its own frame and the page keeps its width.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(bars).toBeVisible();
+    await expect
+      .poll(
+        () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        'the package page with a slide open is wider than a 390px screen',
+      )
+      .toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await deckRow.getByRole('button', { name: 'Look inside' }).click();
+    await expect(slides).toHaveCount(0);
+  });
 
   /* ---- Investor relations releases; the page is read only ---- */
   await openAs(page, PREPARER, id);
@@ -473,22 +735,96 @@ test('the packages journey: a failing package is started, overridden with a reas
   const who = (action: string): (string | null)[] =>
     audit.items.filter((e) => e.action === `report_package.${action}`).map((e) => e.actorName);
   expect(who('create')).toEqual([userName(PREPARER)]);
-  expect(who('generate')).toEqual([userName(PREPARER)]);
-  expect(who('overrideQa')).toEqual([userName(APPROVER)]);
-  expect(who('submit')).toEqual([userName(PREPARER)]);
+  // Twice round: the send back at In review sent it back to be generated and checked again.
+  expect(who('generate')).toEqual([userName(PREPARER), userName(PREPARER)]);
+  expect(who('overrideQa')).toEqual([userName(APPROVER), userName(APPROVER)]);
+  expect(who('submit')).toEqual([userName(PREPARER), userName(PREPARER)]);
+  expect(who('send_back')).toEqual([userName(APPROVER)]);
   expect(who('approve')).toEqual([userName(APPROVER)]);
+  // The review copy was made twice, for its download and for Look inside, and kept never.
+  expect(who('review_copy')).toEqual([userName(APPROVER), userName(APPROVER)]);
+  expect(audit.items.find((e) => e.action === 'report_package.send_back')?.reason).toBe(
+    SEND_BACK_REASON,
+  );
+  // The download and Look inside each read the workbook once and Look inside the deck once, and
+  // each read is on the trail.
+  expect(who('file_download')).toEqual([
+    userName(APPROVER),
+    userName(APPROVER),
+    userName(APPROVER),
+  ]);
   expect(who('release')).toEqual([userName(PREPARER)]);
   expect(audit.items.find((e) => e.action === 'report_package.overrideQa')?.reason).toBe(REASON);
   await page.goto('/admin/audit');
   const events = page.getByRole('table', { name: 'Audit events' }).getByRole('row');
+  // One override for each round of checks, both with the approver's reason.
   const overrideEvent = events.filter({ hasText: 'report_package.overrideQa' });
-  await expect(overrideEvent).toHaveCount(1);
-  await expect(overrideEvent).toContainText(userName(APPROVER));
-  await expect(overrideEvent).toContainText(REASON);
-  await expect(overrideEvent).toContainText(id.slice(0, 8));
+  await expect(overrideEvent).toHaveCount(2);
+  for (const event of await overrideEvent.all()) {
+    await expect(event).toContainText(userName(APPROVER));
+    await expect(event).toContainText(REASON);
+    await expect(event).toContainText(id.slice(0, 8));
+  }
   // The auditor reads the released package as it was approved, and is offered nothing.
   await page.goto(`/reporting/packages/${id}`);
   await expect(page.getByTestId('package-hash')).toContainText(approved.contentHash ?? 'no hash');
   await expect(actions(page)).toHaveCount(0);
   await expect(page.getByTestId('package-correct')).toHaveCount(0);
+
+  /* ---- The weekly report keeps files of its own (decision 0031, D29): operations issue it,
+     and the issue's page lists a PDF and a workbook, each the bytes that were kept ---- */
+  await test.step('operations issue the weekly report, and the issue keeps a PDF and a workbook', async () => {
+    await switchTo(page, 'ops.one', d);
+    await page.goto('/reporting');
+    await page.getByRole('button', { name: 'Issue this report' }).click();
+    const newest = page.getByRole('table', { name: 'Issued reports' }).getByRole('row').nth(1);
+    await expect(newest).toContainText('PDF, Excel workbook');
+    await newest.getByRole('link').click();
+    await page.waitForURL(/\/reporting\/issues\/[0-9a-f-]{36}$/);
+    const issued = await apiCall(
+      page,
+      'GET',
+      `/api/v1/reports/weekly/issues/${new URL(page.url()).pathname.split('/').pop() ?? ''}`,
+      'ops.one',
+      weeklyIssueDetail,
+    );
+    const kept = page.getByTestId('weekly-issue-files').getByTestId('package-file');
+    await expect(kept).toHaveCount(2);
+    const pdf = issued.files.find((f) => f.format === 'pdf');
+    if (pdf === undefined) throw new Error('an issue keeps a PDF');
+    const pdfRow = kept.filter({ hasText: pdf.fileName });
+    // Download hands the browser the bytes the issue kept, under the file's name.
+    const [pdfDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      pdfRow.getByRole('button', { name: 'Download' }).click(),
+    ]);
+    expect(pdfDownload.suggestedFilename()).toBe(pdf.fileName);
+    const pdfBytes = await readFile(await pdfDownload.path());
+    expect(pdfBytes.length).toBe(pdf.bytes);
+    expect(createHash('sha256').update(pdfBytes).digest('hex')).toBe(pdf.sha256);
+    // Read back, the PDF prints the amount invested the issue stores digit for digit, its whole
+    // part in groups of three, and Look inside draws the same pages on the page. The amount
+    // invested is the figure every run has: the pooled NAV is null, and prints no figure, once a
+    // journey before this one has closed a deal into a position with no Locked valuation (rule
+    // 10), which is the order the whole suite runs in. Where the issue stores a NAV, it is read
+    // back the same way.
+    const read = await readPdf(pdfBytes, { inflate: nodeInflate });
+    const grouped = (figure: string): string => {
+      const [whole = '', cents = ''] = figure.split('.');
+      const groups: string[] = [];
+      for (let end = whole.length; end > 0; end -= 3)
+        groups.unshift(whole.slice(Math.max(0, end - 3), end));
+      return `${groups.join(',')}.${cents}`;
+    };
+    const printed = read.pages.flatMap((p) => p.runs.map((run) => run.text));
+    const { invested, nav } = issued.report.summary;
+    if (invested === null) throw new Error('an issue of held positions stores the amount invested');
+    expect(printed).toContain(grouped(invested));
+    if (nav !== null) expect(printed).toContain(grouped(nav));
+    await pdfRow.getByRole('button', { name: 'Look inside' }).click();
+    await expect(pdfRow.getByTestId('file-inside').getByRole('tab')).toHaveCount(read.pageCount);
+    await expect(pdfRow.getByRole('group', { name: `Page 1 of ${pdf.fileName}` })).toContainText(
+      grouped(invested),
+    );
+  });
 });

@@ -133,3 +133,40 @@ export function encodeExcelEscapes(text: string): string {
   }
   return out;
 }
+
+/**
+ * The most digits a number cell may hold once the zeros that carry no value are dropped. A
+ * spreadsheet program keeps 15 digits of a number (decision 0031, D4), so a longer one would
+ * not be the figure it was written from.
+ */
+export const MAX_NUMBER_DIGITS = 15;
+
+const CANONICAL_DECIMAL = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/;
+const SHOWN_LENGTH = 40;
+const CODE_ZERO = 0x30;
+
+/**
+ * Why a value cannot be written as a number cell, as the end of a sentence about the cell, or
+ * null when it can. A number is a canonical decimal string: an optional minus sign, digits, an
+ * optional point and digits; no exponent, no plus sign, no leading zero beyond one. It is counted
+ * by its digits without the leading zeros of the whole part and the trailing zeros of the
+ * fraction, which covers every number of more than 15 significant digits and keeps the size of a
+ * number inside what a spreadsheet shows in full.
+ */
+export function decimalProblem(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return 'is not a decimal string; a number is written from its text, never from a float';
+  }
+  const match = CANONICAL_DECIMAL.exec(value);
+  if (!match) {
+    return `holds "${value.slice(0, SHOWN_LENGTH)}", which is not a canonical decimal string (digits, an optional point and digits, no exponent)`;
+  }
+  const whole = match[1] === '0' ? '' : (match[1] ?? '');
+  const fraction = (match[2] ?? '').slice(1);
+  let kept = fraction.length;
+  while (kept > 0 && fraction.charCodeAt(kept - 1) === CODE_ZERO) kept -= 1;
+  if (whole.length + kept > MAX_NUMBER_DIGITS) {
+    return `holds a number of more than ${MAX_NUMBER_DIGITS} digits, which a spreadsheet does not keep exactly`;
+  }
+  return null;
+}

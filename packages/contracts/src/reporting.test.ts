@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { canonicalJson } from './lock.js';
 import { buildOpenApi } from './openapi.js';
 import {
+  contentVersionOf,
   reportPackageCommandBody,
+  reportPackageContent,
   reportPackageCreateBody,
   reportPackageDetail,
+  reportPackageFileQuery,
   reportPackageRun,
+  reportPackageSendBack,
 } from './reporting.js';
+import { REPORTING_ROUTES } from './routes-reporting.js';
 import type { ReportPackageDetail } from './reporting.js';
 
 /*
@@ -38,6 +44,10 @@ const draft: ReportPackageDetail = {
   findings: [],
   tieOutExplanations: {},
   changeLog: [],
+  sendBacks: [],
+  files: [],
+  fileRefusal: null,
+  reviewCopies: [],
 };
 
 const run = {
@@ -101,6 +111,58 @@ describe('the reporting package detail: its change log', () => {
 });
 
 /*
+ * A send back (docs/18 section 5, decision 0031 D18) returns a package to Draft with a reason.
+ * The detail lists each one, so the page shows the reason to everyone who reads the package:
+ * the audit trail is not theirs to read.
+ */
+const APPROVER = { id: '44444444-4444-4444-8444-444444444444', name: 'Ada Two' };
+const sentBack = {
+  at: '2025-08-12T09:30:00.000Z',
+  by: APPROVER,
+  from: 'Approved',
+  reason: 'The cover letter names the wrong quarter',
+};
+
+describe('the reporting package detail: its send backs', () => {
+  it('lists each send back with when, who by name, the state it left and the reason, in order', () => {
+    expect(reportPackageDetail.parse(draft).sendBacks).toEqual([]);
+    const second = { ...sentBack, at: '2025-08-13T09:00:00.000Z', from: 'QAPassed' };
+    expect(
+      reportPackageDetail.parse({ ...draft, sendBacks: [sentBack, second] }).sendBacks,
+    ).toEqual([sentBack, second]);
+    expect(reportPackageSendBack.parse(sentBack)).toEqual(sentBack);
+  });
+
+  it('is always there, never names a person by a bare id, and leaves only QA passed, In review or Approved', () => {
+    const { sendBacks: _sent, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+    expect(reportPackageSendBack.safeParse({ ...sentBack, by: APPROVER.id }).success).toBe(false);
+    for (const from of ['QAPassed', 'InReview', 'Approved'])
+      expect(reportPackageSendBack.safeParse({ ...sentBack, from }).success, from).toBe(true);
+    for (const from of ['Draft', 'Generated', 'QAFailed', 'Released'])
+      expect(reportPackageSendBack.safeParse({ ...sentBack, from }).success, from).toBe(false);
+  });
+
+  it('is a command of the command route, and its send backs are in the OpenAPI document of the read', () => {
+    const doc = buildOpenApi('0.1.0');
+    const commands = doc.paths['/api/v1/report-packages/{id}/commands']?.post as
+      { requestBody?: unknown } | undefined;
+    expect(JSON.stringify(commands?.requestBody)).toContain('"sendBack"');
+    const read = doc.paths['/api/v1/report-packages/{id}']?.get as
+      | {
+          responses: Record<
+            string,
+            { content: Record<string, { schema: { required?: string[] } }> }
+          >;
+        }
+      | undefined;
+    expect(read?.responses['200']?.content['application/json']?.schema.required).toContain(
+      'sendBacks',
+    );
+  });
+});
+
+/*
  * What a person writes on a package (a reason for a new version, a reason for an override, an
  * explanation of a tie-out) is measured without the spaces around it and kept that way: text of
  * spaces is no reason, and the record refuses one (migration 0019), so the boundary does first.
@@ -139,6 +201,26 @@ describe('reasons and explanations on a package: measured and kept without the s
     ).toEqual({ command: 'overrideQa', reason: 'agreed with ops' });
   });
 
+  it('refuses a send back with no reason, or one that is spaces, short or too long, and keeps a real one trimmed', () => {
+    expect(reportPackageCommandBody.safeParse({ command: 'sendBack' }).success).toBe(false);
+    for (const reason of ['     ', ' ok ', 'a'.repeat(501), 'wrong\u0000 quarter'])
+      expect(
+        reportPackageCommandBody.safeParse({ command: 'sendBack', reason }).success,
+        JSON.stringify(reason),
+      ).toBe(false);
+    expect(
+      reportPackageCommandBody.parse({ command: 'sendBack', reason: '  the wrong quarter  ' }),
+    ).toEqual({ command: 'sendBack', reason: 'the wrong quarter' });
+    // The command names no state: a send back always goes to Draft.
+    expect(
+      reportPackageCommandBody.safeParse({
+        command: 'sendBack',
+        reason: 'the wrong quarter',
+        to: 'Generated',
+      }).success,
+    ).toBe(false);
+  });
+
   it('refuses an explanation that is spaces, and keeps a real one trimmed', () => {
     for (const command of ['generate', 'regenerate'] as const) {
       expect(
@@ -168,5 +250,256 @@ describe('reasons and explanations on a package: measured and kept without the s
       reportPackageCommandBody.safeParse({ command: 'overrideQa', reason: 'agreed\u0000 with ops' })
         .success,
     ).toBe(false);
+  });
+});
+
+/*
+ * The content of a package by version (decision 0031, D5). Content stored before names and
+ * notes entered it carries no version and is version 1: it still parses and is never rewritten.
+ * Version 2 carries the names and the sentences a file prints, and the contract keeps them, so
+ * the hash over the canonical text covers them on both sides.
+ */
+describe('the content of a package: read by version', () => {
+  const stored = {
+    periodEnd: '2025-06-30',
+    asOf: '2025-08-09',
+    status: 'final',
+    basis: 'gross',
+    lines: [
+      {
+        ref: 'INV-0007',
+        enteredInPeriod: false,
+        beginNav: '100',
+        contributions: '0',
+        distributions: '0',
+        gainLoss: '0',
+        endNav: '100',
+        endNavPeriodEnd: '2025-03-31',
+        endNavMarkDate: '2025-03-31',
+        recordedQuarterStartNav: '100',
+        latestFigureDate: '2025-03-31',
+      },
+    ],
+    movers: ['INV-0007'],
+    commentary: [],
+    footnotes: [{ ref: 'INV-0007', code: 'stale_valuation' }],
+    clientLines: [],
+    priorRelease: null,
+  };
+  const named = {
+    ...stored,
+    contentVersion: 2,
+    names: {
+      client: 'Client Alpha Pension',
+      lines: {
+        'INV-0007': {
+          company: 'Tidewater Analytics',
+          vehicle: 'Harbor Co-Invest Fund I',
+          sponsor: 'Longshore Partners',
+        },
+      },
+    },
+    notes: [{ code: 'stale_valuation', text: 'Carried at the mark of {markDate}.' }],
+  };
+
+  it('content without contentVersion parses and is version 1', () => {
+    const content = reportPackageContent.parse(stored);
+    expect(content).toEqual(stored);
+    expect(contentVersionOf(content)).toBe(1);
+    expect('contentVersion' in content).toBe(false);
+  });
+
+  it('content keeps the template it was generated with, by code and version, or that it has none', () => {
+    const template = { code: 'client_quarterly_workbook', version: 1 };
+    expect(reportPackageContent.parse({ ...named, template }).template).toEqual(template);
+    expect(reportPackageContent.parse({ ...named, template: null }).template).toBeNull();
+    expect('template' in reportPackageContent.parse(named)).toBe(false);
+    expect(
+      reportPackageContent.safeParse({ ...named, template: { ...template, version: 1.5 } }).success,
+    ).toBe(false);
+    expect(
+      reportPackageContent.safeParse({ ...named, template: 'client_quarterly_workbook' }).success,
+    ).toBe(false);
+  });
+
+  it('content of version 2 keeps its names and its notes, and no other version is read', () => {
+    const content = reportPackageContent.parse(named);
+    expect(content).toEqual(named);
+    expect(contentVersionOf(content)).toBe(2);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 3 }).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 1 }).success).toBe(false);
+    const { sponsor: _sponsor, ...unnamed } = named.names.lines['INV-0007'];
+    expect(
+      reportPackageContent.safeParse({
+        ...named,
+        names: { ...named.names, lines: { 'INV-0007': unnamed } },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('the canonical text, which the content hash is taken over, changes when a name or the sentence of a note changes', () => {
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    const base = text(named);
+    expect(text({ ...named })).toBe(base);
+    expect(text({ ...named, names: { ...named.names, client: 'Client Alpha Trust' } })).not.toBe(
+      base,
+    );
+    expect(
+      text({
+        ...named,
+        names: {
+          ...named.names,
+          lines: { 'INV-0007': { ...named.names.lines['INV-0007'], company: 'Tidewater Data' } },
+        },
+      }),
+    ).not.toBe(base);
+    expect(
+      text({ ...named, notes: [{ code: 'stale_valuation', text: 'Held at {markDate}.' }] }),
+    ).not.toBe(base);
+  });
+});
+
+/*
+ * The kept file of an approved package (docs/18 section 18, decision 0031 D10 and D11): the
+ * detail lists the files served for it, or says by a reason code why it has none, and one route
+ * answers a file's bytes.
+ */
+describe('the reporting package detail: its files', () => {
+  const file = {
+    code: 'client_quarterly_workbook',
+    templateVersion: 1,
+    format: 'xlsx',
+    title: 'Quarterly report',
+    fileName: '2025-q2-gross-v1.xlsx',
+    mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    bytes: 6412,
+    sha256: 'a'.repeat(64),
+    vehicleRef: null,
+  };
+  const DOCUMENT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const DECK = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
+  it('lists each file with its template, its name, its size and the SHA-256 of its bytes', () => {
+    expect(reportPackageDetail.parse({ ...draft, files: [file] }).files).toEqual([file]);
+    expect(
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, sha256: 'A1' }] }).success,
+    ).toBe(false);
+    // A workbook, a PDF or a Word document: the formats a writer exists for.
+    for (const format of ['pdf', 'docx'])
+      expect(
+        reportPackageDetail.safeParse({ ...draft, files: [{ ...file, format }] }).success,
+      ).toBe(true);
+    expect(
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, format: 'odt' }] }).success,
+    ).toBe(false);
+    expect(
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...file, bytes: 0 }] }).success,
+    ).toBe(false);
+    const { files: _files, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+  });
+
+  it('says which vehicle a file is for by its place among the vehicles, never by a name', () => {
+    const document = { ...file, code: 'vehicle_quarterly_document', format: 'docx' };
+    const parse = (vehicleRef: unknown) =>
+      reportPackageDetail.safeParse({ ...draft, files: [{ ...document, vehicleRef }] }).success;
+    expect([parse('1'), parse('12'), parse(null)]).toEqual([true, true, true]);
+    expect([parse('0'), parse('01'), parse('Harbor Fund'), parse(1), parse('')]).toEqual(
+      Array.from({ length: 5 }, () => false),
+    );
+    // Every file says whether it is of the whole package: the key is never left out.
+    const { vehicleRef: _ref, ...unsaid } = file;
+    expect(reportPackageDetail.safeParse({ ...draft, files: [unsaid] }).success).toBe(false);
+    expect(reportPackageFileQuery.parse({})).toEqual({});
+    expect(reportPackageFileQuery.parse({ vehicle: '2' })).toEqual({ vehicle: '2' });
+    for (const bad of [{ vehicle: 'Harbor Fund' }, { vehicle: '0' }, { code: 'x' }])
+      expect(reportPackageFileQuery.safeParse(bad).success).toBe(false);
+  });
+
+  it('says why a package has no file by one of four reason codes, and by nothing else', () => {
+    for (const reason of ['net_basis', 'content_before_files', 'too_large', 'template_missing'])
+      expect(reportPackageDetail.parse({ ...draft, fileRefusal: reason }).fileRefusal).toBe(reason);
+    expect(reportPackageDetail.safeParse({ ...draft, fileRefusal: 'no_reason' }).success).toBe(
+      false,
+    );
+  });
+
+  it('the file route is read by the roles of the list route and answers a workbook or a document, not JSON', () => {
+    const list = REPORTING_ROUTES.find(
+      (r) => r.method === 'GET' && r.path.endsWith('/report-packages'),
+    );
+    const route = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}'));
+    expect(route?.method).toBe('GET');
+    expect(route?.path).toBe('/api/v1/report-packages/{id}/files/{code}');
+    expect(route?.roles).toEqual(list?.roles);
+    expect(route?.responseContentType).toEqual([file.mediaType, DOCUMENT, DECK]);
+    expect(route?.query).toBe(reportPackageFileQuery);
+    expect(route?.idempotent).toBeUndefined();
+  });
+
+  it('lists each file a package in review will have, named and typed, with no size and no hash: a review copy is never kept', () => {
+    const { bytes: _bytes, sha256: _sha, ...copy } = file;
+    const review = { ...copy, fileName: '2025-q2-gross-v1-review.xlsx' };
+    expect(reportPackageDetail.parse({ ...draft, reviewCopies: [review] }).reviewCopies).toEqual([
+      review,
+    ]);
+    // What only a kept file has is not carried, and nothing a file must say is left out.
+    expect(
+      reportPackageDetail.parse({ ...draft, reviewCopies: [{ ...review, sha256: 'a'.repeat(64) }] })
+        .reviewCopies[0],
+    ).not.toHaveProperty('sha256');
+    const { vehicleRef: _ref, ...unsaid } = review;
+    expect(reportPackageDetail.safeParse({ ...draft, reviewCopies: [unsaid] }).success).toBe(false);
+    const { reviewCopies: _copies, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+  });
+
+  it('the review route is read by the roles of the file route, takes its query and answers the same media types', () => {
+    const kept = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}'));
+    const route = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}/review'));
+    expect(route?.method).toBe('GET');
+    expect(route?.path).toBe('/api/v1/report-packages/{id}/files/{code}/review');
+    expect(route?.roles).toEqual(kept?.roles);
+    expect(route?.query).toBe(reportPackageFileQuery);
+    expect(route?.response).toBe(kept?.response);
+    expect(route?.responseContentType).toEqual([file.mediaType, DOCUMENT, DECK]);
+    expect(route?.idempotent).toBeUndefined();
+  });
+
+  it('OpenAPI describes the file as a raw binary body: its media type and a schema with no type', () => {
+    const doc = buildOpenApi('test') as unknown as {
+      paths: Record<
+        string,
+        {
+          get?: {
+            responses: Record<
+              string,
+              { content?: Record<string, { schema: Record<string, unknown> }> }
+            >;
+          };
+        }
+      >;
+    };
+    const content =
+      doc.paths['/api/v1/report-packages/{id}/files/{code}']?.get?.responses['200']?.content;
+    expect(Object.keys(content ?? {})).toEqual([file.mediaType, DOCUMENT, DECK]);
+    // A review copy is the same kind of body as the kept file.
+    expect(
+      doc.paths['/api/v1/report-packages/{id}/files/{code}/review']?.get?.responses['200']?.content,
+    ).toEqual(content);
+    // OpenAPI 3.1.1, section 4.4.2: raw binary has no `type`; the media type says what it is.
+    for (const type of [file.mediaType, DOCUMENT, DECK]) {
+      const schema = content?.[type]?.schema;
+      expect(schema).toEqual({ contentMediaType: type });
+      expect(schema).not.toHaveProperty('type');
+      expect(schema).not.toHaveProperty('format');
+    }
+    // An issue keeps a workbook and a PDF: its file route answers either, each a raw binary body.
+    const weekly =
+      doc.paths['/api/v1/reports/weekly/issues/{id}/files/{format}']?.get?.responses['200']
+        ?.content;
+    expect(Object.keys(weekly ?? {})).toEqual([file.mediaType, 'application/pdf']);
+    expect(weekly?.['application/pdf']?.schema).toEqual({ contentMediaType: 'application/pdf' });
+    expect(weekly?.[file.mediaType]?.schema).toEqual({ contentMediaType: file.mediaType });
   });
 });

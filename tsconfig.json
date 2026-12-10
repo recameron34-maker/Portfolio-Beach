@@ -26,6 +26,12 @@
       "path": "packages/xlsx"
     },
     {
+      "path": "packages/docx"
+    },
+    {
+      "path": "packages/pptx"
+    },
+    {
       "path": "packages/pdf"
     },
     {
@@ -45,6 +51,9 @@
     },
     {
       "path": "apps/site"
+    },
+    {
+      "path": "ops/runbooks"
     }
   ]
 }

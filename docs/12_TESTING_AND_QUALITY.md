@@ -12,7 +12,7 @@
 | AI evals | Eval harness with mock and recorded fixtures | Accuracy, citations, no hallucinated values, injection resistance, style rules | Mock in CI; real model on synthetic data optional |
 | End to end | Playwright | Critical journeys (section 3) | CI |
 | Accessibility | axe-core in Playwright | WCAG 2.1 AA, zero critical issues | CI |
-| Report snapshots | Shape geometry and token-fill snapshots for pptx/docx/xlsx | Layouts never move between runs | CI |
+| Report snapshots | Three tests on every template version (decision 0031, D8). Geometry is what the layout reader reads back from a produced file: sheet order and names, column widths, the frozen pane, the cell and style of every fixed block, and each table's header row with each column's style and number format; not how many rows a table has. **Geometry snapshot:** the geometry of a file made from a fixed fixture equals a committed snapshot. **Layout lock:** a second fixture with changed figures, an added line and a removed line gives the same geometry. **Token-fill snapshot:** the grid of cells read back for the fixed fixture equals a committed grid. Beside them: the same content gives the same bytes twice, and their hash equals a committed value | Layouts never move between runs | CI |
 | Performance | k6 or autocannon on seeded data | Budgets in `docs/17` | Nightly |
 | Mutation (calc, validation, auth) | Stryker | Tests actually catch defects (score at least 80%) | Weekly |
 

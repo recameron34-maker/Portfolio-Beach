@@ -82,6 +82,30 @@ test('a viewer sees who may read client commitments instead of the table', async
   await expect(page.getByRole('table', { name: 'Schedule of investments' })).toBeVisible();
 });
 
+test("a vehicle's stamp keeps rows 32px and its paper lined up on both pages", async ({ page }) => {
+  await signInAs(page, 'viewer.one', d);
+  await page.goto('/portfolio/vehicles');
+  const rows = page.getByRole('table', { name: 'Vehicles' }).locator('tbody tr');
+  await rows.first().waitFor();
+  // Row heights (a hairline under all but the last) and each paper's offset from the text edge.
+  const measured = await rows.evaluateAll((trs) =>
+    trs.map((tr) => {
+      const [cell, stamp] = [tr.querySelector('td'), tr.querySelector('td svg')];
+      if (cell === null || stamp === null) return [0, Number.NaN];
+      const x = cell.getBoundingClientRect().left + parseFloat(getComputedStyle(cell).paddingLeft);
+      const box = stamp.getBoundingClientRect();
+      return [tr.getBoundingClientRect().height, Math.round(box.left + box.width / 8 - x)];
+    }),
+  );
+  expect(measured.length).toBeGreaterThan(1);
+  expect(measured).toEqual(measured.map((_, i) => [i < measured.length - 1 ? 33 : 32, 0]));
+  await openVehicleFromList(page, CV_FUND);
+  const title = await page.getByTestId('vehicle-banner').getByRole('heading').boundingBox();
+  const stamp = await page.locator('.pb-vehicles-stamp > svg').boundingBox();
+  const paper = (stamp?.x ?? 0) + (stamp?.width ?? 0) / 8;
+  expect(Math.round(paper - (title?.x ?? 0) - (title?.width ?? 0))).toBe(12);
+});
+
 test('a sponsor opens from the Sponsors list', async ({ page }) => {
   const sponsor = busiestSponsor();
   await signInAs(page, 'viewer.one', d);
@@ -97,11 +121,80 @@ test('a sponsor opens from the Sponsors list', async ({ page }) => {
   await expect(page.getByRole('group', { name: 'NAV by position' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Funds' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Our positions' })).toBeVisible();
+  // Contacts are personal data: a viewer is told who reads them, and sees none.
+  await expect(page.getByTestId('sponsor-relationship')).toContainText(
+    'Contacts and interactions: not visible to your role',
+  );
+  await expect(page.getByRole('table', { name: 'Contacts' })).toHaveCount(0);
   await page
     .getByRole('navigation', { name: 'Breadcrumb' })
     .getByRole('link', { name: 'Sponsors', exact: true })
     .click();
   await expect(page.getByRole('table', { name: 'Sponsors' })).toBeVisible();
+});
+
+test('the deal team reads the contacts and the interaction timeline of a sponsor', async ({
+  page,
+}) => {
+  const sponsor = busiestSponsor();
+  const contacts = (full.contacts ?? []).filter((c) => c.sponsorId === sponsor.id);
+  const interactions = (full.interactions ?? [])
+    .filter((i) => i.sponsorId === sponsor.id)
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
+  expect(contacts.length, 'the seed gives the sponsor contacts').toBeGreaterThan(0);
+  expect(interactions.length, 'the seed gives the sponsor a history').toBeGreaterThan(0);
+  await signInAs(page, 'deal.one', d);
+  await page.goto(`/sponsors/${sponsor.id}`);
+  const people = page.getByRole('table', { name: 'Contacts' });
+  await expect(people.getByRole('row')).toHaveCount(contacts.length + 1);
+  for (const c of contacts) await expect(people).toContainText(c.fullName);
+  const entries = page.getByRole('list', { name: 'Interactions' }).getByRole('listitem');
+  await expect(entries).toHaveCount(interactions.length);
+  // Newest first, each summary a draft, and what M6 still owes said once under them.
+  await expect(entries.first()).toContainText(interactions[0]!.aiSummary ?? '');
+  await expect(entries.first()).toContainText('AI draft');
+  await expect(page.getByTestId('sponsor-relationship-later')).toHaveCount(1);
+  await expect(page.getByText('Not built yet')).toHaveCount(0);
+
+  // The same people in brief on a deal with this sponsor.
+  const position = full.investments.find((i) => i.sponsorId === sponsor.id && i.isActive);
+  if (position === undefined) throw new Error('the busiest sponsor has no active position');
+  await page.goto(`/portfolio/${position.id}/sponsor`);
+  const brief = page.getByTestId('sponsor-relationship');
+  await expect(brief.getByRole('table', { name: 'Contacts' }).getByRole('row')).toHaveCount(
+    contacts.length + 1,
+  );
+  await expect(
+    brief.getByRole('list', { name: 'Latest interactions' }).getByRole('listitem'),
+  ).toHaveCount(Math.min(3, interactions.length));
+});
+
+test('a viewer reads commitments against plan and exposure against target ranges', async ({
+  page,
+}) => {
+  await signInAs(page, 'viewer.one', d);
+  await page.goto('/capital-activity/commitments');
+  await page.getByRole('link', { name: 'Commitments against plan' }).click();
+  await expect(page).toHaveURL(/\/analytics\/pacing$/);
+  await expect(page.getByText('Actuals against plan, not a forecast')).toBeVisible();
+  const plan = page.getByRole('table', {
+    name: 'Commitments by vintage against plan, Beach Primary Program',
+  });
+  await expect(plan).toBeVisible();
+  await expect(plan).toContainText('Plan year ahead');
+  // The viewer is outside one deal's wall: the exposure is built from what the viewer may read.
+  // The page tells every reader so in the same words and marks nothing as left out, because a
+  // wall never reveals that a record exists (SEC-5.3; decision 0033, item 25).
+  await expect(
+    page.getByText('Every figure counts only the commitments and positions you may read.'),
+  ).toBeVisible();
+  await expect(page.getByText(/Partial|not shown to you/)).toHaveCount(0);
+  const sector = page.getByRole('table', { name: 'Sector against target ranges' });
+  await expect(sector).toContainText('Above range');
+  await expect(page.getByTestId('pacing-sector-outside')).toContainText('outside');
+  // A client account is not the viewer's to read, so it is not listed at all.
+  await expect(page.getByText('Client Gamma Separate Account')).toHaveCount(0);
+  await expectNoSeriousViolations(page);
 });
 
 test('vehicles and sponsors pages @a11y', async ({ page }) => {
