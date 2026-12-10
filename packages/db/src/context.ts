@@ -28,27 +28,44 @@ function assertAppRoles(roles: readonly string[]): void {
 }
 
 /**
+ * How a user transaction reads: at read committed (the default, each statement sees what has
+ * been committed when it starts) or at repeatable read, where every statement of the
+ * transaction sees one snapshot, taken at its first query. A step that compares two reads of
+ * the book asks for the second (decision 0031 S11), and a write that then meets a row changed
+ * since the snapshot fails with SQLSTATE 40001, which the caller answers as a conflict.
+ */
+export interface UserTransactionOptions {
+  isolationLevel: 'repeatable read';
+}
+
+/**
  * Runs `fn` inside a transaction as the application role with the user's identity, roles and
  * entitlements set as transaction-local settings. Postgres row-level security reads them through
- * the pb.* helper functions. Nothing outside this call ever runs as pb_app.
+ * the pb.* helper functions. Nothing outside this call ever runs as pb_app. The isolation level,
+ * when one is asked for, is set as the transaction begins, before any query (Postgres refuses it
+ * later).
  */
 export async function withUserContext<T>(
   db: Db,
   ctx: UserContext,
   fn: (tx: Parameters<Parameters<Db['transaction']>[0]>[0]) => Promise<T>,
+  options?: UserTransactionOptions,
 ): Promise<T> {
   assertUuid(ctx.userId, 'userId');
   assertAppRoles(ctx.roles);
   for (const c of ctx.clientIds ?? []) assertUuid(c, 'clientId');
   const roles = ctx.roles.join(',');
   const clients = (ctx.clientIds ?? []).join(',');
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`set local role pb_app`);
-    await tx.execute(sql`select set_config('app.user_id', ${ctx.userId}, true)`);
-    await tx.execute(sql`select set_config('app.roles', ${roles}, true)`);
-    await tx.execute(sql`select set_config('app.client_ids', ${clients}, true)`);
-    return fn(tx);
-  });
+  return db.transaction(
+    async (tx) => {
+      await tx.execute(sql`set local role pb_app`);
+      await tx.execute(sql`select set_config('app.user_id', ${ctx.userId}, true)`);
+      await tx.execute(sql`select set_config('app.roles', ${roles}, true)`);
+      await tx.execute(sql`select set_config('app.client_ids', ${clients}, true)`);
+      return fn(tx);
+    },
+    options === undefined ? undefined : { isolationLevel: options.isolationLevel },
+  );
 }
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];

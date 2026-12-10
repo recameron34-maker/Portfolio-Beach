@@ -276,6 +276,33 @@ export async function countAs(handle: DbHandle, actor: Actor, table: string): Pr
   );
 }
 
+/** What pb.client_position_counts answers an actor about each client on a date (migration 0035). */
+export async function positionCountsAs(
+  handle: DbHandle,
+  actor: Actor,
+  onDate: string,
+  clients: readonly string[],
+): Promise<(number | null)[]> {
+  return withUserContext(
+    handle.db,
+    {
+      userId: actor.userId,
+      roles: actor.roles,
+      ...(actor.clientIds ? { clientIds: actor.clientIds } : {}),
+    },
+    async (tx) => {
+      const answers: (number | null)[] = [];
+      for (const client of clients) {
+        const r = await tx.execute<{ n: number | null }>(
+          sql`select pb.client_position_counts(${client}::uuid, ${onDate}::date) as n`,
+        );
+        answers.push(r.rows[0]?.n ?? null);
+      }
+      return answers;
+    },
+  );
+}
+
 /**
  * The kept file of the fixture (migration 0028): the 22 bytes of an empty zip stand for a
  * workbook, with the SHA-256 of those bytes, and one hash and one approval time stand for the

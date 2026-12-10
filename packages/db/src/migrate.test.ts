@@ -59,7 +59,7 @@ describe('migrations', () => {
     expect(role).toEqual([{ rolname: 'pb_app', rolsuper: false }]);
   });
 
-  it('enable row-level security on every business table and force it on all but the wall tables', async () => {
+  it('enable row-level security on every business table and force it on all but the tables a definer reads', async () => {
     const tables = await handle.query<{ name: string; enabled: boolean; forced: boolean }>(`
       select n.nspname || '.' || c.relname as name, c.relrowsecurity as enabled, c.relforcerowsecurity as forced
       from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -68,9 +68,13 @@ describe('migrations', () => {
       order by 1`);
     expect(tables.length).toBeGreaterThan(30);
     expect(tables.filter((t) => !t.enabled)).toEqual([]);
-    // pb.can_see_walled (security definer) reads these two as their owner, the migration role,
-    // which is bound by nothing when forced: enabled keeps pb_app bound (migration 0009).
+    // pb.can_see_walled (security definer) reads the wall tables as their owner, the migration
+    // role, which would read no row of them if forced: enabled keeps pb_app bound (migration
+    // 0009). pb.client_position_counts reads the positions and the client commitments the same
+    // way (migration 0035).
     expect(tables.filter((t) => !t.forced).map((t) => t.name)).toEqual([
+      'core.investment',
+      'core.lp_commitment',
       'core.wall_member',
       'core.walled_record',
     ]);

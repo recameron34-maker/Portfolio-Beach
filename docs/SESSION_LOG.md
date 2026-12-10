@@ -2451,3 +2451,45 @@ Built by the build workflow on `pb/37-disclosure-library` from `docs/handoff/spe
 - S29 (approved statistics) and S30 (the distribution log). The weekly footnotes and the weekly issue's library code and version, now that S38 is merged in (`parseWeeklyNotes` went with that merge). Banned phrases in a Draft; correcting a retirement's last day.
 - The pull request adds about 6,260 hand-written lines (about 2,670 of code with the migration, 3,520 of tests and checks, 70 of records) and about 210 of fixtures, past the target of about 800. It was not split, since S28 stands on S27's table, rules and routes and the group was built in one run; it is one commit a seam or a finding, to be read commit by commit.
 - The demo artifact is published from `main` and does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
+
+### Session 31 (2026-12-10): report files, S11 and S26: every position or no package, and the files read back by Python (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-every-position-and-readers` from `docs/handoff/spec-report-files.md`, one builder a slice, then one adversarial review, its fixes and this close, with `main` at `597c35e` merged in (`e1a1cee`, the jsdom 31.0.1 update; no conflict, no migration renumbered). Then, before the pull request, `b32643a` merged in `origin/pb/37-disclosure-library` at `9d8917a` (pull request 55: the disclosure library of session 30, on `main` at `b09bfc8` with S38 of session 29), with nine files in conflict and no migration renumbered (0033 and 0034 sit before this branch's 0035). Synthetic data only.
+
+**What changed**
+
+- S11 (`ef0caed`, `09dc6de`, `d920ae8`): a package is generated only by someone who reads every position of its client. `pb.client_position_counts` (migration 0035) counts the client's positions on record; generate and regenerate compare it with the preparer's own read and refuse any difference (422 `package-positions-unread`, one sentence that names no position, wall or count), in the API and the static preview alike.
+- S26 (`5244720`): openpyxl, python-docx and python-pptx, development only and pinned, read back the client workbook, a vehicle's document and the deck made from the fixed content, against `expected.json` (versions and licences: decision 0031, "As built: S11 and S26").
+
+**The merge of pull request 55** (`b32643a`): nine files in conflict, each resolved so both sides hold.
+
+- `apps/api/src/packages/packages.service.ts`: generate and regenerate read the book and both counts at repeatable read (S11) and cite the disclosure library inside that same transaction (S28); the counts precondition (`readsEveryPosition`) still refuses any difference before anything is written; approval judges the notes again with `confirmCitedNotes`. The config notes reader (`reporting.packageNotes`) went, `readBook` stayed.
+- `apps/web/src/preview/routes/reportPackages.ts` and its test: `readBook` takes the positions the credential opens and the two counts (S11), and `contentFor` builds from those positions and cites the session's library, refusing a note by name (S28), in generate and the opening package; approval judges the notes again with `confirmPackageNotes`.
+- `packages/report-engine/src/index.ts`: the library's exports beside `packagePositionCount`.
+- `packages/workflows/src/machines.test.ts`: the happy record carries `readsEveryPosition` and the disclosure fields.
+- `docs/03`: S38's weekly issue row and S11's package row.
+- `docs/SESSION_LOG.md`, decision 0031 and `docs/handoff/README.md`: S38 is session 29, the disclosure library session 30 and this branch session 31; decision 0031 keeps its "As built" sections for S38, then Group E, then S11 and S26; the handoff holds all three in its numbers and its Phase 4 paragraph.
+
+**The review's findings** (one adversarial review)
+
+- Blocking, real, fixed (`40eee3d`): the control passed a read longer than the count on record, so a definer that answered zero passed everyone. It now needs the two counts equal.
+- Should fix, real, fixed (`40eee3d`): the two counts came from two snapshots. Generate and regenerate now run at repeatable read, and a serialization failure is the package's 409 `workflow-transition`, with nothing written.
+- Should fix, real, fixed (`311872c`): the Positions card still said a walled position is not included. It now says the package holds every position of the client.
+- Should fix, real, fixed (`67d8112`): no seeded investor relations user could prepare Client Gamma Insurance's package (nor any client's in the default profile). The `walled_deal` wall now seats each holding client's first investor relations user, and the harness's injection is gone.
+- Should fix, real, fixed (`67d8112`): `docs/14` described the old behavior in two places; both now state the S11 rule and name ir.two.
+- Minor, real, not taken: no test of the definer's dates at a quarter's edges; more than a few lines. Read by hand the two rules agree at each edge, and a drift would refuse, never drop a position.
+- Minor, not taken: `expected.json` is written from the binders' output, but `bind.test.ts`, `document.test.ts` and `deck.test.ts` hold that output to the fixture content, so a binder bug fails there.
+
+**Verified**
+
+- On `b32643a`, the merge (the records after it change no code): `pnpm typecheck` and `pnpm lint` clean; `pnpm exec vitest run` 378 files, 7,776 passed. `pnpm test:rls` 2,464 passed; `pnpm test:workflows` 438 passed; `pnpm check:classification` OK, 1,148 columns; `pnpm openapi:generate` 105 paths, the tree clean after it; `pnpm test:evals` 25 passed; `pnpm test:calc` 201 tests in 10 files, 79 Python tests and 920 cross-check cases with 0 mismatches; `uv run --project apps/worker-py pytest` 79 passed.
+- The preview rebuilt on the merge (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe 273 passed, 0 failed, 0 skipped. `e2e/report-packages.spec.ts`: 1 passed. `bash scripts/check-style.sh` OK over 1,523 files and `pnpm check:employer-data` OK over 1,524.
+- The merge changed no dependency and no file of `apps/worker-py`, so these stand from before it: `pnpm --filter @pb/worker-py lint` clean (mypy: 26 files); `pnpm check:dependencies` OK (551 packages, no known vulnerability in either audit).
+- History, before the merge: `pnpm exec vitest run` on `e1a1cee`: 364 files and 7,422 tests, 1 failed: `empty-pools.test.ts` read a client as ir.two, now on the seeded wall; it reads as ir.one since `a449978` and passed alone (4 tests). On the branch then (`e1a1cee` and `a449978`, which changed only that test), `pnpm test:rls` 2,294; `pnpm test:workflows` 413; `pnpm check:classification` 1,125 columns; `pnpm openapi:generate` 103 paths; the preview's probe 265 passed; `bash scripts/check-style.sh` over 1,485 files and `pnpm check:employer-data` over 1,486.
+- `pnpm runbook:verify-report-files` before the merge, on a scratch database seeded with the tests' dataset (small, seed 42): exit 0, 0 files, ok (the seed keeps no file; the runbook's own tests make and check files in the whole run, and passed in the merged run above).
+
+**Open**
+
+- The edge test above. S24, S25, S29, S30 and groups C, F, H and I are not built on this branch.
+- The pull request adds about 2,210 hand-written lines (about 660 of code, 1,460 of tests and checks, 90 of documents and records), besides `expected.json`, `uv.lock` and three binary samples, past the target of about 800. Not split: the run built both slices on one branch; S26 (`5244720`, about 420 lines) reads on its own, and S11 is one control through every layer, most of it tests.
+- The demo artifact is published from `main` and does not hold this branch; its built preview is `apps/web/dist-preview`.

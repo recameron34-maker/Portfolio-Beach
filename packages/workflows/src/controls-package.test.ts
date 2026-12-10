@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { attempt } from './machine.js';
-import { reportingPackageMachine } from './machines.js';
+import { PACKAGE_POSITIONS_UNREAD, reportingPackageMachine } from './machines.js';
 import type { ReportingPackageCommand, ReportingPackageState } from './machines.js';
 import {
+  PACKAGE_POSITIONS_PROBLEM,
   REVIEW_COPY_REFUSAL,
   packageCommandRecord,
   packageHasReviewCopies,
+  packagePositionsRefusal,
   packageStepIsInvestorRelations,
 } from './controls-package.js';
+import type { PackagePositionCounts } from './controls-package.js';
 
 const STARTER = '10000000-0000-4000-8000-000000000001';
 const SECOND = '10000000-0000-4000-8000-000000000002';
@@ -22,12 +25,18 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
         runs: [{ by: THIRD }, { by: SECOND }, { by: THIRD }],
         submittedBy: SECOND,
       }),
-    ).toEqual({ preparedBy: STARTER, generatedBy: [SECOND, THIRD], submittedBy: SECOND });
+    ).toEqual({
+      preparedBy: STARTER,
+      generatedBy: [SECOND, THIRD],
+      submittedBy: SECOND,
+      readsEveryPosition: false,
+    });
     // A Draft: nobody generated it and nobody submitted it.
     expect(packageCommandRecord({ preparedBy: STARTER, runs: [], submittedBy: null })).toEqual({
       preparedBy: STARTER,
       generatedBy: [],
       submittedBy: null,
+      readsEveryPosition: false,
     });
   });
 
@@ -51,6 +60,93 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
     expect(
       [STARTER, SECOND, THIRD, APPROVER].map((who) => ok('QAFailed', 'overrideQa', who)),
     ).toEqual([false, false, true, true]);
+  });
+});
+
+describe('packageCommandRecord: whether the preparer reads every position of the client (decision 0031 S11)', () => {
+  const recordOf = (positions?: PackagePositionCounts) =>
+    packageCommandRecord({ preparedBy: STARTER, runs: [], submittedBy: null }, positions);
+  const generation = (positions?: PackagePositionCounts, roles = ['investor_relations']) =>
+    attempt(reportingPackageMachine, 'Draft', 'generate', {
+      actorId: STARTER,
+      actorRoles: roles,
+      record: { ...recordOf(positions) },
+    });
+
+  it('says so when the preparer read exactly as many positions as are on record', () => {
+    expect(recordOf({ onRecord: 6, read: 6 }).readsEveryPosition).toBe(true);
+    expect(recordOf({ onRecord: 0, read: 0 }).readsEveryPosition).toBe(true);
+  });
+
+  it('does not when the two counts differ either way, or when a count is missing or is no count', () => {
+    for (const positions of [
+      { onRecord: 6, read: 5 },
+      // Both counts come from one snapshot, so a read longer than the count on record is the
+      // count gone wrong (a definer that reads no row answers zero): refused, never passed.
+      { onRecord: 5, read: 6 },
+      { onRecord: 0, read: 4 },
+      { onRecord: null, read: 6 },
+      { onRecord: 6.5, read: 7 },
+      { onRecord: -1, read: 0 },
+      { onRecord: Number.NaN, read: 0 },
+      { onRecord: 2, read: Number.POSITIVE_INFINITY },
+      undefined,
+    ])
+      expect(recordOf(positions).readsEveryPosition, String(positions?.onRecord)).toBe(false);
+  });
+
+  it('answers the refusal of a generation whose preparer does not read every position with a problem of its own, and leaves every other result to the machine', () => {
+    const refused = {
+      ok: false,
+      code: 'precondition',
+      message: `reporting_package: ${PACKAGE_POSITIONS_UNREAD}`,
+    } as const;
+    expect(packagePositionsRefusal(refused)).toEqual({
+      status: 422,
+      code: PACKAGE_POSITIONS_PROBLEM,
+      detail: PACKAGE_POSITIONS_UNREAD,
+    });
+    expect(PACKAGE_POSITIONS_PROBLEM).toBe('package-positions-unread');
+    // The sentence says who must prepare the package, and names nothing and counts nothing.
+    expect(PACKAGE_POSITIONS_UNREAD).toContain('a member of each wall on them');
+    expect(PACKAGE_POSITIONS_UNREAD).not.toMatch(/\d/);
+    for (const other of [
+      { ok: true, to: 'Generated' },
+      { ...refused, code: 'role' },
+      { ...refused, message: 'reporting_package: another rule' },
+      { ...refused, message: `capital_notice: ${PACKAGE_POSITIONS_UNREAD}` },
+    ] as const)
+      expect(packagePositionsRefusal(other)).toBeNull();
+  });
+
+  it('gives the machine a record it refuses a generation on, answered with a problem of its own whose sentence names nothing', () => {
+    const refused = generation({ onRecord: 6, read: 5 });
+    expect(refused).toEqual({
+      ok: false,
+      code: 'precondition',
+      message: `reporting_package: ${PACKAGE_POSITIONS_UNREAD}`,
+    });
+    expect(packagePositionsRefusal(refused)).toEqual({
+      status: 422,
+      code: PACKAGE_POSITIONS_PROBLEM,
+      detail: PACKAGE_POSITIONS_UNREAD,
+    });
+    expect(PACKAGE_POSITIONS_PROBLEM).toBe('package-positions-unread');
+    // A preparer who reads every position generates as before.
+    const passed = generation({ onRecord: 6, read: 6 });
+    expect(passed).toEqual({ ok: true, to: 'Generated' });
+    expect(packagePositionsRefusal(passed)).toBeNull();
+    // Every other refusal is the machine's own, answered as before.
+    expect(packagePositionsRefusal(generation({ onRecord: 6, read: 5 }, ['viewer']))).toBeNull();
+    expect(
+      packagePositionsRefusal(
+        attempt(reportingPackageMachine, 'InReview', 'approve', {
+          actorId: STARTER,
+          actorRoles: ['approver'],
+          record: { preparedBy: STARTER },
+        }),
+      ),
+    ).toBeNull();
   });
 });
 

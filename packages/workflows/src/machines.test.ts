@@ -12,6 +12,7 @@ import type { Check, Machine, TransitionContext, TransitionResult } from './mach
 import type { ClosingState, DealStage, ReportingPackageState } from './machines.js';
 import {
   MACHINES,
+  PACKAGE_POSITIONS_UNREAD,
   SUPERSEDED_REASONS,
   capitalNoticeMachine,
   closingMachine,
@@ -86,6 +87,8 @@ const happyRecord = {
   versionInProgress: false,
   draftOpen: true,
   supersededReason: 'better_source',
+  // The preparer of a package reads every position of its client (decision 0031 S11).
+  readsEveryPosition: true,
   // A disclosure version another person wrote, clashing with no other version, retired in June.
   origin: 'written',
   writtenBy: OPS,
@@ -739,6 +742,46 @@ describe('reporting package, documents and extraction (docs/18 sections 5 to 7)'
         code: 'forbidden',
         message: `reporting_package: sendBack is not allowed from ${from}`,
       });
+  });
+  it('generates a package only for a preparer who reads every position of its client on the period end (decision 0031 S11)', () => {
+    const generation = (
+      from: 'Draft' | 'QAFailed',
+      record: Record<string, unknown>,
+      roles: string[] = ['investor_relations'],
+    ) =>
+      attempt(
+        reportingPackageMachine,
+        from,
+        from === 'Draft' ? 'generate' : 'regenerate',
+        ctx(roles, { record }),
+      );
+    for (const from of ['Draft', 'QAFailed'] as const) {
+      expect(generation(from, { readsEveryPosition: true })).toEqual({
+        ok: true,
+        to: 'Generated',
+      });
+      // Fewer positions read than are on record, and a record that does not say so: refused,
+      // so the control never passes by default.
+      for (const record of [{ readsEveryPosition: false }, {}, { readsEveryPosition: 'yes' }])
+        expect(generation(from, record), `${from} ${JSON.stringify(record)}`).toEqual({
+          ok: false,
+          code: 'precondition',
+          message: `reporting_package: ${PACKAGE_POSITIONS_UNREAD}`,
+        });
+      // The system actor is held to the same rule.
+      expect(generation(from, {}, ['service']).ok).toBe(false);
+      // Whoever may not generate at all is told that first.
+      expect(generation(from, { readsEveryPosition: false }, ['approver'])).toMatchObject({
+        ok: false,
+        code: 'role',
+      });
+    }
+    // The sentence says who must prepare the package. It names no position, company, deal or
+    // wall, and gives no count.
+    expect(PACKAGE_POSITIONS_UNREAD).toBe(
+      "Some of this client's positions are behind a deal wall you are not on. The package must be prepared by someone who can read every one of them (a member of each wall on them).",
+    );
+    expect(PACKAGE_POSITIONS_UNREAD).not.toMatch(/\d/);
   });
   it('auto-classification needs confidence above the threshold; duplicates need a matching hash', () => {
     expect(

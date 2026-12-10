@@ -977,15 +977,28 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
     const idx = valuations.findIndex((v) => v.investmentId === inv.id && v.periodEnd === prior);
     if (idx >= 0) valuations.splice(idx, 1);
   }
-  // walled_deal: visible only to the named wall.
+  // walled_deal: visible only to the named wall: the deal team member and the approver who run
+  // it, and for each client committed to its vehicle the first investor relations user entitled
+  // to the client, so every client's package has a preparer who reads every position (decision
+  // 0031 S11). Nothing is drawn for them, so no other row moves.
   const walls: SyntheticDataset['walls'] = [];
   {
     const inv = pickFresh(activeEquity, 'walled_deal');
+    const preparers = clients.flatMap((client) =>
+      lpCommitments.some((l) => l.clientId === client.id && l.vehicleId === inv.vehicleId)
+        ? users
+            .filter(
+              (u) => u.roles.includes('investor_relations') && u.clientIds.includes(client.id),
+            )
+            .slice(0, 1)
+            .map((u) => u.id)
+        : [],
+    );
     walls.push({
       id: rng.uuid(),
       name: names.project(),
       description: 'Restricted: named members only (SEC-5.3).',
-      memberUserIds: [userBy('deal.three'), userBy('head.one')],
+      memberUserIds: [...new Set([userBy('deal.three'), userBy('head.one'), ...preparers])],
       records: [{ entity: 'investment', entityId: inv.id }],
     });
   }

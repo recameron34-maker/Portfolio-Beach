@@ -72,7 +72,7 @@ export {
   weeklyNotesOf,
 } from './notes.js';
 export type { CitedNotes, LibraryCiter, NoteUse } from './notes.js';
-export { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
+export { buildPackageSnapshot, packagePositionCount, snapshotRequestOf } from './snapshot.js';
 export type {
   PositionRecord,
   PositionSource,

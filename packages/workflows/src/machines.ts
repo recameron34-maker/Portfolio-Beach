@@ -372,6 +372,19 @@ const notPackageSubmitter = notSameAs(
   'whoever submitted the package for review cannot approve it (SEC-5.6)',
 );
 
+/**
+ * Every position or no package (decision 0031 S11). A generation builds the content from what
+ * its preparer reads, so a preparer outside a deal wall would leave the walled positions of the
+ * client out of the package and nobody would know. The record says whether the preparer reads
+ * every position the client holds on the period end (readsEveryPosition, which
+ * packageCommandRecord in controls-package.ts works out from the count of pb.client_position_counts
+ * and the preparer's own read); a record that does not say so is refused, so the control never
+ * passes by default. The sentence names no position, company, deal or wall, and gives no count.
+ */
+export const PACKAGE_POSITIONS_UNREAD =
+  "Some of this client's positions are behind a deal wall you are not on. The package must be prepared by someone who can read every one of them (a member of each wall on them).";
+const readsEveryPosition = flag('readsEveryPosition', true, PACKAGE_POSITIONS_UNREAD);
+
 export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPackageCommand> = {
   name: 'reporting_package',
   states: ['Draft', 'Generated', 'QAFailed', 'QAPassed', 'InReview', 'Approved', 'Released'],
@@ -394,6 +407,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       to: 'Generated',
       command: 'generate',
       roles: ['investor_relations', 'service'],
+      precondition: readsEveryPosition,
     },
     { from: 'Generated', to: 'QAFailed', command: 'qaFail', roles: ['service'] },
     { from: 'Generated', to: 'QAPassed', command: 'qaPass', roles: ['service'] },
@@ -402,6 +416,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       to: 'Generated',
       command: 'regenerate',
       roles: ['investor_relations', 'service'],
+      precondition: readsEveryPosition,
     },
     {
       from: 'QAFailed',
