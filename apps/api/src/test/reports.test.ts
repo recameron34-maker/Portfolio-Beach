@@ -322,6 +322,24 @@ describe('weekly report (M12)', () => {
     expect(admin.schedule.length).toBeGreaterThan(0);
   });
 
+  it('says in a footnote what each flagged gross IRR of the schedule shows: the word, or not calculable this quarter', async () => {
+    const word = (h.runtime.definitions as { irr: { displayShortPeriodAs: string } }).irr
+      .displayShortPeriodAs;
+    const report = await get('ops.one');
+    const flagged = report.schedule.flatMap((v) => v.lines).filter((l) => l.irrFlag !== null);
+    expect(flagged.length).toBeGreaterThan(0);
+    const asWord = report.footnotes.find((f) => f.startsWith(`Gross IRR is shown as ${word} for `));
+    const notCalculable = report.footnotes.find((f) =>
+      f.startsWith('Gross IRR is not calculable this quarter for '),
+    );
+    for (const line of flagged) {
+      const meaningless = line.irrFlag === 'short_period' || line.irrFlag === 'multiple_irr';
+      const named = `${line.investmentNumber} (`;
+      expect(asWord?.includes(named) ?? false, line.investmentNumber).toBe(meaningless);
+      expect(notCalculable?.includes(named) ?? false, line.investmentNumber).toBe(!meaningless);
+    }
+  });
+
   it('puts each live deal on one line as the live pipeline reads it on the same day, with its labels', async () => {
     const report = await get('viewer');
     const board = opportunityPage.parse(

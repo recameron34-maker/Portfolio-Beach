@@ -35,8 +35,10 @@ export { WEEKLY_TOKENS, isWeeklyToken } from './weekly-tokens.js';
 export type { WeeklyRows, WeeklyToken, WeeklyTokensOf } from './weekly-tokens.js';
 export {
   bindWeeklyTemplate,
+  irrShownAsWord,
   issueLockOf,
   weeklyFileRenderer,
+  weeklyIrrFootnotes,
   weeklyTemplatesOf,
 } from './weekly-file.js';
 export type {

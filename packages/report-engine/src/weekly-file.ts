@@ -175,6 +175,56 @@ const dateOf = (iso: string | null): Value => (iso === null ? null : dateWords(i
 /** The flags under which an IRR is not a figure to show (docs/06, docs/08). */
 const IRR_NOT_MEANINGFUL: readonly string[] = ['short_period', 'multiple_irr'];
 
+/**
+ * True when a flagged IRR is shown as config's word, as the page shows it: one that is not
+ * meaningful. Any other flag leaves no figure to show, so its cell is the missing placeholder.
+ */
+export const irrShownAsWord = (flag: string | null): boolean =>
+  flag !== null && IRR_NOT_MEANINGFUL.includes(flag);
+
+/** "a", "a and b", "a, b and c". */
+const andList = (items: readonly string[]): string =>
+  items.length <= 1
+    ? (items[0] ?? '')
+    : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1] ?? ''}`;
+
+/** A flagged gross IRR, of a position by its number or of the portfolio, with the flag's reason. */
+interface FlaggedIrr {
+  irrFlag: string;
+  reason: string;
+}
+
+/**
+ * The report's footnotes on its flagged gross IRRs, worded as each cell shows the IRR: one shown
+ * as config's word is "shown as" that word; any other is not calculable this quarter, which is
+ * what its missing placeholder means, so a note never names a word its cell does not show.
+ */
+export function weeklyIrrFootnotes({
+  positions,
+  portfolio,
+  word,
+}: {
+  positions: readonly (FlaggedIrr & { ref: string })[];
+  portfolio: FlaggedIrr | null;
+  word: string;
+}): string[] {
+  const named = (list: readonly (FlaggedIrr & { ref: string })[]): string =>
+    andList(list.map((p) => `${p.ref} (${p.reason})`));
+  const asWord = positions.filter((p) => irrShownAsWord(p.irrFlag));
+  const notCalculable = positions.filter((p) => !irrShownAsWord(p.irrFlag));
+  const notes: string[] = [];
+  if (asWord.length > 0) notes.push(`Gross IRR is shown as ${word} for ${named(asWord)}.`);
+  if (notCalculable.length > 0)
+    notes.push(`Gross IRR is not calculable this quarter for ${named(notCalculable)}.`);
+  if (portfolio !== null)
+    notes.push(
+      irrShownAsWord(portfolio.irrFlag)
+        ? `The portfolio gross IRR is shown as ${word} (${portfolio.reason}).`
+        : `The portfolio gross IRR is not calculable this quarter (${portfolio.reason}).`,
+    );
+  return notes;
+}
+
 /** The stage a deal settles in when it is passed on (the deal machine's, docs/18). */
 const PASSED = 'Passed';
 
@@ -207,9 +257,7 @@ const irrOf = (
   row: { grossIrr: string | null; irrFlag: string | null },
   content: WeeklyFileContent,
 ): Value | Said =>
-  row.irrFlag !== null && IRR_NOT_MEANINGFUL.includes(row.irrFlag)
-    ? { said: content.words.irrNotMeaningful }
-    : row.grossIrr;
+  irrShownAsWord(row.irrFlag) ? { said: content.words.irrNotMeaningful } : row.grossIrr;
 
 /**
  * A row of the table of stages: one for each currency of a stage's recorded targets, two

@@ -34,6 +34,7 @@ import {
   parseWeeklyNotes,
   positionsHeld,
   rankMovers,
+  weeklyIrrFootnotes,
   weeklyReportOf,
   weeklyTemplatesOf,
 } from '@pb/report-engine';
@@ -272,9 +273,6 @@ export class ReportsService {
         })),
       );
 
-      const flagged = positions
-        .filter((p) => p.summary.irrFlag !== null)
-        .map((p) => `${p.row.investmentNumber} (${IRR_FLAG_LABEL[p.summary.irrFlag!]})`);
       const footnotes = staleValuations.map((s) => {
         const p = positions.find((x) => x.row.id === s.investmentId);
         return `${s.investmentNumber} ${p?.row.companyName ?? ''}: ${s.footnote}`.replace(
@@ -282,12 +280,27 @@ export class ReportsService {
           ' ',
         );
       });
-      if (flagged.length > 0)
-        footnotes.push(`Gross IRR is shown as ${shortPeriodAs} for ${joinList(flagged)}.`);
-      if (summary.irrFlag !== null)
-        footnotes.push(
-          `The portfolio gross IRR is shown as ${shortPeriodAs} (${IRR_FLAG_LABEL[summary.irrFlag]}).`,
-        );
+      // Worded as each cell shows the IRR: the word, or not calculable this quarter.
+      footnotes.push(
+        ...weeklyIrrFootnotes({
+          positions: positions.flatMap(({ row, summary: m }) =>
+            m.irrFlag === null
+              ? []
+              : [
+                  {
+                    ref: row.investmentNumber,
+                    irrFlag: m.irrFlag,
+                    reason: IRR_FLAG_LABEL[m.irrFlag],
+                  },
+                ],
+          ),
+          portfolio:
+            summary.irrFlag === null
+              ? null
+              : { irrFlag: summary.irrFlag, reason: IRR_FLAG_LABEL[summary.irrFlag] },
+          word: shortPeriodAs,
+        }),
+      );
       footnotes.push('Figures are gross, before fees and carry.');
 
       return {

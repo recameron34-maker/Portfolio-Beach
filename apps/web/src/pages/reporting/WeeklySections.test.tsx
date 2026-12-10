@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import { issuedWeeklyReport, weeklyIssueDetail, weeklyReport } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
+import { weeklyIrrFootnotes } from '@pb/report-engine';
 import { mockApi, ok } from '../../test/api-mock.js';
 import { renderWithQuery } from '../../test/render.js';
 import { uuid, weeklyReportFixture } from '../assistants/test-support.js';
@@ -457,6 +458,47 @@ describe('the schedule of investments of the weekly report', () => {
       'No positions held. No position was held on Jun 30, 2025.',
     );
   });
+});
+
+describe('a flagged gross IRR on the page: the footnote says what the cell shows', () => {
+  const FLAGS = [
+    'short_period',
+    'multiple_irr',
+    'no_root',
+    'same_sign',
+    'insufficient_flows',
+    'no_convergence',
+    'no_valuation',
+  ] as const;
+  for (const flag of FLAGS)
+    it(`${flag}: NM and a footnote that says so, or the placeholder and one that says it is not calculable`, async () => {
+      const [vehicle] = schedule;
+      const line = vehicle!.lines[0]!;
+      const ref = line.investmentNumber;
+      await live({
+        schedule: [{ ...vehicle!, lines: [{ ...line, grossIrr: null, irrFlag: flag }] }],
+        footnotes: weeklyIrrFootnotes({
+          positions: [{ ref, irrFlag: flag, reason: 'a test reason' }],
+          portfolio: null,
+          word: 'NM',
+        }),
+      });
+      const table = screen.getByRole('table', { name: 'Schedule of investments' });
+      const row = [...table.querySelectorAll('tbody tr')].find((r) => r.textContent?.includes(ref));
+      const irr = [...(row?.querySelectorAll('td') ?? [])].at(-1)!;
+      const notes = screen.getByTestId('footnotes').textContent ?? '';
+      expect(shown(irr) === 'NM').toBe(flag === 'short_period' || flag === 'multiple_irr');
+      if (shown(irr) === 'NM') {
+        expect(notes).toContain(`Gross IRR is shown as NM for ${ref} (a test reason).`);
+        expect(notes).not.toContain('not calculable');
+      } else {
+        expect(shown(irr)).toBe('-');
+        expect(notes).toContain(
+          `Gross IRR is not calculable this quarter for ${ref} (a test reason).`,
+        );
+        expect(notes).not.toContain('shown as NM');
+      }
+    });
 });
 
 describe('the two sections on an issued report', () => {

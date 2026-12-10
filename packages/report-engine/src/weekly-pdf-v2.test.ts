@@ -8,8 +8,11 @@ import {
   FIXED_ISSUE,
   FIXED_ISSUE_LOCK,
   FIXED_ISSUE_V2,
+  IRR_FLAGS,
+  IRR_REASON,
   PREPARED_FOR,
   emptyIssueV2,
+  flaggedIssueV2,
 } from './fixtures/weekly-content.js';
 import type { FixtureContentV2 } from './fixtures/weekly-content.js';
 import { sectionRows } from './fixtures/weekly-rows.js';
@@ -264,4 +267,32 @@ describe('version 2 of the PDF of a weekly issue', () => {
     const document = await readBack(file(CHANGED_ISSUE_V2, CHANGED_ISSUE_LOCK).bytes);
     for (const page of document.pages) expect(page.text.includes(PREPARED_FOR)).toBe(false);
   });
+});
+
+describe('a flagged gross IRR in the PDF: the note says what the cell shows', () => {
+  const word = FIXED_ISSUE_V2.words.irrNotMeaningful;
+  for (const flag of IRR_FLAGS)
+    it(`${flag}: the word and a note that says so, or the placeholder and a note that it is not calculable`, async () => {
+      const { content, ref } = flaggedIssueV2(flag);
+      const { bytes } = file(content);
+      const refs = await column(bytes, 'Schedule of investments', 1);
+      const cell = (await column(bytes, 'Schedule of investments', 7))[refs.indexOf(ref)];
+      const [, , body] = await sectionText(bytes, V2, 'Notes');
+      const notes = (body ?? []).join(' ');
+      expect(cell === word).toBe(flag === 'short_period' || flag === 'multiple_irr');
+      if (cell === word) {
+        expect(notes).toContain(`Gross IRR is shown as ${word} for ${ref} (${IRR_REASON}).`);
+        expect(notes).toContain(`The portfolio gross IRR is shown as ${word} (${IRR_REASON}).`);
+        expect(notes).not.toContain('not calculable');
+      } else {
+        expect(cell).toBe(MISSING);
+        expect(notes).toContain(
+          `Gross IRR is not calculable this quarter for ${ref} (${IRR_REASON}).`,
+        );
+        expect(notes).toContain(
+          `The portfolio gross IRR is not calculable this quarter (${IRR_REASON}).`,
+        );
+        expect(notes).not.toContain(`shown as ${word}`);
+      }
+    });
 });

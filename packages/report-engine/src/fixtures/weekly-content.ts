@@ -1,4 +1,5 @@
 import type { WeeklyIssueContentV1, WeeklyIssueContentV2 } from '../weekly.js';
+import { weeklyIrrFootnotes } from '../weekly-file.js';
 import type { IssueLock, WeeklyFileReport, WeeklyFileReportV2 } from '../weekly-file.js';
 
 /*
@@ -717,6 +718,48 @@ export function emptyIssueV2(): FixtureContentV2 {
         moves: [],
       },
       schedule: [],
+    },
+  };
+}
+
+/**
+ * Every flag a gross IRR can carry (the calc rule's), and a content whose first schedule line
+ * and whose portfolio carry one, with the footnotes the report gives them (weeklyIrrFootnotes).
+ */
+export const IRR_FLAGS = [
+  'short_period',
+  'multiple_irr',
+  'no_root',
+  'same_sign',
+  'insufficient_flows',
+  'no_convergence',
+  'no_valuation',
+] as const;
+/** The reason a test gives every flag. */
+export const IRR_REASON = 'a test reason';
+
+export function flaggedIssueV2(flag: string): { content: FixtureContentV2; ref: string } {
+  const [vehicle, ...others] = FIXED_ISSUE_V2.report.schedule;
+  const [line, ...rest] = vehicle?.lines ?? [];
+  if (vehicle === undefined || line === undefined) throw new Error('the fixture holds no line');
+  const ref = line.investmentNumber;
+  return {
+    ref,
+    content: {
+      ...FIXED_ISSUE_V2,
+      report: {
+        ...FIXED_ISSUE_V2.report,
+        summary: { ...FIXED_ISSUE_V2.report.summary, grossIrr: null, irrFlag: flag },
+        schedule: [
+          { ...vehicle, lines: [{ ...line, grossIrr: null, irrFlag: flag }, ...rest] },
+          ...others,
+        ],
+        footnotes: weeklyIrrFootnotes({
+          positions: [{ ref, irrFlag: flag, reason: IRR_REASON }],
+          portfolio: { irrFlag: flag, reason: IRR_REASON },
+          word: FIXED_ISSUE_V2.words.irrNotMeaningful,
+        }),
+      },
     },
   };
 }
