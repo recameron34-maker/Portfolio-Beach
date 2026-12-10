@@ -624,7 +624,7 @@ export function overrideDialogSubject(
   const now =
     row.box.why === undefined
       ? `the box shows ${row.box.text}, the ${row.from ?? 'value'} when the package was generated.`
-      : `the box shows nothing: ${lowerFirst(row.box.why)}.`;
+      : `the box is empty (${lowerFirst(row.box.why)}).`;
   return `${position}: ${now} The value you choose shows in the files from the next generation. The reason is kept on the package with your name, and no file shows it.`;
 }
 

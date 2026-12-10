@@ -768,33 +768,38 @@ function ChangeLogCard({
             </table>
           </TableWrap>
           {overrides.length === 0 ? null : (
-            <TableWrap label="Overrides set or withdrawn">
-              <table className="pb-table" aria-label="Overrides set or withdrawn">
-                <thead>
-                  <tr>
-                    <th>When</th>
-                    <th>By</th>
-                    <th>Position</th>
-                    <th>Change</th>
-                    <th>Reason</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {overrides.map((row, i) => (
-                    // Two changes may share a second: the row's place keeps each its own key.
-                    <tr key={`${row.at} ${i}`}>
-                      <th scope="row" className="pb-nowrap">
-                        {row.at}
-                      </th>
-                      <td>{row.by}</td>
-                      <PositionTh positionRef={row.ref} names={names} header={false} />
-                      <td className="pb-nowrap">{row.change}</td>
-                      <td className="pb-pkg-detail">{row.reason}</td>
+            <>
+              <p className="pb-meta pb-pkg-note">
+                The overrides set or withdrawn, newest first, each with its reason.
+              </p>
+              <TableWrap label="Overrides set or withdrawn">
+                <table className="pb-table" aria-label="Overrides set or withdrawn">
+                  <thead>
+                    <tr>
+                      <th>When</th>
+                      <th>By</th>
+                      <th>Position</th>
+                      <th>Change</th>
+                      <th>Reason</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
+                  </thead>
+                  <tbody>
+                    {overrides.map((row, i) => (
+                      // Two changes may share a second: the row's place keeps each its own key.
+                      <tr key={`${row.at} ${i}`}>
+                        <th scope="row" className="pb-nowrap">
+                          {row.at}
+                        </th>
+                        <td className="pb-col-text">{row.by}</td>
+                        <PositionTh positionRef={row.ref} names={names} header={false} />
+                        <td className="pb-nowrap">{row.change}</td>
+                        <td className="pb-pkg-detail">{row.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </>
           )}
         </>
       )}

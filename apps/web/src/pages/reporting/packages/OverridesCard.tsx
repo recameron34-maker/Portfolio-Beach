@@ -32,17 +32,20 @@ import type { OverrideRow, PositionNames } from './packages.js';
 /** A refusal of the files that leaves a package with no deck, so with no box to override. */
 const NO_BOXES = ['net_basis', 'template_missing', 'content_before_files'] as const;
 
-/** The box a row's position shows: its words and where they came from, or the placeholder and why. */
+/**
+ * The box a row's position shows: its words and where they came from, or the placeholder and why.
+ * A text column, so at phone width it never folds to a word a line.
+ */
 function BoxCell({ row }: { row: OverrideRow }): ReactNode {
   if (row.box.why !== undefined)
     return (
-      <td className="is-missing" title={row.box.why}>
+      <td className="is-missing pb-col-text" title={row.box.why}>
         {row.box.text}
         <span className="pb-visually-hidden"> {row.box.why}</span>
       </td>
     );
   return (
-    <td>
+    <td className="pb-col-text">
       {row.box.text}
       {row.from === null ? null : <span className="pb-meta">, {row.from}</span>}
     </td>
@@ -88,7 +91,7 @@ function BoxesTable({
                   {row.live?.value ?? 'None'}
                   {row.next ? <span className="pb-meta">, from the next generation</span> : null}
                 </td>
-                <td>{row.live?.by}</td>
+                <td className="pb-col-text">{row.live?.by}</td>
                 <td className="pb-pkg-detail">{row.live?.reason}</td>
                 {actions === undefined ? null : <td>{actions(row)}</td>}
               </tr>

@@ -206,7 +206,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 **Purpose:** repeatable client and internal reports without manual rebuilds.
 **Features**
 - `packages/report-engine`: templates (pptx, docx, xlsx) with bound tokens; "copy last period and update" from approved data. A template is typed data in `config/report_templates.json`, in versions, bound through a closed list of tokens, with a lint that refuses free text (decision 0031, D6). Nothing is copied from last period's file: a file is always made from approved content and a template version, which gives the same result.
-- Layout locks: charts keep identical size and position; status markers and versioned visuals never move unless data changes; realization boxes change only through Report Overrides.
+- Layout locks: charts keep identical size and position; status markers and versioned visuals never move unless data changes; realization boxes change only through Report Overrides. Built for the realization box (decision 0031, "As built: Group D close, S24 and S25"): it sits on each position row of the summary deck's status slide (version 2), shows the outlook on record at generation or the package's override in force, and the package page's Overrides card sets and withdraws an override with a reason, which shows from the next generation and never in a file.
 - Change log stored on the Reporting Package and shown in the UI, **never inside the output file**.
 - Client configurations: per-vehicle documents, summary deck, multiple reporting bases per client.
 - Mover commentary per `docs/07`.

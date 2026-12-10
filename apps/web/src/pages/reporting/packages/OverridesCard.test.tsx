@@ -139,6 +139,15 @@ describe('the overrides of a reporting package (decision 0031, S24)', () => {
     expect(card.textContent).not.toMatch(/realization:|QA-[A-Z]+-\d+/);
   });
 
+  it('says in one plain sentence that a box with no outlook on record is empty, before a value is chosen for it', async () => {
+    open(IR, realizedDetailFixture());
+    await waitFor(() => expect(row('Override, INV-0003 Tidewater Analytics')).toBeEnabled());
+    await userEvent.click(row('Override, INV-0003 Tidewater Analytics'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      'INV-0003 Tidewater Analytics: the box is empty (no outlook on record when the package was generated). The value you choose shows in the files from the next generation.',
+    );
+  });
+
   it('shows an approver, and investor relations of another client, the same boxes and reasons with nothing to press', async () => {
     const other: Principal = { ...IR, clientIds: [CLIENT_ID.beta] };
     for (const me of [rolePrincipal(['approver']), other]) {

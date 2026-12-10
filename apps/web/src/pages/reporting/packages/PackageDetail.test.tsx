@@ -950,6 +950,10 @@ describe('the cards of a reporting package', () => {
       'Generation runs and the overrides set or withdrawn. Every other step is in the audit trail.',
     );
     expect(cellsOf('Change log')).toHaveLength(1);
+    // The second table says what it lists before it starts.
+    expect(log).toHaveTextContent(
+      'The overrides set or withdrawn, newest first, each with its reason.',
+    );
     expect(cellsOf('Overrides set or withdrawn')).toEqual([
       [
         'Aug 15, 2025 11:00:00 UTC',
