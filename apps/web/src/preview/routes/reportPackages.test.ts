@@ -23,7 +23,9 @@ import {
   parseFileMaxBytes,
   parseBrandColors,
   parsePackageNotes,
+  plannedPackageFiles,
   qaPassed,
+  reviewLockOf,
   runReportQa,
   snapshotRequestOf,
 } from '@pb/report-engine';
@@ -2271,6 +2273,58 @@ const stepsOf = (state: PreviewState, id: string): string[] =>
 const nextDay = {
   now: (): string => new Date(Date.UTC(2025, 6, 2, 9, 0, 0) + ++ticks * 1000).toISOString(),
 };
+
+describe('reporting packages in the preview: the review copy (decision 0031, D19)', () => {
+  it('lists at QA passed and In review the files the package will have, as the API names them, and none in any other state', async () => {
+    const { f } = session();
+    const draft = await started(f, 'ir.one', clientA, prior);
+    expect(draft.reviewCopies).toEqual([]);
+    let d = await run(f, 'ir.one', draft.id, { command: 'generate' });
+    if (d.state === 'QAFailed') {
+      expect(d.reviewCopies).toEqual([]);
+      d = await run(f, 'head.one', draft.id, {
+        command: 'overrideQa',
+        reason: 'Reviewed with operations',
+      });
+    }
+    expect(d.state).toBe('QAPassed');
+    const planned = plannedPackageFiles(
+      contentOf(d),
+      previewReportTemplates(),
+      reviewLockOf(d.version),
+    );
+    if ('refused' in planned) throw new Error(`no file: ${planned.refused}`);
+    const made = contentOf(d);
+    const vehicles = contentVehicles({ lines: made.lines, names: made.names! });
+    expect(d.reviewCopies.map((c) => [c.code, c.vehicleRef])).toEqual([
+      [WORKBOOK, null],
+      [DECK, null],
+      ...vehicles.map((v) => [DOCUMENT, v.ref]),
+    ]);
+    expect(d.reviewCopies).toEqual(planned);
+    expect(d.files).toEqual([]);
+    expect((await run(f, 'ir.one', draft.id, { command: 'submit' })).reviewCopies).toEqual(planned);
+    // From Approved on the package lists the files it kept: those its review copies named.
+    const approved = await run(f, 'head.one', draft.id, { command: 'approve' });
+    expect(approved.reviewCopies).toEqual([]);
+    expect(
+      approved.files.map(({ bytes: _bytes, sha256: _sha, ...kept }) => ({
+        ...kept,
+        fileName: kept.fileName.replace(/\.(xlsx|docx|pptx)$/, '-review.$1'),
+      })),
+    ).toEqual(planned);
+    expect((await run(f, 'ops.one', draft.id, { command: 'release' })).reviewCopies).toEqual([]);
+    // A net package can have no file, so it has no review copy either, and says why.
+    const net = await started(f, 'ir.one', clientB, prior, { basis: 'net' });
+    let n = await run(f, 'ir.one', net.id, { command: 'generate' });
+    if (n.state === 'QAFailed')
+      n = await run(f, 'head.one', net.id, {
+        command: 'overrideQa',
+        reason: 'Reviewed with operations',
+      });
+    expect(n).toMatchObject({ state: 'QAPassed', reviewCopies: [], fileRefusal: 'net_basis' });
+  });
+});
 
 describe('reporting packages in the preview: the package the demo opens on', () => {
   it("the opening package's case passes the ten rules on the seeded book", () => {

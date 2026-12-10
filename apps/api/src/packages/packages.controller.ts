@@ -24,6 +24,16 @@ import type { RequestWithPrincipal } from '../auth/principal.js';
 import { ifMatchVersions, withEtag } from '../common/row-version.js';
 import { parseOrProblem } from '../common/validate.js';
 import { PackagesService } from './packages.service.js';
+import type { KeptFile } from './packages.service.js';
+
+/** The bytes of a file as an attachment, under the name the file carries. */
+function attachment(made: KeptFile): StreamableFile {
+  return new StreamableFile(made.bytes, {
+    type: made.mediaType,
+    disposition: `attachment; filename="${made.fileName}"`,
+    length: made.bytes.length,
+  });
+}
 
 /**
  * Reporting packages (docs/04 M14, docs/18 section 5). The role lists mirror the contract's
@@ -94,11 +104,27 @@ export class PackagesController {
   ): Promise<StreamableFile> {
     const { vehicle } = parseOrProblem(reportPackageFileQuery, query, 'query');
     const kept = await this.service.file(principal, req.id ?? 'unknown', id, code, vehicle ?? null);
-    return new StreamableFile(kept.bytes, {
-      type: kept.mediaType,
-      disposition: `attachment; filename="${kept.fileName}"`,
-      length: kept.bytes.length,
-    });
+    return attachment(kept);
+  }
+
+  /**
+   * A review copy of a file the package will have at approval (decision 0031, D19): rendered on
+   * request from the stored content and never kept, as an attachment. The roles, the query and
+   * the 404 are the kept file's route's; outside QA passed and In review the service answers 422.
+   */
+  @Get(':id/files/:code/review')
+  @Roles(...READ_ROLES)
+  async reviewCopy(
+    @Param('id') id: string,
+    @Param('code') code: string,
+    @Query() query: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<StreamableFile> {
+    const { vehicle } = parseOrProblem(reportPackageFileQuery, query, 'query');
+    return attachment(
+      await this.service.reviewCopy(principal, req.id ?? 'unknown', id, code, vehicle ?? null),
+    );
   }
 
   @Post(':id/commands')

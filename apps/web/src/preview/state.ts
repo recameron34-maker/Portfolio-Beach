@@ -710,7 +710,10 @@ export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files'> & {
  * with the session, never recorded. records are the files of an approval that was sent back
  * (D18): kept as the API keeps them, and never listed or served.
  */
-export type SimReportPackage = Omit<ReportPackageDetail, 'qa' | 'files' | 'fileRefusal'> & {
+export type SimReportPackage = Omit<
+  ReportPackageDetail,
+  'qa' | 'files' | 'fileRefusal' | 'reviewCopies'
+> & {
   submittedBy: string | null;
   files: SimPackageFile[];
   records: SimPackageFile[];

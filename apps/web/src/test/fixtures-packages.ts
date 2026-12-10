@@ -261,6 +261,7 @@ export function packageDetailFixture(
     sendBacks: [],
     files: [],
     fileRefusal: null,
+    reviewCopies: [],
     ...overrides,
   };
 }

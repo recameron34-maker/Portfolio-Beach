@@ -47,6 +47,7 @@ const draft: ReportPackageDetail = {
   sendBacks: [],
   files: [],
   fileRefusal: null,
+  reviewCopies: [],
 };
 
 const run = {
@@ -436,6 +437,35 @@ describe('the reporting package detail: its files', () => {
     expect(route?.idempotent).toBeUndefined();
   });
 
+  it('lists each file a package in review will have, named and typed, with no size and no hash: a review copy is never kept', () => {
+    const { bytes: _bytes, sha256: _sha, ...copy } = file;
+    const review = { ...copy, fileName: '2025-q2-gross-v1-review.xlsx' };
+    expect(reportPackageDetail.parse({ ...draft, reviewCopies: [review] }).reviewCopies).toEqual([
+      review,
+    ]);
+    // What only a kept file has is not carried, and nothing a file must say is left out.
+    expect(
+      reportPackageDetail.parse({ ...draft, reviewCopies: [{ ...review, sha256: 'a'.repeat(64) }] })
+        .reviewCopies[0],
+    ).not.toHaveProperty('sha256');
+    const { vehicleRef: _ref, ...unsaid } = review;
+    expect(reportPackageDetail.safeParse({ ...draft, reviewCopies: [unsaid] }).success).toBe(false);
+    const { reviewCopies: _copies, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+  });
+
+  it('the review route is read by the roles of the file route, takes its query and answers the same media types', () => {
+    const kept = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}'));
+    const route = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}/review'));
+    expect(route?.method).toBe('GET');
+    expect(route?.path).toBe('/api/v1/report-packages/{id}/files/{code}/review');
+    expect(route?.roles).toEqual(kept?.roles);
+    expect(route?.query).toBe(reportPackageFileQuery);
+    expect(route?.response).toBe(kept?.response);
+    expect(route?.responseContentType).toEqual([file.mediaType, DOCUMENT, DECK]);
+    expect(route?.idempotent).toBeUndefined();
+  });
+
   it('OpenAPI describes the file as a raw binary body: its media type and a schema with no type', () => {
     const doc = buildOpenApi('test') as unknown as {
       paths: Record<
@@ -453,6 +483,10 @@ describe('the reporting package detail: its files', () => {
     const content =
       doc.paths['/api/v1/report-packages/{id}/files/{code}']?.get?.responses['200']?.content;
     expect(Object.keys(content ?? {})).toEqual([file.mediaType, DOCUMENT, DECK]);
+    // A review copy is the same kind of body as the kept file.
+    expect(
+      doc.paths['/api/v1/report-packages/{id}/files/{code}/review']?.get?.responses['200']?.content,
+    ).toEqual(content);
     // OpenAPI 3.1.1, section 4.4.2: raw binary has no `type`; the media type says what it is.
     for (const type of [file.mediaType, DOCUMENT, DECK]) {
       const schema = content?.[type]?.schema;

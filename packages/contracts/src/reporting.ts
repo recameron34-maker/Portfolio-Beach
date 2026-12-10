@@ -214,6 +214,15 @@ export const reportPackageFile = s.reportFile.extend({
 });
 export type ReportPackageFile = z.infer<typeof reportPackageFile>;
 
+/**
+ * A file a package in review will have at its approval (decision 0031, D19), named before any
+ * bytes are made. Its review copy comes from the review route, rendered on request from the
+ * package's stored content by the renderer of the kept file; it is never kept, so it has no size
+ * and no hash on record.
+ */
+export const reportPackageReviewCopy = reportPackageFile.omit({ bytes: true, sha256: true });
+export type ReportPackageReviewCopy = z.infer<typeof reportPackageReviewCopy>;
+
 /** The query of a package's file route: the vehicle of a file made for one, and nothing for a file of the whole package. */
 export const reportPackageFileQuery = z
   .object({ vehicle: reportFileVehicleRef.optional() })
@@ -245,6 +254,8 @@ export const reportPackageDetail = reportPackageRow.extend({
   files: z.array(reportPackageFile),
   /** Why the package has no file and can have none as it stands; null when it has or may have one. */
   fileRefusal: reportFileRefusal.nullable(),
+  /** The files the package will have at approval, each with a review copy: at QA passed and In review only, by code and then by vehicle. */
+  reviewCopies: z.array(reportPackageReviewCopy),
 });
 export type ReportPackageDetail = z.infer<typeof reportPackageDetail>;
 

@@ -25,6 +25,7 @@ import type {
   ReportFileRefusal,
   ReportPackageDetail,
   ReportPackageList,
+  ReportPackageReviewCopy,
   ReportPackageRow,
 } from '@pb/contracts';
 import {
@@ -33,11 +34,14 @@ import {
   fileLockOf,
   fileRefusalOf,
   lintTemplates,
+  listedFileOrder,
   packageFilesRenderer,
   parseBrandColors,
   parseFileMaxBytes,
   parsePackageNotes,
+  plannedPackageFiles,
   qaPassed,
+  reviewLockOf,
   runReportQa,
 } from '@pb/report-engine';
 import type {
@@ -52,6 +56,7 @@ import type {
 import {
   attempt,
   packageCommandRecord,
+  packageHasReviewCopies,
   packageStepIsInvestorRelations,
   reportingPackageMachine,
 } from '@pb/workflows';
@@ -307,6 +312,22 @@ function fileRefusalFor(
   }
 }
 
+/**
+ * The files a package will have at approval, each with a review copy, at QA passed and In review
+ * alone, as the API names them (reviewCopiesOf): from the content and the templates, with no render.
+ */
+function reviewCopiesOf(
+  sim: Pick<SimReportPackage, 'state' | 'content' | 'version'>,
+): ReportPackageReviewCopy[] {
+  if (sim.content === null || !packageHasReviewCopies(sim.state)) return [];
+  const planned = plannedPackageFiles(
+    sim.content,
+    previewReportTemplates(),
+    reviewLockOf(sim.version),
+  );
+  return 'refused' in planned ? [] : planned;
+}
+
 /** The detail of the contract: the package as the session holds it, less what only the machine reads, the bytes of its files and the records of an approval sent back. */
 const detailOf = ({
   submittedBy: _submittedBy,
@@ -317,6 +338,7 @@ const detailOf = ({
   qa: qaOf(sim),
   files: sim.files.map(({ body: _body, ...file }) => file),
   fileRefusal: fileRefusalFor(sim),
+  reviewCopies: reviewCopiesOf(sim),
 });
 
 /**
@@ -339,11 +361,7 @@ async function renderFiles(
   );
   if ('refused' in rendered) return [];
   // Listed as the API lists them: by code, then by the vehicle's place, no vehicle first.
-  const place = (ref: string | null): number => (ref === null ? 0 : Number(ref));
-  const ordered = [...rendered].sort(
-    (a, b) =>
-      (a.code < b.code ? -1 : a.code > b.code ? 1 : 0) || place(a.vehicleRef) - place(b.vehicleRef),
-  );
+  const ordered = [...rendered].sort(listedFileOrder);
   return Promise.all(
     ordered.map(async (made) => ({
       code: made.code,

@@ -16,6 +16,7 @@ import type {
   ReportPackageDetail,
   ReportPackageFile,
   ReportPackageList,
+  ReportPackageReviewCopy,
   ReportPackageRow,
   ReportPackageRun,
   ReportPackageSendBack,
@@ -30,7 +31,9 @@ import {
   fileLockOf,
   fileRefusalOf,
   parsePackageNotes,
+  plannedPackageFiles,
   qaPassed,
+  reviewLockOf,
   runReportQa,
 } from '@pb/report-engine';
 import type {
@@ -41,8 +44,10 @@ import type {
   QaFinding,
 } from '@pb/report-engine';
 import {
+  REVIEW_COPY_REFUSAL,
   attempt,
   packageCommandRecord,
+  packageHasReviewCopies,
   packageStepIsInvestorRelations,
   reportingPackageMachine,
 } from '@pb/workflows';
@@ -107,7 +112,7 @@ interface Definitions {
 
 type PackageRecord = typeof pkg.$inferSelect;
 
-/** The bytes of a kept file with what the response says about them. */
+/** The bytes of a kept file or a review copy with what the response says about them. */
 export interface KeptFile {
   fileName: string;
   mediaType: string;
@@ -230,6 +235,70 @@ export class PackagesService {
         'report file downloaded',
       );
       return { fileName: kept.fileName, mediaType: kept.mediaType, bytes: kept.bytes };
+    });
+  }
+
+  /**
+   * A review copy of a file the package will have at approval (docs/18 section 18, decision
+   * 0031 D19), by its template code and, for a file of one vehicle, by the vehicle's place:
+   * rendered on request from the stored content with the review lock, by the renderer of the
+   * kept file, and never kept. The package is read under the caller's own row-level security,
+   * so a package of another client, or one that holds a position behind a wall the caller is
+   * outside, is the kept file's 404 (SEC-5.2, SEC-5.3, SEC-5.5). Outside QA passed and In review
+   * it is a 422; a file the package will not have (a net package's, a code or a vehicle it has
+   * no file for, files over the size limit) is the same 404 as a file that is not kept.
+   */
+  async reviewCopy(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    code: string,
+    vehicleRef: string | null,
+  ): Promise<KeptFile> {
+    requireUuid(id, FILE_NOT_FOUND);
+    return this.db.run(principal, requestId, async (tx, audit) => {
+      const record = (
+        await tx
+          .select({ state: pkg.state, version: pkg.version, content: pkg.content })
+          .from(pkg)
+          .where(eq(pkg.id, id))
+      )[0];
+      if (record === undefined) throw new ProblemError(404, 'not-found', FILE_NOT_FOUND);
+      if (!packageHasReviewCopies(record.state) || record.content === null)
+        throw new ProblemError(422, 'workflow-precondition', REVIEW_COPY_REFUSAL);
+      const rendered = this.writableFiles(
+        reportPackageContent.parse(record.content),
+        reviewLockOf(record.version),
+      );
+      const copy =
+        'refused' in rendered
+          ? undefined
+          : rendered.find((made) => made.code === code && made.vehicleRef === vehicleRef);
+      if (copy === undefined) throw new ProblemError(404, 'not-found', FILE_NOT_FOUND);
+      // Which copy left the product, for whom and when: never what it holds (SEC-11.1, SEC-11.4).
+      await audit({
+        action: 'report_package.review_copy',
+        entity: ENTITY,
+        entityId: id,
+        details: {
+          code: copy.code,
+          format: copy.format,
+          sha256: createHash('sha256').update(copy.bytes).digest('hex'),
+          bytes: copy.bytes.length,
+          // The vehicle's place among the content's, never its name.
+          ...(copy.vehicleRef === null ? {} : { vehicleRef: copy.vehicleRef }),
+        },
+      });
+      this.logger.info(
+        {
+          event: 'report_file.review_copy',
+          format: copy.format,
+          code: copy.code,
+          template_version: copy.templateVersion,
+        },
+        'review copy made',
+      );
+      return { fileName: copy.fileName, mediaType: copy.mediaType, bytes: copy.bytes };
     });
   }
 
@@ -616,6 +685,21 @@ export class PackagesService {
   }
 
   /**
+   * The files a package will have at approval, each with a review copy, while it is QA passed
+   * or In review (decision 0031, D19): named from the stored content and the templates without a
+   * render, so a read never fails on one. None in any other state, and none for a content that
+   * can have no file, whose detail says why.
+   */
+  private reviewCopiesOf(
+    record: PackageRecord,
+    content: ReportPackageContent | null,
+  ): ReportPackageReviewCopy[] {
+    if (content === null || !packageHasReviewCopies(record.state)) return [];
+    const planned = plannedPackageFiles(content, this.templates, reviewLockOf(record.version));
+    return 'refused' in planned ? [] : planned;
+  }
+
+  /**
    * Why a package has no file, or null when it has one or may still get one. Before approval
    * the reason is what the content and the templates tell without a render. After it, with no
    * file kept, the renderer is asked again with the approval's own lock, so the size is told
@@ -975,6 +1059,7 @@ export class PackagesService {
       sendBacks: await this.sendBacksOf(tx, record),
       files,
       fileRefusal: this.fileRefusalFor(record, content, files),
+      reviewCopies: this.reviewCopiesOf(record, content),
     };
   }
 
