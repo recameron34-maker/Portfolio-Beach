@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
-import { weeklyIssueDetail, weeklyReport } from '@pb/contracts';
+import { issuedWeeklyReport, weeklyIssueDetail, weeklyReport } from '@pb/contracts';
 import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
 import { mockApi, ok } from '../../test/api-mock.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -23,7 +23,7 @@ vi.mock('@tanstack/react-router', async () => ({
 const WEEKLY = '/api/v1/reports/weekly';
 const ISSUE = `${WEEKLY}/issues/${ISSUE_ID}`;
 
-type Pipeline = WeeklyReport['pipeline'];
+type Pipeline = NonNullable<WeeklyReport['pipeline']>;
 type Line = Pipeline['opportunities'][number];
 type ScheduleLine = WeeklyReport['schedule'][number]['lines'][number];
 
@@ -365,6 +365,19 @@ describe('the pipeline section of the weekly report', () => {
   });
 });
 
+describe('the pipeline section for a role that does not read the pipeline', () => {
+  it('says so in one line, and the schedule is there as before (SEC-5.4)', async () => {
+    await live({ pipeline: null });
+    const section = screen.getByTestId('weekly-pipeline');
+    expect(within(section).getByRole('heading', { name: 'Pipeline' })).toBeVisible();
+    expect(screen.getByTestId('pipeline-not-visible')).toHaveTextContent(
+      'The pipeline: not visible to your role',
+    );
+    expect(within(section).queryAllByRole('table')).toEqual([]);
+    expect(screen.getByRole('table', { name: 'Schedule of investments' })).toBeVisible();
+  });
+});
+
 describe('the schedule of investments of the weekly report', () => {
   it('is one table: each vehicle as a heading row with its own figures, then its positions by number', async () => {
     await live();
@@ -458,7 +471,7 @@ describe('the two sections on an issued report', () => {
     issuedBy: 'Ops One',
     issuedAt: '2025-07-01T15:30:00.000Z',
     files: [],
-    report: report({ preparedFor: 'Ops One' }),
+    report: issuedWeeklyReport.parse(report({ preparedFor: 'Ops One' })),
     ...over,
   });
 

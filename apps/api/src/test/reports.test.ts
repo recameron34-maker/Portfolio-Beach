@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { D, ZERO, addDays, daysBetween, pooledFigures, pooledReturns } from '@pb/calc';
 import { investmentPage, opportunityPage, problemDetails, weeklyReport } from '@pb/contracts';
-import type { WeeklyReport } from '@pb/contracts';
+import type { WeeklyPipeline, WeeklyReport } from '@pb/contracts';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -14,7 +14,7 @@ describe('weekly report (M12)', () => {
     await h.close();
   });
 
-  const get = async (who: string, query = ''): Promise<WeeklyReport> =>
+  const read = async (who: string, query = ''): Promise<WeeklyReport> =>
     weeklyReport.parse(
       (
         await h
@@ -24,6 +24,15 @@ describe('weekly report (M12)', () => {
           .expect(200)
       ).body,
     );
+  /** The report of a reader of the pipeline, whose section is there. */
+  const get = async (
+    who: string,
+    query = '',
+  ): Promise<WeeklyReport & { pipeline: WeeklyPipeline }> => {
+    const report = await read(who, query);
+    if (report.pipeline === null) throw new Error(`${who} reads no pipeline`);
+    return { ...report, pipeline: report.pipeline };
+  };
   const walled = (): Set<string> => new Set(h.dataset.scenarios.walled_deal ?? []);
   const visibleActive = () =>
     h.dataset.investments.filter((i) => i.isActive && !walled().has(i.id));
@@ -299,6 +308,18 @@ describe('weekly report (M12)', () => {
     }
     const unrecorded = (await get('viewer')).pipeline.stages.find((s) => s.stage === 'Sourced')!;
     expect(unrecorded.unrecorded).toBe(1);
+  });
+
+  it('leaves the pipeline out for a platform admin, whose role reads no deal, and keeps the rest of the report (SEC-5.4)', async () => {
+    const asOf = '2025-06-11';
+    const admin = await read('platform_admin', `?asOf=${asOf}`);
+    const viewer = await get('viewer', `?asOf=${asOf}`);
+    expect(admin.pipeline).toBeNull();
+    expect(viewer.pipeline.opportunities.length).toBeGreaterThan(0);
+    // The positions and their schedule are the admin's as before: the section alone is left out.
+    expect(admin.positions).toEqual(viewer.positions);
+    expect(admin.schedule).toEqual(viewer.schedule);
+    expect(admin.schedule.length).toBeGreaterThan(0);
   });
 
   it('puts each live deal on one line as the live pipeline reads it on the same day, with its labels', async () => {

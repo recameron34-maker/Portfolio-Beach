@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import type { WeeklyIssueDetail } from '@pb/contracts';
+import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
 import {
   Badge,
   Card,
@@ -30,7 +30,7 @@ import { humanizeState } from '../../lib/states.js';
  * issue's record says so (Reporting.tsx).
  */
 
-type ShownReport = WeeklyIssueDetail['report'];
+type ShownReport = WeeklyReport | WeeklyIssueDetail['report'];
 type Pipeline = NonNullable<ShownReport['pipeline']>;
 type Stage = Pipeline['stages'][number];
 type LiveDeal = Pipeline['opportunities'][number];
@@ -225,11 +225,19 @@ function Moves({ moves }: { moves: readonly Move[] }): ReactNode {
 /**
  * The pipeline as the report's reader could see it on the as-of date (an issue's, as its issuer
  * could): the deals in each live stage, every live deal on a line, then the deals closed or
- * passed in the report's window.
+ * passed in the report's window. A role that does not read the pipeline is told so in one line
+ * (SEC-5.4).
  */
 export function PipelineSection({ report }: { report: ShownReport }): ReactNode {
   const pipeline = report.pipeline;
   if (pipeline === undefined) return null;
+  if (pipeline === null)
+    return (
+      <Card testId="weekly-pipeline">
+        <SectionHeader>Pipeline</SectionHeader>
+        <EmptyLine title="The pipeline: not visible to your role" testId="pipeline-not-visible" />
+      </Card>
+    );
   const first = pipeline.stages[0]?.stage;
   const last = pipeline.stages.at(-1)?.stage;
   const live =

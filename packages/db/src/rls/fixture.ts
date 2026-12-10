@@ -156,6 +156,9 @@ export const ids = {
   // A fifth, of content version 2: its pipeline names the open opportunity under the sponsor
   // behind the wall, whose name its issuer read, so it lists that sponsor.
   weeklyIssueSponsor: 'c0000000-0000-4000-8000-000000000011',
+  // A sixth, of content version 2: its pipeline names the open opportunity under the open
+  // sponsor, so it is read by the roles that read the pipeline, and by no other (SEC-5.4).
+  weeklyIssueRoles: 'c0000000-0000-4000-8000-000000000012',
   /** A second notice on the open investment with no ticket yet, so a ticket can be drafted on it. */
   capitalNoticeOpenDistribution: 'b0000000-0000-4000-8000-00000000001a',
   // The review fixes (migration 0014): a quarter-end exception about each change request (CR-QE-01),
@@ -295,6 +298,9 @@ export const FIXTURE_ISSUE = {
   /** The date and the issue time of the issue whose pipeline names the walled sponsor. */
   sponsorAsOf: '2024-07-19',
   sponsorIssuedAt: '2024-07-19T16:00:00Z',
+  /** The date and the issue time of the issue whose pipeline names open records alone. */
+  rolesAsOf: '2024-07-12',
+  rolesIssuedAt: '2024-07-12T16:00:00Z',
 } as const;
 
 /**
@@ -510,7 +516,8 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.weeklyIssueWalled}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 2, '${fixtureIssueContent(['INV-0001', 'INV-0002'])}', '${FIXTURE_ISSUE.contentHash}', 2, 2, '${u.operations2}', '2024-08-09T17:00:00Z'),
       ('${ids.weeklyIssueClient}', '${FIXTURE_ISSUE.clientAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'], { asOf: FIXTURE_ISSUE.clientAsOf }, [ids.commitmentSmaB])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.clientIssuedAt}'),
       ('${ids.weeklyIssuePipeline}', '${FIXTURE_ISSUE.pipelineAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityWalled], undefined, { asOf: FIXTURE_ISSUE.pipelineAsOf })}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.pipelineIssuedAt}'),
-      ('${ids.weeklyIssueSponsor}', '${FIXTURE_ISSUE.sponsorAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityOpen], undefined, { asOf: FIXTURE_ISSUE.sponsorAsOf }, ids.sponsorWalled)}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.sponsorIssuedAt}');
+      ('${ids.weeklyIssueSponsor}', '${FIXTURE_ISSUE.sponsorAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityOpen], undefined, { asOf: FIXTURE_ISSUE.sponsorAsOf }, ids.sponsorWalled)}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.sponsorIssuedAt}'),
+      ('${ids.weeklyIssueRoles}', '${FIXTURE_ISSUE.rolesAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityOpen], undefined, { asOf: FIXTURE_ISSUE.rolesAsOf })}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.rolesIssuedAt}');
     insert into ops.data_exception (id, source, entity, entity_id, rule_id, expected, actual, severity, state) values
       ('${ids.exceptionOpenChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestOpen}', 'CR-QE-01', 'Applied by 2024-09-30', 'Submitted', 'exception_severity.medium', 'open'),
       ('${ids.exceptionWalledChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestWalled}', 'CR-QE-01', 'Applied by 2024-09-30', 'Routed', 'exception_severity.medium', 'open');

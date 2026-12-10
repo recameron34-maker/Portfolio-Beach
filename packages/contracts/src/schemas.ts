@@ -1279,6 +1279,26 @@ export const weeklyPipelineMove = z.object({
   passReason: z.string().nullable(),
 });
 
+/**
+ * The roles that read the pipeline: those of its read routes (GET /opportunities and GET
+ * /opportunities/{id}; a contract test holds them equal). The weekly report's pipeline section
+ * is theirs and the system actor's, so a platform admin reads none of it (SEC-5.4): their live
+ * report leaves it out and row-level security keeps from them every issue that holds it
+ * (pb.content_opportunities_visible, packages/db).
+ */
+export const PIPELINE_READ_ROLES = [
+  'viewer',
+  'deal_team',
+  'operations',
+  'approver',
+  'investor_relations',
+  'auditor',
+] as const;
+
+/** True when one of the roles reads the pipeline (PIPELINE_READ_ROLES). */
+export const readsPipeline = (roles: readonly string[]): boolean =>
+  roles.some((r) => (PIPELINE_READ_ROLES as readonly string[]).includes(r));
+
 /** The pipeline as the reader reads it on the as-of date (decision 0031, As built: S38). */
 export const weeklyPipeline = z.object({
   /** config reporting.pipelineActivityDays: the moves are those of the days ending on the as-of date. */
@@ -1315,11 +1335,16 @@ export const weeklyScheduleVehicle = z.object({
 export type WeeklyScheduleVehicle = z.infer<typeof weeklyScheduleVehicle>;
 
 export const weeklyReport = weeklyReportV1.extend({
-  pipeline: weeklyPipeline,
+  /** Null for a reader whose role does not read the pipeline (PIPELINE_READ_ROLES). */
+  pipeline: weeklyPipeline.nullable(),
   /** The schedule of investments: every vehicle of byVehicle, in its order, with its positions. */
   schedule: z.array(weeklyScheduleVehicle),
 });
 export type WeeklyReport = z.infer<typeof weeklyReport>;
+
+/** The report of an issue of content version 2: issued by operations, who read the pipeline. */
+export const issuedWeeklyReport = weeklyReport.extend({ pipeline: weeklyPipeline });
+export type IssuedWeeklyReport = z.infer<typeof issuedWeeklyReport>;
 
 /* ---- Kept report files (rpt.report_file, decision 0031 D10 and D29) ---- */
 
@@ -1377,7 +1402,7 @@ export const weeklyIssueContent = z.discriminatedUnion('contentVersion', [
     ...weeklyIssueContentFields,
     opportunities: z.array(uuid),
     sponsors: z.array(uuid),
-    report: weeklyReport.omit({ positions: true }),
+    report: issuedWeeklyReport.omit({ positions: true }),
   }),
 ]);
 export type WeeklyIssueContent = z.infer<typeof weeklyIssueContent>;
@@ -1410,7 +1435,7 @@ export type WeeklyIssueList = z.infer<typeof weeklyIssueList>;
 
 export const weeklyIssueDetail = weeklyIssueSummary.extend({
   /** The report as issued; an issue of content version 1 has no pipeline and no schedule. */
-  report: weeklyReport.partial({ pipeline: true, schedule: true }),
+  report: issuedWeeklyReport.partial({ pipeline: true, schedule: true }),
 });
 export type WeeklyIssueDetail = z.infer<typeof weeklyIssueDetail>;
 

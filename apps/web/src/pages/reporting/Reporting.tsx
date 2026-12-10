@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import { Button } from '@fluentui/react-components';
 import { Print20Regular } from '@fluentui/react-icons';
-import type { WeeklyIssueDetail } from '@pb/contracts';
+import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { REPORTING_TABS } from '../../app/nav.js';
 import { fetchWeeklyIssueFile, weeklyReportQuery } from '../../app/queries.js';
@@ -48,9 +48,10 @@ import './reporting.css';
 
 /**
  * The report a section shows: the live one, or an issue's as it was issued. An issue of content
- * version 1 was issued before the pipeline section and the schedule existed, so it has neither.
+ * version 1 was issued before the pipeline section and the schedule existed, so it has neither;
+ * the live report of a role that does not read the pipeline has no pipeline section (null).
  */
-type ShownReport = WeeklyIssueDetail['report'];
+type ShownReport = WeeklyReport | WeeklyIssueDetail['report'];
 
 function SummaryTiles({ report }: { report: ShownReport }): ReactNode {
   const s = report.summary;

@@ -10,7 +10,7 @@ import {
   latestQuarterEndOnOrBefore,
   lockedNear,
 } from '@pb/calc';
-import { canonicalJson, reportFile, weeklyIssueContent } from '@pb/contracts';
+import { canonicalJson, readsPipeline, reportFile, weeklyIssueContent } from '@pb/contracts';
 import type {
   CapitalNoticeRow,
   DealStage,
@@ -251,7 +251,10 @@ export class ReportsService {
         noValuationFootnote,
       );
       const capitalActivity = await this.capitalActivity(tx, asOf, windowDays);
-      const pipeline = await this.pipeline(tx, asOf, pipelineActivityDays, stageAgingDays);
+      // The pipeline's readers alone have its section: the roles of its own read routes (SEC-5.4).
+      const pipeline = readsPipeline(principal.roles)
+        ? await this.pipeline(tx, asOf, pipelineActivityDays, stageAgingDays)
+        : null;
       // Every figure of a line is the position's own result, the one the grid shows.
       const schedule = buildWeeklySchedule(
         byVehicle,
@@ -337,8 +340,12 @@ export class ReportsService {
     const notes = this.weeklyNotes();
     try {
       return await this.db.run(principal, requestId, async (tx, audit) => {
+        const report = await this.assemble(tx, principal, asOf, settings);
+        // Operations, who alone issue, read the pipeline: their report holds the section.
+        const { pipeline } = report;
+        if (pipeline === null) throw new Error('the issuer reads no pipeline');
         const content = buildWeeklyIssueContent(
-          await this.assemble(tx, principal, asOf, settings),
+          { ...report, pipeline },
           // The word the page and the report's footnote say for an IRR that is not meaningful.
           { notes, words: { irrNotMeaningful: settings.shortPeriodAs } },
         );

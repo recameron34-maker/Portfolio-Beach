@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalJson, weeklyIssueDetail, weeklyIssueList, weeklyReport } from '@pb/contracts';
+import {
+  canonicalJson,
+  issuedWeeklyReport,
+  weeklyIssueDetail,
+  weeklyIssueList,
+} from '@pb/contracts';
 import type { CommitmentList, WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
 import { PDF_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
 import {
@@ -333,7 +338,7 @@ describe('weekly issues in the preview', () => {
   it('an issue is the report as its issuer reads it, with the hash the API takes of the same content', async () => {
     const { f } = session();
     const ops = USERS.ops.externalId;
-    const live = weeklyReport.parse((await send(f, ops, 'GET', LIVE)).json);
+    const live = issuedWeeklyReport.parse((await send(f, ops, 'GET', LIVE)).json);
     const first = issued(await issue(f, ops));
     expect(first.report).toEqual(live);
     expect(first).toMatchObject({
@@ -499,9 +504,32 @@ describe('weekly issues in the preview', () => {
       expect(await listed(f, who.externalId), who.externalId).toContain(unnamed.id);
   });
 
+  it('a platform admin, whose recorded report leaves the pipeline out, gets 404 for an issue that holds it and for both files (SEC-5.4)', async () => {
+    const world = fixtures();
+    recordAs(world, USERS.admin.externalId, LIVE, {
+      ...reportFor(USERS.admin.displayName, outside),
+      pipeline: null,
+    });
+    const { f } = sessionWith(world);
+    const kept = issued(await issue(f, USERS.ops.externalId));
+    // The admin opens every position in it: the pipeline alone keeps the issue from them.
+    for (const ref of outside)
+      expect(
+        (await send(f, USERS.admin.externalId, 'GET', `/api/v1/investments/${idOf(ref)}`)).status,
+        ref,
+      ).toBe(200);
+    const refused = await read(f, USERS.admin.externalId, kept.id);
+    expect(refused.status).toBe(404);
+    expect(problemOf(refused)).toEqual({ code: 'not-found', detail: 'Issued report not found' });
+    expect(await listed(f, USERS.admin.externalId)).toEqual([]);
+    for (const format of ['xlsx', 'pdf'])
+      expect((await fileOf(f, USERS.admin.externalId, filePath(kept.id, format))).status).toBe(404);
+    expect(await listed(f, USERS.viewer.externalId)).toEqual([kept.id]);
+  });
+
   it('an issue kept at content version 1 reads as it was kept, with neither section', async () => {
     const { f, state } = session();
-    const live = weeklyReport.parse((await send(f, USERS.ops.externalId, 'GET', LIVE)).json);
+    const live = issuedWeeklyReport.parse((await send(f, USERS.ops.externalId, 'GET', LIVE)).json);
     const { pipeline: _pipeline, schedule: _schedule, ...before } = live;
     const {
       opportunities: _deals,
@@ -581,7 +609,7 @@ describe('weekly issues in the preview', () => {
     const ops = USERS.ops.externalId;
     const first = issued(await issue(f, ops));
     const content = buildWeeklyIssueContent(
-      weeklyReport.parse(first.report),
+      issuedWeeklyReport.parse(first.report),
       previewWeeklySettings(),
     );
     const renderedAs = (format: string) => {

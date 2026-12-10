@@ -13,6 +13,9 @@
 -- each one it names is a line. The insert guard refuses a content whose pipeline names a deal
 -- or a sponsor it does not list, whose schedule names a position that is not a line, a content
 -- of version 2 with no pipeline section or no schedule, and a version no reader is written for.
+-- The pipeline section itself is read by the roles that read the pipeline, those of its read
+-- routes (PIPELINE_READ_ROLES of packages/contracts), and by the system actor: a platform admin
+-- reads no issue of version 2, whatever it names (SEC-5.4).
 -- A content of version 1 names no deal and no sponsor and has neither key: it is read exactly
 -- as before. The system actor reads every deal and every sponsor (migration 0008), so it still
 -- reads every issue. No column is added.
@@ -22,16 +25,20 @@
 -- them, create rpt.guard_weekly_issue() again as migration 0029 wrote it, and drop functions
 -- pb.content_opportunities_visible(jsonb) and pb.content_sponsors_visible(jsonb).
 
--- True when every deal a content lists is one the caller reads. The clause runs under the
--- caller's own row-level security on deal.opportunity, so roles and the wall on a deal apply
--- once, in one place, as pb.content_commitments_visible does for commitments. A content of
--- version 1 with no list names no deal. Anything else fails closed: no list, a list that is not
--- one, an id that is no deal the caller reads.
+-- True when the caller reads the pipeline section of a content and every deal it lists. The
+-- section is the pipeline readers': deal.opportunity asks no role (the API's routes do), so the
+-- roles of the pipeline's read routes are asked here, with the system actor. Each deal is then
+-- read under the caller's own row-level security on deal.opportunity, so the wall on a deal
+-- applies once, in one place, as pb.content_commitments_visible does for commitments. A content
+-- of version 1 with no list names no deal. Anything else fails closed: no list, a list that is
+-- not one, an id that is no deal the caller reads.
 create or replace function pb.content_opportunities_visible(content jsonb) returns boolean
 language sql stable as $$
   select case
     when content is null then false
     when content->'contentVersion' = '1'::jsonb and content->'opportunities' is null then true
+    when not pb.has_any_role(array['viewer', 'deal_team', 'operations', 'approver',
+      'investor_relations', 'auditor', 'service']) then false
     when jsonb_typeof(content->'opportunities') is distinct from 'array' then false
     else not exists (
       select 1

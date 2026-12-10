@@ -332,7 +332,8 @@ describe('rpt.weekly_issue', () => {
   for (const name of ACTOR_NAMES) {
     const inside = name === 'wall_member(deal_team)' || name === 'service';
     const entitled = READS_CLIENT.includes(name);
-    it(`${name} reads the issue of open positions, ${inside ? 'reads' : 'does not read'} the ones that hold a walled position or name a walled deal or a walled sponsor and ${entitled ? 'reads' : 'does not read'} the one that lists a commitment of Client Beta`, async () => {
+    const pipeline = name !== 'platform_admin';
+    it(`${name} reads the issue of open positions, ${inside ? 'reads' : 'does not read'} the ones that hold a walled position or name a walled deal or a walled sponsor, ${entitled ? 'reads' : 'does not read'} the one that lists a commitment of Client Beta and ${pipeline ? 'reads' : 'does not read'} the one whose pipeline names open records alone`, async () => {
       const seen = await withUserContext(handle.db, contextOf(name), (tx) =>
         tx.select({ id: weeklyIssue.id }).from(weeklyIssue).orderBy(weeklyIssue.id),
       );
@@ -341,6 +342,7 @@ describe('rpt.weekly_issue', () => {
         ...(inside ? [ids.weeklyIssueWalled] : []),
         ...(entitled ? [ids.weeklyIssueClient] : []),
         ...(inside ? [ids.weeklyIssuePipeline, ids.weeklyIssueSponsor] : []),
+        ...(pipeline ? [ids.weeklyIssueRoles] : []),
       ]);
     });
   }
@@ -426,7 +428,12 @@ describe('rpt.weekly_issue', () => {
     let clientFile = '';
     let pipelineFile = '';
     let sponsorFile = '';
+    let rolesFile = '';
     beforeAll(async () => {
+      const roles = await handle.query<{ id: string }>(
+        `${file(ids.weeklyIssueRoles, { lockedAt: FIXTURE_ISSUE.rolesIssuedAt })} returning id`,
+      );
+      rolesFile = roles[0]?.id ?? '';
       const pipeline = await handle.query<{ id: string }>(
         `${file(ids.weeklyIssuePipeline, { lockedAt: FIXTURE_ISSUE.pipelineIssuedAt })} returning id`,
       );
@@ -481,6 +488,19 @@ describe('rpt.weekly_issue', () => {
         );
         expect(sponsorFile).not.toBe('');
         expect(seen.map((row) => row.id)).toEqual(inside ? [sponsorFile] : []);
+      });
+    }
+    for (const name of ACTOR_NAMES) {
+      const pipeline = name !== 'platform_admin';
+      it(`${name} ${pipeline ? 'reads' : 'does not read'} the file of the issue whose pipeline names open records alone`, async () => {
+        const seen = await withUserContext(handle.db, contextOf(name), (tx) =>
+          tx
+            .select({ id: reportFile.id })
+            .from(reportFile)
+            .where(eq(reportFile.weeklyIssueId, ids.weeklyIssueRoles)),
+        );
+        expect(rolesFile).not.toBe('');
+        expect(seen.map((row) => row.id)).toEqual(pipeline ? [rolesFile] : []);
       });
     }
     for (const name of ACTOR_NAMES) {

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   canonicalJson,
+  issuedWeeklyReport,
   problemDetails,
   weeklyIssueDetail,
   weeklyIssueList,
@@ -100,7 +101,7 @@ describe('weekly issues', () => {
     expect(first.report.preparedFor).toBe(issuer?.displayName);
     // The hash is that of the content: the report with its positions as the lines.
     // With the sentence its files print, as config words it on the day (decision 0031, D15).
-    const content = buildWeeklyIssueContent(weeklyReport.parse(first.report), settingsOf());
+    const content = buildWeeklyIssueContent(issuedWeeklyReport.parse(first.report), settingsOf());
     expect(content.notes.map((n) => n.code)).toEqual(['classification']);
     // And with the word that stands for an IRR that is not meaningful, the page's own.
     expect(content.words).toEqual({ irrNotMeaningful: irrWord() });
@@ -252,7 +253,7 @@ describe('weekly issues', () => {
       maxBytes: parseFileMaxBytes(reporting.fileMaxBytes),
       missing: missing(),
     });
-    const content = buildWeeklyIssueContent(weeklyReport.parse(first.report), settingsOf());
+    const content = buildWeeklyIssueContent(issuedWeeklyReport.parse(first.report), settingsOf());
     for (const template of weeklyTemplatesOf(h.runtime.reportTemplates)) {
       const again = render(content, template, issueLockOf(first));
       expect('refused' in again ? again.refused : sha256(again.bytes), template.code).toBe(
@@ -471,7 +472,8 @@ describe('weekly issues', () => {
   describe("once a notice in an issue is read through a client's separate account", () => {
     // A date of its own, so the versions of the other dates stand as the tests around count them.
     const AS_OF = '2025-05-14';
-    const OUTSIDE = ['viewer', 'ir.one', 'admin.one'];
+    // A platform admin reads no issue of content version 2 at all: its own test is below.
+    const OUTSIDE = ['viewer', 'ir.one'];
     let kept: WeeklyIssueDetail;
     let commitmentId = '';
     beforeAll(async () => {
@@ -537,7 +539,7 @@ describe('weekly issues', () => {
   describe('once the pipeline of an issue names a deal behind a wall (decision 0031, As built: S38)', () => {
     // A date of its own, so the versions of the other dates stand as the tests around count them.
     const AS_OF = '2025-06-27';
-    const OUTSIDE = ['ops.one', 'viewer', 'audit.one', 'ir.one', 'admin.one'];
+    const OUTSIDE = ['ops.one', 'viewer', 'audit.one', 'ir.one'];
     // The second operator, inside a wall of the deal alone, and the seeded wall's members.
     const INSIDE = ['ops.two', 'deal.three', 'head.one'];
     let kept: WeeklyIssueDetail;
@@ -582,7 +584,7 @@ describe('weekly issues', () => {
         const live = weeklyReport.parse((await get(who, `${LIVE}?asOf=${AS_OF}`).expect(200)).body);
         expect(live.positions, who).toEqual(kept.report.positions);
         expect(
-          live.pipeline.opportunities.map((o) => o.opportunityId),
+          live.pipeline?.opportunities.map((o) => o.opportunityId),
           who,
         ).not.toContain(deal);
       }
@@ -630,6 +632,28 @@ describe('weekly issues', () => {
       expect(next.version).toBe(kept.version + 1);
       expect(next.report.pipeline?.opportunities.map((o) => o.opportunityId)).not.toContain(deal);
     });
+  });
+
+  it('a platform admin, whose role reads no deal, gets 404 for an issue that holds the pipeline and for both its files, and still has the live page without it (SEC-5.4)', async () => {
+    const downloads =
+      "select count(*)::int as n from audit.event where action = 'weekly_report.file_download'";
+    const before = await count(downloads);
+    const refused = await get('admin.one', `${ISSUES}/${first.id}`).expect(404);
+    expect(problemDetails.parse(refused.body).detail).toBe('Issued report not found');
+    expect(await listed('admin.one')).not.toContain(first.id);
+    for (const format of ['xlsx', 'pdf']) {
+      const file = await download('admin.one', first.id, format).expect(404);
+      expect(file.headers['content-type']).toContain('application/problem+json');
+    }
+    expect(await count(downloads)).toBe(before);
+    // The positions are the admin's: the pipeline alone keeps the issue from them.
+    const live = weeklyReport.parse(
+      (await get('admin.one', `${LIVE}?asOf=${first.asOf}`).expect(200)).body,
+    );
+    expect(live.pipeline).toBeNull();
+    expect(live.positions).toEqual(first.report.positions);
+    // A viewer reads the same issue: the pipeline is theirs to read.
+    expect(await listed('viewer')).toContain(first.id);
   });
 
   describe('once the pipeline of an issue names a sponsor behind a wall (decision 0031, As built: S38)', () => {

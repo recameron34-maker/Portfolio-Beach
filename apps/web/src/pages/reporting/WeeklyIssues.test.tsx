@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import {
   PDF_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
+  issuedWeeklyReport,
   weeklyIssueDetail,
   weeklyIssueList,
 } from '@pb/contracts';
@@ -60,7 +61,7 @@ const summary = (over: Partial<WeeklyIssueSummary> = {}): WeeklyIssueSummary => 
 
 const detail = (over: Partial<WeeklyIssueSummary> = {}): WeeklyIssueDetail => ({
   ...summary(over),
-  report: weeklyReportFixture({ preparedFor: 'Ops One' }),
+  report: issuedWeeklyReport.parse(weeklyReportFixture({ preparedFor: 'Ops One' })),
 });
 
 /** The list for a read and `created` for the POST that issues at the same address. */

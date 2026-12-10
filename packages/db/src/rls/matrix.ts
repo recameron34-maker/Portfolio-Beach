@@ -180,9 +180,11 @@ export const READ_MATRIX: Record<string, Row> = {
   // pipeline names the walled opportunity: whoever reads every deal it lists reads it (decision
   // 0031, As built: S38), so the wall member and the system actor alone. A fifth's names the
   // open opportunity under the walled sponsor, whose name its issuer read: whoever reads every
-  // sponsor it lists reads it, so the same two. No history table: a row never changes. No issue
-  // has a file in the fixture, so rpt.report_file counts as before.
-  'rpt.weekly_issue': row(1, 2, 2, 2, 1, 1, 2, 5, 5),
+  // sponsor it lists reads it, so the same two. A sixth's names the open opportunity under the
+  // open sponsor: the pipeline section is read by the roles that read the pipeline and by the
+  // system actor, so every actor reads it but a platform admin (SEC-5.4). No history table: a
+  // row never changes. No issue has a file in the fixture, so rpt.report_file counts as before.
+  'rpt.weekly_issue': row(2, 3, 3, 3, 2, 1, 3, 6, 6),
   // Their history is read by operations, approvers and the auditor, and nobody else. A
   // package's history holds every snapshot it ever showed, so investor relations entitled to
   // the client, who read the package itself, do not read its past images, and neither does the

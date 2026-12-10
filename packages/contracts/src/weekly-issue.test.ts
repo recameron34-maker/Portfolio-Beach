@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalJson } from './lock.js';
-import { dealStage, weeklyIssueContent, weeklyIssueDetail, weeklyReport } from './schemas.js';
+import { API_PREFIX } from './route.js';
+import { ROUTES } from './routes.js';
+import {
+  PIPELINE_READ_ROLES,
+  dealStage,
+  readsPipeline,
+  weeklyIssueContent,
+  weeklyIssueDetail,
+  weeklyReport,
+} from './schemas.js';
 
 /*
  * The content of a weekly issue (decision 0031, As built: S38). An issue of content version 1
@@ -137,6 +146,8 @@ describe('the content of a weekly issue: read by version', () => {
       { ...v2, report: { ...v2.report, pipeline: { ...pipeline, opportunities: [noSponsorId] } } },
       { ...v2, report: v1Report },
       { ...v2, report: { ...v1Report, pipeline } },
+      // An issue is made by operations, who read the pipeline: its section is always there.
+      { ...v2, report: { ...v2.report, pipeline: null } },
       { ...v2, contentVersion: 3 },
       { ...v1, contentVersion: undefined },
     ])
@@ -153,6 +164,24 @@ describe('the weekly report: its pipeline section and its schedule of investment
       pipeline,
       schedule,
     });
+  });
+
+  it('leaves the pipeline out for a reader whose role does not read it, and keeps the schedule', () => {
+    const report = { ...v1Report, positions: [], pipeline: null, schedule };
+    expect(weeklyReport.parse(report)).toEqual(report);
+  });
+
+  it('gives the pipeline section to the roles that read the pipeline routes, and to no other (SEC-5.4)', () => {
+    const rolesOf = (path: string): string[] => [
+      ...(ROUTES.find((r) => r.method === 'GET' && r.path === `${API_PREFIX}${path}`)?.roles ?? []),
+    ];
+    for (const path of ['/opportunities', '/opportunities/{id}'])
+      expect(rolesOf(path).sort(), path).toEqual([...PIPELINE_READ_ROLES].sort());
+    expect(PIPELINE_READ_ROLES).not.toContain('platform_admin');
+    expect(readsPipeline(['platform_admin'])).toBe(false);
+    expect(readsPipeline([])).toBe(false);
+    for (const role of PIPELINE_READ_ROLES)
+      expect(readsPipeline(['platform_admin', role])).toBe(true);
   });
 
   it('names the stages of a deal in pipeline order, the settled two last', () => {

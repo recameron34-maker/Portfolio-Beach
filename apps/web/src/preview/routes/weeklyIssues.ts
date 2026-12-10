@@ -1,4 +1,10 @@
-import { canonicalJson, commitmentList, weeklyIssueBody, weeklyReport } from '@pb/contracts';
+import {
+  canonicalJson,
+  commitmentList,
+  readsPipeline,
+  weeklyIssueBody,
+  weeklyReport,
+} from '@pb/contracts';
 import type {
   WeeklyIssueContent,
   WeeklyIssueDetail,
@@ -36,9 +42,9 @@ import { previewRenderSettings, previewReportTemplates } from './reportPackages.
  * are the API's. The count on record is the book's, which is the system actor's view. Nothing
  * is recorded: an issue lives in the session. A reader who cannot open every position an issue
  * lists gets 404, by the rule the other simulated routes ask a wall with (canOpen), and so does
- * a reader whose own pipeline does not name every deal or every sponsor it lists (dealsVisible,
- * sponsorsVisible). The files of
- * an issue are rendered when it is issued by the engine's renderer, with the templates and the
+ * a reader whose role does not read the pipeline (a platform admin, SEC-5.4) or whose own
+ * pipeline does not name every deal or every sponsor it lists (dealsVisible, sponsorsVisible).
+ * The files of an issue are rendered when it is issued by the engine's renderer, with the templates and the
  * settings the simulated packages use, so the bytes are the ones the API keeps for the same
  * content and lock; they are held in the page's memory and gone with the session. The area opens
  * on one issue the simulation makes itself, through the issuing route, so the files of an issue
@@ -121,9 +127,13 @@ const detailOf = (sim: SimWeeklyIssue): WeeklyIssueDetail => ({
   report: weeklyReportOf(sim.content),
 });
 
-/** Every deal a report's pipeline names: its live deals and its closes and passes. */
-const dealsNamed = (report: WeeklyReport): Set<string> =>
-  new Set([...report.pipeline.opportunities, ...report.pipeline.moves].map((d) => d.opportunityId));
+/** Every deal a report's pipeline names: its live deals and its closes and passes; none when it has none. */
+const dealsNamed = (pipeline: WeeklyReport['pipeline']): Set<string> =>
+  new Set(
+    pipeline === null
+      ? []
+      : [...pipeline.opportunities, ...pipeline.moves].map((d) => d.opportunityId),
+  );
 
 /**
  * Whether the credential reads every deal an issue of content version 2 lists (decision 0031,
@@ -136,8 +146,8 @@ const dealsNamed = (report: WeeklyReport): Set<string> =>
 function dealsVisible(ctx: SimContext, credential: string, content: WeeklyIssueContent): boolean {
   if (content.contentVersion === 1 || content.opportunities.length === 0) return true;
   const own = ctx.recordings.read(credential, LIVE, weeklyReport);
-  if (own === undefined) return false;
-  const named = dealsNamed(own);
+  if (own === undefined || own.pipeline === null) return false;
+  const named = dealsNamed(own.pipeline);
   return content.opportunities.every((id) => named.has(id));
 }
 
@@ -156,7 +166,7 @@ function sponsorsVisible(
 ): boolean {
   if (content.contentVersion === 1 || content.sponsors.length === 0) return true;
   const pipeline = ctx.recordings.read(credential, LIVE, weeklyReport)?.pipeline;
-  if (pipeline === undefined) return false;
+  if (pipeline === undefined || pipeline === null) return false;
   const named = new Set(
     [...pipeline.opportunities, ...pipeline.moves].flatMap((d) =>
       d.sponsorId === null ? [] : [d.sponsorId],
@@ -169,13 +179,20 @@ function sponsorsVisible(
  * Whether the credential reads the issue (the select policy of rpt.weekly_issue): every
  * position it lists (pb.content_lines_visible), every commitment a notice in it is read
  * through (pb.content_commitments_visible), so a client's separate account stays its client's
- * (SEC-5.2, SEC-5.4), and every deal and every sponsor it lists (dealsVisible,
- * sponsorsVisible). A commitment is the reader's when
+ * (SEC-5.2, SEC-5.4), and, from content version 2, the pipeline section: a role that reads the
+ * pipeline (readsPipeline, as pb.content_opportunities_visible asks) and every deal and every
+ * sponsor it lists (dealsVisible, sponsorsVisible). A commitment is the reader's when
  * their own recorded list of commitments holds it, which the API answered under their row-level
  * security. A number the book does not know, or a commitment no recording of the reader holds,
  * is not readable.
  */
-function issueVisible(ctx: SimContext, credential: string, sim: SimWeeklyIssue): boolean {
+function issueVisible(
+  ctx: SimContext,
+  credential: string,
+  roles: readonly string[],
+  sim: SimWeeklyIssue,
+): boolean {
+  if (sim.content.contentVersion !== 1 && !readsPipeline(roles)) return false;
   const idOf = new Map<string, string>();
   for (const inv of ctx.book?.investments ?? []) idOf.set(inv.investmentNumber, inv.id);
   const lines = sim.content.lines.every((line) => {
@@ -211,8 +228,12 @@ export const issueWeeklyReportRoute = defineSimRoute({
     });
     if (!step.ok) return workflowProblem(step, { instance, simulated: true });
     const book = ctx.book;
-    const report = ctx.recordings.read(req.credential, LIVE, weeklyReport);
-    if (book === null || report === undefined) return noBook(instance);
+    const recorded = ctx.recordings.read(req.credential, LIVE, weeklyReport);
+    if (book === null || recorded === undefined) return noBook(instance);
+    // Operations, who alone issue, read the pipeline: their report holds the section.
+    const { pipeline } = recorded;
+    if (pipeline === null) throw new Error('the issuer reads no pipeline');
+    const report = { ...recorded, pipeline };
     const asOf = req.body.asOf ?? report.asOf;
     if (asOf !== report.asOf)
       return problem(
@@ -282,7 +303,7 @@ export const weeklyIssuesRoute = defineSimRoute({
     await openWeekly(ctx);
     const list: WeeklyIssueList = {
       items: [...ctx.state.weeklyIssues.values()]
-        .filter((sim) => issueVisible(ctx, req.credential, sim))
+        .filter((sim) => issueVisible(ctx, req.credential, req.actor.roles, sim))
         .sort((a, b) => (a.asOf === b.asOf ? b.version - a.version : a.asOf < b.asOf ? 1 : -1))
         .map(summaryOf),
     };
@@ -299,7 +320,7 @@ export const weeklyIssueRoute = defineSimRoute({
   handle: async (req, ctx) => {
     await openWeekly(ctx);
     const sim = ctx.state.weeklyIssues.get(req.params.id ?? '');
-    if (sim === undefined || !issueVisible(ctx, req.credential, sim))
+    if (sim === undefined || !issueVisible(ctx, req.credential, req.actor.roles, sim))
       return problem(404, 'not-found', NOT_FOUND, { instance: req.url.pathname, simulated: true });
     return jsonResponse(200, detailOf(sim), { simulated: true });
   },
@@ -319,7 +340,7 @@ export const weeklyIssueFileRoute = defineSimRoute({
     await openWeekly(ctx);
     const sim = ctx.state.weeklyIssues.get(req.params.id ?? '');
     const file =
-      sim === undefined || !issueVisible(ctx, req.credential, sim)
+      sim === undefined || !issueVisible(ctx, req.credential, req.actor.roles, sim)
         ? undefined
         : sim.files.find((f) => f.format === req.params.format);
     if (sim === undefined || file === undefined)
@@ -375,7 +396,7 @@ async function makeOpeningIssue(ctx: SimContext): Promise<void> {
       actorRoles: actor.roles,
       record: {},
     });
-    const size: [number, number] = [report.positions.length, dealsNamed(report).size];
+    const size: [number, number] = [report.positions.length, dealsNamed(report.pipeline).size];
     const fewer =
       issuer === null ||
       size[0] < issuer.size[0] ||
