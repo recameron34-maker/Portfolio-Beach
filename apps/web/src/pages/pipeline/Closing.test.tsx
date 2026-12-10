@@ -671,8 +671,21 @@ describe('closing page', () => {
     vi.restoreAllMocks();
 
     open(['viewer'], closingDetailFixture(), {
-      [PIPE_PATHS.closing(PIPE_ID.closing)]: failing(403, '/api/v1/closings'),
+      [PIPE_PATHS.closing(PIPE_ID.closing)]: failing(404, '/api/v1/closings'),
     });
     expect(await screen.findByText('Closing not found or not visible to you')).toBeInTheDocument();
+    cleanup();
+    vi.restoreAllMocks();
+
+    // A role that does not read closings is told so, with no word of a wall.
+    open(['viewer'], closingDetailFixture(), {
+      [PIPE_PATHS.closing(PIPE_ID.closing)]: failing(403, '/api/v1/closings'),
+    });
+    const refused = await screen.findByTestId('closing-unavailable');
+    expect(refused).toHaveTextContent('Closing: not visible to your role');
+    expect(refused).toHaveTextContent(
+      'Closing records come from the pipeline, which your role does not read.',
+    );
+    expect(document.body.textContent).not.toContain('information wall');
   });
 });

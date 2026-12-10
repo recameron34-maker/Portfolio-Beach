@@ -498,6 +498,13 @@ describe('change request queue', () => {
         'Change requests are for the deal team, operations, approvers and auditors',
       ),
     ).toBeInTheDocument();
+    // The roles are named once, in the title; the detail says what it means for this reader.
+    expect(
+      screen.getByText(
+        'Your role does not read this queue. Ask a platform administrator if you need access.',
+      ),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(' or approver or ');
     first.unmount();
     vi.restoreAllMocks();
     mockApi(routes(['operations'], { [LIST]: ok(changeRequestPageFixture([])) }));

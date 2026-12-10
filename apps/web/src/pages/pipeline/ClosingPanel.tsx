@@ -973,8 +973,8 @@ export function ClosingPanel({
   const q = useQuery(closingQuery(closingId));
   if (q.isPending) return <PageSkeleton tiles={3} rows={6} />;
   if (q.isError) {
-    const hidden =
-      q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 403);
+    // A wall answers 404, never 403: a 403 is the role, and says so.
+    const hidden = q.error instanceof ApiError && q.error.status === 404;
     return hidden ? (
       <ErrorState
         title="Closing not found or not visible to you"
@@ -985,6 +985,10 @@ export function ClosingPanel({
         card
         error={q.error}
         subject="This closing record"
+        forbidden={{
+          title: 'Closing: not visible to your role',
+          detail: 'Closing records come from the pipeline, which your role does not read.',
+        }}
         errorTitle="Closing record unavailable"
         testId="closing-unavailable"
       />
