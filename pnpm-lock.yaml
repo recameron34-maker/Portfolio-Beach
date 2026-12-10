@@ -261,6 +261,25 @@ importers:
 
   infra: {}
 
+  ops/runbooks:
+    dependencies:
+      '@pb/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@pb/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@pb/report-engine':
+        specifier: workspace:*
+        version: link:../../packages/report-engine
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@electric-sql/pglite@0.6.1)(@types/pg@8.23.1)(pg@8.23.1)
+    devDependencies:
+      '@pb/synthetic':
+        specifier: workspace:*
+        version: link:../../tools/synthetic
+
   packages/adapters:
     dependencies:
       '@pb/db':

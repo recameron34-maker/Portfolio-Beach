@@ -61,6 +61,7 @@ export default tseslint.config(
             'apps/*/*.config.ts',
             'tools/*/*.config.ts',
             'infra/*.config.ts',
+            'ops/*/*.config.ts',
           ],
         },
         tsconfigRootDir: import.meta.dirname,
