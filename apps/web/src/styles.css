@@ -1095,6 +1095,10 @@ p:last-child {
 .pb-table td.is-missing {
   color: var(--pb-muted-strong);
 }
+/* A line under a figure (its date, or why it is missing) sits under the figure, at the right. */
+.pb-table td.num > .pb-cell-sub {
+  justify-content: flex-end;
+}
 /* Totals sit in tfoot, under a stronger rule; a total's row header too, with no hairline under it. */
 .pb-table tfoot td,
 .pb-table tfoot th,

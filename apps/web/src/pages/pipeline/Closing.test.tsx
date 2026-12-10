@@ -178,7 +178,10 @@ describe('closing page', () => {
         .getAllByRole('listitem')
         .map((l) => l.textContent),
     ).toEqual(['Rate: 2%', 'Basis: committed capital']);
-    expect(termRows[1]).toHaveTextContent('MfnElected: YesDeadline: 2025-09-30-Draft-Confirm');
+    // A term read from no document says so in words, not with a bare placeholder.
+    expect(termRows[1]).toHaveTextContent(
+      'MfnElected: YesDeadline: 2025-09-30None recordedDraft-Confirm',
+    );
     expect(within(termRows[1]!).getByRole('button', { name: 'Confirm, Mfn' })).toBeEnabled();
     expect(within(terms).getByTestId('legal-term-form')).toBeInTheDocument();
     expect(document.body.textContent).not.toContain(String.fromCharCode(0x2014));
@@ -284,7 +287,12 @@ describe('closing page', () => {
     // The message is the page's own; the record it reports lands a moment later.
     expect(await within(record).findByText('Ops confirmed')).toHaveClass('pb-badge-good');
     expect(record).toHaveTextContent('Rowan Castellanos');
-    expect(record).toHaveTextContent('Aug 16, 2025 10:00:00 UTC');
+    // The day of the confirmation reads like every other date; the time is on the title.
+    expect(record).toHaveTextContent('Aug 16, 2025');
+    expect(record).not.toHaveTextContent('10:00:00');
+    expect(within(record).getByTitle('Aug 16, 2025 10:00:00 UTC')).toHaveTextContent(
+      'Aug 16, 2025',
+    );
     expect(screen.queryByTestId('closing-confirm')).toBeNull();
     expect(record).toHaveTextContent(
       'Confirmed by operations: the checklist and the allocations stay as confirmed. A close date change or a reopen returns the record to Open and needs confirmation again.',
@@ -581,8 +589,14 @@ describe('closing page', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Add field' }));
     await userEvent.type(within(form).getByLabelText('Field name 2'), 'suspension');
     await userEvent.type(within(form).getByLabelText('Field value 2'), 'investment period');
+    expect(
+      within(form).getByText("Copy the id from the document's page in the document hub."),
+    ).toBeInTheDocument();
     await userEvent.type(within(form).getByLabelText(/Source document \(optional\)/), 'nope');
     expect(add).toBeDisabled();
+    expect(
+      within(form).getByText('That is not a document id from the document hub.'),
+    ).toBeInTheDocument();
     await userEvent.clear(within(form).getByLabelText(/Source document \(optional\)/));
     await userEvent.type(
       within(form).getByLabelText(/Source document \(optional\)/),
@@ -616,9 +630,12 @@ describe('closing page', () => {
       'Needs operations or deal team',
     );
     expect(button('Confirm, Mfn')).toHaveAttribute('title', 'Needs deal team or operations');
-    expect(
-      within(screen.getByTestId('legal-term-form')).getByRole('button', { name: 'Add term' }),
-    ).toHaveAttribute('title', 'Needs deal team or operations');
+    const form = screen.getByTestId('legal-term-form');
+    const add = within(form).getByRole('button', { name: 'Add term' });
+    expect(add).toHaveAttribute('title', 'Needs deal team or operations');
+    // A touch screen shows no title: the reason is also in words beside the button.
+    const reason = within(form).getByText('Needs deal team or operations');
+    expect(add).toHaveAttribute('aria-describedby', reason.id);
     expect(screen.getByTestId('closing-confirm')).toHaveAttribute('title', 'Needs operations');
   });
 
