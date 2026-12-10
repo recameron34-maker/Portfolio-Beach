@@ -13,6 +13,7 @@ import { DECK_CUT_MARK, PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page.js
 import {
   CHANGED_CONTENT,
   CHANGED_LOCK,
+  CITED_CONTENT,
   FIXED_CONTENT,
   FIXED_LOCK,
   REALIZED_CHANGED,
@@ -27,6 +28,7 @@ import {
 } from './render.js';
 import type { PackageFile, StoredContent } from './render.js';
 import type { PositionSource, SnapshotSource } from './snapshot.js';
+import { packageStatisticCiter } from './statistics.js';
 import type { ReportTemplateFile } from './template.js';
 import type { Realization } from './words.js';
 
@@ -358,7 +360,21 @@ describe('version 2 of the summary deck: a realization box on each row of the po
     // The files a client the spec does not name becomes: the workbook, the documents and the deck.
     const spec = config('client_reports.json') as ClientReportSpecs;
     const listed = packageFilesFor(spec, TEMPLATES, source.clientName, source.basis);
-    const content = buildPackageContent(source, { notes: cite, files: listed, overrides });
+    // The statistic the documents among them cite, as the register cites it at the period end.
+    const [cited] = CITED_CONTENT.statistics;
+    if (cited === undefined) throw new Error('the fixture cites a statistic');
+    const statistics = packageStatisticCiter(
+      (name) => ({ ...cited, name }),
+      TEMPLATES,
+      source.basis,
+      listed,
+    );
+    const content = buildPackageContent(source, {
+      notes: cite,
+      files: listed,
+      overrides,
+      statistics,
+    });
     const made = files(content);
     const slide = (await layoutOf(made.find((f) => f.code === CODE)!.bytes)).slides[STATUS];
     // On record, overridden, and none on record: the missing placeholder, never a guess.

@@ -284,6 +284,7 @@ describe('seeding from the recordings', () => {
       overrides: [],
       submittedBy: null,
       files: [],
+      distributions: [],
       records: [],
     });
     resetPreviewState(state);

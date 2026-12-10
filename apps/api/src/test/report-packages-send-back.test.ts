@@ -5,7 +5,7 @@ import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb
 import { problemDetails, reportPackageDetail } from '@pb/contracts';
 import type { ReportPackageDetail } from '@pb/contracts';
 import type { SyntheticDataset } from '@pb/db';
-import { startHarness } from './harness.js';
+import { approveStatistic, startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 const BASE = '/api/v1/report-packages';
@@ -57,6 +57,8 @@ describe('reporting packages: send back with a reason', () => {
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     earlier = containingQuarterEnd(addMonths(prior, -3));
+    // The vehicle document cites a statistic of the register: one as of the oldest quarter here.
+    await approveStatistic(h, earlier);
     const [a, b] = h.dataset.users.find((u) => u.externalId === 'ir.one')?.clientIds ?? [];
     const c = h.dataset.users.find((u) => u.externalId === 'ir.two')?.clientIds[0];
     if (a === undefined || b === undefined || c === undefined) throw new Error('the seed clients');
@@ -363,7 +365,7 @@ describe('reporting packages: send back with a reason', () => {
     // Content as it was stored before names, notes, realizations and files (version 1),
     // written as the database owner.
     await h.runtime.db.exec(
-      `update rpt.package set content = (content - 'contentVersion' - 'names' - 'notes' - 'template' - 'files')
+      `update rpt.package set content = (content - 'contentVersion' - 'names' - 'notes' - 'statistics' - 'template' - 'files')
         || jsonb_build_object('lines', (select coalesce(jsonb_agg(l.line - 'realization' order by l.n), '[]'::jsonb)
           from jsonb_array_elements(content -> 'lines') with ordinality as l(line, n)))
         where id = '${old.id}'`,

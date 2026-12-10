@@ -48,6 +48,7 @@ describe('the report templates file at start', () => {
       ['weekly_workbook', 2, 'xlsx'],
       ['weekly_pdf', 2, 'pdf'],
       ['client_summary_deck', 2, 'pptx'],
+      ['vehicle_quarterly_document', 2, 'docx'],
     ]);
   });
 

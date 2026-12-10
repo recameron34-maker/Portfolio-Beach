@@ -47,18 +47,10 @@ import {
   versionOrigin,
 } from './disclosures.js';
 import type { DisclosureRights } from './disclosures.js';
+import { StatisticsSection } from './Statistics.js';
 import { WriteVersionForm } from './WriteVersion.js';
 import './disclosures.css';
 import './reporting.css';
-
-/**
- * What the page will hold besides the library, still to be built: the approved statistics (S29).
- * The distribution log is a card of a Released package (S30), and consents are held out of the
- * prototype (decision 0013), so neither is promised here.
- */
-const STILL_TO_COME = [
-  'The register of approved statistics: each value with its as-of date, source, approver and expiry.',
-];
 
 const STATUS_ID = 'disclosure-action-status';
 
@@ -66,11 +58,13 @@ const STATUS_ID = 'disclosure-action-status';
 const focusStatus = (): void => document.getElementById(STATUS_ID)?.focus();
 
 /**
- * The Disclosures tab (docs/04 M19, docs/18 section 20, decision 0031): the disclosure library,
- * each code with its versions newest first and each wording in full. Investor relations write a
- * new version as a Draft; an approver who did not write it approves it, and an approver retires
- * an Approved version with its last day. A reader is offered only what they may do, and every
- * refusal is shown in words in the page's one status region.
+ * The Disclosures tab (docs/04 M19, docs/18 sections 20 and 21, decision 0031): the disclosure
+ * library, each code with its versions newest first and each wording in full, then the approved
+ * statistics to their readers (Statistics.tsx). Investor relations write a new version as a
+ * Draft; an approver who did not write it approves it, and an approver retires an Approved
+ * version with its last day. A reader is offered only what they may do, and every refusal is
+ * shown in words in the page's one status region. The distribution log is a card of a Released
+ * package, and consents are held out of the prototype (decision 0013), so neither is here.
  */
 export function DisclosuresPage(): ReactNode {
   const me = useQuery(meQuery);
@@ -150,15 +144,7 @@ export function DisclosuresPage(): ReactNode {
           />
         ))
       )}
-      <Card testId="disclosures-to-come">
-        <SectionHeader>Still to come</SectionHeader>
-        <p className="pb-disclosures-lead">This page will also hold:</p>
-        <ul className="pb-list pb-disclosures-list">
-          {STILL_TO_COME.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      </Card>
+      <StatisticsSection me={me.data} log={log} focusStatus={focusStatus} />
       {retiring === null ? null : (
         <RetireDialog
           version={retiring}

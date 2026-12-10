@@ -163,8 +163,8 @@ export function extractionSchemas(): ExtractionSchemas {
 }
 
 let styleCache: HighlightStyle | null = null;
-/** The highlights block of config/style.json as the validator reads it. */
-function highlightStyle(): HighlightStyle {
+/** The highlights block of config/style.json as the validator reads it (and the disclosure library). */
+export function highlightStyle(): HighlightStyle {
   return (styleCache ??= highlightStyleFrom(styleJson));
 }
 

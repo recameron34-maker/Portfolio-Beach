@@ -7,7 +7,7 @@ import { withUserContext } from '@pb/db';
 import type { SyntheticDataset } from '@pb/db';
 import { packagePreparers } from '@pb/synthetic';
 import { PACKAGE_POSITIONS_PROBLEM, PACKAGE_POSITIONS_UNREAD } from '@pb/workflows';
-import { startHarness } from './harness.js';
+import { approveStatistic, startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 const BASE = '/api/v1/report-packages';
@@ -52,6 +52,8 @@ describe('reporting packages: every position or no package', () => {
     h = await startHarness({ extraUsers });
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
+    // The vehicle document cites a statistic of the register: one as of the oldest quarter here.
+    await approveStatistic(h, '2024-06-30');
     const wall = h.dataset.walls[0];
     const investment = h.dataset.investments.find((i) => i.id === wall?.records[0]?.entityId);
     if (wall === undefined || investment === undefined) throw new Error('the seed holds no wall');

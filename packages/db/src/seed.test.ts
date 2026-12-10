@@ -339,6 +339,7 @@ function controlsDataset(): ParsedSyntheticDataset {
     contacts: [],
     captureOptins: [],
     interactions: [],
+    approvedStatistics: [],
   };
 }
 
@@ -947,5 +948,90 @@ describe('the seed loader and company aliases (migration 0010, docs/03 section 5
       ),
       /unique|duplicate key/,
     );
+  });
+});
+
+describe('the seed loader and the approved statistics register (migration 0037)', () => {
+  type SeedStatistic = ParsedSyntheticDataset['approvedStatistics'][number];
+  const IR = '10000000-0000-4000-8000-000000000005';
+  const statistic: SeedStatistic = {
+    id: 'f3000000-0000-4000-8000-000000000001',
+    name: 'co_investments_completed',
+    queryCode: 'co_investments_completed_v1',
+    value: '1',
+    unit: 'count',
+    asOf: '2024-03-31',
+    expiresAt: '2029-06-30',
+    state: 'Approved',
+    proposedBy: IR,
+    proposedAt: '2024-04-10T12:00:00Z',
+    approverId: HEAD,
+    approvedAt: '2024-04-12T10:00:00Z',
+  };
+  const withStatistics = (statistics: SeedStatistic[]): ParsedSyntheticDataset => {
+    const base = controlsDataset();
+    return {
+      ...base,
+      users: [
+        ...base.users,
+        {
+          id: IR,
+          externalId: 'ir.one',
+          displayName: 'Ir One',
+          email: 'ir.one@portfolio-beach.example',
+          roles: ['investor_relations'],
+          clientIds: [],
+        },
+      ],
+      approvedStatistics: statistics,
+    };
+  };
+
+  it('accepts a dataset made before the register and reads it as none', () => {
+    const legacy: Record<string, unknown> = { ...controlsDataset() };
+    delete legacy.approvedStatistics;
+    expect(syntheticDatasetSchema.parse(legacy).approvedStatistics).toEqual([]);
+  });
+
+  it('refuses a statistic with a value that is not a decimal, or with no approver while Approved', () => {
+    const parse = (over: Partial<SeedStatistic>): boolean =>
+      syntheticDatasetSchema.safeParse(withStatistics([{ ...statistic, ...over }])).success;
+    expect(parse({})).toBe(true);
+    expect(parse({ value: 'seven' })).toBe(false);
+    expect(parse({ asOf: '31 March 2024' })).toBe(false);
+    expect(parse({ state: 'Proposed', approverId: null, approvedAt: null })).toBe(true);
+    expect(parse({ approverId: null, approvedAt: null })).toBe(false);
+    expect(parse({ state: 'Draft' as SeedStatistic['state'] })).toBe(false);
+  });
+
+  it('loads an Approved statistic as it stands, and a second load adds nothing', async () => {
+    const handle = await createTestDb();
+    try {
+      await loadSyntheticDataset(handle, withStatistics([statistic]));
+      const counts = await loadSyntheticDataset(handle, withStatistics([statistic]));
+      expect(counts.approvedStatistics).toBe(1);
+      const rows = await handle.query<Record<string, unknown>>(
+        `select name, query_code, value::text as value, unit, as_of::text as as_of,
+           expires_at::text as expires_at, state::text as state, proposed_by, approver_id,
+           approved_at is not null as approved
+         from rpt.approved_statistic`,
+      );
+      expect(rows).toEqual([
+        {
+          name: 'co_investments_completed',
+          query_code: 'co_investments_completed_v1',
+          value: '1',
+          unit: 'count',
+          as_of: '2024-03-31',
+          expires_at: '2029-06-30',
+          state: 'Approved',
+          proposed_by: IR,
+          approver_id: HEAD,
+          approved: true,
+        },
+      ]);
+    } finally {
+      await handle.close();
+    }
   });
 });

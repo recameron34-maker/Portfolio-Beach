@@ -10,6 +10,7 @@ import { parseBrandColors } from './deck-page.js';
 import {
   CHANGED_CONTENT,
   CHANGED_LOCK,
+  CITED_CONTENT,
   FIXED_CONTENT,
   FIXED_LOCK,
   REALIZED_CONTENT,
@@ -30,7 +31,7 @@ import {
   renderSettingsOf,
   reviewLockOf,
 } from './render.js';
-import type { PackageFileRenderer, RenderedFile, StoredContent } from './render.js';
+import type { PackageFile, PackageFileRenderer, RenderedFile, StoredContent } from './render.js';
 import type { ReportTemplateFile } from './template.js';
 
 /*
@@ -96,27 +97,152 @@ describe('the file of a package', () => {
     expect(once.mediaType).toBe(XLSX_MEDIA_TYPE);
   });
 
-  it('a content of the earlier version still renders byte for byte: version 2, whose notes carry no version', () => {
-    const versionTwo: StoredContent = {
-      ...FIXED_CONTENT,
+  it('a content of each earlier version still renders byte for byte: versions 2 and 3, whose files cite no statistic', () => {
+    /** A content as version 2 stored it: no note names the version of its library. */
+    const versionTwo = (content: StoredContent): StoredContent => ({
+      ...content,
       contentVersion: 2,
-      notes: FIXED_CONTENT.notes.map(({ code, text }) => ({ code, text })),
-    };
+      notes: (content.notes ?? []).map(({ code, text }) => ({ code, text })),
+    });
     expect(FIXED_CONTENT.contentVersion).toBe(3);
-    // The file on record was made from version 2: it is made again to the byte.
-    expect(sha256(file(versionTwo).bytes)).toBe(snapshot('sha256').trim());
-    // Every file of the package, each the same bytes as the file of the same content at version 3.
+    expect(CHANGED_CONTENT.contentVersion).toBe(3);
+    // Each file these contents became before version 5: its template and version, its
+    // vehicle, its name and its hash, recorded from the engine before the statistic was added.
+    const fixed = [
+      [
+        'client_quarterly_workbook',
+        1,
+        null,
+        '2025-q2-gross-v1.xlsx',
+        'd53c92cb8b8e1e9f2ec01b4107340375470db200c5410ba711a976ac0d06e35a',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '1',
+        '2025-q2-gross-v1-vehicle-1.docx',
+        'f77f79b6dfe95f4f033f60f89adcb10cfa3a75f17e379727f96e8471a6b747d0',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '2',
+        '2025-q2-gross-v1-vehicle-2.docx',
+        '4c543931d30176cbcd1336bfdcec25ac62d12930d2685fa828282cf77006f979',
+      ],
+      [
+        'client_summary_deck',
+        1,
+        null,
+        '2025-q2-gross-v1.pptx',
+        '514827fbff2ea9f3045d68740dae9a0412d0597844ff5205f5df6af8ad9f811a',
+      ],
+    ];
+    const changed = [
+      [
+        'client_quarterly_workbook',
+        1,
+        null,
+        '2025-q3-gross-v2.xlsx',
+        '658396fee57316aaa6351a5977e389d9a3c4a4ba512a880653e7c71e73cdf193',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '1',
+        '2025-q3-gross-v2-vehicle-1.docx',
+        'b1d67004dc370ca1752fbcfb8bd96ed8ce39ec4f054daf6641a92f6a93d66b17',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '2',
+        '2025-q3-gross-v2-vehicle-2.docx',
+        'e12d9af905402f819e26bac078f0f83ed8eb0f9c3ed7b0f20983abe89ac56ca8',
+      ],
+      [
+        'client_summary_deck',
+        1,
+        null,
+        '2025-q3-gross-v2.pptx',
+        'b0cf4d82500c315bdb77ea31cb14872ae189821e28fb5556746bd3bdd5840db0',
+      ],
+    ];
+    const review = [
+      [
+        'client_quarterly_workbook',
+        1,
+        null,
+        '2025-q2-gross-v3-review.xlsx',
+        '3ac7ca482fdb9f607d1e06f6113e9ae40d91e709ca94e30e885ca2756d518598',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '1',
+        '2025-q2-gross-v3-vehicle-1-review.docx',
+        '383d69e5248e80a8058298d47e2f59468bcc0c8bb60e9ae4f392d8a1cc1d1d1d',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '2',
+        '2025-q2-gross-v3-vehicle-2-review.docx',
+        'ac76c9b127c676d56b03fc17327c24b7cfcf8fb4b4939c9c9ba237ff9fc7339a',
+      ],
+      [
+        'client_summary_deck',
+        1,
+        null,
+        '2025-q2-gross-v3-review.pptx',
+        'eac5da9601338cc2b65f7a8f52ff5c087af15272995e1fbe74bd5cfe9e3e937a',
+      ],
+    ];
     const all = packageFilesRenderer({ maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND });
-    const listed = (content: StoredContent): [string, string][] => {
-      const files = all(content, TEMPLATES, FIXED_LOCK);
+    const made = (content: StoredContent, lock: FileLock): unknown[][] => {
+      const files = all(content, TEMPLATES, lock);
       if ('refused' in files) throw new Error(`refused: ${files.refused}`);
-      return files.map((f) => [f.fileName, sha256(f.bytes)]);
+      return files.map((f) => [
+        f.code,
+        f.templateVersion,
+        f.vehicleRef,
+        f.fileName,
+        sha256(f.bytes),
+      ]);
     };
-    const two = listed(versionTwo);
-    expect(two.length).toBeGreaterThan(1);
-    expect(two).toEqual(listed(FIXED_CONTENT));
+    for (const version of [versionTwo, (content: StoredContent) => content]) {
+      expect(made(version(FIXED_CONTENT), FIXED_LOCK)).toEqual(fixed);
+      expect(made(version(CHANGED_CONTENT), CHANGED_LOCK)).toEqual(changed);
+      expect(made(version(FIXED_CONTENT), reviewLockOf(3))).toEqual(review);
+    }
+    expect(sha256(file(versionTwo(FIXED_CONTENT)).bytes)).toBe(snapshot('sha256').trim());
     // A version this engine never wrote is not read.
-    expect(refusal({ ...FIXED_CONTENT, contentVersion: 5 })).toBe('content_before_files');
+    expect(refusal({ ...FIXED_CONTENT, contentVersion: 6 })).toBe('content_before_files');
+  });
+
+  it('a content of version 5 is the same workbook and deck as version 4, and each vehicle has the document that cites the statistic', () => {
+    const all = packageFilesRenderer({ maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND });
+    const files = all(CITED_CONTENT, TEMPLATES, FIXED_LOCK);
+    if ('refused' in files) throw new Error(`refused: ${files.refused}`);
+    const fixed = all(FIXED_CONTENT, TEMPLATES, FIXED_LOCK);
+    if ('refused' in fixed) throw new Error(`refused: ${fixed.refused}`);
+    const realized = all(REALIZED_CONTENT, TEMPLATES, FIXED_LOCK);
+    if ('refused' in realized) throw new Error(`refused: ${realized.refused}`);
+    expect(files.map((f) => [f.code, f.templateVersion, f.vehicleRef])).toEqual([
+      ['client_quarterly_workbook', 1, null],
+      ['vehicle_quarterly_document', 2, '1'],
+      ['vehicle_quarterly_document', 2, '2'],
+      ['client_summary_deck', 2, null],
+    ]);
+    // The workbook and the deck print no statistic: the same bytes as the content of version 4,
+    // and the workbook, which prints no realization either, the same as version 3's.
+    const byCode = (list: PackageFile[], code: string) =>
+      list.filter((f) => f.code === code).map((f) => sha256(f.bytes));
+    for (const code of ['client_quarterly_workbook', 'client_summary_deck'])
+      expect(byCode(files, code)).toEqual(byCode(realized, code));
+    expect(byCode(files, 'client_quarterly_workbook')).toEqual(
+      byCode(fixed, 'client_quarterly_workbook'),
+    );
   });
 
   it('geometry snapshot: the layout read back equals the snapshot of version 1', async () => {
@@ -473,7 +599,7 @@ describe("the files a client's package becomes (decision 0031 D24, S25 decisions
   const GAMMA = 'Client Gamma Insurance';
   const ALPHA = 'Client Alpha Pension';
   const WORKBOOK = { code: 'client_quarterly_workbook', version: 1 };
-  const DOCUMENT = { code: 'vehicle_quarterly_document', version: 1 };
+  const DOCUMENT = { code: 'vehicle_quarterly_document', version: 2 };
   const DECK = { code: 'client_summary_deck', version: 2 };
   const renderAll = packageFilesRenderer({ maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND });
   /** Each file an approval makes of a content: its template, version and vehicle, and its hash. */
@@ -482,10 +608,10 @@ describe("the files a client's package becomes (decision 0031 D24, S25 decisions
     if ('refused' in files) throw new Error(`refused: ${files.refused}`);
     return files.map((f) => [f.code, f.templateVersion, f.vehicleRef, sha256(f.bytes)]);
   };
-  /** The fixture of version 4 as generation records it for a client's gross package. */
+  /** The fixture of version 5 as generation records it for a client's gross package. */
   const generated = (client: string, templates: ReportTemplateFile = TEMPLATES): StoredContent => {
     const files = packageFilesFor(SPEC, templates, client, 'gross');
-    return { ...REALIZED_CONTENT, files, template: files[0] ?? null };
+    return { ...CITED_CONTENT, files, template: files[0] ?? null };
   };
 
   it("a client's package becomes the files its spec lists for its basis", () => {
@@ -496,8 +622,8 @@ describe("the files a client's package becomes (decision 0031 D24, S25 decisions
     const every = made(generated(ALPHA));
     expect(every.map(([code, version, vehicle]) => [code, version, vehicle])).toEqual([
       [WORKBOOK.code, 1, null],
-      [DOCUMENT.code, 1, '1'],
-      [DOCUMENT.code, 1, '2'],
+      [DOCUMENT.code, 2, '1'],
+      [DOCUMENT.code, 2, '2'],
       [DECK.code, 2, null],
     ]);
     // The smaller set is the same files, byte for byte, and only those.

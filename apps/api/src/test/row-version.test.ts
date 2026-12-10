@@ -9,6 +9,7 @@ import {
   disclosureLibrary,
   problemDetails,
   rowVersionEtag,
+  statisticRegister,
 } from '@pb/contracts';
 import type { RouteDefinition } from '@pb/contracts';
 import type { AppRole } from '@pb/db';
@@ -112,6 +113,7 @@ const VALID_BODY: Readonly<Record<string, object>> = {
   'DELETE /api/v1/report-packages/{id}/overrides/{elementId}': {
     reason: 'The buyer walked away from the sale',
   },
+  'POST /api/v1/approved-statistics/{id}/commands': { command: 'approve' },
 };
 
 /**
@@ -265,6 +267,11 @@ describe('the routes the contract marks ifMatch', () => {
       table: 'rpt.disclosure',
       rows: (body) => disclosureLibrary.parse(body).codes.flatMap((c) => c.versions),
     },
+    statistic: {
+      path: '/api/v1/approved-statistics',
+      table: 'rpt.approved_statistic',
+      rows: (body) => statisticRegister.parse(body).statistics,
+    },
   };
 
   it('tag the record they guard: its read answers the row version as the ETag a command may carry back', async () => {
@@ -322,7 +329,7 @@ describe('the routes the contract marks ifMatch', () => {
       const text = readFileSync(`${src}/${file}`, 'utf8');
       if (!text.includes('ifMatchVersions(')) continue;
       const answers = text.match(
-        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion)> \{/g,
+        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion|ApprovedStatistic)> \{/g,
       );
       expect(text.split('withEtag(').length - 1, file).toBe(answers?.length ?? 0);
     }

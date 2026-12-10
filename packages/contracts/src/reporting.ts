@@ -96,11 +96,12 @@ const reportPackageContentFields = z.object({
    * From version 2 (decision 0031, D5) the content carries every word a file prints, written at
    * generation and never read from a live record after: the names below and the sentences of
    * the notes the package cites. Version 3 (Group E) adds to each note the version of the
-   * disclosure library it was cited at, and version 4 (S24, S25) to each line its realization
-   * and to the content the files the package becomes. Content stored before version 2 has none
-   * of the three and is version 1 (contentVersionOf); each is read as it is, never rewritten.
+   * disclosure library it was cited at, version 4 (S24, S25) to each line its realization and
+   * to the content the files the package becomes, and version 5 (Group E, S29) the approved
+   * statistics the package cites. Content stored before version 2 has none of these and is
+   * version 1 (contentVersionOf); each is read as it is, never rewritten.
    */
-  contentVersion: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
+  contentVersion: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).optional(),
   names: z
     .object({
       client: z.string(),
@@ -136,13 +137,30 @@ const reportPackageContentFields = z.object({
    * package. An earlier version records none and becomes the files it became before.
    */
   files: z.array(reportContentFile).optional(),
+  /**
+   * From version 5 (decision 0031, As built: Group E, decision 4): each approved statistic the
+   * package's files cite, as it was cited at generation, by id, name, value, unit, as-of date and
+   * expiry; an empty list when they cite none. Absent before version 5.
+   */
+  statistics: z
+    .array(
+      z.object({
+        id: s.uuid,
+        name: z.string(),
+        value: s.decimalString,
+        unit: z.string(),
+        asOf: s.isoDate,
+        expiresAt: s.isoDate,
+      }),
+    )
+    .optional(),
 });
 
 /**
  * The snapshot a package shows (QaSnapshot of @pb/report-engine), stored on the package. A note
- * names the version of the library it was cited at from content version 3 on, and a line its
- * realization and the content its files from version 4 on; content of an earlier version
- * carries none of them.
+ * names the version of the library it was cited at from content version 3 on, a line its
+ * realization and the content its files from version 4 on, and the content the statistics it
+ * cites from version 5 on; content of an earlier version carries none of them.
  */
 export const reportPackageContent = reportPackageContentFields.superRefine((content, ctx) => {
   const version = content.contentVersion ?? 1;
@@ -163,16 +181,25 @@ export const reportPackageContent = reportPackageContentFields.superRefine((cont
         code: 'custom',
         path: ['lines', i, 'realization'],
         message: realized
-          ? 'A line of content version 4 records its realization, or null for none'
-          : 'Only a line of content version 4 records a realization',
+          ? 'A line of content version 4 or later records its realization, or null for none'
+          : 'Only a line of content version 4 or later records a realization',
       });
   if ((content.files !== undefined) !== realized)
     ctx.addIssue({
       code: 'custom',
       path: ['files'],
       message: realized
-        ? 'Content of version 4 records the files the package becomes, or none'
-        : 'Only content of version 4 records the files the package becomes',
+        ? 'Content of version 4 or later records the files the package becomes, or none'
+        : 'Only content of version 4 or later records the files the package becomes',
+    });
+  if ((content.statistics !== undefined) !== version >= 5)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['statistics'],
+      message:
+        version >= 5
+          ? 'Content of version 5 records the statistics it cites, if only as an empty list'
+          : 'Only content of version 5 or later records statistics',
     });
 });
 export type ReportPackageContent = z.infer<typeof reportPackageContent>;
@@ -180,7 +207,7 @@ export type ReportPackageContent = z.infer<typeof reportPackageContent>;
 /** The version of a stored content: 1 when it names none (content from before names and notes). */
 export function contentVersionOf(
   content: Pick<ReportPackageContent, 'contentVersion'>,
-): 1 | 2 | 3 | 4 {
+): 1 | 2 | 3 | 4 | 5 {
   return content.contentVersion ?? 1;
 }
 
@@ -373,6 +400,47 @@ export const reportFileBytes = z
   .instanceof(Uint8Array)
   .meta({ contentMediaType: WORKBOOK_MEDIA_TYPE });
 
+/**
+ * A person's record that a kept file of a Released package was sent to someone on a day
+ * (rpt.distribution_log, decision 0031 D27): the file by its template code and vehicle, its
+ * format and name, the package's version and the file's SHA-256 as the record keeps them, who it
+ * was sent to as the recorder wrote it (personal data, never in an event or a log line), the day,
+ * a note, and who recorded it and when. The product sends nothing.
+ */
+export const reportPackageDistribution = z
+  .object({
+    id: s.uuid,
+    code: z.string(),
+    vehicleRef: reportFileVehicleRef.nullable(),
+    format: s.reportFile.shape.format,
+    fileName: z.string(),
+    version: z.number().int(),
+    sha256: s.reportFile.shape.sha256,
+    recipient: z.string(),
+    sentOn: s.isoDate,
+    note: z.string().nullable(),
+    recordedBy: s.person,
+    recordedAt: z.string(),
+  })
+  .strict();
+export type ReportPackageDistribution = z.infer<typeof reportPackageDistribution>;
+
+/**
+ * Recording a distribution: the file sent, named as its file route names it (the template's code
+ * and, for a file of one vehicle, the vehicle's place), who it was sent to, the day and a note.
+ * The server takes the package's version and the file's hash from the records, never from here.
+ */
+export const reportDistributionBody = z
+  .object({
+    code: s.filterText,
+    vehicle: reportFileVehicleRef.optional(),
+    recipient: s.trimmedText(120).min(1),
+    sentOn: s.isoDate,
+    note: s.trimmedText(500).min(1).optional(),
+  })
+  .strict();
+export type ReportDistributionBody = z.infer<typeof reportDistributionBody>;
+
 export const reportPackageDetail = reportPackageRow.extend({
   correctionReason: z.string().nullable(),
   /** SHA-256 of the approved content, hex. */
@@ -390,6 +458,8 @@ export const reportPackageDetail = reportPackageRow.extend({
   overrides: z.array(reportPackageOverride),
   /** The files of the package's approval, by code and then by vehicle; none before it is Approved. */
   files: z.array(reportPackageFile),
+  /** Who was sent which file of a Released package and when, in the order they were sent; none before it is Released. */
+  distributions: z.array(reportPackageDistribution),
   /** Why the package has no file and can have none as it stands; null when it has or may have one. */
   fileRefusal: reportFileRefusal.nullable(),
   /** The files the package will have at approval, each with a review copy: at QA passed and In review only, by code and then by vehicle. */

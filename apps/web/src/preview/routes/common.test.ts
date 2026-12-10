@@ -69,6 +69,7 @@ describe('staleIfMatch (docs/17 section 3)', () => {
       'DELETE /api/v1/report-packages/{id}/overrides/{elementId}',
       'PATCH /api/v1/underwriting-cases/{id}',
       'PATCH /api/v1/valuations/{id}',
+      'POST /api/v1/approved-statistics/{id}/commands',
       'POST /api/v1/capital-notices/{id}/commands',
       'POST /api/v1/change-requests/{id}/commands',
       'POST /api/v1/closings/{id}/commands',

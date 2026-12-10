@@ -82,13 +82,15 @@ describe.each([
   ['default', full],
 ] as const)('the underwritten base cases, %s profile (docs/14 section 12)', (profile, d) => {
   it('moved no existing value: without them the dataset is byte for byte what it was before', () => {
-    // The arrays added after the base cases (contacts, opt-ins and interactions) are set aside
-    // too: they came from a stream of their own and moved nothing either.
+    // The arrays added after the base cases (contacts, opt-ins and interactions, and the
+    // approved statistic of decision 0031 S29) are set aside too: they came from a stream of
+    // their own and moved nothing either.
     const {
       underwritingCases: _cases,
       contacts: _contacts,
       captureOptins: _optins,
       interactions: _interactions,
+      approvedStatistics: _statistics,
       scenarios,
       ...rest
     } = d;

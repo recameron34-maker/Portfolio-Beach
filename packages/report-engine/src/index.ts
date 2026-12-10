@@ -69,13 +69,17 @@ export type {
   ClientReportSpecs,
   ContentFile,
   ContentSettings,
+  ContentStatistic,
   LiveOverride,
   NoteCitation,
   PackageContent,
   PackageLine,
   PackageNoteCiter,
   PackageNoteCode,
+  PackageStatisticCiter,
 } from './content.js';
+export { packageStatisticCiter, packageStatisticNames } from './statistics.js';
+export type { RegisterCiter } from './statistics.js';
 export {
   WEEKLY_NOTE_LIBRARY_CODES,
   confirmPackageNotes,
@@ -97,6 +101,7 @@ export {
   TEMPLATE_TOKENS,
   isTemplateToken,
   lintTemplates,
+  statisticsOf,
   templateContentOf,
   templateContentVersion,
   templateKey,
@@ -104,6 +109,7 @@ export {
 export type {
   ReportTemplate,
   ReportTemplateFile,
+  StatisticToken,
   TemplateBlock,
   TemplateContent,
   TemplateColumn,
