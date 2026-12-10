@@ -233,6 +233,12 @@ export const READ_MATRIX: Record<string, Row> = {
   // approvers alone: six seeded images, the retirement and the two inserts.
   'rpt.disclosure': row(7, 7, 7, 8, 8, 7, 7, 7, 7),
   'rpt.disclosure_history': row(0, 0, 8, 9, 0, 0, 8, 0, 0),
+  // The approved statistics register (migration 0037, decision 0031 S29, SEC-5.6): read by
+  // investor relations, who propose, approvers, who approve and withdraw, operations and the
+  // auditor; by nobody else, the system actor neither. Three fixture statistics, one Approved,
+  // one Proposed and one Withdrawn. The history reads like every history table: the three inserts.
+  'rpt.approved_statistic': row(0, 0, 3, 3, 3, 0, 3, 0, 0),
+  'rpt.approved_statistic_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
 };
 
 /** The clients the count is asked about, in order: Alpha and Beta, committed to the vehicle, and Delta, committed to nothing. */
@@ -1052,6 +1058,50 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'delete a disclosure version',
     sql: `delete from rpt.disclosure where id = '${ids.disclosureClassificationDraft}'`,
+    allowed: [],
+  },
+  // The approved statistics register (migration 0037, docs/18 section 21, SEC-5.6, SEC-9.1).
+  // Investor relations propose a statistic in their own name; an approver who did not propose it
+  // approves it, or withdraws a Proposed or Approved one with a reason, in their own name. Nobody
+  // writes one in another state, changes a figure, moves a Withdrawn one or deletes one.
+  {
+    name: 'propose a statistic in their own name',
+    sql: `insert into rpt.approved_statistic (name, query_code, value, unit, as_of, expires_at, proposed_by, proposed_at) values ('co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-09-30', '2030-09-30', pb.current_user_id(), now())`,
+    allowed: ['investor_relations(A)'],
+  },
+  {
+    name: "propose a statistic in the approver's name",
+    sql: `insert into rpt.approved_statistic (name, query_code, value, unit, as_of, expires_at, proposed_by, proposed_at) values ('co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-09-30', '2030-09-30', '10000000-0000-4000-8000-000000000004', now())`,
+    allowed: [],
+  },
+  {
+    name: 'write an Approved statistic',
+    sql: `insert into rpt.approved_statistic (name, query_code, value, unit, as_of, expires_at, state, proposed_by, proposed_at, approver_id, approved_at) values ('co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-09-30', '2030-09-30', 'Approved', pb.current_user_id(), now(), '10000000-0000-4000-8000-000000000004', now())`,
+    allowed: [],
+  },
+  {
+    name: 'approve the Proposed statistic in their own name',
+    sql: `update rpt.approved_statistic set state = 'Approved', approver_id = pb.current_user_id(), approved_at = now() where id = '${ids.statisticProposed}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'withdraw the Approved statistic with a reason',
+    sql: `update rpt.approved_statistic set state = 'Withdrawn', withdrawn_by = pb.current_user_id(), withdrawn_at = now(), withdraw_reason = 'The count was read before a late entry.' where id = '${ids.statisticApproved}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'change the value of a statistic',
+    sql: `update rpt.approved_statistic set value = 2 where id = '${ids.statisticApproved}'`,
+    allowed: [],
+  },
+  {
+    name: 'move a Withdrawn statistic',
+    sql: `update rpt.approved_statistic set state = 'Approved', withdrawn_by = null, withdrawn_at = null, withdraw_reason = null, approver_id = pb.current_user_id(), approved_at = now() where id = '${ids.statisticWithdrawn}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a statistic',
+    sql: `delete from rpt.approved_statistic where id = '${ids.statisticProposed}'`,
     allowed: [],
   },
 ];

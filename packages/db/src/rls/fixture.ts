@@ -217,6 +217,13 @@ export const ids = {
   // approver from the next day, and a Draft of version 2 of classification.
   disclosureBasisGrossV2: 'f1000000-0000-4000-8000-000000000001',
   disclosureClassificationDraft: 'f1000000-0000-4000-8000-000000000002',
+  // The approved statistics register (migration 0037, decision 0031 S29), each statistic
+  // proposed by investor relations: one approved by the approver as of the end of March 2024,
+  // one still Proposed as of the end of June 2024 and one withdrawn by the approver as of the
+  // end of December 2023. Each counts the one co-investment on no wall.
+  statisticApproved: 'f2000000-0000-4000-8000-000000000001',
+  statisticProposed: 'f2000000-0000-4000-8000-000000000002',
+  statisticWithdrawn: 'f2000000-0000-4000-8000-000000000003',
 } as const;
 
 /** What a package note may be cited for, as the reference wording of a package note says. */
@@ -675,5 +682,13 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into rpt.disclosure (id, code, version, text, effective_from, applies_to, state, written_by, approved_by, approved_at) values
       ('${ids.disclosureBasisGrossV2}', 'basis_gross', 2, 'These figures are gross of management fees and carried interest.', '2024-07-01', '{"reports": ["package"], "bases": ["gross"], "formats": ["xlsx", "docx", "pptx"]}', 'Approved', '${u.investorRelationsA}', '${u.approver}', '2024-06-20T10:00:00Z'),
       ('${ids.disclosureClassificationDraft}', 'classification', 2, 'Highly Confidential: client data, prepared only for the client named in this package.', '2024-07-01', '${PACKAGE_NOTE_SCOPE}', 'Draft', '${u.investorRelationsA}', null, null);
+  `);
+  // The approved statistics register (migration 0037): an Approved, a Proposed and a Withdrawn
+  // statistic, each proposed by investor relations.
+  await handle.exec(`
+    insert into rpt.approved_statistic (id, name, query_code, value, unit, as_of, expires_at, state, proposed_by, proposed_at, approver_id, approved_at, withdrawn_by, withdrawn_at, withdraw_reason) values
+      ('${ids.statisticApproved}', 'co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-03-31', '2030-03-31', 'Approved', '${u.investorRelationsA}', '2024-04-10T12:00:00Z', '${u.approver}', '2024-04-11T15:00:00Z', null, null, null),
+      ('${ids.statisticProposed}', 'co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-06-30', '2030-06-30', 'Proposed', '${u.investorRelationsA}', '2024-07-10T12:00:00Z', null, null, null, null, null),
+      ('${ids.statisticWithdrawn}', 'co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2023-12-31', '2024-12-31', 'Withdrawn', '${u.investorRelationsA}', '2024-01-10T12:00:00Z', null, null, '${u.approver}', '2024-01-12T09:00:00Z', 'The expiry was set a year too short.');
   `);
 }

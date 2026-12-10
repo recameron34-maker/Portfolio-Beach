@@ -3,6 +3,7 @@ import {
   date,
   integer,
   jsonb,
+  numeric,
   pgSchema,
   text,
   timestamp,
@@ -26,6 +27,8 @@ export const packageBasis = rpt.enum('package_basis', ['gross', 'net']);
 export const packageLabel = rpt.enum('package_label', ['preliminary', 'final']);
 /** docs/18 section 20. */
 export const disclosureState = rpt.enum('disclosure_state', ['Draft', 'Approved', 'Retired']);
+/** docs/18 section 21. */
+export const statisticState = rpt.enum('statistic_state', ['Proposed', 'Approved', 'Withdrawn']);
 
 /**
  * One client report for one period and basis (docs/04 M14, migration 0019). Prepared by one
@@ -162,5 +165,35 @@ export const disclosure = rpt.table('disclosure', {
   writtenBy: uuid('written_by'),
   approvedBy: uuid('approved_by'),
   approvedAt: timestamp('approved_at', { withTimezone: true }),
+  ...standardColumns,
+});
+
+/**
+ * One statistic of the approved statistics register (migration 0037, docs/18 section 21, decision
+ * 0031 S29): a statistic of the closed register in @pb/contracts, with the value its rule gave at
+ * a quarter end, computed when investor relations proposed it; approved by an approver who did
+ * not propose it, or withdrawn by an approver with a reason. Its figure never changes; never
+ * deleted.
+ */
+export const approvedStatistic = rpt.table('approved_statistic', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  /** The code of the register's rule that computed the value, with its version. */
+  queryCode: text('query_code').notNull(),
+  /** A decimal string. */
+  value: numeric('value').notNull(),
+  unit: text('unit').notNull(),
+  /** The quarter end the value was computed at. */
+  asOf: date('as_of').notNull(),
+  /** The last day a document may cite it. */
+  expiresAt: date('expires_at').notNull(),
+  state: statisticState('state').notNull().default('Proposed'),
+  proposedBy: uuid('proposed_by').notNull(),
+  proposedAt: timestamp('proposed_at', { withTimezone: true }).notNull(),
+  approverId: uuid('approver_id'),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  withdrawnBy: uuid('withdrawn_by'),
+  withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+  withdrawReason: text('withdraw_reason'),
   ...standardColumns,
 });

@@ -268,6 +268,20 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       approved_by: 'confidential_personal',
     },
   },
+  // The approved statistics register (migration 0037, SEC-2.1): a number about the firm, counted
+  // over the positions on no wall, with no client, company or position in it; printed in client
+  // documents once approved, but the same columns hold proposals and withdrawn figures, so they
+  // take the class of the firm's internal records. Who proposed, approved and withdrew a
+  // statistic is personal; the reason for a withdrawal is the firm's own note.
+  'rpt.approved_statistic': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: {
+      proposed_by: 'confidential_personal',
+      approver_id: 'confidential_personal',
+      withdrawn_by: 'confidential_personal',
+    },
+  },
   // The kept file of an approved package (migration 0028, SEC-2.1): its bytes are the client's
   // report, and its name tells the period and the basis; how the file was made and the hashes
   // that identify it say nothing about a client, as the package's own workflow columns. The

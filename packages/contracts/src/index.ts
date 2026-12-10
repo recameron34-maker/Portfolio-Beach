@@ -18,6 +18,7 @@ export * from './idempotency.js';
 export * from './connections.js';
 export * from './clearance.js';
 export * from './pacing.js';
+export * from './statistics.js';
 export {
   routePathMatcher,
   DECK_MEDIA_TYPE,
