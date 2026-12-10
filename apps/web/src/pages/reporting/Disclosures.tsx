@@ -12,6 +12,7 @@ import {
   Field as FluentField,
   Input,
 } from '@fluentui/react-components';
+import { Add16Regular } from '@fluentui/react-icons';
 import type { DisclosureVersion } from '@pb/contracts';
 import { REPORTING_TABS } from '../../app/nav.js';
 import { meQuery } from '../../app/queries.js';
@@ -45,6 +46,7 @@ import {
   versionOrigin,
 } from './disclosures.js';
 import type { DisclosureRights } from './disclosures.js';
+import { WriteVersionForm } from './WriteVersion.js';
 import './disclosures.css';
 import './reporting.css';
 
@@ -62,8 +64,9 @@ const focusStatus = (): void => document.getElementById(STATUS_ID)?.focus();
 
 /**
  * The Disclosures tab (docs/04 M19, docs/18 section 20, decision 0031): the disclosure library,
- * each code with its versions newest first and each wording in full. An approver approves a Draft
- * somebody else wrote, and retires an Approved version with its last day. A reader is offered only what they may do, and every
+ * each code with its versions newest first and each wording in full. Investor relations write a
+ * new version as a Draft; an approver who did not write it approves it, and an approver retires
+ * an Approved version with its last day. A reader is offered only what they may do, and every
  * refusal is shown in words in the page's one status region.
  */
 export function DisclosuresPage(): ReactNode {
@@ -72,6 +75,7 @@ export function DisclosuresPage(): ReactNode {
   const command = useDisclosureCommand();
   const log = useActionLog();
   const rights = disclosureRights(me.data);
+  const [writing, setWriting] = useState(false);
   const [retiring, setRetiring] = useState<DisclosureVersion | null>(null);
   const approve = (v: DisclosureVersion): void =>
     command.mutate(
@@ -108,9 +112,19 @@ export function DisclosuresPage(): ReactNode {
       <PageHeader
         title="Disclosures and statistics"
         meta="The wording every report prints, by code, with its versions"
+        actions={
+          rights.write && !writing ? (
+            <Button appearance="primary" icon={<Add16Regular />} onClick={() => setWriting(true)}>
+              Write a new version
+            </Button>
+          ) : undefined
+        }
       />
       <TabNav label="Reporting" items={REPORTING_TABS} />
       <ActionStatus latest={log.latest} testId={STATUS_ID} id={STATUS_ID} />
+      {writing && library.data !== undefined ? (
+        <WriteVersionForm library={library.data} onLog={log} onDone={() => setWriting(false)} />
+      ) : null}
       {library.isPending ? (
         <PageSkeleton rows={4} />
       ) : library.isError ? (

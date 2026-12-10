@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QueryKey, UseMutationResult } from '@tanstack/react-query';
 import { disclosureLibrary, disclosureVersion, rowVersionEtag } from '@pb/contracts';
-import type { DisclosureCommandBody, DisclosureVersion } from '@pb/contracts';
+import type { DisclosureCommandBody, DisclosureDraftBody, DisclosureVersion } from '@pb/contracts';
 import { api, ApiError } from '../../api/client.js';
 import { describeActionError, invalidate } from '../../app/mutations.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
@@ -28,6 +28,22 @@ const LIBRARY: QueryKey[] = [['disclosures']];
 
 /** The reads a library write changes: the library, and the audit trail every write adds to. */
 const LIBRARY_KEYS: QueryKey[] = [...LIBRARY, ['audit']];
+
+/** POST /disclosures: a new version of a code, as a Draft (investor relations). */
+export function useWriteDisclosure(): UseMutationResult<
+  DisclosureVersion,
+  Error,
+  DisclosureDraftBody
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: DisclosureDraftBody) =>
+      api(BASE, disclosureVersion, { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => invalidate(queryClient, LIBRARY_KEYS),
+    // What refuses a write is most often what somebody else wrote meanwhile: read it again.
+    onError: () => invalidate(queryClient, LIBRARY),
+  });
+}
 
 export interface DisclosureCommandVariables {
   id: string;

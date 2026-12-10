@@ -9,11 +9,13 @@ import {
   CLASS_NOW,
   CLASS_OLD,
   libraryFixture,
+  STALE_DRAFT,
   STALE_REF,
   version,
   VID,
 } from '../../test/fixtures-disclosures.js';
 import {
+  PERSON,
   refusalFixture,
   rolePrincipal,
   sentRequests,
@@ -67,6 +69,11 @@ const libraryReads = (): number =>
 
 /** The page's one status region (jsdom may keep it out of the accessibility tree after a dialog). */
 const status = (): HTMLElement => screen.getByTestId('disclosure-action-status');
+
+async function pick(scope: HTMLElement, combobox: string, option: string): Promise<void> {
+  await userEvent.click(within(scope).getByRole('combobox', { name: combobox }));
+  await userEvent.click(await screen.findByRole('option', { name: option }));
+}
 
 const actionNames = (): (string | null)[] =>
   screen
@@ -126,9 +133,12 @@ describe('the Disclosures tab', () => {
   });
 
   it('offers each action only to who may take it', async () => {
-    // Investor relations neither approve nor retire a version.
+    // Investor relations write a version and neither approve nor retire one.
     open(as(['investor_relations']));
-    await screen.findByTestId('disclosure-classification', {}, TIMEOUT);
+    expect(
+      await screen.findByRole('button', { name: 'Write a new version' }, TIMEOUT),
+    ).toBeVisible();
+    await screen.findByTestId('disclosure-classification');
     expect(actionNames()).toEqual([]);
     cleanup();
     vi.restoreAllMocks();
@@ -145,13 +155,113 @@ describe('the Disclosures tab', () => {
     expect(screen.queryByRole('button', { name: 'Write a new version' })).toBeNull();
     cleanup();
     vi.restoreAllMocks();
-    // Holding both roles, the author of the Draft retires but never approves it.
+    // Holding both roles, the author of the Draft writes and retires but never approves it.
     open(as(['investor_relations', 'approver']));
-    await screen.findByTestId('disclosure-classification', {}, TIMEOUT);
+    expect(
+      await screen.findByRole('button', { name: 'Write a new version' }, TIMEOUT),
+    ).toBeVisible();
     expect(actionNames()).toEqual([
       'Retire version 2 of Classification',
       'Retire version 1 of Stale valuation',
     ]);
+  });
+
+  it('writes a new version as a Draft, starting from the wording and the scope of the code latest version', async () => {
+    const written = version({
+      id: VID.written,
+      code: 'stale_valuation',
+      version: 3,
+      text: 'Carried at the mark of {markDate}, rolled forward for the cash flows since then.',
+      effectiveFrom: '2026-04-01',
+      appliesTo: { reports: ['package'], bases: ['gross'], formats: ['xlsx', 'docx', 'pptx'] },
+      state: 'Draft',
+      origin: 'written',
+      writtenBy: PERSON.ops,
+    });
+    open(as(['investor_relations']), {
+      [LIBRARY]: (_url, method) =>
+        method === 'POST' ? { status: 201, body: written } : ok(libraryFixture()),
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Write a new version' }, TIMEOUT),
+    );
+    const form = screen.getByTestId('disclosure-write-form');
+    // Nothing is sent until every field says what it needs.
+    await userEvent.click(within(form).getByRole('button', { name: 'Save as a draft' }));
+    for (const words of [
+      'Choose a code.',
+      'Give the first day as a date.',
+      'Write the wording, at least 3 characters.',
+    ])
+      expect(within(form).getByText(words)).toBeVisible();
+    await pick(form, 'Code', 'Stale valuation');
+    const wording = within(form).getByRole('textbox', { name: /^Wording/ });
+    expect(wording).toHaveValue(STALE_DRAFT);
+    expect(within(form).getByText(/Keep \{markDate\} once/)).toBeVisible();
+    expect(within(form).getByRole('checkbox', { name: 'Client packages' })).toBeChecked();
+    expect(within(form).getByRole('checkbox', { name: 'Weekly report' })).not.toBeChecked();
+    await userEvent.clear(wording);
+    await userEvent.click(wording);
+    await userEvent.paste(written.text);
+    fireEvent.change(within(form).getByLabelText(/^In effect from/), {
+      target: { value: '2026-04-01' },
+    });
+    await userEvent.click(within(form).getByRole('checkbox', { name: 'Net' }));
+    for (const format of ['Excel', 'Word', 'PowerPoint'])
+      await userEvent.click(within(form).getByRole('checkbox', { name: format }));
+    await userEvent.click(within(form).getByRole('button', { name: 'Save as a draft' }));
+    expect(within(form).getByText('Choose at least one format.')).toBeVisible();
+    expect(sentCommands()).toEqual([]);
+    for (const format of ['Excel', 'Word', 'PowerPoint'])
+      await userEvent.click(within(form).getByRole('checkbox', { name: format }));
+    await userEvent.click(within(form).getByRole('button', { name: 'Save as a draft' }));
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        'Version 3 of Stale valuation was saved as a draft. An approver who did not write it approves it.',
+      ),
+    );
+    expect(sentCommands()).toEqual([
+      {
+        url: LIBRARY,
+        ifMatch: null,
+        body: {
+          code: 'stale_valuation',
+          text: written.text,
+          effectiveFrom: '2026-04-01',
+          appliesTo: written.appliesTo,
+        },
+      },
+    ]);
+    expect(screen.queryByTestId('disclosure-write-form')).toBeNull();
+  });
+
+  it('shows a refused write in words, placeholders as they are typed', async () => {
+    const detail =
+      'The text of stale_valuation must hold {markDate} once each and no other placeholder, as its earlier versions do.';
+    open(as(['investor_relations']), {
+      [LIBRARY]: (_url, method) =>
+        method === 'POST' ? refused(422, detail) : ok(libraryFixture()),
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Write a new version' }, TIMEOUT),
+    );
+    const form = screen.getByTestId('disclosure-write-form');
+    await pick(form, 'Code', 'Stale valuation');
+    const wording = within(form).getByRole('textbox', { name: /^Wording/ });
+    await userEvent.clear(wording);
+    await userEvent.click(wording);
+    await userEvent.paste('Carried at an earlier mark, rolled forward for cash flows since.');
+    fireEvent.change(within(form).getByLabelText(/^In effect from/), {
+      target: { value: '2026-04-01' },
+    });
+    await userEvent.click(within(form).getByRole('button', { name: 'Save as a draft' }));
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(`Write a new version: Blocked by a rule. ${detail}`),
+    );
+    // The form stays open with what was typed, to be put right.
+    expect(within(form).getByRole('textbox', { name: /^Wording/ })).toHaveValue(
+      'Carried at an earlier mark, rolled forward for cash flows since.',
+    );
   });
 
   it('approves a Draft with the row version it was shown, and shows a refusal in words', async () => {
