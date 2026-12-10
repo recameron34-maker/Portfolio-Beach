@@ -7,6 +7,8 @@ import {
   disclosureScope,
   disclosureVersion,
 } from './disclosures.js';
+import { DISCLOSURE_ROUTES } from './routes-disclosures.js';
+import { ROUTES } from './routes.js';
 
 const SCOPE = { reports: ['package'], bases: ['gross', 'net'], formats: ['xlsx', 'docx', 'pptx'] };
 
@@ -112,5 +114,43 @@ describe('the disclosure library contract (docs/18 section 20, decision 0031 D25
     expect(DISCLOSURE_REFUSALS.placeholders('classification', [])).toBe(
       'The text of classification must hold no placeholder, as its earlier versions do.',
     );
+  });
+
+  it('is in the route table: a list for every signed-in role, a Draft for investor relations, commands for approvers', () => {
+    expect(
+      DISCLOSURE_ROUTES.map((r) => ({
+        route: `${r.method} ${r.path}`,
+        roles: [...r.roles],
+        idempotent: r.idempotent === true,
+        ifMatch: r.ifMatch ?? null,
+        status: r.responseStatus ?? 200,
+      })),
+    ).toEqual([
+      {
+        route: 'GET /api/v1/disclosures',
+        roles: [],
+        idempotent: false,
+        ifMatch: null,
+        status: 200,
+      },
+      {
+        route: 'POST /api/v1/disclosures',
+        roles: ['investor_relations'],
+        idempotent: true,
+        ifMatch: null,
+        status: 201,
+      },
+      {
+        route: 'POST /api/v1/disclosures/{id}/commands',
+        roles: ['approver'],
+        idempotent: true,
+        ifMatch: 'disclosure',
+        status: 200,
+      },
+    ]);
+    for (const r of DISCLOSURE_ROUTES) {
+      expect(ROUTES, r.path).toContain(r);
+      expect(r.response, r.path).toBe(r.method === 'GET' ? disclosureLibrary : disclosureVersion);
+    }
   });
 });
