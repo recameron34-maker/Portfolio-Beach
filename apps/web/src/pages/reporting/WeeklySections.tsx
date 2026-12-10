@@ -1,0 +1,401 @@
+import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
+import type { WeeklyIssueDetail } from '@pb/contracts';
+import {
+  Badge,
+  Card,
+  EmptyLine,
+  NumCell,
+  SectionHeader,
+  Subhead,
+  TableWrap,
+} from '../../components/ui.js';
+import {
+  formatDate,
+  formatMoic,
+  formatMoneyM,
+  formatMoneyMIn,
+  irrDisplay,
+  labelOf,
+  MISSING,
+  plural,
+} from '../../lib/format.js';
+import { irrFlagHint } from '../../lib/labels.js';
+import { humanizeState } from '../../lib/states.js';
+
+/*
+ * The weekly report's pipeline section and its schedule of investments (decision 0031, As built:
+ * S38), for the live page and an issue alike. Every figure is the report's own: the page lays
+ * them out and adds nothing up. An issue made before the two sections holds neither, and the
+ * issue's record says so (Reporting.tsx).
+ */
+
+type ShownReport = WeeklyIssueDetail['report'];
+type Pipeline = NonNullable<ShownReport['pipeline']>;
+type Stage = Pipeline['stages'][number];
+type LiveDeal = Pipeline['opportunities'][number];
+type Move = Pipeline['moves'][number];
+type Vehicle = NonNullable<ShownReport['schedule']>[number];
+type Line = Vehicle['lines'][number];
+
+/**
+ * A figure the report does not hold: the placeholder, with its reason under the pointer and for
+ * a screen reader. A figure that is there, or a placeholder with no reason known, is a plain cell.
+ */
+function ReasonCell({
+  text = MISSING,
+  why,
+}: {
+  text?: string;
+  why: string | undefined;
+}): ReactNode {
+  if (why === undefined || (text !== MISSING && text !== 'NM')) return <NumCell>{text}</NumCell>;
+  return (
+    <td className="num is-missing" title={why}>
+      {text}
+      <span className="pb-visually-hidden"> {why}</span>
+    </td>
+  );
+}
+
+/** A stage's recorded targets, one total a currency on its own line: two currencies are never added. */
+function StageTotals({ stage }: { stage: Stage }): ReactNode {
+  if (stage.totals.length === 0)
+    return (
+      <ReasonCell
+        why={
+          stage.count === 0
+            ? 'No deal in this stage'
+            : 'No deal in this stage has a target recorded'
+        }
+      />
+    );
+  return (
+    <td className="num">
+      {stage.totals.map((t) => (
+        <span key={t.currency} className="pb-pipeline-total">
+          {formatMoneyMIn(t.total, t.currency)}
+        </span>
+      ))}
+    </td>
+  );
+}
+
+/** Days in stage; past the stage's guide (as the report read it) a watch dot, the guide in its title. */
+function DaysCell({ deal }: { deal: LiveDeal }): ReactNode {
+  const days = String(deal.daysInStage);
+  if (!deal.aging) return <NumCell>{days}</NumCell>;
+  const hint = `Over the ${deal.agingDays}-day guide for ${humanizeState(deal.stage)}`;
+  return (
+    <td className="num" title={hint}>
+      <Badge tone="watch">{days}</Badge>
+      <span className="pb-visually-hidden"> {hint}</span>
+    </td>
+  );
+}
+
+function DealName({ id, name }: { id: string; name: string }): ReactNode {
+  return (
+    <th scope="row" className="pb-nowrap">
+      <Link to="/pipeline/$id" params={{ id }}>
+        {name}
+      </Link>
+    </th>
+  );
+}
+
+const PASS_REASON_MISSING = 'Pass reason not on record';
+
+/** A close carries no pass reason; a pass with none on record says so. */
+function PassReason({ move }: { move: Move }): ReactNode {
+  if (move.toStage !== 'Passed') return <td />;
+  if (move.passReason !== null) return <td className="pb-col-text">{move.passReason}</td>;
+  return (
+    <td className="is-missing" title={PASS_REASON_MISSING}>
+      {MISSING}
+      <span className="pb-visually-hidden"> {PASS_REASON_MISSING}</span>
+    </td>
+  );
+}
+
+function movedWords(move: Move): string {
+  const to = humanizeState(move.toStage);
+  return move.fromStage === null
+    ? `Recorded as ${to}`
+    : `${humanizeState(move.fromStage)} to ${to}`;
+}
+
+function StageTable({ pipeline }: { pipeline: Pipeline }): ReactNode {
+  return (
+    <TableWrap label="Pipeline by stage">
+      <table className="pb-table pb-table-short" aria-label="Pipeline by stage">
+        <thead>
+          <tr>
+            <th>Stage</th>
+            <th className="num">Deals</th>
+            <th className="num">Total target</th>
+            <th className="num">Deals without a target</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pipeline.stages.map((s) => (
+            <tr key={s.stage}>
+              <th scope="row" className="pb-nowrap">
+                {humanizeState(s.stage)}
+              </th>
+              <NumCell>{String(s.count)}</NumCell>
+              <StageTotals stage={s} />
+              <NumCell>{String(s.unrecorded)}</NumCell>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableWrap>
+  );
+}
+
+function LiveDeals({ deals }: { deals: readonly LiveDeal[] }): ReactNode {
+  return (
+    <TableWrap label="Live deals">
+      <table className="pb-table" aria-label="Live deals">
+        <thead>
+          <tr>
+            <th>Deal</th>
+            <th>Company</th>
+            <th>Sponsor</th>
+            <th>Deal type</th>
+            <th>Stage</th>
+            <th className="num">Target</th>
+            <th className="num">Days in stage</th>
+          </tr>
+        </thead>
+        <tbody>
+          {deals.map((d) => (
+            <tr key={d.opportunityId}>
+              <DealName id={d.opportunityId} name={d.name} />
+              <td className="pb-col-text">{d.companyName}</td>
+              <td className="pb-col-text">{d.sponsorName}</td>
+              <td className="pb-col-text">{d.dealTypeLabel}</td>
+              <td className="pb-nowrap">{humanizeState(d.stage)}</td>
+              {d.targetCommitment === null ? (
+                <ReasonCell why="Target not recorded" />
+              ) : (
+                <NumCell>{formatMoneyMIn(d.targetCommitment, d.currency)}</NumCell>
+              )}
+              <DaysCell deal={d} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableWrap>
+  );
+}
+
+function Moves({ moves }: { moves: readonly Move[] }): ReactNode {
+  return (
+    <TableWrap label="Closed or passed">
+      <table className="pb-table" aria-label="Closed or passed">
+        <thead>
+          <tr>
+            <th>Deal</th>
+            <th>Company</th>
+            <th>Sponsor</th>
+            <th>Moved</th>
+            <th>Date</th>
+            <th>Pass reason</th>
+          </tr>
+        </thead>
+        <tbody>
+          {moves.map((m) => (
+            <tr key={m.opportunityId}>
+              <DealName id={m.opportunityId} name={m.name} />
+              <td className="pb-col-text">{m.companyName}</td>
+              <td className="pb-col-text">{m.sponsorName}</td>
+              <td className="pb-nowrap">{movedWords(m)}</td>
+              <td className="pb-nowrap">{formatDate(m.movedOn)}</td>
+              <PassReason move={m} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableWrap>
+  );
+}
+
+/**
+ * The pipeline as its reader could see it on the as-of date: the deals in each live stage, every
+ * live deal on a line, then the deals closed or passed in the report's window.
+ */
+export function PipelineSection({ report }: { report: ShownReport }): ReactNode {
+  const pipeline = report.pipeline;
+  if (pipeline === undefined) return null;
+  const first = pipeline.stages[0]?.stage;
+  const last = pipeline.stages.at(-1)?.stage;
+  const live =
+    first === undefined || last === undefined
+      ? 'a live stage'
+      : `a stage from ${humanizeState(first)} to ${humanizeState(last)}`;
+  const window = plural(pipeline.activityDays, 'day');
+  return (
+    <Card testId="weekly-pipeline">
+      <SectionHeader aside="Each deal in the stage it was in on the as-of date">
+        Pipeline
+      </SectionHeader>
+      {pipeline.opportunities.length === 0 ? (
+        <EmptyLine
+          title="No live deals"
+          detail={`No deal was in ${live} on ${formatDate(report.asOf)}.`}
+          testId="pipeline-live-empty"
+        />
+      ) : (
+        <>
+          <Subhead>By stage</Subhead>
+          <StageTable pipeline={pipeline} />
+          <Subhead>Live deals</Subhead>
+          <LiveDeals deals={pipeline.opportunities} />
+        </>
+      )}
+      <Subhead>{`Closed or passed in the ${window} to the as-of date`}</Subhead>
+      {pipeline.moves.length === 0 ? (
+        <EmptyLine
+          title="Nothing closed or passed"
+          detail={`No deal moved to Closed or Passed in the ${window} to ${formatDate(report.asOf)}.`}
+          testId="pipeline-moves-empty"
+        />
+      ) : (
+        <Moves moves={pipeline.moves} />
+      )}
+    </Card>
+  );
+}
+
+const NO_CONTRIBUTION = 'No contribution recorded on or before the as-of date';
+const NO_VALUATION = 'No Locked valuation on or before the as-of date';
+
+const notCalculable = (why: string): string =>
+  `Not calculable: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
+
+/**
+ * Why a held position's figure is missing, said only where the calculation proves it: no
+ * contribution leaves invested and distributions empty, no Locked mark leaves the NAV empty, and
+ * either leaves the MOIC uncalculable.
+ */
+function LineCells({ line }: { line: Line }): ReactNode {
+  const input =
+    line.invested === null ? NO_CONTRIBUTION : line.nav === null ? NO_VALUATION : undefined;
+  return (
+    <>
+      <ReasonCell
+        text={formatMoneyM(line.invested)}
+        why={line.invested === null ? NO_CONTRIBUTION : undefined}
+      />
+      <ReasonCell
+        text={formatMoneyM(line.distributions)}
+        why={line.invested === null ? notCalculable(NO_CONTRIBUTION) : undefined}
+      />
+      <ReasonCell
+        text={formatMoneyM(line.nav)}
+        why={line.nav === null ? NO_VALUATION : undefined}
+      />
+      <ReasonCell
+        text={formatMoic(line.grossMoic)}
+        why={input === undefined ? undefined : notCalculable(input)}
+      />
+      <ReasonCell text={irrDisplay(line)} why={irrFlagHint(line.irrFlag)} />
+    </>
+  );
+}
+
+/** A vehicle's rows: its heading row with the report's own figures for it, then its positions. */
+function VehicleRows({
+  vehicle,
+  row,
+}: {
+  vehicle: Vehicle;
+  row: ShownReport['byVehicle'][number] | undefined;
+}): ReactNode {
+  return (
+    <tbody>
+      <tr className="pb-group-row">
+        <th scope="rowgroup" className="pb-col-text">
+          {vehicle.vehicleName}
+          {row === undefined ? null : (
+            <span className="pb-cell-sub">{labelOf(row.vehicleType)}</span>
+          )}
+        </th>
+        <NumCell>{formatMoneyM(row?.invested)}</NumCell>
+        <NumCell>{formatMoneyM(row?.distributions)}</NumCell>
+        <NumCell>{formatMoneyM(row?.nav)}</NumCell>
+        <NumCell>{formatMoic(row?.grossMoic)}</NumCell>
+        <td />
+      </tr>
+      {vehicle.lines.map((line) => (
+        <tr key={line.investmentId}>
+          <th scope="row" className="pb-col-text">
+            <Link to="/portfolio/$id" params={{ id: line.investmentId }}>
+              {line.investmentNumber}
+            </Link>{' '}
+            {line.companyName}
+          </th>
+          <LineCells line={line} />
+        </tr>
+      ))}
+    </tbody>
+  );
+}
+
+/**
+ * Every position held on the as-of date under its vehicle, in the report's vehicle order and by
+ * number within each; the vehicle's row and the total are the report's own figures.
+ */
+export function ScheduleSection({ report }: { report: ShownReport }): ReactNode {
+  const schedule = report.schedule;
+  if (schedule === undefined) return null;
+  const s = report.summary;
+  return (
+    <Card testId="weekly-schedule">
+      <SectionHeader aside="Each position held on the as-of date, under its vehicle">
+        Schedule of investments
+      </SectionHeader>
+      {schedule.length === 0 ? (
+        <EmptyLine
+          title="No positions held"
+          detail={`No position was held on ${formatDate(report.asOf)}.`}
+          testId="schedule-empty"
+        />
+      ) : (
+        <TableWrap label="Schedule of investments">
+          <table className="pb-table pb-schedule-table" aria-label="Schedule of investments">
+            <thead>
+              <tr>
+                <th>Position</th>
+                <th className="num">Invested</th>
+                <th className="num">Distributions</th>
+                <th className="num">NAV</th>
+                <th className="num">Gross MOIC</th>
+                <th className="num">Gross IRR</th>
+              </tr>
+            </thead>
+            {schedule.map((v) => (
+              <VehicleRows
+                key={v.vehicleId}
+                vehicle={v}
+                row={report.byVehicle.find((b) => b.vehicleId === v.vehicleId)}
+              />
+            ))}
+            <tfoot>
+              <tr>
+                <th scope="row">Total</th>
+                <NumCell>{formatMoneyM(s.invested)}</NumCell>
+                <NumCell>{formatMoneyM(s.distributions)}</NumCell>
+                <NumCell>{formatMoneyM(s.nav)}</NumCell>
+                <NumCell>{formatMoic(s.grossMoic)}</NumCell>
+                <ReasonCell text={irrDisplay(s)} why={irrFlagHint(s.irrFlag)} />
+              </tr>
+            </tfoot>
+          </table>
+        </TableWrap>
+      )}
+    </Card>
+  );
+}

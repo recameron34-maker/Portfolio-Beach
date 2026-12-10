@@ -366,13 +366,13 @@ describe('an issued weekly report', () => {
     );
   });
 
-  it('reads as not found when the reader cannot read every position in it', async () => {
+  it('reads as not found when the reader cannot read every position and deal in it', async () => {
     mockApi({});
     renderWithQuery(<WeeklyIssuePage />);
     expect(await screen.findByText('Issued report not found')).toBeVisible();
     expect(
       screen.getByText(
-        'There is no issued report at this address among the positions you are entitled to see.',
+        'There is no issued report at this address among the positions and deals you are entitled to see.',
       ),
     ).toBeVisible();
     expect(screen.queryByTestId('weekly-tiles')).toBeNull();

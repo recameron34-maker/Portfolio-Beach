@@ -43,6 +43,7 @@ import { balanceTiles } from '../../lib/tiles.js';
 import { IssuedReports } from './IssuedReports.js';
 import { KeptFiles } from './packages/KeptFiles.js';
 import { positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
+import { PipelineSection, ScheduleSection } from './WeeklySections.js';
 import './reporting.css';
 
 /**
@@ -355,6 +356,8 @@ function ReportSections({ report, issued }: { report: ShownReport; issued: boole
       <Movers report={report} />
       <StaleValuations report={report} />
       <CapitalActivity report={report} />
+      <PipelineSection report={report} />
+      <ScheduleSection report={report} />
       <Commentary report={report} />
       <Footnotes report={report} issued={issued} />
     </>
@@ -427,7 +430,10 @@ export function WeeklyReportPage(): ReactNode {
 
 const ISSUE_TRAIL = [{ label: 'Weekly report', to: '/reporting' }];
 
-/** What an issue is: how much of the portfolio it holds, when it was issued and its content hash. */
+/**
+ * What an issue is: how much of the portfolio it holds, when it was issued and its content hash.
+ * An issue of content version 1 was made before the pipeline and the schedule, and says so.
+ */
 function IssueRecord({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
   return (
     <Card testId="weekly-issue-record">
@@ -439,6 +445,12 @@ function IssueRecord({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
           ? '.'
           : ': the positions its issuer was entitled to see.'}
       </p>
+      {issue.report.pipeline === undefined ? (
+        <p className="pb-issue-holds" data-testid="issue-before-sections">
+          The pipeline and the schedule of investments were added to the weekly report after this
+          issue, so it holds neither.
+        </p>
+      ) : null}
       <p className="pb-issue-hash">
         <span className="pb-issue-hash-label">Content hash (SHA-256)</span>
         <span className="pb-key pb-issue-hash-value" data-testid="weekly-issue-hash">
@@ -481,8 +493,8 @@ function IssueFiles({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
 
 /**
  * One issued weekly report (docs/04 M12): the stored content laid out by the sections of the live
- * page, under who issued it and its hash. An issue naming a position the reader cannot read
- * answers 404 and reads as not found, so nothing says it exists.
+ * page, under who issued it and its hash. An issue naming a position or a deal the reader cannot
+ * read answers 404 and reads as not found, so nothing says it exists.
  */
 export function WeeklyIssuePage(): ReactNode {
   const { id } = useParams({ from: '/app/reporting/issues/$id' });
@@ -501,7 +513,7 @@ export function WeeklyIssuePage(): ReactNode {
         ) : missing ? (
           <ErrorState
             title="Issued report not found"
-            detail="There is no issued report at this address among the positions you are entitled to see."
+            detail="There is no issued report at this address among the positions and deals you are entitled to see."
           />
         ) : (
           <UnavailableState
