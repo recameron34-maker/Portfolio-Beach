@@ -77,7 +77,9 @@ describe('Data Health: client ownership', () => {
     expect(
       within(row('Open exceptions')).getByRole('link', { name: 'Open the queue' }),
     ).toHaveAttribute('href', '/data/exceptions');
-    expect(row('Stale positions')).toHaveTextContent('No approved financials in 75 days');
+    expect(row('Positions without recent financials')).toHaveTextContent(
+      'No approved financials in 75 days',
+    );
     expect(row('Locked valuations, latest quarter')).toBeInTheDocument();
     expect(row('Client ownership')).toHaveTextContent(
       'Beach Co-Invest Fund III: ownership sums to 75.0%',
@@ -104,7 +106,7 @@ describe('Data Health: client ownership', () => {
         ?.getAttribute('data-tone') ?? null;
     expect(tone('Orphan investments')).toBeNull();
     expect(tone('Open exceptions')).toBe('watch');
-    expect(tone('Stale positions')).toBeNull();
+    expect(tone('Positions without recent financials')).toBeNull();
     expect(tone('Locked valuations, latest quarter')).toBeNull();
     expect(tone('Client ownership')).toBe('good');
   });

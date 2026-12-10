@@ -35,7 +35,7 @@ export function dataCheckRows(h: DataHealth): CheckRow[] {
       ),
     },
     {
-      check: 'Stale positions',
+      check: 'Positions without recent financials',
       tone: h.staleInvestments > 0 ? 'watch' : undefined,
       result: String(h.staleInvestments),
       detail: `No approved financials in ${plural(h.staleAfterDays, 'day')}`,

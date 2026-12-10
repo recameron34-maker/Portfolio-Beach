@@ -43,7 +43,7 @@ describe('the disclosure library in words', () => {
     expect(shown.map(versionOrigin)).toEqual([
       'Written by Avery Mbeki',
       'Written by Rowan Castellanos',
-      'Reference wording',
+      'Reference wording that came with the library',
     ]);
     expect(shown.map(versionApproval)).toEqual([
       'Waiting for an approver who did not write it',

@@ -110,16 +110,16 @@ function AttentionCard({ page }: { page: CapitalNoticePage }): ReactNode {
   return (
     <Card testId="notice-attention">
       <SectionHeader aside={rows.length === 0 ? undefined : plural(rows.length, 'notice')}>
-        Needs attention
+        In flight or due soon
       </SectionHeader>
       {rows.length === 0 ? (
         <EmptyState
-          title="Nothing needs attention"
+          title="Nothing in flight or due soon"
           detail={`No notice is in flight or due within ${plural(page.alertDaysBeforeDue, 'day')} of ${formatDate(page.asOf)}.`}
         />
       ) : (
-        <TableWrap label="Notices needing attention">
-          <table className="pb-table" aria-label="Notices needing attention">
+        <TableWrap label="Notices in flight or due soon">
+          <table className="pb-table" aria-label="Notices in flight or due soon">
             <thead>
               <tr>
                 <th>Due</th>

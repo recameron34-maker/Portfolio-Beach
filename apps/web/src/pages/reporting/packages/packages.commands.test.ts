@@ -110,7 +110,7 @@ describe('an explanation of a tie-out', () => {
     expect(explanationProblem('abc')).toBeNull();
     expect(explanationProblem('x'.repeat(500))).toBeNull();
     expect(explanationProblem('x'.repeat(501))).toBe(EXPLANATION_PROBLEM);
-    expect(EXPLANATION_PROBLEM).toBe('Give 3 to 500 characters, or leave the box empty.');
+    expect(EXPLANATION_PROBLEM).toBe('Give 3 to 500 characters, or leave the field empty.');
   });
 
   it('goes into the command by position, trimmed, and an empty box is left out', () => {

@@ -82,7 +82,7 @@ function EvidenceDialog({
                     }
                   : {
                       validationState: 'error' as const,
-                      validationMessage: 'A document id is a UUID as the document hub shows it.',
+                      validationMessage: 'That is not a document id from the document hub.',
                     })}
               >
                 <Input

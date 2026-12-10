@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import type { ReportFile } from '@pb/contracts';
 import { DocumentError, readDocumentLayout } from '@pb/docx';
@@ -42,7 +42,7 @@ export const DOCUMENT_READ_BACK_NOTE =
   'Read back from the file: its headings, paragraphs and tables, in the order the file holds them.';
 export const UNREADABLE_DOCUMENT = 'This file could not be read back, so its text cannot be shown.';
 export const SLIDES_READ_BACK_NOTE =
-  'Read back from the file: the boxes and the text of each slide, where the file places them.';
+  'Read back from the file: the shapes and the text of each slide, where the file places them.';
 export const UNREADABLE_DECK = 'This file could not be read back, so its slides cannot be shown.';
 
 /** What a kept file holds, by its format. */
@@ -136,10 +136,14 @@ function SheetTable({ sheet }: { sheet: WorkbookSheet }): ReactNode {
 /** A place on a page, to the thousandth of a point: the reader's arithmetic leaves no tail in the markup. */
 const place = (value: number): number => Math.round(value * 1000) / 1000;
 
+/** CSS pixels to the point: a page drawn at its full size is as wide as it prints. */
+const PX_PER_POINT = 4 / 3;
+
 /**
  * One page as the file holds it: every run of text at its own place and size, on a sheet of the
  * page's proportions. A run keeps the width the file gives it whatever font the screen has, so
- * the columns stand where the file sets them; a narrow screen scrolls the page sideways.
+ * the columns stand where the file sets them; a narrow screen draws the page at its full size
+ * (the stylesheet reads it from the page) and scrolls it sideways.
  */
 function PageSheet({ page, fileName }: { page: PdfPage; fileName: string }): ReactNode {
   const label = `Page ${page.number} of ${fileName}`;
@@ -150,6 +154,7 @@ function PageSheet({ page, fileName }: { page: PdfPage; fileName: string }): Rea
         role="group"
         aria-label={label}
         viewBox={`0 0 ${place(page.width)} ${place(page.height)}`}
+        style={{ '--pb-page-full': `${place(page.width * PX_PER_POINT)}px` } as CSSProperties}
       >
         {page.runs.map((run, i) =>
           run.text === '' ? null : (

@@ -315,6 +315,9 @@ function LineCells({ line }: { line: Line }): ReactNode {
   );
 }
 
+/** The report works out a gross IRR per position and for the whole portfolio, never per vehicle. */
+const NO_VEHICLE_IRR = 'Not worked out per vehicle';
+
 /** A vehicle's rows: its heading row with the report's own figures for it, then its positions. */
 function VehicleRows({
   vehicle,
@@ -336,7 +339,7 @@ function VehicleRows({
         <NumCell>{formatMoneyM(row?.distributions)}</NumCell>
         <NumCell>{formatMoneyM(row?.nav)}</NumCell>
         <NumCell>{formatMoic(row?.grossMoic)}</NumCell>
-        <td />
+        <ReasonCell why={NO_VEHICLE_IRR} />
       </tr>
       {vehicle.lines.map((line) => (
         <tr key={line.investmentId}>

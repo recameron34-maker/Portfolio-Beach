@@ -339,12 +339,38 @@ describe('performance tab, equity position', () => {
     expect(
       screen.queryByRole('group', { name: 'Revenue and EBITDA, LTM' }),
     ).not.toBeInTheDocument();
-    // Nobody has set an outlook: the API's default, with the placeholder where nothing is known.
+    // Nobody has set an outlook: the API's default. With no realization expected a horizon
+    // means nothing, and each empty field says why it is empty.
     const kv = await screen.findByRole('table', { name: 'Realization outlook' });
     const cells = within(kv)
       .getAllByRole('cell')
       .map((c) => c.textContent);
-    expect(cells).toEqual(['None', 'Within 18 months', MISSING, MISSING, MISSING]);
+    expect(cells).toEqual([
+      'None',
+      'Not applicable',
+      'No note',
+      'Not set by anyone yet',
+      'Not set yet',
+    ]);
+    expect(cells).not.toContain(MISSING);
+  });
+
+  it('shows the placeholder with its reason when an outlook was set and its setter is not recorded', async () => {
+    // A recorded outlook can carry the day it was set with no one recorded as setting it.
+    mockApi(
+      routes(['viewer'], {
+        [DEAL_PATHS.outlook]: ok(
+          outlookFixture({ outlook: 'full', setBy: null, setAt: '2025-03-31T12:00:00.000Z' }),
+        ),
+      }),
+    );
+    renderWithQuery(<PerformanceTab />);
+    const kv = await screen.findByRole('table', { name: 'Realization outlook' });
+    const setBy = within(kv).getByRole('rowheader', { name: 'Set by' }).nextElementSibling;
+    expect(setBy).toHaveTextContent(`${MISSING}Not recorded`);
+    expect(within(setBy as HTMLElement).getByText(MISSING)).toHaveAttribute('aria-hidden', 'true');
+    expect(kv).not.toHaveTextContent('Not set by anyone yet');
+    expect(kv).toHaveTextContent('Mar 31, 2025');
   });
 
   it('names the gap when a snapshot exists but no approved quarter can be compared with it', async () => {

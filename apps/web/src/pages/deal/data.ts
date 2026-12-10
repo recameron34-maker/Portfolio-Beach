@@ -200,7 +200,8 @@ export function timelineEntries(
       key: `flow-${f.date}-${i}`,
       date: f.date,
       kind: 'Cash flow',
-      text: `${labelOf(f.flowType)} of ${formatMoneyM(f.amount)}`,
+      // The label, then the signed amount: "Contribution, -$6.9M" reads; "Contribution of -$6.9M" does not.
+      text: `${labelOf(f.flowType)}, ${formatMoneyM(f.amount)}`,
       rank: i,
     })),
     // The row's kind already says Valuation and its date is the quarter: the text says neither.

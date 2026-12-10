@@ -206,6 +206,11 @@ function Movers({ report }: { report: ShownReport }): ReactNode {
   );
 }
 
+/** Whether a footnote already names a date, as the page writes it or as stored: it is said once. */
+function namesDate(text: string, date: string): boolean {
+  return text.includes(formatDate(date)) || text.includes(date);
+}
+
 function StaleValuations({ report }: { report: ShownReport }): ReactNode {
   const items = report.staleValuations;
   return (
@@ -227,7 +232,8 @@ function StaleValuations({ report }: { report: ShownReport }): ReactNode {
           {items.map((s) => (
             <li key={s.investmentId}>
               <span className="pb-key">{s.investmentNumber}</span> {s.companyName}: {s.footnote}
-              {s.latestLockedPeriodEnd === null ? null : (
+              {s.latestLockedPeriodEnd === null ||
+              namesDate(s.footnote, s.latestLockedPeriodEnd) ? null : (
                 <span className="pb-meta">
                   {' '}
                   Latest Locked {formatDate(s.latestLockedPeriodEnd)}.
@@ -319,6 +325,17 @@ function Commentary({ report }: { report: ShownReport }): ReactNode {
   );
 }
 
+/** The period end and the as-of date of a header, said once when they are the same day. */
+function PeriodItems({ periodEnd, asOf }: { periodEnd: string; asOf: string }): ReactNode {
+  if (periodEnd === asOf) return <span>Period and as-of date {formatDate(periodEnd)}</span>;
+  return (
+    <>
+      <span>Period {formatDate(periodEnd)}</span>
+      <span>As of {formatDate(asOf)}</span>
+    </>
+  );
+}
+
 /** The footnotes and whose positions the figures cover: the reader's on the live page, the issuer's in an issue. */
 function Footnotes({ report, issued }: { report: ShownReport; issued: boolean }): ReactNode {
   return (
@@ -334,10 +351,10 @@ function Footnotes({ report, issued }: { report: ShownReport; issued: boolean })
         </ol>
       )}
       <p className="pb-meta pb-report-source">
-        Calculation version {report.calcVersion}.{' '}
+        Figures use calculation rules version {report.calcVersion} and cover{' '}
         {issued
-          ? 'Figures cover the positions its issuer was entitled to see on the as-of date.'
-          : 'Figures cover the positions you are entitled to see.'}
+          ? 'the positions its issuer was entitled to see on the as-of date.'
+          : 'the positions you are entitled to see.'}
         <span className="pb-no-print">
           {' '}
           An issued report keeps a workbook and a PDF. Word and PowerPoint files are made for a
@@ -415,8 +432,7 @@ export function WeeklyReportPage(): ReactNode {
         testId="weekly-header"
         meta={
           <span className="pb-meta-list">
-            <span>Period {formatDate(r.periodEnd)}</span>
-            <span>As of {formatDate(r.asOf)}</span>
+            <PeriodItems periodEnd={r.periodEnd} asOf={r.asOf} />
             <span>Prepared for {r.preparedFor}</span>
           </span>
         }
@@ -536,8 +552,7 @@ export function WeeklyIssuePage(): ReactNode {
         testId="weekly-issue-header"
         meta={
           <span className="pb-meta-list">
-            <span>Period {formatDate(issue.periodEnd)}</span>
-            <span>As of {formatDate(issue.asOf)}</span>
+            <PeriodItems periodEnd={issue.periodEnd} asOf={issue.asOf} />
             <span>Version {issue.version}</span>
             <span>Issued by {issue.issuedBy}</span>
           </span>

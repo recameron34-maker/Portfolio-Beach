@@ -13,6 +13,8 @@ import {
   sentRequests,
   VAL_ID,
   valuationPageFixture,
+  valuationRowFixture,
+  valuationRows,
   vehicleListFixture,
 } from '../../test/fixtures-valuations.js';
 import {
@@ -64,6 +66,45 @@ describe('valuation board', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it('says why a row is dated off the quarter end and why its prior mark is missing', async () => {
+    const early = valuationRowFixture({
+      id: '00000000-0000-4000-8000-0000000001f0',
+      investmentId: POSITION_ID.summitCare,
+      companyName: 'Summit Care Holdings',
+      periodEnd: '2025-06-27',
+      quarterEnd: '2025-06-30',
+      priorFairValue: null,
+      changePct: null,
+    });
+    // The same position was marked and Locked two quarters before, but not for the quarter before.
+    const older = valuationRowFixture({
+      id: '00000000-0000-4000-8000-0000000001f1',
+      investmentId: POSITION_ID.summitCare,
+      companyName: 'Summit Care Holdings',
+      periodEnd: '2024-12-31',
+      fairValue: '30341531.68',
+      priorFairValue: null,
+      changePct: null,
+    });
+    mockApi(routes({ [BOARD]: ok(valuationPageFixture([...valuationRows(), early, older])) }));
+    renderWithQuery(<ValuationsPage />);
+    const table = await screen.findByRole('table', { name: 'Valuations' });
+    const row = within(table).getByRole('link', { name: 'Summit Care Holdings' }).closest('tr')!;
+    // The sponsor closed its books three days early: the row says which quarter it counts for.
+    expect(within(row).getByText('Jun 27, 2025')).toBeInTheDocument();
+    expect(within(row).getByText('In the quarter to Jun 30, 2025')).toHaveClass('pb-cell-sub');
+    // No Locked mark for the quarter before: the placeholder, with that reason in words. An older
+    // Locked mark exists, so the words never say the position was not marked before.
+    const prior = within(row).getByText('No Locked mark for the quarter before');
+    expect(prior.closest('td')).toHaveClass('is-missing');
+    expect(row).not.toHaveTextContent(/earlier mark/i);
+    // A row on the quarter end itself carries no such line.
+    const meridian = within(table)
+      .getByRole('link', { name: 'Meridian Data Partners' })
+      .closest('tr')!;
+    expect(within(meridian).queryByText(/In the quarter to/)).toBeNull();
   });
 
   it('shows the latest period: tiles, the gate, every version with its change and state', async () => {

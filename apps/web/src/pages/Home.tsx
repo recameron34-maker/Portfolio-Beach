@@ -206,8 +206,8 @@ function NoticesBody({ page }: { page: CapitalNoticePage }): ReactNode {
   }
   return (
     <>
-      <TableWrap label="Capital activity needing attention">
-        <table className="pb-table" aria-label="Capital activity needing attention">
+      <TableWrap label="Capital activity in flight or due soon">
+        <table className="pb-table" aria-label="Capital activity in flight or due soon">
           <thead>
             <tr>
               <th>Notice</th>
@@ -249,7 +249,7 @@ function NoticesBody({ page }: { page: CapitalNoticePage }): ReactNode {
       <p className="pb-meta">
         <Link to="/capital-activity">Open capital activity</Link>
         {page.attention.length > rows.length
-          ? ` for all ${page.attention.length} notices needing attention.`
+          ? ` for all ${page.attention.length} notices in flight or due soon.`
           : ' for every notice.'}
       </p>
     </>

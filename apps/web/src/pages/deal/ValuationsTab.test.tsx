@@ -245,8 +245,10 @@ describe('valuations tab', () => {
       [REQUESTS]: failing(403, '/api/v1/change-requests'),
     });
     renderWithQuery(<ValuationsTab />);
-    expect(await screen.findByTestId('deal-change-requests-unavailable')).toHaveTextContent(
-      'Change requests: not visible to your role',
+    const refused = await screen.findByTestId('deal-change-requests-unavailable');
+    expect(refused).toHaveTextContent('Change requests: not visible to your role');
+    expect(refused).toHaveTextContent(
+      'Your role does not read the change request queue. Ask a platform administrator if you need access.',
     );
   });
 

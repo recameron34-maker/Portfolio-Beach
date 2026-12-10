@@ -185,7 +185,7 @@ describe('an issued weekly report', () => {
     expect(header).toHaveTextContent('Issued weekly report');
     expect(
       [...header.querySelectorAll('.pb-meta-list > span')].map((item) => item.textContent),
-    ).toEqual(['Period Jun 30, 2025', 'As of Jun 30, 2025', 'Version 2', 'Issued by Ops One']);
+    ).toEqual(['Period and as-of date Jun 30, 2025', 'Version 2', 'Issued by Ops One']);
     expect(within(header).getByRole('link', { name: 'Weekly report' })).toHaveAttribute(
       'href',
       '/reporting',
@@ -202,7 +202,11 @@ describe('an issued weekly report', () => {
     ).toHaveTextContent('$40.0M');
     expect(screen.getByRole('table', { name: 'By vehicle' })).toBeVisible();
     expect(screen.getByTestId('footnotes').querySelectorAll('li')).toHaveLength(2);
-    expect(screen.getByText(/Figures cover the positions its issuer was entitled/)).toBeVisible();
+    expect(
+      screen.getByText(
+        /and cover the positions its issuer was entitled to see on the as-of date\./,
+      ),
+    ).toBeVisible();
     // An issue never changes: nothing here issues, and no list of the others.
     expect(screen.queryByRole('button', { name: 'Issue this report' })).toBeNull();
     expect(screen.queryByTestId('weekly-issues')).toBeNull();
@@ -329,6 +333,8 @@ describe('an issued weekly report', () => {
       name: 'Page 1 of weekly-report-2025-06-30-v1.pdf',
     });
     expect(page.getAttribute('viewBox')).toBe('0 0 792 612');
+    // Its full size, which a phone draws it at (and scrolls sideways) so its type reads.
+    expect(page.style.getPropertyValue('--pb-page-full')).toBe('1056px');
     const figure = within(page).getByText('40,000,000.00');
     expect(figure.getAttribute('x')).toBe('36');
     expect(figure.getAttribute('y')).toBe('92');

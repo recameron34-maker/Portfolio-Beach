@@ -538,6 +538,29 @@ describe('tab row on a phone', () => {
     expect(row).not.toHaveAttribute('data-more-after');
   });
 
+  it('shows a chevron at each end that hides tabs, held at the edge while the row scrolls', () => {
+    // A fade alone shows nothing when the next tab starts right at the edge, so each marked end
+    // carries a chevron that stays at the frame and takes no room of its own.
+    const src = [resolve('apps/web/src'), resolve('src')].find((dir) =>
+      existsSync(join(dir, 'styles.css')),
+    );
+    const css = readFileSync(join(src ?? '', 'styles.css'), 'utf8');
+    expect(css).toMatch(
+      /\.pb-tabs\[data-more-before\]::before,\s*\.pb-tabs\[data-more-after\]::after \{\s*content: '\\203A';\s*content: '\\203A' \/ '';\s*position: sticky;/,
+    );
+    expect(css).toMatch(
+      /\.pb-tabs\[data-more-before\]::before \{\s*content: '\\2039';\s*content: '\\2039' \/ '';\s*left: 0;/,
+    );
+    expect(css).toMatch(/\.pb-tabs\[data-more-after\]::after \{\s*right: 0;/);
+    // The chevron is sized from the type scale, as every text in the app is: no raw size.
+    const chevron =
+      /\.pb-tabs\[data-more-before\]::before,\s*\.pb-tabs\[data-more-after\]::after \{([^}]*)\}/.exec(
+        css,
+      )?.[1] ?? '';
+    expect(chevron).toMatch(/font-size: var\(--pb-text-title\);/);
+    expect(css).not.toMatch(/font-size:\s*\d/);
+  });
+
   it('marks nothing on a wide screen, where the tabs wrap', () => {
     render(<TabNav label="Admin" items={[{ to: '/admin/flags', label: 'Flags' }]} />);
     const row = screen.getByRole('navigation', { name: 'Admin' });

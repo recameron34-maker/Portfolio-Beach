@@ -108,7 +108,7 @@ describe('the Disclosures tab', () => {
     expect(within(old).getByText('Retired')).toHaveClass('pb-badge-neutral');
     expect(within(old).getByText(CLASS_OLD)).toBeVisible();
     expect(old).toHaveTextContent('In effect from Jan 1, 2000 to Jun 30, 2025');
-    expect(old).toHaveTextContent('Reference wording');
+    expect(old).toHaveTextContent('Reference wording that came with the library');
     expect(old).not.toHaveTextContent('Approved by');
     const draft = screen.getByTestId('disclosure-stale_valuation-v2');
     expect(within(draft).getByText('Draft')).toHaveClass('pb-badge-watch');
