@@ -2391,3 +2391,35 @@ Built by the build workflow on `pb/37-gate-around-a-file` from `docs/handoff/spe
 - The size refusal of a review copy on its route (above). S24 to S26, groups C, E, F, H and I, and S38 are not built.
 - The pull request adds about 4,580 hand-written lines (about 1,500 of code, 2,950 of tests and checks, 140 of records) and about 430 of fixtures and the lockfile, past the target of about 800. It was not split, since S13 and S14 stand on S12's read rule of a kept file (migration 0032) and the group was built in one run; it is one commit a seam or a finding, to be read commit by commit.
 - The demo artifact is published from `main` and does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
+
+### Session 29 (2026-12-10): report files, S11 and S26: every position or no package, and the files read back by Python (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-every-position-and-readers` from `docs/handoff/spec-report-files.md`, one builder a slice, then one adversarial review, its fixes and this close, with `main` at `597c35e` merged in (`e1a1cee`, the jsdom 31.0.1 update; no conflict, no migration renumbered). Synthetic data only.
+
+**What changed**
+
+- S11 (`ef0caed`, `09dc6de`, `d920ae8`): a package is generated only by someone who reads every position of its client. `pb.client_position_counts` (migration 0035) counts the client's positions on record; generate and regenerate compare it with the preparer's own read and refuse any difference (422 `package-positions-unread`, one sentence that names no position, wall or count), in the API and the static preview alike.
+- S26 (`5244720`): openpyxl, python-docx and python-pptx, development only and pinned, read back the client workbook, a vehicle's document and the deck made from the fixed content, against `expected.json` (versions and licences: decision 0031, "As built: S11 and S26").
+
+**The review's findings** (one adversarial review)
+
+- Blocking, real, fixed (`40eee3d`): the control passed a read longer than the count on record, so a definer that answered zero passed everyone. It now needs the two counts equal.
+- Should fix, real, fixed (`40eee3d`): the two counts came from two snapshots. Generate and regenerate now run at repeatable read, and a serialization failure is the package's 409 `workflow-transition`, with nothing written.
+- Should fix, real, fixed (`311872c`): the Positions card still said a walled position is not included. It now says the package holds every position of the client.
+- Should fix, real, fixed (`67d8112`): no seeded investor relations user could prepare Client Gamma Insurance's package (nor any client's in the default profile). The `walled_deal` wall now seats each holding client's first investor relations user, and the harness's injection is gone.
+- Should fix, real, fixed (`67d8112`): `docs/14` described the old behavior in two places; both now state the S11 rule and name ir.two.
+- Minor, real, not taken: no test of the definer's dates at a quarter's edges; more than a few lines. Read by hand the two rules agree at each edge, and a drift would refuse, never drop a position.
+- Minor, not taken: `expected.json` is written from the binders' output, but `bind.test.ts`, `document.test.ts` and `deck.test.ts` hold that output to the fixture content, so a binder bug fails there.
+
+**Verified**
+
+- `pnpm typecheck` and `pnpm lint` clean; `pnpm --filter @pb/worker-py lint` clean (mypy: 26 files). `pnpm exec vitest run` on `e1a1cee`: 364 files and 7,422 tests, 1 failed: `empty-pools.test.ts` read a client as ir.two, now on the seeded wall; it reads as ir.one since `a449978` and passed alone (4 tests).
+- `pnpm test:rls` 2,294; `pnpm test:workflows` 413; `pnpm check:classification` 1,125 columns; `pnpm openapi:generate` 103 paths, tree clean; `pnpm test:evals` 25; `pnpm test:calc` 201 tests in 10 files, 79 Python tests and 920 cross-check cases with 0 mismatches; `uv run --project apps/worker-py pytest` 79 passed; `pnpm check:dependencies` OK (551 packages, no known vulnerability in either audit).
+- `pnpm runbook:verify-report-files` on a scratch database seeded with the tests' dataset (small, seed 42): exit 0, 0 files, ok (the seed keeps no file; the runbook's own tests make and check files in the whole run).
+- The preview rebuilt (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe 265 passed, 0 failed, 0 skipped. `e2e/report-packages.spec.ts`: 1 passed. `bash scripts/check-style.sh` OK over 1,485 files and `pnpm check:employer-data` OK over 1,486.
+
+**Open**
+
+- The edge test above. S24, S25, groups C, E, F, H and I, and S38 are not built on this branch.
+- The pull request adds about 2,210 hand-written lines (about 660 of code, 1,460 of tests and checks, 90 of documents and records), besides `expected.json`, `uv.lock` and three binary samples, past the target of about 800. Not split: the run built both slices on one branch; S26 (`5244720`, about 420 lines) reads on its own, and S11 is one control through every layer, most of it tests.
+- The demo artifact is published from `main` and does not hold this branch; its built preview is `apps/web/dist-preview`.
