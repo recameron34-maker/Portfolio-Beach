@@ -341,10 +341,11 @@ function VehicleRows({
       {vehicle.lines.map((line) => (
         <tr key={line.investmentId}>
           <th scope="row" className="pb-col-text">
+            {/* The number and the name are one link: a link beside plain text in the same cell
+                would stand apart by colour alone (axe, link-in-text-block). */}
             <Link to="/portfolio/$id" params={{ id: line.investmentId }}>
-              {line.investmentNumber}
-            </Link>{' '}
-            {line.companyName}
+              {line.investmentNumber} {line.companyName}
+            </Link>
           </th>
           <LineCells line={line} />
         </tr>

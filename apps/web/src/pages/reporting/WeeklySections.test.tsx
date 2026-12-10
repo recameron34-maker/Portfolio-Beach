@@ -405,7 +405,7 @@ describe('the schedule of investments of the weekly report', () => {
     expect(vehicle).toHaveAttribute('scope', 'rowgroup');
     expect(rows[1]?.slice(1)).toEqual(['$12.0M', '$5.0M', '$18.0M', '1.92x', '18.1%']);
     // A position opens at its workspace.
-    expect(within(table).getByRole('link', { name: 'PB-0012' })).toHaveAttribute(
+    expect(within(table).getByRole('link', { name: 'PB-0012 Dune Logistics' })).toHaveAttribute(
       'href',
       `/portfolio/${uuid(32)}`,
     );
