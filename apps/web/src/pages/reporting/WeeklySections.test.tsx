@@ -399,8 +399,18 @@ describe('the schedule of investments of the weekly report', () => {
       'Beach Credit PartnersCredit fund',
       'PB-0015 Tidewater Foods',
     ]);
-    // The vehicle's row is byVehicle's own: the lines are not added up in the page.
-    expect(rows[0]?.slice(1)).toEqual(['$20.0M', '$5.0M', '$30.0M', '1.75x', '']);
+    // The vehicle's row is byVehicle's own: the lines are not added up in the page. The report
+    // holds no IRR for a vehicle, so its cell is the placeholder and says why.
+    expect(rows[0]?.slice(1)).toEqual([
+      '$20.0M',
+      '$5.0M',
+      '$30.0M',
+      '1.75x',
+      '- Not worked out per vehicle',
+    ]);
+    const vehicleIrr = table.querySelector('tbody tr.pb-group-row td:last-child');
+    expect(vehicleIrr).toHaveAttribute('title', 'Not worked out per vehicle');
+    expect(vehicleIrr).toHaveClass('is-missing');
     const vehicle = within(table).getByRole('rowheader', { name: /^Beach Co-Invest Fund I/ });
     expect(vehicle).toHaveAttribute('scope', 'rowgroup');
     expect(rows[1]?.slice(1)).toEqual(['$12.0M', '$5.0M', '$18.0M', '1.92x', '18.1%']);
