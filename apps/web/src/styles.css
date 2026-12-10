@@ -970,14 +970,14 @@ p:last-child {
   border: 0;
   border-radius: 0;
   background:
-    linear-gradient(to right, var(--pb-bg), var(--pb-bg)) left center / var(--pb-space-2) 100%
+    linear-gradient(to right, var(--pb-bg), var(--pb-bg)) left center / var(--pb-space-5) 100%
       no-repeat local,
-    linear-gradient(to left, var(--pb-bg), var(--pb-bg)) right center / var(--pb-space-2) 100%
+    linear-gradient(to left, var(--pb-bg), var(--pb-bg)) right center / var(--pb-space-5) 100%
       no-repeat local,
-    linear-gradient(to right, rgba(var(--pb-text-rgb), 0.08), transparent) left center /
-      var(--pb-space-2) 100% no-repeat scroll,
-    linear-gradient(to left, rgba(var(--pb-text-rgb), 0.08), transparent) right center /
-      var(--pb-space-2) 100% no-repeat scroll;
+    linear-gradient(to right, rgba(var(--pb-text-rgb), 0.12), transparent) left center /
+      var(--pb-space-5) 100% no-repeat scroll,
+    linear-gradient(to left, rgba(var(--pb-text-rgb), 0.12), transparent) right center /
+      var(--pb-space-5) 100% no-repeat scroll;
 }
 .pb-table-wrap:focus-visible {
   outline-offset: 0;
@@ -994,16 +994,16 @@ p:last-child {
   overscroll-behavior: contain;
   border-bottom: 1px solid transparent;
   background:
-    linear-gradient(to right, var(--pb-bg), var(--pb-bg)) left center / var(--pb-space-2) 100%
+    linear-gradient(to right, var(--pb-bg), var(--pb-bg)) left center / var(--pb-space-5) 100%
       no-repeat local,
-    linear-gradient(to left, var(--pb-bg), var(--pb-bg)) right center / var(--pb-space-2) 100%
+    linear-gradient(to left, var(--pb-bg), var(--pb-bg)) right center / var(--pb-space-5) 100%
       no-repeat local,
     linear-gradient(to top, var(--pb-bg), var(--pb-bg)) center bottom / 100% var(--pb-space-4)
       no-repeat local,
-    linear-gradient(to right, rgba(var(--pb-text-rgb), 0.08), transparent) left center /
-      var(--pb-space-2) 100% no-repeat scroll,
-    linear-gradient(to left, rgba(var(--pb-text-rgb), 0.08), transparent) right center /
-      var(--pb-space-2) 100% no-repeat scroll,
+    linear-gradient(to right, rgba(var(--pb-text-rgb), 0.12), transparent) left center /
+      var(--pb-space-5) 100% no-repeat scroll,
+    linear-gradient(to left, rgba(var(--pb-text-rgb), 0.12), transparent) right center /
+      var(--pb-space-5) 100% no-repeat scroll,
     linear-gradient(to top, rgba(var(--pb-text-rgb), 0.1), transparent) center bottom / 100%
       var(--pb-space-4) no-repeat scroll;
 }
@@ -1420,10 +1420,12 @@ p:last-child {
    one row that scrolls. The row starts a tab's side room left of the page's edge, so the first
    tab's word sits on the edge the title and the tables' text share, its hit area in the gutter. */
 .pb-tabs {
+  /* A tab's side padding, which the row's offset and the current tab's underline follow. */
+  --pb-tab-pad: var(--pb-space-3);
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--pb-space-1);
-  margin: 0 0 var(--pb-space-5) calc(var(--pb-space-3) * -1);
+  margin: 0 0 var(--pb-space-5) calc(var(--pb-tab-pad) * -1);
   box-shadow: inset 0 -1px 0 var(--pb-border);
   scrollbar-width: none;
 }
@@ -1436,7 +1438,7 @@ p:last-child {
   display: inline-flex;
   align-items: center;
   height: 36px;
-  padding: 0 var(--pb-space-3);
+  padding: 0 var(--pb-tab-pad);
   color: var(--pb-muted-strong);
   font-size: var(--pb-text-md);
   font-weight: 500;
@@ -2235,8 +2237,8 @@ p:last-child {
 
 /* ---- AG Grid companions ---- */
 /* The grid reaches 8px past its section, as a table does, so its text starts on the title's edge.
-   While columns lie beyond its right edge, the edge shows a shade, as a table's frame does
-   (Portfolio.tsx marks data-more-after from the grid's scroll). */
+   While columns lie beyond its right edge, the edge shows a shade, as a table's frame does, and the
+   cut column fades out (Portfolio.tsx marks data-more-after from the grid's scroll). */
 .pb-grid {
   position: relative;
   height: max(360px, calc(100dvh - var(--pb-header-h) - 220px));
@@ -2249,9 +2251,22 @@ p:last-child {
   right: 0;
   bottom: 0;
   z-index: 2;
-  width: var(--pb-space-3);
-  background: linear-gradient(to left, rgba(var(--pb-text-rgb), 0.1), transparent);
+  width: var(--pb-space-4);
+  background: linear-gradient(to left, rgba(var(--pb-text-rgb), 0.12), transparent);
   pointer-events: none;
+}
+/* The words of the column the edge cuts fade out over the last 32px, so a cut name reads as cut,
+   not as a misspelling. The grid's header and rows scroll in one viewport; its scroll bars are
+   other elements and keep their full strength, and the held column on the left is past the fade. */
+.pb-grid[data-more-after] .ag-grid-viewport {
+  mask-image: linear-gradient(to left, transparent, var(--pb-text) var(--pb-space-6));
+}
+/* A phone wraps the company name (Portfolio.tsx): its lines keep the text's own leading, and a
+   one-line name keeps the row's height. */
+.pb-grid .ag-cell-wrap-text {
+  padding-block: var(--pb-space-2);
+  line-height: var(--pb-text-md-lh);
+  word-break: normal;
 }
 /* The grid's controls in one row over it: search, deal type, active only, then on the right the
    count, the row density and the export. Previous and Next sit under the grid, right-aligned, and
@@ -2932,34 +2947,44 @@ p:last-child {
   .pb-w-l {
     width: 100%;
   }
-  /* Tabs in one row that scrolls. TabNav marks each end that hides tabs, and that end fades out,
-     so a tab cut off at either edge always shows that more lie beyond it. */
+  /* Tabs in one row that scrolls. TabNav marks each end that hides tabs, and that end shows a
+     chevron on a soft edge that stays at the frame while the row scrolls (a sticky marker after the
+     last tab, or before the first, that takes no room of its own). The chevron is there even when
+     the next tab starts right at the edge, where a fade alone would show nothing. */
   .pb-tabs {
     flex-wrap: nowrap;
     overflow-x: auto;
   }
-  .pb-tabs[data-more-after] {
-    mask-image: linear-gradient(
-      to right,
-      var(--pb-text) calc(100% - var(--pb-space-5)),
-      transparent
-    );
+  .pb-tabs[data-more-before]::before,
+  .pb-tabs[data-more-after]::after {
+    content: '\203A';
+    content: '\203A' / '';
+    position: sticky;
+    z-index: 1;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    width: var(--pb-space-6);
+    height: 36px;
+    padding-inline: var(--pb-space-1);
+    color: var(--pb-muted-strong);
+    font-size: 20px;
+    line-height: 1;
+    pointer-events: none;
   }
-  .pb-tabs[data-more-before] {
-    mask-image: linear-gradient(
-      to left,
-      var(--pb-text) calc(100% - var(--pb-space-5)),
-      transparent
-    );
+  .pb-tabs[data-more-after]::after {
+    right: 0;
+    margin-left: calc(var(--pb-space-6) * -1);
+    background: linear-gradient(to right, transparent, var(--pb-bg) 45%);
   }
-  .pb-tabs[data-more-before][data-more-after] {
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      var(--pb-text) var(--pb-space-5),
-      var(--pb-text) calc(100% - var(--pb-space-5)),
-      transparent
-    );
+  .pb-tabs[data-more-before]::before {
+    content: '\2039';
+    content: '\2039' / '';
+    left: 0;
+    justify-content: flex-start;
+    margin-right: calc(var(--pb-space-6) * -1);
+    background: linear-gradient(to left, transparent, var(--pb-bg) 45%);
   }
   .pb-grid {
     height: 62vh;
@@ -3098,6 +3123,14 @@ p:last-child {
   }
   .pb-banner .pb-meta-list > span + span::before {
     content: none;
+  }
+}
+/* A narrow phone: tabs a little closer, so a row of four (Reporting's) fits without scrolling. The
+   row still starts on the page's edge, and the current tab's rule spans its words. */
+/* On the narrowest phones a tab keeps 8px each side, so a row of four (Reporting) fits whole. */
+@media (max-width: 420px) {
+  .pb-tabs {
+    --pb-tab-pad: var(--pb-space-2);
   }
 }
 @media (max-width: 480px) {
@@ -3273,8 +3306,8 @@ p:last-child {
 .pb-tabs a[aria-current='page']::after {
   content: '';
   position: absolute;
-  left: var(--pb-space-3);
-  right: var(--pb-space-3);
+  left: var(--pb-tab-pad);
+  right: var(--pb-tab-pad);
   bottom: 0;
   height: 2px;
   background: var(--pb-brand-accent);

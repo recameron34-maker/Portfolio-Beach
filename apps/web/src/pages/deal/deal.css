@@ -43,7 +43,7 @@
 }
 @media (max-width: 760px) {
   .pb-tabs.pb-deal-tabs[data-stuck] {
-    margin-inline: calc(var(--pb-space-3) * -1) 0;
+    margin-inline: calc(var(--pb-tab-pad) * -1) 0;
     padding-inline: 0;
   }
 }
