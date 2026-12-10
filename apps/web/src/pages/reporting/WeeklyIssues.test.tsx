@@ -333,6 +333,8 @@ describe('an issued weekly report', () => {
       name: 'Page 1 of weekly-report-2025-06-30-v1.pdf',
     });
     expect(page.getAttribute('viewBox')).toBe('0 0 792 612');
+    // Its full size, which a phone draws it at (and scrolls sideways) so its type reads.
+    expect(page.style.getPropertyValue('--pb-page-full')).toBe('1056px');
     const figure = within(page).getByText('40,000,000.00');
     expect(figure.getAttribute('x')).toBe('36');
     expect(figure.getAttribute('y')).toBe('92');
