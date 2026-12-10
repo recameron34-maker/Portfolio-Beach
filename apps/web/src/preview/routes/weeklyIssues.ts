@@ -1,5 +1,11 @@
 import { canonicalJson, commitmentList, weeklyIssueBody, weeklyReport } from '@pb/contracts';
-import type { WeeklyIssueDetail, WeeklyIssueList, WeeklyIssueSummary } from '@pb/contracts';
+import type {
+  WeeklyIssueContent,
+  WeeklyIssueDetail,
+  WeeklyIssueList,
+  WeeklyIssueSummary,
+  WeeklyReport,
+} from '@pb/contracts';
 import {
   FileNotWritableError,
   buildWeeklyIssueContent,
@@ -29,7 +35,8 @@ import { previewRenderSettings, previewReportTemplates } from './reportPackages.
  * canonical JSON of the contracts and goes through the machine, so content, hash and refusals
  * are the API's. The count on record is the book's, which is the system actor's view. Nothing
  * is recorded: an issue lives in the session. A reader who cannot open every position an issue
- * lists gets 404, by the rule the other simulated routes ask a wall with (canOpen). The files of
+ * lists gets 404, by the rule the other simulated routes ask a wall with (canOpen), and so does
+ * a reader whose own pipeline does not name every deal it lists (dealsVisible). The files of
  * an issue are rendered when it is issued by the engine's renderer, with the templates and the
  * settings the simulated packages use, so the bytes are the ones the API keeps for the same
  * content and lock; they are held in the page's memory and gone with the session. The area opens
@@ -113,13 +120,34 @@ const detailOf = (sim: SimWeeklyIssue): WeeklyIssueDetail => ({
   report: weeklyReportOf(sim.content),
 });
 
+/** Every deal a report's pipeline names: its live deals and its closes and passes. */
+const dealsNamed = (report: WeeklyReport): Set<string> =>
+  new Set([...report.pipeline.opportunities, ...report.pipeline.moves].map((d) => d.opportunityId));
+
+/**
+ * Whether the credential reads every deal an issue of content version 2 lists (decision 0031,
+ * As built: S38; pb.content_opportunities_visible). A deal is the reader's when the pipeline of
+ * their own recorded weekly report names it: the API assembled that pipeline under the reader's
+ * row-level security on deal.opportunity, with no role gate, for the one date the preview issues,
+ * so it names a listed deal exactly when the database lets the reader read it. A reader with no
+ * recorded report reads none. Version 1 lists no deal.
+ */
+function dealsVisible(ctx: SimContext, credential: string, content: WeeklyIssueContent): boolean {
+  if (content.contentVersion === 1 || content.opportunities.length === 0) return true;
+  const own = ctx.recordings.read(credential, LIVE, weeklyReport);
+  if (own === undefined) return false;
+  const named = dealsNamed(own);
+  return content.opportunities.every((id) => named.has(id));
+}
+
 /**
  * Whether the credential reads the issue (the select policy of rpt.weekly_issue): every
- * position it lists (pb.content_lines_visible) and every commitment a notice in it is read
+ * position it lists (pb.content_lines_visible), every commitment a notice in it is read
  * through (pb.content_commitments_visible), so a client's separate account stays its client's
- * (SEC-5.2, SEC-5.4). A commitment is the reader's when their own recorded list of commitments
- * holds it, which the API answered under their row-level security. A number the book does not
- * know, or a commitment no recording of the reader holds, is not readable.
+ * (SEC-5.2, SEC-5.4), and every deal it lists (dealsVisible). A commitment is the reader's when
+ * their own recorded list of commitments holds it, which the API answered under their row-level
+ * security. A number the book does not know, or a commitment no recording of the reader holds,
+ * is not readable.
  */
 function issueVisible(ctx: SimContext, credential: string, sim: SimWeeklyIssue): boolean {
   const idOf = new Map<string, string>();
@@ -128,11 +156,14 @@ function issueVisible(ctx: SimContext, credential: string, sim: SimWeeklyIssue):
     const id = idOf.get(line.ref);
     return id !== undefined && canOpen(ctx, credential, id);
   });
-  if (!lines || sim.content.commitments.length === 0) return lines;
-  const read = new Set(
-    ctx.recordings.read(credential, COMMITMENTS, commitmentList)?.items.map((c) => c.id),
-  );
-  return sim.content.commitments.every((id) => read.has(id));
+  if (!lines) return false;
+  if (sim.content.commitments.length > 0) {
+    const read = new Set(
+      ctx.recordings.read(credential, COMMITMENTS, commitmentList)?.items.map((c) => c.id),
+    );
+    if (!sim.content.commitments.every((id) => read.has(id))) return false;
+  }
+  return dealsVisible(ctx, credential, sim.content);
 }
 
 /** POST /api/v1/reports/weekly/issues: operations issue the report they read. */
@@ -297,14 +328,16 @@ export const OPENING_ISSUE_ID = '0a9e4c10-0000-4000-8000-000000000002';
  * Makes the opening issue through the route a person's issue takes, so it is refused where a
  * person's would be and is on the session's activity under the issuer's name. The issuer is
  * found by properties and never by a name: of the people the machine lets issue and whose
- * report is recorded, the one whose report names the fewest positions (the first of them in the
- * recordings' order), so the issue lists no position a wall hides from the others and both the
- * readers within a wall and those outside it read it. Nothing is issued where nothing could be
- * hashed (a browser with no SHA-256), or where the session already holds the issue.
+ * report is recorded, the one whose report names the fewest positions, then the fewest deals
+ * (the first of them in the recordings' order), so the issue lists no position or deal a wall
+ * hides from the others and both the readers within a wall and those outside it read it. Nothing
+ * is issued where nothing could be hashed (a browser with no SHA-256), or where the session
+ * already holds the issue.
  */
 async function makeOpeningIssue(ctx: SimContext): Promise<void> {
   if (subtleCrypto() === undefined || ctx.state.weeklyIssues.has(OPENING_ISSUE_ID)) return;
-  let issuer: { actor: NonNullable<ReturnType<typeof actorFor>>; positions: number } | null = null;
+  let issuer: { actor: NonNullable<ReturnType<typeof actorFor>>; size: [number, number] } | null =
+    null;
   for (const user of ctx.recordings.users) {
     const actor = actorFor(ctx, user.externalId);
     const report = ctx.recordings.read(user.externalId, LIVE, weeklyReport);
@@ -314,8 +347,12 @@ async function makeOpeningIssue(ctx: SimContext): Promise<void> {
       actorRoles: actor.roles,
       record: {},
     });
-    if (may.ok && (issuer === null || report.positions.length < issuer.positions))
-      issuer = { actor, positions: report.positions.length };
+    const size: [number, number] = [report.positions.length, dealsNamed(report).size];
+    const fewer =
+      issuer === null ||
+      size[0] < issuer.size[0] ||
+      (size[0] === issuer.size[0] && size[1] < issuer.size[1]);
+    if (may.ok && fewer) issuer = { actor, size };
   }
   if (issuer === null) return;
   const answered = await issueWeeklyReportRoute.handle(

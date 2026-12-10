@@ -223,8 +223,9 @@ function Moves({ moves }: { moves: readonly Move[] }): ReactNode {
 }
 
 /**
- * The pipeline as its reader could see it on the as-of date: the deals in each live stage, every
- * live deal on a line, then the deals closed or passed in the report's window.
+ * The pipeline as the report's reader could see it on the as-of date (an issue's, as its issuer
+ * could): the deals in each live stage, every live deal on a line, then the deals closed or
+ * passed in the report's window.
  */
 export function PipelineSection({ report }: { report: ShownReport }): ReactNode {
   const pipeline = report.pipeline;
@@ -235,7 +236,7 @@ export function PipelineSection({ report }: { report: ShownReport }): ReactNode 
     first === undefined || last === undefined
       ? 'a live stage'
       : `a stage from ${humanizeState(first)} to ${humanizeState(last)}`;
-  const window = plural(pipeline.activityDays, 'day');
+  const days = plural(pipeline.activityDays, 'day');
   return (
     <Card testId="weekly-pipeline">
       <SectionHeader aside="Each deal in the stage it was in on the as-of date">
@@ -255,11 +256,11 @@ export function PipelineSection({ report }: { report: ShownReport }): ReactNode 
           <LiveDeals deals={pipeline.opportunities} />
         </>
       )}
-      <Subhead>{`Closed or passed in the ${window} to the as-of date`}</Subhead>
+      <Subhead>{`Closed or passed in the ${days} to the as-of date`}</Subhead>
       {pipeline.moves.length === 0 ? (
         <EmptyLine
           title="Nothing closed or passed"
-          detail={`No deal moved to Closed or Passed in the ${window} to ${formatDate(report.asOf)}.`}
+          detail={`No deal moved to Closed or Passed in the ${days} to ${formatDate(report.asOf)}.`}
           testId="pipeline-moves-empty"
         />
       ) : (
