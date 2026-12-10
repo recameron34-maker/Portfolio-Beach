@@ -115,7 +115,8 @@ interface IssueRecord {
   content: unknown;
   contentHash: string;
   issuedAt: Date;
-  positionsOnRecord: number;
+  /** Null on an issue made since migration 0039: it keeps no count of the positions on record. */
+  positionsOnRecord: number | null;
 }
 
 const sha256 = (data: string | Uint8Array): string =>
@@ -201,8 +202,10 @@ function approvalMadeAgain(
 
 /**
  * The files of one weekly issue made again as the issue made them: from its stored content, its
- * template version, and the lock of the issue (its version, hash, issue day and the positions
- * on record that day). An issue is never changed, so its content is always the one issued.
+ * template version, and the lock of the issue (its version, hash, issue day and, for an issue made
+ * before migration 0039, the positions on record that day). An issue is never changed, so its
+ * content is always the one issued. An issue made since keeps no count on record, and its files
+ * come from version 3 of the templates, which print none (decision 0031, D29 as amended).
  */
 function issueMadeAgain(
   rows: readonly KeptRow[],

@@ -20,9 +20,11 @@ import type { ActorName } from './matrix.js';
 
 /**
  * The weekly issue (the weekly issue migration, docs/18 section 23, decision 0031 D29): the weekly report as
- * its issuer read it, frozen with its hash and the count of positions it holds of those on
- * record; issued by operations alone; never changed or deleted; read by whoever reads every
- * position in it. Its files are kept in rpt.report_file, by the system step alone.
+ * its issuer read it, frozen with its hash and the count of positions it holds; issued by
+ * operations alone; never changed or deleted; read by whoever reads every position in it. An
+ * issue made before migration 0039 also keeps the count of the positions on record, which the
+ * files it kept print; one made since keeps none (D29 as amended). Its files are kept in
+ * rpt.report_file, by the system step alone.
  */
 describe('rpt.weekly_issue', () => {
   let handle: DbHandle;
@@ -41,12 +43,13 @@ describe('rpt.weekly_issue', () => {
     version?: number;
     content?: string;
     held?: number;
-    onRecord?: number;
+    /** The count of the positions on record, which only an issue made before migration 0039 kept. */
+    onRecord?: number | null;
     issuedBy?: string;
   }
-  /** A third issue for the fixture's date, as its issuer would write it. */
+  /** A third issue for the fixture's date, as its issuer would write it: no count on record. */
   const insert = (over: Over = {}): string =>
-    `insert into rpt.weekly_issue (${COLUMNS}) values ('${over.asOf ?? FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', ${over.version ?? 3}, '${over.content ?? fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', ${over.held ?? 1}, ${over.onRecord ?? 2}, ${over.issuedBy ?? 'pb.current_user_id()'}, '2024-08-09T18:00:00Z')`;
+    `insert into rpt.weekly_issue (${COLUMNS}) values ('${over.asOf ?? FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', ${over.version ?? 3}, '${over.content ?? fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', ${over.held ?? 1}, ${over.onRecord ?? 'null'}, ${over.issuedBy ?? 'pb.current_user_id()'}, '2024-08-09T18:00:00Z')`;
   const contextOf = (name: ActorName) => {
     const actor = actors.find((a) => a.name === name);
     if (actor === undefined) throw new Error(`no actor ${name}`);
@@ -89,9 +92,8 @@ describe('rpt.weekly_issue', () => {
     );
   });
 
-  it('says how many positions it holds of how many on record, and the count is its held lines', async () => {
+  it('says how many positions it holds, and the count is its held lines', async () => {
     await refused('operations', insert({ held: 2 }), /holds as many positions as its content/);
-    await refused('operations', insert({ held: 1, onRecord: 0 }), /check constraint/);
     const notHeld = JSON.stringify({
       contentVersion: 1,
       commitments: [],
@@ -106,6 +108,26 @@ describe('rpt.weekly_issue', () => {
       await tx.execute(sql.raw(insert({ content: notHeld, held: 1 })));
     });
     await refused('operations', insert({ content: '{"report": {}}' }), /lists its positions/);
+  });
+
+  it('keeps no count of the positions on record since migration 0039, and an issue made before keeps its own (decision 0031, D29 as amended)', async () => {
+    // Made since: the count is left out, and the row is kept and read back with none.
+    await rolledBack('operations', async (tx) => {
+      const made = await tx.execute<{ positions_on_record: number | null }>(
+        sql.raw(`${insert()} returning positions_on_record`),
+      );
+      expect(made.rows.map((r) => r.positions_on_record)).toEqual([null]);
+    });
+    // Made before: the fixture's issues keep the count their files print, unchanged.
+    const kept = await handle.query<{ positions_on_record: number | null }>(
+      `select positions_on_record from rpt.weekly_issue where id = '${ids.weeklyIssueOpen}'`,
+    );
+    expect(kept[0]?.positions_on_record).toEqual(expect.any(Number));
+    // A count kept is still never fewer than the positions the issue holds.
+    await refused('operations', insert({ held: 1, onRecord: 0 }), /check constraint/);
+    await rolledBack('operations', async (tx) => {
+      await tx.execute(sql.raw(insert({ onRecord: 2 })));
+    });
   });
 
   it('is the report of its own dates: the content names the as-of date and the period end of the row', async () => {

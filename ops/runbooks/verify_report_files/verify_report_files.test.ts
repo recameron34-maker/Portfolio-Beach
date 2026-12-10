@@ -174,6 +174,13 @@ describe('verify_report_files', () => {
       for (const k of weeklyOne) expect(versionOf.get(k.id)).toBe(1);
       for (const k of weeklyTwo) expect(versionOf.get(k.id)).toBe(2);
       for (const k of weeklyThree) expect(versionOf.get(k.id)).toBe(3);
+      // The issue made since the amendment of D29 keeps no count of the positions on record
+      // (migration 0039), and its files are made again all the same: version 3 prints none.
+      const counts = await handle.db
+        .select({ onRecord: schema.weeklyIssue.positionsOnRecord })
+        .from(schema.weeklyIssue)
+        .orderBy(schema.weeklyIssue.asOf);
+      expect(counts.map((c) => c.onRecord)).toEqual([2, 2, null]);
       const named = new Set([
         ...report.renderMismatched,
         ...report.notReproducible,

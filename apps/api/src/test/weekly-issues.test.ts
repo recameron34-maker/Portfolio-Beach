@@ -165,6 +165,12 @@ describe('weekly issues', () => {
       .items.find((i) => i.id === first.id);
     expect(row).toMatchObject({ positionsHeld: held, positionsReadable: held });
     expect(row).not.toHaveProperty('positionsOnRecord');
+    // Nor does its row in the database keep one (migration 0039): the system actor counts none.
+    const stored = await h.runtime.db.query<{ positions_on_record: number | null }>(
+      'select positions_on_record from rpt.weekly_issue where id = $1',
+      [first.id],
+    );
+    expect(stored).toEqual([{ positions_on_record: null }]);
     // Every position the report names is listed: its movers, its stale marks, its notices.
     const refs = new Set(first.report.positions.map((p) => p.ref));
     for (const named of [

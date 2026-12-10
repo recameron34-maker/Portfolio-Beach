@@ -334,8 +334,10 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     },
   },
   // An issue of the weekly report (the weekly issue migration, SEC-2.1): its content is the portfolio's
-  // figures and names its positions and its issuer; the dates, the version, the counts and the
-  // hash say nothing of a position. Who issued it is personal.
+  // figures and names its positions and its issuer; the dates, the version, the count it holds
+  // and the hash say nothing of a position it does not hold. The count of the positions on
+  // record that an issue made before migration 0039 keeps counts positions behind a wall, so it
+  // takes the table's class (decision 0031, D29 as amended; SEC-5.3). Who issued it is personal.
   'rpt.weekly_issue': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',
@@ -345,7 +347,6 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       version: 'internal',
       content_hash: 'internal',
       positions_held: 'internal',
-      positions_on_record: 'internal',
       issued_by: 'confidential_personal',
       issued_at: 'internal',
     },

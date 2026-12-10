@@ -344,10 +344,10 @@ export class ReportsService {
   /**
    * Issues the report (docs/18 section 23): the report as the issuer reads it for the date, its
    * positions as the lines of the content, the content's hash, and how many positions it holds.
-   * The count on record and the next version of the date are read by the system actor, which
-   * reads every position and every issue; one number of each comes back. The count on record is
-   * kept with the issue and answered to no one, nor audited: each reader is told how many of the
-   * positions they can read it holds (decision 0031, D29 as amended; SEC-5.3).
+   * The next version of the date is read by the system actor, which reads every issue; one
+   * number comes back. No count of the positions on record is kept (migration 0039): each reader
+   * is told how many of the positions they can read it holds (decision 0031, D29 as amended;
+   * SEC-5.3).
    */
   async issue(principal: Principal, requestId: string, asOf: string): Promise<WeeklyIssueDetail> {
     const step = attempt(weeklyIssueMachine, 'NotIssued', 'issue', {
@@ -372,16 +372,12 @@ export class ReportsService {
         // The canonical JSON of @pb/contracts: the text the static preview hashes too.
         const contentHash = createHash('sha256').update(canonicalJson(content)).digest('hex');
         const held = positionsHeld(content);
-        const { onRecord, version } = await asSystemActor(tx, async (stx) => {
-          const counted = await stx
-            .select({ n: sql<number>`count(*)::int` })
-            .from(schema.investment)
-            .where(heldOn(asOf));
+        const version = await asSystemActor(tx, async (stx) => {
           const latest = await stx
             .select({ n: sql<number>`coalesce(max(${issue.version}), 0)::int` })
             .from(issue)
             .where(eq(issue.asOf, asOf));
-          return { onRecord: counted[0]?.n ?? 0, version: (latest[0]?.n ?? 0) + 1 };
+          return (latest[0]?.n ?? 0) + 1;
         });
         const kept = (
           await tx
@@ -393,7 +389,8 @@ export class ReportsService {
               content,
               contentHash,
               positionsHeld: held,
-              positionsOnRecord: onRecord,
+              // No count of the positions on record (migration 0039, D29 as amended).
+              positionsOnRecord: null,
               issuedBy: principal.userId,
               issuedAt: new Date(this.adapters.clock.now()),
             })

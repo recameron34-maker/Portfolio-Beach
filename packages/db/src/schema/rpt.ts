@@ -136,7 +136,12 @@ export const weeklyIssue = rpt.table('weekly_issue', {
   /** SHA-256 of the content's canonical JSON, hex. */
   contentHash: text('content_hash').notNull(),
   positionsHeld: integer('positions_held').notNull(),
-  positionsOnRecord: integer('positions_on_record').notNull(),
+  /**
+   * The count of the positions on record on the as-of date, walled or not, kept by an issue made
+   * before migration 0039 for the files it kept; null for one made since (decision 0031, D29 as
+   * amended). Never answered: each reader is told how many of the positions they can read.
+   */
+  positionsOnRecord: integer('positions_on_record'),
   issuedBy: uuid('issued_by').notNull(),
   issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
   ...standardColumns,

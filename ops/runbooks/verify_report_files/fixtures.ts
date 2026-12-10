@@ -470,13 +470,16 @@ export class KeptFilesFixture {
    * An issue of the weekly report as its system step makes it: the issue, then one file of each
    * weekly template, kept. An issue of content version 1 was made before version 2 of the
    * templates existed, from version 1 of each; one of content version 2 from version 2 before
-   * the amendment of D29 (decision 0031), and from version 3, the latest, since.
+   * the amendment of D29 (decision 0031), and from version 3, the latest, since. An issue made
+   * before the amendment kept the count of the positions on record; one made since keeps none
+   * (migration 0039), as the system step makes it now.
    */
   async issueWeekly(templateVersion: 1 | 2 | 3): Promise<Kept[]> {
     const asOf = WEEKLY_AS_OF[templateVersion];
     const content = this.weeklyContent(templateVersion === 1 ? 1 : 2, asOf);
     const contentHash = sha256(canonicalJson(content));
     const issuedAt = `${asOf}T16:00:00.000Z`;
+    const positionsOnRecord = templateVersion === 3 ? null : 2;
     const latest = weeklyTemplatesOf(this.renderers.templates);
     expect(latest.map((t) => t.version)).toEqual([3, 3]);
     const templates = latest.map((t) => {
@@ -496,13 +499,13 @@ export class KeptFilesFixture {
         content,
         contentHash,
         positionsHeld: 1,
-        positionsOnRecord: 2,
+        positionsOnRecord,
         issuedBy: this.people.operations,
         issuedAt: new Date(issuedAt),
       })
       .returning();
     if (issue === undefined) throw new Error('the issue was not kept');
-    const lock = issueLockOf({ version: 1, contentHash, issuedAt, positionsOnRecord: 2 });
+    const lock = issueLockOf({ version: 1, contentHash, issuedAt, positionsOnRecord });
     const parsed = weeklyIssueContent.parse(content);
     return this.keep(
       templates.map((template): FileRow => {
