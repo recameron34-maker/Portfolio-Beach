@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { loadReportTemplates } from '../composition.js';
 
 /*
@@ -16,13 +16,20 @@ interface Shipped {
   templates: { title: string; sheets: { blocks: Record<string, unknown>[] }[] }[];
 }
 
+/** An empty config folder in scratch space, removed when the test that made it finishes. */
+function emptyConfigDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'pb-templates-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
 /** A config folder in scratch space holding the shipped file, changed. */
 function configDirWith(change: (file: Shipped) => void): string {
   const file = JSON.parse(
     readFileSync(join(CONFIG_DIR, 'report_templates.json'), 'utf8'),
   ) as Shipped;
   change(file);
-  const dir = mkdtempSync(join(tmpdir(), 'pb-templates-'));
+  const dir = emptyConfigDir();
   writeFileSync(join(dir, 'report_templates.json'), JSON.stringify(file));
   return dir;
 }
@@ -49,9 +56,7 @@ describe('the report templates file at start', () => {
   });
 
   it('refuses to start without the file, or with one off its contract', () => {
-    expect(refusal(mkdtempSync(join(tmpdir(), 'pb-templates-')))).toContain(
-      'config file is missing: report_templates.json',
-    );
+    expect(refusal(emptyConfigDir())).toContain('config file is missing: report_templates.json');
     const typed = configDirWith((file) => {
       file.templates[0]!.sheets[0]!.blocks.push({ kind: 'paragraph', text: 'Typed in.' });
     });
