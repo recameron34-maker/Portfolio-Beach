@@ -75,9 +75,13 @@
   margin-top: var(--pb-space-1);
 }
 /* Two blocked commands side by side each keep their own reason; the wider gap keeps the two
-   reasons from reading as one line. */
+   reasons from reading as one line. A reason takes up to 26 characters a line, so "Needs investor
+   relations" is one line and the longest reason two. */
 .pb-pkg-actions .pb-command-group {
   column-gap: var(--pb-space-3);
+}
+.pb-pkg-actions .pb-command-reason {
+  min-width: max(100%, 26ch);
 }
 /* The files an approval will make of the package, under what happens next: a short list in
    plain words, at the measure of the sentences around it. */
@@ -362,6 +366,17 @@
   .pb-pkg-sealed {
     flex-direction: column;
     gap: var(--pb-space-3);
+  }
+  /* The boxes table scrolls sideways on a phone: a row's Override or Withdraw stays at the frame's
+     right edge as its position stays at the left, so the card's one action is always in view. */
+  .pb-pkg-boxes :is(th, td):last-child {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: var(--pb-bg);
+  }
+  .pb-table-wrap[data-overflow-x] .pb-pkg-boxes :is(th, td):last-child {
+    box-shadow: inset 1px 0 0 var(--pb-hairline);
   }
 }
 

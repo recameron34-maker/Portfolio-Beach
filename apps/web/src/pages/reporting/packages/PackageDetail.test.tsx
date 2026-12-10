@@ -414,7 +414,7 @@ describe('a reporting package page', () => {
     renderWithQuery(<PackageDetailPage />);
     expect(await screen.findByText('Package not found')).toBeInTheDocument();
     expect(screen.getByTestId('error-state')).toHaveTextContent(
-      'There is no package at this address among the clients you read.',
+      'There is no package at this address that you can open.',
     );
     // The page keeps its header and trail, so the reader can go back to the list.
     expect(screen.getByRole('heading', { level: 1, name: 'Client package' })).toBeInTheDocument();
@@ -1430,7 +1430,7 @@ describe('the files of a reporting package', () => {
     // Nothing is read until the reader asks.
     expect(sentTo(filePath(detail.id))).toBe(false);
     expect(screen.getByTestId('package-files')).toHaveTextContent(
-      'Look inside reads the same file on this page, where a download is not possible.',
+      'Look inside shows the same file on this page, for when a download is blocked.',
     );
     await userEvent.click(look);
     expect(look).toHaveAttribute('aria-expanded', 'true');

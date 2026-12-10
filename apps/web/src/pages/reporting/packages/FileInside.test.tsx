@@ -382,7 +382,7 @@ describe('Look inside', () => {
     const call = vi.mocked(globalThis.fetch).mock.calls.at(-1);
     expect(new Headers(call?.[1]?.headers).get('accept')).toBe(DECK_MEDIA_TYPE);
     expect(inside).toHaveTextContent(
-      'Read back from the file: the boxes and the text of each slide, where the file places them.',
+      'Read back from the file: the shapes and the text of each slide, where the file places them.',
     );
     const tabs = within(screen.getByRole('tablist', { name: `Slides of ${DECK.fileName}` }));
     expect(tabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Slide 1', 'Slide 2']);

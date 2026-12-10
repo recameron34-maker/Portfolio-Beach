@@ -923,7 +923,7 @@ export function PackageDetailPage(): ReactNode {
         {missing ? (
           <ErrorState
             title="Package not found"
-            detail="There is no package at this address among the clients you read."
+            detail="There is no package at this address that you can open."
           />
         ) : (
           <UnavailableState

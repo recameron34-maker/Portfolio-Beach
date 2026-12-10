@@ -42,7 +42,7 @@ export const DOCUMENT_READ_BACK_NOTE =
   'Read back from the file: its headings, paragraphs and tables, in the order the file holds them.';
 export const UNREADABLE_DOCUMENT = 'This file could not be read back, so its text cannot be shown.';
 export const SLIDES_READ_BACK_NOTE =
-  'Read back from the file: the boxes and the text of each slide, where the file places them.';
+  'Read back from the file: the shapes and the text of each slide, where the file places them.';
 export const UNREADABLE_DECK = 'This file could not be read back, so its slides cannot be shown.';
 
 /** What a kept file holds, by its format. */
