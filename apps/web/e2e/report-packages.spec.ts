@@ -24,7 +24,9 @@ import { apiCall, latestQuarter, loadDataset, settled, signInAs, switchTo } from
  * of their clients, and the position with no Locked mark at the start of the quarter) is started
  * from the list as final, generated, and fails its checks. The page shows what each failed check
  * expected and found, the line with no begin NAV and no gain (never a zero), and offers no
- * Submit. An approver overrides the failed checks with a reason; investor relations submits; the
+ * Submit. An approver overrides the failed checks with a reason; investor relations submits. At
+ * In review the approver opens a review copy (decision 0031, D19) and sends the package back to
+ * Draft with a reason (D18), and it goes round again: generated, overridden and submitted. The
  * approver approves and the content hash shows, and with it the file of the approval (decision
  * 0031): the Files card lists it, the download is read back and holds the figures the package
  * stores, and Look inside shows the same sheets on the page. Investor relations releases and the
@@ -46,6 +48,9 @@ const quarter = latestQuarter(d);
 const BASE = '/api/v1/report-packages';
 const APPROVER = 'head.one';
 const REASON = 'Packages journey: the missing start mark is disclosed in the cover letter';
+const SEND_BACK_REASON = 'Packages journey: the cover letter is to be redone first';
+/** What a review copy says where a kept file carries its hash (decision 0031, D19). */
+const REVIEW_COPY = 'Review copy, not approved';
 
 const found = failingPackageCase(full);
 if (found === null) throw new Error('the dataset names no failing package');
@@ -387,12 +392,101 @@ test('the packages journey: a failing package is started, overridden with a reas
 
   await openAs(page, APPROVER, id);
   await expect(page.getByTestId('package-hash')).toHaveCount(0);
-  await expect(page.getByTestId('package-files')).toContainText(
-    'No file yet. The files are made when the package is approved.',
-  );
-  await actions(page).getByRole('button', { name: 'Approve' }).click();
-  await expect(status(page)).toHaveText(`${WORDS} is now Approved (audited)`);
-  const approved = await read(page, id, APPROVER);
+
+  /* ---- Before the approval: a review copy, a send back, and the way round again ---- */
+  const approved =
+    await test.step('an approver opens a review copy at In review, sends the package back with a reason, and it is generated, submitted and approved again', async () => {
+      // The Files card lists a review copy of each file the package will have (decision 0031,
+      // D19), marked as not approved and with no hash: none of them is kept.
+      const inReview = await read(page, id, APPROVER);
+      expect(inReview.files).toEqual([]);
+      const copies = inReview.reviewCopies;
+      const workbookCopy = copies[0];
+      if (workbookCopy === undefined || copies.length < 3)
+        throw new Error(
+          'a gross package will have its workbook, its deck and a document per vehicle',
+        );
+      expect(copies.slice(0, 2).map((c) => c.format)).toEqual(['xlsx', 'pptx']);
+      for (const copy of copies)
+        expect(copy.fileName.endsWith(`-review.${copy.format}`)).toBe(true);
+      const files = page.getByTestId('package-files');
+      const listed = files.getByTestId('package-file');
+      await expect(listed).toHaveCount(copies.length);
+      await expect(files.getByTestId('package-file-review')).toHaveText(
+        copies.map(() => REVIEW_COPY),
+      );
+      await expect(files.getByTestId('package-file-hash')).toHaveCount(0);
+      // Download hands the browser the review copy under its own name: the cover says what it is
+      // where the hash goes, and has no approval date.
+      const copyRow = listed.first();
+      const [copyDownload] = await Promise.all([
+        page.waitForEvent('download'),
+        copyRow.getByRole('button', { name: 'Download' }).click(),
+      ]);
+      expect(copyDownload.suggestedFilename()).toBe(workbookCopy.fileName);
+      const copySheets = (
+        await readWorkbook(await readFile(await copyDownload.path()), {
+          inflateRaw: nodeInflateRaw,
+        })
+      ).sheets;
+      const copyCover = copySheets.find((s) => s.name === 'Cover')?.rows ?? [];
+      expect(copyCover).toContainEqual(['Content hash (SHA-256)', REVIEW_COPY]);
+      expect(copyCover).toContainEqual(['Approved on', MISSING]);
+      // Look inside reads the review copy and shows its cover on the page.
+      await copyRow.getByRole('button', { name: 'Look inside' }).click();
+      const copyInside = copyRow.getByTestId('file-inside');
+      await copyInside.getByRole('tab', { name: 'Cover' }).click();
+      await expect(copyInside.getByRole('tabpanel')).toContainText(REVIEW_COPY);
+      expect((await read(page, id, APPROVER)).files).toEqual([]);
+
+      // Found wrong, it goes back to Draft with a reason, in the dialog an override uses.
+      await actions(page).getByRole('button', { name: 'Send back' }).click();
+      const sendBack = page.getByRole('dialog');
+      await expect(sendBack).toContainText(
+        'The package goes back to Draft, to be generated and checked again. The reason is kept on the package with your name.',
+      );
+      await sendBack.getByRole('textbox', { name: /Reason/ }).fill(SEND_BACK_REASON);
+      await sendBack.getByRole('button', { name: 'Send back' }).click();
+      await expect(status(page)).toHaveText(`${WORDS} is now Draft (audited)`);
+      await expect(currentStep(page)).toContainText('Draft');
+      const history = page.getByRole('table', { name: 'Sent back' });
+      await expect(history).toContainText(SEND_BACK_REASON);
+      await expect(history).toContainText(userName(APPROVER));
+      await expect(history).toContainText('In review');
+      await expect(listed).toHaveCount(0);
+      const sentBack = await read(page, id, APPROVER);
+      expect(sentBack).toMatchObject({ state: 'Draft', files: [], reviewCopies: [] });
+      expect(sentBack.sendBacks.map((b) => [b.by.name, b.from, b.reason])).toEqual([
+        [userName(APPROVER), 'InReview', SEND_BACK_REASON],
+      ]);
+
+      // Generated again from the same record, the same checks fail: overridden, submitted and
+      // approved again, and the Files card lists the files of that approval.
+      await openAs(page, PREPARER, id);
+      await actions(page).getByRole('button', { name: 'Generate' }).click();
+      await expect(status(page)).toContainText(`${WORDS} is now QA failed`);
+      expect(failedOf(await read(page, id)).length).toBe(failed.length);
+      await openAs(page, APPROVER, id);
+      await actions(page).getByRole('button', { name: 'Override QA' }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('textbox', { name: /Reason/ })
+        .fill(REASON);
+      await page.getByRole('dialog').getByRole('button', { name: 'Override QA' }).click();
+      await expect(status(page)).toContainText(`${WORDS} is now QA passed`);
+      await openAs(page, PREPARER, id);
+      await actions(page).getByRole('button', { name: 'Submit' }).click();
+      await expect(status(page)).toHaveText(`${WORDS} is now In review (audited)`);
+      await openAs(page, APPROVER, id);
+      await expect(files.getByTestId('package-file-review')).toHaveCount(copies.length);
+      await actions(page).getByRole('button', { name: 'Approve' }).click();
+      await expect(status(page)).toHaveText(`${WORDS} is now Approved (audited)`);
+      const again = await read(page, id, APPROVER);
+      await expect(listed).toHaveCount(again.files.length);
+      await expect(files.getByTestId('package-file-review')).toHaveCount(0);
+      await expect(history).toContainText(SEND_BACK_REASON);
+      return again;
+    });
   expect(approved.state).toBe('Approved');
   expect(approved.reviewer?.name).toBe(userName(APPROVER));
   // The hash is taken over the content as stored, and the page shows it in full.
@@ -641,10 +735,17 @@ test('the packages journey: a failing package is started, overridden with a reas
   const who = (action: string): (string | null)[] =>
     audit.items.filter((e) => e.action === `report_package.${action}`).map((e) => e.actorName);
   expect(who('create')).toEqual([userName(PREPARER)]);
-  expect(who('generate')).toEqual([userName(PREPARER)]);
-  expect(who('overrideQa')).toEqual([userName(APPROVER)]);
-  expect(who('submit')).toEqual([userName(PREPARER)]);
+  // Twice round: the send back at In review sent it back to be generated and checked again.
+  expect(who('generate')).toEqual([userName(PREPARER), userName(PREPARER)]);
+  expect(who('overrideQa')).toEqual([userName(APPROVER), userName(APPROVER)]);
+  expect(who('submit')).toEqual([userName(PREPARER), userName(PREPARER)]);
+  expect(who('send_back')).toEqual([userName(APPROVER)]);
   expect(who('approve')).toEqual([userName(APPROVER)]);
+  // The review copy was made twice, for its download and for Look inside, and kept never.
+  expect(who('review_copy')).toEqual([userName(APPROVER), userName(APPROVER)]);
+  expect(audit.items.find((e) => e.action === 'report_package.send_back')?.reason).toBe(
+    SEND_BACK_REASON,
+  );
   // The download and Look inside each read the workbook once and Look inside the deck once, and
   // each read is on the trail.
   expect(who('file_download')).toEqual([
@@ -656,11 +757,14 @@ test('the packages journey: a failing package is started, overridden with a reas
   expect(audit.items.find((e) => e.action === 'report_package.overrideQa')?.reason).toBe(REASON);
   await page.goto('/admin/audit');
   const events = page.getByRole('table', { name: 'Audit events' }).getByRole('row');
+  // One override for each round of checks, both with the approver's reason.
   const overrideEvent = events.filter({ hasText: 'report_package.overrideQa' });
-  await expect(overrideEvent).toHaveCount(1);
-  await expect(overrideEvent).toContainText(userName(APPROVER));
-  await expect(overrideEvent).toContainText(REASON);
-  await expect(overrideEvent).toContainText(id.slice(0, 8));
+  await expect(overrideEvent).toHaveCount(2);
+  for (const event of await overrideEvent.all()) {
+    await expect(event).toContainText(userName(APPROVER));
+    await expect(event).toContainText(REASON);
+    await expect(event).toContainText(id.slice(0, 8));
+  }
   // The auditor reads the released package as it was approved, and is offered nothing.
   await page.goto(`/reporting/packages/${id}`);
   await expect(page.getByTestId('package-hash')).toContainText(approved.contentHash ?? 'no hash');

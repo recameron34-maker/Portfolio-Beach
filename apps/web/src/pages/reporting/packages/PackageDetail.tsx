@@ -148,7 +148,8 @@ function SendBacks({ detail }: { detail: ReportPackageDetail }): ReactNode {
                 </th>
                 <td>{row.by}</td>
                 <td className="pb-nowrap">{row.from}</td>
-                <td>{row.reason}</td>
+                {/* A reason keeps a readable measure: on a phone the table scrolls in its frame. */}
+                <td className="pb-pkg-detail">{row.reason}</td>
               </tr>
             ))}
           </tbody>
