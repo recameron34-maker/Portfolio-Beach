@@ -157,6 +157,31 @@ describe('a package cites the approved statistics register', () => {
     }
   });
 
+  it('regenerate cites the register again, and is refused by name when the statistic was withdrawn since', async () => {
+    const quarter = '2024-03-31';
+    const statistic = await approveStatistic(h, quarter);
+    const first = await generated(quarter);
+    expect(first.content?.statistics).toEqual([cited(statistic)]);
+    // Whatever the checks of the quarter found, the package is put at QA failed, as the owner can.
+    await h.runtime.db.query("update rpt.package set state = 'QAFailed' where id = $1", [first.id]);
+    await post('head.one', `${REGISTER}/${statistic.id}/commands`, {
+      command: 'withdraw',
+      reason: 'Counted before a late closing was booked.',
+    }).expect(200);
+    const failed = detailOf((await get('ir.one', `${PACKAGES}/${first.id}`).expect(200)).body);
+    expect(failed.state).toBe('QAFailed');
+    const refused = problemDetails.parse(
+      (await command('ir.one', first.id, { command: 'regenerate' }).expect(422)).body,
+    );
+    expect(refused.type).toBe(PRECONDITION);
+    expect(refused.detail).toBe(
+      'Co-investments completed: no Approved statistic is as of Mar 31, 2024 or an earlier day, so the package cannot cite it. Investor relations propose one and another person approves it first.',
+    );
+    expect(detailOf((await get('ir.one', `${PACKAGES}/${first.id}`).expect(200)).body)).toEqual(
+      failed,
+    );
+  });
+
   it('a withdrawn statistic refuses approval by name', async () => {
     const quarter = '2024-09-30';
     const statistic = await approveStatistic(h, quarter);
