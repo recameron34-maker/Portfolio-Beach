@@ -277,4 +277,16 @@ describe('disclosures page', () => {
     );
     expect(screen.getByRole('navigation', { name: 'Reporting' })).toBeVisible();
   });
+
+  it('promises only what is still to come: packages already add the stale valuation footnote', () => {
+    render(withQueries(<DisclosuresPage />));
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'The disclosure library: the approved wording that reports insert, footnotes included, with its versions.',
+      'The register of approved statistics: each value with its as-of date, source, approver and expiry.',
+      'Consents from affiliated parties, which block a closing until they are recorded.',
+      'A log of every report sent.',
+    ]);
+    // The library and the register are still to come, so the page still says it is not built.
+    expect(screen.getByText('Not built yet')).toBeVisible();
+  });
 });

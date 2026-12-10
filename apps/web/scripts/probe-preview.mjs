@@ -4224,7 +4224,9 @@ check(
   'packages: the list shows the package Released, its checks as failed and overridden',
   (await packageListRow.innerText()).includes('Released') &&
     (await packageListRow.innerText()).includes('5 failed, overridden') &&
-    (await page.getByTestId('package-count').innerText()).includes('0 packages not yet released'),
+    (await page.getByTestId('package-count').innerText()).includes(
+      'every package you can see is released',
+    ),
   oneLine(await packageListRow.innerText()),
 );
 // Who else opens the package: the other investor relations user finds none, a viewer is told

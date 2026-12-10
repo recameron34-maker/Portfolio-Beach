@@ -2314,6 +2314,34 @@ Built by the build workflow on `pb/37-word-and-deck` from `docs/handoff/spec-rep
 - The pull request adds about 9,200 hand-written lines (about 5,100 of code, 4,000 of tests) and 2,000 of snapshots, fixtures and the template file, far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
 - The demo artifact is Version 28, from `main` at `e2a1003`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
 
+### Session 26 (2026-12-09): issue 48, the demo walked as a visitor sees it, one fix (branch `pb/48-demo-walk`)
+
+The walk signed in as every persona at 1440 and 390 pixels on the preview built from `main` at `e2a1003` (Session 25 is on `pb/37-word-and-deck`, so this entry takes 26). One adversarial review followed; its findings and what was done:
+
+- Should fix, real, fixed (`71a8c8b`): the Data dictionary showed the IC condition task's Workstream as the code `diligence_workstream.legal`. A setting's value now goes through `codeWords`, so it reads "Legal"; the new case in `apps/web/src/pages/Data.test.tsx` failed first. Display only.
+- Should fix, real: the walk's remedies for Monitoring at Q2 2025 (count promoted figures as received, or seed expected rows) are struck. They would count reports not on file (rule 10) or break the guided step that generates expected documents and its probe check. The board works to its documented rules (`apps/api/src/monitoring/board.ts`); nothing changed.
+- Should fix, real: Documents empty until Index documents is the first step of the guided walk-through and of the probe, and both empty states say why. Dropped; the preview stays unindexed.
+- Minor, real: direct loans are settled (CLAUDE.md section 4, decision 0027 D17): the demo keeps them until the credit stage is designed. Not an open question.
+- Minor, real, out of scope: `/reporting/disclosures` lists "Footnotes added on their own when a valuation is stale." under "Not built yet", though packages already add that footnote. Left for the branch that owns reporting: describe what M19 still owes, those footnotes worded from the versioned disclosure library.
+
+Gates on the final code (`git merge origin/main`: already up to date): `pnpm typecheck` and `pnpm lint` clean; `pnpm exec vitest run --project web` 169 files, 1,944 passed; the preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`) and its probe 256 passed, 0 failed, 0 skipped (`PW_CHROMIUM_PATH` set to the sandbox's Chromium); `bash scripts/check-style.sh` and `pnpm check:employer-data` OK. The whole browser suite runs in the pull request's checks.
+
+Found and left: the Data dictionary still shows Valuation suggestions > Source order as identifiers. The words live in `SOURCE_LABEL` in the valuations page module and one label holds a comma, so the fix is two places: move the map to a shared module and join the order with "then". The same page shows a footnote template's fields in braces (`{lockedPeriodEnd}`); say each field in words when the dictionary shows a template.
+
+**Second pass, with `main` at `8d09f4a` (pull request 50) merged in (`18a79c5`; the log keeps Session 25 and this entry)**
+
+- Fixed (`a44ae2b`): the Data dictionary says Valuation suggestions > Source order in the labels the valuations pages use, joined by "then": "Capital account statement, then sponsor report, then sponsor report, multiple held". The labels now live in one module, `apps/web/src/pages/valuations/source-labels.ts`, read by both. A template's fields read in words ("{lockedPeriodEnd}" is "the locked period end"); the settings and the footnotes the app writes are unchanged. This settles the "Found and left" note above.
+- Fixed (`da23c87`), then undone in the third pass below: the pipeline's Closed table said "Days since close". The figure is the days since the deal's latest stage move (`apps/api/src/pipeline/rows.ts`), not since the closing's close date.
+- Fixed (`b582ac0`): with nothing waiting, Client packages says "every package is released" (one or more keeps the count, "1 package not yet released"), and the probe's check of that line follows. The disclosures page no longer lists "Footnotes added on their own when a valuation is stale." (packages and the weekly report already add that footnote); its library line names footnotes, and "Not built yet" stays. This settles the minor finding above.
+- Left: state names with a capital mid-sentence ("Locked", "Released") stay. `docs/06` sets no rule against it and writes "Funded or Reconciled" mid-sentence itself.
+- Each new test failed first. Before each commit: `pnpm typecheck`, the touched vitest files, eslint and prettier on the changed files, `bash scripts/check-style.sh` and `pnpm check:employer-data`, all clean. The preview rebuilt (113 files beside `artifact.html`) and its probe: 260 passed, 0 failed, 0 skipped.
+
+**Third pass: the review of the second pass (one adversarial review), its fixes and the gates**
+
+- Should fix, real, fixed (`d4f896b`): "every package is released" claimed more than the reader can know. The list holds only the packages of the clients the reader reads (row-level security, SEC-5.2; the preview's route filters the same way), so a package someone else sees may still be waiting. The line now says "every package you can see is released", as change requests already word it; the count and its base are unchanged, and the test and the probe's check follow.
+- Should fix, real, fixed (`a649da8`): "Days since close" was untrue. The figure counts from the recorded move to Closed, while the close is the closing's own close date (the new position's entry date), and the two can differ. The Closed table says "Days in stage" again, the name the board's cards, the deal's page and `docs/06` give the same figure; the number is unchanged.
+- Each test failed first; before each commit the checks listed above, all clean. Gates on the final code (`git merge origin/main`: already up to date at `8d09f4a`): `pnpm typecheck` and `pnpm lint` clean; `pnpm exec vitest run --project web` 169 files, 1,958 passed; the preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`) and its probe 260 passed, 0 failed, 0 skipped; `bash scripts/check-style.sh` (1,464 files) and `pnpm check:employer-data` (1,465) OK. The whole browser suite runs in the pull request's checks.
+
 ### Session 27 (2026-12-09): issue 49, small follow-ups: pacing plans against the record, a gold set for the interaction summary, the tile tests under jsdom 31
 
 **What changed:** a plan of `config/pacing.json` naming a vehicle not on record stops the API at start (`0a31070`); `pnpm test:evals` scores the interaction summary over its own gold set (`3408085`); the tile tests pass under jsdom 30 and 31 (`abd156e`). `main` at `8d09f4a` (Group D, pull request 50) was merged in before the pull request, the session log the only conflict, and the checks were run again on the merged code (below).
