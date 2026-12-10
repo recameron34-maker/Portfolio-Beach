@@ -251,6 +251,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 
 ## M19. Client Compliance, Disclosures and Approved Statistics
 **Features:** affiliated-party consent workflow that blocks closing until recorded; versioned disclosure library referenced by ID from templates; automatic stale-valuation footnotes; approved statistics register (value, as-of, source query, approver, expiry); distribution log.
+**Built (decision 0031, "As built: Group E, S27 and S28"):** the versioned disclosure library (`docs/18` section 20). Every sentence a package or the weekly report prints is cited by code from the version in effect at the period end (the as-of date for a weekly issue), the content keeps code, version and text, and a cited code with no version in effect refuses the generation by name. The Disclosures tab lists each code's versions; investor relations write a Draft, and an approver who did not write it approves it or retires a version. Not built yet: the approved statistics register, the distribution log and the affiliated-party consents (decision 0013).
 **Depends on:** M8, M14. **AC:** a template cannot contain free-text disclosure (lint); an expired statistic cannot be used in a generated document.
 
 ## M20. Advanced Analytics
