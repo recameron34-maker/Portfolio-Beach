@@ -28,6 +28,7 @@ import {
   buildPackageSnapshot,
   contentVehicles,
   fileLockOf,
+  packageFilesFor,
   packageFilesRenderer,
   packageNoteCiter,
   parseFileMaxBytes,
@@ -51,7 +52,7 @@ import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
 import { VALUATIONS_PATH, createPreviewState } from '../state.js';
 import { DISCLOSURES_PATH } from './disclosures.js';
-import { previewReportTemplates } from './reportPackages.js';
+import { previewClientReports, previewReportTemplates } from './reportPackages.js';
 import type { PreviewState } from '../state.js';
 import {
   FixtureBuilder,
@@ -301,7 +302,8 @@ const clientNameOf = (clientId: string): string =>
 /**
  * The content of a package built straight from the dataset, as the API builds it from its
  * tables: the positions the preparer may open, the client's commitments, the releases before
- * it, the names on record and the notes the seeded library cites.
+ * it, the names on record, the files its client's spec gives it and the notes the seeded
+ * library cites.
  */
 function contentFromDataset(
   preparer: string,
@@ -309,6 +311,9 @@ function contentFromDataset(
     Partial<Pick<SnapshotSource, 'released' | 'explanations'>>,
 ): PackageContent {
   const user = userOf(preparer);
+  const templates = previewReportTemplates();
+  const client = clientNameOf(request.clientRef);
+  const files = packageFilesFor(previewClientReports(), templates, client, request.basis);
   return buildPackageContent(
     {
       clientName: clientNameOf(request.clientRef),
@@ -324,8 +329,8 @@ function contentFromDataset(
       ...request,
     },
     {
-      notes: packageNoteCiter(disclosureCiter(LIBRARY), previewReportTemplates(), request.basis),
-      templates: previewReportTemplates(),
+      notes: packageNoteCiter(disclosureCiter(LIBRARY), templates, request.basis, files),
+      files,
     },
   );
 }
@@ -2410,7 +2415,14 @@ describe('reporting packages in the preview: a package sent back (decision 0031,
     // Content as it was stored before names and notes (version 1).
     const sim = state.reportPackages.get(draft.id);
     if (sim === undefined || sim.content === null) throw new Error('no content');
-    const { contentVersion: _v, names: _n, notes: _o, template: _t, ...old } = sim.content;
+    const {
+      contentVersion: _v,
+      names: _n,
+      notes: _o,
+      template: _t,
+      files: _files,
+      ...old
+    } = sim.content;
     sim.content = { ...old, lines: old.lines.map(({ realization: _r, ...line }) => line) };
     const read = async () => detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`));
     expect((await read()).fileRefusal).toBe('content_before_files');

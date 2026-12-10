@@ -66,6 +66,9 @@ export const reportPackageLine = z.object({
 export type ReportPackageLine = z.infer<typeof reportPackageLine>;
 
 /** The fields of a stored content, before the rule that ties a note's version to the content's. */
+/** A template a content names, by its code and version (config/report_templates.json). */
+const reportContentFile = z.object({ code: z.string(), version: z.number().int() });
+
 const reportPackageContentFields = z.object({
   periodEnd: s.isoDate,
   asOf: s.isoDate,
@@ -93,9 +96,9 @@ const reportPackageContentFields = z.object({
    * From version 2 (decision 0031, D5) the content carries every word a file prints, written at
    * generation and never read from a live record after: the names below and the sentences of
    * the notes the package cites. Version 3 (Group E) adds to each note the version of the
-   * disclosure library it was cited at, and version 4 (S24) to each line its realization.
-   * Content stored before version 2 has none of the three and is version 1 (contentVersionOf);
-   * each is read as it is, never rewritten.
+   * disclosure library it was cited at, and version 4 (S24, S25) to each line its realization
+   * and to the content the files the package becomes. Content stored before version 2 has none
+   * of the three and is version 1 (contentVersionOf); each is read as it is, never rewritten.
    */
   contentVersion: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
   names: z
@@ -118,17 +121,28 @@ const reportPackageContentFields = z.object({
     )
     .optional(),
   /**
-   * The template the package's file is made from, by code and version (decision 0031, D6),
-   * chosen at generation: the highest version that serves the basis. Null when none does (a net
-   * package); absent on content generated before templates, which names none either.
+   * The template the package's first file is made from, by code and version (decision 0031,
+   * D6), chosen at generation. On versions 2 and 3 the one template the content names, the
+   * highest version that serves the basis, beside which its other files were made; from
+   * version 4 the first of `files`. Null when there is none (a net package); absent on content
+   * generated before templates, which names none either.
    */
-  template: z.object({ code: z.string(), version: z.number().int() }).nullable().optional(),
+  template: reportContentFile.nullable().optional(),
+  /**
+   * From version 4 (S25 decision 7): the files the package becomes, each a template by code and
+   * version, in the order they are made, chosen at generation by the client's spec
+   * (config/client_reports.json); the approval makes exactly these, whatever versions the
+   * templates hold later. Empty when the spec lists none for the basis, as for every net
+   * package. An earlier version records none and becomes the files it became before.
+   */
+  files: z.array(reportContentFile).optional(),
 });
 
 /**
  * The snapshot a package shows (QaSnapshot of @pb/report-engine), stored on the package. A note
  * names the version of the library it was cited at from content version 3 on, and a line its
- * realization from version 4 on; content of an earlier version carries neither.
+ * realization and the content its files from version 4 on; content of an earlier version
+ * carries none of them.
  */
 export const reportPackageContent = reportPackageContentFields.superRefine((content, ctx) => {
   const version = content.contentVersion ?? 1;
@@ -152,6 +166,14 @@ export const reportPackageContent = reportPackageContentFields.superRefine((cont
           ? 'A line of content version 4 records its realization, or null for none'
           : 'Only a line of content version 4 records a realization',
       });
+  if ((content.files !== undefined) !== realized)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['files'],
+      message: realized
+        ? 'Content of version 4 records the files the package becomes, or none'
+        : 'Only content of version 4 records the files the package becomes',
+    });
 });
 export type ReportPackageContent = z.infer<typeof reportPackageContent>;
 

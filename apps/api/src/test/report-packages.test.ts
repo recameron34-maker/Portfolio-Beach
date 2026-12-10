@@ -238,7 +238,13 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     // note it cites as the disclosure library holds it, and records each line's realization as
     // generation found it, so a file reads nothing live.
     expect(content.contentVersion).toBe(4);
-    // The template its file is made from, chosen at generation (D6): the gross workbook.
+    // The files it becomes, chosen at generation by its client's spec (S25): the default's for a
+    // gross package, each at the version that serves it, the first named as its template (D6).
+    expect(content.files).toEqual([
+      { code: 'client_quarterly_workbook', version: 1 },
+      { code: 'vehicle_quarterly_document', version: 1 },
+      { code: 'client_summary_deck', version: 2 },
+    ]);
     expect(content.template).toEqual({ code: 'client_quarterly_workbook', version: 1 });
     expect(content.names?.client).toBe(h.dataset.clients.find((c) => c.id === clientA)?.name);
     expect(Object.keys(content.names?.lines ?? {}).sort()).toEqual(

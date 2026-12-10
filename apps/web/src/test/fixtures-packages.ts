@@ -341,7 +341,8 @@ export const OVERRIDE_REASON = 'A signed sale agreement was announced after the 
 /**
  * The three lines as content of version 4 writes them (decision 0031, S24): each with the
  * realization its box shows, and the names a file prints. INV-0001 shows the outlook on record,
- * INV-0002 an override, and INV-0003 had no outlook on record when it was generated.
+ * INV-0002 an override, and INV-0003 had no outlook on record when it was generated. It records
+ * the files the default client spec gives a gross package (S25).
  */
 export function realizedContentFixture(): ReportPackageContent {
   const content = packageContentFixture();
@@ -366,6 +367,12 @@ export function realizedContentFixture(): ReportPackageContent {
       },
     },
     lines: content.lines.map((l) => ({ ...l, realization: shown.get(l.ref) ?? null })),
+    files: [
+      { code: 'client_quarterly_workbook', version: 1 },
+      { code: 'vehicle_quarterly_document', version: 1 },
+      { code: 'client_summary_deck', version: 2 },
+    ],
+    template: { code: 'client_quarterly_workbook', version: 1 },
   };
 }
 

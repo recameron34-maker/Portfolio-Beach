@@ -8,6 +8,7 @@ import type { AdapterSet, Principal } from '@pb/adapters';
 import { isQuarterEnd } from '@pb/calc';
 import { canonicalJson, reportPackageContent, reportPackageFile } from '@pb/contracts';
 import type {
+  ClientReports,
   QaFindingRow,
   ReportOverrideSetBody,
   ReportOverrideWithdrawBody,
@@ -34,6 +35,7 @@ import {
   fileLockOf,
   fileRefusalOf,
   overrideMarksOf,
+  packageFilesFor,
   packageNoteCiter,
   plannedPackageFiles,
   qaOverridesOf,
@@ -63,6 +65,7 @@ import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
 import {
   ADAPTERS,
+  CLIENT_REPORTS,
   DEFINITIONS,
   LOGGER,
   PACKAGE_FILE_RENDERER,
@@ -183,6 +186,7 @@ export class PackagesService {
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
     @Inject(REPORT_TEMPLATES) private readonly templates: ReportTemplates,
+    @Inject(CLIENT_REPORTS) private readonly clientReports: ClientReports,
     @Inject(PACKAGE_FILE_RENDERER) private readonly renderFiles: PackageFilesRenderer,
     @Inject(LOGGER) private readonly logger: Logger,
   ) {}
@@ -903,8 +907,6 @@ export class PackagesService {
       this.definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',
     );
-    // The disclosure library, cited at the period end for this package's basis and files.
-    const notes = packageNoteCiter(await libraryCiter(tx), this.templates, locked.basis);
     const kept = { ...(locked.tieOutExplanations as Record<string, string>), ...explanations };
 
     // The client's name as the record holds it today: the content keeps it from here on.
@@ -915,6 +917,12 @@ export class PackagesService {
         .where(eq(schema.client.id, locked.clientId))
     )[0];
     if (client === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+    // The files the package becomes, by its client's spec at its name (decision 0031 D24, S25
+    // decision 7), each at the version that serves the basis now; the content records them and
+    // the approval makes exactly those. The disclosure library is cited at the period end for
+    // the package's basis and those files' formats.
+    const files = packageFilesFor(this.clientReports, this.templates, client.name, locked.basis);
+    const notes = packageNoteCiter(await libraryCiter(tx), this.templates, locked.basis, files);
 
     // The client's share of each vehicle it is committed to, and the positions of those vehicles.
     const commitments = await tx
@@ -1013,7 +1021,7 @@ export class PackagesService {
         moversCount,
         toleranceDays,
       },
-      { notes, templates: this.templates, overrides: live },
+      { notes, files, overrides: live },
     );
     // An explanation is for a position of this package. One for any other number is refused
     // before anything is written, so nothing is kept for a position the package does not hold.

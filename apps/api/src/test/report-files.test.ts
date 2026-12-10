@@ -421,13 +421,48 @@ describe('reporting packages: the kept file', () => {
       files: [],
     });
     expect(await keptRows(waiting.id)).toEqual([]);
-    // With the template as shipped the same approval goes through, with its files.
+    // With the template as shipped the same approval goes through, with the files its client's
+    // spec lists: the workbook and the deck.
     const done = await approve(waiting.id);
-    expect([...new Set(done.files.map((f) => f.code))]).toEqual([CODE, DECK, DOCUMENT]);
+    expect([...new Set(done.files.map((f) => f.code))]).toEqual([CODE, DECK]);
+  });
+
+  it("a client's package becomes the files its spec lists for its basis, and a template version added after generation changes none of them", async () => {
+    // config/client_reports.json gives this client the workbook and the deck, and no document.
+    const waiting = await inReview('ir.two', clientC, containingQuarterEnd(addMonths(prior, -6)));
+    const listed = [
+      { code: CODE, version: 1 },
+      { code: DECK, version: 2 },
+    ];
+    expect(waiting.content?.files).toEqual(listed);
+    const copies = (d: ReportPackageDetail) =>
+      d.reviewCopies.map((f) => [f.code, f.templateVersion]);
+    expect(copies(waiting)).toEqual([
+      [CODE, 1],
+      [DECK, 2],
+    ]);
+    // A later deck reaches the templates after generation: the package still becomes what it
+    // recorded.
+    const templates = h.runtime.reportTemplates.templates;
+    const deck = templates.find((t) => t.code === DECK && t.version === 2);
+    if (deck === undefined) throw new Error('the shipped templates hold version 2 of the deck');
+    templates.push({ ...deck, version: 3 });
+    try {
+      expect(copies(await read('head.one', waiting.id))).toEqual(copies(waiting));
+      const done = await approve(waiting.id);
+      expect(done.files.map((f) => [f.code, f.templateVersion, f.vehicleRef])).toEqual([
+        [CODE, 1, null],
+        [DECK, 2, null],
+      ]);
+      expect((await keptRows(done.id)).map((row) => row.code)).toEqual([CODE, DECK]);
+    } finally {
+      templates.pop();
+    }
   });
 
   it('a name a document cannot keep (a tab, a line break) ends the approval with a 422 naming the place and the position, and no file is kept', async () => {
-    const waiting = await inReview('ir.two', clientC, containingQuarterEnd(addMonths(prior, -6)));
+    // A client whose spec lists the document: the default's.
+    const waiting = await inReview('ir.one', clientA, containingQuarterEnd(addMonths(prior, -6)));
     const ref = waiting.content!.lines[0]!.ref;
     const stored = waiting.content!.names!.lines[ref]!.company;
     const setCompany = (company: string) =>
@@ -454,13 +489,15 @@ describe('reporting packages: the kept file', () => {
 
   it('approving a net package, or content of version 1, keeps no file and the detail says why', async () => {
     const net = await inReview('ir.one', clientA, period, 'net');
-    // The reason is known as soon as the package has content, before anyone approves it.
+    // The reason is known as soon as the package has content, before anyone approves it: its
+    // client's spec lists no file for a net basis.
+    expect(net.content?.files).toEqual([]);
     expect(net.fileRefusal).toBe('net_basis');
     const old = await inReview('ir.one', clientA, prior);
-    // Content as it was stored before names, notes and realizations (version 1), written as the
-    // database owner.
+    // Content as it was stored before names, notes, realizations and files (version 1),
+    // written as the database owner.
     await h.runtime.db.exec(
-      `update rpt.package set content = (content - 'contentVersion' - 'names' - 'notes' - 'template')
+      `update rpt.package set content = (content - 'contentVersion' - 'names' - 'notes' - 'template' - 'files')
         || jsonb_build_object('lines', (select coalesce(jsonb_agg(l.line - 'realization' order by l.n), '[]'::jsonb)
           from jsonb_array_elements(content -> 'lines') with ordinality as l(line, n)))
         where id = '${old.id}'`,

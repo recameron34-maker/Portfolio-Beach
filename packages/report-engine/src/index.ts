@@ -46,11 +46,13 @@ export {
   CONTENT_VERSION,
   MARK_DATE_PLACEHOLDER,
   NoteRefusedError,
-  PACKAGE_FILE_TEMPLATE,
   PACKAGE_NOTE_CODES,
   buildPackageContent,
 } from './content.js';
 export type {
+  ClientReportFiles,
+  ClientReportSpecs,
+  ContentFile,
   ContentSettings,
   LiveOverride,
   NoteCitation,
@@ -134,6 +136,7 @@ export {
   overrideMarksOf,
   packageFileFormats,
   packageFileRenderer,
+  packageFilesFor,
   packageFilesRenderer,
   parseFileMaxBytes,
   plannedPackageFiles,
@@ -142,6 +145,7 @@ export {
   reviewLockOf,
 } from './render.js';
 export type {
+  ContentFiles,
   FileRefusal,
   PackageFile,
   PackageFileRenderer,

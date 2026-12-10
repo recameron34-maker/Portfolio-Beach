@@ -4,13 +4,14 @@ import type { LineRealization, QaLine } from '../qa.js';
 
 /*
  * Two hand-built contents of version 3 for the file tests (decision 0031, D8), with fictional
- * names, and the two as version 4 stores them, each line with its realization (S24). Every
- * figure is a decimal string as a package stores it, and each line rolls forward: begin NAV
- * plus contributions, less distributions, plus the gain or loss, is the end NAV.
+ * names, and the two as version 4 stores them, each line with its realization (S24) and the
+ * files the default client spec gives a gross package (S25). Every figure is a decimal string
+ * as a package stores it, and each line rolls forward: begin NAV plus contributions, less
+ * distributions, plus the gain or loss, is the end NAV.
  */
 
-/** A content of version 3: what version 4 stores, but no line carries its realization. */
-export type StoredContentV3 = Omit<PackageContent, 'contentVersion' | 'lines'> & {
+/** A content of version 3: what version 4 stores, but no line carries its realization and it records no files. */
+export type StoredContentV3 = Omit<PackageContent, 'contentVersion' | 'lines' | 'files'> & {
   contentVersion: 3;
   lines: QaLine[];
 };
@@ -248,6 +249,12 @@ export const CHANGED_LOCK: KeptLock = {
  * The fixed fixture as version 4 stores it: a realization on record, one an override set, an
  * outlook of none on record, and a line with none on record at all, which a file prints as missing.
  */
+/** The files of the default spec for a gross package, as generation records them (S25). */
+const DEFAULT_FILES: PackageContent['files'] = [
+  { code: 'client_quarterly_workbook', version: 1 },
+  { code: 'vehicle_quarterly_document', version: 1 },
+  { code: 'client_summary_deck', version: 2 },
+];
 const REALIZATIONS: readonly (LineRealization | null)[] = [
   { value: 'partial', source: 'record' },
   { value: 'full', source: 'override' },
@@ -257,6 +264,7 @@ const REALIZATIONS: readonly (LineRealization | null)[] = [
 export const REALIZED_CONTENT: PackageContent = {
   ...FIXED_CONTENT,
   contentVersion: 4,
+  files: DEFAULT_FILES,
   lines: FIXED_CONTENT.lines.map((line, index) => ({
     ...line,
     realization: REALIZATIONS[index] ?? null,
@@ -267,6 +275,7 @@ export const REALIZED_CONTENT: PackageContent = {
 export const REALIZED_CHANGED: PackageContent = {
   ...CHANGED_CONTENT,
   contentVersion: 4,
+  files: DEFAULT_FILES,
   lines: CHANGED_CONTENT.lines.map((line) => ({
     ...line,
     realization: line.ref === 'INV-0105' ? { value: 'partial', source: 'override' } : null,

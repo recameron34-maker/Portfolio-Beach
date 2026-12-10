@@ -8,7 +8,7 @@ import { nodeInflateRaw } from '@pb/xlsx/node';
 import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
 import type { FileLock } from './bind.js';
 import { buildPackageContent } from './content.js';
-import type { PackageNoteCiter } from './content.js';
+import type { ClientReportSpecs, PackageNoteCiter } from './content.js';
 import { DECK_CUT_MARK, PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page.js';
 import {
   CHANGED_CONTENT,
@@ -21,6 +21,7 @@ import {
 import {
   FileNotWritableError,
   overrideMarksOf,
+  packageFilesFor,
   packageFilesRenderer,
   parseFileMaxBytes,
 } from './render.js';
@@ -354,7 +355,10 @@ describe('version 2 of the summary deck: a realization box on each row of the po
     const cite: PackageNoteCiter = (code) => ({ code, version: 1, text: 'A sentence on record.' });
     // An override as its record holds it, reason and all: generation reads its element and value.
     const overrides = [{ elementId: 'realization:INV-0102', value: 'full', reason: REASON }];
-    const content = buildPackageContent(source, { notes: cite, templates: TEMPLATES, overrides });
+    // The files a client the spec does not name becomes: the workbook, the documents and the deck.
+    const spec = config('client_reports.json') as ClientReportSpecs;
+    const listed = packageFilesFor(spec, TEMPLATES, source.clientName, source.basis);
+    const content = buildPackageContent(source, { notes: cite, files: listed, overrides });
     const made = files(content);
     const slide = (await layoutOf(made.find((f) => f.code === CODE)!.bytes)).slides[STATUS];
     // On record, overridden, and none on record: the missing placeholder, never a guess.

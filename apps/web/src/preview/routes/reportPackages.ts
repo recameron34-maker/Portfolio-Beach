@@ -1,4 +1,5 @@
 import brand from '../../../../../config/brand.json';
+import clientReportsConfig from '../../../../../config/client_reports.json';
 import definitions from '../../../../../config/definitions.json';
 import templatesConfig from '../../../../../config/report_templates.json';
 import {
@@ -12,6 +13,7 @@ import {
   clientList,
   investmentDetail,
   isPackageRun,
+  readClientReports,
   realizationOutlookDetail,
   reportOverrideSetBody,
   reportOverrideWithdrawBody,
@@ -25,6 +27,7 @@ import {
 } from '@pb/contracts';
 import type {
   ClientList,
+  ClientReports,
   QaFindingRow,
   ReportFileRefusal,
   ReportPackageDetail,
@@ -41,6 +44,7 @@ import {
   fileRefusalOf,
   lintTemplates,
   listedFileOrder,
+  packageFilesFor,
   packageFilesRenderer,
   packageNoteCiter,
   overrideMarksOf,
@@ -190,6 +194,17 @@ export function previewReportTemplates(): ReportTemplateFile {
     templatesCache = file;
   }
   return templatesCache;
+}
+
+let clientReportsCache: ClientReports | null = null;
+/**
+ * config/client_reports.json as the API loads it at start, read by the same `readClientReports`
+ * against the templates (decision 0031 D24): a code the templates cannot give throws, naming it
+ * and its place, as the API refuses to start and the preview's build stops; none is left out.
+ */
+export function previewClientReports(): ClientReports {
+  clientReportsCache ??= readClientReports(clientReportsConfig, previewReportTemplates());
+  return clientReportsCache;
 }
 
 let renderCache: PackageRenderSettings | null = null;
@@ -749,9 +764,10 @@ function positionsOf(
 /**
  * The content of a package from the record as the credential reads it, by the shared rule the
  * API writes it with (buildPackageContent): the client's commitments in the credential's own
- * recorded client list, the positions it may open, the releases of this session, the templates
- * of config and the notes the session's disclosure library cites at the period end. Throws
- * NoteRefusedError, as the API refuses, when the library cannot cite a note the package cites.
+ * recorded client list, the positions it may open, the releases of this session, the files its
+ * client's spec gives it (S25) and the notes the session's disclosure library cites at the
+ * period end for them. Throws NoteRefusedError, as the API refuses, when the library cannot
+ * cite a note the package cites.
  */
 function contentFor(
   ctx: SimContext,
@@ -761,6 +777,10 @@ function contentFor(
   pkg: Pick<SimReportPackage, 'periodEnd' | 'asOf' | 'label' | 'basis' | 'overrides'>,
   explanations: Readonly<Record<string, string>>,
 ): PackageContent {
+  // The files the package becomes by its client's spec at the name the record holds, as the API
+  // records them, each at the version that serves the basis now.
+  const templates = previewReportTemplates();
+  const files = packageFilesFor(previewClientReports(), templates, client.name, pkg.basis);
   return buildPackageContent(
     {
       clientRef: client.id,
@@ -793,12 +813,8 @@ function contentFor(
       toleranceDays: previewPeriodEndToleranceDays(),
     },
     {
-      notes: packageNoteCiter(
-        disclosureCiter(libraryVersions(ctx)),
-        previewReportTemplates(),
-        pkg.basis,
-      ),
-      templates: previewReportTemplates(),
+      notes: packageNoteCiter(disclosureCiter(libraryVersions(ctx)), templates, pkg.basis, files),
+      files,
       overrides: liveOverrides(pkg),
     },
   );

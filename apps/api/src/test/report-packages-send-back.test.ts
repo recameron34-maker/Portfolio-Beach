@@ -360,10 +360,10 @@ describe('reporting packages: send back with a reason', () => {
 
   it('a package sent back to Draft tells no reason for having no file that its next generation settles; a net package still says why', async () => {
     const old = await passed('ir.one', clientA, prior, 'gross');
-    // Content as it was stored before names, notes and realizations (version 1), written as the
-    // database owner.
+    // Content as it was stored before names, notes, realizations and files (version 1),
+    // written as the database owner.
     await h.runtime.db.exec(
-      `update rpt.package set content = (content - 'contentVersion' - 'names' - 'notes' - 'template')
+      `update rpt.package set content = (content - 'contentVersion' - 'names' - 'notes' - 'template' - 'files')
         || jsonb_build_object('lines', (select coalesce(jsonb_agg(l.line - 'realization' order by l.n), '[]'::jsonb)
           from jsonb_array_elements(content -> 'lines') with ordinality as l(line, n)))
         where id = '${old.id}'`,

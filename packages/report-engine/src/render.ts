@@ -5,8 +5,8 @@ import { DeckError, writeDeck } from '@pb/pptx';
 import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
 import { bindTemplate, markStateOf, packageRowRefs } from './bind.js';
 import type { FileContent, FileLock, FileWords, KeptLock, ReviewLock } from './bind.js';
-import { CONTENT_VERSION, templateServing } from './content.js';
-import type { LiveOverride, PackageContent } from './content.js';
+import { CONTENT_VERSION } from './content.js';
+import type { ClientReportSpecs, ContentFile, LiveOverride, PackageContent } from './content.js';
 import { DeckFitError, bindDeck } from './deck.js';
 import type { DeckPlace } from './deck.js';
 import { PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page.js';
@@ -19,8 +19,8 @@ import { contentVehicles, vehicleContent } from './vehicles.js';
 import type { ContentVehicle } from './vehicles.js';
 
 /*
- * The file of an approved package (decision 0031, D5, D9 and D12): a pure function of the
- * package's stored content, the template version the content names and the lock. The renderer
+ * The files of an approved package (decision 0031, D5, D9 and D12): a pure function of the
+ * package's stored content, the template versions the content names and the lock. The renderer
  * is handed nothing else, so it cannot reach the package's row, its change log, its findings,
  * an override reason or a person; it reads no live record and no clock, and the same three
  * inputs give the same bytes on every run, in the API and in the static preview alike.
@@ -28,13 +28,13 @@ import type { ContentVehicle } from './vehicles.js';
 
 /** Why a package has no file. */
 export const FILE_REFUSALS = [
-  /** The basis is one no template serves: every template lists gross only (D12). */
+  /** The basis is one no template serves: every template lists gross only, and a net spec none (D12). */
   'net_basis',
   /** Content of version 1, stored before names and notes: it cannot become a file (D5). */
   'content_before_files',
   /** The file is larger than `reporting.fileMaxBytes`. */
   'too_large',
-  /** The content names no template, or one the templates file does not hold. */
+  /** The content names no template, or one the templates file does not hold: a gross spec listing none too. */
   'template_missing',
 ] as const;
 export type FileRefusal = (typeof FILE_REFUSALS)[number];
@@ -66,15 +66,20 @@ export class FileNotWritableError extends Error {
 
 /**
  * A package's content as it is stored: of version 4, of version 3 (whose lines carry no
- * realization), of version 2 (whose notes carry no version of the library either), or of
- * version 1 with none of the four below.
+ * realization and which records no files), of version 2 (whose notes carry no version of the
+ * library either), or of version 1 with none of the five below.
  */
 export interface StoredContent extends QaSnapshot {
   contentVersion?: number | undefined;
   names?: PackageContent['names'] | undefined;
   notes?: readonly { code: string; version?: number | undefined; text: string }[] | undefined;
-  template?: { code: string; version: number } | null | undefined;
+  template?: ContentFile | null | undefined;
+  /** The files recorded at generation by the client's spec (version 4, S25 decision 7). */
+  files?: readonly ContentFile[] | undefined;
 }
+
+/** What of a content names the templates its files are made from. */
+export type ContentFiles = Pick<StoredContent, 'contentVersion' | 'template' | 'files'>;
 
 export interface RenderedFile {
   fileName: string;
@@ -140,9 +145,10 @@ export function renderSettingsOf(definitions: unknown, brand: unknown): PackageR
 /**
  * The versions a file is made from: this engine's, version 3, whose lines carry no realization,
  * and version 2, whose notes carry no version of the library either. A file reads a note by its
- * code and its sentence alone, and a template that prints the realization is made only of a
- * content that holds it (`templateContentVersion`), so a content of version 2 or 3 gives the
- * files and bytes it gave before version 4 (S24, decision 6).
+ * code and its sentence alone, a template that prints the realization is made only of a content
+ * that holds it (`templateContentVersion`), and only a content of version 4 records its files,
+ * so a content of version 2 or 3 gives the files and bytes it gave before version 4 (S24 and
+ * S25, decision 6).
  */
 const RENDERED_VERSIONS: readonly number[] = [2, 3, CONTENT_VERSION];
 
@@ -180,32 +186,52 @@ function mediaTypeOf(format: ReportTemplate['format']): string {
   return XLSX_MEDIA_TYPE;
 }
 
-/** A content's own template, the content as a file takes it, and the version it was stored at. */
-interface FoundTemplate {
-  template: ReportTemplate;
-  fileContent: FileContent;
-  version: number;
+/**
+ * The templates a content's files are made from, in the order the files are made, or why it
+ * has none. On version 4 exactly the code and version of each file it recorded at generation by
+ * its client's spec (S25 decision 7), so a template version added later changes nothing; on
+ * versions 2 and 3, which record no files, the one template the content names and then each
+ * companion of its version (`companionTemplates`), as they were made before (S25 decision 6).
+ * Each is exactly the version named, whatever versions stand beside it (D6), and one the file
+ * no longer holds is missing: no other version stands in.
+ */
+function templatesOf(
+  content: ContentFiles,
+  basis: FileContent['basis'],
+  templates: ReportTemplateFile,
+): [ReportTemplate, ...ReportTemplate[]] | { refused: FileRefusal } {
+  const own = content.template ?? null;
+  const named = content.files ?? (own === null ? [] : [own]);
+  const found: ReportTemplate[] = [];
+  for (const file of named) {
+    const template = templates.templates.find(
+      (t) => t.code === file.code && t.version === file.version,
+    );
+    if (template === undefined) return { refused: 'template_missing' };
+    if (basis === null || !template.bases.includes(basis)) return { refused: 'net_basis' };
+    found.push(template);
+  }
+  const [first, ...rest] = found;
+  if (first === undefined) return { refused: basis === 'gross' ? 'template_missing' : 'net_basis' };
+  if (content.files !== undefined) return [first, ...rest];
+  return [first, ...companionTemplates(templates, first, basis, content.contentVersion ?? 1)];
 }
 
-/** The template a content's file is made from, with the content as a file takes it, or why there is none. */
-function templateOf(
+/** The templates of a content's files, with the content as a file takes it. */
+interface FoundTemplates {
+  templates: [ReportTemplate, ...ReportTemplate[]];
+  fileContent: FileContent;
+}
+
+/** The templates a content's files are made from, with the content as a file takes it, or why there is none. */
+function templatesFound(
   content: StoredContent,
   templates: ReportTemplateFile,
-): FoundTemplate | { refused: FileRefusal } {
+): FoundTemplates | { refused: FileRefusal } {
   const fileContent = fileContentOf(content);
   if (fileContent === null) return { refused: 'content_before_files' };
-  const version = content.contentVersion ?? 1;
-  const named = content.template ?? null;
-  if (named === null)
-    return { refused: content.basis === 'gross' ? 'template_missing' : 'net_basis' };
-  // Exactly the code and version the content names, whatever versions stand beside it (D6).
-  const template = templates.templates.find(
-    (t) => t.code === named.code && t.version === named.version,
-  );
-  if (template === undefined) return { refused: 'template_missing' };
-  if (content.basis === null || !template.bases.includes(content.basis))
-    return { refused: 'net_basis' };
-  return { template, fileContent, version };
+  const found = templatesOf(content, content.basis, templates);
+  return 'refused' in found ? found : { templates: found, fileContent };
 }
 
 /**
@@ -216,7 +242,7 @@ export function fileRefusalOf(
   content: StoredContent,
   templates: ReportTemplateFile,
 ): FileRefusal | null {
-  const found = templateOf(content, templates);
+  const found = templatesFound(content, templates);
   return 'refused' in found ? found.refused : null;
 }
 
@@ -364,12 +390,15 @@ function makeFile(
   }
 }
 
-/** A renderer with its settings from config. What it returns takes three inputs and nothing else. */
+/**
+ * A renderer of a content's first file, the one of the template it names, with its settings
+ * from config. What it returns takes three inputs and nothing else.
+ */
 export function packageFileRenderer(settings: PackageRenderSettings): PackageFileRenderer {
   return (content, templates, lock) => {
-    const found = templateOf(content, templates);
+    const found = templatesFound(content, templates);
     if ('refused' in found) return found;
-    const file = makeFile(found.template, found.fileContent, lock, settings);
+    const file = makeFile(found.templates[0], found.fileContent, lock, settings);
     return file.bytes.length > settings.maxBytes ? { refused: 'too_large' } : file;
   };
 }
@@ -393,12 +422,11 @@ export type PackageFilesRenderer = (
 ) => PackageFilesResult;
 
 /**
- * The templates a package's files are made from beside the one its content names: the highest
+ * The templates a content of version 2 or 3 became beside the one it names: the highest
  * version, serving the content's basis and made of a content of its version, of every other
- * template of a package's content, in the order the file first lists each code. Which files a
- * client's package becomes is config per client once config/client_reports.json exists
- * (decision 0031, D24); until then it is this rule, as a weekly issue keeps one file of each of
- * its templates.
+ * template of a package's content, in the order the file first lists each code. That was the
+ * rule for every client before config/client_reports.json (decision 0031, D24), and it stays
+ * the rule for a content stored then, which records no files (S25 decision 6).
  */
 function companionTemplates(
   templates: ReportTemplateFile,
@@ -418,22 +446,53 @@ function companionTemplates(
 }
 
 /**
- * The formats of the files a package of a basis becomes: the template generation records for it
- * and each companion, before any content exists. None when no template serves the basis.
+ * The formats of the files a package becomes, each once, in the order they are made: of the
+ * files generation records (`packageFilesFor`) before its content exists, or of those a stored
+ * content records or, before version 4, names. None when it can have no file.
  */
 export function packageFileFormats(
   templates: ReportTemplateFile,
+  content: ContentFiles,
   basis: FileContent['basis'],
 ): ReportTemplate['format'][] {
-  const named = templateServing(templates, basis);
-  const own =
-    named === null
-      ? undefined
-      : templates.templates.find((t) => t.code === named.code && t.version === named.version);
-  if (own === undefined) return [];
-  const companions = companionTemplates(templates, own, basis, CONTENT_VERSION);
-  const formats = [own, ...companions].map((t) => t.format);
-  return [...new Set(formats)];
+  const found = templatesOf(content, basis, templates);
+  return 'refused' in found ? [] : [...new Set(found.map((t) => t.format))];
+}
+
+/**
+ * The files a client's package of a basis becomes (decision 0031 D24, S25 decision 7): each code
+ * config/client_reports.json lists for the client by its name as the record holds it, else for
+ * a client it does not name, with the highest version of that code's package template that
+ * serves the basis and is made of a content of this engine's version, in the order listed.
+ * Generation records them in the content, and the approval makes exactly those. None for a
+ * package with no basis. Throws naming a code with no such version, so a package never quietly
+ * becomes fewer files: the spec was read against the templates where it was loaded, so only a
+ * templates file changed since can.
+ */
+export function packageFilesFor(
+  specs: ClientReportSpecs,
+  templates: ReportTemplateFile,
+  client: string,
+  basis: FileContent['basis'],
+): ContentFile[] {
+  if (basis === null) return [];
+  const spec = Object.hasOwn(specs.clients, client) ? specs.clients[client] : undefined;
+  return (spec ?? specs.default)[basis].map((code) => {
+    const versions = templates.templates
+      .filter(
+        (t) =>
+          t.code === code &&
+          templateContentOf(t) === 'package' &&
+          t.bases.includes(basis) &&
+          templateContentVersion(t) <= CONTENT_VERSION,
+      )
+      .map((t) => t.version);
+    if (versions.length === 0)
+      throw new Error(
+        `config/client_reports.json: no version of "${code}" serves a ${basis} package`,
+      );
+    return { code, version: Math.max(...versions) };
+  });
 }
 
 /** One file of a package before it is made: its template, and the vehicle the content is cut to. */
@@ -445,19 +504,13 @@ interface FileCut {
 }
 
 /**
- * The files of a content, in the order they are made: the file of the template the content
- * names, then each companion template's, one for each vehicle of the content where the template
- * is made per vehicle. The renderer and the list of the files a package will have both walk it.
+ * The files of a content, in the order they are made: the file of each of its templates
+ * (`templatesOf`), one for each vehicle of the content where the template is made per vehicle.
+ * The renderer and the list of the files a package will have both walk it.
  */
-function fileCutsOf(templates: ReportTemplateFile, found: FoundTemplate): FileCut[] {
+function fileCutsOf(found: FoundTemplates): FileCut[] {
   const { fileContent } = found;
-  const companions = companionTemplates(
-    templates,
-    found.template,
-    fileContent.basis,
-    found.version,
-  );
-  return [found.template, ...companions].flatMap((template) =>
+  return found.templates.flatMap((template) =>
     (template.per === 'vehicle' ? contentVehicles(fileContent) : [null]).map((vehicle) => ({
       template,
       vehicle,
@@ -468,16 +521,16 @@ function fileCutsOf(templates: ReportTemplateFile, found: FoundTemplate): FileCu
 
 /**
  * The renderer of every file of a package, with its settings from config, made in the order of
- * `fileCutsOf`. A content that can have no file of its own template has none at all, and one
- * file over the size limit refuses them all: the files of an approval are made together or not
- * at all. A review copy is made by the same call with a review lock (`reviewLockOf`).
+ * `fileCutsOf`. A content one of whose templates cannot be had has no file at all, and one file
+ * over the size limit refuses them all: the files of an approval are made together or not at
+ * all. A review copy is made by the same call with a review lock (`reviewLockOf`).
  */
 export function packageFilesRenderer(settings: PackageRenderSettings): PackageFilesRenderer {
   return (content, templates, lock) => {
-    const found = templateOf(content, templates);
+    const found = templatesFound(content, templates);
     if ('refused' in found) return found;
     const files: PackageFile[] = [];
-    for (const { template, vehicle, content: cut } of fileCutsOf(templates, found)) {
+    for (const { template, vehicle, content: cut } of fileCutsOf(found)) {
       const file = makeFile(template, cut, lock, settings, vehicle);
       if (file.bytes.length > settings.maxBytes) return { refused: 'too_large' };
       files.push({
@@ -516,12 +569,10 @@ export function overrideMarksOf(
   content: StoredContent,
   templates: ReportTemplateFile,
 ): Record<string, string[]> {
-  const found = templateOf(content, templates);
+  const found = templatesFound(content, templates);
   if ('refused' in found) return {};
-  const own = found.template;
   const marks = new Map<string, string[]>();
-  const companions = companionTemplates(templates, own, found.fileContent.basis, found.version);
-  for (const template of [own, ...companions])
+  for (const template of found.templates)
     for (const [kind, values] of Object.entries(template.overrides ?? {})) {
       const held = marks.get(kind);
       marks.set(kind, held === undefined ? [...values] : held.filter((v) => values.includes(v)));
@@ -571,9 +622,9 @@ export function plannedPackageFiles(
   templates: ReportTemplateFile,
   lock: FileLock,
 ): PlannedPackageFiles {
-  const found = templateOf(content, templates);
+  const found = templatesFound(content, templates);
   if ('refused' in found) return found;
-  return fileCutsOf(templates, found)
+  return fileCutsOf(found)
     .map(({ template, vehicle, content: cut }) => ({
       code: template.code,
       templateVersion: template.version,

@@ -425,6 +425,7 @@ describe('the content of a package: read by version', () => {
       ...cited,
       contentVersion: 4,
       lines: cited.lines.map((line) => ({ ...line, realization })),
+      files: [],
     });
     const override = { value: 'partial', source: 'override' };
     const content = reportPackageContent.parse(realized(override));
@@ -448,6 +449,38 @@ describe('the content of a package: read by version', () => {
     expect(text(realized({ value: 'full', source: 'override' }))).not.toBe(
       text(realized(override)),
     );
+  });
+
+  it('content of version 4 records the files the package becomes, by code and version, and no earlier version does', () => {
+    const cited = {
+      ...named,
+      contentVersion: 3,
+      notes: [{ code: 'stale_valuation', version: 1, text: 'Carried at the mark of {markDate}.' }],
+    };
+    const files = [
+      { code: 'client_quarterly_workbook', version: 1 },
+      { code: 'client_summary_deck', version: 2 },
+    ];
+    const generated = (listed: unknown) => ({
+      ...cited,
+      contentVersion: 4,
+      lines: cited.lines.map((line) => ({ ...line, realization: null })),
+      files: listed,
+      template: files[0],
+    });
+    expect(reportPackageContent.parse(generated(files))).toEqual(generated(files));
+    // A package whose spec lists no file for its basis records none, and says so.
+    expect(reportPackageContent.parse(generated([])).files).toEqual([]);
+    const { files: _none, ...unlisted } = generated(files);
+    expect(reportPackageContent.safeParse(unlisted).success).toBe(false);
+    expect(
+      reportPackageContent.safeParse(generated([{ code: 'client_summary_deck' }])).success,
+    ).toBe(false);
+    // An earlier version records none: it becomes the files it became before (S25 decision 6).
+    expect(reportPackageContent.safeParse({ ...cited, files }).success).toBe(false);
+    // The files are part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    expect(text(generated(files.slice(0, 1)))).not.toBe(text(generated(files)));
   });
 
   it('the canonical text, which the content hash is taken over, changes when a name or the sentence of a note changes', () => {
