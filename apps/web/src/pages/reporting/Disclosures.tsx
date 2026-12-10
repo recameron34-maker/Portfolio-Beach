@@ -114,7 +114,7 @@ export function DisclosuresPage(): ReactNode {
     <>
       <PageHeader
         title="Disclosures and statistics"
-        meta="The wording every report prints, by code, with its versions"
+        meta="The wording reports print by code, with its versions"
         actions={
           rights.write && !writing ? (
             <Button appearance="primary" icon={<Add16Regular />} onClick={() => setWriting(true)}>

@@ -89,6 +89,9 @@ describe('the Disclosures tab', () => {
   it('lists each code with its versions: state, dates and origin in words, who approved and when, each text in full', async () => {
     open(as(['viewer']));
     const card = await screen.findByTestId('disclosure-classification', {}, TIMEOUT);
+    // The page claims what the library holds: the wording reports print by code. The weekly
+    // report's footnotes are still worded by config and code (decision 0031, Group E).
+    expect(screen.getByText('The wording reports print by code, with its versions')).toBeVisible();
     expect(within(card).getByRole('heading', { name: /^Classification/ })).toBeVisible();
     const now = within(card).getByTestId('disclosure-classification-v2');
     expect(within(now).getByText('Approved')).toHaveClass('pb-badge', 'pb-badge-good');

@@ -8,7 +8,7 @@ import { weeklyTemplatesOf } from './weekly-file.js';
 
 /*
  * What a report asks of the disclosure library (decision 0031, Group E): every sentence it
- * prints, by code, as the version in effect on its day cites it for its use. Which version is in
+ * prints by code, as the version in effect on its day cites it for its use. Which version is in
  * effect and whether its scope covers the use is the library's own rule (citeDisclosure of
  * @pb/workflows), handed in as a function, so the API and the static preview cite alike. Pure.
  */
