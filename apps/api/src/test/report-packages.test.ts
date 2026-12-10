@@ -232,10 +232,15 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     expect(content.clientLines.length).toBeGreaterThan(0);
     expect(content.clientLines.every((c) => c.clientRef === clientA)).toBe(true);
 
-    // The content is version 3 (decision 0031, D5 and D7, and Group E): it names its client and
+    // The content is version 5 (decision 0031, D5 and D7, and Group E): it names its client and
     // every line as the record names them today, and carries the code, version and sentence of
-    // each note it cites as the disclosure library holds it, so a file reads nothing live.
-    expect(content.contentVersion).toBe(3);
+    // each note it cites as the disclosure library holds it, and the approved statistic its
+    // vehicle document cites (the seeded one, as of the quarter before), so a file reads nothing
+    // live.
+    expect(content.contentVersion).toBe(5);
+    expect(content.statistics?.map((s) => [s.name, s.asOf])).toEqual([
+      ['co_investments_completed', prior],
+    ]);
     // The template its file is made from, chosen at generation (D6): the gross workbook.
     expect(content.template).toEqual({ code: 'client_quarterly_workbook', version: 1 });
     expect(content.names?.client).toBe(h.dataset.clients.find((c) => c.id === clientA)?.name);

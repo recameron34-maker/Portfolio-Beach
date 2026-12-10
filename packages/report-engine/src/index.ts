@@ -63,7 +63,10 @@ export type {
   PackageContent,
   PackageNoteCiter,
   PackageNoteCode,
+  PackageStatisticCiter,
 } from './content.js';
+export { packageStatisticCiter, packageStatisticNames } from './statistics.js';
+export type { RegisterCiter } from './statistics.js';
 export {
   WEEKLY_NOTE_LIBRARY_CODES,
   confirmPackageNotes,

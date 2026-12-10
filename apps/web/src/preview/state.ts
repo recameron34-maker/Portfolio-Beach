@@ -11,6 +11,7 @@ import {
 } from '@pb/contracts';
 import type {
   AllocationRow,
+  ApprovedStatistic,
   BankDetails,
   CapitalNoticeDetail,
   CapitalNoticeRow,
@@ -823,6 +824,12 @@ export interface PreviewState {
    * until then and again after a reset.
    */
   disclosures: Map<string, DisclosureVersion> | null;
+  /**
+   * The approved statistics register, by id (rpt.approved_statistic, decision 0031 D26): seeded
+   * lazily from the recorded register, with every statistic proposed, approved or withdrawn this
+   * session; null until then and again after a reset.
+   */
+  statistics: Map<string, ApprovedStatistic> | null;
   audit: SimAuditEvent[];
   idempotency: Map<string, StoredResponse>;
 }
@@ -881,6 +888,7 @@ export function createPreviewState(): PreviewState {
     openingPackage: null,
     openingIssue: null,
     disclosures: null,
+    statistics: null,
     audit: [],
     idempotency: new Map(),
   };
@@ -915,6 +923,7 @@ export function resetPreviewState(state: PreviewState): void {
   state.openingPackage = null;
   state.openingIssue = null;
   state.disclosures = null;
+  state.statistics = null;
   state.audit.length = 0;
   state.idempotency.clear();
 }

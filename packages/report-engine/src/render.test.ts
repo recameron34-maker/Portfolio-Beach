@@ -9,6 +9,7 @@ import { parseBrandColors } from './deck-page.js';
 import {
   CHANGED_CONTENT,
   CHANGED_LOCK,
+  CITED_CONTENT,
   FIXED_CONTENT,
   FIXED_LOCK,
 } from './fixtures/package-content.js';
@@ -23,7 +24,7 @@ import {
   renderSettingsOf,
   reviewLockOf,
 } from './render.js';
-import type { PackageFileRenderer, RenderedFile, StoredContent } from './render.js';
+import type { PackageFile, PackageFileRenderer, RenderedFile, StoredContent } from './render.js';
 import type { ReportTemplateFile } from './template.js';
 
 /*
@@ -211,6 +212,25 @@ describe('the file of a package', () => {
     // A version this engine never wrote is not read.
     for (const contentVersion of [4, 6])
       expect(refusal({ ...FIXED_CONTENT, contentVersion })).toBe('content_before_files');
+  });
+
+  it('a content of version 5 is the same workbook and deck, and each vehicle has the document that cites the statistic', () => {
+    const all = packageFilesRenderer({ maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND });
+    const files = all(CITED_CONTENT, TEMPLATES, FIXED_LOCK);
+    if ('refused' in files) throw new Error(`refused: ${files.refused}`);
+    const fixed = all(FIXED_CONTENT, TEMPLATES, FIXED_LOCK);
+    if ('refused' in fixed) throw new Error(`refused: ${fixed.refused}`);
+    expect(files.map((f) => [f.code, f.templateVersion, f.vehicleRef])).toEqual([
+      ['client_quarterly_workbook', 1, null],
+      ['vehicle_quarterly_document', 2, '1'],
+      ['vehicle_quarterly_document', 2, '2'],
+      ['client_summary_deck', 1, null],
+    ]);
+    // The workbook and the deck print no statistic: the same bytes as the content of version 3.
+    const byCode = (list: PackageFile[], code: string) =>
+      list.filter((f) => f.code === code).map((f) => sha256(f.bytes));
+    for (const code of ['client_quarterly_workbook', 'client_summary_deck'])
+      expect(byCode(files, code)).toEqual(byCode(fixed, code));
   });
 
   it('geometry snapshot: the layout read back equals the snapshot of version 1', async () => {

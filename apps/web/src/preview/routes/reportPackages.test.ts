@@ -9,6 +9,7 @@ import {
 import {
   DECK_MEDIA_TYPE,
   DOCUMENT_MEDIA_TYPE,
+  STATISTIC_REGISTRY,
   WORKBOOK_MEDIA_TYPE,
   canonicalJson,
   disclosureVersion,
@@ -17,6 +18,7 @@ import {
   reportPackageList,
   reportPackageRow,
   seesAllClients,
+  statisticLabel,
   valuationRow,
 } from '@pb/contracts';
 import type { ClientList, InvestmentDetail, ReportPackageDetail } from '@pb/contracts';
@@ -30,6 +32,7 @@ import {
   packageFilesRenderer,
   packageNoteCiter,
   packagePositionCount,
+  packageStatisticCiter,
   parseFileMaxBytes,
   parseBrandColors,
   plannedPackageFiles,
@@ -44,6 +47,7 @@ import {
   PACKAGE_POSITIONS_PROBLEM,
   PACKAGE_POSITIONS_UNREAD,
   disclosureCiter,
+  statisticCiter,
 } from '@pb/workflows';
 import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
@@ -66,7 +70,9 @@ import {
   investmentFixture,
   notFoundBody,
   problemOf,
+  recordStatistics,
   send,
+  statisticRegisterOf,
   testBook,
 } from '../test-fixtures.js';
 import type { Answer } from '../test-fixtures.js';
@@ -259,6 +265,40 @@ function clientsRead(user: DatasetUser): ClientList {
   };
 }
 
+/**
+ * The register as the API lists it to its readers: the statistic the seed approves, and one as of
+ * the quarter before it, which investor relations proposed and another person approved for the
+ * packages of that quarter (the API's tests approve the same), its figure the register's rule.
+ */
+const EARLIER = containingQuarterEnd(addMonths(prior, -3));
+const REGISTER = statisticRegisterOf(
+  [
+    ...dataset.approvedStatistics,
+    {
+      id: '5a000000-0000-4000-8000-0000000000e1',
+      name: 'co_investments_completed',
+      queryCode: 'co_investments_completed_v1',
+      value: STATISTIC_REGISTRY.co_investments_completed.valueAt(
+        dataset.investments.map((i) => ({
+          dealType: i.dealType,
+          entryDate: i.entryDate,
+          walled: walledIds.has(i.id),
+        })),
+        EARLIER,
+      ),
+      unit: 'count',
+      asOf: EARLIER,
+      expiresAt: '2030-06-30',
+      state: 'Approved',
+      proposedBy: userOf('ir.one').id,
+      proposedAt: `${addDays(EARLIER, 10)}T14:00:00.000Z`,
+      approverId: userOf('head.one').id,
+      approvedAt: `${addDays(EARLIER, 12)}T10:00:00.000Z`,
+    },
+  ],
+  (id) => dataset.users.find((u) => u.id === id)?.displayName ?? '',
+);
+
 const previewUsers: PreviewUser[] = dataset.users.map((u) => ({
   externalId: u.externalId,
   roles: u.roles,
@@ -280,6 +320,7 @@ function generatedFixtures(): PreviewFixtures {
     });
     b.add(c, '/api/v1/clients', clientsRead(user));
     b.add(c, DISCLOSURES_PATH, disclosureLibraryFixture());
+    recordStatistics(b, user, REGISTER);
     // No version changes in these sessions, so the board the simulation would seed from is empty.
     b.add(c, VALUATIONS_PATH, { items: [], nextCursor: null, asOf: dataset.asOf, periods: [] });
     for (const inv of dataset.investments) {
@@ -323,6 +364,11 @@ function contentFromDataset(
     {
       notes: packageNoteCiter(disclosureCiter(LIBRARY), previewReportTemplates(), request.basis),
       templates: previewReportTemplates(),
+      statistics: packageStatisticCiter(
+        statisticCiter(REGISTER.statistics, dataset.asOf, statisticLabel),
+        previewReportTemplates(),
+        request.basis,
+      ),
     },
   );
 }
@@ -594,9 +640,13 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
       basis: 'gross',
     });
     expect(content).toEqual(fromDataset);
-    // Version 3 (decision 0031, D5 and D7, and Group E): the client and every line by name, as
-    // the record names them, and each note the package cites as the library cites it.
-    expect(content.contentVersion).toBe(3);
+    // Version 5 (decision 0031, D5 and D7, and Group E): the client and every line by name, as
+    // the record names them, each note the package cites as the library cites it, and the
+    // statistic its vehicle document cites, the seeded one as of the quarter before.
+    expect(content.contentVersion).toBe(5);
+    expect(content.statistics?.map((s) => [s.name, s.asOf])).toEqual([
+      ['co_investments_completed', prior],
+    ]);
     // The template its file is made from, chosen at generation as the API chooses it (D6).
     expect(content.template).toEqual({ code: 'client_quarterly_workbook', version: 1 });
     expect(content.names?.client).toBe(clientNameOf(clientA));
@@ -2440,7 +2490,14 @@ describe('reporting packages in the preview: a package sent back (decision 0031,
     // Content as it was stored before names and notes (version 1).
     const sim = state.reportPackages.get(draft.id);
     if (sim === undefined || sim.content === null) throw new Error('no content');
-    const { contentVersion: _v, names: _n, notes: _o, template: _t, ...old } = sim.content;
+    const {
+      contentVersion: _v,
+      names: _n,
+      notes: _o,
+      statistics: _s,
+      template: _t,
+      ...old
+    } = sim.content;
     sim.content = old;
     const read = async () => detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`));
     expect((await read()).fileRefusal).toBe('content_before_files');

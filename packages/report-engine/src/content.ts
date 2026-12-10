@@ -7,19 +7,21 @@ import type { ReportTemplateFile } from './template.js';
 /*
  * The content of a package (decision 0031, D5 and D7): the snapshot the QA rules read, and with
  * it every word a file prints. Generation writes the client's name, each line's company,
- * vehicle and sponsor and, for each note the package cites, the code, the version of the
- * disclosure library in effect at the period end and that version's sentence (Group E); nothing
- * is read from a live record when a file is made, so the content hash covers every word and
- * figure a client reads, and the template's own labels through the code and version recorded
- * beside them (D6). Pure: the API and the static preview both call it.
+ * vehicle and sponsor; for each note the package cites, the code, the version of the
+ * disclosure library in effect at the period end and that version's sentence (Group E); and
+ * each approved statistic its files cite (S29). Nothing is read from a live record when a file
+ * is made, so the content hash covers every word and figure a client reads, and the template's
+ * own labels through the code and version recorded beside them (D6). Pure: the API and the
+ * static preview both call it.
  */
 
 /**
- * The version this engine writes: 3, whose notes carry the version of the library each was cited
- * at. Version 2 has the same notes without it, and is read and rendered as it is; content stored
- * without a version is version 1, with no names and no notes.
+ * The version this engine writes: 5, which records the approved statistics the package cites
+ * (S29; version 4 is the number of the report overrides, S24). Version 3 has no statistics, and
+ * version 2 has the same notes without the version of the library; both are read and rendered
+ * as they are. Content stored without a version is version 1, with no names and no notes.
  */
-export const CONTENT_VERSION = 3;
+export const CONTENT_VERSION = 5;
 
 /**
  * The notes a package may cite, in the order a content lists them: codes of the disclosure
@@ -53,8 +55,9 @@ export type NoteCitation = { code: string; version: number; text: string } | { r
 export type PackageNoteCiter = (code: PackageNoteCode, day: string) => NoteCitation;
 
 /**
- * A report the library cannot cite every note of: each sentence names a code, and the report is
- * refused, never printed with another sentence in its place (decision 0031, Group E).
+ * A report the library cannot cite every note of, or the register every statistic of: each
+ * sentence names a code or a statistic, and the report is refused, never printed with another
+ * sentence or figure in its place (decision 0031, Group E).
  */
 export class NoteRefusedError extends Error {
   constructor(public readonly sentences: readonly string[]) {
@@ -83,12 +86,24 @@ export interface ContentStatistic {
   expiresAt: string;
 }
 
+/**
+ * The approved statistics register as generation reads it: the statistics a package's files
+ * cite at its period end (`packageStatisticCiter`), with a sentence for each it cannot cite.
+ * The API reads the register from `rpt.approved_statistic`, the static preview from its session.
+ */
+export type PackageStatisticCiter = (periodEnd: string) => {
+  statistics: ContentStatistic[];
+  refused: string[];
+};
+
 /** What generation reads beside the record. */
 export interface ContentSettings {
   /** The disclosure library, cited for this package's use (`packageNoteCiter`). */
   notes: PackageNoteCiter;
   /** config/report_templates.json, linted where it was loaded. */
   templates: ReportTemplateFile;
+  /** The approved statistics register, for the statistics this package's files cite. */
+  statistics: PackageStatisticCiter;
 }
 
 /**
@@ -122,6 +137,8 @@ export interface PackageContent extends QaSnapshot {
    * exactly this one, whatever versions the config holds later. Null when none serves the basis.
    */
   template: { code: string; version: number } | null;
+  /** Each approved statistic the package's files cite, as the register cited it; none is []. */
+  statistics: ContentStatistic[];
 }
 
 /**
@@ -138,9 +155,10 @@ const CITED: Readonly<Record<PackageNoteCode, (snapshot: QaSnapshot) => boolean>
 };
 
 /**
- * The content of one package: the snapshot of its record, the names of what it shows and the
- * notes it cites, each as the library cites it at the period end. Throws NoteRefusedError, with
- * a sentence for every code the library cannot cite, when any cannot.
+ * The content of one package: the snapshot of its record, the names of what it shows, the notes
+ * it cites, each as the library cites it at the period end, and the statistics its files cite,
+ * each as the register cites it then. Throws NoteRefusedError, with a sentence for every code
+ * the library cannot cite and every statistic the register cannot, when any cannot.
  */
 export function buildPackageContent(
   source: SnapshotSource,
@@ -154,6 +172,8 @@ export function buildPackageContent(
     if ('refused' in cited) refused.push(cited.refused);
     else notes.push({ code, version: cited.version, text: cited.text });
   }
+  const statistics = settings.statistics(snapshot.periodEnd);
+  refused.push(...statistics.refused);
   if (refused.length > 0) throw new NoteRefusedError(refused);
   const position = new Map(source.positions.map((p) => [p.ref, p]));
   const lines = Object.fromEntries(
@@ -170,5 +190,6 @@ export function buildPackageContent(
     names: { client: source.clientName, lines },
     notes,
     template: templateServing(settings.templates, snapshot.basis),
+    statistics: statistics.statistics,
   };
 }

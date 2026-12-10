@@ -3,9 +3,15 @@ import type { PackageContent, PackageNoteCode } from '../content.js';
 
 /*
  * Two hand-built contents of version 3 for the file tests (decision 0031, D8), with fictional
- * names. Every figure is a decimal string as a package stores it, and each line rolls forward:
- * begin NAV plus contributions, less distributions, plus the gain or loss, is the end NAV.
+ * names, and the first as version 5 stores it, citing an approved statistic (S29). Every figure
+ * is a decimal string as a package stores it, and each line rolls forward: begin NAV plus
+ * contributions, less distributions, plus the gain or loss, is the end NAV.
  */
+
+/** A content of version 3: what version 5 stores, but with no statistics. */
+export type StoredContentV3 = Omit<PackageContent, 'contentVersion' | 'statistics'> & {
+  contentVersion: 3;
+};
 
 const NOTES: Readonly<Record<PackageNoteCode, string>> = {
   classification:
@@ -26,7 +32,7 @@ const FUND_TWO = 'Harbor Continuation Fund II';
  * The fixed fixture: a held line marked at the quarter end, a line carried at an earlier mark,
  * a line entered in the quarter and a line with no mark to report.
  */
-export const FIXED_CONTENT: PackageContent = {
+export const FIXED_CONTENT: StoredContentV3 = {
   periodEnd: '2025-06-30',
   asOf: '2025-08-09',
   status: 'final',
@@ -135,7 +141,7 @@ export const FIXED_LOCK: KeptLock = {
  * The fixed fixture a quarter on, as a corrected version: every figure changed, the line entered
  * last quarter gone, a new line added, and no line carried at an earlier mark.
  */
-export const CHANGED_CONTENT: PackageContent = {
+export const CHANGED_CONTENT: StoredContentV3 = {
   ...FIXED_CONTENT,
   periodEnd: '2025-09-30',
   asOf: '2025-11-07',
@@ -234,4 +240,23 @@ export const CHANGED_LOCK: KeptLock = {
   version: 2,
   contentHash: 'c04e7a2196d35f8b0a1e4d7c9b2f6a3e8d5c1b0f7e4a9d6c3b2f1e0a8d7c5b4e',
   approvedOn: '2025-11-14',
+};
+
+/**
+ * The fixed fixture as version 5 stores it: the approved statistic its documents cite, a count
+ * as of the quarter end before its period end.
+ */
+export const CITED_CONTENT: PackageContent = {
+  ...FIXED_CONTENT,
+  contentVersion: 5,
+  statistics: [
+    {
+      id: '5a000000-0000-4000-8000-000000000001',
+      name: 'co_investments_completed',
+      value: '14',
+      unit: 'count',
+      asOf: '2025-03-31',
+      expiresAt: '2030-06-30',
+    },
+  ],
 };

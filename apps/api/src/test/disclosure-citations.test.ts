@@ -15,7 +15,7 @@ import {
   weeklyIssueDetail,
 } from '@pb/contracts';
 import type { DisclosureVersion, ReportPackageDetail } from '@pb/contracts';
-import { startHarness } from './harness.js';
+import { approveStatistic, startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 const PACKAGES = '/api/v1/report-packages';
@@ -42,6 +42,8 @@ describe('a report cites the disclosure library on its day', () => {
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     older = containingQuarterEnd(addMonths(prior, -3));
+    // The vehicle document cites a statistic of the register: one as of the oldest quarter here.
+    await approveStatistic(h, older);
     const id = h.dataset.users.find((u) => u.externalId === 'ir.one')?.clientIds[0];
     if (id === undefined) throw new Error('ir.one has no client');
     clientA = id;
@@ -122,7 +124,7 @@ describe('a report cites the disclosure library on its day', () => {
     );
 
     const now = await generated(prior, 'gross');
-    expect(now.content?.contentVersion).toBe(3);
+    expect(now.content?.contentVersion).toBe(5);
     expect(noteOf(now, 'basis_gross')).toEqual({
       code: 'basis_gross',
       version: second.version,

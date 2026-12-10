@@ -83,6 +83,7 @@ import {
 } from './common.js';
 import type { SimContext, SimRequest } from './common.js';
 import { libraryVersions } from './disclosures.js';
+import { sessionStatisticCiter, sessionStatisticRefusals } from './statistics.js';
 
 /*
  * Reporting packages in the static preview (docs/04 M14, docs/18 section 5, docs/08 section 7,
@@ -715,9 +716,9 @@ function positionsOf(
  * The content of a package from the record as the credential reads it, by the shared rule the
  * API writes it with (buildPackageContent): the client's commitments in the credential's own
  * recorded client list, the positions it may open (positionsOf), the releases of this session,
- * the templates of config and the notes the session's disclosure library cites at the period
- * end. Throws NoteRefusedError, as the API refuses, when the library cannot cite a note the
- * package cites.
+ * the templates of config, the notes the session's disclosure library cites at the period end
+ * and the statistics the session's register cites for it. Throws NoteRefusedError, as the API
+ * refuses, when the library cannot cite a note or the register a statistic the package cites.
  */
 function contentFor(
   ctx: SimContext,
@@ -760,6 +761,7 @@ function contentFor(
         pkg.basis,
       ),
       templates: previewReportTemplates(),
+      statistics: sessionStatisticCiter(ctx, previewReportTemplates(), pkg.basis),
     },
   );
 }
@@ -1011,6 +1013,13 @@ export const reportPackageCommandRoute = defineSimRoute({
         if (!(error instanceof NoteRefusedError)) throw error;
         return problem(422, 'workflow-precondition', error.message, { instance, simulated: true });
       }
+      // So is the register: a statistic withdrawn or expired since it was cited refuses it too.
+      const withdrawn = sessionStatisticRefusals(ctx, sim.content?.statistics ?? []);
+      if (withdrawn.length > 0)
+        return problem(422, 'workflow-precondition', new NoteRefusedError(withdrawn).message, {
+          instance,
+          simulated: true,
+        });
       if (subtleCrypto() === undefined)
         return unavailable(
           instance,

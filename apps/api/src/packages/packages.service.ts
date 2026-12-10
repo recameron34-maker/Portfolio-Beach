@@ -69,6 +69,7 @@ import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditEntry } from '../db/db.service.js';
 import { confirmCitedNotes, libraryCiter, noteRefusalProblem } from '../disclosures/library.js';
+import { confirmCitedStatistics, registerCiter } from '../statistics/register.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 
 /*
@@ -524,12 +525,10 @@ export class PackagesService {
         // The library judged again in this transaction (decision 0031 D25): a note that is no
         // longer the version in effect at the period end refuses the approval by name (422),
         // and the package stays In review with no file.
-        await confirmCitedNotes(
-          tx,
-          reportPackageContent.parse(locked.content),
-          this.templates,
-          locked.basis,
-        );
+        const content = reportPackageContent.parse(locked.content);
+        await confirmCitedNotes(tx, content, this.templates, locked.basis);
+        // So is the register: a statistic withdrawn or expired since it was cited refuses it too.
+        await confirmCitedStatistics(tx, content.statistics ?? [], this.adapters.clock.today());
         // The canonical JSON of @pb/contracts (sorted keys, no spaces): the same text the static
         // preview hashes, so a hash taken on one side verifies on the other.
         const contentHash = createHash('sha256')
@@ -895,6 +894,13 @@ export class PackagesService {
     );
     // The disclosure library, cited at the period end for this package's basis and files.
     const notes = packageNoteCiter(await libraryCiter(tx), this.templates, locked.basis);
+    // The approved statistics register, cited at the period end on the clock's day (S29).
+    const statistics = await registerCiter(
+      tx,
+      this.adapters.clock.today(),
+      this.templates,
+      locked.basis,
+    );
     const kept = { ...(locked.tieOutExplanations as Record<string, string>), ...explanations };
 
     // The client's name as the record holds it today: the content keeps it from here on.
@@ -945,7 +951,7 @@ export class PackagesService {
         moversCount,
         toleranceDays,
       },
-      { notes, templates: this.templates },
+      { notes, templates: this.templates, statistics },
     );
     // An explanation is for a position of this package. One for any other number is refused
     // before anything is written, so nothing is kept for a position the package does not hold.
@@ -989,7 +995,10 @@ export class PackagesService {
     return { state: step.to, runNo, findings: findings.length, failed };
   }
 
-  /** buildPackageContent, with a note the library cannot cite refused as a 422 naming its code. */
+  /**
+   * buildPackageContent, with a note the library cannot cite, or a statistic the register cannot,
+   * refused as a 422 naming it.
+   */
   private contentOf(...args: Parameters<typeof buildPackageContent>) {
     try {
       return buildPackageContent(...args);

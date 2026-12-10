@@ -16,7 +16,7 @@ import {
   parseBrandColors,
 } from '@pb/report-engine';
 import { loadPackageFileRenderer } from '../composition.js';
-import { startHarness } from './harness.js';
+import { approveStatistic, startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 const BASE = '/api/v1/report-packages';
@@ -109,6 +109,8 @@ describe('reporting packages: the kept file', () => {
     h = await startHarness();
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
+    // The vehicle document cites a statistic of the register: one as of the oldest quarter here.
+    await approveStatistic(h, containingQuarterEnd(addMonths(prior, -6)));
     const entitled = (externalId: string): string => {
       const id = h.dataset.users.find((u) => u.externalId === externalId)?.clientIds[0];
       if (id === undefined) throw new Error(`${externalId} has no client`);
@@ -151,9 +153,10 @@ describe('reporting packages: the kept file', () => {
     });
     // The name tells the period, the basis and the version, and never the client (D11).
     expect(file.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1\.xlsx$/);
+    // Version 2 of the vehicle document: the one that cites the statistic (decision 0031 S29).
     for (const document of documentsOf(approved)) {
       expect(document).toMatchObject({
-        templateVersion: 1,
+        templateVersion: 2,
         format: 'docx',
         title: 'Quarterly report',
         mediaType: DOCX_MEDIA_TYPE,
@@ -220,7 +223,7 @@ describe('reporting packages: the kept file', () => {
     expect(events.map((e) => e.details.files)).toEqual([
       inOrder.map((f) => ({
         code: f.code,
-        templateVersion: 1,
+        templateVersion: f.code === DOCUMENT ? 2 : 1,
         sha256: f.sha256,
         bytes: f.bytes,
         ...(f.vehicleRef === null ? {} : { vehicleRef: f.vehicleRef }),
@@ -228,7 +231,7 @@ describe('reporting packages: the kept file', () => {
     ]);
     expect(made).toHaveLength(approved.files.length);
     expect(made[0]).toMatchObject({ format: 'xlsx', code: CODE, template_version: 1 });
-    expect(made[1]).toMatchObject({ format: 'docx', code: DOCUMENT, template_version: 1 });
+    expect(made[1]).toMatchObject({ format: 'docx', code: DOCUMENT, template_version: 2 });
     expect(made.at(-1)).toMatchObject({ format: 'pptx', code: DECK, template_version: 1 });
     for (const line of made)
       expect(Object.keys(line as object).sort()).toEqual(
@@ -458,7 +461,7 @@ describe('reporting packages: the kept file', () => {
     const old = await inReview('ir.one', clientA, prior);
     // Content as it was stored before names and notes (version 1), written as the database owner.
     await h.runtime.db.exec(
-      `update rpt.package set content = content - 'contentVersion' - 'names' - 'notes' - 'template' where id = '${old.id}'`,
+      `update rpt.package set content = content - 'contentVersion' - 'names' - 'notes' - 'statistics' - 'template' where id = '${old.id}'`,
     );
     expect((await read('ir.one', old.id)).fileRefusal).toBe('content_before_files');
 
