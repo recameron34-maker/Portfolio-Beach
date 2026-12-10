@@ -6,14 +6,14 @@ import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
 import { bindTemplate, markStateOf, packageRowRefs } from './bind.js';
 import type { FileContent, FileLock, FileWords, KeptLock, ReviewLock } from './bind.js';
 import { CONTENT_VERSION, templateServing } from './content.js';
-import type { PackageContent } from './content.js';
+import type { ContentStatistic, PackageContent } from './content.js';
 import { DeckFitError, bindDeck } from './deck.js';
 import type { DeckPlace } from './deck.js';
 import { PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page.js';
 import type { BrandColors } from './deck-page.js';
 import { DOCX_MEDIA_TYPE, DocumentFitError, bindDocument, documentPlaces } from './document.js';
 import type { QaSnapshot } from './qa.js';
-import { templateContentOf } from './template.js';
+import { templateContentOf, templateContentVersion } from './template.js';
 import type { ReportTemplate, ReportTemplateFile } from './template.js';
 import { contentVehicles, vehicleContent } from './vehicles.js';
 import type { ContentVehicle } from './vehicles.js';
@@ -65,14 +65,16 @@ export class FileNotWritableError extends Error {
 }
 
 /**
- * A package's content as it is stored: of version 3, of version 2 (whose notes carry no version
- * of the library), or of version 1 with none of the four below.
+ * A package's content as it is stored: of version 5, of version 3 (which records no
+ * statistics), of version 2 (whose notes carry no version of the library either), or of
+ * version 1 with none of the five below.
  */
 export interface StoredContent extends QaSnapshot {
   contentVersion?: number | undefined;
   names?: PackageContent['names'] | undefined;
   notes?: readonly { code: string; version?: number | undefined; text: string }[] | undefined;
   template?: { code: string; version: number } | null | undefined;
+  statistics?: readonly ContentStatistic[] | undefined;
 }
 
 export interface RenderedFile {
@@ -137,11 +139,13 @@ export function renderSettingsOf(definitions: unknown, brand: unknown): PackageR
 }
 
 /**
- * The versions a file is made from: this engine's, and version 2, whose notes differ only in
- * carrying no version of the library. A file reads a note by its code and its sentence alone,
- * so a content of either gives the same bytes.
+ * The versions a file is made from: this engine's, version 3, which records no statistics, and
+ * version 2, whose notes carry no version of the library either. A file reads a note by its
+ * code and its sentence alone, and a template that cites a statistic is made only of a content
+ * that records it (`templateContentVersion`), so a content of version 2 or 3 gives the files and
+ * bytes it gave before version 5 (S29). Version 4 is the report overrides' (S24).
  */
-const RENDERED_VERSIONS: readonly number[] = [2, CONTENT_VERSION];
+const RENDERED_VERSIONS: readonly number[] = [2, 3, CONTENT_VERSION];
 
 /** Content a file can be made from, or null for content stored before names and notes. */
 function fileContentOf(content: StoredContent): FileContent | null {
@@ -177,13 +181,21 @@ function mediaTypeOf(format: ReportTemplate['format']): string {
   return XLSX_MEDIA_TYPE;
 }
 
+/** A content's own template, the content as a file takes it, and the version it was stored at. */
+interface FoundTemplate {
+  template: ReportTemplate;
+  fileContent: FileContent;
+  version: number;
+}
+
 /** The template a content's file is made from, with the content as a file takes it, or why there is none. */
 function templateOf(
   content: StoredContent,
   templates: ReportTemplateFile,
-): { template: ReportTemplate; fileContent: FileContent } | { refused: FileRefusal } {
+): FoundTemplate | { refused: FileRefusal } {
   const fileContent = fileContentOf(content);
   if (fileContent === null) return { refused: 'content_before_files' };
+  const version = content.contentVersion ?? 1;
   const named = content.template ?? null;
   if (named === null)
     return { refused: content.basis === 'gross' ? 'template_missing' : 'net_basis' };
@@ -194,7 +206,7 @@ function templateOf(
   if (template === undefined) return { refused: 'template_missing' };
   if (content.basis === null || !template.bases.includes(content.basis))
     return { refused: 'net_basis' };
-  return { template, fileContent };
+  return { template, fileContent, version };
 }
 
 /**
@@ -383,20 +395,23 @@ export type PackageFilesRenderer = (
 
 /**
  * The templates a package's files are made from beside the one its content names: the highest
- * version, serving the content's basis, of every other template of a package's content, in the
- * order the file first lists each code. Which files a client's package becomes is config per
- * client once config/client_reports.json exists (decision 0031, D24); until then it is this rule,
- * as a weekly issue keeps one file of each of its templates.
+ * version, serving the content's basis and made of a content of its version, of every other
+ * template of a package's content, in the order the file first lists each code. Which files a
+ * client's package becomes is config per client once config/client_reports.json exists
+ * (decision 0031, D24); until then it is this rule, as a weekly issue keeps one file of each of
+ * its templates.
  */
 function companionTemplates(
   templates: ReportTemplateFile,
   own: ReportTemplate,
   basis: FileContent['basis'],
+  version: number,
 ): ReportTemplate[] {
   const latest = new Map<string, ReportTemplate>();
   for (const template of templates.templates) {
     if (templateContentOf(template) !== 'package' || template.code === own.code) continue;
     if (basis === null || !template.bases.includes(basis)) continue;
+    if (templateContentVersion(template) > version) continue;
     const held = latest.get(template.code);
     if (held === undefined || template.version > held.version) latest.set(template.code, template);
   }
@@ -411,14 +426,25 @@ export function packageFileFormats(
   templates: ReportTemplateFile,
   basis: FileContent['basis'],
 ): ReportTemplate['format'][] {
+  return [...new Set(packageTemplatesOf(templates, basis).map((t) => t.format))];
+}
+
+/**
+ * The templates a package of a basis generated now becomes: the one its content will name and
+ * each companion made of a content of this engine's version, in the order its files are made.
+ * None for a basis no template serves.
+ */
+export function packageTemplatesOf(
+  templates: ReportTemplateFile,
+  basis: FileContent['basis'],
+): ReportTemplate[] {
   const named = templateServing(templates, basis);
   const own =
     named === null
       ? undefined
       : templates.templates.find((t) => t.code === named.code && t.version === named.version);
   if (own === undefined) return [];
-  const formats = [own, ...companionTemplates(templates, own, basis)].map((t) => t.format);
-  return [...new Set(formats)];
+  return [own, ...companionTemplates(templates, own, basis, CONTENT_VERSION)];
 }
 
 /** One file of a package before it is made: its template, and the vehicle the content is cut to. */
@@ -434,12 +460,14 @@ interface FileCut {
  * names, then each companion template's, one for each vehicle of the content where the template
  * is made per vehicle. The renderer and the list of the files a package will have both walk it.
  */
-function fileCutsOf(
-  templates: ReportTemplateFile,
-  found: { template: ReportTemplate; fileContent: FileContent },
-): FileCut[] {
+function fileCutsOf(templates: ReportTemplateFile, found: FoundTemplate): FileCut[] {
   const { fileContent } = found;
-  const companions = companionTemplates(templates, found.template, fileContent.basis);
+  const companions = companionTemplates(
+    templates,
+    found.template,
+    fileContent.basis,
+    found.version,
+  );
   return [found.template, ...companions].flatMap((template) =>
     (template.per === 'vehicle' ? contentVehicles(fileContent) : [null]).map((vehicle) => ({
       template,

@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@pb/calc": "workspace:*",
+    "@pb/contracts": "workspace:*",
     "@pb/docx": "workspace:*",
     "@pb/pdf": "workspace:*",
     "@pb/pptx": "workspace:*",

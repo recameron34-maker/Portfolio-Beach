@@ -1,7 +1,15 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { TEMPLATE_STYLES, TEMPLATE_TOKENS, lintTemplates, templateKey } from './template.js';
+import { STATISTIC_NAMES } from '@pb/contracts';
+import {
+  TEMPLATE_STYLES,
+  TEMPLATE_TOKENS,
+  lintTemplates,
+  statisticsOf,
+  templateContentVersion,
+  templateKey,
+} from './template.js';
 import type { ReportTemplate, ReportTemplateFile, TemplateBlock } from './template.js';
 
 /*
@@ -67,6 +75,8 @@ const ON_RECORD: Readonly<Record<string, string>> = {
   'client_summary_deck.v1': '1de5eec78be305f567e88d184c5c9df808d8f6c0ce31eaf219a1e3ad8059b1ad',
   'weekly_workbook.v2': 'fbd357bd1f9c4e4eb36e18c146f0927d6a67a6248234e4395534f358b5dbc3fc',
   'weekly_pdf.v2': 'd9be72f382524c7a453d74b4d26f64ffcb5a721b32970b3ad699ce88d4a4d4a4',
+  'vehicle_quarterly_document.v2':
+    '7dc85a64b76e97340f35ba905bb3fced74c1556b954a13c88437c1cb06990ded',
 };
 
 describe('lintTemplates', () => {
@@ -160,6 +170,49 @@ describe('lintTemplates', () => {
       expect.stringContaining('column 1: "line.overrideReason" is not a token'),
     ]);
     expect(Object.keys(TEMPLATE_TOKENS)).not.toContain('package.changeLog');
+  });
+
+  it('holds a statistic token for each name of the register, and refuses any other (decision 0031 S29)', () => {
+    const statistic = 'stat.co_investments_completed';
+    expect(Object.keys(TEMPLATE_TOKENS).filter((t) => t.startsWith('stat.'))).toEqual(
+      STATISTIC_NAMES.map((name) => `stat.${name}`),
+    );
+    expect(lint([{ ...FIELD, label: 'Co-investments completed', token: statistic }])).toEqual([]);
+    expect(lint([{ ...FIELD, label: 'Deals closed', token: 'stat.deals_closed' }])).toEqual([
+      expect.stringContaining('block 1: "stat.deals_closed" is not a token'),
+    ]);
+    // A statistic is about the package as a whole, so it is never a column of a table.
+    const column = { label: 'Completed', token: statistic, style: 'text' };
+    expect(lint([{ kind: 'table', columns: [column] }])).toEqual([
+      expect.stringContaining(`column 1: "${statistic}" is not a token of a table`),
+    ]);
+  });
+
+  it('names the statistics a template cites, and the first content version it can be made of', () => {
+    const documents = shipped().templates.filter((t) => t.code === 'vehicle_quarterly_document');
+    expect(documents.map((t) => [t.version, templateContentVersion(t), statisticsOf(t)])).toEqual([
+      [1, 1, []],
+      [2, 5, ['co_investments_completed']],
+    ]);
+    // Version 2 is version 1 with the one field citing the statistic, its label column two
+    // characters wider to hold the label on one line, and nothing else changed.
+    const [one, two] = documents;
+    expect([one?.sheets[0]?.columnWidths, two?.sheets[0]?.columnWidths]).toEqual([
+      [28, 86],
+      [30, 84],
+    ]);
+    const blocks = (t: ReportTemplate | undefined) => t?.sheets[0]?.blocks ?? [];
+    expect(
+      blocks(two).filter((b) => !blocks(one).some((o) => JSON.stringify(o) === JSON.stringify(b))),
+    ).toEqual([
+      {
+        kind: 'field',
+        label: 'Firm co-investments completed',
+        token: 'stat.co_investments_completed',
+      },
+    ]);
+    expect(two?.sheets.slice(1)).toEqual(one?.sheets.slice(1));
+    expect(templateContentVersion(template([FIELD]))).toBe(1);
   });
 
   it('refuses a field that takes a token of a table, and a table over two kinds of rows', () => {

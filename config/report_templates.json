@@ -1539,6 +1539,103 @@
           ]
         }
       ]
+    },
+    {
+      "code": "vehicle_quarterly_document",
+      "version": 2,
+      "format": "docx",
+      "per": "vehicle",
+      "title": "Quarterly report",
+      "bases": ["gross"],
+      "page": {
+        "width": 15840,
+        "height": 12240,
+        "margins": { "top": 1080, "right": 1080, "bottom": 1080, "left": 1080 }
+      },
+      "font": "Calibri",
+      "sheets": [
+        {
+          "name": "Summary",
+          "columnWidths": [30, 84],
+          "blocks": [
+            { "kind": "title" },
+            { "kind": "field", "label": "Client", "token": "client.name" },
+            { "kind": "field", "label": "Vehicle", "token": "file.vehicle" },
+            { "kind": "field", "label": "Period", "token": "period.quarter" },
+            { "kind": "field", "label": "Period end", "token": "period.end" },
+            { "kind": "field", "label": "As of", "token": "period.asOf" },
+            { "kind": "field", "label": "Basis", "token": "package.basis" },
+            { "kind": "field", "label": "Status", "token": "package.status" },
+            { "kind": "field", "label": "Version", "token": "package.version" },
+            { "kind": "field", "label": "Positions", "token": "package.positions" },
+            {
+              "kind": "field",
+              "label": "Firm co-investments completed",
+              "token": "stat.co_investments_completed"
+            },
+            { "kind": "gap" },
+            { "kind": "field", "label": "Content hash (SHA-256)", "token": "lock.contentHash" },
+            { "kind": "field", "label": "Approved on", "token": "lock.approvedOn" },
+            { "kind": "gap" },
+            { "kind": "note", "code": "classification" },
+            { "kind": "note", "code": "basis_gross" }
+          ]
+        },
+        {
+          "name": "Positions",
+          "columnWidths": [11, 21, 15, 12, 12, 12, 12, 12, 7],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Investment number", "token": "line.ref", "style": "text" },
+                { "label": "Company", "token": "line.company", "style": "text" },
+                { "label": "Sponsor", "token": "line.sponsor", "style": "text" },
+                { "label": "Begin NAV (USD)", "token": "line.beginNav", "style": "money" },
+                { "label": "Contributions (USD)", "token": "line.contributions", "style": "money" },
+                { "label": "Distributions (USD)", "token": "line.distributions", "style": "money" },
+                { "label": "Gain or loss (USD)", "token": "line.gainLoss", "style": "money" },
+                { "label": "End NAV (USD)", "token": "line.endNav", "style": "money" },
+                { "label": "Notes", "token": "line.noteMarks", "style": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Client share",
+          "columnWidths": [16, 44, 28, 26],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Investment number", "token": "clientLine.ref", "style": "text" },
+                { "label": "Company", "token": "clientLine.company", "style": "text" },
+                {
+                  "label": "Ownership (share of vehicle)",
+                  "token": "clientLine.ownership",
+                  "style": "percent"
+                },
+                { "label": "Share of NAV (USD)", "token": "clientLine.nav", "style": "money" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Notes",
+          "columnWidths": [8, 16, 30, 60],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Mark", "token": "footnote.mark", "style": "text" },
+                { "label": "Investment number", "token": "footnote.ref", "style": "text" },
+                { "label": "Company", "token": "footnote.company", "style": "text" },
+                { "label": "Note", "token": "footnote.sentence", "style": "text" }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

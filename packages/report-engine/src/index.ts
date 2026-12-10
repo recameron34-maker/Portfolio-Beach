@@ -58,6 +58,7 @@ export {
 } from './content.js';
 export type {
   ContentSettings,
+  ContentStatistic,
   NoteCitation,
   PackageContent,
   PackageNoteCiter,
@@ -84,12 +85,15 @@ export {
   TEMPLATE_TOKENS,
   isTemplateToken,
   lintTemplates,
+  statisticsOf,
   templateContentOf,
+  templateContentVersion,
   templateKey,
 } from './template.js';
 export type {
   ReportTemplate,
   ReportTemplateFile,
+  StatisticToken,
   TemplateBlock,
   TemplateContent,
   TemplateColumn,

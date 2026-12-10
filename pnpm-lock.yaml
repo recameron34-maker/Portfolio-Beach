@@ -359,6 +359,9 @@ importers:
       '@pb/calc':
         specifier: workspace:*
         version: link:../calc
+      '@pb/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@pb/docx':
         specifier: workspace:*
         version: link:../docx

@@ -69,6 +69,20 @@ export class NoteRefusedError extends Error {
  */
 export const PACKAGE_FILE_TEMPLATE = 'client_quarterly_workbook';
 
+/**
+ * An approved statistic as a content records it (decision 0031, As built: Group E, decision 4):
+ * the register's row it cites, by id, with its name, value, unit, as-of date and expiry.
+ */
+export interface ContentStatistic {
+  id: string;
+  name: string;
+  /** A decimal string, computed by the register's rule when the statistic was proposed. */
+  value: string;
+  unit: string;
+  asOf: string;
+  expiresAt: string;
+}
+
 /** What generation reads beside the record. */
 export interface ContentSettings {
   /** The disclosure library, cited for this package's use (`packageNoteCiter`). */
