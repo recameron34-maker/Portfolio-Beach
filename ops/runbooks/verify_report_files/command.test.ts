@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -77,10 +77,18 @@ describe('the command of verify_report_files', () => {
     expect(none.out).toEqual([]);
     expect(none.err.join('\n')).toMatch(/PB_DATABASE_URL or PB_PGLITE_DIR/);
     const missing = join(root, 'missing');
-    const empty = await run({ PB_PGLITE_DIR: missing, PB_CONFIG_DIR: CONFIG_DIR });
+    const absent = await run({ PB_PGLITE_DIR: missing, PB_CONFIG_DIR: CONFIG_DIR });
+    expect(absent.code).toBe(2);
+    expect(absent.out).toEqual([]);
+    expect(existsSync(missing)).toBe(false);
+    // A folder that exists and holds no database is left as it was found: empty.
+    const bare = join(root, 'bare');
+    mkdirSync(bare);
+    const empty = await run({ PB_PGLITE_DIR: bare, PB_CONFIG_DIR: CONFIG_DIR });
     expect(empty.code).toBe(2);
     expect(empty.out).toEqual([]);
-    expect(existsSync(missing)).toBe(false);
+    expect(empty.err.join('\n')).toMatch(/PB_PGLITE_DIR names a folder that holds no database/);
+    expect(readdirSync(bare)).toEqual([]);
   });
 
   it('exits 2 when config cannot be read, naming the file and no value', async () => {

@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createDb, dbConfigFromEnv } from '@pb/db';
 import type { DbHandle } from '@pb/db';
@@ -40,6 +41,11 @@ export async function command(env: NodeJS.ProcessEnv, output: CommandOutput): Pr
     }
     if (!existsSync(database.dataDir)) {
       output.err(`${RUNBOOK}: PB_PGLITE_DIR names a folder that does not exist`);
+      return 2;
+    }
+    // Opening a folder with no database in it would make one there: the runbook makes nothing.
+    if (!existsSync(join(database.dataDir, 'PG_VERSION'))) {
+      output.err(`${RUNBOOK}: PB_PGLITE_DIR names a folder that holds no database`);
       return 2;
     }
   }
