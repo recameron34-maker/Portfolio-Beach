@@ -259,6 +259,67 @@ describe('rpt.weekly_issue', () => {
       );
   });
 
+  it('lists every sponsor its pipeline names, and holds only sponsors its issuer reads (decision 0031, As built: S38)', async () => {
+    const open = [ids.opportunityOpen];
+    /** A content of version 2 naming the open deal, with the keys and the report's keys given. */
+    const content = (over: object, report: object = {}): string => {
+      const base = JSON.parse(fixturePipelineContent(['INV-0001'], open)) as { report: object };
+      return JSON.stringify({ ...base, ...over, report: { ...base.report, ...report } });
+    };
+    // A deal whose sponsor its issuer may not read names none, and lists none.
+    await rolledBack('operations', async (tx) => {
+      await tx.execute(
+        sql.raw(insert({ content: fixturePipelineContent(['INV-0001'], open, open, {}, null) })),
+      );
+    });
+    // A sponsor a live deal or a move names is listed; so is the list itself, and every deal
+    // says which sponsor it names, if any.
+    await refused('operations', insert({ content: content({ sponsors: [] }) }), /not listed/);
+    const moved = {
+      opportunities: [{ opportunityId: ids.opportunityOpen, sponsorId: null }],
+      moves: [{ opportunityId: ids.opportunityOpen, sponsorId: ids.sponsorWalled }],
+    };
+    await refused(
+      'operations',
+      insert({ content: content({ sponsors: [] }, { pipeline: moved }) }),
+      /sponsor in the pipeline is not listed/,
+    );
+    const unsaid = { opportunities: [{ opportunityId: ids.opportunityOpen }], moves: [] };
+    await refused(
+      'operations',
+      insert({ content: content({ sponsors: [] }, { pipeline: unsaid }) }),
+      /sponsor in the pipeline is not listed/,
+    );
+    for (const sponsors of [undefined, null, 'none'])
+      await refused('operations', insert({ content: content({ sponsors }) }), /no sponsors/);
+    // The walled sponsor is not its issuer's, and an id that is no sponsor is no one's.
+    for (const sponsor of [ids.sponsorWalled, ids.investment1])
+      await refused(
+        'operations',
+        insert({ content: fixturePipelineContent(['INV-0001'], open, open, {}, sponsor) }),
+        /row-level security/,
+      );
+  });
+
+  it('lists every position its schedule names among its lines (decision 0031, As built: S38)', async () => {
+    const base = JSON.parse(fixturePipelineContent(['INV-0001'], [ids.opportunityOpen])) as {
+      report: object;
+    };
+    const content = (schedule: unknown): string =>
+      JSON.stringify({ ...base, report: { ...base.report, schedule } });
+    await rolledBack('operations', async (tx) => {
+      await tx.execute(sql.raw(insert({ content: content([]) })));
+    });
+    // A line of the schedule names a position the content lists, so the wall on it is asked.
+    for (const schedule of [
+      [{ lines: [{ investmentNumber: 'INV-0002' }] }],
+      [{ lines: [{ investmentNumber: 'INV-0001' }, {}] }],
+    ])
+      await refused('operations', insert({ content: content(schedule) }), /schedule names/);
+    for (const schedule of [undefined, null, 'none', [{ lines: 'none' }], [{}]])
+      await refused('operations', insert({ content: content(schedule) }), /holds its schedule/);
+  });
+
   /** Who reads the separate account commitment of Client Beta: every client's readers, and the system step. */
   const READS_CLIENT: readonly ActorName[] = [
     'deal_team',
@@ -271,7 +332,7 @@ describe('rpt.weekly_issue', () => {
   for (const name of ACTOR_NAMES) {
     const inside = name === 'wall_member(deal_team)' || name === 'service';
     const entitled = READS_CLIENT.includes(name);
-    it(`${name} reads the issue of open positions, ${inside ? 'reads' : 'does not read'} the ones that hold a walled position or name a walled deal and ${entitled ? 'reads' : 'does not read'} the one that lists a commitment of Client Beta`, async () => {
+    it(`${name} reads the issue of open positions, ${inside ? 'reads' : 'does not read'} the ones that hold a walled position or name a walled deal or a walled sponsor and ${entitled ? 'reads' : 'does not read'} the one that lists a commitment of Client Beta`, async () => {
       const seen = await withUserContext(handle.db, contextOf(name), (tx) =>
         tx.select({ id: weeklyIssue.id }).from(weeklyIssue).orderBy(weeklyIssue.id),
       );
@@ -279,7 +340,7 @@ describe('rpt.weekly_issue', () => {
         ids.weeklyIssueOpen,
         ...(inside ? [ids.weeklyIssueWalled] : []),
         ...(entitled ? [ids.weeklyIssueClient] : []),
-        ...(inside ? [ids.weeklyIssuePipeline] : []),
+        ...(inside ? [ids.weeklyIssuePipeline, ids.weeklyIssueSponsor] : []),
       ]);
     });
   }
@@ -364,11 +425,16 @@ describe('rpt.weekly_issue', () => {
     let walledFile = '';
     let clientFile = '';
     let pipelineFile = '';
+    let sponsorFile = '';
     beforeAll(async () => {
       const pipeline = await handle.query<{ id: string }>(
         `${file(ids.weeklyIssuePipeline, { lockedAt: FIXTURE_ISSUE.pipelineIssuedAt })} returning id`,
       );
       pipelineFile = pipeline[0]?.id ?? '';
+      const sponsor = await handle.query<{ id: string }>(
+        `${file(ids.weeklyIssueSponsor, { lockedAt: FIXTURE_ISSUE.sponsorIssuedAt })} returning id`,
+      );
+      sponsorFile = sponsor[0]?.id ?? '';
       const planted = await handle.query<{ id: string }>(
         `${file(ids.weeklyIssueWalled, { lockedAt: '2024-08-09T17:00:00Z' })} returning id`,
       );
@@ -402,6 +468,19 @@ describe('rpt.weekly_issue', () => {
         );
         expect(pipelineFile).not.toBe('');
         expect(seen.map((row) => row.id)).toEqual(inside ? [pipelineFile] : []);
+      });
+    }
+    for (const name of ACTOR_NAMES) {
+      const inside = name === 'wall_member(deal_team)' || name === 'service';
+      it(`${name} ${inside ? 'reads' : 'does not read'} the file of the issue whose pipeline names a walled sponsor`, async () => {
+        const seen = await withUserContext(handle.db, contextOf(name), (tx) =>
+          tx
+            .select({ id: reportFile.id })
+            .from(reportFile)
+            .where(eq(reportFile.weeklyIssueId, ids.weeklyIssueSponsor)),
+        );
+        expect(sponsorFile).not.toBe('');
+        expect(seen.map((row) => row.id)).toEqual(inside ? [sponsorFile] : []);
       });
     }
     for (const name of ACTOR_NAMES) {

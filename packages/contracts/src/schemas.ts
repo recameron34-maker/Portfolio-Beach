@@ -1247,6 +1247,8 @@ export const weeklyPipelineLine = z.object({
   companyName: z.string(),
   /** The sponsor's name as the reader read it; "Not visible" for one they may not read. */
   sponsorName: z.string(),
+  /** The sponsor the line names; null for one the reader may not read, whose name says so. */
+  sponsorId: uuid.nullable(),
   /** The deal type's label, never its code. */
   dealTypeLabel: z.string(),
   /** The stage it was in on the as-of date, read from its stage history. */
@@ -1268,6 +1270,7 @@ export const weeklyPipelineMove = z.object({
   name: z.string(),
   companyName: z.string(),
   sponsorName: z.string(),
+  sponsorId: uuid.nullable(),
   fromStage: dealStage.nullable(),
   /** The stage it settled in: Closed or Passed. */
   toStage: dealStage,
@@ -1360,7 +1363,8 @@ const weeklyIssueContentFields = {
 /**
  * `rpt.weekly_issue.content`: the report as its issuer read it, its positions under `lines`.
  * Version 1 is read as it was kept; version 2 adds the pipeline and the schedule to the report
- * and lists every opportunity its pipeline names, which whoever reads the issue must read.
+ * and lists every opportunity and every sponsor its pipeline names, which whoever reads the
+ * issue must read (the wall on a deal and the wall on a sponsor, SEC-5.3).
  */
 export const weeklyIssueContent = z.discriminatedUnion('contentVersion', [
   z.object({
@@ -1372,6 +1376,7 @@ export const weeklyIssueContent = z.discriminatedUnion('contentVersion', [
     contentVersion: z.literal(2),
     ...weeklyIssueContentFields,
     opportunities: z.array(uuid),
+    sponsors: z.array(uuid),
     report: weeklyReport.omit({ positions: true }),
   }),
 ]);

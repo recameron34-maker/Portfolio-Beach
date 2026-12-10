@@ -692,6 +692,8 @@ export class ReportsService {
         name: d.name,
         companyName: d.companyName,
         sponsorName: d.sponsorName ?? NOT_VISIBLE,
+        // A sponsor the reader may not read is named by no id, so no issue lists it (SEC-5.3).
+        sponsorId: d.sponsorName === null ? null : d.sponsorId,
         dealTypeLabel: labelOf(d.dealType),
         stage: stageOf(d.stage),
         receivedDate: d.receivedDate,

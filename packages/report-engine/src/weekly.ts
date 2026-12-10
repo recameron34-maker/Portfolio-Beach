@@ -4,9 +4,10 @@ import type { Decimal } from '@pb/calc';
 /*
  * The content of a weekly issue (decision 0031 D29, docs/18 section 23). The weekly report is
  * each reader's own page: it shows the positions and the deals that reader reads. An issue
- * freezes it as its issuer read it, and lists every position the report names under `lines`
- * and every deal its pipeline names under `opportunities`, so the wall that reads the lines of
- * a package (pb.content_lines_visible) and the wall on a deal decide who reads an issue too.
+ * freezes it as its issuer read it, and lists every position the report names under `lines`,
+ * every deal its pipeline names under `opportunities` and every sponsor whose name it carries
+ * under `sponsors`, so the wall that reads the lines of a package (pb.content_lines_visible),
+ * the wall on a deal and the wall on a sponsor decide who reads an issue too.
  * Nothing is worked out again here: the report is assembled once, for the page and the issue.
  * Pure: the API and the static preview both call it.
  */
@@ -53,14 +54,23 @@ export interface WeeklyReportSource {
 }
 
 /**
- * What an issue of version 2 reads of a report beyond version 1: every deal the pipeline
- * section names (its live deals and its moves), and every position the schedule of
+ * What a live deal or a move of the pipeline section names: its deal, and its sponsor when the
+ * reader reads that sponsor (null otherwise, and the sponsor's name then says it is not visible).
+ */
+interface PipelineNamed {
+  opportunityId: string;
+  sponsorId: string | null;
+}
+
+/**
+ * What an issue of version 2 reads of a report beyond version 1: every deal and sponsor the
+ * pipeline section names (its live deals and its moves), and every position the schedule of
  * investments names under its vehicle.
  */
 export interface WeeklyReportSourceV2 extends WeeklyReportSource {
   pipeline: {
-    opportunities: readonly { opportunityId: string }[];
-    moves: readonly { opportunityId: string }[];
+    opportunities: readonly PipelineNamed[];
+    moves: readonly PipelineNamed[];
   };
   schedule: readonly { lines: readonly { investmentNumber: string }[] }[];
 }
@@ -163,6 +173,12 @@ export interface WeeklyIssueContentV2<
    * of them, so the wall on a deal is the wall on every issue that names it (SEC-5.3).
    */
   opportunities: string[];
+  /**
+   * Every sponsor whose name the pipeline carries, by id: whoever reads the issue reads each of
+   * them, so the wall on a sponsor is the wall on every issue that names it (SEC-5.3). A deal
+   * whose sponsor its issuer may not read names none.
+   */
+  sponsors: string[];
 }
 
 /** An issue's content of either version: every kept issue is read, shown and rendered as it was. */
@@ -194,11 +210,20 @@ function opportunitiesNamed(pipeline: WeeklyReportSourceV2['pipeline']): string[
   return [...named].sort();
 }
 
+/** The sponsors a pipeline section names, once each, by id: none for a sponsor not visible. */
+function sponsorsNamed(pipeline: WeeklyReportSourceV2['pipeline']): string[] {
+  const named = new Set<string>();
+  for (const { sponsorId } of [...pipeline.opportunities, ...pipeline.moves])
+    if (sponsorId !== null) named.add(sponsorId);
+  return [...named].sort();
+}
+
 /**
  * The content of an issue of one report. Throws when the report names a position it does not
  * list, or lists one twice: an issue whose lines missed a position would be read past its wall.
  * The same holds for a commitment a notice is read through: it is listed, or the issue is not made.
- * Every deal the pipeline names is listed under `opportunities`, from the pipeline itself.
+ * Every deal the pipeline names is listed under `opportunities`, and every sponsor it names
+ * under `sponsors`, from the pipeline itself.
  */
 export function buildWeeklyIssueContent<R extends WeeklyReportSourceV2>(
   report: R,
@@ -226,6 +251,7 @@ export function buildWeeklyIssueContent<R extends WeeklyReportSourceV2>(
     lines: [...positions].sort((a, b) => compareText(a.ref, b.ref)),
     commitments: commitmentsNamed(report.capitalActivity),
     opportunities: opportunitiesNamed(report.pipeline),
+    sponsors: sponsorsNamed(report.pipeline),
     notes: WEEKLY_NOTE_CODES.map((code) => ({ code, text: settings.notes[code] })),
     words: { irrNotMeaningful: settings.words.irrNotMeaningful },
     report: rest,
@@ -263,6 +289,8 @@ export interface PipelineRecord<S extends string = string> {
   companyName: string;
   /** The sponsor's name as the reader reads it; the caller's word for one they may not. */
   sponsorName: string;
+  /** The sponsor whose name the record carries; null for one the reader may not read. */
+  sponsorId: string | null;
   /** The label of the deal type, never its code. */
   dealTypeLabel: string;
   /** The stage on record now. */
@@ -301,6 +329,8 @@ export interface WeeklyPipelineLine<S extends string = string> {
   name: string;
   companyName: string;
   sponsorName: string;
+  /** The sponsor the line names; null for one its reader may not read, whose name says so. */
+  sponsorId: string | null;
   dealTypeLabel: string;
   stage: S;
   targetCommitment: string | null;
@@ -318,6 +348,7 @@ export interface WeeklyPipelineMove<S extends string = string> {
   name: string;
   companyName: string;
   sponsorName: string;
+  sponsorId: string | null;
   fromStage: S | null;
   /** The stage the deal settled in. */
   toStage: S;
@@ -417,6 +448,7 @@ export function buildWeeklyPipeline<S extends string>(
       name: record.name,
       companyName: record.companyName,
       sponsorName: record.sponsorName,
+      sponsorId: record.sponsorId,
     };
     const limit = limits.get(on.stage);
     if (limit !== undefined) {

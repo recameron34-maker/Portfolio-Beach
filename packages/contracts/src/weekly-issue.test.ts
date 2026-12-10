@@ -10,6 +10,7 @@ import { dealStage, weeklyIssueContent, weeklyIssueDetail, weeklyReport } from '
  */
 
 const OPPORTUNITY = 'b0000000-0000-4000-8000-000000000001';
+const SPONSOR = 'e0000000-0000-4000-8000-000000000001';
 const VEHICLE = '30000000-0000-4000-8000-000000000001';
 const INVESTMENT = '40000000-0000-4000-8000-000000000001';
 
@@ -59,6 +60,7 @@ const pipeline = {
       name: 'Project Heron',
       companyName: 'Heron Labs',
       sponsorName: 'Skerry Partners',
+      sponsorId: SPONSOR,
       dealTypeLabel: 'Co-investment (equity)',
       stage: 'Sourced',
       targetCommitment: null,
@@ -96,6 +98,7 @@ const v2 = {
   ...v1,
   contentVersion: 2 as const,
   opportunities: [OPPORTUNITY],
+  sponsors: [SPONSOR],
   report: { ...v1Report, pipeline, schedule },
 };
 
@@ -110,16 +113,28 @@ describe('the content of a weekly issue: read by version', () => {
     expect(detail).not.toHaveProperty('schedule');
   });
 
-  it('reads a content of version 2: the pipeline, the schedule and the opportunities they name', () => {
+  it('reads a content of version 2: the pipeline, the schedule and the opportunities and sponsors they name', () => {
     const read = weeklyIssueContent.parse(v2);
     expect(read).toEqual(v2);
     expect(canonicalJson(read)).toBe(canonicalJson(v2));
+    // A deal whose sponsor its reader may not read names no sponsor, and its name says so.
+    const hidden = { ...pipeline.opportunities[0], sponsorName: 'Not visible', sponsorId: null };
+    const unnamed = {
+      ...v2,
+      sponsors: [],
+      report: { ...v2.report, pipeline: { ...pipeline, opportunities: [hidden] } },
+    };
+    expect(weeklyIssueContent.parse(unnamed)).toEqual(unnamed);
   });
 
-  it('refuses a version 2 without its opportunities or its two sections, and a version it does not know', () => {
+  it('refuses a version 2 without its opportunities, its sponsors or its two sections, and a version it does not know', () => {
     const { opportunities: _opportunities, ...unlisted } = v2;
+    const { sponsors: _sponsors, ...noSponsors } = v2;
+    const { sponsorId: _sponsorId, ...noSponsorId } = pipeline.opportunities[0]!;
     for (const bad of [
       unlisted,
+      noSponsors,
+      { ...v2, report: { ...v2.report, pipeline: { ...pipeline, opportunities: [noSponsorId] } } },
       { ...v2, report: v1Report },
       { ...v2, report: { ...v1Report, pipeline } },
       { ...v2, contentVersion: 3 },

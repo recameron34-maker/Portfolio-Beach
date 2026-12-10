@@ -163,6 +163,7 @@ export const weeklyReportFixture = (over: Partial<WeeklyReport> = {}): WeeklyRep
         name: 'Project Kestrel',
         companyName: 'Kestrel Marine',
         sponsorName: 'Bayline Partners',
+        sponsorId: uuid(42),
         dealTypeLabel: 'Co-investment',
         stage: 'Screening',
         targetCommitment: null,

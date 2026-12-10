@@ -47,6 +47,8 @@ const notice = (
 
 const OPPORTUNITY = 'b0000000-0000-4000-8000-000000000001';
 const PASSED = 'b0000000-0000-4000-8000-000000000002';
+const SPONSOR = 'e0000000-0000-4000-8000-000000000001';
+const OTHER_SPONSOR = 'e0000000-0000-4000-8000-000000000002';
 
 interface Report extends WeeklyReportSourceV2 {
   preparedFor: string;
@@ -63,7 +65,10 @@ const report = (over: Partial<Report> = {}): Report => ({
   movers: [{ investmentNumber: 'INV-0102' }],
   staleValuations: [{ investmentNumber: 'INV-0101' }],
   capitalActivity: [notice('INV-0103'), notice(null, COMMITMENT)],
-  pipeline: { opportunities: [{ opportunityId: OPPORTUNITY }], moves: [{ opportunityId: PASSED }] },
+  pipeline: {
+    opportunities: [{ opportunityId: OPPORTUNITY, sponsorId: SPONSOR }],
+    moves: [{ opportunityId: PASSED, sponsorId: null }],
+  },
   schedule: [{ lines: [{ investmentNumber: 'INV-0101' }, { investmentNumber: 'INV-0102' }] }],
   footnotes: ['Figures are gross, before fees and carry.'],
   ...over,
@@ -82,6 +87,7 @@ describe('the content of a weekly issue', () => {
     expect(WEEKLY_CONTENT_VERSION).toBe(2);
     expect(content.lines).toEqual(source.positions);
     expect(content.opportunities).toEqual([OPPORTUNITY, PASSED]);
+    expect(content.sponsors).toEqual([SPONSOR]);
     // The sentence a file prints is in the content, so the hash covers it (decision 0031, D5).
     expect(content.notes).toEqual([{ code: 'classification', text: NOTES.classification }]);
     // So is the word that stands for an IRR that is not meaningful, as config words it that day.
@@ -151,13 +157,43 @@ describe('the content of a weekly issue', () => {
     const content = build(
       report({
         pipeline: {
-          opportunities: [{ opportunityId: PASSED }, { opportunityId: COMMITMENT }],
-          moves: [{ opportunityId: OPPORTUNITY }],
+          opportunities: [
+            { opportunityId: PASSED, sponsorId: SPONSOR },
+            { opportunityId: COMMITMENT, sponsorId: SPONSOR },
+          ],
+          moves: [{ opportunityId: OPPORTUNITY, sponsorId: SPONSOR }],
         },
       }),
     );
     expect(content.opportunities).toEqual([COMMITMENT, OPPORTUNITY, PASSED]);
     expect(build(report({ pipeline: { opportunities: [], moves: [] } })).opportunities).toEqual([]);
+  });
+
+  it('lists every sponsor its pipeline names, once each and in order, so the wall on a sponsor decides who reads it', () => {
+    const content = build(
+      report({
+        pipeline: {
+          opportunities: [
+            { opportunityId: PASSED, sponsorId: OTHER_SPONSOR },
+            { opportunityId: COMMITMENT, sponsorId: SPONSOR },
+          ],
+          moves: [{ opportunityId: OPPORTUNITY, sponsorId: OTHER_SPONSOR }],
+        },
+      }),
+    );
+    expect(content.sponsors).toEqual([SPONSOR, OTHER_SPONSOR]);
+    // A deal whose sponsor its issuer may not read names none: its name says the sponsor is not
+    // visible, so no reader is asked about it.
+    const hidden = build(
+      report({
+        pipeline: {
+          opportunities: [{ opportunityId: OPPORTUNITY, sponsorId: null }],
+          moves: [{ opportunityId: PASSED, sponsorId: null }],
+        },
+      }),
+    );
+    expect(hidden.sponsors).toEqual([]);
+    expect(hidden.opportunities).toEqual([OPPORTUNITY, PASSED]);
   });
 
   it('refuses a notice that is read through a commitment and does not name it', () => {
@@ -273,6 +309,7 @@ const deal = (n: number, over: Partial<PipelineRecord<Stage>> = {}): PipelineRec
   name: `Project ${String(n).padStart(2, '0')}`,
   companyName: `Company ${String(n)}`,
   sponsorName: 'Skerry Partners',
+  sponsorId: SPONSOR,
   dealTypeLabel: 'Co-investment (equity)',
   stage: 'Sourced',
   receivedDate: '2025-06-02',
@@ -407,6 +444,7 @@ describe('buildWeeklyPipeline: the pipeline section of the weekly report', () =>
         name: 'Project 01',
         companyName: 'Company 1',
         sponsorName: 'Skerry Partners',
+        sponsorId: SPONSOR,
         dealTypeLabel: 'Co-investment (equity)',
         stage: 'Screening',
         targetCommitment: '25000000.00',
@@ -421,6 +459,7 @@ describe('buildWeeklyPipeline: the pipeline section of the weekly report', () =>
         name: 'Project 02',
         companyName: 'Company 2',
         sponsorName: 'Skerry Partners',
+        sponsorId: SPONSOR,
         dealTypeLabel: 'Co-investment (equity)',
         stage: 'Screening',
         // A target not recorded stays missing: the page shows the placeholder, never a zero.
@@ -505,6 +544,7 @@ describe('buildWeeklyPipeline: the pipeline section of the weekly report', () =>
         name: 'Project 01',
         companyName: 'Company 1',
         sponsorName: 'Skerry Partners',
+        sponsorId: SPONSOR,
         fromStage: 'Sourced',
         toStage: 'Passed',
         movedOn: '2025-08-02',
@@ -515,6 +555,7 @@ describe('buildWeeklyPipeline: the pipeline section of the weekly report', () =>
         name: 'Project 04',
         companyName: 'Company 4',
         sponsorName: 'Skerry Partners',
+        sponsorId: SPONSOR,
         fromStage: 'Sourced',
         toStage: 'Passed',
         movedOn: '2025-08-06',
@@ -525,6 +566,7 @@ describe('buildWeeklyPipeline: the pipeline section of the weekly report', () =>
         name: 'Project 05',
         companyName: 'Company 5',
         sponsorName: 'Skerry Partners',
+        sponsorId: SPONSOR,
         fromStage: 'Sourced',
         toStage: 'Passed',
         movedOn: '2025-08-07',
@@ -535,6 +577,7 @@ describe('buildWeeklyPipeline: the pipeline section of the weekly report', () =>
         name: 'Project 03',
         companyName: 'Company 3',
         sponsorName: 'Skerry Partners',
+        sponsorId: SPONSOR,
         fromStage: 'Closing',
         toStage: 'Closed',
         movedOn: '2025-08-08',
@@ -546,6 +589,22 @@ describe('buildWeeklyPipeline: the pipeline section of the weekly report', () =>
     expect(pipelineOf([passedIn, closed], { activityDays: 1 }).moves.map((m) => m.toStage)).toEqual(
       ['Closed'],
     );
+  });
+
+  it('names a sponsor its reader reads, by id, and none for one they may not read', () => {
+    const hidden = { sponsorName: 'Not visible', sponsorId: null };
+    const passed = deal(2, {
+      ...hidden,
+      stage: 'Passed',
+      passReasonLabel: 'Valuation',
+      moves: [move('2025-06-02', null, 'Sourced'), move('2025-08-04', 'Sourced', 'Passed')],
+    });
+    const section = pipelineOf([deal(1), deal(3, hidden), passed]);
+    expect(section.opportunities.map((o) => [o.sponsorName, o.sponsorId])).toEqual([
+      ['Skerry Partners', SPONSOR],
+      ['Not visible', null],
+    ]);
+    expect(section.moves.map((m) => [m.sponsorName, m.sponsorId])).toEqual([['Not visible', null]]);
   });
 
   it('refuses a live stage that config gives no aging for', () => {

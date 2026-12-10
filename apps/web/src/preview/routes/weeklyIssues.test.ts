@@ -58,18 +58,32 @@ const outside = onRecord.filter((ref) => ref !== WALLED);
 /** The deal behind the same wall, and a deal every reader reads. */
 const WALLED_DEAL = dataset.scenarios.walled_opportunity?.[0] ?? '';
 const OPEN_DEAL = '60000000-0000-4000-8000-0000000000d1';
+/** The open deal's sponsor as most readers read it, and a sponsor behind a wall of its own. */
+const SPONSOR = { sponsorName: 'Test Sponsor', sponsorId: 'e0000000-0000-4000-8000-0000000000d1' };
+const WALLED_SPONSOR = {
+  sponsorName: 'Walled Sponsor',
+  sponsorId: 'e0000000-0000-4000-8000-0000000000d2',
+};
+/** The name a reader who may not read a sponsor is given for it, as the API gives it. */
+const HIDDEN_SPONSOR = { sponsorName: 'Not visible', sponsorId: null };
 const idOf = (ref: string): string =>
   book.investments.find((i) => i.investmentNumber === ref)?.id ?? '';
 
 /**
  * A reader's weekly report: the positions they read, a pipeline naming the open deal (a live
- * line) and, for a reader of the walled deal, its pass in the window, and a schedule line per
- * position.
+ * line, under its sponsor as the reader reads it) and, for a reader of the walled deal, its
+ * pass in the window, and a schedule line per position.
  */
 const reportFor = (
   name: string,
   refs: readonly string[],
-  { walledDeal = false }: { walledDeal?: boolean } = {},
+  {
+    walledDeal = false,
+    sponsor = SPONSOR,
+  }: {
+    walledDeal?: boolean;
+    sponsor?: { sponsorName: string; sponsorId: string | null };
+  } = {},
 ): WeeklyReport => ({
   asOf: AS_OF,
   periodEnd: AS_OF,
@@ -108,7 +122,7 @@ const reportFor = (
         opportunityId: OPEN_DEAL,
         name: 'Project Open',
         companyName: 'Open Company',
-        sponsorName: 'Test Sponsor',
+        ...sponsor,
         dealTypeLabel: 'Co-investment',
         stage: 'Diligence',
         targetCommitment: null,
@@ -125,7 +139,7 @@ const reportFor = (
             opportunityId: WALLED_DEAL,
             name: 'Project Walled',
             companyName: 'Walled Company',
-            sponsorName: 'Test Sponsor',
+            ...SPONSOR,
             fromStage: 'Diligence',
             toStage: 'Passed',
             movedOn: AS_OF,
@@ -440,14 +454,60 @@ describe('weekly issues in the preview', () => {
     }
   });
 
+  it('a reader whose own pipeline does not name every sponsor in an issue gets 404 for it and for both files', async () => {
+    const world = fixtures();
+    // The open deal's sponsor is behind a wall the second operator and the approver are on: the
+    // others read the deal, and its sponsor as not visible.
+    for (const who of [USERS.ops2, USERS.head])
+      recordAs(
+        world,
+        who.externalId,
+        LIVE,
+        reportFor(who.displayName, who === USERS.head ? onRecord : outside, {
+          walledDeal: who === USERS.head,
+          sponsor: WALLED_SPONSOR,
+        }),
+      );
+    for (const who of [USERS.ops, USERS.viewer, USERS.deal])
+      recordAs(
+        world,
+        who.externalId,
+        LIVE,
+        reportFor(who.displayName, outside, { sponsor: HIDDEN_SPONSOR }),
+      );
+    const { f } = sessionWith(world);
+    const kept = issued(await issue(f, USERS.ops2.externalId));
+    expect(kept.report.pipeline?.opportunities.map((d) => d.sponsorName)).toEqual([
+      WALLED_SPONSOR.sponsorName,
+    ]);
+    for (const who of [USERS.ops, USERS.viewer, USERS.deal]) {
+      const refused = await read(f, who.externalId, kept.id);
+      expect(refused.status, who.externalId).toBe(404);
+      expect(problemOf(refused)).toEqual({ code: 'not-found', detail: 'Issued report not found' });
+      expect(await listed(f, who.externalId)).toEqual([]);
+      for (const format of ['xlsx', 'pdf'])
+        expect((await fileOf(f, who.externalId, filePath(kept.id, format))).status).toBe(404);
+    }
+    expect(weeklyIssueDetail.parse((await read(f, USERS.head.externalId, kept.id)).json)).toEqual(
+      kept,
+    );
+    expect(await listed(f, USERS.head.externalId)).toEqual([kept.id]);
+    // An issue by a reader outside the sponsor's wall names no sponsor, and they all read it.
+    const unnamed = issued(await issue(f, USERS.ops.externalId));
+    expect(unnamed.report.pipeline?.opportunities.map((d) => d.sponsorId)).toEqual([null]);
+    for (const who of [USERS.ops, USERS.viewer, USERS.deal, USERS.head])
+      expect(await listed(f, who.externalId), who.externalId).toContain(unnamed.id);
+  });
+
   it('an issue kept at content version 1 reads as it was kept, with neither section', async () => {
     const { f, state } = session();
     const live = weeklyReport.parse((await send(f, USERS.ops.externalId, 'GET', LIVE)).json);
     const { pipeline: _pipeline, schedule: _schedule, ...before } = live;
-    const { opportunities: _deals, ...fields } = buildWeeklyIssueContent(
-      live,
-      previewWeeklySettings(),
-    );
+    const {
+      opportunities: _deals,
+      sponsors: _sponsors,
+      ...fields
+    } = buildWeeklyIssueContent(live, previewWeeklySettings());
     const { pipeline: _kept, schedule: _held, ...report } = fields.report;
     const kept: SimWeeklyIssue = {
       id: '00000000-0000-4000-8000-0000000000e1',

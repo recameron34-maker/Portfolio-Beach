@@ -325,6 +325,20 @@ const FUND = 'Fund commitment';
 
 const dealId = (n: number): string => `b0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
+/** The name a deal carries for a sponsor its reader may not read. */
+const NOT_VISIBLE = 'Not visible';
+const sponsorIds = new Map<string, string>();
+/** A fixture sponsor's id, the same for the same name; none for a sponsor not visible. */
+function sponsorIdOf(name: string): string | null {
+  if (name === NOT_VISIBLE) return null;
+  let id = sponsorIds.get(name);
+  if (id === undefined) {
+    id = `e0000000-0000-4000-8000-${String(sponsorIds.size + 1).padStart(12, '0')}`;
+    sponsorIds.set(name, id);
+  }
+  return id;
+}
+
 const stage = (
   name: string,
   count: number,
@@ -349,6 +363,7 @@ function live(
     name,
     companyName,
     sponsorName,
+    sponsorId: sponsorIdOf(sponsorName),
     dealTypeLabel,
     stage: at.stage,
     targetCommitment: at.target,
@@ -371,6 +386,7 @@ function settled(
     name,
     companyName,
     sponsorName,
+    sponsorId: sponsorIdOf(sponsorName),
     fromStage: move.from,
     toStage: move.to,
     movedOn: move.on,
@@ -397,6 +413,15 @@ const held = (
 
 const opportunitiesOf = (pipeline: Pipeline): string[] =>
   [...pipeline.opportunities, ...pipeline.moves].map((d) => d.opportunityId).sort();
+
+const sponsorsOf = (pipeline: Pipeline): string[] =>
+  [
+    ...new Set(
+      [...pipeline.opportunities, ...pipeline.moves].flatMap((d) =>
+        d.sponsorId === null ? [] : [d.sponsorId],
+      ),
+    ),
+  ].sort();
 
 /**
  * The fixed pipeline: a stage whose targets are in two currencies, targets not recorded, a stage
@@ -512,6 +537,7 @@ export const FIXED_ISSUE_V2: FixtureContentV2 = {
   ...FIXED_ISSUE,
   contentVersion: 2,
   opportunities: opportunitiesOf(FIXED_PIPELINE),
+  sponsors: sponsorsOf(FIXED_PIPELINE),
   report: { ...FIXED_ISSUE.report, pipeline: FIXED_PIPELINE, schedule: FIXED_SCHEDULE },
 };
 
@@ -658,6 +684,7 @@ export const CHANGED_ISSUE_V2: FixtureContentV2 = {
   ...CHANGED_ISSUE,
   contentVersion: 2,
   opportunities: opportunitiesOf(CHANGED_PIPELINE),
+  sponsors: sponsorsOf(CHANGED_PIPELINE),
   report: {
     ...CHANGED_ISSUE.report,
     byVehicle: CHANGED_ISSUE.report.byVehicle
@@ -674,6 +701,7 @@ export function emptyIssueV2(): FixtureContentV2 {
     ...FIXED_ISSUE_V2,
     lines: [],
     opportunities: [],
+    sponsors: [],
     report: {
       ...FIXED_ISSUE_V2.report,
       byVehicle: [],

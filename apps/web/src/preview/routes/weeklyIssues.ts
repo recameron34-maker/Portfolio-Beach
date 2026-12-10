@@ -36,7 +36,8 @@ import { previewRenderSettings, previewReportTemplates } from './reportPackages.
  * are the API's. The count on record is the book's, which is the system actor's view. Nothing
  * is recorded: an issue lives in the session. A reader who cannot open every position an issue
  * lists gets 404, by the rule the other simulated routes ask a wall with (canOpen), and so does
- * a reader whose own pipeline does not name every deal it lists (dealsVisible). The files of
+ * a reader whose own pipeline does not name every deal or every sponsor it lists (dealsVisible,
+ * sponsorsVisible). The files of
  * an issue are rendered when it is issued by the engine's renderer, with the templates and the
  * settings the simulated packages use, so the bytes are the ones the API keeps for the same
  * content and lock; they are held in the page's memory and gone with the session. The area opens
@@ -141,10 +142,35 @@ function dealsVisible(ctx: SimContext, credential: string, content: WeeklyIssueC
 }
 
 /**
+ * Whether the credential reads every sponsor an issue of content version 2 lists
+ * (pb.content_sponsors_visible). A sponsor is the reader's when the pipeline of their own
+ * recorded weekly report names it by id: the API names a deal's sponsor only to a reader of that
+ * sponsor, under their row-level security on core.sponsor, and the reader of an issue reads
+ * every deal it names (dealsVisible), so each listed sponsor's deal is in their pipeline, named
+ * or not. Version 1 lists no sponsor.
+ */
+function sponsorsVisible(
+  ctx: SimContext,
+  credential: string,
+  content: WeeklyIssueContent,
+): boolean {
+  if (content.contentVersion === 1 || content.sponsors.length === 0) return true;
+  const pipeline = ctx.recordings.read(credential, LIVE, weeklyReport)?.pipeline;
+  if (pipeline === undefined) return false;
+  const named = new Set(
+    [...pipeline.opportunities, ...pipeline.moves].flatMap((d) =>
+      d.sponsorId === null ? [] : [d.sponsorId],
+    ),
+  );
+  return content.sponsors.every((id) => named.has(id));
+}
+
+/**
  * Whether the credential reads the issue (the select policy of rpt.weekly_issue): every
  * position it lists (pb.content_lines_visible), every commitment a notice in it is read
  * through (pb.content_commitments_visible), so a client's separate account stays its client's
- * (SEC-5.2, SEC-5.4), and every deal it lists (dealsVisible). A commitment is the reader's when
+ * (SEC-5.2, SEC-5.4), and every deal and every sponsor it lists (dealsVisible,
+ * sponsorsVisible). A commitment is the reader's when
  * their own recorded list of commitments holds it, which the API answered under their row-level
  * security. A number the book does not know, or a commitment no recording of the reader holds,
  * is not readable.
@@ -163,7 +189,9 @@ function issueVisible(ctx: SimContext, credential: string, sim: SimWeeklyIssue):
     );
     if (!sim.content.commitments.every((id) => read.has(id))) return false;
   }
-  return dealsVisible(ctx, credential, sim.content);
+  return (
+    dealsVisible(ctx, credential, sim.content) && sponsorsVisible(ctx, credential, sim.content)
+  );
 }
 
 /** POST /api/v1/reports/weekly/issues: operations issue the report they read. */

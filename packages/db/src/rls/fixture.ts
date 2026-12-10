@@ -153,6 +153,9 @@ export const ids = {
   // A fourth, of content version 2 (decision 0031, As built: S38): it holds the open position
   // alone and its pipeline names the walled opportunity, which it lists.
   weeklyIssuePipeline: 'c0000000-0000-4000-8000-000000000010',
+  // A fifth, of content version 2: its pipeline names the open opportunity under the sponsor
+  // behind the wall, whose name its issuer read, so it lists that sponsor.
+  weeklyIssueSponsor: 'c0000000-0000-4000-8000-000000000011',
   /** A second notice on the open investment with no ticket yet, so a ticket can be drafted on it. */
   capitalNoticeOpenDistribution: 'b0000000-0000-4000-8000-00000000001a',
   // The review fixes (migration 0014): a quarter-end exception about each change request (CR-QE-01),
@@ -289,6 +292,9 @@ export const FIXTURE_ISSUE = {
   /** The date and the issue time of the issue whose pipeline names the walled opportunity. */
   pipelineAsOf: '2024-07-26',
   pipelineIssuedAt: '2024-07-26T16:00:00Z',
+  /** The date and the issue time of the issue whose pipeline names the walled sponsor. */
+  sponsorAsOf: '2024-07-19',
+  sponsorIssuedAt: '2024-07-19T16:00:00Z',
 } as const;
 
 /**
@@ -310,25 +316,33 @@ export function fixtureIssueContent(
 
 /**
  * The content of a weekly issue of version 2 (decision 0031, As built: S38), as JSON text for
- * SQL: the positions named as its lines, a pipeline section whose live deals are those named,
- * and the opportunities it lists (the same deals unless given).
+ * SQL: the positions named as its lines and as the lines of its schedule, a pipeline section
+ * whose live deals are those named, each under one sponsor (the open one unless given; none for
+ * a sponsor its issuer may not read), and the opportunities and the sponsors it lists (the same
+ * deals and that sponsor unless given).
  */
 export function fixturePipelineContent(
   refs: readonly string[],
   deals: readonly string[],
   listed: readonly string[] = deals,
   over: Partial<Record<'asOf' | 'periodEnd', string>> = {},
+  sponsor: string | null = ids.sponsor,
 ): string {
   return JSON.stringify({
     contentVersion: 2,
     lines: refs.map((ref) => ({ ref, held: true })),
     commitments: [],
     opportunities: listed,
+    sponsors: sponsor === null ? [] : [sponsor],
     report: {
       asOf: FIXTURE_ISSUE.asOf,
       periodEnd: FIXTURE_ISSUE.periodEnd,
       ...over,
-      pipeline: { opportunities: deals.map((opportunityId) => ({ opportunityId })), moves: [] },
+      pipeline: {
+        opportunities: deals.map((opportunityId) => ({ opportunityId, sponsorId: sponsor })),
+        moves: [],
+      },
+      schedule: [{ lines: refs.map((investmentNumber) => ({ investmentNumber })) }],
     },
   });
 }
@@ -495,7 +509,8 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.weeklyIssueOpen}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.issuedAt}'),
       ('${ids.weeklyIssueWalled}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 2, '${fixtureIssueContent(['INV-0001', 'INV-0002'])}', '${FIXTURE_ISSUE.contentHash}', 2, 2, '${u.operations2}', '2024-08-09T17:00:00Z'),
       ('${ids.weeklyIssueClient}', '${FIXTURE_ISSUE.clientAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'], { asOf: FIXTURE_ISSUE.clientAsOf }, [ids.commitmentSmaB])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.clientIssuedAt}'),
-      ('${ids.weeklyIssuePipeline}', '${FIXTURE_ISSUE.pipelineAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityWalled], undefined, { asOf: FIXTURE_ISSUE.pipelineAsOf })}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.pipelineIssuedAt}');
+      ('${ids.weeklyIssuePipeline}', '${FIXTURE_ISSUE.pipelineAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityWalled], undefined, { asOf: FIXTURE_ISSUE.pipelineAsOf })}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.pipelineIssuedAt}'),
+      ('${ids.weeklyIssueSponsor}', '${FIXTURE_ISSUE.sponsorAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityOpen], undefined, { asOf: FIXTURE_ISSUE.sponsorAsOf }, ids.sponsorWalled)}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.sponsorIssuedAt}');
     insert into ops.data_exception (id, source, entity, entity_id, rule_id, expected, actual, severity, state) values
       ('${ids.exceptionOpenChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestOpen}', 'CR-QE-01', 'Applied by 2024-09-30', 'Submitted', 'exception_severity.medium', 'open'),
       ('${ids.exceptionWalledChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestWalled}', 'CR-QE-01', 'Applied by 2024-09-30', 'Routed', 'exception_severity.medium', 'open');
