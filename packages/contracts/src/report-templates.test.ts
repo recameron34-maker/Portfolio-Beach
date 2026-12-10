@@ -83,6 +83,19 @@ describe('the report templates contract', () => {
     expect(reportTemplates.safeParse(withTemplate((t) => (t.format = 'pdf'))).success).toBe(true);
   });
 
+  it('takes the kinds a template lets be overridden, each with outlooks given once (decision 0031 D23)', () => {
+    const marks = (overrides: unknown): boolean =>
+      reportTemplates.safeParse(withTemplate((t) => (t.overrides = overrides))).success;
+    expect(marks({ realization: ['none', 'partial', 'full'] })).toBe(true);
+    for (const overrides of [
+      { realization: [] },
+      { realization: ['full', 'full'] },
+      { realization: ['sold'] },
+      { commentary: ['none'] },
+    ])
+      expect(marks(overrides), JSON.stringify(overrides)).toBe(false);
+  });
+
   it('refuses a version that is not a whole number from 1, and a basis that is none', () => {
     expect(reportTemplates.safeParse(withTemplate((t) => (t.version = 0))).success).toBe(false);
     expect(reportTemplates.safeParse(withTemplate((t) => (t.version = 1.5))).success).toBe(false);

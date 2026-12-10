@@ -488,6 +488,29 @@ export function listedFileOrder(
   return place(a.vehicleRef) - place(b.vehicleRef);
 }
 
+/**
+ * The elements a person may override in a package (decision 0031 D23), from the templates of the
+ * files its content becomes: each kind one of them marks, with the values every one that marks
+ * it takes, in the first one's order. The element shows in each of those files, so a value one
+ * of them cannot show is not offered, and a kind whose lists share no value is not marked. None
+ * for a content that can have no file.
+ */
+export function overrideMarksOf(
+  content: StoredContent,
+  templates: ReportTemplateFile,
+): Record<string, string[]> {
+  const found = templateOf(content, templates);
+  if ('refused' in found) return {};
+  const own = found.template;
+  const marks = new Map<string, string[]>();
+  for (const template of [own, ...companionTemplates(templates, own, found.fileContent.basis)])
+    for (const [kind, values] of Object.entries(template.overrides ?? {})) {
+      const held = marks.get(kind);
+      marks.set(kind, held === undefined ? [...values] : held.filter((v) => values.includes(v)));
+    }
+  return Object.fromEntries([...marks].filter(([, values]) => values.length > 0));
+}
+
 /** A file a package will have, named and typed before any bytes are made: what a list of review copies shows. */
 export interface PlannedPackageFile {
   code: string;

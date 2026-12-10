@@ -87,6 +87,11 @@ export interface ReportTemplate {
   title: string;
   bases: readonly ('gross' | 'net')[];
   sheets: readonly TemplateSheet[];
+  /**
+   * The elements of a package a person may override in the file, by kind, each with the closed
+   * list of values it takes (decision 0031 D23): `overrideMarksOf` reads them.
+   */
+  overrides?: Readonly<Record<string, readonly string[]>> | undefined;
 }
 
 /** config/report_templates.json, as its contract (reportTemplates of @pb/contracts) reads it. */
