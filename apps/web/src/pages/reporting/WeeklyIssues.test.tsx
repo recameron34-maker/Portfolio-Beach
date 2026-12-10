@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import {
   PDF_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
+  issuedWeeklyReport,
   weeklyIssueDetail,
   weeklyIssueList,
 } from '@pb/contracts';
@@ -60,7 +61,7 @@ const summary = (over: Partial<WeeklyIssueSummary> = {}): WeeklyIssueSummary => 
 
 const detail = (over: Partial<WeeklyIssueSummary> = {}): WeeklyIssueDetail => ({
   ...summary(over),
-  report: weeklyReportFixture({ preparedFor: 'Ops One' }),
+  report: issuedWeeklyReport.parse(weeklyReportFixture({ preparedFor: 'Ops One' })),
 });
 
 /** The list for a read and `created` for the POST that issues at the same address. */
@@ -366,13 +367,13 @@ describe('an issued weekly report', () => {
     );
   });
 
-  it('reads as not found when the reader cannot read every position in it', async () => {
+  it('reads as not found when the reader cannot read every position and deal in it', async () => {
     mockApi({});
     renderWithQuery(<WeeklyIssuePage />);
     expect(await screen.findByText('Issued report not found')).toBeVisible();
     expect(
       screen.getByText(
-        'There is no issued report at this address among the positions you are entitled to see.',
+        'There is no issued report at this address among the positions and deals you are entitled to see.',
       ),
     ).toBeVisible();
     expect(screen.queryByTestId('weekly-tiles')).toBeNull();

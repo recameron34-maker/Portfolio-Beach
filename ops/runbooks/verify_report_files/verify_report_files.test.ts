@@ -74,7 +74,7 @@ describe('verify_report_files', () => {
     });
   });
 
-  describe('with approvals, approvals sent back and a weekly issue kept', () => {
+  describe('with approvals, approvals sent back and weekly issues kept', () => {
     /** An approval with its workbook kept under a hash that is not its bytes'. */
     let wrongHash: Kept[];
     /** An approval sent back, its deck kept with one byte changed and the hash of what was kept. */
@@ -83,7 +83,10 @@ describe('verify_report_files', () => {
     let replaced: Kept[];
     /** The approval the package holds now, of the content generated again. */
     let current: Kept[];
-    let weekly: Kept[];
+    /** An issue of content version 1, its files made from version 1 of the weekly templates. */
+    let weeklyOne: Kept[];
+    /** An issue of content version 2, with its pipeline and its schedule, made from the latest. */
+    let weeklyTwo: Kept[];
     let report: VerifyReportFilesReport;
 
     beforeAll(async () => {
@@ -115,11 +118,12 @@ describe('verify_report_files', () => {
         fixture.packageContent('2024-12-31', '-175000.00', '3825000.00'),
         '2025-02-12T15:00:00.000Z',
       );
-      weekly = await fixture.issueWeekly();
+      weeklyOne = await fixture.issueWeekly(1);
+      weeklyTwo = await fixture.issueWeekly(2);
       report = await verifyReportFiles(handle, renderers);
     });
 
-    it('reads every kept file, of packages and of weekly issues: a workbook, a deck and a document per vehicle for each approval, a workbook and a PDF for the issue', () => {
+    it('reads every kept file, of packages and of weekly issues: a workbook, a deck and a document per vehicle for each approval, a workbook and a PDF for each issue', () => {
       for (const kept of [wrongHash, sentBack, replaced, current]) {
         expect(kept.map((k) => [k.code, k.vehicleRef]).sort()).toEqual(
           [
@@ -130,8 +134,9 @@ describe('verify_report_files', () => {
           ].sort(),
         );
       }
-      expect(weekly.map((k) => k.code).sort()).toEqual(['weekly_pdf', 'weekly_workbook']);
-      expect(report.files).toBe(18);
+      for (const weekly of [weeklyOne, weeklyTwo])
+        expect(weekly.map((k) => k.code).sort()).toEqual(['weekly_pdf', 'weekly_workbook']);
+      expect(report.files).toBe(20);
       // Every file is accounted for once: made again, not reproducible, or checked by its hash alone.
       expect(
         report.rendered +
@@ -149,13 +154,28 @@ describe('verify_report_files', () => {
     });
 
     it('a file of a template version still in config renders to the same bytes', () => {
-      // Fourteen files are made again: each approval the content of which the package still
-      // holds, the issue's two, and the workbook whose hash is wrong, for its bytes are right.
-      expect(report.rendered).toBe(14);
-      expect(report.renderMatched).toBe(13);
+      // Sixteen files are made again: each approval the content of which the package still
+      // holds, the two of each issue, and the workbook whose hash is wrong, for its bytes are right.
+      expect(report.rendered).toBe(16);
+      expect(report.renderMatched).toBe(15);
       expect(report.renderMismatched).toEqual([idOf(sentBack, DECK)]);
       expect(report.notReproducible).toEqual([]);
       expect(report.notRendered).toEqual({ templateNotInConfig: 0, contentReplaced: 4 });
+    });
+
+    it('the files of an issue of content version 1 and of one of version 2 are each made again from their own template version, to the same bytes', async () => {
+      const kept = await handle.db
+        .select({ id: schema.reportFile.id, templateVersion: schema.reportFile.templateVersion })
+        .from(schema.reportFile);
+      const versionOf = new Map(kept.map((k) => [k.id, k.templateVersion]));
+      for (const k of weeklyOne) expect(versionOf.get(k.id)).toBe(1);
+      for (const k of weeklyTwo) expect(versionOf.get(k.id)).toBe(2);
+      const named = new Set([
+        ...report.renderMismatched,
+        ...report.notReproducible,
+        ...report.hashMismatched,
+      ]);
+      for (const k of [...weeklyOne, ...weeklyTwo]) expect(named.has(k.id), k.code).toBe(false);
     });
 
     it('a kept file is made again with its own template version, whatever newer version stands beside it in config', async () => {
@@ -170,7 +190,7 @@ describe('verify_report_files', () => {
         },
       };
       const again = await verifyReportFiles(handle, withNewer);
-      expect(again.renderMatched).toBe(13);
+      expect(again.renderMatched).toBe(15);
       expect(again.renderMismatched).toEqual([idOf(sentBack, DECK)]);
       expect(again.notReproducible).toEqual([]);
     });
@@ -186,8 +206,8 @@ describe('verify_report_files', () => {
       const again = await verifyReportFiles(handle, withoutDeck);
       // The decks of the three approvals whose content is still held are not made again.
       expect(again.notRendered).toEqual({ templateNotInConfig: 3, contentReplaced: 4 });
-      expect(again.rendered).toBe(11);
-      expect(again.renderMatched).toBe(11);
+      expect(again.rendered).toBe(13);
+      expect(again.renderMatched).toBe(13);
       expect(again.renderMismatched).toEqual([]);
       expect(again.hashMismatched).toEqual(report.hashMismatched);
     });
@@ -212,7 +232,7 @@ describe('verify_report_files', () => {
     });
 
     it('the report holds counts and ids and no content', () => {
-      const all = [...wrongHash, ...sentBack, ...replaced, ...current, ...weekly];
+      const all = [...wrongHash, ...sentBack, ...replaced, ...current, ...weeklyOne, ...weeklyTwo];
       const ids = new Set(all.map((k) => k.id));
       for (const leaf of leavesOf(report)) {
         if (typeof leaf === 'number') expect(Number.isInteger(leaf) && leaf >= 0).toBe(true);
@@ -221,7 +241,9 @@ describe('verify_report_files', () => {
         else expect(typeof leaf).toBe('boolean');
       }
       const text = JSON.stringify(report);
+      const { deal } = fixture;
       const names = [CLIENT_NAME, ...COMPANIES, FUND_ONE, FUND_TWO, ...fixture.refs];
+      names.push(deal.name, deal.companyName, deal.sponsorName);
       for (const held of [...names, ...all.map((k) => k.fileName)])
         expect(text).not.toContain(held);
       for (const figure of ['4400000', '4250000', '3825000', '2600000'])

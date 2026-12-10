@@ -17,7 +17,11 @@ export type WeeklyRows =
   | 'notices'
   | 'positions'
   | 'commentary'
-  | 'reportNotes';
+  | 'reportNotes'
+  | 'stages'
+  | 'deals'
+  | 'moves'
+  | 'schedule';
 
 interface WeeklyTokenSpec {
   rows: WeeklyRows;
@@ -41,6 +45,8 @@ export const WEEKLY_TOKENS = {
   'issue.contentHash': of('issue'),
   'issue.issuedOn': of('issue'),
   'issue.calcVersion': of('issue'),
+  /** The days, ending on the as-of date, whose closes and passes the pipeline section lists. */
+  'pipeline.activityDays': of('issue', 'integer'),
   // The pooled figures are the one row of a table, never fields: a figure may be missing, and
   // a fixed cell whose style moved with the data would break the layout lock (D8).
   'summary.activeInvestments': of('totals', 'integer'),
@@ -90,6 +96,48 @@ export const WEEKLY_TOKENS = {
   'position.held': of('positions'),
   'commentary.paragraph': of('commentary'),
   'reportNote.sentence': of('reportNotes'),
+  // The pipeline section (decision 0031, As built: S38): a row for each live stage and each
+  // currency of its recorded targets, two currencies never added; a stage's counts stand on its
+  // first row alone, so a column of them adds up to the deals.
+  'stage.name': of('stages'),
+  'stage.deals': of('stages', 'integer'),
+  /** The stage's deals with no target recorded. */
+  'stage.unrecorded': of('stages', 'integer'),
+  'stage.currency': of('stages'),
+  /** The recorded targets of a stage's deals in one currency; the placeholder where none is. */
+  'stage.total': of('stages', 'money'),
+  'deal.name': of('deals'),
+  'deal.company': of('deals'),
+  'deal.sponsor': of('deals'),
+  'deal.type': of('deals'),
+  'deal.stage': of('deals'),
+  /** The target commitment, in the deal's own currency. */
+  'deal.target': of('deals', 'money'),
+  'deal.currency': of('deals'),
+  'deal.daysInStage': of('deals', 'integer'),
+  /** The guide for the deal's stage in days, as the report read it. */
+  'deal.agingDays': of('deals', 'integer'),
+  /** Whether the deal had been in its stage longer than the guide, in words. */
+  'deal.aging': of('deals'),
+  'move.deal': of('moves'),
+  'move.company': of('moves'),
+  'move.sponsor': of('moves'),
+  /** The stage the deal moved from; nothing for a deal recorded straight in the stage it settled in. */
+  'move.from': of('moves'),
+  'move.to': of('moves'),
+  'move.date': of('moves'),
+  /** A pass's reason, the placeholder where the record no longer holds it; nothing for a close. */
+  'move.passReason': of('moves'),
+  // The schedule of investments: a row for each position held, under its vehicle.
+  'schedule.vehicle': of('schedule'),
+  'schedule.ref': of('schedule'),
+  'schedule.company': of('schedule'),
+  'schedule.invested': of('schedule', 'money'),
+  'schedule.distributions': of('schedule', 'money'),
+  'schedule.nav': of('schedule', 'money'),
+  'schedule.grossMoic': of('schedule', 'multiple'),
+  /** The position's gross IRR as a rate; the content's word for it where it is flagged as not meaningful. */
+  'schedule.grossIrr': of('schedule', 'rate'),
 } as const satisfies Record<string, WeeklyTokenSpec>;
 export type WeeklyToken = keyof typeof WEEKLY_TOKENS;
 /** The tokens about one kind of row: the issue as a whole, or a row of one of its lists. */

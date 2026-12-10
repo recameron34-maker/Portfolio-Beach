@@ -13,13 +13,18 @@ const FUND_RELATIONSHIP = 'fund_relationship';
 /** The stages a deal is settled in: it has become a position, or it was passed. */
 const SETTLED_STAGES: readonly string[] = ['Closed', 'Passed'];
 
+/** Whether a deal at this stage is live: in flight, neither closed nor passed. */
+export function isLiveStage(stage: string): boolean {
+  return !SETTLED_STAGES.includes(stage);
+}
+
 /**
  * Whether the fund-fit flag is worked out for a deal at this stage: only while it is in flight.
  * A closed deal is a position of the book its fit would be measured against, and a passed one is
  * no longer a question.
  */
 export function fitFlagApplies(stage: string): boolean {
-  return !SETTLED_STAGES.includes(stage);
+  return isLiveStage(stage);
 }
 
 /**

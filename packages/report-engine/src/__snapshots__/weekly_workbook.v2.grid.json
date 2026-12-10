@@ -1,0 +1,339 @@
+[
+  {
+    "name": "Summary",
+    "rows": [
+      ["Weekly report"],
+      [],
+      ["As of", "Jul 11, 2025"],
+      ["Period end", "Jun 30, 2025"],
+      ["Version", "1"],
+      ["Positions held", "3"],
+      ["Positions on record", "4"],
+      [],
+      [
+        "Content hash (SHA-256)",
+        "3b1f6c0a9d2e4f5a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c"
+      ],
+      ["Issued on", "Jul 11, 2025"],
+      ["Calculation version", "calc-fixture-1"],
+      [],
+      ["Highly Confidential: internal report, prepared for the investment team."]
+    ]
+  },
+  {
+    "name": "Totals",
+    "rows": [
+      [
+        "Active investments",
+        "Invested (USD)",
+        "Distributions (USD)",
+        "NAV (USD)",
+        "DPI (x)",
+        "RVPI (x)",
+        "TVPI (x)",
+        "Gross MOIC (x)",
+        "Gross IRR"
+      ],
+      [
+        "3",
+        "30000000.00",
+        "4500000.00",
+        "36750000.00",
+        "0.15",
+        "1.225",
+        "1.375",
+        "1.375",
+        "0.1423000001"
+      ]
+    ]
+  },
+  {
+    "name": "Vehicles",
+    "rows": [
+      [
+        "Vehicle",
+        "Positions",
+        "Invested (USD)",
+        "Distributions (USD)",
+        "NAV (USD)",
+        "Gross MOIC (x)"
+      ],
+      ["Harbor Co-Invest Fund I", "2", "18000000.00", "4500000.00", "21250000.00", "1.4305555556"],
+      ["Harbor Continuation Fund II", "1", "12000000.00", "-", "15500000.00", "1.2916666667"]
+    ]
+  },
+  {
+    "name": "Movers",
+    "rows": [
+      [
+        "Investment number",
+        "Company",
+        "Mark period end",
+        "Prior fair value (USD)",
+        "Fair value (USD)",
+        "Change"
+      ],
+      ["INV-0101", "Alder Lane Foods", "Jun 30, 2025", "9000000.00", "10350000.00", "0.15"],
+      [
+        "INV-0102",
+        "Brightwater Logistics",
+        "Mar 31, 2025",
+        "12000000.00",
+        "10900000.00",
+        "-0.0916666667"
+      ],
+      ["INV-0103", "Cinder Peak Software", "Jun 30, 2025", "-", "15500000.00", "-"]
+    ]
+  },
+  {
+    "name": "Stale valuations",
+    "rows": [
+      ["Investment number", "Company", "Latest locked period end", "Note"],
+      [
+        "INV-0102",
+        "Brightwater Logistics",
+        "Mar 31, 2025",
+        "Carried at the latest Locked valuation of 2025-03-31; no Locked mark for 2025-06-30."
+      ]
+    ]
+  },
+  {
+    "name": "Capital activity",
+    "rows": [
+      [
+        "Type",
+        "State",
+        "Vehicle",
+        "Investment number",
+        "Company",
+        "Sponsor fund",
+        "Issue date",
+        "Due date",
+        "Amount",
+        "Currency",
+        "Settled to date"
+      ],
+      [
+        "Capital call",
+        "Reviewed",
+        "Harbor Co-Invest Fund I",
+        "INV-0101",
+        "Alder Lane Foods",
+        "-",
+        "Jul 1, 2025",
+        "Jul 15, 2025",
+        "750000.00",
+        "USD",
+        "-"
+      ],
+      [
+        "Distribution",
+        "Reconciled",
+        "Harbor Continuation Fund II",
+        "INV-0104",
+        "Dunmore Health",
+        "-",
+        "Jun 20, 2025",
+        "Jun 27, 2025",
+        "1250000.00",
+        "USD",
+        "1250000.00"
+      ]
+    ]
+  },
+  {
+    "name": "Pipeline",
+    "rows": [
+      ["Stage", "Deals", "Deals without a target", "Currency", "Total target"],
+      ["Sourced", "2", "1", "USD", "40000000"],
+      ["Screening", "2", "0", "EUR", "15000000"],
+      ["Screening", "", "", "USD", "25000000"],
+      ["Prescreen", "0", "0", "", "-"],
+      ["Diligence", "1", "0", "USD", "30000000"],
+      ["IC", "0", "0", "", "-"],
+      ["Approved", "0", "0", "", "-"],
+      ["Closing", "1", "1", "", "-"]
+    ]
+  },
+  {
+    "name": "Live deals",
+    "rows": [
+      [
+        "Deal",
+        "Company",
+        "Sponsor",
+        "Deal type",
+        "Stage",
+        "Target",
+        "Currency",
+        "Days in stage",
+        "Stage guide (days)",
+        "Past the guide"
+      ],
+      [
+        "Project Kestrel",
+        "Kestrel Robotics",
+        "Harrowgate Capital",
+        "Co-investment (equity)",
+        "Sourced",
+        "40000000.00",
+        "USD",
+        "21",
+        "30",
+        "No"
+      ],
+      [
+        "Project Larkspur",
+        "Larkspur Dental",
+        "Silverbirch Partners",
+        "Continuation vehicle (single asset)",
+        "Sourced",
+        "-",
+        "USD",
+        "10",
+        "30",
+        "No"
+      ],
+      [
+        "Project Moorland",
+        "Moorland Freight",
+        "Tidewater Equity",
+        "Co-investment (equity)",
+        "Screening",
+        "15000000.00",
+        "EUR",
+        "39",
+        "30",
+        "Yes"
+      ],
+      [
+        "Project Nettle",
+        "Nettle Analytics",
+        "Harrowgate Capital",
+        "Fund commitment",
+        "Screening",
+        "25000000.00",
+        "USD",
+        "4",
+        "30",
+        "No"
+      ],
+      [
+        "Project Oakmere",
+        "Oakmere Pharma",
+        "Silverbirch Partners",
+        "Co-investment (equity)",
+        "Diligence",
+        "30000000.00",
+        "USD",
+        "120",
+        "90",
+        "Yes"
+      ],
+      [
+        "Project Pinecrest",
+        "Pinecrest Software",
+        "Tidewater Equity",
+        "Continuation vehicle (single asset)",
+        "Closing",
+        "-",
+        "USD",
+        "10",
+        "45",
+        "No"
+      ]
+    ]
+  },
+  {
+    "name": "Closed or passed",
+    "rows": [
+      ["Days to the as-of date", "7"],
+      [],
+      ["Deal", "Company", "Sponsor", "From stage", "To stage", "Date", "Pass reason"],
+      [
+        "Project Quarry",
+        "Quarry Hill Brands",
+        "Harrowgate Capital",
+        "Closing",
+        "Closed",
+        "Jul 8, 2025"
+      ],
+      [
+        "Project Rowan",
+        "Rowan Clinics",
+        "Not visible",
+        "Screening",
+        "Passed",
+        "Jul 10, 2025",
+        "Valuation above our range"
+      ]
+    ]
+  },
+  {
+    "name": "Schedule of investments",
+    "rows": [
+      [
+        "Vehicle",
+        "Investment number",
+        "Company",
+        "Invested (USD)",
+        "Distributions (USD)",
+        "NAV (USD)",
+        "Gross MOIC (x)",
+        "Gross IRR"
+      ],
+      [
+        "Harbor Co-Invest Fund I",
+        "INV-0101",
+        "Alder Lane Foods",
+        "10000000.00",
+        "3000000.00",
+        "10350000.00",
+        "1.335",
+        "0.1834"
+      ],
+      [
+        "Harbor Co-Invest Fund I",
+        "INV-0102",
+        "Brightwater Logistics",
+        "8000000.00",
+        "1500000.00",
+        "10900000.00",
+        "1.55",
+        "NM"
+      ],
+      [
+        "Harbor Continuation Fund II",
+        "INV-0103",
+        "Cinder Peak Software",
+        "12000000.00",
+        "-",
+        "15500000.00",
+        "1.2916666667",
+        "-"
+      ]
+    ]
+  },
+  {
+    "name": "Positions",
+    "rows": [
+      ["Investment number", "Company", "Vehicle", "Held on the as-of date"],
+      ["INV-0101", "Alder Lane Foods", "Harbor Co-Invest Fund I", "Yes"],
+      ["INV-0102", "Brightwater Logistics", "Harbor Co-Invest Fund I", "Yes"],
+      ["INV-0103", "Cinder Peak Software", "Harbor Continuation Fund II", "Yes"],
+      ["INV-0104", "Dunmore Health", "Harbor Continuation Fund II", "No"]
+    ]
+  },
+  {
+    "name": "Commentary",
+    "rows": [
+      ["Commentary"],
+      ["The portfolio holds 3 active investments with $30.0M invested and a NAV of $36.8M."],
+      ["The largest move of the quarter is Alder Lane Foods (INV-0101), up 15.0%."]
+    ]
+  },
+  {
+    "name": "Notes",
+    "rows": [["Note"], ["Brightwater Logistics is carried at its mark of the quarter before."]]
+  }
+]

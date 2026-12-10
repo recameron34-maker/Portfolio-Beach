@@ -32,6 +32,9 @@ export const REVIEW_COPY_WORDS = 'Review copy, not approved';
 /** Whether a position a weekly issue names was held on the as-of date. */
 export const HELD_WORDS = { held: 'Yes', notHeld: 'No' } as const;
 
+/** Whether a live deal a weekly issue names had been in its stage longer than the stage's guide. */
+export const AGING_WORDS = { aging: 'Yes', withinGuide: 'No' } as const;
+
 /**
  * A stored code in words, where no list of words exists for it: "capital_call" is "Capital
  * call". Underscores become spaces and the first letter a capital; nothing else changes.

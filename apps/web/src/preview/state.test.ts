@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { issuedWeeklyReport } from '@pb/contracts';
 import { buildWeeklyIssueContent } from '@pb/report-engine';
 import { weeklyReportFixture } from '../pages/assistants/test-support.js';
 import { Recordings } from './fixtures.js';
@@ -242,12 +243,15 @@ describe('seeding from the recordings', () => {
       issuedBy: 'Test Operator',
       issuedAt: '2025-07-01T00:00:00.000Z',
       content: buildWeeklyIssueContent(
-        weeklyReportFixture({
-          positions: [],
-          movers: [],
-          staleValuations: [],
-          capitalActivity: [],
-        }),
+        issuedWeeklyReport.parse(
+          weeklyReportFixture({
+            positions: [],
+            movers: [],
+            staleValuations: [],
+            capitalActivity: [],
+            schedule: [],
+          }),
+        ),
         {
           notes: { classification: 'Highly Confidential: a test sentence of no real report.' },
           words: { irrNotMeaningful: 'NM' },

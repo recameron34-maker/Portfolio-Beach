@@ -10,9 +10,10 @@ import {
   latestQuarterEndOnOrBefore,
   lockedNear,
 } from '@pb/calc';
-import { canonicalJson, reportFile, weeklyIssueContent } from '@pb/contracts';
+import { canonicalJson, readsPipeline, reportFile, weeklyIssueContent } from '@pb/contracts';
 import type {
   CapitalNoticeRow,
+  DealStage,
   PooledMetrics,
   ReportFile,
   ReportTemplates,
@@ -27,18 +28,26 @@ import type { Tx } from '@pb/db';
 import {
   FileNotWritableError,
   buildWeeklyIssueContent,
+  buildWeeklyPipeline,
+  buildWeeklySchedule,
   issueLockOf,
   parseWeeklyNotes,
   positionsHeld,
   rankMovers,
+  weeklyIrrFootnotes,
   weeklyReportOf,
   weeklyTemplatesOf,
 } from '@pb/report-engine';
-import type { WeeklyFileRenderer, WeeklyNotes } from '@pb/report-engine';
-import { attempt, weeklyIssueMachine } from '@pb/workflows';
+import type { PipelineMove, WeeklyFileRenderer, WeeklyNotes } from '@pb/report-engine';
+import { attempt, dealStageMachine, isLiveStage, weeklyIssueMachine } from '@pb/workflows';
 import { DUE_ORDER, buildNoticeRows } from '../capital/notices.js';
 import { fmtDate } from '../common/dates.js';
-import { configError, configInteger, configString } from '../common/definitions.js';
+import {
+  configError,
+  configInteger,
+  configIntegerByName,
+  configString,
+} from '../common/definitions.js';
 import type { Logger } from '../common/logging.js';
 import { pgErrorCode } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
@@ -51,6 +60,7 @@ import {
 } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
+import { NOT_VISIBLE, instantOf, loadOpportunities, stageOf } from '../pipeline/rows.js';
 import { heldOn, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 import { latestLockedValuation, pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import { compareDecimalDesc, compareText } from '../common/order.js';
@@ -60,8 +70,10 @@ import { fmtMoneyM, fmtMoic, fmtPct, fmtSignedPct, plural, joinList } from '../c
 interface Definitions {
   priorYearPeriodEndToleranceDays?: unknown;
   irr?: { displayShortPeriodAs?: unknown };
+  pipeline?: { stageAgingDays?: unknown };
   reporting?: {
     weeklyMoversCount?: unknown;
+    pipelineActivityDays?: unknown;
     capitalActivityWindowDays?: unknown;
     staleValuationFootnote?: unknown;
     noValuationFootnote?: unknown;
@@ -74,6 +86,20 @@ type Position = Awaited<ReturnType<typeof loadInvestmentsWithMetrics>>[number];
 type Mover = WeeklyReport['movers'][number];
 type Stale = WeeklyReport['staleValuations'][number];
 type VehicleRow = WeeklyReport['byVehicle'][number];
+
+/** The stages of a live deal in pipeline order: the pipeline section counts and ages these. */
+const LIVE_STAGES: readonly DealStage[] = dealStageMachine.states.filter(isLiveStage);
+
+/**
+ * `pipeline.stageAgingDays` with a whole number of days for every live stage; a stage left out
+ * is a configuration problem naming it, never a default.
+ */
+function liveStageAging(value: unknown): Record<string, number> {
+  const aging = configIntegerByName(value, 'pipeline.stageAgingDays');
+  for (const stage of LIVE_STAGES)
+    if (aging[stage] === undefined) throw configError(`pipeline.stageAgingDays.${stage}`);
+  return aging;
+}
 
 const IRR_FLAG_LABEL: Record<NonNullable<PooledMetrics['irrFlag']>, string> = {
   short_period: 'held under one year',
@@ -116,6 +142,9 @@ interface ReportSettings {
   staleTemplate: string;
   noValuationFootnote: string;
   shortPeriodAs: string;
+  /** `reporting.pipelineActivityDays`: the days, ending on the as-of date, the pipeline's moves are of. */
+  pipelineActivityDays: number;
+  stageAgingDays: Record<string, number>;
 }
 
 @Injectable()
@@ -168,6 +197,11 @@ export class ReportsService {
         this.definitions.irr?.displayShortPeriodAs,
         'irr.displayShortPeriodAs',
       ),
+      pipelineActivityDays: configInteger(
+        reporting?.pipelineActivityDays,
+        'reporting.pipelineActivityDays',
+      ),
+      stageAgingDays: liveStageAging(this.definitions.pipeline?.stageAgingDays),
     };
   }
 
@@ -188,6 +222,8 @@ export class ReportsService {
       staleTemplate,
       noValuationFootnote,
       shortPeriodAs,
+      pipelineActivityDays,
+      stageAgingDays,
     } = settings;
     const periodEnd = latestQuarterEndOnOrBefore(asOf);
     const priorPeriodEnd = latestQuarterEndOnOrBefore(addDays(periodEnd, -1));
@@ -216,10 +252,27 @@ export class ReportsService {
         noValuationFootnote,
       );
       const capitalActivity = await this.capitalActivity(tx, asOf, windowDays);
+      // The pipeline's readers alone have its section: the roles of its own read routes (SEC-5.4).
+      const pipeline = readsPipeline(principal.roles)
+        ? await this.pipeline(tx, asOf, pipelineActivityDays, stageAgingDays)
+        : null;
+      // Every figure of a line is the position's own result, the one the grid shows.
+      const schedule = buildWeeklySchedule(
+        byVehicle,
+        positions.map(({ row, summary: m }) => ({
+          vehicleId: row.vehicleId,
+          investmentId: row.id,
+          investmentNumber: row.investmentNumber,
+          companyName: row.companyName,
+          invested: m.invested,
+          distributions: m.distributions,
+          nav: m.nav,
+          grossMoic: m.grossMoic,
+          grossIrr: m.grossIrr,
+          irrFlag: m.irrFlag,
+        })),
+      );
 
-      const flagged = positions
-        .filter((p) => p.summary.irrFlag !== null)
-        .map((p) => `${p.row.investmentNumber} (${IRR_FLAG_LABEL[p.summary.irrFlag!]})`);
       const footnotes = staleValuations.map((s) => {
         const p = positions.find((x) => x.row.id === s.investmentId);
         return `${s.investmentNumber} ${p?.row.companyName ?? ''}: ${s.footnote}`.replace(
@@ -227,12 +280,27 @@ export class ReportsService {
           ' ',
         );
       });
-      if (flagged.length > 0)
-        footnotes.push(`Gross IRR is shown as ${shortPeriodAs} for ${joinList(flagged)}.`);
-      if (summary.irrFlag !== null)
-        footnotes.push(
-          `The portfolio gross IRR is shown as ${shortPeriodAs} (${IRR_FLAG_LABEL[summary.irrFlag]}).`,
-        );
+      // Worded as each cell shows the IRR: the word, or not calculable this quarter.
+      footnotes.push(
+        ...weeklyIrrFootnotes({
+          positions: positions.flatMap(({ row, summary: m }) =>
+            m.irrFlag === null
+              ? []
+              : [
+                  {
+                    ref: row.investmentNumber,
+                    irrFlag: m.irrFlag,
+                    reason: IRR_FLAG_LABEL[m.irrFlag],
+                  },
+                ],
+          ),
+          portfolio:
+            summary.irrFlag === null
+              ? null
+              : { irrFlag: summary.irrFlag, reason: IRR_FLAG_LABEL[summary.irrFlag] },
+          word: shortPeriodAs,
+        }),
+      );
       footnotes.push('Figures are gross, before fees and carry.');
 
       return {
@@ -245,6 +313,8 @@ export class ReportsService {
         movers,
         staleValuations,
         capitalActivity,
+        pipeline,
+        schedule,
         commentary: {
           paragraphs: this.commentary({
             asOf,
@@ -283,8 +353,12 @@ export class ReportsService {
     const notes = this.weeklyNotes();
     try {
       return await this.db.run(principal, requestId, async (tx, audit) => {
+        const report = await this.assemble(tx, principal, asOf, settings);
+        // Operations, who alone issue, read the pipeline: their report holds the section.
+        const { pipeline } = report;
+        if (pipeline === null) throw new Error('the issuer reads no pipeline');
         const content = buildWeeklyIssueContent(
-          await this.assemble(tx, principal, asOf, settings),
+          { ...report, pipeline },
           // The word the page and the report's footnote say for an IRR that is not meaningful.
           { notes, words: { irrNotMeaningful: settings.shortPeriodAs } },
         );
@@ -570,6 +644,86 @@ export class ReportsService {
       issuedAt: row.issuedAt.toISOString(),
       files: files.get(row.id) ?? [],
     };
+  }
+
+  /**
+   * The pipeline section (decision 0031, As built: S38): every deal received on or before the
+   * as-of date as the reader reads it, under their own row-level security (roles and the wall on
+   * a deal, SEC-5.3), with its stage history and the labels of its deal type and pass reason.
+   * The engine reads each deal's stage on the as-of date from that history.
+   */
+  private async pipeline(
+    tx: Tx,
+    asOf: string,
+    activityDays: number,
+    agingDays: Record<string, number>,
+  ): Promise<WeeklyReport['pipeline']> {
+    const deals = await loadOpportunities(tx, {
+      where: lte(schema.opportunity.receivedDate, asOf),
+    });
+    const h = schema.opportunityStageHistory;
+    const history =
+      deals.length === 0
+        ? []
+        : await tx
+            .select({
+              opportunityId: h.opportunityId,
+              fromStage: h.fromStage,
+              toStage: h.toStage,
+              at: instantOf(h.changedAt),
+            })
+            .from(h)
+            .where(
+              inArray(
+                h.opportunityId,
+                deals.map((d) => d.id),
+              ),
+            )
+            .orderBy(asc(h.changedAt), asc(h.id));
+    const moves = new Map<string, PipelineMove<DealStage>[]>();
+    for (const row of history) {
+      const list = moves.get(row.opportunityId) ?? [];
+      list.push({
+        // The day as the live pipeline dates a stage: the UTC date of the move.
+        on: row.at.slice(0, 10),
+        fromStage: row.fromStage === null ? null : stageOf(row.fromStage),
+        toStage: stageOf(row.toStage),
+      });
+      moves.set(row.opportunityId, list);
+    }
+    const codes = [...new Set(deals.flatMap((d) => [d.dealType, d.passReasonCode ?? []].flat()))];
+    const terms =
+      codes.length === 0
+        ? []
+        : await tx
+            .select({ code: schema.taxonomyTerm.code, label: schema.taxonomyTerm.label })
+            .from(schema.taxonomyTerm)
+            .where(inArray(schema.taxonomyTerm.code, codes));
+    const labels = new Map(terms.map((t) => [t.code, t.label]));
+    const labelOf = (code: string): string => {
+      const label = labels.get(code);
+      if (label === undefined)
+        throw new ProblemError(500, 'internal', 'weekly report: a deal names a term with no label');
+      return label;
+    };
+    return buildWeeklyPipeline(
+      deals.map((d) => ({
+        opportunityId: d.id,
+        name: d.name,
+        companyName: d.companyName,
+        sponsorName: d.sponsorName ?? NOT_VISIBLE,
+        // A sponsor the reader may not read is named by no id, so no issue lists it (SEC-5.3).
+        sponsorId: d.sponsorName === null ? null : d.sponsorId,
+        dealTypeLabel: labelOf(d.dealType),
+        stage: stageOf(d.stage),
+        receivedDate: d.receivedDate,
+        targetCommitment: d.targetCommitment,
+        currency: d.currency,
+        passReasonLabel: d.passReasonCode === null ? null : labelOf(d.passReasonCode),
+        moves: moves.get(d.id) ?? [],
+      })),
+      { asOf, activityDays, liveStages: LIVE_STAGES, agingDays },
+    );
   }
 
   /** One row per visible vehicle holding an active position, pooled per vehicle, NAV descending. */

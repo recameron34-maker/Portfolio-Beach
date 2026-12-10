@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { canonicalJson, reportPackageContent, weeklyIssueContent } from '@pb/contracts';
-import type { ReportPackageContent } from '@pb/contracts';
+import type { ReportPackageContent, WeeklyIssueContent } from '@pb/contracts';
 import { SYSTEM_USER_ID, loadSyntheticDataset, schema, withUserContext } from '@pb/db';
 import type { DbHandle } from '@pb/db';
 import { fileLockOf, issueLockOf, weeklyTemplatesOf } from '@pb/report-engine';
@@ -24,8 +24,22 @@ export const FUND_ONE = 'Driftwood Co-Invest Fund I';
 export const FUND_TWO = 'Driftwood Continuation Fund II';
 export const CLIENT_NAME = 'Kestrel Harbour Pension Plan';
 export const COMPANIES = ['Alderbank Foods', 'Brackenridge Tools'] as const;
-const WEEKLY_AS_OF = '2025-07-11';
+/** The as-of date of the weekly issue of each content version: one issue a date. */
+const WEEKLY_AS_OF = { 1: '2025-07-11', 2: '2025-07-18' } as const;
 const WEEKLY_PERIOD_END = '2025-06-30';
+/** The live stages of a deal, Sourced to Closing, in pipeline order. */
+const LIVE_STAGES = [
+  'Sourced',
+  'Screening',
+  'Prescreen',
+  'Diligence',
+  'IC',
+  'Approved',
+  'Closing',
+] as const;
+type LiveStage = (typeof LIVE_STAGES)[number];
+const isLive = (stage: string): stage is LiveStage =>
+  (LIVE_STAGES as readonly string[]).includes(stage);
 
 const SYSTEM = { userId: SYSTEM_USER_ID, roles: ['service'] as const };
 const file = schema.reportFile;
@@ -43,6 +57,17 @@ export interface Kept {
 type FileRow = typeof file.$inferInsert;
 /** A file of an approval, by its template code and its vehicle. */
 type Which = [code: string, vehicleRef: string | null];
+
+/** A live deal of the seed behind no wall, with its sponsor's name: the pipeline of a version 2 issue. */
+export interface OpenDeal {
+  id: string;
+  name: string;
+  companyName: string;
+  sponsorId: string;
+  sponsorName: string;
+  stage: LiveStage;
+  targetCommitment: string | null;
+}
 
 export function idOf(
   kept: readonly Kept[],
@@ -96,6 +121,9 @@ export class KeptFilesFixture {
     /** Two positions behind no wall, so the approver reads the package of a standing approval. */
     readonly refs: readonly [string, string],
     readonly vehicleId: string,
+    /** The first position's id, which the schedule of a version 2 issue names. */
+    readonly investmentId: string,
+    readonly deal: OpenDeal,
   ) {}
 
   /** Loads the seeded dataset of the tests into a migrated database. */
@@ -127,7 +155,32 @@ export class KeptFilesFixture {
       operations: first('operations'),
     };
     const refs = [one.investmentNumber, two.investmentNumber] as const;
-    return new KeptFilesFixture(handle, renderers, people, client.id, refs, one.vehicleId);
+    const walledAny = new Set(dataset.walls.flatMap((w) => w.records.map((r) => r.entityId)));
+    const open = (dataset.opportunities ?? []).find(
+      (o) => isLive(o.stage) && !walledAny.has(o.id) && !walledAny.has(o.sponsorId),
+    );
+    const sponsor = dataset.sponsors.find((s) => s.id === open?.sponsorId);
+    if (open === undefined || sponsor === undefined || !isLive(open.stage))
+      throw new Error('the seed has no live deal behind no wall');
+    const deal: OpenDeal = {
+      id: open.id,
+      name: open.name,
+      companyName: open.companyName,
+      sponsorId: sponsor.id,
+      sponsorName: sponsor.name,
+      stage: open.stage,
+      targetCommitment: open.targetCommitment ?? null,
+    };
+    return new KeptFilesFixture(
+      handle,
+      renderers,
+      people,
+      client.id,
+      refs,
+      one.vehicleId,
+      one.id,
+      deal,
+    );
   }
 
   /** A gross package's content of version 2: two positions in two vehicles, the first moved by its gain. */
@@ -166,9 +219,13 @@ export class KeptFilesFixture {
     };
   }
 
-  /** A weekly issue's content: one position held, one vehicle, no notice. */
-  private weeklyContent() {
-    return {
+  /**
+   * A weekly issue's content: one position held, one vehicle, no notice. Version 2 adds the
+   * pipeline (one open deal, listed with its sponsor) and the schedule (the one position).
+   */
+  private weeklyContent(contentVersion: 1 | 2): WeeklyIssueContent {
+    const asOf = WEEKLY_AS_OF[contentVersion];
+    const first: Extract<WeeklyIssueContent, { contentVersion: 1 }> = {
       contentVersion: 1,
       lines: [{ ref: this.refs[0], companyName: COMPANIES[0], vehicleName: FUND_ONE, held: true }],
       commitments: [],
@@ -180,7 +237,7 @@ export class KeptFilesFixture {
       ],
       words: { irrNotMeaningful: 'NM' },
       report: {
-        asOf: WEEKLY_AS_OF,
+        asOf,
         periodEnd: WEEKLY_PERIOD_END,
         preparedFor: 'Wren Calloway',
         calcVersion: 'calc-test-1',
@@ -218,6 +275,66 @@ export class KeptFilesFixture {
           aiDraft: false,
         },
         footnotes: [],
+      },
+    };
+    if (contentVersion === 1) return first;
+    const { deal } = this;
+    return {
+      ...first,
+      contentVersion: 2,
+      opportunities: [deal.id],
+      sponsors: [deal.sponsorId],
+      report: {
+        ...first.report,
+        pipeline: {
+          activityDays: 7,
+          stages: LIVE_STAGES.map((stage) => ({
+            stage,
+            count: stage === deal.stage ? 1 : 0,
+            totals:
+              stage === deal.stage && deal.targetCommitment !== null
+                ? [{ currency: 'USD', total: deal.targetCommitment }]
+                : [],
+            unrecorded: stage === deal.stage && deal.targetCommitment === null ? 1 : 0,
+          })),
+          opportunities: [
+            {
+              opportunityId: deal.id,
+              name: deal.name,
+              companyName: deal.companyName,
+              sponsorName: deal.sponsorName,
+              sponsorId: deal.sponsorId,
+              dealTypeLabel: 'Co-investment',
+              stage: deal.stage,
+              targetCommitment: deal.targetCommitment,
+              currency: 'USD',
+              stageEnteredOn: '2025-06-02',
+              daysInStage: 46,
+              agingDays: 30,
+              aging: true,
+            },
+          ],
+          moves: [],
+        },
+        schedule: [
+          {
+            vehicleId: this.vehicleId,
+            vehicleName: FUND_ONE,
+            lines: [
+              {
+                investmentId: this.investmentId,
+                investmentNumber: this.refs[0],
+                companyName: COMPANIES[0],
+                invested: '4000000.00',
+                distributions: null,
+                nav: '4400000.00',
+                grossMoic: '1.1',
+                grossIrr: null,
+                irrFlag: null,
+              },
+            ],
+          },
+        ],
       },
     };
   }
@@ -347,15 +464,31 @@ export class KeptFilesFixture {
       .where(eq(pkg.id, id));
   }
 
-  /** An issue of the weekly report as its system step makes it: the issue, then one file of each weekly template, kept. */
-  async issueWeekly(): Promise<Kept[]> {
-    const content = this.weeklyContent();
+  /**
+   * An issue of the weekly report as its system step makes it: the issue, then one file of each
+   * weekly template, kept. An issue of content version 1 was made before version 2 of the
+   * templates existed, from version 1 of each; one of version 2 from the latest, as today.
+   */
+  async issueWeekly(contentVersion: 1 | 2): Promise<Kept[]> {
+    const content = this.weeklyContent(contentVersion);
     const contentHash = sha256(canonicalJson(content));
-    const issuedAt = `${WEEKLY_AS_OF}T16:00:00.000Z`;
+    const asOf = WEEKLY_AS_OF[contentVersion];
+    const issuedAt = `${asOf}T16:00:00.000Z`;
+    const latest = weeklyTemplatesOf(this.renderers.templates);
+    const templates =
+      contentVersion === 2
+        ? latest
+        : latest.map((t) => {
+            const one = this.renderers.templates.templates.find(
+              (o) => o.code === t.code && o.version === 1,
+            );
+            if (one === undefined) throw new Error(`config holds no version 1 of ${t.code}`);
+            return one;
+          });
     const [issue] = await this.handle.db
       .insert(schema.weeklyIssue)
       .values({
-        asOf: WEEKLY_AS_OF,
+        asOf,
         periodEnd: WEEKLY_PERIOD_END,
         version: 1,
         content,
@@ -370,7 +503,7 @@ export class KeptFilesFixture {
     const lock = issueLockOf({ version: 1, contentHash, issuedAt, positionsOnRecord: 2 });
     const parsed = weeklyIssueContent.parse(content);
     return this.keep(
-      weeklyTemplatesOf(this.renderers.templates).map((template): FileRow => {
+      templates.map((template): FileRow => {
         const made = this.renderers.weeklyFile(parsed, template, lock);
         if ('refused' in made) throw new Error(`refused: ${made.refused}`);
         return {

@@ -97,6 +97,8 @@ describe('weekly report page', () => {
       'Movers',
       'Stale valuations',
       'Capital activity',
+      'Pipeline',
+      'Schedule of investments',
       'Commentary',
       'Footnotes',
     ].map((name) => screen.getByRole('heading', { name: new RegExp(`^${name}`) }));

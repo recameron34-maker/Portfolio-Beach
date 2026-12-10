@@ -288,15 +288,15 @@ describe('the workbook of a weekly issue', () => {
   });
 
   it('an issue is made with the highest version of each weekly template, and no template of a package', () => {
-    const next: ReportTemplate = { ...V1, version: 2 };
+    const next: ReportTemplate = { ...V1, version: 3 };
     const found = weeklyTemplatesOf({ ...TEMPLATES, templates: [next, ...TEMPLATES.templates] });
     expect(found.map((t) => [t.code, t.version])).toEqual([
-      ['weekly_pdf', 1],
-      ['weekly_workbook', 2],
+      ['weekly_pdf', 2],
+      ['weekly_workbook', 3],
     ]);
     expect(weeklyTemplatesOf(TEMPLATES).map((t) => [t.code, t.version])).toEqual([
-      ['weekly_pdf', 1],
-      ['weekly_workbook', 1],
+      ['weekly_pdf', 2],
+      ['weekly_workbook', 2],
     ]);
   });
 
