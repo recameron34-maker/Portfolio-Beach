@@ -36,12 +36,28 @@ export type {
 export {
   CONTENT_VERSION,
   MARK_DATE_PLACEHOLDER,
+  NoteRefusedError,
   PACKAGE_FILE_TEMPLATE,
   PACKAGE_NOTE_CODES,
   buildPackageContent,
   parsePackageNotes,
 } from './content.js';
-export type { ContentSettings, PackageContent, PackageNoteCode, PackageNotes } from './content.js';
+export type {
+  ContentSettings,
+  NoteCitation,
+  PackageContent,
+  PackageNoteCiter,
+  PackageNoteCode,
+  PackageNotes,
+} from './content.js';
+export {
+  WEEKLY_NOTE_LIBRARY_CODES,
+  packageNoteCiter,
+  packageNoteUse,
+  weeklyNoteUse,
+  weeklyNotesOf,
+} from './notes.js';
+export type { LibraryCiter, NoteUse } from './notes.js';
 export { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
 export type {
   PositionRecord,
@@ -101,6 +117,7 @@ export {
   fileLockOf,
   fileRefusalOf,
   listedFileOrder,
+  packageFileFormats,
   packageFileRenderer,
   packageFilesRenderer,
   parseFileMaxBytes,

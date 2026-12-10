@@ -42,6 +42,26 @@ const NOTES_KEY = 'reporting.packageNotes';
 /** The code of the footnote the snapshot writes is the code of its note. */
 export const STALE_NOTE: PackageNoteCode = STALE_FOOTNOTE;
 
+/** A note as the library cites it for a report on a day, or the sentence saying why it cannot. */
+export type NoteCitation = { code: string; version: number; text: string } | { refused: string };
+
+/**
+ * The disclosure library as generation reads it: the citation of a code on a day, the period
+ * end of the package. The API reads it from `rpt.disclosure`, the static preview from its session.
+ */
+export type PackageNoteCiter = (code: PackageNoteCode, day: string) => NoteCitation;
+
+/**
+ * A report the library cannot cite every note of: each sentence names a code, and the report is
+ * refused, never printed with another sentence in its place (decision 0031, Group E).
+ */
+export class NoteRefusedError extends Error {
+  constructor(public readonly sentences: readonly string[]) {
+    super(sentences.join(' '));
+    this.name = 'NoteRefusedError';
+  }
+}
+
 /**
  * `reporting.packageNotes` as generation reads it: a sentence for every code and for no other.
  * The stale footnote's sentence holds the mark date placeholder once, and no sentence holds any
@@ -93,7 +113,7 @@ export interface ContentSettings {
  * serves its basis, or none when no version does (every template serves gross only, so a net
  * package has none and gets no file: decision 0031, D12).
  */
-function templateServing(
+export function templateServing(
   file: ReportTemplateFile,
   basis: 'gross' | 'net' | null,
 ): { code: string; version: number } | null {

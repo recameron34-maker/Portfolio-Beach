@@ -5,7 +5,7 @@ import { DeckError, writeDeck } from '@pb/pptx';
 import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
 import { bindTemplate, markStateOf, packageRowRefs } from './bind.js';
 import type { FileContent, FileLock, FileWords, KeptLock, ReviewLock } from './bind.js';
-import { CONTENT_VERSION } from './content.js';
+import { CONTENT_VERSION, templateServing } from './content.js';
 import type { PackageContent } from './content.js';
 import { DeckFitError, bindDeck } from './deck.js';
 import type { DeckPlace } from './deck.js';
@@ -390,6 +390,24 @@ function companionTemplates(
     if (held === undefined || template.version > held.version) latest.set(template.code, template);
   }
   return [...latest.values()];
+}
+
+/**
+ * The formats of the files a package of a basis becomes: the template generation records for it
+ * and each companion, before any content exists. None when no template serves the basis.
+ */
+export function packageFileFormats(
+  templates: ReportTemplateFile,
+  basis: FileContent['basis'],
+): ReportTemplate['format'][] {
+  const named = templateServing(templates, basis);
+  const own =
+    named === null
+      ? undefined
+      : templates.templates.find((t) => t.code === named.code && t.version === named.version);
+  if (own === undefined) return [];
+  const formats = [own, ...companionTemplates(templates, own, basis)].map((t) => t.format);
+  return [...new Set(formats)];
 }
 
 /** One file of a package before it is made: its template, and the vehicle the content is cut to. */
