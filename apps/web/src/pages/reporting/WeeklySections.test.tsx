@@ -509,7 +509,7 @@ describe('the two sections on an issued report', () => {
     version: 1,
     contentHash: 'ab12'.repeat(16),
     positionsHeld: 3,
-    positionsOnRecord: 3,
+    positionsReadable: 3,
     issuedBy: 'Ops One',
     issuedAt: '2025-07-01T15:30:00.000Z',
     files: [],

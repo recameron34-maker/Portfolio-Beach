@@ -3983,6 +3983,59 @@ check(
   liveSections.ok,
   liveSections.detail,
 );
+// Each reader is told how many of the positions they can read on the as-of date the issue holds,
+// counted for them, and nothing says how many are on record (decision 0031, D29 as amended;
+// SEC-5.3): ops.one, outside the wall, is told the opening issue holds all they can read, and a
+// member of the wall, that it holds one fewer than they can read, and why.
+await page.goto(`${origin}/#/reporting/issues/${shownIssue?.id}`);
+const opsRecord = await page.getByTestId('weekly-issue-record').innerText();
+const held = shownIssue?.positionsHeld;
+const summaryRows = issueBook.sheets.find((sheet) => sheet.name === 'Summary')?.rows ?? [];
+check(
+  'weekly report: ops.one, outside the wall, is told the opening issue holds all the positions they can read, on its row and its page, and no answer, row, page or file of it says how many are on record (decision 0031, D29 as amended)',
+  Number.isInteger(held) &&
+    shownIssue?.positionsReadable === held &&
+    !('positionsOnRecord' in shownIssue) &&
+    !('positionsOnRecord' in (openingIssues[0] ?? {})) &&
+    issueRowText.includes(`All ${held} you can read`) &&
+    opsRecord.includes(`It holds all ${held} positions you can read as of `) &&
+    ![issueRowText, opsRecord].some((text) => /of the|on record/.test(text)) &&
+    !summaryRows.some((row) => row.some((cell) => /on record/i.test(String(cell)))) &&
+    !pdfTexts.some((text) => /on record/i.test(text)),
+  `${issueRowText.replace(/\s+/g, ' ')}; ${opsRecord.replace(/\s+/g, ' ')}`,
+);
+let wallMember;
+let memberIssue;
+for (const user of d.users.filter((u) => d.walls[0]?.memberUserIds.includes(u.id))) {
+  const answer = await api(user.externalId, 'GET', `${ISSUES}/${shownIssue?.id}`);
+  if (answer.status !== 200) continue;
+  [wallMember, memberIssue] = [user, answer.json];
+  break;
+}
+let memberRecord = '';
+let memberRow = '';
+if (wallMember !== undefined) {
+  await switchTo(wallMember.externalId);
+  await page.goto(`${origin}/#/reporting/issues/${shownIssue?.id}`);
+  memberRecord = await page.getByTestId('weekly-issue-record').innerText();
+  await page.goto(`${origin}/#/reporting`);
+  await page.getByRole('table', { name: 'Issued reports' }).waitFor();
+  memberRow = await page
+    .getByRole('table', { name: 'Issued reports' })
+    .getByRole('row')
+    .nth(1)
+    .innerText();
+}
+check(
+  'weekly report: a member of the wall is told the opening issue, made outside it, holds one position fewer than they can read, in words on its row and its page, with why',
+  wallMember !== undefined &&
+    memberIssue?.positionsHeld === held &&
+    memberIssue?.positionsReadable === held + 1 &&
+    memberRow.includes(`${held} of the ${held + 1} you can read`) &&
+    memberRecord.includes(`It holds ${held} of the ${held + 1} positions you can read as of `) &&
+    memberRecord.includes('An issue holds the positions its issuer could read when it was issued.'),
+  `${wallMember?.externalId}: ${memberRow.replace(/\s+/g, ' ')}; ${memberRecord.replace(/\s+/g, ' ')}`,
+);
 await switchTo(preparer);
 await page.goto(`${origin}/#/reporting/packages`);
 await page.getByRole('table', { name: 'Client packages' }).waitFor();

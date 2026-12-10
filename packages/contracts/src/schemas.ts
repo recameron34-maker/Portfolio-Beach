@@ -1419,9 +1419,15 @@ export const weeklyIssueSummary = z.object({
   version: z.number().int().min(1),
   /** SHA-256 of the content's canonical JSON, hex (SEC-9.3). */
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),
-  /** The positions the issue holds, of those held on the as-of date on record. */
+  /** The positions the issue holds: its lines held on the as-of date. */
   positionsHeld: z.number().int().min(0),
-  positionsOnRecord: z.number().int().min(0),
+  /**
+   * How many positions held on the as-of date the caller can read, the issue's own among them:
+   * counted when they read it, under their own row-level security, so it is never fewer than
+   * positionsHeld and never counts a position they cannot read. Nothing says how many positions
+   * are on record (decision 0031, D29 as amended; SEC-5.3).
+   */
+  positionsReadable: z.number().int().min(0),
   issuedBy: z.string(),
   issuedAt: z.string(),
   /** The files made at the issue, by template code; each is read from the file route by its format. */

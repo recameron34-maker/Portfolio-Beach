@@ -1072,6 +1072,13 @@ test('the packages journey: a failing package is started, overridden with a reas
     await page.getByRole('button', { name: 'Issue this report' }).click();
     const newest = page.getByRole('table', { name: 'Issued reports' }).getByRole('row').nth(1);
     await expect(newest).toContainText('PDF, Excel workbook');
+    // Its issuer, outside the wall, is told in words that it holds all the positions they can
+    // read, and nothing says how many are on record (decision 0031, D29 as amended; SEC-5.3).
+    await expect(page.getByTestId('issue-status')).toContainText(
+      /It holds all \d+ positions you can read\./,
+    );
+    await expect(newest).toContainText(/All \d+ you can read/);
+    await expect(newest).not.toContainText(/of the|on record/);
     await newest.getByRole('link').click();
     await page.waitForURL(/\/reporting\/issues\/[0-9a-f-]{36}$/);
     const issued = await apiCall(
@@ -1081,6 +1088,12 @@ test('the packages journey: a failing package is started, overridden with a reas
       'ops.one',
       weeklyIssueDetail,
     );
+    expect(issued.positionsReadable).toBe(issued.positionsHeld);
+    const record = page.getByTestId('weekly-issue-record');
+    await expect(record).toContainText(
+      `It holds all ${issued.positionsHeld} positions you can read as of `,
+    );
+    await expect(record).not.toContainText(/of the|on record/);
     const kept = page.getByTestId('weekly-issue-files').getByTestId('package-file');
     await expect(kept).toHaveCount(2);
     const pdf = issued.files.find((f) => f.format === 'pdf');
@@ -1110,6 +1123,9 @@ test('the packages journey: a failing package is started, overridden with a reas
       return `${groups.join(',')}.${cents}`;
     };
     const printed = read.pages.flatMap((p) => p.runs.map((run) => run.text));
+    // Version 3 prints the positions the issue holds and no count of the positions on record.
+    expect(printed.join(' ')).toContain('Positions held');
+    expect(printed.join(' ')).not.toContain('on record');
     const { invested, nav } = issued.report.summary;
     if (invested === null) throw new Error('an issue of held positions stores the amount invested');
     expect(printed).toContain(grouped(invested));

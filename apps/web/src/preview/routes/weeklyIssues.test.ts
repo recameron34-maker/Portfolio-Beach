@@ -354,6 +354,14 @@ const issued = (answer: Answer): WeeklyIssueDetail => {
   expect(answer.status).toBe(201);
   return weeklyIssueDetail.parse(answer.json);
 };
+/** An issue as every reader of it reads it alike: all but the count, which is each reader's. */
+const shared = ({ positionsReadable: _count, ...rest }: WeeklyIssueDetail) => rest;
+/** The issue as one reader reads it: 200, parsed. */
+const readAs = async (f: typeof fetch, who: string, id: string): Promise<WeeklyIssueDetail> => {
+  const answer = await read(f, who, id);
+  expect(answer.status, who).toBe(200);
+  return weeklyIssueDetail.parse(answer.json);
+};
 
 describe('weekly issues in the preview', () => {
   it('the book holds the walled position among those on record, and the generator a walled deal', () => {
@@ -381,10 +389,50 @@ describe('weekly issues in the preview', () => {
     expect(first.report.pipeline?.opportunities.map((d) => d.opportunityId)).toEqual([OPEN_DEAL]);
     expect(first.report.schedule?.[0]?.lines.map((l) => l.investmentNumber)).toEqual(outside);
     expect(content.opportunities).toEqual([OPEN_DEAL]);
-    // It says how many positions it holds of how many on record: the walled one is not held.
-    expect(first.positionsOnRecord).toBe(onRecord.length);
-    expect(first.positionsHeld).toBe(onRecord.length - 1);
+    // It tells its issuer, outside the wall, that it holds all the positions they can read, and
+    // nothing of the walled one: no count of the positions on record (D29 as amended, SEC-5.3).
+    expect([first.positionsHeld, first.positionsReadable]).toEqual([
+      outside.length,
+      outside.length,
+    ]);
+    expect(first).not.toHaveProperty('positionsOnRecord');
     expect(weeklyIssueDetail.parse((await read(f, ops, first.id)).json)).toEqual(first);
+  });
+
+  it('tells each reader how many of the positions they can read an issue holds, counted for them as the API counts (decision 0031, D29 as amended)', async () => {
+    const { f } = session();
+    const made = issued(await issue(f, USERS.ops.externalId));
+    // Outside the wall: all the positions they can read, and no word of the walled one.
+    for (const who of [USERS.ops, USERS.viewer, USERS.deal]) {
+      const got = await readAs(f, who.externalId, made.id);
+      expect([got.positionsHeld, got.positionsReadable], who.externalId).toEqual([
+        outside.length,
+        outside.length,
+      ]);
+      const row = weeklyIssueList
+        .parse((await send(f, who.externalId, 'GET', ISSUES)).json)
+        .items.find((i) => i.id === made.id);
+      expect(row?.positionsReadable, who.externalId).toBe(outside.length);
+      expect(row, who.externalId).not.toHaveProperty('positionsOnRecord');
+    }
+    // Inside the wall: the issue made outside it holds one position fewer than they can read.
+    for (const who of [USERS.all, USERS.dealWall, USERS.head]) {
+      const got = await readAs(f, who.externalId, made.id);
+      expect(shared(got), who.externalId).toEqual(shared(made));
+      expect([got.positionsHeld, got.positionsReadable], who.externalId).toEqual([
+        outside.length,
+        onRecord.length,
+      ]);
+    }
+    // An issue made inside the wall holds every position, and tells its readers it holds them all.
+    const inside = issued(await issue(f, USERS.all.externalId));
+    for (const who of [USERS.all, USERS.dealWall, USERS.head]) {
+      const got = await readAs(f, who.externalId, inside.id);
+      expect([got.positionsHeld, got.positionsReadable], who.externalId).toEqual([
+        onRecord.length,
+        onRecord.length,
+      ]);
+    }
   });
 
   it('a second issue of the date is a new version; the list is newest first and the first is as it was', async () => {
@@ -486,10 +534,9 @@ describe('weekly issues in the preview', () => {
       expect(await listed(f, who.externalId)).toEqual([]);
       expect((await send(f, who.externalId, 'GET', LIVE)).status).toBe(200);
     }
-    // A wall member reads it, whatever their role.
-    expect(
-      weeklyIssueDetail.parse((await read(f, USERS.dealWall.externalId, inside.id)).json),
-    ).toEqual(inside);
+    // A wall member reads it, whatever their role, and is told it holds all they can read.
+    expect(inside.positionsReadable).toBe(onRecord.length);
+    expect(await readAs(f, USERS.dealWall.externalId, inside.id)).toEqual(inside);
     expect(await listed(f, USERS.dealWall.externalId)).toEqual([inside.id]);
     // Versions count every issue of the date, read or not.
     expect(issued(await issue(f, USERS.ops.externalId)).version).toBe(2);
@@ -512,7 +559,7 @@ describe('weekly issues in the preview', () => {
     }
     expect((await send(f, USERS.viewer.externalId, 'GET', LIVE)).status).toBe(200);
     for (const who of [USERS.ops2, USERS.deal, USERS.head]) {
-      expect(weeklyIssueDetail.parse((await read(f, who.externalId, kept.id)).json)).toEqual(kept);
+      expect(shared(await readAs(f, who.externalId, kept.id))).toEqual(shared(kept));
       expect(await listed(f, who.externalId)).toEqual([kept.id]);
       expect((await fileOf(f, who.externalId, filePath(kept.id, 'pdf'))).status).toBe(200);
     }
@@ -541,7 +588,7 @@ describe('weekly issues in the preview', () => {
       expect((await send(f, who.externalId, 'GET', LIVE)).status).toBe(200);
     }
     for (const who of [USERS.ops2, USERS.dealWall, USERS.head, USERS.all]) {
-      expect(weeklyIssueDetail.parse((await read(f, who.externalId, kept.id)).json)).toEqual(kept);
+      expect(shared(await readAs(f, who.externalId, kept.id))).toEqual(shared(kept));
       expect(await listed(f, who.externalId)).toEqual([kept.id]);
     }
   });
@@ -580,9 +627,7 @@ describe('weekly issues in the preview', () => {
       for (const format of ['xlsx', 'pdf'])
         expect((await fileOf(f, who.externalId, filePath(kept.id, format))).status).toBe(404);
     }
-    expect(weeklyIssueDetail.parse((await read(f, USERS.head.externalId, kept.id)).json)).toEqual(
-      kept,
-    );
+    expect(shared(await readAs(f, USERS.head.externalId, kept.id))).toEqual(shared(kept));
     expect(await listed(f, USERS.head.externalId)).toEqual([kept.id]);
     // An issue by a reader outside the sponsor's wall names no sponsor, and they all read it.
     const unnamed = issued(await issue(f, USERS.ops.externalId));
@@ -631,7 +676,6 @@ describe('weekly issues in the preview', () => {
       version: 1,
       contentHash: 'ab12'.repeat(16),
       positionsHeld: outside.length,
-      positionsOnRecord: onRecord.length,
       issuedBy: USERS.ops.displayName,
       issuedAt: NOW,
       files: [],
@@ -642,6 +686,7 @@ describe('weekly issues in the preview', () => {
       const got = weeklyIssueDetail.parse((await read(f, who.externalId, kept.id)).json);
       expect(got.report).toEqual(before);
       expect(got.report.pipeline).toBeUndefined();
+      expect(got.positionsReadable).toBe(outside.length);
     }
   });
 
@@ -667,7 +712,7 @@ describe('weekly issues in the preview', () => {
     ]);
   });
 
-  it('an unknown issue is not found, and an issue is recorded in the activity with no content', async () => {
+  it('an unknown issue is not found, and an issue is recorded in the activity with no content and no count', async () => {
     const { f, state } = session();
     const ops = USERS.ops.externalId;
     expect((await read(f, ops, '00000000-0000-4000-8000-00000000abcd')).status).toBe(404);
@@ -680,14 +725,13 @@ describe('weekly issues in the preview', () => {
       actorId: USERS.ops.userId,
       from: 'NotIssued',
       to: 'Issued',
-      details: {
-        asOf: AS_OF,
-        version: 1,
-        contentHash: first.contentHash,
-        positionsHeld: first.positionsHeld,
-        positionsOnRecord: first.positionsOnRecord,
-        files: 2,
-      },
+    });
+    // As the API's event: a count would say what a wall hides from a reader of the activity.
+    expect(state.audit[0]?.details).toEqual({
+      asOf: AS_OF,
+      version: 1,
+      contentHash: first.contentHash,
+      files: 2,
     });
   });
 

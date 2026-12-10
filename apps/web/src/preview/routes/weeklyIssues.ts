@@ -19,12 +19,18 @@ import {
   issueLockOf,
   parseWeeklyWords,
   positionsHeld,
+  positionsReadableOf,
   weeklyFileRenderer,
   weeklyNotesOf,
   weeklyReportOf,
   weeklyTemplatesOf,
 } from '@pb/report-engine';
-import type { WeeklyFileRenderer, WeeklyNotes, WeeklyWords } from '@pb/report-engine';
+import type {
+  ReadablePosition,
+  WeeklyFileRenderer,
+  WeeklyNotes,
+  WeeklyWords,
+} from '@pb/report-engine';
 import definitions from '../../../../../config/definitions.json';
 import { attempt, disclosureCiter, weeklyIssueMachine } from '@pb/workflows';
 import { sha256Hex, subtleCrypto } from '../hash.js';
@@ -47,8 +53,10 @@ import { libraryVersions } from './disclosures.js';
  * reads here is their own recorded GET /api/v1/reports/weekly, which the API assembled for
  * them; an issue freezes that recording through the engine's content builder, hashes the
  * canonical JSON of the contracts and goes through the machine, so content, hash and refusals
- * are the API's. The count on record is the book's, which is the system actor's view. Nothing
- * is recorded: an issue lives in the session. A reader who cannot open every position an issue
+ * are the API's. Each reader is told how many of the positions they can read on the as-of date
+ * an issue holds, counted by the API's rule (positionsReadableOf) from the positions their own
+ * recordings open, and nothing says how many are on record (decision 0031, D29 as amended;
+ * SEC-5.3). Nothing is recorded: an issue lives in the session. A reader who cannot open every position an issue
  * lists gets 404, by the rule the other simulated routes ask a wall with (canOpen), and so does
  * a reader whose role does not read the pipeline (a platform admin, SEC-5.4) or whose own
  * pipeline does not name every deal or every sponsor it lists (dealsVisible, sponsorsVisible).
@@ -110,22 +118,46 @@ async function renderFiles(sim: Omit<SimWeeklyIssue, 'files'>): Promise<SimRepor
   return files;
 }
 
-const summaryOf = (sim: SimWeeklyIssue): WeeklyIssueSummary => ({
+/**
+ * The positions the credential reads, by number and the dates held, as the API reads them under
+ * the reader's row-level security: the book's whose recorded detail opens for them (canOpen, so
+ * a wall hides what it hid) and those a simulated close created that they read.
+ */
+function readablePositions(ctx: SimContext, credential: string): ReadablePosition[] {
+  const book = (ctx.book?.investments ?? []).filter((i) => canOpen(ctx, credential, i.id));
+  const created = [...ctx.state.investments.values()]
+    .map((c) => c.detail)
+    .filter((d) => canOpen(ctx, credential, d.id));
+  return [...book, ...created].map((i) => ({
+    ref: i.investmentNumber,
+    entryDate: i.entryDate,
+    exitDate: i.exitDate,
+  }));
+}
+
+/** An issue as the credential reads it: the count of the positions they can read is their own. */
+const summaryOf = (
+  sim: SimWeeklyIssue,
+  readable: readonly ReadablePosition[],
+): WeeklyIssueSummary => ({
   id: sim.id,
   asOf: sim.asOf,
   periodEnd: sim.periodEnd,
   version: sim.version,
   contentHash: sim.contentHash,
   positionsHeld: sim.positionsHeld,
-  positionsOnRecord: sim.positionsOnRecord,
+  positionsReadable: positionsReadableOf(sim.content, readable).readable,
   issuedBy: sim.issuedBy,
   issuedAt: sim.issuedAt,
   // The files as the API lists them: never their bytes.
   files: sim.files.map(({ body: _body, ...listed }) => listed),
 });
 
-const detailOf = (sim: SimWeeklyIssue): WeeklyIssueDetail => ({
-  ...summaryOf(sim),
+const detailOf = (
+  sim: SimWeeklyIssue,
+  readable: readonly ReadablePosition[],
+): WeeklyIssueDetail => ({
+  ...summaryOf(sim, readable),
   report: weeklyReportOf(sim.content),
 });
 
@@ -263,10 +295,6 @@ export const issueWeeklyReportRoute = defineSimRoute({
       version: Math.max(0, ...issues.map((i) => i.version)) + 1,
       contentHash,
       positionsHeld: positionsHeld(content),
-      // The book is the system actor's view: every position held on the date, walled or not.
-      positionsOnRecord: book.investments.filter(
-        (i) => i.entryDate <= asOf && (i.exitDate === null || i.exitDate > asOf),
-      ).length,
       issuedBy: req.actor.displayName,
       issuedAt: ctx.env.now(),
       content,
@@ -289,17 +317,18 @@ export const issueWeeklyReportRoute = defineSimRoute({
       reason: null,
       from: 'NotIssued',
       to: step.to,
+      // As the API's event: no count of positions, which would say what a wall hides.
       details: {
         asOf,
         version: sim.version,
         contentHash,
-        positionsHeld: sim.positionsHeld,
-        positionsOnRecord: sim.positionsOnRecord,
         // The session's activity holds flat values: the count, where the API lists each file.
         files: files.length,
       },
     });
-    return jsonResponse(201, detailOf(sim), { simulated: true });
+    return jsonResponse(201, detailOf(sim, readablePositions(ctx, req.credential)), {
+      simulated: true,
+    });
   },
 });
 
@@ -311,11 +340,12 @@ export const weeklyIssuesRoute = defineSimRoute({
   body: null,
   handle: async (req, ctx) => {
     await openWeekly(ctx);
+    const readable = readablePositions(ctx, req.credential);
     const list: WeeklyIssueList = {
       items: [...ctx.state.weeklyIssues.values()]
         .filter((sim) => issueVisible(ctx, req.credential, req.actor.roles, sim))
         .sort((a, b) => (a.asOf === b.asOf ? b.version - a.version : a.asOf < b.asOf ? 1 : -1))
-        .map(summaryOf),
+        .map((sim) => summaryOf(sim, readable)),
     };
     return jsonResponse(200, list, { simulated: true });
   },
@@ -332,7 +362,9 @@ export const weeklyIssueRoute = defineSimRoute({
     const sim = ctx.state.weeklyIssues.get(req.params.id ?? '');
     if (sim === undefined || !issueVisible(ctx, req.credential, req.actor.roles, sim))
       return problem(404, 'not-found', NOT_FOUND, { instance: req.url.pathname, simulated: true });
-    return jsonResponse(200, detailOf(sim), { simulated: true });
+    return jsonResponse(200, detailOf(sim, readablePositions(ctx, req.credential)), {
+      simulated: true,
+    });
   },
 });
 

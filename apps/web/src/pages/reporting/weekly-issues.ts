@@ -5,6 +5,7 @@ import type { WeeklyIssueBody, WeeklyIssueDetail } from '@pb/contracts';
 import { api } from '../../api/client.js';
 import { invalidate, post } from '../../app/mutations.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
+import { formatDate } from '../../lib/format.js';
 
 /** The issued weekly reports (docs/04 M12, decision 0031 D29): the reads and the one write. */
 const BASE = '/api/v1/reports/weekly/issues';
@@ -42,12 +43,53 @@ export function useIssueWeeklyReport(): UseMutationResult<
   });
 }
 
-/** "3 of the 5 positions on record", or "all 5 positions on record" when nothing is left out. */
-export function positionsSentence(issue: {
+/**
+ * What an issue tells its reader of the positions it holds: how many it holds, and of how many
+ * they can read on its as-of date, counted for them when they read it. Nothing says how many are
+ * on record, so no reader learns of a position a wall keeps from them (decision 0031, D29 as
+ * amended; SEC-5.3). The words below are the product's and the preview's alike.
+ */
+interface Counted {
   positionsHeld: number;
-  positionsOnRecord: number;
-}): string {
-  return issue.positionsHeld === issue.positionsOnRecord
-    ? `all ${issue.positionsOnRecord} positions on record`
-    : `${issue.positionsHeld} of the ${issue.positionsOnRecord} positions on record`;
+  positionsReadable: number;
+}
+
+/** "all 15 positions you can read", "15 of the 16 positions you can read", "no positions". */
+export function positionsWords({
+  positionsHeld: held,
+  positionsReadable: readable,
+}: Counted): string {
+  if (readable === 0) return 'no positions';
+  if (held === readable)
+    return readable === 1
+      ? 'the one position you can read'
+      : `all ${readable} positions you can read`;
+  if (readable === 1) return 'not the one position you can read';
+  if (held === 0) return `none of the ${readable} positions you can read`;
+  return `${held} of the ${readable} positions you can read`;
+}
+
+/** The list's cell: "All 15 you can read", "15 of the 16 you can read", "None". */
+export function positionsCell({
+  positionsHeld: held,
+  positionsReadable: readable,
+}: Counted): string {
+  if (readable === 0) return 'None';
+  if (held === readable)
+    return readable === 1 ? 'The one you can read' : `All ${readable} you can read`;
+  if (readable === 1) return 'Not the one you can read';
+  if (held === 0) return `None of the ${readable} you can read`;
+  return `${held} of the ${readable} you can read`;
+}
+
+/**
+ * The sentence of an issue's page: "It holds all 15 positions you can read as of Jun 30, 2025."
+ * When it holds fewer than its reader can read, it says why: an issue holds what its issuer could
+ * read, which a reader inside a wall the issuer was outside of can read more of.
+ */
+export function positionsSentence(issue: Counted & { asOf: string }): string {
+  const holds = `It holds ${positionsWords(issue)} as of ${formatDate(issue.asOf)}.`;
+  return issue.positionsHeld < issue.positionsReadable
+    ? `${holds} An issue holds the positions its issuer could read when it was issued.`
+    : holds;
 }

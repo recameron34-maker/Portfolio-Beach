@@ -36,8 +36,10 @@ const ISSUES = `${LIVE}/issues`;
 /**
  * The weekly issue (docs/04 M12, docs/18 section 23, decision 0031 D29). Operations issue the
  * weekly report: the issue is the report as its issuer read it, with its hash, and never
- * changes. It says how many positions it holds of how many are on record, and is read by
- * whoever reads every position in it; anyone else gets 404 and still has the live page.
+ * changes. It is read by whoever reads every position in it; anyone else gets 404 and still has
+ * the live page. It tells each reader how many of the positions they can read on its as-of date
+ * it holds, counted under their own row-level security when they read it, and nothing says how
+ * many are on record (D29 as amended, SEC-5.3).
  */
 describe('weekly issues', () => {
   let h: Harness;
@@ -82,6 +84,28 @@ describe('weekly issues', () => {
   });
   const count = async (statement: string, params: unknown[] = []): Promise<number> =>
     (await h.runtime.db.query<{ n: number }>(statement, params))[0]?.n ?? -1;
+  /** Every position held on a date, walled or not, as the database's owner counts them. */
+  const onRecord = (asOf: string): Promise<number> =>
+    count(
+      'select count(*)::int as n from core.investment where entry_date <= $1 and (exit_date is null or exit_date > $1)',
+      [asOf],
+    );
+  /** How many positions held on a date a reader reads: their own live page, under their walls. */
+  const liveHeld = async (who: string, asOf: string): Promise<number> =>
+    weeklyReport
+      .parse((await get(who, `${LIVE}?asOf=${asOf}`).expect(200)).body)
+      .positions.filter((p) => p.held).length;
+  /** An issue as every reader of it reads it alike: all but the count, which is each reader's. */
+  const shared = ({ positionsReadable: _count, ...rest }: WeeklyIssueDetail) => rest;
+  /** The issue as one reader reads it, and their count checked against their own live page. */
+  const readAs = async (who: string, id: string): Promise<WeeklyIssueDetail> => {
+    const answer = await get(who, `${ISSUES}/${id}`);
+    expect(answer.status, who).toBe(200);
+    const read = weeklyIssueDetail.parse(answer.body);
+    expect(read.positionsReadable, who).toBe(await liveHeld(who, read.asOf));
+    expect(read.positionsReadable, who).toBeGreaterThanOrEqual(read.positionsHeld);
+    return read;
+  };
 
   beforeAll(async () => {
     h = await startHarness();
@@ -124,17 +148,23 @@ describe('weekly issues', () => {
     expect(again).toEqual(first);
   });
 
-  it('says how many positions it holds of how many on record', async () => {
-    const onRecord = await count(
-      'select count(*)::int as n from core.investment where entry_date <= $1 and (exit_date is null or exit_date > $1)',
-      [first.asOf],
-    );
+  it('tells its issuer it holds all the positions they can read, and nothing of a position they cannot (D29 as amended, SEC-5.3)', async () => {
     const held = first.report.positions.filter((p) => p.held).length;
     expect(first.positionsHeld).toBe(held);
     expect(first.positionsHeld).toBe(first.report.summary.activeInvestments);
-    expect(first.positionsOnRecord).toBe(onRecord);
-    // The seed walls a position operations do not read: the issue holds fewer than are on record.
-    expect(first.positionsHeld).toBeLessThan(first.positionsOnRecord);
+    expect(first.positionsReadable).toBe(first.positionsHeld);
+    // The seed walls a position operations do not read: more are on record than they are told of.
+    const all = await onRecord(first.asOf);
+    expect(all).toBe(first.positionsHeld + 1);
+    // No field of the answer, of the issue or of a row of the list, carries the count on record.
+    expect(first).not.toHaveProperty('positionsOnRecord');
+    const { report: _report, files: _files, ...fields } = first;
+    expect(Object.values(fields)).not.toContain(all);
+    const row = weeklyIssueList
+      .parse((await get('ops.one', ISSUES).expect(200)).body)
+      .items.find((i) => i.id === first.id);
+    expect(row).toMatchObject({ positionsHeld: held, positionsReadable: held });
+    expect(row).not.toHaveProperty('positionsOnRecord');
     // Every position the report names is listed: its movers, its stale marks, its notices.
     const refs = new Set(first.report.positions.map((p) => p.ref));
     for (const named of [
@@ -185,7 +215,7 @@ describe('weekly issues', () => {
     await issue('ops.one', { asOf: first.asOf, note: 'extra' }).expect(400);
   });
 
-  it('writes one audit event with the version, the hash and the counts, and no content', async () => {
+  it('writes one audit event with the version and the hash, and no count and no content (D29 as amended)', async () => {
     const events = await h.runtime.db.query<{ details: Record<string, unknown>; actor_id: string }>(
       "select details, actor_id from audit.event where action = 'weekly_report.issue' and entity_id = $1",
       [first.id],
@@ -197,8 +227,7 @@ describe('weekly issues', () => {
       asOf: first.asOf,
       version: 1,
       contentHash: first.contentHash,
-      positionsHeld: first.positionsHeld,
-      positionsOnRecord: first.positionsOnRecord,
+      // No count: an auditor reads every event, and a count would say what a wall hides.
       state: { before: 'NotIssued', after: 'Issued' },
       // The files made at the issue, by template: never what they hold.
       files: first.files.map((f) => ({
@@ -377,6 +406,7 @@ describe('weekly issues', () => {
     expect(fields.get('Positions held')).toBe(String(first.positionsHeld));
     // Version 3 prints no count of the positions on record (decision 0031, D29 as amended).
     expect(fields.has('Positions on record')).toBe(false);
+    expect([...fields.values()]).not.toContain(String(await onRecord(first.asOf)));
     expect(fields.get('Content hash (SHA-256)')).toBe(first.contentHash);
     // An IRR that is not meaningful reads the page's word, never the placeholder of a missing one.
     const shownIrr =
@@ -535,15 +565,88 @@ describe('weekly issues', () => {
 
     it('a reader entitled to the client, or who reads every client, reads the issue and its files', async () => {
       for (const who of ['ir.two', 'audit.one', 'deal.one']) {
-        const read = weeklyIssueDetail.parse(
-          (await get(who, `${ISSUES}/${kept.id}`).expect(200)).body,
-        );
-        expect(read, who).toEqual(kept);
+        const read = await readAs(who, kept.id);
+        expect(shared(read), who).toEqual(shared(kept));
         for (const file of kept.files) {
           const res = await download(who, kept.id, file.format).expect(200);
           expect(sha256(res.body as Buffer), who).toBe(file.sha256);
         }
       }
+    });
+  });
+
+  describe("a reader's count follows the seeded wall on a position (decision 0031, D29 as amended, SEC-5.3)", () => {
+    // A date of its own, so the versions of the other dates stand as the tests around count them,
+    // and more than the notice window after the separate account's notice planted above.
+    const AS_OF = '2025-06-24';
+    // Outside the wall: they read every position but the walled one, and every client, so a
+    // notice read through a commitment in the issue's window is theirs too.
+    const OUTSIDE = ['ops.one', 'audit.one', 'deal.one'];
+    // The seeded wall's members, and the second operator put on it for this issue.
+    const INSIDE = ['ops.two', 'deal.three', 'head.one'];
+    let offWall: WeeklyIssueDetail;
+    let onWall: WeeklyIssueDetail;
+    let member: [string, string] = ['', ''];
+    beforeAll(async () => {
+      const wall = h.dataset.walls[0];
+      const issuer = h.dataset.users.find((u) => u.externalId === 'ops.two');
+      if (wall === undefined || issuer === undefined) throw new Error('the seed holds no wall');
+      // An issue made outside the wall first; then the second operator joins the wall and issues.
+      offWall = weeklyIssueDetail.parse((await issue('ops.one', { asOf: AS_OF }).expect(201)).body);
+      // Written as the database owner: walls have no route in the prototype.
+      member = [wall.id, issuer.id];
+      await h.runtime.db.query(
+        'insert into core.wall_member (wall_id, user_id) values ($1, $2)',
+        member,
+      );
+      onWall = weeklyIssueDetail.parse((await issue('ops.two', { asOf: AS_OF }).expect(201)).body);
+    });
+    afterAll(async () => {
+      await h.runtime.db.query(
+        'delete from core.wall_member where wall_id = $1 and user_id = $2',
+        member,
+      );
+    });
+
+    it('an issue made outside the wall holds one position fewer than a member of the wall can read, and a member is told so', async () => {
+      const all = await onRecord(AS_OF);
+      expect(offWall.positionsHeld).toBe(all - 1);
+      expect(offWall.positionsReadable).toBe(offWall.positionsHeld);
+      for (const who of INSIDE) {
+        const read = await readAs(who, offWall.id);
+        expect(shared(read), who).toEqual(shared(offWall));
+        expect([read.positionsHeld, read.positionsReadable], who).toEqual([all - 1, all]);
+      }
+      // Outside the wall each reader is told it holds all they can read, and nothing more.
+      for (const who of OUTSIDE) {
+        const read = await readAs(who, offWall.id);
+        expect([read.positionsHeld, read.positionsReadable], who).toEqual([all - 1, all - 1]);
+        expect(read).not.toHaveProperty('positionsOnRecord');
+      }
+    });
+
+    it('an issue made inside the wall holds every position, is read by the wall alone, and tells its readers it holds all of theirs', async () => {
+      const all = await onRecord(AS_OF);
+      expect(onWall.version).toBe(offWall.version + 1);
+      expect([onWall.positionsHeld, onWall.positionsReadable]).toEqual([all, all]);
+      for (const who of INSIDE) {
+        const read = await readAs(who, onWall.id);
+        expect(shared(read), who).toEqual(shared(onWall));
+        expect(read.positionsReadable, who).toBe(all);
+      }
+      for (const who of OUTSIDE) {
+        await get(who, `${ISSUES}/${onWall.id}`).expect(404);
+        expect(await listed(who), who).not.toContain(onWall.id);
+      }
+      // Its audit event says no more of it than the one made outside the wall.
+      const events = await h.runtime.db.query<{ details: Record<string, unknown> }>(
+        "select details from audit.event where action = 'weekly_report.issue' and entity_id = any($1::uuid[]) order by id",
+        [[offWall.id, onWall.id]],
+      );
+      expect(events.map((e) => Object.keys(e.details).sort())).toEqual([
+        ['asOf', 'contentHash', 'files', 'state', 'version'],
+        ['asOf', 'contentHash', 'files', 'state', 'version'],
+      ]);
     });
   });
 
@@ -623,10 +726,8 @@ describe('weekly issues', () => {
 
     it('a member of a wall of the deal reads the issue and both files, whatever their role', async () => {
       for (const who of INSIDE) {
-        const read = weeklyIssueDetail.parse(
-          (await get(who, `${ISSUES}/${kept.id}`).expect(200)).body,
-        );
-        expect(read, who).toEqual(kept);
+        const read = await readAs(who, kept.id);
+        expect(shared(read), who).toEqual(shared(kept));
         expect(await listed(who), who).toContain(kept.id);
         for (const file of kept.files) {
           const res = await download(who, kept.id, file.format).expect(200);
@@ -813,20 +914,22 @@ describe('weekly issues', () => {
     it('a reader inside the wall reads the issue as it was issued, whatever the live page shows now', async () => {
       // The seeded wall's members: a deal team member and the approver.
       for (const who of ['deal.three', 'head.one']) {
-        const read = weeklyIssueDetail.parse(
-          (await get(who, `${ISSUES}/${first.id}`).expect(200)).body,
-        );
-        expect(read, who).toEqual(first);
+        const read = await readAs(who, first.id);
+        expect(shared(read), who).toEqual(shared(first));
+        // Both walled positions are theirs: the issue holds fewer than they can read.
+        expect(read.positionsReadable, who).toBe(first.positionsHeld + 1);
         expect(await listed(who), who).toContain(first.id);
       }
     });
 
-    it('the next issue of the date holds one position fewer, of the same number on record', async () => {
+    it('the next issue of the date holds one position fewer, and tells each reader how many of theirs it holds', async () => {
       const next = weeklyIssueDetail.parse((await issue('ops.one').expect(201)).body);
       // The system actor numbers versions over every issue of the date, read or not.
       expect(next.version).toBe(3);
       expect(next.positionsHeld).toBe(first.positionsHeld - 1);
-      expect(next.positionsOnRecord).toBe(first.positionsOnRecord);
+      expect(next.positionsReadable).toBe(next.positionsHeld);
+      for (const who of ['deal.three', 'head.one'])
+        expect((await readAs(who, next.id)).positionsReadable, who).toBe(next.positionsHeld + 2);
     });
   });
 });

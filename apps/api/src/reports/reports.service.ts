@@ -32,12 +32,18 @@ import {
   buildWeeklySchedule,
   issueLockOf,
   positionsHeld,
+  positionsReadableOf,
   rankMovers,
   weeklyIrrFootnotes,
   weeklyReportOf,
   weeklyTemplatesOf,
 } from '@pb/report-engine';
-import type { PipelineMove, WeeklyFileRenderer, WeeklyNotes } from '@pb/report-engine';
+import type {
+  PipelineMove,
+  ReadablePosition,
+  WeeklyFileRenderer,
+  WeeklyNotes,
+} from '@pb/report-engine';
 import { attempt, dealStageMachine, isLiveStage, weeklyIssueMachine } from '@pb/workflows';
 import { DUE_ORDER, buildNoticeRows } from '../capital/notices.js';
 import { fmtDate } from '../common/dates.js';
@@ -60,7 +66,7 @@ import {
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import { NOT_VISIBLE, instantOf, loadOpportunities, stageOf } from '../pipeline/rows.js';
-import { heldOn, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import { heldOn, loadInvestmentRows, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 import { latestLockedValuation, pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import { compareDecimalDesc, compareText } from '../common/order.js';
 import { fmtMoneyM, fmtMoic, fmtPct, fmtSignedPct, plural, joinList } from '../common/format.js';
@@ -337,9 +343,11 @@ export class ReportsService {
 
   /**
    * Issues the report (docs/18 section 23): the report as the issuer reads it for the date, its
-   * positions as the lines of the content, the content's hash, and how many positions it holds
-   * of those on record. The count on record and the next version of the date are read by the
-   * system actor, which reads every position and every issue; one number of each comes back.
+   * positions as the lines of the content, the content's hash, and how many positions it holds.
+   * The count on record and the next version of the date are read by the system actor, which
+   * reads every position and every issue; one number of each comes back. The count on record is
+   * kept with the issue and answered to no one, nor audited: each reader is told how many of the
+   * positions they can read it holds (decision 0031, D29 as amended; SEC-5.3).
    */
   async issue(principal: Principal, requestId: string, asOf: string): Promise<WeeklyIssueDetail> {
     const step = attempt(weeklyIssueMachine, 'NotIssued', 'issue', {
@@ -402,15 +410,20 @@ export class ReportsService {
             asOf,
             version,
             contentHash,
-            positionsHeld: held,
-            positionsOnRecord: onRecord,
+            // No count: an auditor reads every event, and a count of an issue's positions says
+            // what a wall hides from them (decision 0031, D29 as amended; SEC-5.3).
             state: { before: 'NotIssued', after: step.to },
             files,
           },
         });
         this.logger.info({ event: 'weekly.issued', version }, 'weekly report issued');
         return {
-          ...this.summaryOf(kept, principal.displayName, await this.filesOf(tx, [kept.id])),
+          ...this.summaryOf(
+            kept,
+            principal.displayName,
+            await this.filesOf(tx, [kept.id]),
+            await this.readablePositions(tx),
+          ),
           report: weeklyReportOf(content),
         };
       });
@@ -444,7 +457,8 @@ export class ReportsService {
         tx,
         rows.map((r) => r.row.id),
       );
-      return { items: rows.map((r) => this.summaryOf(r.row, r.issuedBy, files)) };
+      const readable = rows.length === 0 ? [] : await this.readablePositions(tx);
+      return { items: rows.map((r) => this.summaryOf(r.row, r.issuedBy, files, readable)) };
     });
   }
 
@@ -456,7 +470,12 @@ export class ReportsService {
       if (found === undefined) throw new ProblemError(404, 'not-found', ISSUE_NOT_FOUND);
       const content = weeklyIssueContent.parse(found.row.content);
       return {
-        ...this.summaryOf(found.row, found.issuedBy, await this.filesOf(tx, [id])),
+        ...this.summaryOf(
+          found.row,
+          found.issuedBy,
+          await this.filesOf(tx, [id]),
+          await this.readablePositions(tx),
+        ),
         report: weeklyReportOf(content),
       };
     });
@@ -624,11 +643,31 @@ export class ReportsService {
       .$dynamic();
   }
 
+  /**
+   * The positions the caller reads, under their own row-level security (the walls on a position,
+   * its sponsor and its vehicle, SEC-5.3), by number and the dates held: what each issue's count
+   * for them is counted from. One read serves every issue a request answers.
+   */
+  private async readablePositions(tx: Tx): Promise<ReadablePosition[]> {
+    return (await loadInvestmentRows(tx)).map((r) => ({
+      ref: r.investmentNumber,
+      entryDate: r.entryDate,
+      exitDate: r.exitDate,
+    }));
+  }
+
+  /**
+   * An issue as the caller reads it: how many positions it holds, and of how many they can read
+   * on its as-of date, counted by the one rule of @pb/report-engine (decision 0031, D29 as
+   * amended). The count kept with the issue is never answered.
+   */
   private summaryOf(
     row: IssueRecord,
     issuedBy: string,
     files: ReadonlyMap<string, ReportFile[]>,
+    readable: readonly ReadablePosition[],
   ): WeeklyIssueSummary {
+    const counted = positionsReadableOf(weeklyIssueContent.parse(row.content), readable);
     return {
       id: row.id,
       asOf: row.asOf,
@@ -636,7 +675,7 @@ export class ReportsService {
       version: row.version,
       contentHash: row.contentHash,
       positionsHeld: row.positionsHeld,
-      positionsOnRecord: row.positionsOnRecord,
+      positionsReadable: counted.readable,
       issuedBy,
       issuedAt: row.issuedAt.toISOString(),
       files: files.get(row.id) ?? [],

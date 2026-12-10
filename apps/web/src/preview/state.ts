@@ -699,7 +699,7 @@ export interface SimSuggestion {
  * when it was issued (rpt.report_file, decision 0031 D29), each with its bytes, held as a
  * package's are.
  */
-export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files'> & {
+export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files' | 'positionsReadable'> & {
   content: WeeklyIssueContent;
   files: SimReportFile[];
 };
