@@ -30,7 +30,7 @@ import {
   buildPackageContent,
   fileLockOf,
   fileRefusalOf,
-  parsePackageNotes,
+  packageNoteCiter,
   plannedPackageFiles,
   qaPassed,
   reviewLockOf,
@@ -40,7 +40,6 @@ import type {
   FileLock,
   PackageFilesRenderer,
   PackageFilesResult,
-  PackageNotes,
   QaFinding,
 } from '@pb/report-engine';
 import {
@@ -51,7 +50,7 @@ import {
   packageStepIsInvestorRelations,
   reportingPackageMachine,
 } from '@pb/workflows';
-import { configDecimal, configError, configInteger } from '../common/definitions.js';
+import { configDecimal, configInteger } from '../common/definitions.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
 import {
@@ -63,6 +62,7 @@ import {
 } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
+import { confirmCitedNotes, libraryCiter, noteRefusalProblem } from '../disclosures/library.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 
 /*
@@ -106,7 +106,7 @@ const EXPLANATION_NOT_HELD = 'An explanation names a position the package does n
 interface Definitions {
   rollForwardToleranceUsd?: unknown;
   priorYearPeriodEndToleranceDays?: unknown;
-  reporting?: { weeklyMoversCount?: unknown; packageNotes?: unknown };
+  reporting?: { weeklyMoversCount?: unknown };
   [key: string]: unknown;
 }
 
@@ -477,6 +477,15 @@ export class PackagesService {
       }
 
       if (body.command === 'approve') {
+        // The library judged again in this transaction (decision 0031 D25): a note that is no
+        // longer the version in effect at the period end refuses the approval by name (422),
+        // and the package stays In review with no file.
+        await confirmCitedNotes(
+          tx,
+          reportPackageContent.parse(locked.content),
+          this.templates,
+          locked.basis,
+        );
         // The canonical JSON of @pb/contracts (sorted keys, no spaces): the same text the static
         // preview hashes, so a hash taken on one side verifies on the other.
         const contentHash = createHash('sha256')
@@ -735,18 +744,6 @@ export class PackagesService {
   }
 
   /**
-   * The sentence of each note a package may cite (`reporting.packageNotes`, decision 0031 D7),
-   * read when a package is generated. A block that cannot be read is a 500 naming the key.
-   */
-  private packageNotes(): PackageNotes {
-    try {
-      return parsePackageNotes(this.definitions.reporting?.packageNotes);
-    } catch {
-      throw configError('reporting.packageNotes');
-    }
-  }
-
-  /**
    * Builds the content as the caller reads the book, stores it and runs the QA rules. The
    * findings and the QA outcome are the system step's (docs/18 section 5: qaPass and qaFail are
    * the service's commands), so no person states whether a package passed.
@@ -771,7 +768,8 @@ export class PackagesService {
       this.definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',
     );
-    const notes = this.packageNotes();
+    // The disclosure library, cited at the period end for this package's basis and files.
+    const notes = packageNoteCiter(await libraryCiter(tx), this.templates, locked.basis);
     const kept = { ...(locked.tieOutExplanations as Record<string, string>), ...explanations };
 
     // The client's name as the record holds it today: the content keeps it from here on.
@@ -817,8 +815,9 @@ export class PackagesService {
 
     // What the record says becomes the content by the one rule the static preview also runs
     // (@pb/report-engine): Locked marks only, each for the quarter it reports for, flows to the
-    // as-of date, the shares on record, and the names and the note sentences as they read now.
-    const snapshot = buildPackageContent(
+    // as-of date, the shares on record, the names as they read now and each note as the library
+    // cites it at the period end. A code it cannot cite refuses the generation by name.
+    const snapshot = this.contentOf(
       {
         clientRef: locked.clientId,
         clientName: client.name,
@@ -895,6 +894,15 @@ export class PackagesService {
       await stx.update(pkg).set({ state: step.to }).where(eq(pkg.id, locked.id));
     });
     return { state: step.to, runNo, findings: findings.length, failed };
+  }
+
+  /** buildPackageContent, with a note the library cannot cite refused as a 422 naming its code. */
+  private contentOf(...args: Parameters<typeof buildPackageContent>) {
+    try {
+      return buildPackageContent(...args);
+    } catch (error) {
+      throw noteRefusalProblem(error);
+    }
   }
 
   private findingRow(packageId: string, runNo: number, f: QaFinding): typeof finding.$inferInsert {

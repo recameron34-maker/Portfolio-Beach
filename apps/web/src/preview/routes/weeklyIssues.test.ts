@@ -12,14 +12,20 @@ import {
   issueLockOf,
   parseFileMaxBytes,
   weeklyFileRenderer,
+  weeklyNotesOf,
   weeklyTemplatesOf,
 } from '@pb/report-engine';
 import { readWorkbook } from '@pb/xlsx';
+import { addDays, dateWords } from '@pb/calc';
+import type { DisclosureVersion } from '@pb/contracts';
+import type { WeeklyContentSettings } from '@pb/report-engine';
+import { disclosureCiter } from '@pb/workflows';
+import { disclosureLibraryFixture } from '../test-fixtures.js';
 import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
 import { browserInflateRaw } from '../../lib/inflate.js';
 import { previewReportTemplates } from './reportPackages.js';
-import { OPENING_ISSUE_ID, previewWeeklySettings } from './weeklyIssues.js';
+import { OPENING_ISSUE_ID, previewWeeklyWords } from './weeklyIssues.js';
 import { generateDataset, previewBook } from '@pb/synthetic';
 import { parseBook } from '../book.js';
 import type { PreviewFixtures } from '../fixtures.js';
@@ -307,6 +313,27 @@ const renderAsTheApi = weeklyFileRenderer({
   maxBytes: parseFileMaxBytes(definitions.reporting.fileMaxBytes),
   missing: brand.missingValue,
 });
+/** The library every user's sign-in records, which a session starts from: the reference wording. */
+const REFERENCE: DisclosureVersion[] = disclosureLibraryFixture().codes.flatMap((c) => c.versions);
+/** The recorded library with the weekly classification line ended the day before the book's date. */
+const lineEnded = (): Map<string, DisclosureVersion> =>
+  new Map(
+    REFERENCE.map((v) => [
+      v.id,
+      v.code === 'weekly_classification'
+        ? { ...v, state: 'Retired' as const, effectiveTo: addDays(AS_OF, -1) }
+        : v,
+    ]),
+  );
+/**
+ * What an issue of the book's date reads beside the report, as the issuing route reads it: the
+ * sentence the session's library cites on the date (here the recorded one) and the word config
+ * gives for an IRR that is not meaningful.
+ */
+const previewWeeklySettings = (): WeeklyContentSettings => ({
+  notes: weeklyNotesOf(disclosureCiter(REFERENCE), AS_OF, previewReportTemplates()),
+  words: previewWeeklyWords(),
+});
 const filePath = (id: string, format = 'xlsx'): string => `${ISSUES}/${id}/files/${format}`;
 /** One read of the file route, with the body as bytes. */
 async function fileOf(
@@ -383,6 +410,66 @@ describe('weekly issues in the preview', () => {
       detail: `The preview holds the weekly report of ${AS_OF} only, so only that date can be issued here.`,
     });
     expect((await issue(f, USERS.ops.externalId, { asOf: 'yesterday' })).status).toBe(400);
+    expect(state.weeklyIssues.size).toBe(0);
+  });
+
+  it("an issue cites the sentence the session's library holds in effect on its date, as written and approved in the session", async () => {
+    const { f, state } = session();
+    const ops = USERS.ops.externalId;
+    const first = REFERENCE.find((v) => v.code === 'weekly_classification');
+    if (first === undefined) throw new Error('the recorded library has no weekly classification');
+    // Version 1 ends the day before the date; version 2, written and approved here, starts on it.
+    const second: DisclosureVersion = {
+      ...first,
+      id: 'f2000000-0000-4000-8000-000000000002',
+      version: 2,
+      text: 'Highly Confidential: internal report, prepared for the investment team alone.',
+      effectiveFrom: AS_OF,
+      origin: 'written',
+      writtenBy: { id: USERS.all.userId, name: USERS.all.displayName },
+      approvedBy: { id: USERS.head.userId, name: USERS.head.displayName },
+      approvedAt: NOW,
+    };
+    state.disclosures = lineEnded().set(second.id, second);
+    const live = issuedWeeklyReport.parse((await send(f, ops, 'GET', LIVE)).json);
+    const kept = issued(await issue(f, ops));
+    // The issue's own code, which its content keeps, with the library's words on the date.
+    expect(state.weeklyIssues.get(kept.id)?.content.notes).toEqual([
+      { code: 'classification', text: second.text },
+    ]);
+    const settings = { ...previewWeeklySettings(), notes: { classification: second.text } };
+    expect(kept.contentHash).toBe(
+      await sha256Hex(canonicalJson(buildWeeklyIssueContent(live, settings))),
+    );
+  });
+
+  it('an issue of a date the library has no Approved version in effect on is refused by name, and nothing is kept', async () => {
+    const { f, state } = session();
+    state.disclosures = lineEnded();
+    const refused = await issue(f, USERS.ops.externalId);
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `No Approved version of weekly_classification is in effect on ${dateWords(AS_OF)}, so the weekly report cannot cite it. An approver approves one in the disclosure library first.`,
+    });
+    expect(state.weeklyIssues.size).toBe(0);
+  });
+
+  it('the area opens on no issue when the library cites no sentence on the date, and logs no fault', async () => {
+    const state = createPreviewState();
+    state.disclosures = lineEnded();
+    const f = createPreviewFetch(fixtures(), never, { env: { now: () => NOW }, state, book });
+    const faults: unknown[] = [];
+    const log = console.error;
+    console.error = (...args: unknown[]) => {
+      faults.push(args);
+    };
+    try {
+      expect(await listed(f, USERS.ops.externalId)).toEqual([]);
+    } finally {
+      console.error = log;
+    }
+    expect(faults).toEqual([]);
     expect(state.weeklyIssues.size).toBe(0);
   });
 

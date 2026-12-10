@@ -24,6 +24,8 @@ export const packageState = rpt.enum('package_state', [
 ]);
 export const packageBasis = rpt.enum('package_basis', ['gross', 'net']);
 export const packageLabel = rpt.enum('package_label', ['preliminary', 'final']);
+/** docs/18 section 20. */
+export const disclosureState = rpt.enum('disclosure_state', ['Draft', 'Approved', 'Retired']);
 
 /**
  * One client report for one period and basis (docs/04 M14, migration 0019). Prepared by one
@@ -134,5 +136,31 @@ export const weeklyIssue = rpt.table('weekly_issue', {
   positionsOnRecord: integer('positions_on_record').notNull(),
   issuedBy: uuid('issued_by').notNull(),
   issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+  ...standardColumns,
+});
+
+/**
+ * One version of a sentence a report prints by code (migration 0034, docs/18 section 20,
+ * decision 0031 D25): written as a Draft by investor relations, approved by an approver who did
+ * not write it, retired by an approver with an end date. Its wording never changes; the
+ * reference wording is seeded by the migration, of origin reference with no author. Never
+ * deleted.
+ */
+export const disclosure = rpt.table('disclosure', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  code: text('code').notNull(),
+  version: integer('version').notNull(),
+  text: text('text').notNull(),
+  /** In effect from this day to the end a retirement gives it, both included. */
+  effectiveFrom: date('effective_from').notNull(),
+  effectiveTo: date('effective_to'),
+  /** The reports, bases and formats it may be cited for. */
+  appliesTo: jsonb('applies_to').notNull(),
+  state: disclosureState('state').notNull().default('Draft'),
+  /** reference (seeded by the migration) or written (by investor relations). */
+  origin: text('origin').notNull().default('written'),
+  writtenBy: uuid('written_by'),
+  approvedBy: uuid('approved_by'),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
   ...standardColumns,
 });

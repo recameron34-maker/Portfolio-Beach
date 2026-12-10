@@ -322,11 +322,11 @@ describe('the content of a package: read by version', () => {
     ).toBe(false);
   });
 
-  it('content of version 2 keeps its names and its notes, and no other version is read', () => {
+  it('content of version 2 keeps its names and its notes, and no version it does not know is read', () => {
     const content = reportPackageContent.parse(named);
     expect(content).toEqual(named);
     expect(contentVersionOf(content)).toBe(2);
-    expect(reportPackageContent.safeParse({ ...named, contentVersion: 3 }).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 4 }).success).toBe(false);
     expect(reportPackageContent.safeParse({ ...named, contentVersion: 1 }).success).toBe(false);
     const { sponsor: _sponsor, ...unnamed } = named.names.lines['INV-0007'];
     expect(
@@ -335,6 +335,34 @@ describe('the content of a package: read by version', () => {
         names: { ...named.names, lines: { 'INV-0007': unnamed } },
       }).success,
     ).toBe(false);
+  });
+
+  it('content of version 3 carries the version of the library each note was cited at, and version 2 none', () => {
+    const cited = {
+      ...named,
+      contentVersion: 3,
+      notes: [{ code: 'stale_valuation', version: 2, text: 'Carried at the mark of {markDate}.' }],
+    };
+    const content = reportPackageContent.parse(cited);
+    expect(content).toEqual(cited);
+    expect(contentVersionOf(content)).toBe(3);
+    // A note of version 3 names its version; a note of version 2 never does.
+    const unversioned = { ...cited, notes: named.notes };
+    expect(reportPackageContent.safeParse(unversioned).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...named, notes: cited.notes }).success).toBe(false);
+    expect(
+      reportPackageContent.safeParse({
+        ...cited,
+        notes: [{ ...cited.notes[0], version: 0 }],
+      }).success,
+    ).toBe(false);
+    // The version of a note is part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    expect(text({ ...cited, notes: [{ ...cited.notes[0], version: 3 }] })).not.toBe(text(cited));
+    // Version 2 reads back with no version on its notes, so its hash is the one on record.
+    const [note] = reportPackageContent.parse(named).notes ?? [];
+    expect(note).toEqual(named.notes[0]);
+    expect(note !== undefined && 'version' in note).toBe(false);
   });
 
   it('the canonical text, which the content hash is taken over, changes when a name or the sentence of a note changes', () => {

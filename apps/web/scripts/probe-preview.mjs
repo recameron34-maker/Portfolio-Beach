@@ -4488,6 +4488,102 @@ check(
     (await page.getByTestId('package-correct').count()) === 0,
   oneLine(viewerPackage),
 );
+// ---- The disclosure library (decision 0031, S28): the page lists it, and a version is written,
+// approved and retired in the session by the same rules as the API ----
+const LIBRARY = '/api/v1/disclosures';
+const classificationOf = async (who) =>
+  ((await api(who, 'GET', LIBRARY)).json?.codes ?? []).find((c) => c.code === 'classification')
+    ?.versions ?? [];
+const referenceWording = (await classificationOf(preparer))[0]?.text ?? '';
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/disclosures`);
+const classificationCard = page.getByTestId('disclosure-classification');
+const libraryStatus = page.getByTestId('disclosure-action-status');
+await classificationCard.waitFor();
+await settle();
+check(
+  'disclosures: the library lists each code with its version, origin and wording in full, and the page names only what is still to come',
+  (await page.locator('[data-testid^="disclosure-"][data-testid$="-v1"]').count()) === 6 &&
+    referenceWording !== '' &&
+    (await classificationCard.innerText()).includes(referenceWording) &&
+    (await classificationCard.innerText()).includes('Reference wording') &&
+    (await page.getByTestId('disclosures-to-come').getByRole('listitem').count()) === 1 &&
+    (await page.getByText('Not built yet').count()) === 0 &&
+    (await classificationCard.getByRole('button').count()) === 0,
+  oneLine(await classificationCard.innerText()),
+);
+await page.getByRole('button', { name: 'Write a new version' }).click();
+const writeForm = page.getByTestId('disclosure-write-form');
+await writeForm.getByRole('combobox', { name: 'Code' }).click();
+await page.getByRole('option', { name: 'Classification', exact: true }).click();
+await writeForm
+  .getByRole('textbox', { name: 'Wording' })
+  .fill('Highly Confidential: prepared for the client named in this package, and for no one else.');
+await writeForm.getByLabel('In effect from').fill('2025-01-01');
+await writeForm.getByRole('button', { name: 'Save as a draft' }).click();
+await libraryStatus.filter({ hasText: 'saved as a draft' }).waitFor();
+await settle();
+const writtenRow = page.getByTestId('disclosure-classification-v2');
+check(
+  'disclosures: investor relations write version 2 as a Draft in the session, which a viewer does not read and its author is offered no approval of',
+  (await libraryStatus.innerText()).includes('Version 2 of Classification was saved as a draft') &&
+    (await writtenRow.innerText()).includes('Draft') &&
+    (await writtenRow.innerText()).includes(`Written by ${by(preparer).displayName}`) &&
+    (await classificationCard.getByRole('button').count()) === 0 &&
+    (await classificationOf('viewer.one')).length === 1,
+  oneLine(await writtenRow.innerText()),
+);
+await switchTo('head.one');
+await page.goto(`${origin}/#/reporting/disclosures`);
+await writtenRow.waitFor();
+await settle();
+await classificationCard
+  .getByRole('button', { name: 'Approve version 2 of Classification' })
+  .click();
+await libraryStatus.filter({ hasText: 'Approve:' }).waitFor();
+const refusedFirst = await libraryStatus.innerText();
+await classificationCard
+  .getByRole('button', { name: 'Retire version 1 of Classification' })
+  .click();
+const retireDialog = page.getByRole('dialog', { name: 'Retire version 1 of Classification' });
+const offeredEnd = await retireDialog.getByLabel('Last day in effect').inputValue();
+await retireDialog.getByRole('button', { name: 'Retire version' }).click();
+await libraryStatus.filter({ hasText: 'was retired' }).waitFor();
+const retiredSaid = await libraryStatus.innerText();
+await settle();
+await classificationCard
+  .getByRole('button', { name: 'Approve version 2 of Classification' })
+  .click();
+await libraryStatus.filter({ hasText: 'was approved' }).waitFor();
+const approvedSaid = await libraryStatus.innerText();
+await settle();
+check(
+  'disclosures: the approver is refused in words while version 1 is in effect, retires it on the day the dialog offers and approves version 2, in the session',
+  refusedFirst.includes(
+    'Approve: Blocked by a rule. Version 1 of this code is in effect on a day of this version',
+  ) &&
+    offeredEnd === '2024-12-31' &&
+    retiredSaid.includes(
+      'Version 1 of Classification was retired: its last day in effect is Dec 31, 2024.',
+    ) &&
+    approvedSaid.includes(
+      'Version 2 of Classification was approved: it is in effect from Jan 1, 2025.',
+    ) &&
+    (await writtenRow.innerText()).includes(`Approved by ${by('head.one').displayName}`) &&
+    isDeepStrictEqual(
+      (await classificationOf('head.one')).map((v) => [
+        v.version,
+        v.state,
+        v.effectiveFrom,
+        v.effectiveTo,
+      ]),
+      [
+        [2, 'Approved', '2025-01-01', null],
+        [1, 'Retired', '2000-01-01', '2024-12-31'],
+      ],
+    ),
+  `${oneLine(refusedFirst)}; ${offeredEnd}; ${oneLine(approvedSaid)}`,
+);
 await api('viewer.one', 'POST', '/api/v1/preview/reset');
 const afterReset = (await api(preparer, 'GET', PACKAGES)).json?.items ?? [];
 const openingAgain = await packageOf(preparer, openingId);
@@ -4502,6 +4598,14 @@ check(
     (openingAgain.approvedAt.slice(0, 10) !== openingPackage.approvedAt.slice(0, 10) ||
       openingAgain.files?.[0]?.sha256 === openingFile.sha256),
   `${afterReset.length} listed; ${openingAgain?.contentHash}; file ${openingAgain?.files?.[0]?.sha256}`,
+);
+check(
+  'disclosures: a reset forgets the versions of the session, and the classification line is the reference wording again',
+  isDeepStrictEqual(
+    (await classificationOf(preparer)).map((v) => [v.version, v.state, v.origin, v.text]),
+    [[1, 'Approved', 'reference', referenceWording]],
+  ),
+  JSON.stringify((await classificationOf(preparer)).map((v) => [v.version, v.state])),
 );
 
 check(

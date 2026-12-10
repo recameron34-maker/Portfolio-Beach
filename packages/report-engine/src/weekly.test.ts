@@ -5,7 +5,6 @@ import {
   buildWeeklyIssueContent,
   buildWeeklyPipeline,
   buildWeeklySchedule,
-  parseWeeklyNotes,
   parseWeeklyWords,
   positionsHeld,
   stageOnDate,
@@ -239,26 +238,6 @@ describe('parseWeeklyWords: irr.displayShortPeriodAs of config/definitions.json'
     expect(parseWeeklyWords('NM')).toEqual(WORDS);
     for (const bad of [undefined, 7, '', '  '])
       expect(() => parseWeeklyWords(bad)).toThrow('irr.displayShortPeriodAs');
-  });
-});
-
-describe('parseWeeklyNotes: reporting.weeklyNotes of config/definitions.json', () => {
-  it('reads a sentence for every code, and passes over the comment of the block', () => {
-    expect(parseWeeklyNotes({ _note: 'What the code is for.', ...NOTES })).toEqual(NOTES);
-  });
-
-  it('refuses a missing block, a missing or empty sentence, a code it does not know and a placeholder', () => {
-    expect(() => parseWeeklyNotes(undefined)).toThrow('reporting.weeklyNotes');
-    expect(() => parseWeeklyNotes({})).toThrow('reporting.weeklyNotes.classification');
-    expect(() => parseWeeklyNotes({ classification: '  ' })).toThrow(
-      'reporting.weeklyNotes.classification',
-    );
-    expect(() => parseWeeklyNotes({ ...NOTES, basis_gross: 'Gross of fees.' })).toThrow(
-      'reporting.weeklyNotes.basis_gross',
-    );
-    expect(() => parseWeeklyNotes({ classification: 'Prepared for {name}.' })).toThrow(
-      'reporting.weeklyNotes.classification',
-    );
   });
 });
 

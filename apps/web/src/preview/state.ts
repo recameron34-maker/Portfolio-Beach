@@ -20,6 +20,7 @@ import type {
   ClosingState,
   DataExceptionState,
   DiligenceTask,
+  DisclosureVersion,
   DocumentReviewStatus,
   ExtractionBatchState,
   ExtractionDecision,
@@ -459,7 +460,8 @@ export interface SimAuditEvent {
     | 'underwriting_case'
     | 'valuation_suggestion'
     | 'report_package'
-    | 'weekly_issue';
+    | 'weekly_issue'
+    | 'disclosure';
   entityId: string;
   reason: string | null;
   from: string | null;
@@ -815,6 +817,12 @@ export interface PreviewState {
    * issue is first asked for in the session and again after a reset.
    */
   openingIssue: Promise<void> | null;
+  /**
+   * The disclosure library, by version id (rpt.disclosure, decision 0031 D25): seeded lazily from
+   * the recorded library, with every version written, approved or retired this session; null
+   * until then and again after a reset.
+   */
+  disclosures: Map<string, DisclosureVersion> | null;
   audit: SimAuditEvent[];
   idempotency: Map<string, StoredResponse>;
 }
@@ -872,6 +880,7 @@ export function createPreviewState(): PreviewState {
     weeklyIssues: new Map(),
     openingPackage: null,
     openingIssue: null,
+    disclosures: null,
     audit: [],
     idempotency: new Map(),
   };
@@ -905,6 +914,7 @@ export function resetPreviewState(state: PreviewState): void {
   state.weeklyIssues.clear();
   state.openingPackage = null;
   state.openingIssue = null;
+  state.disclosures = null;
   state.audit.length = 0;
   state.idempotency.clear();
 }

@@ -2420,3 +2420,34 @@ Built by the build workflow on `pb/37-weekly-pipeline` from `docs/handoff/spec-r
 **Open**
 
 - Not built: S11, S24 to S26, groups C, E, F, H and I, and the subline section, the credit vehicle's block and a direct loan's block (D32, D33). The pull request is past the target of about 800 changed lines (it says why). The demo artifact is published from `main` and does not hold this branch.
+
+### Session 30 (2026-12-10): report files, Group E, slices S27 and S28: the disclosure library, and generation citing it (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-disclosure-library` from `docs/handoff/spec-report-files.md`, one builder a slice, then one adversarial review, its fixes and this close, with `main` at `597c35e` merged in (`ca8e02d`, no conflict, no migration renumbered). Session 29 is S38's, on its own branch. Synthetic data only. S29 and S30 were not in this run.
+
+**What changed, slice by slice**
+
+- S27 (`51cdcd0`, `ceac65b`, `4dbb303`): `rpt.disclosure` (migration 0034, `docs/18` section 20), numbered versions of a code that are Draft, Approved or Retired, one in effect a day, seeded with the reference wording. Investor relations write a Draft; an approver who did not write it approves it or retires a version. A Draft is read by those two roles alone, in the API (`/api/v1/disclosures`) and by row-level security.
+- S28 (`48cc570` to `5ae151a`, twelve commits): a package's notes and the weekly classification line are cited from the version in effect at the period end or the as-of date (a package's content version 3 keeps code, version and text), and a code with none refuses by name (422). The Disclosures tab lists, writes, approves and retires; the preview shares the rules; the probe and `e2e/report-packages.spec.ts` walk it.
+
+**The review's findings** (one adversarial review: one blocking, three should fix, three minor)
+
+- Blocking, real, fixed (`8b5dbf4`): a package's approval did not judge the library again. It now refuses by name (422) a note that has moved or that no version covers and keeps no file; the package is then sent back and generated again. One engine rule serves the API and the preview.
+- Should fix, real, recorded (`480251d`): the weekly report's footnotes are still worded by config and code. S38 rewrites those lines, so they join the library after it merges; the docs and the page no longer claim more.
+- Should fix, real, recorded (`480251d`): a weekly issue keeps its own note code and the text, not the library's code and version (S38's content version 2); `docs/04`, `docs/18` and the engine's comments say so.
+- Should fix, real, fixed (`bf1ae2e`): the Disclosures tab promised consents and a distribution log; it names only the approved statistics now.
+- Minor, real, fixed (`c1ba520`): a code's card names the days no version covers, in place of a notice wrong both ways.
+- Minor, real, fixed in part (`019467b`): a Draft with a long dash is refused in words; banned phrases are not checked yet (Open).
+- Minor, real, fixed in part (`c1ba520`): the retire dialog says a retirement is final and prefills a last day only when one Draft follows; a retirement still cannot be corrected (Open).
+
+**Gates, on the final code**
+
+- On `ca8e02d`, the merge (the records after it change no code): `pnpm typecheck` and `pnpm lint` clean; `pnpm exec vitest run` 371 files, 7,581 passed.
+- `pnpm test:rls` 2,395 passed; `pnpm test:workflows` 432 passed; `pnpm check:classification` OK, 1,148 columns; `pnpm openapi:generate` 105 paths, the tree clean after it; `pnpm test:evals` 25 passed.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 269 passed, 0 failed, 0 skipped. `e2e/report-packages.spec.ts`: 1 passed. `bash scripts/check-style.sh` OK over 1,504 files; `pnpm check:employer-data` OK over 1,505. Not run: `pnpm test:calc` (`packages/calc` did not change) and the whole browser suite.
+
+**Open**
+
+- S29 (approved statistics) and S30 (the distribution log). The weekly footnotes and the weekly issue's library code and version, now that S38 is merged in (`parseWeeklyNotes` went with that merge). Banned phrases in a Draft; correcting a retirement's last day.
+- The pull request adds about 6,260 hand-written lines (about 2,670 of code with the migration, 3,520 of tests and checks, 70 of records) and about 210 of fixtures, past the target of about 800. It was not split, since S28 stands on S27's table, rules and routes and the group was built in one run; it is one commit a seam or a finding, to be read commit by commit.
+- The demo artifact is published from `main` and does not hold this branch. This branch's built preview is `apps/web/dist-preview`.

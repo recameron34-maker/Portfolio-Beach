@@ -19,7 +19,6 @@ import {
   buildWeeklyIssueContent,
   issueLockOf,
   parseFileMaxBytes,
-  parseWeeklyNotes,
   parseWeeklyWords,
   pdfFigure,
   pdfSections,
@@ -72,11 +71,13 @@ describe('weekly issues', () => {
   /** The word config gives an IRR that is not meaningful: the page's, and so the files'. */
   const irrWord = (): string =>
     (h.runtime.definitions as { irr: { displayShortPeriodAs: string } }).irr.displayShortPeriodAs;
-  /** What an issue reads of config beside the report, as the service reads it. */
+  /**
+   * What an issue reads beside the report, as the service reads it: the sentence the disclosure
+   * library holds in effect on the as-of date (decision 0031, Group E) and the word of config.
+   */
+  let sentence = '';
   const settingsOf = () => ({
-    notes: parseWeeklyNotes(
-      (h.runtime.definitions as { reporting: { weeklyNotes?: unknown } }).reporting.weeklyNotes,
-    ),
+    notes: { classification: sentence },
     words: parseWeeklyWords(irrWord()),
   });
   const count = async (statement: string, params: unknown[] = []): Promise<number> =>
@@ -84,6 +85,14 @@ describe('weekly issues', () => {
 
   beforeAll(async () => {
     h = await startHarness();
+    sentence =
+      (
+        await h.runtime.db.query<{ text: string }>(
+          `select text from rpt.disclosure where code = 'weekly_classification' and state <> 'Draft'
+             and effective_from <= $1 and (effective_to is null or $1 <= effective_to)`,
+          [h.dataset.asOf],
+        )
+      )[0]?.text ?? '';
     issuerReport = weeklyReport.parse((await get('ops.one', LIVE).expect(200)).body);
     first = weeklyIssueDetail.parse((await issue('ops.one').expect(201)).body);
   });
@@ -246,9 +255,8 @@ describe('weekly issues', () => {
       })),
     );
     // Same bytes twice: the shared renderer gives the hash on record for the same three inputs.
-    const reporting = (
-      h.runtime.definitions as { reporting: { fileMaxBytes?: unknown; weeklyNotes?: unknown } }
-    ).reporting;
+    const reporting = (h.runtime.definitions as { reporting: { fileMaxBytes?: unknown } })
+      .reporting;
     const render = weeklyFileRenderer({
       maxBytes: parseFileMaxBytes(reporting.fileMaxBytes),
       missing: missing(),

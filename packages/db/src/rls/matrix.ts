@@ -6,6 +6,7 @@ import {
   fixtureFileValues,
   fixtureIssueContent,
   ids,
+  PACKAGE_NOTE_SCOPE,
 } from './fixture.js';
 
 /**
@@ -224,6 +225,14 @@ export const READ_MATRIX: Record<string, Row> = {
   'rel.interaction': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
   'rel.interaction_attendee': row(0, 2, 2, 2, 0, 0, 2, 4, 4),
   'rel.capture_optin': row(0, 1, 0, 0, 0, 0, 2, 1, 2),
+  // The disclosure library (migration 0034, decision 0031 D25, SEC-5.6): every signed-in role
+  // reads the Approved and Retired versions, the published wording (Public in docs/05); a
+  // Draft is read by investor relations and approvers alone. Six reference versions seeded by
+  // the migration (one retired by the fixture), a written version 2 of basis_gross and a Draft.
+  // The history reads like every history table, except that the image of a Draft is read by
+  // approvers alone: six seeded images, the retirement and the two inserts.
+  'rpt.disclosure': row(7, 7, 7, 8, 8, 7, 7, 7, 7),
+  'rpt.disclosure_history': row(0, 0, 8, 9, 0, 0, 8, 0, 0),
 };
 
 export interface WriteCase {
@@ -954,6 +963,62 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'delete an interaction',
     sql: "delete from rel.interaction where id = 'e1000000-0000-4000-8000-000000000004'",
     // Removal is an update that keeps the message id, so nobody holds the delete grant.
+    allowed: [],
+  },
+  // The disclosure library (migration 0034, docs/18 section 20, SEC-5.6, SEC-9.1). Investor
+  // relations write a Draft in their own name; an approver approves another person's Draft or
+  // retires an Approved version. Nobody writes a version of origin reference or an Approved
+  // version, changes the wording or the origin of a version, moves a Retired one or deletes one.
+  {
+    name: 'write a Draft disclosure version in their own name',
+    sql: `insert into rpt.disclosure (code, version, text, effective_from, applies_to, written_by) values ('no_mark', 2, 'Not calculable: no locked mark on or before the quarter end.', '2025-01-01', '${PACKAGE_NOTE_SCOPE}', pb.current_user_id())`,
+    allowed: ['investor_relations(A)'],
+  },
+  {
+    name: "write a Draft disclosure version in the approver's name",
+    sql: `insert into rpt.disclosure (code, version, text, effective_from, applies_to, written_by) values ('no_mark', 2, 'Not calculable: no locked mark on or before the quarter end.', '2025-01-01', '${PACKAGE_NOTE_SCOPE}', '10000000-0000-4000-8000-000000000004')`,
+    allowed: [],
+  },
+  {
+    name: 'write a disclosure version of origin reference',
+    sql: `insert into rpt.disclosure (code, version, text, effective_from, applies_to, state, origin) values ('no_mark', 2, 'Not calculable: no locked mark on or before the quarter end.', '2025-01-01', '${PACKAGE_NOTE_SCOPE}', 'Approved', 'reference')`,
+    allowed: [],
+  },
+  {
+    name: 'write an Approved disclosure version',
+    sql: `insert into rpt.disclosure (code, version, text, effective_from, applies_to, state, written_by, approved_by, approved_at) values ('no_mark', 2, 'Not calculable: no locked mark on or before the quarter end.', '2025-01-01', '${PACKAGE_NOTE_SCOPE}', 'Approved', pb.current_user_id(), '10000000-0000-4000-8000-000000000004', now())`,
+    allowed: [],
+  },
+  {
+    name: 'approve the Draft of classification once its reference version is retired',
+    before:
+      "update rpt.disclosure set state = 'Retired', effective_to = '2024-06-30' where code = 'classification' and version = 1",
+    sql: `update rpt.disclosure set state = 'Approved', approved_by = pb.current_user_id(), approved_at = now() where id = '${ids.disclosureClassificationDraft}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'retire a reference disclosure version with an end date',
+    sql: "update rpt.disclosure set state = 'Retired', effective_to = '2030-12-31' where code = 'no_mark' and version = 1",
+    allowed: ['approver'],
+  },
+  {
+    name: 'change the text of a disclosure version',
+    sql: "update rpt.disclosure set text = 'Not calculable this quarter.' where code = 'no_mark' and version = 1",
+    allowed: [],
+  },
+  {
+    name: 'make a written disclosure version one of origin reference',
+    sql: `update rpt.disclosure set origin = 'reference', written_by = null where id = '${ids.disclosureBasisGrossV2}'`,
+    allowed: [],
+  },
+  {
+    name: 'move a Retired disclosure version',
+    sql: "update rpt.disclosure set state = 'Approved', effective_to = null where code = 'basis_gross' and version = 1",
+    allowed: [],
+  },
+  {
+    name: 'delete a disclosure version',
+    sql: `delete from rpt.disclosure where id = '${ids.disclosureClassificationDraft}'`,
     allowed: [],
   },
 ];

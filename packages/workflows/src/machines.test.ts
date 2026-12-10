@@ -86,6 +86,12 @@ const happyRecord = {
   versionInProgress: false,
   draftOpen: true,
   supersededReason: 'better_source',
+  // A disclosure version another person wrote, clashing with no other version, retired in June.
+  origin: 'written',
+  writtenBy: OPS,
+  clashingVersion: null,
+  effectiveFrom: '2025-01-01',
+  endDate: '2025-06-30',
 };
 
 interface CtxOverrides {

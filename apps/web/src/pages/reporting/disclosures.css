@@ -1,0 +1,98 @@
+/* The Disclosures tab (docs/04 M19): each code's versions newest first, a hairline between two,
+   each wording in full under its state; the approved one ruled in the good ink, a retired one in
+   the quiet ink. The form that writes a version lays its fields out as the package form does. */
+.pb-notice.pb-disclosure-none {
+  margin: 0 0 var(--pb-space-3);
+}
+.pb-disclosure-versions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-disclosure-version + .pb-disclosure-version {
+  margin-top: var(--pb-space-3);
+  padding-top: var(--pb-space-3);
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-disclosure-version-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-1) var(--pb-space-3);
+}
+.pb-disclosure-version-name {
+  font-weight: 600;
+}
+.pb-disclosure-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--pb-space-2);
+  margin-left: auto;
+}
+.pb-disclosure-text {
+  max-width: 78ch;
+  margin: var(--pb-space-2) 0;
+  padding: 0 0 0 var(--pb-space-3);
+  border-left: 2px solid var(--pb-hairline);
+  overflow-wrap: anywhere;
+}
+.pb-disclosure-version.is-approved .pb-disclosure-text {
+  border-left-color: var(--pb-good);
+}
+.pb-disclosure-version.is-retired .pb-disclosure-text {
+  color: var(--pb-muted);
+}
+.pb-meta-list.pb-disclosure-facts {
+  display: flex;
+}
+.pb-disclosure-scope-line {
+  margin: var(--pb-space-1) 0 0;
+}
+
+/* Writing a version */
+.pb-disclosure-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: start;
+  gap: var(--pb-space-3) var(--pb-space-4);
+  margin: var(--pb-space-3) 0;
+}
+.pb-disclosure-form .pb-disclosure-control {
+  min-width: 0;
+  width: 100%;
+}
+.pb-disclosure-form > .is-wide {
+  grid-column: 1 / -1;
+  max-width: 78ch;
+}
+.pb-disclosure-scope-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pb-space-2) var(--pb-space-6);
+}
+.pb-disclosure-scope-lead {
+  flex-basis: 100%;
+  margin: 0;
+  font-weight: 600;
+}
+.pb-disclosure-scope {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pb-disclosure-scope > legend {
+  padding: 0;
+}
+.pb-disclosure-problem {
+  margin: var(--pb-space-1) 0 0;
+  color: var(--pb-bad-ink);
+  font-size: var(--pb-text-sm);
+}
+.pb-disclosure-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--pb-space-2);
+}

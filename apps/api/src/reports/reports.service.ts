@@ -31,7 +31,6 @@ import {
   buildWeeklyPipeline,
   buildWeeklySchedule,
   issueLockOf,
-  parseWeeklyNotes,
   positionsHeld,
   rankMovers,
   weeklyIrrFootnotes,
@@ -65,6 +64,7 @@ import { heldOn, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 import { latestLockedValuation, pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import { compareDecimalDesc, compareText } from '../common/order.js';
 import { fmtMoneyM, fmtMoic, fmtPct, fmtSignedPct, plural, joinList } from '../common/format.js';
+import { weeklyIssueNotes } from '../disclosures/library.js';
 
 /** Calculation and reporting settings from config/definitions.json; only the keys this service reads. */
 interface Definitions {
@@ -77,7 +77,6 @@ interface Definitions {
     capitalActivityWindowDays?: unknown;
     staleValuationFootnote?: unknown;
     noValuationFootnote?: unknown;
-    weeklyNotes?: unknown;
   };
   [key: string]: unknown;
 }
@@ -350,7 +349,7 @@ export class ReportsService {
     });
     if (!step.ok) throw workflowProblem(step);
     const settings = this.settings();
-    const notes = this.weeklyNotes();
+    const notes = await this.weeklyNotes(principal, requestId, asOf);
     try {
       return await this.db.run(principal, requestId, async (tx, audit) => {
         const report = await this.assemble(tx, principal, asOf, settings);
@@ -428,15 +427,13 @@ export class ReportsService {
   }
 
   /**
-   * The sentence of each note an issue's files print (`reporting.weeklyNotes`, decision 0031
-   * D15), read when the report is issued. A block that cannot be read is a 500 naming the key.
+   * The sentence of each note an issue's files print, as the disclosure library cites it on the
+   * as-of date (decision 0031, Group E), read as the issuer reads the library just before the
+   * issue is made. A code with no Approved version in effect then refuses the issue by name
+   * (422), and nothing is made.
    */
-  private weeklyNotes(): WeeklyNotes {
-    try {
-      return parseWeeklyNotes(this.definitions.reporting?.weeklyNotes);
-    } catch {
-      throw configError('reporting.weeklyNotes');
-    }
+  private weeklyNotes(principal: Principal, requestId: string, asOf: string): Promise<WeeklyNotes> {
+    return this.db.run(principal, requestId, (tx) => weeklyIssueNotes(tx, asOf, this.templates));
   }
 
   /** The issues the caller reads every position of (row-level security decides), newest first. */

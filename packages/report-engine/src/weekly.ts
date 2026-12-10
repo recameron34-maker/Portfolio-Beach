@@ -76,41 +76,13 @@ export interface WeeklyReportSourceV2 extends WeeklyReportSource {
 }
 
 /**
- * The notes an issue cites, in the order its content lists them. Their sentences live in
- * `reporting.weeklyNotes` of config/definitions.json until the disclosure library exists.
+ * The notes an issue cites, in the order its content lists them. Their sentences are the
+ * disclosure library's, each under a code of its own (WEEKLY_NOTE_LIBRARY_CODES of notes.ts).
  */
 export const WEEKLY_NOTE_CODES = ['classification'] as const;
 export type WeeklyNoteCode = (typeof WEEKLY_NOTE_CODES)[number];
-/** One sentence per code, as config words it. */
+/** One sentence per code, as the library cites it on the as-of date. */
 export type WeeklyNotes = Readonly<Record<WeeklyNoteCode, string>>;
-
-const NOTES_KEY = 'reporting.weeklyNotes';
-
-/**
- * `reporting.weeklyNotes` as an issue reads it: a sentence for every code and for no other, with
- * no placeholder in it. A key that starts with an underscore is the file's own comment. Throws
- * naming the key, and no default stands in for it (rule 9).
- */
-export function parseWeeklyNotes(value: unknown): WeeklyNotes {
-  if (typeof value !== 'object' || value === null || Array.isArray(value))
-    throw new Error(`config/definitions.json: ${NOTES_KEY} is missing or not a block`);
-  const block = value as Record<string, unknown>;
-  const known: readonly string[] = WEEKLY_NOTE_CODES;
-  for (const key of Object.keys(block))
-    if (!key.startsWith('_') && !known.includes(key))
-      throw new Error(`config/definitions.json: ${NOTES_KEY}.${key} is not a note code`);
-  const sentence = (code: WeeklyNoteCode): string => {
-    const text = block[code];
-    if (typeof text !== 'string' || text.trim() === '')
-      throw new Error(`config/definitions.json: ${NOTES_KEY}.${code} is missing or empty`);
-    if (/[{}]/.test(text))
-      throw new Error(
-        `config/definitions.json: ${NOTES_KEY}.${code} holds a placeholder it is not filled with`,
-      );
-    return text;
-  };
-  return { classification: sentence('classification') };
-}
 
 /** The words an issue's files print where a figure is not one to show. */
 export interface WeeklyWords {
@@ -144,8 +116,9 @@ interface IssueContentOf<R extends WeeklyReportSource> {
    */
   commitments: string[];
   /**
-   * The sentence of each note the issue's files print, as config worded it on the day of the
-   * issue: the content hash covers every word a file prints (decision 0031, D5 and D15).
+   * The sentence of each note the issue's files print, as the disclosure library cited it on the
+   * as-of date, under the issue's own code; the library's code and version are not kept here
+   * (decision 0031, As built: Group E). The content hash covers every word a file prints (D5, D15).
    */
   notes: { code: WeeklyNoteCode; text: string }[];
   /**

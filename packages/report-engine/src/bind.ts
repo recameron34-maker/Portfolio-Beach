@@ -52,7 +52,7 @@ export interface FileWords {
   missing: string;
 }
 
-/** Content a file can be made from: the snapshot with the names and the notes of version 2. */
+/** Content a file can be made from: the snapshot with the names and the notes of version 2 or 3. */
 export interface FileContent extends QaSnapshot {
   names: PackageContent['names'];
   notes: readonly { code: string; text: string }[];
