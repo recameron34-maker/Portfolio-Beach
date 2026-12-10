@@ -50,6 +50,7 @@ const draft: ReportPackageDetail = {
   sendBacks: [],
   overrides: [],
   files: [],
+  distributions: [],
   fileRefusal: null,
   reviewCopies: [],
   plannedFiles: [],
@@ -377,7 +378,7 @@ describe('the content of a package: read by version', () => {
     const content = reportPackageContent.parse(named);
     expect(content).toEqual(named);
     expect(contentVersionOf(content)).toBe(2);
-    expect(reportPackageContent.safeParse({ ...named, contentVersion: 5 }).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 6 }).success).toBe(false);
     expect(reportPackageContent.safeParse({ ...named, contentVersion: 1 }).success).toBe(false);
     const { sponsor: _sponsor, ...unnamed } = named.names.lines['INV-0007'];
     expect(
@@ -482,6 +483,61 @@ describe('the content of a package: read by version', () => {
     // The files are part of the canonical text the content hash is taken over.
     const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
     expect(text(generated(files.slice(0, 1)))).not.toBe(text(generated(files)));
+  });
+
+  it('content of version 5 records each statistic it cites, and an earlier version none', () => {
+    const statistic = {
+      id: '5a000000-0000-4000-8000-000000000001',
+      name: 'co_investments_completed',
+      value: '12',
+      unit: 'count',
+      asOf: '2025-03-31',
+      expiresAt: '2030-06-30',
+    };
+    const notes = [
+      { code: 'stale_valuation', version: 2, text: 'Carried at the mark of {markDate}.' },
+    ];
+    // Everything version 4 records beside it: each line's realization and the files it becomes.
+    const recorded = {
+      ...named,
+      contentVersion: 5,
+      notes,
+      lines: named.lines.map((line) => ({ ...line, realization: null })),
+      files: [{ code: 'vehicle_quarterly_document', version: 2 }],
+      statistics: [statistic],
+    };
+    const content = reportPackageContent.parse(recorded);
+    expect(content).toEqual(recorded);
+    expect(contentVersionOf(content)).toBe(5);
+    // A package that cites none still says so on version 5.
+    expect(reportPackageContent.parse({ ...recorded, statistics: [] }).statistics).toEqual([]);
+    const { statistics: _statistics, ...unrecorded } = recorded;
+    expect(reportPackageContent.safeParse(unrecorded).success).toBe(false);
+    // Neither version 3 nor version 4 has statistics.
+    expect(
+      reportPackageContent.safeParse({ ...named, contentVersion: 3, notes, statistics: [] })
+        .success,
+    ).toBe(false);
+    expect(reportPackageContent.safeParse({ ...recorded, contentVersion: 4 }).success).toBe(false);
+    // Version 5 records what version 4 does: no line without its realization, and its files.
+    expect(reportPackageContent.safeParse({ ...recorded, lines: named.lines }).success).toBe(false);
+    const { files: _files, ...unlisted } = recorded;
+    expect(reportPackageContent.safeParse(unlisted).success).toBe(false);
+    // Version 5 notes name their library version, as version 3's do.
+    expect(reportPackageContent.safeParse({ ...recorded, notes: named.notes }).success).toBe(false);
+    for (const bad of [
+      { ...statistic, value: 'twelve' },
+      { ...statistic, asOf: 'March 31, 2025' },
+      { ...statistic, id: 'not-an-id' },
+    ])
+      expect(reportPackageContent.safeParse({ ...recorded, statistics: [bad] }).success).toBe(
+        false,
+      );
+    // The statistic is part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    expect(text({ ...recorded, statistics: [{ ...statistic, value: '13' }] })).not.toBe(
+      text(recorded),
+    );
   });
 
   it('the canonical text, which the content hash is taken over, changes when a name or the sentence of a note changes', () => {

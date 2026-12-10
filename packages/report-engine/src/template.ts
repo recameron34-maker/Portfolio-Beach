@@ -1,3 +1,5 @@
+import { STATISTIC_NAMES } from '@pb/contracts';
+import type { StatisticName } from '@pb/contracts';
 import { STYLE_NAMES, TEXT_STYLES, sheetNameProblem } from '@pb/xlsx';
 import type { StyleName } from '@pb/xlsx';
 import { PACKAGE_NOTE_CODES, STALE_NOTE } from './content.js';
@@ -127,6 +129,25 @@ function of(rows: TokenRows, kind: TokenKind = 'text'): TokenSpec {
   return { rows, kind };
 }
 
+/** The token of an approved statistic of the register: `stat.` and its name. */
+export type StatisticToken = `stat.${StatisticName}`;
+const STATISTIC_PREFIX = 'stat.';
+
+/** The first version of a package's content that records the statistics it cites (S29). */
+const STATISTICS_SINCE = 5;
+
+/**
+ * A token for each statistic of the register (decision 0031, As built: Group E, decision 1),
+ * about the package as a whole: the Approved statistic the content cites, its value with its
+ * as-of date in words. A statistic outside the register has no token, so the lint refuses it.
+ */
+const STATISTIC_TOKENS = Object.fromEntries(
+  STATISTIC_NAMES.map((name) => [
+    `${STATISTIC_PREFIX}${name}`,
+    { ...of('package'), since: STATISTICS_SINCE },
+  ]),
+) as Record<StatisticToken, { rows: 'package'; kind: 'text'; since: number }>;
+
 /**
  * The closed list of tokens, drawn from the content of a package and the lock of its file. None
  * reaches the change log, a finding, an override reason, a tie-out explanation or a person:
@@ -164,7 +185,7 @@ export const TEMPLATE_TOKENS = {
   'line.noteMarks': of('lines'),
   /**
    * The line's realization in words: the override in force at generation, else the outlook on
-   * record then. Content of version 4 holds it (decision 0031, D23).
+   * record then. Content from version 4 holds it (decision 0031, D23).
    */
   'line.realization': { ...of('lines'), since: 4 },
   'clientLine.ref': of('clientLines'),
@@ -177,6 +198,7 @@ export const TEMPLATE_TOKENS = {
   'footnote.company': of('footnotes'),
   /** The note's sentence, with the date of the line's mark where the sentence takes it. */
   'footnote.sentence': of('footnotes'),
+  ...STATISTIC_TOKENS,
 } as const satisfies Record<string, TokenSpec>;
 export type TemplateToken = keyof typeof TEMPLATE_TOKENS;
 /** The tokens about one kind of row: the package as a whole, or a row of one of its lists. */
@@ -215,6 +237,21 @@ export function templateContentVersion(
     const spec: TokenSpec | undefined = isTemplateToken(token) ? TEMPLATE_TOKENS[token] : undefined;
     return Math.max(latest, spec?.since ?? 1);
   }, 1);
+}
+
+/** The statistic of a token, or null for a token that is not a statistic's. */
+export function statisticOfToken(token: string): StatisticName | null {
+  if (!token.startsWith(STATISTIC_PREFIX) || !isTemplateToken(token)) return null;
+  return token.slice(STATISTIC_PREFIX.length) as StatisticName;
+}
+
+/** The statistics of the register a template of a package cites, by name, each once. */
+export function statisticsOf(
+  template: Pick<ReportTemplate, 'content' | 'sheets'>,
+): StatisticName[] {
+  if (templateContentOf(template) !== 'package') return [];
+  const names = tokensOf(template).flatMap((token) => statisticOfToken(token) ?? []);
+  return [...new Set(names)];
 }
 
 /**

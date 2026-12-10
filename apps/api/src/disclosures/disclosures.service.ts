@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
+import { bannedPhraseIn } from '@pb/ai';
+import type { HighlightStyle } from '@pb/ai';
 import { DISCLOSURE_REFUSALS, disclosureOrigin, disclosureScope } from '@pb/contracts';
 import type {
   DisclosureCommandBody,
@@ -24,6 +26,7 @@ import { ADAPTERS } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditEntry } from '../db/db.service.js';
+import { HIGHLIGHT_STYLE } from '../extraction/settings.js';
 
 const { disclosure } = schema;
 type Row = typeof disclosure.$inferSelect;
@@ -89,6 +92,7 @@ export class DisclosuresService {
   constructor(
     private readonly db: DbService,
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
+    @Inject(HIGHLIGHT_STYLE) private readonly style: HighlightStyle,
   ) {}
 
   /** Each code in the order of its name, with the versions the caller reads, newest first. */
@@ -123,6 +127,14 @@ export class DisclosuresService {
         record: { origin: 'written' },
       });
       if (!step.ok) throw workflowProblem(step);
+      // The house style's banned phrases (config/style.json), as the style scan reads them.
+      const banned = bannedPhraseIn(body.text, this.style.bannedPhrases);
+      if (banned !== null)
+        throw new ProblemError(
+          422,
+          'workflow-precondition',
+          DISCLOSURE_REFUSALS.bannedPhrase(banned),
+        );
       await lockCode(tx, body.code);
       const versions = await tx
         .select()

@@ -4437,6 +4437,44 @@ check(
     unexplainedVersion.status === 422,
   `${releasedPackage?.state}; regenerate ${lateRegenerate.status}; start again ${unexplainedVersion.status}`,
 );
+// The distribution log (decision 0031 D27, S30): investor relations of the client record in the
+// session, through the card, that a kept file was sent; the package lists it with the version and
+// the hash of the file it names, and the shared rule refuses a day after the session's clock.
+const distributionsCard = page.getByTestId('package-distributions');
+await distributionsCard.getByRole('button', { name: 'Record a distribution' }).click();
+const distributionForm = page.getByTestId('package-distribution-form');
+await distributionForm.getByRole('combobox', { name: 'File' }).click();
+await page.getByRole('option').first().click();
+await distributionForm.getByRole('textbox', { name: 'Sent to' }).fill('Avery Lindqvist');
+await distributionForm.getByRole('button', { name: 'Record', exact: true }).click();
+await packageStatus.filter({ hasText: 'was recorded as sent on' }).waitFor();
+const listedDistribution = distributionsCard.getByTestId('package-distribution');
+await listedDistribution.waitFor();
+const distributed = await packageOf(preparer, packageId);
+const sentRecord = distributed?.distributions?.[0];
+const sentFile = distributed?.files?.find(
+  (f) => f.code === sentRecord?.code && f.vehicleRef === sentRecord?.vehicleRef,
+);
+const lateRecord = await api(preparer, 'POST', `${PACKAGES}/${packageId}/distributions`, {
+  code: sentRecord?.code ?? '',
+  recipient: 'Rowan Castellanos',
+  sentOn: '2999-01-01',
+});
+check(
+  'packages: investor relations of the client record through the card that a kept file was sent, the package lists it with the version and hash of that file, and a day after today is refused',
+  distributed?.distributions?.length === 1 &&
+    sentRecord?.recipient === 'Avery Lindqvist' &&
+    sentRecord.version === distributed.version &&
+    sentFile !== undefined &&
+    sentRecord.sha256 === sentFile.sha256 &&
+    sentRecord.recordedBy.name === by(preparer).displayName &&
+    (await listedDistribution.innerText()).includes('Avery Lindqvist') &&
+    (await distributionForm.count()) === 0 &&
+    !(await packageStatus.innerText()).includes('Avery Lindqvist') &&
+    lateRecord.status === 422 &&
+    String(lateRecord.json?.detail ?? '').includes('is after today'),
+  `${distributed?.distributions?.length} listed; late ${lateRecord.status} ${oneLine(String(lateRecord.json?.detail ?? ''))}`,
+);
 // The way to the corrected version: a link on the released package, for whoever may start one.
 await page.getByTestId('package-correct').getByRole('link').click();
 await startForm.getByRole('textbox', { name: 'Reason for the new version' }).waitFor();
@@ -4481,11 +4519,13 @@ await switchTo('deal.one');
 await page.goto(`${origin}/#${packageHash}`);
 await page.getByTestId('package-hash').waitFor();
 check(
-  'packages: not found for investor relations of another client, not visible to a viewer, read only for the deal team',
+  'packages: not found for investor relations of another client, not visible to a viewer, read only for the deal team, who read the distribution log and record nothing',
   viewerPackage.includes('not visible to your role') &&
     (await page.getByTestId('package-banner').innerText()).includes('Released') &&
     (await packageActions.count()) === 0 &&
-    (await page.getByTestId('package-correct').count()) === 0,
+    (await page.getByTestId('package-correct').count()) === 0 &&
+    (await page.getByTestId('package-distribution').count()) === 1 &&
+    (await page.getByRole('button', { name: 'Record a distribution' }).count()) === 0,
   oneLine(viewerPackage),
 );
 // ---- The disclosure library (decision 0031, S28): the page lists it, and a version is written,
@@ -4502,12 +4542,12 @@ const libraryStatus = page.getByTestId('disclosure-action-status');
 await classificationCard.waitFor();
 await settle();
 check(
-  'disclosures: the library lists each code with its version, origin and wording in full, and the page names only what is still to come',
+  'disclosures: the library lists each code with its version, origin and wording in full, and the page promises nothing still to come',
   (await page.locator('[data-testid^="disclosure-"][data-testid$="-v1"]').count()) === 6 &&
     referenceWording !== '' &&
     (await classificationCard.innerText()).includes(referenceWording) &&
     (await classificationCard.innerText()).includes('Reference wording') &&
-    (await page.getByTestId('disclosures-to-come').getByRole('listitem').count()) === 1 &&
+    (await page.getByTestId('disclosures-to-come').count()) === 0 &&
     (await page.getByText('Not built yet').count()) === 0 &&
     (await classificationCard.getByRole('button').count()) === 0,
   oneLine(await classificationCard.innerText()),
@@ -4584,11 +4624,92 @@ check(
     ),
   `${oneLine(refusedFirst)}; ${offeredEnd}; ${oneLine(approvedSaid)}`,
 );
+// ---- The approved statistics (decision 0031, S29): the section lists the seeded statistic,
+// investor relations propose one as of the quarter end, an approver approves it, and the next
+// generation cites it (the corrected version of the realization boxes below, generated after
+// the approval), in the session by the same rules as the API ----
+const STATISTICS = '/api/v1/approved-statistics';
+const registerOf = async (who) => (await api(who, 'GET', STATISTICS)).json?.statistics ?? [];
+const statisticsSection = page.getByTestId('statistics');
+const [seededStatistic] = await registerOf(preparer);
+const seededRow = statisticsSection.getByTestId(`statistic-${seededStatistic?.id}`);
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/disclosures`);
+await seededRow.waitFor();
+await settle();
+const seededText = await seededRow.innerText();
+check(
+  'statistics: the section lists the seeded statistic with its value, as-of date, state, people and expiry, and offers investor relations a proposal and nothing else',
+  (await registerOf(preparer)).length === 1 &&
+    seededStatistic.state === 'Approved' &&
+    [
+      'Co-investments completed',
+      seededStatistic.value,
+      'As of Mar 31, 2025',
+      `Proposed by ${by('ir.one').displayName}`,
+      `Approved by ${by('head.one').displayName}`,
+      'Expires Jun 30, 2030',
+    ].every((words) => seededText.includes(words)) &&
+    (await seededRow.getByRole('button').count()) === 0 &&
+    (await statisticsSection.getByRole('button').allInnerTexts()).join() ===
+      'Propose a statistic' &&
+    (await api('viewer.one', 'GET', STATISTICS)).status === 404,
+  oneLine(seededText),
+);
+await statisticsSection.getByRole('button', { name: 'Propose a statistic' }).click();
+const proposeForm = page.getByTestId('statistic-propose-form');
+const offeredAsOf = await proposeForm.getByRole('combobox', { name: 'As of' }).innerText();
+const offeredExpiry = await proposeForm.getByLabel('Expires').inputValue();
+await proposeForm.getByRole('button', { name: 'Propose' }).click();
+await libraryStatus.filter({ hasText: 'was proposed' }).waitFor();
+const proposedSaid = await libraryStatus.innerText();
+const proposedStatistic = (await registerOf(preparer)).find((x) => x.state === 'Proposed');
+const proposedRow = statisticsSection.getByTestId(`statistic-${proposedStatistic?.id}`);
+await proposedRow.waitFor();
+await settle();
+// The rule's count at the quarter end, made here by hand from the dataset: the co-investments
+// entered by then that no wall covers.
+const walledIds = new Set(
+  d.walls.flatMap((w) => w.records.filter((r) => r.entity === 'investment').map((r) => r.entityId)),
+);
+const countedByHand = d.investments.filter(
+  (i) =>
+    i.dealType === 'deal_type.co_invest_equity' &&
+    !walledIds.has(i.id) &&
+    i.entryDate <= quarterEnd,
+).length;
+check(
+  'statistics: investor relations propose one as of the quarter end the form offers, with the configured expiry; the session counts its value by the rule, and its proposer approves nothing',
+  offeredAsOf === 'Jun 30, 2025' &&
+    offeredExpiry === addDays(asOf, definitions.reporting.statisticExpiryDays) &&
+    proposedStatistic?.asOf === quarterEnd &&
+    proposedStatistic.expiresAt === offeredExpiry &&
+    proposedStatistic.value === String(countedByHand) &&
+    proposedSaid.includes(
+      `Co-investments completed as of Jun 30, 2025 was proposed with the value ${countedByHand}.`,
+    ) &&
+    proposedStatistic.proposedBy.name === by(preparer).displayName &&
+    (await proposedRow.getByRole('button').count()) === 0,
+  `${offeredAsOf}; ${offeredExpiry}; ${oneLine(proposedSaid)}; by hand ${countedByHand}`,
+);
+await switchTo('head.one');
+await page.goto(`${origin}/#/reporting/disclosures`);
+await proposedRow.waitFor();
+await settle();
+await proposedRow
+  .getByRole('button', { name: 'Approve Co-investments completed as of Jun 30, 2025' })
+  .click();
+await libraryStatus.filter({ hasText: 'was approved' }).waitFor();
+const statisticApprovedSaid = await libraryStatus.innerText();
+await settle();
+// The row's words now, on this page: the next generation is the corrected version below.
+const statisticApprovedRow = await proposedRow.innerText();
 // ---- The realization boxes and their overrides (decision 0031, S24): on a corrected version of
 // the journey's package, generation writes each position's box from the outlook on record;
 // investor relations override one in the Overrides card with a value of the closed list and a
 // reason, withdraw it and set it again; the session refuses what the API refuses; and only the
-// next generation shows a change, never with its reason ----
+// next generation shows a change, never with its reason. Its first generation comes after the
+// statistic's approval above, so it also cites that statistic (S29) ----
 const boxReason = 'probe: a signed sale agreement was announced after the quarter end';
 const corrected = await api(preparer, 'POST', PACKAGES, {
   ...startBody,
@@ -4639,7 +4760,7 @@ check(
     cardBeforeRun.includes('The boxes are those of the positions the generation finds') &&
     outlookForBox.status === 200 &&
     boxedRun?.state === 'QAFailed' &&
-    boxedRun.content?.contentVersion === 4 &&
+    boxedRun.content?.contentVersion === 5 &&
     boxedLines.length > 0 &&
     boxedLines.every((l, i) => isDeepStrictEqual(l.realization, onRecord[i])) &&
     isDeepStrictEqual(boxedLines.find((l) => l.ref === boxRef)?.realization, {
@@ -4654,6 +4775,30 @@ check(
       boxedLines.length &&
     isDeepStrictEqual(firstCells.slice(0, 4), ['Partial, outlook on record', 'None', '', '']),
   `${corrected.status} version ${corrected.json?.version}; ${onRecord.filter((b) => b !== null).length} of ${boxedLines.length} boxes on record; ${firstCells.join(' | ')}`,
+);
+const approvedStatisticNow = (await registerOf('head.one')).find(
+  (x) => x.id === proposedStatistic?.id,
+);
+check(
+  'statistics: an approver approves it in the session, and the next generation of a package for the quarter cites it',
+  statisticApprovedSaid.includes(
+    'Co-investments completed as of Jun 30, 2025 was approved. Reports cite it from that quarter end',
+  ) &&
+    statisticApprovedRow.includes(`Approved by ${by('head.one').displayName}`) &&
+    approvedStatisticNow?.state === 'Approved' &&
+    corrected.status === 201 &&
+    boxedRun?.qa?.runNo === 1 &&
+    isDeepStrictEqual(boxedRun.content?.statistics, [
+      {
+        id: approvedStatisticNow.id,
+        name: 'co_investments_completed',
+        value: approvedStatisticNow.value,
+        unit: 'count',
+        asOf: quarterEnd,
+        expiresAt: approvedStatisticNow.expiresAt,
+      },
+    ]),
+  `${oneLine(statisticApprovedSaid)}; start ${corrected.status}, generated in run ${boxedRun?.qa?.runNo}; ${JSON.stringify(boxedRun?.content?.statistics)}`,
 );
 
 await boxRow.getByRole('button', { name: new RegExp(`^Override, ${boxRef} `) }).click();
@@ -4822,6 +4967,14 @@ check(
     (openingAgain.approvedAt.slice(0, 10) !== openingPackage.approvedAt.slice(0, 10) ||
       openingAgain.files?.[0]?.sha256 === openingFile.sha256),
   `${afterReset.length} listed; ${openingAgain?.contentHash}; file ${openingAgain?.files?.[0]?.sha256}`,
+);
+check(
+  'statistics: a reset forgets the statistics of the session, and the register holds the seeded one again',
+  isDeepStrictEqual(
+    (await registerOf(preparer)).map((x) => [x.id, x.state, x.value]),
+    [[seededStatistic.id, 'Approved', seededStatistic.value]],
+  ),
+  JSON.stringify((await registerOf(preparer)).map((x) => [x.asOf, x.state])),
 );
 check(
   'disclosures: a reset forgets the versions of the session, and the classification line is the reference wording again',

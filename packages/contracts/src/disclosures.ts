@@ -118,6 +118,8 @@ export const DISCLOSURE_REFUSALS = {
     placeholders.length === 0
       ? `The text of ${code} must hold no placeholder, as its earlier versions do.`
       : `The text of ${code} must hold ${placeholders.map((p) => `{${p}}`).join(', ')} once each and no other placeholder, as its earlier versions do.`,
+  bannedPhrase: (phrase: string): string =>
+    `Write the wording without "${phrase}": the house style does not allow it.`,
   raced:
     'Another version of this code was written or moved at the same time: read the library again.',
   notFound: 'Disclosure version not found',

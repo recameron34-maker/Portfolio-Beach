@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import type { ReportTemplates } from '@pb/contracts';
+import { approvedStatistic } from '@pb/contracts';
+import type { ApprovedStatistic, ReportTemplates, StatisticName } from '@pb/contracts';
 import type { AppRole } from '@pb/db';
 import { loadSyntheticDataset } from '@pb/db';
 import { createTestDb } from '@pb/db/testing';
@@ -160,4 +162,37 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       await db.close();
     },
   };
+}
+
+/**
+ * An Approved statistic of the register (decision 0031, As built: Group E): investor relations
+ * (ir.one) propose it as of a quarter end and an approver who did not propose it (head.one)
+ * approves it, both through the API. Generation cites the latest Approved statistic not after a
+ * package's period end and refuses without one, so a test that generates a package for a quarter
+ * before the seeded statistic's approves one as of that quarter first.
+ */
+export async function approveStatistic(
+  h: Harness,
+  asOf: string,
+  expiresAt = '2030-06-30',
+  name: StatisticName = 'co_investments_completed',
+): Promise<ApprovedStatistic> {
+  const post = (who: string, path: string, body: object) =>
+    h
+      .http()
+      .post(path)
+      .set('authorization', h.as(who))
+      .set('idempotency-key', randomUUID())
+      .send(body);
+  const register = '/api/v1/approved-statistics';
+  const proposal = approvedStatistic.parse(
+    (await post('ir.one', register, { name, asOf, expiresAt }).expect(201)).body,
+  );
+  return approvedStatistic.parse(
+    (
+      await post('head.one', `${register}/${proposal.id}/commands`, { command: 'approve' }).expect(
+        200,
+      )
+    ).body,
+  );
 }

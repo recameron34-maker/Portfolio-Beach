@@ -1,7 +1,9 @@
 import { encryptBankDetails, maskBankDetails } from '../fieldCrypto.js';
 import {
   FIXTURE_BANK_DETAILS,
+  FIXTURE_FILE,
   FIXTURE_ISSUE,
+  FIXTURE_RELEASE,
   fixtureCipher,
   fixtureFileValues,
   fixtureIssueContent,
@@ -163,7 +165,9 @@ export const READ_MATRIX: Record<string, Row> = {
   // all four. A viewer and a platform admin read none. Findings follow their package. Two more
   // packages are Approved and have no finding (migration 0028): one holds the open position and
   // is read as Alpha's first; the other holds the walled position too and stays inside the wall.
-  'rpt.package': row(0, 4, 4, 4, 3, 0, 4, 6, 6),
+  // Two more are Released and have no finding (migration 0038), read the same way: one holds
+  // the open position and the other the walled position too.
+  'rpt.package': row(0, 5, 5, 5, 4, 0, 5, 8, 8),
   'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 4, 4),
   // The kept file of an approved package (migration 0028, decision 0031 D10 and D11): read as
   // its package and no wider. One file on each Approved package: whoever reads client Alpha
@@ -172,7 +176,10 @@ export const READ_MATRIX: Record<string, Row> = {
   // its package too: the column adds no reader. It has no history table: a row never changes.
   // A person reads only the files of the package's current approval (migration 0032): the file
   // of the first package's approval before its send back is a record only the system actor reads.
-  'rpt.report_file': row(0, 1, 1, 1, 1, 0, 1, 2, 3),
+  // Each Released package (migration 0038) serves the file of its approval, read as the package;
+  // the first also keeps the file of an approval it was sent back from, which only the system
+  // actor reads.
+  'rpt.report_file': row(0, 2, 2, 2, 2, 0, 2, 4, 6),
   // The weekly issue (the weekly issue migration, decision 0031 D29): the weekly report as its issuer read
   // it, read by whoever reads every position in it and by no role in particular. Two issues of
   // one date: every actor reads the open position, so every actor reads the first; the second
@@ -195,8 +202,10 @@ export const READ_MATRIX: Record<string, Row> = {
   // than the table (migration 0027): the image of the package with the walled line, and of its
   // finding, stay inside the wall, and none of the three history readers is inside it.
   // The Approved package with no walled line adds one image the three history readers read,
-  // and a second when it is approved again after its send back (migration 0032).
-  'rpt.package_history': row(0, 0, 5, 5, 0, 0, 5, 0, 0),
+  // and a second when it is approved again after its send back (migration 0032). The Released
+  // package with no walled line (migration 0038) adds three: its insert, its approval again
+  // after a send back and its release.
+  'rpt.package_history': row(0, 0, 8, 8, 0, 0, 8, 0, 0),
   'rpt.qa_result_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The underwritten base cases (migration 0021) follow their position: everyone reads the case
   // of the open investment and its two plan points; the two cases of the walled investment (one
@@ -239,6 +248,17 @@ export const READ_MATRIX: Record<string, Row> = {
   // package's: two inserts and the withdrawal.
   'rpt.override': row(0, 2, 2, 2, 2, 0, 2, 2, 2),
   'rpt.override_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // The approved statistics register (migration 0037, decision 0031 S29, SEC-5.6): read by
+  // investor relations, who propose, approvers, who approve and withdraw, operations and the
+  // auditor; by nobody else, the system actor neither. Three fixture statistics, one Approved,
+  // one Proposed and one Withdrawn. The history reads like every history table: the three inserts.
+  'rpt.approved_statistic': row(0, 0, 3, 3, 3, 0, 3, 0, 0),
+  'rpt.approved_statistic_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // The distribution log (migration 0038, decision 0031 D27): read as its package and no wider
+  // (pb.package_visible). One record on each Released package: whoever reads client Alpha reads
+  // the first, and only the wall member and the system actor read the record of the package
+  // that holds the walled position. No history table: a record never changes.
+  'rpt.distribution_log': row(0, 1, 1, 1, 1, 0, 1, 2, 2),
 };
 
 /** The clients the count is asked about, in order: Alpha and Beta, committed to the vehicle, and Delta, committed to nothing. */
@@ -293,6 +313,13 @@ const CLAIM_WALLED_DRAFT =
 
 /** A decision on a valuation suggestion names whoever takes it, and when. */
 const SUGGESTION_DECIDED = 'decided_by = pb.current_user_id(), decided_at = now()';
+
+/**
+ * A record that a Released package's file was sent (migration 0038), by the person named, on the
+ * day the fixture's packages were released.
+ */
+const distributionOf = (packageId: string, fileId: string, recordedBy: string): string =>
+  `insert into rpt.distribution_log (package_id, file_id, version, file_sha256, recipient, sent_on, recorded_by, recorded_at) values ('${packageId}', '${fileId}', 1, '${FIXTURE_FILE.sha256}', 'Morgan Ellery', '${FIXTURE_RELEASE.releasedOn}', ${recordedBy}, now())`;
 
 /** Representative writes. Everyone not listed must be rejected by RLS or a missing grant. */
 export const WRITE_MATRIX: WriteCase[] = [
@@ -1110,6 +1137,84 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'delete an override',
     sql: `delete from rpt.override where id = '${ids.overrideWithdrawnA}'`,
+    allowed: [],
+  },
+  // The approved statistics register (migration 0037, docs/18 section 21, SEC-5.6, SEC-9.1).
+  // Investor relations propose a statistic in their own name; an approver who did not propose it
+  // approves it, or withdraws a Proposed or Approved one with a reason, in their own name. Nobody
+  // writes one in another state, changes a figure, moves a Withdrawn one or deletes one.
+  {
+    name: 'propose a statistic in their own name',
+    sql: `insert into rpt.approved_statistic (name, query_code, value, unit, as_of, expires_at, proposed_by, proposed_at) values ('co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-09-30', '2030-09-30', pb.current_user_id(), now())`,
+    allowed: ['investor_relations(A)'],
+  },
+  {
+    name: "propose a statistic in the approver's name",
+    sql: `insert into rpt.approved_statistic (name, query_code, value, unit, as_of, expires_at, proposed_by, proposed_at) values ('co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-09-30', '2030-09-30', '10000000-0000-4000-8000-000000000004', now())`,
+    allowed: [],
+  },
+  {
+    name: 'write an Approved statistic',
+    sql: `insert into rpt.approved_statistic (name, query_code, value, unit, as_of, expires_at, state, proposed_by, proposed_at, approver_id, approved_at) values ('co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-09-30', '2030-09-30', 'Approved', pb.current_user_id(), now(), '10000000-0000-4000-8000-000000000004', now())`,
+    allowed: [],
+  },
+  {
+    name: 'approve the Proposed statistic in their own name',
+    sql: `update rpt.approved_statistic set state = 'Approved', approver_id = pb.current_user_id(), approved_at = now() where id = '${ids.statisticProposed}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'withdraw the Approved statistic with a reason',
+    sql: `update rpt.approved_statistic set state = 'Withdrawn', withdrawn_by = pb.current_user_id(), withdrawn_at = now(), withdraw_reason = 'The count was read before a late entry.' where id = '${ids.statisticApproved}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'change the value of a statistic',
+    sql: `update rpt.approved_statistic set value = 2 where id = '${ids.statisticApproved}'`,
+    allowed: [],
+  },
+  {
+    name: 'move a Withdrawn statistic',
+    sql: `update rpt.approved_statistic set state = 'Approved', withdrawn_by = null, withdrawn_at = null, withdraw_reason = null, approver_id = pb.current_user_id(), approved_at = now() where id = '${ids.statisticWithdrawn}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a statistic',
+    sql: `delete from rpt.approved_statistic where id = '${ids.statisticProposed}'`,
+    allowed: [],
+  },
+  // The distribution log (migration 0038, docs/18 section 18, decision 0031 D27). Investor
+  // relations entitled to the client, or operations, record in their own name that the file a
+  // Released package serves was sent; nobody records one for a package they do not read, or in
+  // another person's name, and nobody changes or deletes one.
+  {
+    name: 'record a distribution of the Released package of client Alpha',
+    sql: distributionOf(ids.packageReleasedA, ids.reportFileReleasedA, 'pb.current_user_id()'),
+    allowed: ['operations', 'investor_relations(A)'],
+  },
+  {
+    name: "record a distribution in the approver's name",
+    sql: distributionOf(ids.packageReleasedA, ids.reportFileReleasedA, `'${ids.users.approver}'`),
+    allowed: [],
+  },
+  {
+    name: 'record a distribution of the Released package that holds a walled position',
+    // The wall member and the system actor read it, and neither records a distribution.
+    sql: distributionOf(
+      ids.packageReleasedWalledA,
+      ids.reportFileReleasedWalledA,
+      'pb.current_user_id()',
+    ),
+    allowed: [],
+  },
+  {
+    name: 'change a recorded distribution',
+    sql: `update rpt.distribution_log set recipient = 'Someone Else' where id = '${ids.distributionReleasedA}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a recorded distribution',
+    sql: `delete from rpt.distribution_log where id = '${ids.distributionReleasedA}'`,
     allowed: [],
   },
 ];

@@ -97,9 +97,11 @@ import {
   personOf,
   recordActivity,
   staleIfMatch,
+  walledPosition,
 } from './common.js';
 import type { SimContext, SimRequest } from './common.js';
 import { libraryVersions } from './disclosures.js';
+import { sessionStatisticCiter, sessionStatisticRefusals } from './statistics.js';
 
 /*
  * Reporting packages in the static preview (docs/04 M14, docs/18 section 5, docs/08 section 7,
@@ -142,7 +144,7 @@ const EXPLANATION_NOT_HELD = 'An explanation names a position the package does n
 const CLIENTS_PATH = '/api/v1/clients';
 const PACKAGES_PATH = '/api/v1/report-packages';
 
-const notFound = (instance: string): Response =>
+export const notFound = (instance: string): Response =>
   problem(404, 'not-found', NOT_FOUND, { instance, simulated: true });
 
 let settingsCache: QaSettings | null = null;
@@ -259,7 +261,11 @@ function linesVisible(ctx: SimContext, credential: string, sim: SimReportPackage
  * Who reads a package (the select policy of rpt.package): the roles that read every client and
  * whoever is entitled to its client, each only when they read every position in it.
  */
-const visibleTo = (ctx: SimContext, req: SimRequest<unknown>, sim: SimReportPackage): boolean =>
+export const visibleTo = (
+  ctx: SimContext,
+  req: SimRequest<unknown>,
+  sim: SimReportPackage,
+): boolean =>
   (seesAllClients(req.actor.roles) || entitled(req.actor, sim.client.id)) &&
   linesVisible(ctx, req.credential, sim);
 
@@ -690,6 +696,7 @@ export const createReportPackageRoute = defineSimRoute({
       overrides: [],
       submittedBy: null,
       files: [],
+      distributions: [],
       records: [],
     };
     packages.set(sim.id, sim);
@@ -781,9 +788,10 @@ function positionsOf(
  * The content of a package from the record as the credential reads it, by the shared rule the
  * API writes it with (buildPackageContent): the client's commitments in the credential's own
  * recorded client list, the positions it may open (positionsOf), the releases of this session,
- * the files its client's spec gives it (S25) and the notes the session's disclosure library
- * cites at the period end for them. Throws NoteRefusedError, as the API refuses, when the
- * library cannot cite a note the package cites.
+ * the files its client's spec gives it (S25), the notes the session's disclosure library cites
+ * at the period end for them and the statistics the session's register cites for them. Throws
+ * NoteRefusedError, as the API refuses, when the library cannot cite a note or the register a
+ * statistic the package cites.
  */
 function contentFor(
   ctx: SimContext,
@@ -827,6 +835,7 @@ function contentFor(
       notes: packageNoteCiter(disclosureCiter(libraryVersions(ctx)), templates, pkg.basis, files),
       files,
       overrides: liveOverrides(pkg),
+      statistics: sessionStatisticCiter(ctx, templates, pkg.basis, files),
     },
   );
 }
@@ -1085,6 +1094,13 @@ export const reportPackageCommandRoute = defineSimRoute({
         if (!(error instanceof NoteRefusedError)) throw error;
         return problem(422, 'workflow-precondition', error.message, { instance, simulated: true });
       }
+      // So is the register: a statistic withdrawn or expired since it was cited refuses it too.
+      const withdrawn = sessionStatisticRefusals(ctx, sim.content?.statistics ?? []);
+      if (withdrawn.length > 0)
+        return problem(422, 'workflow-precondition', new NoteRefusedError(withdrawn).message, {
+          instance,
+          simulated: true,
+        });
       if (subtleCrypto() === undefined)
         return unavailable(
           instance,
@@ -1259,16 +1275,6 @@ interface OpeningCase {
   periodEnd: string;
 }
 
-/** Whether a wall covers the position: the detail of someone in the recordings answered 404. */
-const walled = (ctx: SimContext, investmentId: string): boolean =>
-  ctx.recordings.users.some(
-    (u) =>
-      ctx.recordings.status(
-        u.externalId,
-        `/api/v1/investments/${encodeURIComponent(investmentId)}`,
-      ) === 404,
-  );
-
 /**
  * The case the reporting area opens on, found by its properties and never by a name (docs/14
  * section 14): the quarter before the latest one the recordings have reached, and the first
@@ -1300,7 +1306,8 @@ function openingCase(ctx: SimContext): OpeningCase | null {
       ?.items.find((c) => c.id === id);
     if (client === undefined) continue;
     const vehicles = new Set(client.vehicles.map((v) => v.vehicleId));
-    if (book.investments.some((i) => vehicles.has(i.vehicleId) && walled(ctx, i.id))) continue;
+    if (book.investments.some((i) => vehicles.has(i.vehicleId) && walledPosition(ctx, i.id)))
+      continue;
     let content: PackageContent;
     try {
       content = contentFor(
@@ -1393,7 +1400,7 @@ async function makeOpeningPackage(ctx: SimContext): Promise<void> {
  * (and again after a reset). A fault is logged, which the probe fails on, and the area then
  * opens without it: no request of the area fails for it.
  */
-function openReporting(ctx: SimContext): Promise<void> {
+export function openReporting(ctx: SimContext): Promise<void> {
   if (!ctx.opensOnPackage) return Promise.resolve();
   ctx.state.openingPackage ??= makeOpeningPackage(ctx).catch((error: unknown) => {
     console.error('preview: the opening package could not be made', error);

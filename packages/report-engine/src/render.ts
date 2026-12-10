@@ -6,7 +6,13 @@ import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
 import { bindTemplate, markStateOf, packageRowRefs } from './bind.js';
 import type { FileContent, FileLock, FileWords, KeptLock, ReviewLock } from './bind.js';
 import { CONTENT_VERSION } from './content.js';
-import type { ClientReportSpecs, ContentFile, LiveOverride, PackageContent } from './content.js';
+import type {
+  ClientReportSpecs,
+  ContentFile,
+  ContentStatistic,
+  LiveOverride,
+  PackageContent,
+} from './content.js';
 import { DeckFitError, bindDeck } from './deck.js';
 import type { DeckPlace } from './deck.js';
 import { PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page.js';
@@ -65,17 +71,20 @@ export class FileNotWritableError extends Error {
 }
 
 /**
- * A package's content as it is stored: of version 4, of version 3 (whose lines carry no
- * realization and which records no files), of version 2 (whose notes carry no version of the
- * library either), or of version 1 with none of the five below.
+ * A package's content as it is stored: of version 5, of version 4 (which records no
+ * statistics), of version 3 (whose lines carry no realization and which records no files), of
+ * version 2 (whose notes carry no version of the library either), or of version 1 with none of
+ * the six below.
  */
 export interface StoredContent extends QaSnapshot {
   contentVersion?: number | undefined;
   names?: PackageContent['names'] | undefined;
   notes?: readonly { code: string; version?: number | undefined; text: string }[] | undefined;
   template?: ContentFile | null | undefined;
-  /** The files recorded at generation by the client's spec (version 4, S25 decision 7). */
+  /** The files recorded at generation by the client's spec (from version 4, S25 decision 7). */
   files?: readonly ContentFile[] | undefined;
+  /** The approved statistics the package's files cite, as generation cited them (from version 5, S29). */
+  statistics?: readonly ContentStatistic[] | undefined;
 }
 
 /** What of a content names the templates its files are made from. */
@@ -143,14 +152,15 @@ export function renderSettingsOf(definitions: unknown, brand: unknown): PackageR
 }
 
 /**
- * The versions a file is made from: this engine's, version 3, whose lines carry no realization,
- * and version 2, whose notes carry no version of the library either. A file reads a note by its
- * code and its sentence alone, a template that prints the realization is made only of a content
- * that holds it (`templateContentVersion`), and only a content of version 4 records its files,
- * so a content of version 2 or 3 gives the files and bytes it gave before version 4 (S24 and
- * S25, decision 6).
+ * The versions a file is made from: this engine's, version 4, which records no statistics,
+ * version 3, whose lines carry no realization, and version 2, whose notes carry no version of
+ * the library either. A file reads a note by its code and its sentence alone, a template that
+ * prints the realization or cites a statistic is made only of a content that holds it
+ * (`templateContentVersion`), and only a content of version 4 or later records its files, so a
+ * content of version 2 or 3 gives the files and bytes it gave before version 4 (S24 and S25,
+ * decision 6), and one of version 4 those it gave before version 5 (S29).
  */
-const RENDERED_VERSIONS: readonly number[] = [2, 3, CONTENT_VERSION];
+const RENDERED_VERSIONS: readonly number[] = [2, 3, 4, CONTENT_VERSION];
 
 /** Content a file can be made from, or null for content stored before names and notes. */
 function fileContentOf(content: StoredContent): FileContent | null {
@@ -188,8 +198,8 @@ function mediaTypeOf(format: ReportTemplate['format']): string {
 
 /**
  * The templates a content's files are made from, in the order the files are made, or why it
- * has none. On version 4 exactly the code and version of each file it recorded at generation by
- * its client's spec (S25 decision 7), so a template version added later changes nothing; on
+ * has none. From version 4 exactly the code and version of each file it recorded at generation
+ * by its client's spec (S25 decision 7), so a template version added later changes nothing; on
  * versions 2 and 3, which record no files, the one template the content names and then each
  * companion of its version (`companionTemplates`), as they were made before (S25 decision 6).
  * Each is exactly the version named, whatever versions stand beside it (D6), and one the file
@@ -455,8 +465,22 @@ export function packageFileFormats(
   content: ContentFiles,
   basis: FileContent['basis'],
 ): ReportTemplate['format'][] {
+  return [...new Set(packageTemplatesOf(templates, content, basis).map((t) => t.format))];
+}
+
+/**
+ * The templates of the files a package becomes, in the order they are made: of the files
+ * generation records (`packageFilesFor`) before its content exists, or of those a stored content
+ * records or, before version 4, names. None when it can have no file. The formats of its files
+ * and the statistics they cite are read from them.
+ */
+export function packageTemplatesOf(
+  templates: ReportTemplateFile,
+  content: ContentFiles,
+  basis: FileContent['basis'],
+): ReportTemplate[] {
   const found = templatesOf(content, basis, templates);
-  return 'refused' in found ? [] : [...new Set(found.map((t) => t.format))];
+  return 'refused' in found ? [] : found;
 }
 
 /**

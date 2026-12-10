@@ -9,8 +9,10 @@ import {
 import type {
   ClientReportSpecs,
   ContentSettings,
+  ContentStatistic,
   PackageNoteCiter,
   PackageNoteCode,
+  PackageStatisticCiter,
 } from './content.js';
 import { STALE_FOOTNOTE } from './qa.js';
 import { packageFilesFor } from './render.js';
@@ -61,7 +63,21 @@ const templates = (...list: ReportTemplate[]): ReportTemplateFile => ({
 const CITE: PackageNoteCiter = (code) => ({ code, version: 1, text: NOTES[code] });
 /** The file a package becomes, as generation gives it (`packageFilesFor`). */
 const WORKBOOK_ONE = { code: 'client_quarterly_workbook', version: 1 };
-const SETTINGS: ContentSettings = { notes: CITE, files: [WORKBOOK_ONE] };
+/** The register of a package whose files cite no statistic. */
+const NO_STATISTICS: PackageStatisticCiter = () => ({ statistics: [], refused: [] });
+const SETTINGS: ContentSettings = {
+  notes: CITE,
+  files: [WORKBOOK_ONE],
+  statistics: NO_STATISTICS,
+};
+const STATISTIC: ContentStatistic = {
+  id: '5a000000-0000-4000-8000-000000000001',
+  name: 'co_investments_completed',
+  value: '14',
+  unit: 'count',
+  asOf: '2025-03-31',
+  expiresAt: '2030-06-30',
+};
 
 const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource => ({
   ref,
@@ -111,7 +127,7 @@ const entered = stored('INV-N', {
 });
 
 describe('buildPackageContent', () => {
-  it("writes contentVersion 4, the client's name, each line's company, vehicle and sponsor, and the code, version and sentence of every note the package cites", () => {
+  it("writes contentVersion 5, the client's name, each line's company, vehicle and sponsor, the code, version and sentence of every note and every statistic the package cites", () => {
     const from = source({
       positions: [stored('INV-A'), stale, entered],
       commitments: [
@@ -119,10 +135,21 @@ describe('buildPackageContent', () => {
         { vehicleRef: 'VEH-2', ownershipPct: '0.1' },
       ],
     });
-    const content = buildPackageContent(from, SETTINGS);
+    const asked: string[] = [];
+    const content = buildPackageContent(from, {
+      ...SETTINGS,
+      statistics: (periodEnd) => {
+        asked.push(periodEnd);
+        return { statistics: [STATISTIC], refused: [] };
+      },
+    });
 
-    expect(CONTENT_VERSION).toBe(4);
-    expect(content.contentVersion).toBe(4);
+    expect(CONTENT_VERSION).toBe(5);
+    expect(content.contentVersion).toBe(5);
+    // The register is read once, at the period end, and what it cites is recorded as it is.
+    expect(asked).toEqual([PERIOD]);
+    expect(content.statistics).toEqual([STATISTIC]);
+    expect(buildPackageContent(from, SETTINGS).statistics).toEqual([]);
     expect(content.names).toEqual({
       client: 'Client Alpha Pension',
       lines: {
@@ -166,6 +193,7 @@ describe('buildPackageContent', () => {
       notes: _notes,
       template: _template,
       files: _files,
+      statistics: _statistics,
       lines,
       ...snapshot
     } = buildPackageContent(from, SETTINGS);
@@ -259,6 +287,29 @@ describe('buildPackageContent', () => {
     ).not.toThrow();
   });
 
+  it('a statistic the register cannot cite refuses generation by name, beside each note the library cannot', () => {
+    const missing = 'No Approved version of basis_gross is in effect.';
+    const statistic = 'Co-investments completed: no Approved statistic is as of Jun 30, 2025.';
+    let thrown: unknown = null;
+    try {
+      buildPackageContent(source(), {
+        ...SETTINGS,
+        notes: (code, day) => (code === 'basis_gross' ? { refused: missing } : CITE(code, day)),
+        statistics: () => ({ statistics: [], refused: [statistic] }),
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(NoteRefusedError);
+    expect((thrown as NoteRefusedError).sentences).toEqual([missing, statistic]);
+    expect(() =>
+      buildPackageContent(source(), {
+        ...SETTINGS,
+        statistics: () => ({ statistics: [], refused: [statistic] }),
+      }),
+    ).toThrow(statistic);
+  });
+
   it('cites a note only where the package has what the note is about', () => {
     const codes = (from: SnapshotSource): string[] =>
       buildPackageContent(from, SETTINGS).notes.map((n) => n.code);
@@ -309,6 +360,17 @@ describe('buildPackageContent', () => {
     expect(text(buildPackageContent(from, later))).not.toBe(base);
     expect(text(buildPackageContent(from, { ...SETTINGS, notes: reworded }))).not.toBe(base);
     expect(text(buildPackageContent(from, { ...SETTINGS, notes: renumbered }))).not.toBe(base);
+    const cited =
+      (value: string): PackageStatisticCiter =>
+      () => ({
+        statistics: [{ ...STATISTIC, value }],
+        refused: [],
+      });
+    const fourteen = text(buildPackageContent(from, { ...SETTINGS, statistics: cited('14') }));
+    expect(fourteen).not.toBe(base);
+    expect(text(buildPackageContent(from, { ...SETTINGS, statistics: cited('15') }))).not.toBe(
+      fourteen,
+    );
   });
 });
 
@@ -318,11 +380,11 @@ describe('the files a package records at generation (decision 0031 D6 and D24, S
       { ...WORKBOOK_ONE, version: 2 },
       { code: 'client_quarterly_deck', version: 1 },
     ];
-    const content = buildPackageContent(source(), { notes: CITE, files });
+    const content = buildPackageContent(source(), { ...SETTINGS, files });
     expect(content.files).toEqual(files);
     expect(content.template).toEqual({ ...WORKBOOK_ONE, version: 2 });
     // A package that becomes no file records none, and names no template.
-    const none = buildPackageContent(source({ basis: 'net' }), { notes: CITE, files: [] });
+    const none = buildPackageContent(source({ basis: 'net' }), { ...SETTINGS, files: [] });
     expect(none.files).toEqual([]);
     expect(none.template).toBeNull();
   });

@@ -3,6 +3,7 @@ import {
   date,
   integer,
   jsonb,
+  numeric,
   pgSchema,
   text,
   timestamp,
@@ -26,6 +27,8 @@ export const packageBasis = rpt.enum('package_basis', ['gross', 'net']);
 export const packageLabel = rpt.enum('package_label', ['preliminary', 'final']);
 /** docs/18 section 20. */
 export const disclosureState = rpt.enum('disclosure_state', ['Draft', 'Approved', 'Retired']);
+/** docs/18 section 21. */
+export const statisticState = rpt.enum('statistic_state', ['Proposed', 'Approved', 'Withdrawn']);
 
 /**
  * One client report for one period and basis (docs/04 M14, migration 0019). Prepared by one
@@ -185,5 +188,58 @@ export const reportOverride = rpt.table('override', {
   withdrawnBy: uuid('withdrawn_by'),
   withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
   withdrawReason: text('withdraw_reason'),
+  ...standardColumns,
+});
+
+/**
+ * One statistic of the approved statistics register (migration 0037, docs/18 section 21, decision
+ * 0031 S29): a statistic of the closed register in @pb/contracts, with the value its rule gave at
+ * a quarter end, computed when investor relations proposed it; approved by an approver who did
+ * not propose it, or withdrawn by an approver with a reason. Its figure never changes; never
+ * deleted.
+ */
+export const approvedStatistic = rpt.table('approved_statistic', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  /** The code of the register's rule that computed the value, with its version. */
+  queryCode: text('query_code').notNull(),
+  /** A decimal string. */
+  value: numeric('value').notNull(),
+  unit: text('unit').notNull(),
+  /** The quarter end the value was computed at. */
+  asOf: date('as_of').notNull(),
+  /** The last day a document may cite it. */
+  expiresAt: date('expires_at').notNull(),
+  state: statisticState('state').notNull().default('Proposed'),
+  proposedBy: uuid('proposed_by').notNull(),
+  proposedAt: timestamp('proposed_at', { withTimezone: true }).notNull(),
+  approverId: uuid('approver_id'),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  withdrawnBy: uuid('withdrawn_by'),
+  withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+  withdrawReason: text('withdraw_reason'),
+  ...standardColumns,
+});
+
+/**
+ * A record that a file of a Released package was sent to someone (migration 0038, docs/18
+ * section 18, decision 0031 D27): the file the package serves, with the package's version and
+ * the file's SHA-256 as the database reads them, the recipient's name, the day it was sent and
+ * who recorded it. The product sends nothing. Never updated or deleted.
+ */
+export const distributionLog = rpt.table('distribution_log', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  packageId: uuid('package_id').notNull(),
+  fileId: uuid('file_id').notNull(),
+  /** The package's version, as the guard reads it from the package. */
+  version: integer('version').notNull(),
+  /** SHA-256 of the file sent, hex, as the guard reads it from the file. */
+  fileSha256: text('file_sha256').notNull(),
+  /** Who the file was sent to: a short name, personal data. */
+  recipient: text('recipient').notNull(),
+  sentOn: date('sent_on').notNull(),
+  note: text('note'),
+  recordedBy: uuid('recorded_by').notNull(),
+  recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
   ...standardColumns,
 });

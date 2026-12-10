@@ -13,6 +13,8 @@ import { PROFILES } from './profiles.js';
 import type { Profile } from './profiles.js';
 import { generateRelationships } from './relationships.js';
 import type { GeneratedRelationships } from './relationships.js';
+import { generateStatistics } from './statistics.js';
+import type { GeneratedStatistics } from './statistics.js';
 import { generateUnderwriting } from './underwriting.js';
 import type { UnderwritingCaseRow } from './underwriting.js';
 
@@ -27,16 +29,21 @@ export interface GenerateOptions {
 
 /**
  * The generator's output: the seed loader's contract plus the company aliases (core.company_alias),
- * the Phase 3 controls (controls.ts) and the underwritten base cases (underwriting.ts), each of
- * which a seed schema from before its table strips on parse and a later one inserts; the capital
- * notices carry the two SEC-12.4 alert flags.
+ * the Phase 3 controls (controls.ts), the underwritten base cases (underwriting.ts) and the
+ * approved statistic (statistics.ts), each of which a seed schema from before its table strips on
+ * parse and a later one inserts; the capital notices carry the two SEC-12.4 alert flags.
  */
 export type GeneratedDataset = Omit<
   SyntheticDataset,
-  'capitalNotices' | 'underwritingCases' | keyof ControlsDataset | keyof GeneratedRelationships
+  | 'capitalNotices'
+  | 'underwritingCases'
+  | keyof ControlsDataset
+  | keyof GeneratedRelationships
+  | keyof GeneratedStatistics
 > &
   ControlsDataset &
-  GeneratedRelationships & {
+  GeneratedRelationships &
+  GeneratedStatistics & {
     companyAliases: CompanyAlias[];
     capitalNotices: ControlledCapitalNotice[];
     underwritingCases: UnderwritingCaseRow[];
@@ -1324,6 +1331,10 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
     seed,
   );
 
+  // ---- The approved statistic (docs/14 section 14) -------------------------------------------
+  // From the positions and walls as they finally stand, with an id from a stream of its own.
+  const statistics = generateStatistics({ asOf, users, investments, walls }, seed);
+
   const dataset: GeneratedDataset = {
     version: 1,
     profile: profile.name,
@@ -1353,6 +1364,7 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
     ...controls,
     underwritingCases,
     ...relationships,
+    ...statistics,
     scenarios: scenarioLog,
   };
   void D;

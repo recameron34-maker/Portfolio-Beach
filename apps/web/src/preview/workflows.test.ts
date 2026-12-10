@@ -352,6 +352,7 @@ const packageIn = (state: ReportingPackageState, n: number): SimReportPackage =>
   overrides: [],
   submittedBy: null,
   files: [],
+  distributions: [],
   records: [],
 });
 

@@ -9,19 +9,28 @@ import {
 import {
   DECK_MEDIA_TYPE,
   DOCUMENT_MEDIA_TYPE,
+  STATISTIC_REGISTRY,
   WORKBOOK_MEDIA_TYPE,
   canonicalJson,
   disclosureVersion,
   isPackageRun,
   reportPackageContent,
   reportPackageDetail,
+  reportPackageDistribution,
   reportPackageList,
   realizationOutlookCode,
   reportPackageRow,
   seesAllClients,
+  statisticLabel,
+  statisticRegister,
   valuationRow,
 } from '@pb/contracts';
-import type { ClientList, InvestmentDetail, ReportPackageDetail } from '@pb/contracts';
+import type {
+  ClientList,
+  InvestmentDetail,
+  ReportPackageDetail,
+  ReportPackageDistribution,
+} from '@pb/contracts';
 import {
   QA_RULES,
   STALE_FOOTNOTE,
@@ -33,6 +42,7 @@ import {
   packageFilesRenderer,
   packageNoteCiter,
   packagePositionCount,
+  packageStatisticCiter,
   parseFileMaxBytes,
   parseBrandColors,
   plannedPackageFiles,
@@ -47,6 +57,8 @@ import {
   PACKAGE_POSITIONS_PROBLEM,
   PACKAGE_POSITIONS_UNREAD,
   disclosureCiter,
+  releaseDay,
+  statisticCiter,
 } from '@pb/workflows';
 import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
@@ -59,6 +71,7 @@ import { createPreviewFetch } from '../shim.js';
 import { VALUATIONS_PATH, createPreviewState } from '../state.js';
 import { DISCLOSURES_PATH } from './disclosures.js';
 import { previewClientReports, previewReportTemplates } from './reportPackages.js';
+import { STATISTICS_PATH } from './statistics.js';
 import type { PreviewState } from '../state.js';
 import {
   FixtureBuilder,
@@ -69,7 +82,9 @@ import {
   investmentFixture,
   notFoundBody,
   problemOf,
+  recordStatistics,
   send,
+  statisticRegisterOf,
   testBook,
 } from '../test-fixtures.js';
 import type { Answer } from '../test-fixtures.js';
@@ -271,6 +286,41 @@ function clientsRead(user: DatasetUser): ClientList {
   };
 }
 
+/**
+ * The register as the API lists it to its readers: the statistic the seed approves, and one as of
+ * the quarter before it, which investor relations proposed and another person approved for the
+ * packages of that quarter (the API's tests approve the same), its figure the register's rule.
+ */
+const EARLIER = containingQuarterEnd(addMonths(prior, -3));
+const REGISTER = statisticRegisterOf(
+  dataset.asOf,
+  [
+    ...dataset.approvedStatistics,
+    {
+      id: '5a000000-0000-4000-8000-0000000000e1',
+      name: 'co_investments_completed',
+      queryCode: 'co_investments_completed_v1',
+      value: STATISTIC_REGISTRY.co_investments_completed.valueAt(
+        dataset.investments.map((i) => ({
+          dealType: i.dealType,
+          entryDate: i.entryDate,
+          walled: walledIds.has(i.id),
+        })),
+        EARLIER,
+      ),
+      unit: 'count',
+      asOf: EARLIER,
+      expiresAt: '2030-06-30',
+      state: 'Approved',
+      proposedBy: userOf('ir.one').id,
+      proposedAt: `${addDays(EARLIER, 10)}T14:00:00.000Z`,
+      approverId: userOf('head.one').id,
+      approvedAt: `${addDays(EARLIER, 12)}T10:00:00.000Z`,
+    },
+  ],
+  (id) => dataset.users.find((u) => u.id === id)?.displayName ?? '',
+);
+
 const previewUsers: PreviewUser[] = dataset.users.map((u) => ({
   externalId: u.externalId,
   roles: u.roles,
@@ -292,6 +342,7 @@ function generatedFixtures(): PreviewFixtures {
     });
     b.add(c, '/api/v1/clients', clientsRead(user));
     b.add(c, DISCLOSURES_PATH, disclosureLibraryFixture());
+    recordStatistics(b, user, REGISTER);
     // No version changes in these sessions, so the board the simulation would seed from is empty.
     b.add(c, VALUATIONS_PATH, { items: [], nextCursor: null, asOf: dataset.asOf, periods: [] });
     for (const inv of dataset.investments) {
@@ -328,8 +379,8 @@ const clientNameOf = (clientId: string): string =>
 /**
  * The content of a package built straight from the dataset, as the API builds it from its
  * tables: the positions the preparer may open, the client's commitments, the releases before
- * it, the names on record, the files its client's spec gives it and the notes the seeded
- * library cites.
+ * it, the names on record, the files its client's spec gives it, the notes the seeded library
+ * cites and the statistics the seeded register cites for them.
  */
 function contentFromDataset(
   preparer: string,
@@ -357,6 +408,12 @@ function contentFromDataset(
     {
       notes: packageNoteCiter(disclosureCiter(LIBRARY), templates, request.basis, files),
       files,
+      statistics: packageStatisticCiter(
+        statisticCiter(REGISTER.statistics, dataset.asOf, statisticLabel),
+        templates,
+        request.basis,
+        files,
+      ),
     },
   );
 }
@@ -628,10 +685,14 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
       basis: 'gross',
     });
     expect(content).toEqual(fromDataset);
-    // Version 4 (decision 0031, D5 and D7, Group E and S24): the client and every line by name,
-    // as the record names them, each note the package cites as the library cites it, and each
-    // line's realization.
-    expect(content.contentVersion).toBe(4);
+    // Version 5 (decision 0031, D5 and D7, Group E, S24 and S29): the client and every line by
+    // name, as the record names them, each note the package cites as the library cites it, each
+    // line's realization, and the statistic its vehicle document cites, the seeded one as of the
+    // quarter before.
+    expect(content.contentVersion).toBe(5);
+    expect(content.statistics?.map((s) => [s.name, s.asOf])).toEqual([
+      ['co_investments_completed', prior],
+    ]);
     // The template its file is made from, chosen at generation as the API chooses it (D6).
     expect(content.template).toEqual({ code: 'client_quarterly_workbook', version: 1 });
     expect(content.names?.client).toBe(clientNameOf(clientA));
@@ -2239,6 +2300,125 @@ const sendBacksOf = (state: PreviewState, id: string): PreviewState['audit'] =>
 const pathOf = (id: string, file: ReportPackageDetail['files'][number]): string =>
   file.vehicleRef === null ? filePath(id, file.code) : documentPath(id, file.vehicleRef);
 
+describe('reporting packages in the preview: the distribution log (decision 0031 D27)', () => {
+  const RECIPIENT = 'Avery Lindqvist';
+  const record = (
+    f: typeof fetch,
+    who: string,
+    id: string,
+    body: Record<string, unknown>,
+    extra: Record<string, string> = {},
+  ): Promise<Answer> => send(f, who, 'POST', `${BASE}/${id}/distributions`, body, extra);
+  const recordedOf = (answer: Answer): ReportPackageDistribution => {
+    expect(answer.status, answer.text).toBe(201);
+    expect(answer.headers.get('x-pb-simulated')).toBe('true');
+    return reportPackageDistribution.parse(answer.json);
+  };
+  const read = async (f: typeof fetch, who: string, id: string): Promise<ReportPackageDetail> =>
+    detailOf(await send(f, who, 'GET', `${BASE}/${id}`));
+
+  it('records the served file of a Released package as the API does, lists it to whoever reads the package and audits ids alone', async () => {
+    const { f, state } = session();
+    const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
+    expect(done.distributions).toEqual([]);
+    const today = releaseDay(done.releasedAt ?? '');
+    const workbook = done.files.find((x) => x.vehicleRef === null)!;
+    const first = recordedOf(
+      await record(f, 'ir.one', done.id, {
+        code: workbook.code,
+        recipient: ` ${RECIPIENT}  `,
+        sentOn: today,
+      }),
+    );
+    expect(first).toEqual({
+      id: first.id,
+      code: workbook.code,
+      vehicleRef: null,
+      format: workbook.format,
+      fileName: workbook.fileName,
+      version: done.version,
+      sha256: workbook.sha256,
+      recipient: RECIPIENT,
+      sentOn: today,
+      note: null,
+      recordedBy: named('ir.one'),
+      recordedAt: first.recordedAt,
+    });
+    const document = done.files.find((x) => x.vehicleRef === '1')!;
+    const second = recordedOf(
+      await record(f, 'ops.one', done.id, {
+        code: document.code,
+        vehicle: '1',
+        recipient: 'Rowan Castellanos',
+        sentOn: today,
+        note: 'Sent by courier.',
+      }),
+    );
+    expect(second).toMatchObject({ sha256: document.sha256, recordedBy: named('ops.one') });
+    for (const who of ['ir.one', 'ops.one', 'head.one', 'audit.one'])
+      expect((await read(f, who, done.id)).distributions, who).toEqual([first, second]);
+    // Which package, which file and which record: never the recipient (decision 5).
+    const events = state.audit.filter((e) => e.action === 'distribution.record');
+    expect(events.map((e) => [e.entityId, e.details])).toEqual([
+      [first.id, { packageId: done.id, code: workbook.code }],
+      [second.id, { packageId: done.id, code: document.code, vehicleRef: '1' }],
+    ]);
+    expect(JSON.stringify(state.audit)).not.toContain(RECIPIENT);
+    expect(window.__pbPreviewMisses).toEqual([]);
+  });
+
+  it('refuses in the API words: 404 for a package the caller may not record for, 422 for a package not Released, a file not served and a day out of range', async () => {
+    const { f } = session();
+    const draft = await started(f, 'ir.one', clientA, period);
+    const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
+    const today = releaseDay(done.releasedAt ?? '');
+    const body = { code: done.files[0]!.code, recipient: RECIPIENT, sentOn: today };
+    const refused = async (who: string, id: string, over: Record<string, unknown>) => {
+      const answer = await record(f, who, id, { ...body, ...over });
+      expect(answer.status, answer.text).toBe(422);
+      return problemOf(answer).detail;
+    };
+    expect(await refused('ir.one', draft.id, {})).toBe(
+      'A distribution is recorded only for a Released package, and this package is not released yet.',
+    );
+    for (const over of [{ code: 'no_such_template' }, { vehicle: '99' }])
+      expect(await refused('ir.one', done.id, over), JSON.stringify(over)).toBe(
+        'The package serves no such file: record one of the files the package lists.',
+      );
+    expect(await refused('ir.one', done.id, { sentOn: addDays(today, 1) })).toBe(
+      `${dateWords(addDays(today, 1))} is after today, ${dateWords(today)}: record a distribution once the file has been sent.`,
+    );
+    expect(await refused('ops.one', done.id, { sentOn: addDays(today, -1) })).toBe(
+      `${dateWords(addDays(today, -1))} is before the package was released on ${dateWords(today)}: a file is not sent before its package is released.`,
+    );
+    for (const id of [done.id, NO_SUCH_ID])
+      expect(problemOf(await record(f, 'ir.two', id, body))).toEqual({
+        code: 'not-found',
+        detail: 'Reporting package not found',
+      });
+    for (const who of ['deal.one', 'head.one', 'audit.one'])
+      expect((await record(f, who, done.id, body)).status, who).toBe(403);
+    expect((await record(f, 'ir.one', done.id, { ...body, recipient: ' ' })).status).toBe(400);
+    expect((await read(f, 'ir.one', done.id)).distributions).toEqual([]);
+  });
+
+  it('records once per key, as the API does', async () => {
+    const { f } = session();
+    const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
+    const body = {
+      code: done.files[0]!.code,
+      recipient: RECIPIENT,
+      sentOn: releaseDay(done.releasedAt ?? ''),
+    };
+    const key = { 'idempotency-key': 'distribution-0001' };
+    const first = await record(f, 'ops.one', done.id, body, key);
+    const again = await record(f, 'ops.one', done.id, body, key);
+    expect(again.headers.get('idempotency-replayed')).toBe('true');
+    expect(again.json).toEqual(recordedOf(first));
+    expect((await read(f, 'ops.one', done.id)).distributions).toHaveLength(1);
+  });
+});
+
 describe('reporting packages in the preview: a package sent back (decision 0031, D18)', () => {
   it('takes the journey: passed, found wrong, sent back, generated again, approved, with the reason on the page and in the audit trail', async () => {
     const { f, state } = session();
@@ -2479,6 +2659,7 @@ describe('reporting packages in the preview: a package sent back (decision 0031,
       contentVersion: _v,
       names: _n,
       notes: _o,
+      statistics: _s,
       template: _t,
       files: _files,
       ...old
@@ -3125,5 +3306,132 @@ describe("reporting packages in the preview: the files of a client's spec (decis
     );
     expect(contentOf(net).files).toEqual([]);
     expect(net).toMatchObject({ plannedFiles: [], fileRefusal: 'net_basis' });
+  });
+});
+
+describe('reporting packages in the preview: the approved statistics register (decision 0031 S29)', () => {
+  type Held = (typeof REGISTER.statistics)[number];
+  const held = (asOf: string): Held => {
+    const found = REGISTER.statistics.find((s) => s.asOf === asOf);
+    if (found === undefined) throw new Error(`the register holds no statistic as of ${asOf}`);
+    return found;
+  };
+  const cited = ({ id, name, value, unit, asOf, expiresAt }: Held) => ({
+    id,
+    name,
+    value,
+    unit,
+    asOf,
+    expiresAt,
+  });
+  /**
+   * One session read on two days: the recordings' own, and a later one, as the API's clock moves.
+   * The register and the packages are the session's, whichever day reads them.
+   */
+  const twoDays = (later: string) => {
+    const state = createPreviewState();
+    const on = (fixtures: PreviewFixtures) =>
+      createPreviewFetch(fixtures, never, { env, state, book, openingPackage: false });
+    return { today: on(generated), later: on({ ...generated, asOf: later }), state };
+  };
+
+  it('generation cites the latest Approved statistic not after the period end, and refuses by name without one, as the API', async () => {
+    const { f } = session();
+    const now = await atQaPassed(f, (await started(f, 'ir.one', clientA, period)).id);
+    expect(contentOf(now).statistics).toEqual([cited(held(prior))]);
+    const then = await atQaPassed(f, (await started(f, 'ir.one', clientA, EARLIER)).id);
+    expect(contentOf(then).statistics).toEqual([cited(held(EARLIER))]);
+    // A net package becomes no file, so it cites no statistic.
+    const net = await atQaPassed(
+      f,
+      (await started(f, 'ir.one', clientA, period, { basis: 'net' })).id,
+    );
+    expect(contentOf(net).statistics).toEqual([]);
+
+    const before = containingQuarterEnd(addMonths(EARLIER, -3));
+    const draft = await started(f, 'ir.one', clientA, before);
+    const refused = await command(f, 'ir.one', draft.id, { command: 'generate' });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `Co-investments completed: no Approved statistic is as of ${dateWords(before)} or an earlier day, so the package cannot cite it. Investor relations propose one and another person approves it first.`,
+    });
+    const after = detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`));
+    expect(after).toMatchObject({ state: 'Draft', content: null, findings: [] });
+  });
+
+  it('an expired statistic refuses generation, and refuses approval if it expired since, as the API', async () => {
+    const statistic = held(EARLIER);
+    const { today, later } = twoDays(addDays(statistic.expiresAt, 1));
+    const waiting = await inReview(today, (await started(today, 'ir.one', clientB, EARLIER)).id);
+    expect(waiting.content?.statistics).toEqual([cited(statistic)]);
+    const refused = await command(later, 'head.one', waiting.id, { command: 'approve' });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `Co-investments completed as of ${dateWords(EARLIER)} expired on ${dateWords(statistic.expiresAt)}, after the package cited it. Send the package back and generate it again to cite one that has not expired.`,
+    });
+    expect(detailOf(await send(later, 'head.one', 'GET', `${BASE}/${waiting.id}`))).toMatchObject({
+      state: 'InReview',
+      approvedAt: null,
+      files: [],
+    });
+    const draft = await started(later, 'ir.one', clientA, EARLIER);
+    const again = await command(later, 'ir.one', draft.id, { command: 'generate' });
+    expect(problemOf(again).detail).toBe(
+      `Co-investments completed as of ${dateWords(EARLIER)} expired on ${dateWords(statistic.expiresAt)}, so the package cannot cite it. Investor relations propose it again with a later expiry and another person approves it first.`,
+    );
+    // On the day the statistic expires it may still be cited, so the approval goes through.
+    expect(
+      detailOf(await command(today, 'head.one', waiting.id, { command: 'approve' })).state,
+    ).toBe('Approved');
+  });
+
+  it('a statistic proposed and approved in the session is the one the next generation cites', async () => {
+    const { f } = session();
+    const proposal = await send(f, 'ir.one', 'POST', STATISTICS_PATH, {
+      name: 'co_investments_completed',
+      asOf: period,
+      expiresAt: '2030-06-30',
+    });
+    expect(proposal.status, proposal.text).toBe(201);
+    const id = (proposal.json as { id: string }).id;
+    const approved = await send(f, 'head.one', 'POST', `${STATISTICS_PATH}/${id}/commands`, {
+      command: 'approve',
+    });
+    expect(approved.status, approved.text).toBe(200);
+    const statistic = statisticRegister
+      .parse((await send(f, 'head.one', 'GET', STATISTICS_PATH)).json)
+      .statistics.find((s) => s.id === id);
+    expect(statistic).toMatchObject({ state: 'Approved', asOf: period });
+    const d = await atQaPassed(f, (await started(f, 'ir.one', clientA, period)).id);
+    expect(contentOf(d).statistics).toEqual([cited(statistic!)]);
+  });
+
+  it('a withdrawn statistic refuses approval by name, as the API', async () => {
+    const { f } = session();
+    const statistic = held(EARLIER);
+    const waiting = await inReview(f, (await started(f, 'ir.one', clientB, EARLIER)).id);
+    // Withdrawn after the package cited it, by an approver.
+    const withdrawn = await send(
+      f,
+      'head.one',
+      'POST',
+      `${STATISTICS_PATH}/${statistic.id}/commands`,
+      {
+        command: 'withdraw',
+        reason: 'Counted before a late closing was booked.',
+      },
+    );
+    expect(withdrawn.status, withdrawn.text).toBe(200);
+    const refused = await command(f, 'head.one', waiting.id, { command: 'approve' });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `Co-investments completed as of ${dateWords(EARLIER)} is no longer Approved: it was withdrawn after the package cited it. Send the package back and generate it again to cite the statistic approved now.`,
+    });
+    expect(detailOf(await send(f, 'head.one', 'GET', `${BASE}/${waiting.id}`)).state).toBe(
+      'InReview',
+    );
   });
 });

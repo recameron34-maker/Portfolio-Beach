@@ -1,11 +1,13 @@
 import { dateWords, quarterWords } from '@pb/calc';
+import { STATISTIC_NAMES } from '@pb/contracts';
 import type { StyledCell, StyledSheetInput, StyledWorkbookInput, TextStyleName } from '@pb/xlsx';
 import { MARK_DATE_PLACEHOLDER, STALE_NOTE } from './content.js';
-import type { PackageContent } from './content.js';
+import type { ContentStatistic, PackageContent } from './content.js';
 import type { QaLine, QaSnapshot } from './qa.js';
 import { NUMBER_STYLE, TEMPLATE_TOKENS, isTemplateToken } from './template.js';
 import type {
   ReportTemplate,
+  StatisticToken,
   TemplateBlock,
   TemplateColumn,
   TokenKind,
@@ -58,10 +60,15 @@ export interface FileWords {
   missing: string;
 }
 
-/** Content a file can be made from: the snapshot with the names and the notes of version 2, 3 or 4. */
+/**
+ * Content a file can be made from: the snapshot with the names and the notes of version 2 or
+ * later, each line's realization from version 4, and from version 5 the approved statistics the
+ * package cites.
+ */
 export interface FileContent extends QaSnapshot {
   names: PackageContent['names'];
   notes: readonly { code: string; text: string }[];
+  statistics?: readonly ContentStatistic[] | undefined;
 }
 
 /** A note about one line, as the notes table prints it. */
@@ -120,6 +127,20 @@ function nameOf(bound: Bound, ref: string, part: 'company' | 'vehicle' | 'sponso
   return Object.hasOwn(lines, ref) ? (lines[ref]?.[part] ?? null) : null;
 }
 
+/**
+ * An approved statistic as a file prints it (decision 0031, As built: Group E, decision 2): its
+ * value with its as-of date in words, "14 as of Mar 31, 2025". A statistic the content does not
+ * record is the missing placeholder, never a figure made up (rule 10).
+ */
+function statisticWords(content: FileContent, name: string): Value {
+  const cited = content.statistics?.find((s) => s.name === name);
+  return cited === undefined ? null : `${cited.value} as of ${dateWords(cited.asOf)}`;
+}
+
+const STATISTIC_FIELDS = Object.fromEntries(
+  STATISTIC_NAMES.map((name) => [`stat.${name}`, (b: Bound) => statisticWords(b.content, name)]),
+) as Record<StatisticToken, (bound: Bound) => Value>;
+
 const PACKAGE: Readonly<Record<TokensOf<'package'>, (bound: Bound) => Value>> = {
   'client.name': (b) => b.content.names.client,
   'file.vehicle': (b) => soleVehicle(b.content),
@@ -132,6 +153,7 @@ const PACKAGE: Readonly<Record<TokensOf<'package'>, (bound: Bound) => Value>> = 
   'package.positions': (b) => String(b.content.lines.length),
   'lock.contentHash': (b) => ('review' in b.lock ? REVIEW_COPY_WORDS : b.lock.contentHash),
   'lock.approvedOn': (b) => ('review' in b.lock ? null : dateWords(b.lock.approvedOn)),
+  ...STATISTIC_FIELDS,
 };
 
 /**

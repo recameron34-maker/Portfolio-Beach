@@ -13,7 +13,7 @@ import {
   reviewLockOf,
 } from '@pb/report-engine';
 import type { PackageFile, PackageFilesRenderer } from '@pb/report-engine';
-import { startHarness } from './harness.js';
+import { approveStatistic, startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 const BASE = '/api/v1/report-packages';
@@ -118,6 +118,8 @@ describe('reporting packages: the review copy', () => {
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     earlier = containingQuarterEnd(addMonths(prior, -3));
+    // The vehicle document cites a statistic of the register: one as of the oldest quarter here.
+    await approveStatistic(h, earlier);
     const [a, b] = h.dataset.users.find((u) => u.externalId === 'ir.one')?.clientIds ?? [];
     const c = h.dataset.users.find((u) => u.externalId === 'ir.two')?.clientIds[0];
     if (a === undefined || b === undefined || c === undefined) throw new Error('the seed clients');
@@ -160,8 +162,9 @@ describe('reporting packages: the review copy', () => {
           fileName: expected.fileName,
           mediaType: expected.mediaType,
           format: expected.format,
-          // Content of version 4 takes version 2 of the deck, with its realization boxes (S24).
-          templateVersion: copy.code === DECK ? 2 : 1,
+          // Content of version 5 takes version 2 of the deck, with its realization boxes (S24),
+          // and version 2 of the vehicle document, which cites the statistic (S29).
+          templateVersion: copy.code === DECK || copy.code === DOCUMENT ? 2 : 1,
           title: copy.code === DECK ? 'Quarterly summary' : 'Quarterly report',
         });
         // Its name says review: never the name of a kept file.

@@ -42,6 +42,7 @@ import {
 import { useActionLog } from '../../../lib/workflow.js';
 import type { ActionLog } from '../../../lib/workflow.js';
 import { reportPackageQuery } from './api.js';
+import { DistributionCard } from './Distributions.js';
 import { KeptFiles } from './KeptFiles.js';
 import { OverridesCard } from './OverridesCard.js';
 import { PackageActions } from './PackageActions.js';
@@ -893,6 +894,12 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
         canStart={(me.data?.roles ?? []).some((role) => START_ROLES.includes(role))}
       />
       <FilesCard detail={detail} log={log} />
+      <DistributionCard
+        detail={detail}
+        roles={me.data?.roles ?? []}
+        clientIds={me.data?.clientIds ?? []}
+        log={log}
+      />
       <ChecksCard detail={detail} names={names} />
       <PositionsCard detail={detail} content={content} names={names} />
       <OverridesCard detail={detail} names={names} me={me.data} statusId={statusId} log={log} />
@@ -907,9 +914,10 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
 
 /**
  * One reporting package (docs/04 M14): its header with the commands that move it, its release
- * gate, its files, the checks of its latest run with what each expected and found, its positions, footnotes
- * and client share as stored, the tie-out explanations and the generation runs. A package of a
- * client the reader does not read answers 404 and reads as not found, so nothing says it exists.
+ * gate, its files and, once it is released, who was sent each of them, the checks of its latest
+ * run with what each expected and found, its positions, footnotes and client share as stored, the
+ * tie-out explanations and the generation runs. A package of a client the reader does not read
+ * answers 404 and reads as not found, so nothing says it exists.
  */
 export function PackageDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/reporting/packages/$id' });

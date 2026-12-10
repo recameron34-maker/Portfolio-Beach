@@ -5,7 +5,7 @@ import type { ReportPackageDetail } from '@pb/contracts';
 import type { SyntheticDataset } from '@pb/db';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
-import { startHarness } from './harness.js';
+import { approveStatistic, startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 const BASE = '/api/v1/report-packages';
@@ -55,6 +55,11 @@ describe('report overrides: set and withdrawn with a reason while a package is p
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     earlier = containingQuarterEnd(addMonths(prior, -3));
+    // A gross package here becomes a document for each vehicle, which cites the latest approved
+    // statistic as of its period end or an earlier day (decision 0031 S29). The seeded one is as
+    // of the prior quarter, so one as of the oldest quarter a test here starts a package for
+    // serves each quarter from that one to the prior.
+    await approveStatistic(h, containingQuarterEnd(addMonths(earlier, -3)));
     const [a, b] = h.dataset.users.find((u) => u.externalId === 'ir.one')?.clientIds ?? [];
     if (a === undefined || b === undefined) throw new Error('ir.one has two clients');
     [clientA, clientB] = [a, b];

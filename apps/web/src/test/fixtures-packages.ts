@@ -263,6 +263,7 @@ export function packageDetailFixture(
     sendBacks: [],
     overrides: [],
     files: [],
+    distributions: [],
     fileRefusal: null,
     reviewCopies: [],
     plannedFiles: [],

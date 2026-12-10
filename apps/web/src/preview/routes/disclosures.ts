@@ -5,6 +5,7 @@ import {
   disclosureLibrary,
 } from '@pb/contracts';
 import type { DisclosureLibrary, DisclosureVersion } from '@pb/contracts';
+import { bannedPhraseIn } from '@pb/ai';
 import {
   attempt,
   disclosureCommandRecord,
@@ -16,6 +17,7 @@ import type { Recordings } from '../fixtures.js';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
 import type { PreviewState, SimActor } from '../state.js';
 import { defineSimRoute, personOf, recordActivity, staleIfMatch } from './common.js';
+import { highlightStyle } from './extraction.js';
 import type { SimContext } from './common.js';
 
 /*
@@ -114,6 +116,8 @@ export const writeDisclosureRoute = defineSimRoute({
       record: { origin: 'written' },
     });
     if (!step.ok) return workflowProblem(step, { instance, simulated: true });
+    const banned = bannedPhraseIn(body.text, highlightStyle().bannedPhrases);
+    if (banned !== null) return precondition(DISCLOSURE_REFUSALS.bannedPhrase(banned), instance);
     const library = ensureDisclosures(ctx.state, ctx.recordings);
     const versions = [...library.values()]
       .filter((v) => v.code === body.code)

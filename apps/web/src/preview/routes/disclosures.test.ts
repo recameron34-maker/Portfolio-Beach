@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { disclosureLibrary, disclosureVersion } from '@pb/contracts';
+import { DISCLOSURE_REFUSALS, disclosureLibrary, disclosureVersion } from '@pb/contracts';
 import type { DisclosureLibrary, DisclosureVersion } from '@pb/contracts';
 import type { PreviewFixtures, PreviewUser } from '../fixtures.js';
 import { createPreviewFetch } from '../shim.js';
@@ -14,6 +14,7 @@ import {
 } from '../test-fixtures.js';
 import type { Answer } from '../test-fixtures.js';
 import { DISCLOSURES_PATH } from './disclosures.js';
+import { highlightStyle } from './extraction.js';
 
 /**
  * The disclosure library in the static preview (docs/18 section 20, decision 0031 D25), against
@@ -179,7 +180,7 @@ describe('the disclosure library in the preview', () => {
     ]);
   });
 
-  it('refuses a write by any other role, for a code the library does not hold, with other placeholders, or out of shape', async () => {
+  it('refuses a write by any other role, for a code the library does not hold, with other placeholders, with a phrase the house style bans, or out of shape', async () => {
     const s = session();
     const body = {
       code: 'no_mark',
@@ -206,6 +207,17 @@ describe('the disclosure library in the preview', () => {
     expect(problemOf(placeholder).detail).toBe(
       'The text of stale_valuation must hold {markDate} once each and no other placeholder, as its earlier versions do.',
     );
+    // The first banned phrase of config/style.json, the list the style scan reads, never spelled here.
+    const phrase = highlightStyle().bannedPhrases[0]!;
+    const banned = await write(s, RELATIONS.externalId, {
+      ...body,
+      text: `Not calculable: no locked mark at the quarter end, a ${phrase.toUpperCase()} gap.`,
+    });
+    expect(banned.status).toBe(422);
+    expect(problemOf(banned)).toEqual({
+      code: 'workflow-precondition',
+      detail: DISCLOSURE_REFUSALS.bannedPhrase(phrase),
+    });
     for (const bad of [
       { ...body, text: '' },
       { ...body, origin: 'reference' },

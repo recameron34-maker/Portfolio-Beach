@@ -401,6 +401,17 @@ describe('the recording plan', () => {
       ).toBe(true);
   });
 
+  it('records the approved statistics register for every user: the session seeds from it and the shim answers it', () => {
+    const register = '/api/v1/approved-statistics';
+    expect(planned.has(keyOf(register))).toBe(true);
+    expect(simulatedGet(register)).toBe(true);
+    for (const path of [register, `${register}/${INV}/commands`])
+      expect(
+        SIM_ROUTES.some((r) => r.method === 'POST' && r.match(path) !== null),
+        path,
+      ).toBe(true);
+  });
+
   it('records every id for every family that takes one, and the audit trail first', () => {
     const paths = (name: string): string[] =>
       plan.families.find((f) => f.name === name)?.paths ?? [];
