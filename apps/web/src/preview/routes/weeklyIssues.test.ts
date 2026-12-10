@@ -83,6 +83,8 @@ const reportFor = (name: string, refs: readonly string[]): WeeklyReport => ({
   commentary: { paragraphs: ['A test paragraph.'], source: 'template', aiDraft: false },
   footnotes: ['Figures are gross, before fees and carry.'],
   calcVersion: '0.1.0',
+  pipeline: { activityDays: 7, stages: [], opportunities: [], moves: [] },
+  schedule: [],
 });
 
 /** A separate account commitment of one client, and the notice read through it. */
@@ -366,7 +368,10 @@ describe('weekly issues in the preview', () => {
     const { f } = session();
     const ops = USERS.ops.externalId;
     const first = issued(await issue(f, ops));
-    const content = buildWeeklyIssueContent(first.report, previewWeeklySettings());
+    const content = buildWeeklyIssueContent(
+      weeklyReport.parse(first.report),
+      previewWeeklySettings(),
+    );
     const renderedAs = (format: string) => {
       const template = weeklyTemplatesOf(previewReportTemplates()).find((t) => t.format === format);
       if (template === undefined) throw new Error(`the templates file holds no weekly ${format}`);

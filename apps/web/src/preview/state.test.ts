@@ -247,6 +247,7 @@ describe('seeding from the recordings', () => {
           movers: [],
           staleValuations: [],
           capitalActivity: [],
+          schedule: [],
         }),
         {
           notes: { classification: 'Highly Confidential: a test sentence of no real report.' },

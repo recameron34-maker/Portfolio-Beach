@@ -3,15 +3,20 @@ import type { Decimal } from '@pb/calc';
 
 /*
  * The content of a weekly issue (decision 0031 D29, docs/18 section 23). The weekly report is
- * each reader's own page: it shows the positions that reader reads. An issue freezes it as its
- * issuer read it, and lists every position the report names under `lines`, so the wall that
- * reads the lines of a package (pb.content_lines_visible) decides who reads an issue too.
+ * each reader's own page: it shows the positions and the deals that reader reads. An issue
+ * freezes it as its issuer read it, and lists every position the report names under `lines`
+ * and every deal its pipeline names under `opportunities`, so the wall that reads the lines of
+ * a package (pb.content_lines_visible) and the wall on a deal decide who reads an issue too.
  * Nothing is worked out again here: the report is assembled once, for the page and the issue.
  * Pure: the API and the static preview both call it.
  */
 
-/** The version this engine writes. */
-export const WEEKLY_CONTENT_VERSION = 1;
+/**
+ * The version this engine writes. Version 2 (decision 0031, As built: S38) adds the pipeline
+ * section, the schedule of investments and the list of opportunities; an issue of version 1
+ * is read as it was kept.
+ */
+export const WEEKLY_CONTENT_VERSION = 2;
 
 /** Text in one order everywhere: by UTF-16 code unit, whatever the locale. */
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -45,6 +50,19 @@ export interface WeeklyReportSource {
     commitmentId: string | null;
     sponsorFundName: string | null;
   }[];
+}
+
+/**
+ * What an issue of version 2 reads of a report beyond version 1: every deal the pipeline
+ * section names (its live deals and its moves), and every position the schedule of
+ * investments names under its vehicle.
+ */
+export interface WeeklyReportSourceV2 extends WeeklyReportSource {
+  pipeline: {
+    opportunities: readonly { opportunityId: string }[];
+    moves: readonly { opportunityId: string }[];
+  };
+  schedule: readonly { lines: readonly { investmentNumber: string }[] }[];
 }
 
 /**
@@ -106,8 +124,7 @@ export interface WeeklyContentSettings {
   words: WeeklyWords;
 }
 
-export interface WeeklyIssueContent<R extends WeeklyReportSource = WeeklyReportSource> {
-  contentVersion: typeof WEEKLY_CONTENT_VERSION;
+interface IssueContentOf<R extends WeeklyReportSource> {
   /** Every position the report names, by number. */
   lines: WeeklyPosition[];
   /**
@@ -130,6 +147,28 @@ export interface WeeklyIssueContent<R extends WeeklyReportSource = WeeklyReportS
   report: Omit<R, 'positions'>;
 }
 
+/** An issue as version 1 kept it: no pipeline, no schedule and no opportunities. */
+export interface WeeklyIssueContentV1<
+  R extends WeeklyReportSource = WeeklyReportSource,
+> extends IssueContentOf<R> {
+  contentVersion: 1;
+}
+
+export interface WeeklyIssueContentV2<
+  R extends WeeklyReportSource = WeeklyReportSource,
+> extends IssueContentOf<R> {
+  contentVersion: typeof WEEKLY_CONTENT_VERSION;
+  /**
+   * Every opportunity the report's pipeline names, by id: whoever reads the issue reads each
+   * of them, so the wall on a deal is the wall on every issue that names it (SEC-5.3).
+   */
+  opportunities: string[];
+}
+
+/** An issue's content of either version: every kept issue is read, shown and rendered as it was. */
+export type WeeklyIssueContent<R extends WeeklyReportSource = WeeklyReportSource> =
+  WeeklyIssueContentV1<R> | WeeklyIssueContentV2<R>;
+
 /**
  * The commitments the notices of a report show something of: a notice that names no position
  * is read through its commitment, and one that names a fund shows what a commitment holds.
@@ -147,22 +186,36 @@ function commitmentsNamed(notices: WeeklyReportSource['capitalActivity']): strin
   return [...named].sort();
 }
 
+/** The opportunities a pipeline section names, once each, by id. */
+function opportunitiesNamed(pipeline: WeeklyReportSourceV2['pipeline']): string[] {
+  const named = new Set<string>();
+  for (const { opportunityId } of [...pipeline.opportunities, ...pipeline.moves])
+    named.add(opportunityId);
+  return [...named].sort();
+}
+
 /**
  * The content of an issue of one report. Throws when the report names a position it does not
  * list, or lists one twice: an issue whose lines missed a position would be read past its wall.
  * The same holds for a commitment a notice is read through: it is listed, or the issue is not made.
+ * Every deal the pipeline names is listed under `opportunities`, from the pipeline itself.
  */
-export function buildWeeklyIssueContent<R extends WeeklyReportSource>(
+export function buildWeeklyIssueContent<R extends WeeklyReportSourceV2>(
   report: R,
   settings: WeeklyContentSettings,
-): WeeklyIssueContent<R> {
+): WeeklyIssueContentV2<R> {
   const { positions, ...rest } = report;
   const listed = new Set<string>();
   for (const p of positions) {
     if (listed.has(p.ref)) throw new Error(`the weekly report lists ${p.ref} twice`);
     listed.add(p.ref);
   }
-  const named = [...report.movers, ...report.staleValuations, ...report.capitalActivity];
+  const named = [
+    ...report.movers,
+    ...report.staleValuations,
+    ...report.capitalActivity,
+    ...report.schedule.flatMap((vehicle) => vehicle.lines),
+  ];
   for (const { investmentNumber } of named)
     if (investmentNumber !== null && !listed.has(investmentNumber))
       throw new Error(
@@ -170,8 +223,9 @@ export function buildWeeklyIssueContent<R extends WeeklyReportSource>(
       );
   return {
     contentVersion: WEEKLY_CONTENT_VERSION,
-    lines: [...positions].sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)),
+    lines: [...positions].sort((a, b) => compareText(a.ref, b.ref)),
     commitments: commitmentsNamed(report.capitalActivity),
+    opportunities: opportunitiesNamed(report.pipeline),
     notes: WEEKLY_NOTE_CODES.map((code) => ({ code, text: settings.notes[code] })),
     words: { irrNotMeaningful: settings.words.irrNotMeaningful },
     report: rest,

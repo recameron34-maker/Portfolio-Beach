@@ -18,6 +18,8 @@ export type {
   PipelineSettings,
   WeeklyContentSettings,
   WeeklyIssueContent,
+  WeeklyIssueContentV1,
+  WeeklyIssueContentV2,
   WeeklyNoteCode,
   WeeklyNotes,
   WeeklyPipeline,
@@ -26,6 +28,7 @@ export type {
   WeeklyPipelineStage,
   WeeklyPosition,
   WeeklyReportSource,
+  WeeklyReportSourceV2,
   WeeklyWords,
 } from './weekly.js';
 export { WEEKLY_TOKENS, isWeeklyToken } from './weekly-tokens.js';

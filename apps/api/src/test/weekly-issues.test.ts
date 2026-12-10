@@ -100,7 +100,7 @@ describe('weekly issues', () => {
     expect(first.report.preparedFor).toBe(issuer?.displayName);
     // The hash is that of the content: the report with its positions as the lines.
     // With the sentence its files print, as config words it on the day (decision 0031, D15).
-    const content = buildWeeklyIssueContent(first.report, settingsOf());
+    const content = buildWeeklyIssueContent(weeklyReport.parse(first.report), settingsOf());
     expect(content.notes.map((n) => n.code)).toEqual(['classification']);
     // And with the word that stands for an IRR that is not meaningful, the page's own.
     expect(content.words).toEqual({ irrNotMeaningful: irrWord() });
@@ -252,7 +252,7 @@ describe('weekly issues', () => {
       maxBytes: parseFileMaxBytes(reporting.fileMaxBytes),
       missing: missing(),
     });
-    const content = buildWeeklyIssueContent(first.report, settingsOf());
+    const content = buildWeeklyIssueContent(weeklyReport.parse(first.report), settingsOf());
     for (const template of weeklyTemplatesOf(h.runtime.reportTemplates)) {
       const again = render(content, template, issueLockOf(first));
       expect('refused' in again ? again.refused : sha256(again.bytes), template.code).toBe(

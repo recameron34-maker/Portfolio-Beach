@@ -11,7 +11,12 @@ import {
   stageOnDate,
   weeklyReportOf,
 } from './weekly.js';
-import type { PipelineRecord, WeeklyPosition, WeeklyReportSource } from './weekly.js';
+import type {
+  PipelineRecord,
+  WeeklyPosition,
+  WeeklyReportSource,
+  WeeklyReportSourceV2,
+} from './weekly.js';
 
 /*
  * The content of a weekly issue (decision 0031 D29, docs/18 section 23): the weekly report as
@@ -40,7 +45,10 @@ const notice = (
   sponsorFundName,
 });
 
-interface Report extends WeeklyReportSource {
+const OPPORTUNITY = 'b0000000-0000-4000-8000-000000000001';
+const PASSED = 'b0000000-0000-4000-8000-000000000002';
+
+interface Report extends WeeklyReportSourceV2 {
   preparedFor: string;
   summary: { nav: string | null };
   footnotes: string[];
@@ -55,13 +63,15 @@ const report = (over: Partial<Report> = {}): Report => ({
   movers: [{ investmentNumber: 'INV-0102' }],
   staleValuations: [{ investmentNumber: 'INV-0101' }],
   capitalActivity: [notice('INV-0103'), notice(null, COMMITMENT)],
+  pipeline: { opportunities: [{ opportunityId: OPPORTUNITY }], moves: [{ opportunityId: PASSED }] },
+  schedule: [{ lines: [{ investmentNumber: 'INV-0101' }, { investmentNumber: 'INV-0102' }] }],
   footnotes: ['Figures are gross, before fees and carry.'],
   ...over,
 });
 
 const NOTES = { classification: 'Highly Confidential: internal report of the investment team.' };
 const WORDS = { irrNotMeaningful: 'NM' };
-const build = <R extends WeeklyReportSource>(source: R) =>
+const build = <R extends WeeklyReportSourceV2>(source: R) =>
   buildWeeklyIssueContent(source, { notes: NOTES, words: WORDS });
 
 describe('the content of a weekly issue', () => {
@@ -69,7 +79,9 @@ describe('the content of a weekly issue', () => {
     const source = report();
     const content = build(source);
     expect(content.contentVersion).toBe(WEEKLY_CONTENT_VERSION);
+    expect(WEEKLY_CONTENT_VERSION).toBe(2);
     expect(content.lines).toEqual(source.positions);
+    expect(content.opportunities).toEqual([OPPORTUNITY, PASSED]);
     // The sentence a file prints is in the content, so the hash covers it (decision 0031, D5).
     expect(content.notes).toEqual([{ code: 'classification', text: NOTES.classification }]);
     // So is the word that stands for an IRR that is not meaningful, as config words it that day.
@@ -85,7 +97,15 @@ describe('the content of a weekly issue', () => {
     expect(positionsHeld(build(report()))).toBe(2);
     expect(
       positionsHeld(
-        build(report({ positions: [], movers: [], staleValuations: [], capitalActivity: [] })),
+        build(
+          report({
+            positions: [],
+            movers: [],
+            staleValuations: [],
+            capitalActivity: [],
+            schedule: [],
+          }),
+        ),
       ),
     ).toBe(0);
   });
@@ -103,6 +123,7 @@ describe('the content of a weekly issue', () => {
       { movers: [outside] },
       { staleValuations: [outside] },
       { capitalActivity: [notice('INV-0999')] },
+      { schedule: [{ lines: [outside] }] },
     ])
       expect(() => build(report(over))).toThrow(
         'the weekly report names INV-0999 and does not list it among its positions',
@@ -124,6 +145,19 @@ describe('the content of a weekly issue', () => {
       }),
     );
     expect(both.commitments).toEqual([OTHER_COMMITMENT, COMMITMENT]);
+  });
+
+  it('lists every opportunity its pipeline names, once each and in order, so the wall on a deal decides who reads it', () => {
+    const content = build(
+      report({
+        pipeline: {
+          opportunities: [{ opportunityId: PASSED }, { opportunityId: COMMITMENT }],
+          moves: [{ opportunityId: OPPORTUNITY }],
+        },
+      }),
+    );
+    expect(content.opportunities).toEqual([COMMITMENT, OPPORTUNITY, PASSED]);
+    expect(build(report({ pipeline: { opportunities: [], moves: [] } })).opportunities).toEqual([]);
   });
 
   it('refuses a notice that is read through a commitment and does not name it', () => {

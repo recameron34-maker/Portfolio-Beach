@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import { Button } from '@fluentui/react-components';
 import { Print20Regular } from '@fluentui/react-icons';
-import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
+import type { WeeklyIssueDetail } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { REPORTING_TABS } from '../../app/nav.js';
 import { fetchWeeklyIssueFile, weeklyReportQuery } from '../../app/queries.js';
@@ -45,7 +45,13 @@ import { KeptFiles } from './packages/KeptFiles.js';
 import { positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
 import './reporting.css';
 
-function SummaryTiles({ report }: { report: WeeklyReport }): ReactNode {
+/**
+ * The report a section shows: the live one, or an issue's as it was issued. An issue of content
+ * version 1 was issued before the pipeline section and the schedule existed, so it has neither.
+ */
+type ShownReport = WeeklyIssueDetail['report'];
+
+function SummaryTiles({ report }: { report: ShownReport }): ReactNode {
   const s = report.summary;
   return (
     <div ref={balanceTiles} className="pb-tiles" data-testid="weekly-tiles">
@@ -65,7 +71,7 @@ function SummaryTiles({ report }: { report: WeeklyReport }): ReactNode {
   );
 }
 
-function ByVehicle({ report }: { report: WeeklyReport }): ReactNode {
+function ByVehicle({ report }: { report: ShownReport }): ReactNode {
   const s = report.summary;
   return (
     <Card>
@@ -145,7 +151,7 @@ function Direction({ word }: { word: string }): ReactNode {
   );
 }
 
-function Movers({ report }: { report: WeeklyReport }): ReactNode {
+function Movers({ report }: { report: ShownReport }): ReactNode {
   return (
     <Card>
       <SectionHeader aside="Locked fair value against the prior quarter end">Movers</SectionHeader>
@@ -198,7 +204,7 @@ function Movers({ report }: { report: WeeklyReport }): ReactNode {
   );
 }
 
-function StaleValuations({ report }: { report: WeeklyReport }): ReactNode {
+function StaleValuations({ report }: { report: ShownReport }): ReactNode {
   const items = report.staleValuations;
   return (
     <Card>
@@ -233,7 +239,7 @@ function StaleValuations({ report }: { report: WeeklyReport }): ReactNode {
   );
 }
 
-function CapitalActivity({ report }: { report: WeeklyReport }): ReactNode {
+function CapitalActivity({ report }: { report: ShownReport }): ReactNode {
   const rows = report.capitalActivity;
   return (
     <Card>
@@ -288,7 +294,7 @@ function CapitalActivity({ report }: { report: WeeklyReport }): ReactNode {
   );
 }
 
-function Commentary({ report }: { report: WeeklyReport }): ReactNode {
+function Commentary({ report }: { report: ShownReport }): ReactNode {
   const c = report.commentary;
   return (
     <Card>
@@ -312,7 +318,7 @@ function Commentary({ report }: { report: WeeklyReport }): ReactNode {
 }
 
 /** The footnotes and whose positions the figures cover: the reader's on the live page, the issuer's in an issue. */
-function Footnotes({ report, issued }: { report: WeeklyReport; issued: boolean }): ReactNode {
+function Footnotes({ report, issued }: { report: ShownReport; issued: boolean }): ReactNode {
   return (
     <Card>
       <SectionHeader>Footnotes</SectionHeader>
@@ -341,7 +347,7 @@ function Footnotes({ report, issued }: { report: WeeklyReport; issued: boolean }
 }
 
 /** The report's sections in their order, for the live page and for an issue alike. */
-function ReportSections({ report, issued }: { report: WeeklyReport; issued: boolean }): ReactNode {
+function ReportSections({ report, issued }: { report: ShownReport; issued: boolean }): ReactNode {
   return (
     <>
       <SummaryTiles report={report} />

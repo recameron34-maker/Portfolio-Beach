@@ -1177,7 +1177,8 @@ export const weeklyPosition = z.object({
 });
 export type WeeklyPosition = z.infer<typeof weeklyPosition>;
 
-export const weeklyReport = z.object({
+/** The weekly report as an issue of content version 1 kept it: no pipeline and no schedule. */
+const weeklyReportV1 = z.object({
   asOf: isoDate,
   /** Latest quarter end on or before the as-of date. */
   periodEnd: isoDate,
@@ -1228,7 +1229,6 @@ export const weeklyReport = z.object({
   footnotes: z.array(z.string()),
   calcVersion: z.string(),
 });
-export type WeeklyReport = z.infer<typeof weeklyReport>;
 
 /** A live stage of the pipeline section: its deals, their recorded targets and how many have none. */
 export const weeklyPipelineStage = z.object({
@@ -1311,6 +1311,13 @@ export const weeklyScheduleVehicle = z.object({
 });
 export type WeeklyScheduleVehicle = z.infer<typeof weeklyScheduleVehicle>;
 
+export const weeklyReport = weeklyReportV1.extend({
+  pipeline: weeklyPipeline,
+  /** The schedule of investments: every vehicle of byVehicle, in its order, with its positions. */
+  schedule: z.array(weeklyScheduleVehicle),
+});
+export type WeeklyReport = z.infer<typeof weeklyReport>;
+
 /* ---- Kept report files (rpt.report_file, decision 0031 D10 and D29) ---- */
 
 /**
@@ -1336,9 +1343,8 @@ export type ReportFile = z.infer<typeof reportFile>;
 
 /* ---- Weekly issue (M12, docs/18 section 23, decision 0031 D29) ---- */
 
-/** `rpt.weekly_issue.content`: the report as its issuer read it, its positions under `lines`. */
-export const weeklyIssueContent = z.object({
-  contentVersion: z.literal(1),
+/** What an issue's content holds beside the report, in every version. */
+const weeklyIssueContentFields = {
   lines: z.array(weeklyPosition),
   /**
    * Every commitment a notice of the report is read through, or names the fund of: whoever
@@ -1349,8 +1355,26 @@ export const weeklyIssueContent = z.object({
   notes: z.array(z.object({ code: z.enum(['classification']), text: z.string() })),
   /** The words the files print in place of a figure, as config worded them at the issue. */
   words: z.object({ irrNotMeaningful: z.string().min(1) }),
-  report: weeklyReport.omit({ positions: true }),
-});
+};
+
+/**
+ * `rpt.weekly_issue.content`: the report as its issuer read it, its positions under `lines`.
+ * Version 1 is read as it was kept; version 2 adds the pipeline and the schedule to the report
+ * and lists every opportunity its pipeline names, which whoever reads the issue must read.
+ */
+export const weeklyIssueContent = z.discriminatedUnion('contentVersion', [
+  z.object({
+    contentVersion: z.literal(1),
+    ...weeklyIssueContentFields,
+    report: weeklyReportV1.omit({ positions: true }),
+  }),
+  z.object({
+    contentVersion: z.literal(2),
+    ...weeklyIssueContentFields,
+    opportunities: z.array(uuid),
+    report: weeklyReport.omit({ positions: true }),
+  }),
+]);
 export type WeeklyIssueContent = z.infer<typeof weeklyIssueContent>;
 
 /** Issue the report as the caller reads it for a date; today when none is given. */
@@ -1379,7 +1403,10 @@ export type WeeklyIssueSummary = z.infer<typeof weeklyIssueSummary>;
 export const weeklyIssueList = z.object({ items: z.array(weeklyIssueSummary) });
 export type WeeklyIssueList = z.infer<typeof weeklyIssueList>;
 
-export const weeklyIssueDetail = weeklyIssueSummary.extend({ report: weeklyReport });
+export const weeklyIssueDetail = weeklyIssueSummary.extend({
+  /** The report as issued; an issue of content version 1 has no pipeline and no schedule. */
+  report: weeklyReport.partial({ pipeline: true, schedule: true }),
+});
 export type WeeklyIssueDetail = z.infer<typeof weeklyIssueDetail>;
 
 /* ---- Intake: staging, validation, approval, then production (M2, SEC-9.1) ---- */
