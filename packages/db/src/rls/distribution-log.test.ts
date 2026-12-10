@@ -167,7 +167,7 @@ describe('rpt.distribution_log', () => {
   });
 
   describe('append-only', () => {
-    it('nobody changes or deletes a record, the owner neither', async () => {
+    it('a record cannot be changed or deleted', async () => {
       const statements = [
         `update rpt.distribution_log set recipient = 'Someone Else' where id = '${ids.distributionReleasedA}'`,
         `update rpt.distribution_log set sent_on = '2023-06-01' where id = '${ids.distributionReleasedA}'`,
