@@ -13,7 +13,13 @@ import type {
   TokensOf,
 } from './template.js';
 import { soleVehicle } from './vehicles.js';
-import { BASIS_WORDS, LABEL_WORDS, MARK_WORDS, REVIEW_COPY_WORDS } from './words.js';
+import {
+  BASIS_WORDS,
+  LABEL_WORDS,
+  MARK_WORDS,
+  REALIZATION_WORDS,
+  REVIEW_COPY_WORDS,
+} from './words.js';
 import type { MarkState } from './words.js';
 
 /*
@@ -52,7 +58,7 @@ export interface FileWords {
   missing: string;
 }
 
-/** Content a file can be made from: the snapshot with the names and the notes of version 2 or 3. */
+/** Content a file can be made from: the snapshot with the names and the notes of version 2, 3 or 4. */
 export interface FileContent extends QaSnapshot {
   names: PackageContent['names'];
   notes: readonly { code: string; text: string }[];
@@ -156,6 +162,9 @@ const LINE: Readonly<Record<TokensOf<'lines'>, (line: QaLine, bound: Bound) => V
       .filter((n) => n.ref === line.ref)
       .map((n) => n.mark)
       .join(', '),
+  // No outlook on record and no override is the missing placeholder, never a guess (rule 10).
+  'line.realization': (line) =>
+    line.realization ? REALIZATION_WORDS[line.realization.value] : null,
 };
 
 type ClientLine = FileContent['clientLines'][number];

@@ -129,6 +129,7 @@ describe('Portfolio Beach API', () => {
         { code: 'weekly_pdf', version: 1, format: 'pdf' },
         { code: 'vehicle_quarterly_document', version: 1, format: 'docx' },
         { code: 'client_summary_deck', version: 1, format: 'pptx' },
+        { code: 'client_summary_deck', version: 2, format: 'pptx' },
       ]);
     });
   });

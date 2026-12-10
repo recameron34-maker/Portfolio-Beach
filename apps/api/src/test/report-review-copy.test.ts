@@ -160,7 +160,8 @@ describe('reporting packages: the review copy', () => {
           fileName: expected.fileName,
           mediaType: expected.mediaType,
           format: expected.format,
-          templateVersion: 1,
+          // Content of version 4 takes version 2 of the deck, with its realization boxes (S24).
+          templateVersion: copy.code === DECK ? 2 : 1,
           title: copy.code === DECK ? 'Quarterly summary' : 'Quarterly report',
         });
         // Its name says review: never the name of a kept file.

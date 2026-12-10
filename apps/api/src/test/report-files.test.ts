@@ -220,7 +220,8 @@ describe('reporting packages: the kept file', () => {
     expect(events.map((e) => e.details.files)).toEqual([
       inOrder.map((f) => ({
         code: f.code,
-        templateVersion: 1,
+        // Content of version 4 takes version 2 of the deck, with its realization boxes (S24).
+        templateVersion: f.code === DECK ? 2 : 1,
         sha256: f.sha256,
         bytes: f.bytes,
         ...(f.vehicleRef === null ? {} : { vehicleRef: f.vehicleRef }),
@@ -229,7 +230,7 @@ describe('reporting packages: the kept file', () => {
     expect(made).toHaveLength(approved.files.length);
     expect(made[0]).toMatchObject({ format: 'xlsx', code: CODE, template_version: 1 });
     expect(made[1]).toMatchObject({ format: 'docx', code: DOCUMENT, template_version: 1 });
-    expect(made.at(-1)).toMatchObject({ format: 'pptx', code: DECK, template_version: 1 });
+    expect(made.at(-1)).toMatchObject({ format: 'pptx', code: DECK, template_version: 2 });
     for (const line of made)
       expect(Object.keys(line as object).sort()).toEqual(
         ['code', 'duration_ms', 'event', 'format', 'template_version'].sort(),
@@ -304,7 +305,7 @@ describe('reporting packages: the kept file', () => {
   it('the file route answers the one deck of the package, and its download is on the audit trail', async () => {
     const decks = approved.files.filter((f) => f.code === DECK);
     expect(decks.map((f) => [f.format, f.vehicleRef, f.templateVersion])).toEqual([
-      ['pptx', null, 1],
+      ['pptx', null, 2],
     ]);
     const deck = decks[0]!;
     const info = vi.spyOn(h.runtime.logger, 'info');
@@ -330,7 +331,7 @@ describe('reporting packages: the kept file', () => {
       bytes: deck.bytes,
     });
     expect(downloaded).toEqual([
-      { event: 'report_file.downloaded', format: 'pptx', code: DECK, template_version: 1 },
+      { event: 'report_file.downloaded', format: 'pptx', code: DECK, template_version: 2 },
     ]);
   });
 

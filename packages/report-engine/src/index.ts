@@ -81,6 +81,7 @@ export {
   isTemplateToken,
   lintTemplates,
   templateContentOf,
+  templateContentVersion,
   templateKey,
 } from './template.js';
 export type {

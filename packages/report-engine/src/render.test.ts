@@ -17,10 +17,12 @@ import {
   XLSX_MEDIA_TYPE,
   fileLockOf,
   fileRefusalOf,
+  overrideMarksOf,
   packageFileRenderer,
   packageFilesRenderer,
   parseFileMaxBytes,
   renderSettingsOf,
+  reviewLockOf,
 } from './render.js';
 import type { PackageFileRenderer, RenderedFile, StoredContent } from './render.js';
 import type { ReportTemplateFile } from './template.js';
@@ -335,5 +337,127 @@ describe('workbookGeometry', () => {
     };
     const layout = await readLayout(file().bytes, read);
     expect(() => workbookGeometry(layout, offStyle)).toThrow(/Client share!D2/);
+  });
+});
+
+describe('content stored before version 4 (decision 0031, S24 decision 6)', () => {
+  /** A content of version 3 as version 2 stored it: no note names the version of its library. */
+  const versionTwo = (content: StoredContent): StoredContent => ({
+    ...content,
+    contentVersion: 2,
+    notes: (content.notes ?? []).map(({ code, text }) => ({ code, text })),
+  });
+  const renderAll = packageFilesRenderer({ maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND });
+  const made = (content: StoredContent, lock: FileLock) => {
+    const files = renderAll(content, TEMPLATES, lock);
+    if ('refused' in files) throw new Error(`refused: ${files.refused}`);
+    return files.map((f) => [f.code, f.templateVersion, f.vehicleRef, f.fileName, sha256(f.bytes)]);
+  };
+  /** Each file these contents became before version 4: its template and version, its vehicle, its name and its hash. */
+  const BEFORE = {
+    fixed: [
+      [
+        'client_quarterly_workbook',
+        1,
+        null,
+        '2025-q2-gross-v1.xlsx',
+        'd53c92cb8b8e1e9f2ec01b4107340375470db200c5410ba711a976ac0d06e35a',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '1',
+        '2025-q2-gross-v1-vehicle-1.docx',
+        'f77f79b6dfe95f4f033f60f89adcb10cfa3a75f17e379727f96e8471a6b747d0',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '2',
+        '2025-q2-gross-v1-vehicle-2.docx',
+        '4c543931d30176cbcd1336bfdcec25ac62d12930d2685fa828282cf77006f979',
+      ],
+      [
+        'client_summary_deck',
+        1,
+        null,
+        '2025-q2-gross-v1.pptx',
+        '514827fbff2ea9f3045d68740dae9a0412d0597844ff5205f5df6af8ad9f811a',
+      ],
+    ],
+    review: [
+      [
+        'client_quarterly_workbook',
+        1,
+        null,
+        '2025-q2-gross-v3-review.xlsx',
+        '3ac7ca482fdb9f607d1e06f6113e9ae40d91e709ca94e30e885ca2756d518598',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '1',
+        '2025-q2-gross-v3-vehicle-1-review.docx',
+        '383d69e5248e80a8058298d47e2f59468bcc0c8bb60e9ae4f392d8a1cc1d1d1d',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '2',
+        '2025-q2-gross-v3-vehicle-2-review.docx',
+        'ac76c9b127c676d56b03fc17327c24b7cfcf8fb4b4939c9c9ba237ff9fc7339a',
+      ],
+      [
+        'client_summary_deck',
+        1,
+        null,
+        '2025-q2-gross-v3-review.pptx',
+        'eac5da9601338cc2b65f7a8f52ff5c087af15272995e1fbe74bd5cfe9e3e937a',
+      ],
+    ],
+    changed: [
+      [
+        'client_quarterly_workbook',
+        1,
+        null,
+        '2025-q3-gross-v2.xlsx',
+        '658396fee57316aaa6351a5977e389d9a3c4a4ba512a880653e7c71e73cdf193',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '1',
+        '2025-q3-gross-v2-vehicle-1.docx',
+        'b1d67004dc370ca1752fbcfb8bd96ed8ce39ec4f054daf6641a92f6a93d66b17',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '2',
+        '2025-q3-gross-v2-vehicle-2.docx',
+        'e12d9af905402f819e26bac078f0f83ed8eb0f9c3ed7b0f20983abe89ac56ca8',
+      ],
+      [
+        'client_summary_deck',
+        1,
+        null,
+        '2025-q3-gross-v2.pptx',
+        'b0cf4d82500c315bdb77ea31cb14872ae189821e28fb5556746bd3bdd5840db0',
+      ],
+    ],
+  };
+
+  it('a content of version 2 or 3 still becomes exactly the files and bytes it became before', () => {
+    // The templates hold a later deck, which prints what only a content of version 4 holds.
+    const decks = TEMPLATES.templates.filter((t) => t.code === 'client_summary_deck');
+    expect(decks.map((t) => t.version)).toEqual([1, 2]);
+    for (const content of [FIXED_CONTENT, versionTwo(FIXED_CONTENT)]) {
+      expect(made(content, FIXED_LOCK)).toEqual(BEFORE.fixed);
+      expect(made(content, reviewLockOf(3))).toEqual(BEFORE.review);
+      // Nothing of an older content may be overridden: no file it becomes marks an element.
+      expect(overrideMarksOf(content, TEMPLATES)).toEqual({});
+    }
+    for (const content of [CHANGED_CONTENT, versionTwo(CHANGED_CONTENT)])
+      expect(made(content, CHANGED_LOCK)).toEqual(BEFORE.changed);
   });
 });

@@ -13,7 +13,7 @@ import { PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page.js';
 import type { BrandColors } from './deck-page.js';
 import { DOCX_MEDIA_TYPE, DocumentFitError, bindDocument, documentPlaces } from './document.js';
 import type { QaSnapshot } from './qa.js';
-import { templateContentOf } from './template.js';
+import { templateContentOf, templateContentVersion } from './template.js';
 import type { ReportTemplate, ReportTemplateFile } from './template.js';
 import { contentVehicles, vehicleContent } from './vehicles.js';
 import type { ContentVehicle } from './vehicles.js';
@@ -140,8 +140,9 @@ export function renderSettingsOf(definitions: unknown, brand: unknown): PackageR
 /**
  * The versions a file is made from: this engine's, version 3, whose lines carry no realization,
  * and version 2, whose notes carry no version of the library either. A file reads a note by its
- * code and its sentence alone, and no template prints the realization yet, so a content of any
- * of them gives the same bytes.
+ * code and its sentence alone, and a template that prints the realization is made only of a
+ * content that holds it (`templateContentVersion`), so a content of version 2 or 3 gives the
+ * files and bytes it gave before version 4 (S24, decision 6).
  */
 const RENDERED_VERSIONS: readonly number[] = [2, 3, CONTENT_VERSION];
 
@@ -179,13 +180,21 @@ function mediaTypeOf(format: ReportTemplate['format']): string {
   return XLSX_MEDIA_TYPE;
 }
 
+/** A content's own template, the content as a file takes it, and the version it was stored at. */
+interface FoundTemplate {
+  template: ReportTemplate;
+  fileContent: FileContent;
+  version: number;
+}
+
 /** The template a content's file is made from, with the content as a file takes it, or why there is none. */
 function templateOf(
   content: StoredContent,
   templates: ReportTemplateFile,
-): { template: ReportTemplate; fileContent: FileContent } | { refused: FileRefusal } {
+): FoundTemplate | { refused: FileRefusal } {
   const fileContent = fileContentOf(content);
   if (fileContent === null) return { refused: 'content_before_files' };
+  const version = content.contentVersion ?? 1;
   const named = content.template ?? null;
   if (named === null)
     return { refused: content.basis === 'gross' ? 'template_missing' : 'net_basis' };
@@ -196,7 +205,7 @@ function templateOf(
   if (template === undefined) return { refused: 'template_missing' };
   if (content.basis === null || !template.bases.includes(content.basis))
     return { refused: 'net_basis' };
-  return { template, fileContent };
+  return { template, fileContent, version };
 }
 
 /**
@@ -385,20 +394,23 @@ export type PackageFilesRenderer = (
 
 /**
  * The templates a package's files are made from beside the one its content names: the highest
- * version, serving the content's basis, of every other template of a package's content, in the
- * order the file first lists each code. Which files a client's package becomes is config per
- * client once config/client_reports.json exists (decision 0031, D24); until then it is this rule,
- * as a weekly issue keeps one file of each of its templates.
+ * version, serving the content's basis and made of a content of its version, of every other
+ * template of a package's content, in the order the file first lists each code. Which files a
+ * client's package becomes is config per client once config/client_reports.json exists
+ * (decision 0031, D24); until then it is this rule, as a weekly issue keeps one file of each of
+ * its templates.
  */
 function companionTemplates(
   templates: ReportTemplateFile,
   own: ReportTemplate,
   basis: FileContent['basis'],
+  version: number,
 ): ReportTemplate[] {
   const latest = new Map<string, ReportTemplate>();
   for (const template of templates.templates) {
     if (templateContentOf(template) !== 'package' || template.code === own.code) continue;
     if (basis === null || !template.bases.includes(basis)) continue;
+    if (templateContentVersion(template) > version) continue;
     const held = latest.get(template.code);
     if (held === undefined || template.version > held.version) latest.set(template.code, template);
   }
@@ -419,7 +431,8 @@ export function packageFileFormats(
       ? undefined
       : templates.templates.find((t) => t.code === named.code && t.version === named.version);
   if (own === undefined) return [];
-  const formats = [own, ...companionTemplates(templates, own, basis)].map((t) => t.format);
+  const companions = companionTemplates(templates, own, basis, CONTENT_VERSION);
+  const formats = [own, ...companions].map((t) => t.format);
   return [...new Set(formats)];
 }
 
@@ -436,12 +449,14 @@ interface FileCut {
  * names, then each companion template's, one for each vehicle of the content where the template
  * is made per vehicle. The renderer and the list of the files a package will have both walk it.
  */
-function fileCutsOf(
-  templates: ReportTemplateFile,
-  found: { template: ReportTemplate; fileContent: FileContent },
-): FileCut[] {
+function fileCutsOf(templates: ReportTemplateFile, found: FoundTemplate): FileCut[] {
   const { fileContent } = found;
-  const companions = companionTemplates(templates, found.template, fileContent.basis);
+  const companions = companionTemplates(
+    templates,
+    found.template,
+    fileContent.basis,
+    found.version,
+  );
   return [found.template, ...companions].flatMap((template) =>
     (template.per === 'vehicle' ? contentVehicles(fileContent) : [null]).map((vehicle) => ({
       template,
@@ -505,7 +520,8 @@ export function overrideMarksOf(
   if ('refused' in found) return {};
   const own = found.template;
   const marks = new Map<string, string[]>();
-  for (const template of [own, ...companionTemplates(templates, own, found.fileContent.basis)])
+  const companions = companionTemplates(templates, own, found.fileContent.basis, found.version);
+  for (const template of [own, ...companions])
     for (const [kind, values] of Object.entries(template.overrides ?? {})) {
       const held = marks.get(kind);
       marks.set(kind, held === undefined ? [...values] : held.filter((v) => values.includes(v)));
