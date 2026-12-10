@@ -56,7 +56,7 @@ describe('capital activity board', () => {
     expect(within(tile('notice-tiles', 'In flight')).getByText('5')).toBeInTheDocument();
     expect(within(tile('notice-tiles', 'Reconciled')).getByText('1')).toBeInTheDocument();
 
-    const attention = screen.getByRole('table', { name: 'Notices needing attention' });
+    const attention = screen.getByRole('table', { name: 'Notices in flight or due soon' });
     expect(firstColumn(attention)).toEqual([
       'Jun 25, 2025',
       'Jun 27, 2025Overdue by 3 days',
@@ -160,7 +160,7 @@ describe('capital activity board', () => {
   it('says when nothing needs attention', async () => {
     mockApi({ [NOTICES]: ok({ ...noticePageFixture(), attention: [] }) });
     renderWithQuery(<CapitalActivityPage />);
-    expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing in flight or due soon')).toBeInTheDocument();
   });
 
   it('degrades while the endpoint answers 501, and names the role on a 403', async () => {
@@ -193,6 +193,21 @@ describe('commitments and unfunded', () => {
     expect(within(tile('commitment-tiles', 'Called')).getByText('$108.9M')).toBeInTheDocument();
     expect(within(tile('commitment-tiles', 'Distributed')).getByText('$4.8M')).toBeInTheDocument();
     expect(within(tile('commitment-tiles', 'Unfunded')).getByText('$6.1M')).toBeInTheDocument();
+    // One of the five commitments has no recorded cash flow: it counts in Committed only, and the
+    // tiles that leave it out say so, so Committed less Called is not read as Unfunded.
+    expect(tile('commitment-tiles', 'Committed')).toHaveTextContent('5 commitments');
+    expect(tile('commitment-tiles', 'Called')).toHaveTextContent(
+      'Contributions to date, 4 of 5 commitments',
+    );
+    expect(tile('commitment-tiles', 'Distributed')).toHaveTextContent(
+      'Distributions to date, 4 of 5 commitments',
+    );
+    expect(tile('commitment-tiles', 'Unfunded')).toHaveTextContent(
+      'Committed less called, plus recallable, 4 of 5 commitments',
+    );
+    expect(screen.getByTestId('commitment-tiles-basis')).toHaveTextContent(
+      '1 commitment has no recorded cash flow: it counts in Committed, not in Called, Distributed or Unfunded.',
+    );
 
     const chart = screen.getByRole('group', { name: 'Unfunded by sponsor fund' });
     expect(

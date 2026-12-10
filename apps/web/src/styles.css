@@ -2333,8 +2333,13 @@ p:last-child {
 /* ---- Reporting, assistants and admin pages ---- */
 /* A client of the look-through (Reporting and Analytics, Clients): why a total is missing, said
    once under the strip it explains; how a share is worked out, once after the last client. */
-.pb-tiles:has(+ .pb-client-reason) {
+.pb-tiles:has(+ .pb-client-reason),
+.pb-tiles:has(+ .pb-tiles-note) {
   margin-bottom: var(--pb-space-2);
+}
+/* What a strip of tiles covers, said once under it (Commitments: rows with no cash flow). */
+.pb-tiles-note {
+  margin: 0 0 var(--pb-space-5);
 }
 .pb-client-reason {
   margin: 0 0 var(--pb-space-5);

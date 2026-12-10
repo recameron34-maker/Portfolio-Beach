@@ -237,6 +237,17 @@ export function CommitmentsPage(): ReactNode {
   const t = list.totals;
   const vehicles = distinctNames(list.items.map((r) => r.vehicleName));
   const rows = vehicle === '' ? list.items : list.items.filter((r) => r.vehicleName === vehicle);
+  // A commitment with no recorded cash flow counts in Committed only. Each tile that leaves one
+  // out says how many it covers (a count of rows, never a sum), so Committed less Called is not
+  // read as Unfunded.
+  const all = list.items.length;
+  const basis = (hint: string, field: 'called' | 'distributed' | 'unfunded'): string => {
+    const known = list.items.filter((r) => r[field] !== null).length;
+    return known === all ? hint : `${hint}, ${known} of ${plural(all, 'commitment')}`;
+  };
+  const noFlow = list.items.filter(
+    (r) => r.called === null && r.distributed === null && r.unfunded === null,
+  ).length;
   return (
     <>
       <PageHeader title="Commitments and unfunded" meta={`As of ${formatDate(list.asOf)}`} />
@@ -245,20 +256,31 @@ export function CommitmentsPage(): ReactNode {
         <StatTile
           label="Committed"
           value={formatMoneyM(t.amount)}
-          hint={plural(list.items.length, 'commitment')}
+          hint={plural(all, 'commitment')}
         />
-        <StatTile label="Called" value={formatMoneyM(t.called)} hint="Contributions to date" />
+        <StatTile
+          label="Called"
+          value={formatMoneyM(t.called)}
+          hint={basis('Contributions to date', 'called')}
+        />
         <StatTile
           label="Distributed"
           value={formatMoneyM(t.distributed)}
-          hint="Distributions to date"
+          hint={basis('Distributions to date', 'distributed')}
         />
         <StatTile
           label="Unfunded"
           value={formatMoneyM(t.unfunded)}
-          hint="Committed less called, plus recallable"
+          hint={basis('Committed less called, plus recallable', 'unfunded')}
         />
       </div>
+      {noFlow === 0 ? null : (
+        <p className="pb-meta pb-tiles-note" data-testid="commitment-tiles-basis">
+          {plural(noFlow, 'commitment')} {noFlow === 1 ? 'has' : 'have'} no recorded cash flow:{' '}
+          {noFlow === 1 ? 'it counts' : 'they count'} in Committed, not in Called, Distributed or
+          Unfunded.
+        </p>
+      )}
       <UnfundedCard list={list} />
       <Card testId="commitments-card">
         <SectionHeader
