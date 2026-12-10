@@ -42,6 +42,8 @@ import { DataController } from './data/data.controller.js';
 import { DbService } from './db/db.service.js';
 import { DisclosuresController } from './disclosures/disclosures.controller.js';
 import { DisclosuresService } from './disclosures/disclosures.service.js';
+import { StatisticsController } from './statistics/statistics.controller.js';
+import { StatisticsService } from './statistics/statistics.service.js';
 import { DocumentsController } from './documents/documents.controller.js';
 import { DocumentsService } from './documents/documents.service.js';
 import { ExpectedDocumentsService } from './documents/expected.service.js';
@@ -102,6 +104,7 @@ export const CONTROLLERS = [
   PerformanceController,
   UnderwritingController,
   DisclosuresController,
+  StatisticsController,
   VehiclesController,
   SponsorsController,
   RelationshipsController,
@@ -157,6 +160,7 @@ export class AppModule implements NestModule {
         PerformanceService,
         UnderwritingService,
         DisclosuresService,
+        StatisticsService,
         VehiclesService,
         SponsorsService,
         CaptureService,

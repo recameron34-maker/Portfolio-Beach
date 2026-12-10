@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { ROUTES } from './routes.js';
 import {
   STATISTIC_NAMES,
+  STATISTIC_READERS,
+  STATISTIC_REFUSALS,
   STATISTIC_REGISTRY,
   coInvestmentsCompleted,
   registeredStatistic,
+  statisticCommandBody,
   statisticName,
+  statisticProposalBody,
 } from './statistics.js';
 import type { StatisticPosition } from './statistics.js';
 
@@ -76,5 +81,55 @@ describe('the approved statistics register (docs/04 M19, decision 0031 S29)', ()
       };
       expect(coInvestmentsCompleted([sold], '2024-12-31')).toBe('1');
     });
+  });
+});
+
+describe('proposing and moving a statistic (docs/18 section 21)', () => {
+  const proposal = {
+    name: 'co_investments_completed',
+    asOf: '2025-03-31',
+    expiresAt: '2026-03-31',
+  };
+
+  it('takes a name of the register, a quarter end and an expiry date, and never a value', () => {
+    expect(statisticProposalBody.parse(proposal)).toEqual(proposal);
+    for (const bad of [
+      { ...proposal, value: '12' },
+      { ...proposal, name: 'deals_closed' },
+      { ...proposal, asOf: '2025-03-30' },
+      { ...proposal, expiresAt: '2026-02-30' },
+      { name: proposal.name, asOf: proposal.asOf },
+    ])
+      expect(statisticProposalBody.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+  });
+
+  it('approves with nothing, withdraws with a reason, and has no command that edits', () => {
+    expect(statisticCommandBody.parse({ command: 'approve' })).toEqual({ command: 'approve' });
+    expect(
+      statisticCommandBody.parse({ command: 'withdraw', reason: '  Counted a quarter early.  ' }),
+    ).toEqual({ command: 'withdraw', reason: 'Counted a quarter early.' });
+    for (const bad of [
+      { command: 'withdraw' },
+      { command: 'withdraw', reason: '   ' },
+      { command: 'approve', value: '13' },
+      { command: 'edit', value: '13' },
+    ])
+      expect(statisticCommandBody.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+  });
+
+  it('is read by investor relations, approvers, operations and the auditor, on three routes', () => {
+    expect(STATISTIC_READERS).toEqual(['investor_relations', 'approver', 'operations', 'auditor']);
+    expect(
+      ROUTES.filter((r) => r.path.includes('/approved-statistics')).map(
+        (r) => `${r.method} ${r.path}: ${r.roles.join(', ')}${r.idempotent ? ', idempotent' : ''}`,
+      ),
+    ).toEqual([
+      'GET /api/v1/approved-statistics: ',
+      'POST /api/v1/approved-statistics: investor_relations, idempotent',
+      'POST /api/v1/approved-statistics/{id}/commands: approver, idempotent',
+    ]);
+    expect(STATISTIC_REFUSALS.live('co_investments_completed', '2025-03-31')).toBe(
+      'Co-investments completed as of Mar 31, 2025 is already proposed or approved: an approver withdraws it before it is proposed again.',
+    );
   });
 });

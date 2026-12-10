@@ -1,5 +1,7 @@
-import { compareIso } from '@pb/calc';
+import { compareIso, dateWords } from '@pb/calc';
 import { z } from 'zod';
+import * as s from './schemas.js';
+import type { AppRole } from './schemas.js';
 
 /*
  * The approved statistics register (docs/04 M19, docs/18 section 21, decision 0031 D26 and "As
@@ -21,7 +23,8 @@ export interface StatisticPosition {
 
 /** The units a statistic is stated in. */
 export const STATISTIC_UNITS = ['count'] as const;
-export type StatisticUnit = (typeof STATISTIC_UNITS)[number];
+export const statisticUnit = z.enum(STATISTIC_UNITS);
+export type StatisticUnit = z.infer<typeof statisticUnit>;
 
 /** One entry of the register. */
 export interface RegisteredStatistic {
@@ -75,3 +78,65 @@ export const statisticName = z.enum(STATISTIC_NAMES as [StatisticName, ...Statis
 export function registeredStatistic(name: string): RegisteredStatistic | null {
   return Object.hasOwn(STATISTIC_REGISTRY, name) ? STATISTIC_REGISTRY[name as StatisticName] : null;
 }
+
+/** Who reads the register (decision 0031, As built: Group E); anyone else gets 404 and sees no statistics. */
+export const STATISTIC_READERS = [
+  'investor_relations',
+  'approver',
+  'operations',
+  'auditor',
+] as const satisfies readonly AppRole[];
+
+export const STATISTIC_STATES = ['Proposed', 'Approved', 'Withdrawn'] as const;
+export const statisticState = z.enum(STATISTIC_STATES);
+export type StatisticState = z.infer<typeof statisticState>;
+
+/** A statistic of the register as its readers see it (docs/18 section 21). */
+export const approvedStatistic = z
+  .object({
+    id: s.uuid,
+    /** The register's name for it when it was proposed. */
+    name: z.string(),
+    queryCode: z.string(),
+    value: s.decimalString,
+    unit: statisticUnit,
+    asOf: s.isoDate,
+    /** The last day a document may cite it. */
+    expiresAt: s.isoDate,
+    state: statisticState,
+    proposedBy: s.person,
+    proposedAt: z.string(),
+    approvedBy: s.person.nullable(),
+    approvedAt: z.string().nullable(),
+    withdrawnBy: s.person.nullable(),
+    withdrawnAt: z.string().nullable(),
+    withdrawReason: z.string().nullable(),
+    rowVersion: z.number().int(),
+  })
+  .strict();
+export type ApprovedStatistic = z.infer<typeof approvedStatistic>;
+
+/** The register, the newest as-of date first. */
+export const statisticRegister = z.object({ statistics: z.array(approvedStatistic) }).strict();
+export type StatisticRegister = z.infer<typeof statisticRegister>;
+
+/** A proposal names a statistic of the register, a quarter end and an expiry; the server computes the value. */
+export const statisticProposalBody = z
+  .object({ name: statisticName, asOf: s.quarterEndDate, expiresAt: s.isoDate })
+  .strict();
+export type StatisticProposalBody = z.infer<typeof statisticProposalBody>;
+
+/** approve takes nothing; withdraw takes a reason. No command takes a value. */
+export const statisticCommandBody = z.discriminatedUnion('command', [
+  z.object({ command: z.literal('approve') }).strict(),
+  z.object({ command: z.literal('withdraw'), reason: s.trimmedText(500).min(3) }).strict(),
+]);
+export type StatisticCommandBody = z.infer<typeof statisticCommandBody>;
+
+/** The refusals the transition table does not word, once for the API and the static preview. */
+export const STATISTIC_REFUSALS = {
+  live: (name: string, asOf: string): string =>
+    `${registeredStatistic(name)?.label ?? name} as of ${dateWords(asOf)} is already proposed or approved: an approver withdraws it before it is proposed again.`,
+  raced: 'The statistic was moved at the same time: read the register again.',
+  notFound: 'Approved statistic not found',
+} as const;
