@@ -228,6 +228,12 @@ export const READ_MATRIX: Record<string, Row> = {
   // approvers alone: six seeded images, the retirement and the two inserts.
   'rpt.disclosure': row(7, 7, 7, 8, 8, 7, 7, 7, 7),
   'rpt.disclosure_history': row(0, 0, 8, 9, 0, 0, 8, 0, 0),
+  // Report overrides (migration 0036, decision 0031 D23 and D24, SEC-5.2, SEC-5.3): read with
+  // their package and no wider. Two on the package of client Alpha that failed QA, one withdrawn
+  // and one live, so whoever reads that package reads both. The history reads like the
+  // package's: two inserts and the withdrawal.
+  'rpt.override': row(0, 2, 2, 2, 2, 0, 2, 2, 2),
+  'rpt.override_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
 };
 
 export interface WriteCase {
@@ -1014,6 +1020,58 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'delete a disclosure version',
     sql: `delete from rpt.disclosure where id = '${ids.disclosureClassificationDraft}'`,
+    allowed: [],
+  },
+  // Report overrides (migration 0036, docs/18 section 19, SEC-5.2, SEC-5.6): set and withdrawn
+  // by investor relations entitled to the client, in their own name, on a package they read.
+  // Nobody else writes one, nobody sets a withdrawn one again or changes what was set, and
+  // nobody deletes one.
+  {
+    name: 'set an override on the Draft package of client Alpha in their own name',
+    sql: `insert into rpt.override (package_id, element_id, value, reason, set_by) values ('${ids.packageDraftA}', 'realization:INV-0001', 'partial', 'The sponsor sold part of the holding in the quarter.', pb.current_user_id())`,
+    allowed: ['investor_relations(A)'],
+  },
+  {
+    name: "set an override on the Draft package of client Alpha in the approver's name",
+    sql: `insert into rpt.override (package_id, element_id, value, reason, set_by) values ('${ids.packageDraftA}', 'realization:INV-0001', 'partial', 'The sponsor sold part of the holding in the quarter.', '${ids.users.approver}')`,
+    allowed: [],
+  },
+  {
+    name: 'set an override on the package of client Beta',
+    sql: `insert into rpt.override (package_id, element_id, value, reason, set_by) values ('${ids.packageB}', 'realization:INV-0001', 'full', 'The company was sold after the quarter end.', pb.current_user_id())`,
+    // Investor relations (A) is not entitled to Beta.
+    allowed: [],
+  },
+  {
+    name: 'set an override on the package that holds a walled position',
+    sql: `insert into rpt.override (package_id, element_id, value, reason, set_by) values ('${ids.packageWalledA}', 'realization:INV-0002', 'full', 'The company was sold after the quarter end.', pb.current_user_id())`,
+    // Investor relations (A) does not read the package (migration 0027), so it writes nothing on it.
+    allowed: [],
+  },
+  {
+    name: 'withdraw the live override on the package of client Alpha in their own name',
+    sql: `update rpt.override set withdrawn_by = pb.current_user_id(), withdrawn_at = now(), withdraw_reason = 'The sale still waits for the regulator.' where id = '${ids.overrideLiveA}'`,
+    allowed: ['investor_relations(A)'],
+  },
+  {
+    name: "withdraw the live override on the package of client Alpha in the approver's name",
+    sql: `update rpt.override set withdrawn_by = '${ids.users.approver}', withdrawn_at = now(), withdraw_reason = 'The sale still waits for the regulator.' where id = '${ids.overrideLiveA}'`,
+    allowed: [],
+  },
+  {
+    name: 'set a withdrawn override again',
+    sql: `update rpt.override set withdrawn_by = null, withdrawn_at = null, withdraw_reason = null where id = '${ids.overrideWithdrawnA}'`,
+    // A new override is a new row.
+    allowed: [],
+  },
+  {
+    name: 'change the value of a live override',
+    sql: `update rpt.override set value = 'full' where id = '${ids.overrideLiveA}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete an override',
+    sql: `delete from rpt.override where id = '${ids.overrideWithdrawnA}'`,
     allowed: [],
   },
 ];

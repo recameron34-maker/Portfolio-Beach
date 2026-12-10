@@ -208,6 +208,11 @@ export const ids = {
   // approver from the next day, and a Draft of version 2 of classification.
   disclosureBasisGrossV2: 'f1000000-0000-4000-8000-000000000001',
   disclosureClassificationDraft: 'f1000000-0000-4000-8000-000000000002',
+  // Report overrides (migration 0036, docs/18 section 19, decision 0031 D23 and D24). On the
+  // package of client Alpha that failed QA, investor relations (A) set the realization of the
+  // open position to full and withdrew it, then set it to partial, which is live.
+  overrideWithdrawnA: 'f2000000-0000-4000-8000-000000000001',
+  overrideLiveA: 'f2000000-0000-4000-8000-000000000002',
 } as const;
 
 /** What a package note may be cited for, as the reference wording of a package note says. */
@@ -594,5 +599,15 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into rpt.disclosure (id, code, version, text, effective_from, applies_to, state, written_by, approved_by, approved_at) values
       ('${ids.disclosureBasisGrossV2}', 'basis_gross', 2, 'These figures are gross of management fees and carried interest.', '2024-07-01', '{"reports": ["package"], "bases": ["gross"], "formats": ["xlsx", "docx", "pptx"]}', 'Approved', '${u.investorRelationsA}', '${u.approver}', '2024-06-20T10:00:00Z'),
       ('${ids.disclosureClassificationDraft}', 'classification', 2, 'Highly Confidential: client data, prepared only for the client named in this package.', '2024-07-01', '${PACKAGE_NOTE_SCOPE}', 'Draft', '${u.investorRelationsA}', null, null);
+  `);
+  // Report overrides (migration 0036): investor relations (A) set the realization of the open
+  // position on the package of client Alpha that failed QA to full, withdrew it with a reason,
+  // and set it again to partial, a new row that is live.
+  await handle.exec(`
+    insert into rpt.override (id, package_id, element_id, value, reason, set_by, set_at) values
+      ('${ids.overrideWithdrawnA}', '${ids.packageA}', 'realization:INV-0001', 'full', 'The sponsor signed the sale of the company after the quarter end.', '${u.investorRelationsA}', '2024-08-12T09:00:00Z');
+    update rpt.override set withdrawn_by = '${u.investorRelationsA}', withdrawn_at = '2024-08-12T10:00:00Z', withdraw_reason = 'The sale still waits for the regulator.' where id = '${ids.overrideWithdrawnA}';
+    insert into rpt.override (id, package_id, element_id, value, reason, set_by, set_at) values
+      ('${ids.overrideLiveA}', '${ids.packageA}', 'realization:INV-0001', 'partial', 'The sponsor sold part of the holding in the quarter.', '${u.investorRelationsA}', '2024-08-12T10:05:00Z');
   `);
 }

@@ -164,3 +164,26 @@ export const disclosure = rpt.table('disclosure', {
   approvedAt: timestamp('approved_at', { withTimezone: true }),
   ...standardColumns,
 });
+
+/**
+ * A person's decision on one element of a package that its template lets be overridden
+ * (migration 0036, docs/18 section 19, decision 0031 D23 and D24): set and withdrawn by
+ * investor relations entitled to the client while the package is Draft or QA failed, a reason
+ * for both. One live override per package and element; the only change a row takes is its
+ * withdrawal, and a new override is a new row. Never deleted.
+ */
+export const reportOverride = rpt.table('override', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  packageId: uuid('package_id').notNull(),
+  /** The kind of element and the position's number, "realization:INV-0001". */
+  elementId: text('element_id').notNull(),
+  /** One word of the element's closed list. */
+  value: text('value').notNull(),
+  reason: text('reason').notNull(),
+  setBy: uuid('set_by').notNull(),
+  setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+  withdrawnBy: uuid('withdrawn_by'),
+  withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+  withdrawReason: text('withdraw_reason'),
+  ...standardColumns,
+});
