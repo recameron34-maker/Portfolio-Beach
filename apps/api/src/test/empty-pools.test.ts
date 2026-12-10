@@ -89,7 +89,8 @@ describe('pooled views over a set with no visible position', () => {
   });
 
   it("leaves a client's share of a vehicle with nothing pooled not calculable", async () => {
-    const list = await read(clientList, 'ir.two', '/api/v1/clients');
+    // ir.one is on no wall; the seed seats ir.two on the walled deal's (docs/14 section 3).
+    const list = await read(clientList, 'ir.one', '/api/v1/clients');
     const shares = list.items.flatMap((c) => c.vehicles);
     expect(shares.length).toBeGreaterThan(0);
     for (const v of shares) {
