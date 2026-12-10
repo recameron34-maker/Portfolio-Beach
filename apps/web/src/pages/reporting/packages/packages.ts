@@ -524,9 +524,13 @@ export const OVERRIDES_NEXT =
 /** Before the first generation there are no boxes yet. */
 export const OVERRIDES_FIRST =
   'The boxes are those of the positions the generation finds, each with the outlook on record then. A box can be overridden once the package is generated.';
-/** Once the package has left QA its overrides are read only. */
-export const OVERRIDES_CARRIED =
-  'The overrides this package carried into its files, with their reasons. No file shows a reason.';
+/**
+ * Once the package has left QA its overrides are read only. An override can be in force and in no
+ * file, when the checks it failed were overridden, so the card says what is in force, and the
+ * column beside it what each box printed.
+ */
+export const OVERRIDES_IN_FORCE =
+  'The overrides in force on this package, with their reasons. In the files shows each box as the latest generation wrote it. No file shows a reason.';
 /** Content generated before the boxes: the next generation writes them. */
 export const OVERRIDES_BEFORE_BOXES =
   'This package was generated before the files showed a realization box. The next generation writes one for each position.';
@@ -550,6 +554,11 @@ export interface OverrideRow {
   live: { value: string; by: string; reason: string } | null;
   /** Set or withdrawn since the latest generation: the files show it from the next one. */
   next: boolean;
+  /**
+   * Whether the box the latest generation wrote shows the override in force: not for one set
+   * since, one on a position the generation dropped or one whose value its line does not show.
+   */
+  shown: boolean;
 }
 
 /**
@@ -574,6 +583,14 @@ export function overrideRows(
   const live = new Map(
     detail.overrides.filter((o) => o.withdrawn === null).map((o) => [o.elementId, o]),
   );
+  // The value each box printed from an override at the latest generation.
+  const printed = new Map(
+    lines.flatMap((line) =>
+      line.realization?.source === 'override'
+        ? [[realizationElement(line.ref), line.realization.value] as const]
+        : [],
+    ),
+  );
   const row = (ref: string, box: FigureCell, from: string | null): OverrideRow => {
     const elementId = realizationElement(ref);
     const on = live.get(elementId);
@@ -591,6 +608,7 @@ export function overrideRows(
               reason: on.reason,
             },
       next: since.has(elementId),
+      shown: on !== undefined && printed.get(elementId) === on.value,
     };
   };
   const held = new Set(lines.map((line) => realizationElement(line.ref)));

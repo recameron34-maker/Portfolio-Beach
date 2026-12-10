@@ -16,7 +16,7 @@ import { refusalFixture, rolePrincipal } from '../../../test/fixtures-valuations
 import { renderWithQuery } from '../../../test/render.js';
 import { MISSING } from '../../../lib/format.js';
 import { PackageDetailPage } from './PackageDetail.js';
-import { OVERRIDES_FIRST, OVERRIDES_NEXT } from './packages.js';
+import { OVERRIDES_FIRST, OVERRIDES_IN_FORCE, OVERRIDES_NEXT } from './packages.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
 
@@ -299,18 +299,18 @@ describe('the overrides of a reporting package (decision 0031, S24)', () => {
     expect(within(card).queryByRole('table')).toBeNull();
   });
 
-  it('lists read only the overrides a package carried once it has left QA, or says there were none', async () => {
+  it('lists read only the overrides in force once the package has left QA, or says there were none', async () => {
     open(IR, { ...realizedDetailFixture(), state: 'InReview' });
     const card = await screen.findByTestId('package-overrides');
     await waitFor(() => expect(screen.getByTestId('package-actions')).toBeInTheDocument());
-    expect(headersOf('Overrides carried')).toEqual([
+    expect(headersOf('Overrides in force')).toEqual([
       'Position',
       'In the files',
       'Override',
       'Set by',
       'Reason',
     ]);
-    expect(cellsOf('Overrides carried')).toEqual([
+    expect(cellsOf('Overrides in force')).toEqual([
       [
         'INV-0002 Harbor Point Logistics',
         'Full, override',
@@ -324,5 +324,41 @@ describe('the overrides of a reporting package (decision 0031, S24)', () => {
     vi.restoreAllMocks();
     open(IR, { ...realizedDetailFixture(), state: 'Approved', overrides: [] });
     expect(await screen.findByTestId('package-overrides')).toHaveTextContent('No overrides');
+  });
+
+  it('marks an override in force that no file shows, and never says that the files carry it', async () => {
+    // QA-OVR-01 failed on an override whose position the latest generation no longer held, and an
+    // approver overrode the failed checks: the override is still in force, and in no file.
+    const dropped = packageOverrideFixture({
+      elementId: 'realization:INV-0009',
+      value: 'partial',
+      setAt: SET_AT,
+    });
+    open(IR, {
+      ...realizedDetailFixture(),
+      state: 'Approved',
+      overrides: [packageOverrideFixture(), dropped],
+    });
+    const card = await screen.findByTestId('package-overrides');
+    await waitFor(() => expect(screen.getByTestId('package-actions')).toBeInTheDocument());
+    expect(card).toHaveTextContent(OVERRIDES_IN_FORCE);
+    expect(card).not.toHaveTextContent('carried into its files');
+    expect(cellsOf('Overrides in force')).toEqual([
+      [
+        'INV-0002 Harbor Point Logistics',
+        'Full, override',
+        'Full',
+        'Imogen Tavares, Aug 15, 2025 09:30:00 UTC',
+        OVERRIDE_REASON,
+      ],
+      [
+        'INV-0009',
+        `${MISSING} Not among the positions of the latest generation`,
+        'Partial, not in the files',
+        'Imogen Tavares, Aug 15, 2025 11:00:00 UTC',
+        OVERRIDE_REASON,
+      ],
+    ]);
+    expect(card).toHaveTextContent('2 overrides in force');
   });
 });

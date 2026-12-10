@@ -19,8 +19,8 @@ import {
   overrideResultWords,
   overrideRows,
   OVERRIDES_BEFORE_BOXES,
-  OVERRIDES_CARRIED,
   OVERRIDES_FIRST,
+  OVERRIDES_IN_FORCE,
   OVERRIDES_NEXT,
   OVERRIDES_NOTE,
   positionWords,
@@ -89,7 +89,11 @@ function BoxesTable({
                 <BoxCell row={row} />
                 <td className="pb-nowrap">
                   {row.live?.value ?? 'None'}
-                  {row.next ? <span className="pb-meta">, from the next generation</span> : null}
+                  {row.next ? (
+                    <span className="pb-meta">, from the next generation</span>
+                  ) : row.live !== null && !row.shown ? (
+                    <span className="pb-meta">, not in the files</span>
+                  ) : null}
                 </td>
                 <td className="pb-col-text">{row.live?.by}</td>
                 <td className="pb-pkg-detail">{row.live?.reason}</td>
@@ -109,8 +113,9 @@ function BoxesTable({
  * generation wrote and the override in force, who set it, when and why; investor relations of
  * the client override a box with a value of its closed list and a reason, or withdraw an
  * override with a reason, in the reason dialog, and the card says that a change shows from the
- * next generation (decision 3). In any other state it lists the overrides the package carried,
- * read only. The reasons show to every reader of the package, never in a file (decision 5).
+ * next generation (decision 3). In any other state it lists the overrides in force on it, read
+ * only, each marked when no file shows it. The reasons show to every reader of the package, never
+ * in a file (decision 5).
  */
 export function OverridesCard({
   detail,
@@ -171,8 +176,8 @@ export function OverridesCard({
         <EmptyLine title="No overrides" />
       ) : (
         <>
-          <p className="pb-meta pb-pkg-note">{OVERRIDES_CARRIED}</p>
-          <BoxesTable label="Overrides carried" rows={inForce} names={names} />
+          <p className="pb-meta pb-pkg-note">{OVERRIDES_IN_FORCE}</p>
+          <BoxesTable label="Overrides in force" rows={inForce} names={names} />
         </>
       );
     if (!boxed)
