@@ -344,6 +344,21 @@ export type ReportPackageFile = z.infer<typeof reportPackageFile>;
 export const reportPackageReviewCopy = reportPackageFile.omit({ bytes: true, sha256: true });
 export type ReportPackageReviewCopy = z.infer<typeof reportPackageReviewCopy>;
 
+/**
+ * A file a package will become at its approval, as its page names it before then (decision 0031,
+ * S25 decision 8): the template, its version and format, its title and the vehicle of a file
+ * made for one, from the package's latest content. A name comes with the approval's lock and a
+ * size with the bytes, so neither is told.
+ */
+export const reportPackagePlannedFile = reportPackageFile.pick({
+  code: true,
+  templateVersion: true,
+  format: true,
+  title: true,
+  vehicleRef: true,
+});
+export type ReportPackagePlannedFile = z.infer<typeof reportPackagePlannedFile>;
+
 /** The query of a package's file route: the vehicle of a file made for one, and nothing for a file of the whole package. */
 export const reportPackageFileQuery = z
   .object({ vehicle: reportFileVehicleRef.optional() })
@@ -379,6 +394,12 @@ export const reportPackageDetail = reportPackageRow.extend({
   fileRefusal: reportFileRefusal.nullable(),
   /** The files the package will have at approval, each with a review copy: at QA passed and In review only, by code and then by vehicle. */
   reviewCopies: z.array(reportPackageReviewCopy),
+  /**
+   * The files the package will become at its approval, from Generated to In review, by code and
+   * then by vehicle: none in Draft, none from Approved on and none for a content that can have no
+   * file (S25 decision 8).
+   */
+  plannedFiles: z.array(reportPackagePlannedFile),
 });
 export type ReportPackageDetail = z.infer<typeof reportPackageDetail>;
 

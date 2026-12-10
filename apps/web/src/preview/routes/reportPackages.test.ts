@@ -2986,3 +2986,74 @@ describe('reporting packages in the preview: overrides of a realization box (dec
     });
   });
 });
+
+describe("reporting packages in the preview: the files of a client's spec (decision 0031 D24, S25)", () => {
+  /** The files a package of the client config lists the workbook and the deck for will become. */
+  const AHEAD = [
+    {
+      code: WORKBOOK,
+      templateVersion: 1,
+      format: 'xlsx',
+      title: 'Quarterly report',
+      vehicleRef: null,
+    },
+    {
+      code: DECK,
+      templateVersion: 2,
+      format: 'pptx',
+      title: 'Quarterly summary',
+      vehicleRef: null,
+    },
+  ];
+
+  it("names before the approval the files a package will become by its client's spec, and the approval makes exactly those", async () => {
+    const { f } = session();
+    // config/client_reports.json gives this client the workbook and the deck, and no document.
+    const gamma = await started(f, 'ir.two', clientC, prior);
+    expect(gamma.plannedFiles).toEqual([]);
+    let d = await run(f, 'ir.two', gamma.id, { command: 'generate' });
+    expect(contentOf(d).files).toEqual([
+      { code: WORKBOOK, version: 1 },
+      { code: DECK, version: 2 },
+    ]);
+    expect(d.plannedFiles, d.state).toEqual(AHEAD);
+    if (d.state === 'QAFailed')
+      d = await run(f, 'head.one', gamma.id, {
+        command: 'overrideQa',
+        reason: 'Reviewed with operations',
+      });
+    expect(d.plannedFiles).toEqual(AHEAD);
+    expect((await run(f, 'ir.two', gamma.id, { command: 'submit' })).plannedFiles).toEqual(AHEAD);
+    const approved = await run(f, 'head.one', gamma.id, { command: 'approve' });
+    expect(
+      approved.files.map((file) => [file.code, file.templateVersion, file.vehicleRef]),
+    ).toEqual([
+      [WORKBOOK, 1, null],
+      [DECK, 2, null],
+    ]);
+    // From the approval on the files are the package's own: none is planned any more.
+    expect(approved.plannedFiles).toEqual([]);
+    expect((await run(f, 'ops.one', gamma.id, { command: 'release' })).plannedFiles).toEqual([]);
+
+    // A client the spec does not name takes the default: a document for each vehicle as well.
+    const alpha = await atQaPassed(f, (await started(f, 'ir.one', clientA, prior)).id);
+    const made = contentOf(alpha);
+    expect(alpha.plannedFiles.map((file) => [file.code, file.vehicleRef])).toEqual([
+      [WORKBOOK, null],
+      [DECK, null],
+      ...contentVehicles({ lines: made.lines, names: made.names! }).map((v) => [DOCUMENT, v.ref]),
+    ]);
+    // A package sent back to Draft is about to be generated anew: it names none.
+    expect(detailOf(await sendBack(f, 'ir.one', alpha.id)).plannedFiles).toEqual([]);
+  });
+
+  it('a net basis still gets no file, and names none', async () => {
+    const { f } = session();
+    const net = await atQaPassed(
+      f,
+      (await started(f, 'ir.one', clientB, prior, { basis: 'net' })).id,
+    );
+    expect(contentOf(net).files).toEqual([]);
+    expect(net).toMatchObject({ plannedFiles: [], fileRefusal: 'net_basis' });
+  });
+});

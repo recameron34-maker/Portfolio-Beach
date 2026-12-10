@@ -52,6 +52,7 @@ const draft: ReportPackageDetail = {
   files: [],
   fileRefusal: null,
   reviewCopies: [],
+  plannedFiles: [],
 };
 
 const run = {
@@ -597,6 +598,28 @@ describe('the reporting package detail: its files', () => {
     const { vehicleRef: _ref, ...unsaid } = review;
     expect(reportPackageDetail.safeParse({ ...draft, reviewCopies: [unsaid] }).success).toBe(false);
     const { reviewCopies: _copies, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+  });
+
+  it('names each file a package will become before its approval by its title, format and vehicle, with no name, size or hash (S25 decision 8)', () => {
+    const { bytes: _bytes, sha256: _sha, fileName: _name, mediaType: _type, ...planned } = file;
+    const deck = {
+      ...planned,
+      code: 'client_summary_deck',
+      format: 'pptx',
+      title: 'Quarterly summary',
+    };
+    expect(
+      reportPackageDetail.parse({ ...draft, plannedFiles: [planned, deck] }).plannedFiles,
+    ).toEqual([planned, deck]);
+    // A name comes with a lock and a size with the bytes: neither is known before the approval.
+    expect(
+      reportPackageDetail.parse({ ...draft, plannedFiles: [{ ...planned, fileName: 'a.xlsx' }] })
+        .plannedFiles[0],
+    ).not.toHaveProperty('fileName');
+    const { vehicleRef: _ref, ...unsaid } = planned;
+    expect(reportPackageDetail.safeParse({ ...draft, plannedFiles: [unsaid] }).success).toBe(false);
+    const { plannedFiles: _planned, ...without } = draft;
     expect(reportPackageDetail.safeParse(without).success).toBe(false);
   });
 

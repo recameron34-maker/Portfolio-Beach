@@ -21,6 +21,7 @@ import type {
   ReportPackageList,
   ReportPackageLogEntry,
   ReportPackageOverride,
+  ReportPackagePlannedFile,
   ReportPackageReviewCopy,
   ReportPackageRow,
   ReportPackageSendBack,
@@ -35,6 +36,7 @@ import {
   fileLockOf,
   fileRefusalOf,
   overrideMarksOf,
+  packageFilesAhead,
   packageFilesFor,
   packageNoteCiter,
   plannedPackageFiles,
@@ -56,6 +58,7 @@ import {
   overrideElementOf,
   packageCommandRecord,
   packageHasReviewCopies,
+  packagePlansFiles,
   packageStepIsInvestorRelations,
   reportOverrideMachine,
   reportingPackageMachine,
@@ -848,6 +851,20 @@ export class PackagesService {
   }
 
   /**
+   * The files a package will become at its approval, named from its latest content while it is
+   * generated and not yet approved (S25 decision 8), as the static preview names them: none in
+   * Draft, none from Approved on, and none for a content that can have no file, whose detail
+   * says why.
+   */
+  private plannedFilesOf(
+    record: PackageRecord,
+    content: ReportPackageContent | null,
+  ): ReportPackagePlannedFile[] {
+    if (content === null || !packagePlansFiles(record.state)) return [];
+    return packageFilesAhead(content, this.templates);
+  }
+
+  /**
    * Why a package has no file, or null when it has one or may still get one. Before approval
    * the reason is what the content and the templates tell without a render. After it, with no
    * file kept, the renderer is asked again with the approval's own lock, so the size is told
@@ -1246,6 +1263,7 @@ export class PackagesService {
       files,
       fileRefusal: this.fileRefusalFor(record, content, files),
       reviewCopies: this.reviewCopiesOf(record, content),
+      plannedFiles: this.plannedFilesOf(record, content),
     };
   }
 

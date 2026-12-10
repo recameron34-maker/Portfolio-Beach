@@ -20,6 +20,7 @@ import type {
   ReportPackageFile,
   ReportPackageLine,
   ReportPackageLogEntry,
+  ReportPackagePlannedFile,
   ReportPackageRow,
   ReportPackageRun,
   ReportPackageSendBack,
@@ -797,6 +798,24 @@ export function fileVehicleName(
   const vehicles =
     content === null || names === undefined ? [] : contentVehicles({ lines: content.lines, names });
   return vehicles.find((v) => v.ref === vehicleRef)?.name ?? `Vehicle ${vehicleRef}`;
+}
+
+/** What the release gate says above the files a package will become (S25 decision 8). */
+export function plannedFilesLead(count: number): string {
+  return `Once approved, this package becomes ${plural(count, 'file')}:`;
+}
+
+/**
+ * One file a package will become, in plain words: its title, the vehicle a file of one vehicle
+ * is for, and what kind of file it is ("Quarterly report for Beach CV Fund II, a Word document").
+ */
+export function plannedFileWords(
+  file: Pick<ReportPackagePlannedFile, 'title' | 'format'>,
+  vehicle: string | null,
+): string {
+  const kind = FILE_FORMAT_WORDS[file.format];
+  const article = /^[aeiou]/i.test(kind) ? 'an' : 'a';
+  return `${file.title}${vehicle === null ? '' : ` for ${vehicle}`}, ${article} ${kind}`;
 }
 
 /** Why a package has no file and can have none as it stands, one sentence for each reason. */

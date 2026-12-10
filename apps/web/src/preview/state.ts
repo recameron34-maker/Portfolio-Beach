@@ -714,7 +714,7 @@ export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files'> & {
  */
 export type SimReportPackage = Omit<
   ReportPackageDetail,
-  'qa' | 'files' | 'fileRefusal' | 'reviewCopies'
+  'qa' | 'files' | 'fileRefusal' | 'reviewCopies' | 'plannedFiles'
 > & {
   submittedBy: string | null;
   files: SimPackageFile[];

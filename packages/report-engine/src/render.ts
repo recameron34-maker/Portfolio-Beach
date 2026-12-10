@@ -636,3 +636,28 @@ export function plannedPackageFiles(
     }))
     .sort(listedFileOrder);
 }
+
+/** A file a package will become at its approval, as its page names it before then: no name, no media type. */
+export type PackageFileAhead = Omit<PlannedPackageFile, 'fileName' | 'mediaType'>;
+
+/**
+ * The files a content becomes at its approval, in `listedFileOrder`, as a package's page names
+ * them before then (S25 decision 8): what `plannedPackageFiles` lists, less the name a lock gives
+ * and the media type. None for a content that can have no file, whose refusal the page tells.
+ */
+export function packageFilesAhead(
+  content: StoredContent,
+  templates: ReportTemplateFile,
+): PackageFileAhead[] {
+  const found = templatesFound(content, templates);
+  if ('refused' in found) return [];
+  return fileCutsOf(found)
+    .map(({ template, vehicle }) => ({
+      code: template.code,
+      templateVersion: template.version,
+      format: template.format,
+      title: template.title,
+      vehicleRef: vehicle?.ref ?? null,
+    }))
+    .sort(listedFileOrder);
+}

@@ -1159,6 +1159,91 @@ describe('the files of a reporting package', () => {
     }
   });
 
+  it('names beside the release gate, before the approval, the files the package will become, in plain words, and leaves the files to the Files card once it is approved (S25 decision 8)', async () => {
+    const content = packageContentFixture();
+    const vehicles = ['Beach Co-Invest Fund I', 'Beach CV Fund II', 'Beach Co-Invest Fund I'];
+    const names = {
+      client: 'Client Alpha Pension',
+      lines: Object.fromEntries(
+        content.lines.map((line, i) => [
+          line.ref,
+          { company: `Company ${i + 1}`, vehicle: vehicles[i] ?? '', sponsor: 'Sponsor One' },
+        ]),
+      ),
+    };
+    const { bytes: _bytes, sha256: _sha, fileName: _name, mediaType: _type, ...workbook } = FILE;
+    const deck = {
+      ...workbook,
+      code: 'client_summary_deck',
+      templateVersion: 2,
+      format: 'pptx' as const,
+      title: 'Quarterly summary',
+    };
+    const document = (vehicleRef: string) => ({
+      ...workbook,
+      code: 'vehicle_quarterly_document',
+      format: 'docx' as const,
+      vehicleRef,
+    });
+    const plannedFiles = [workbook, deck, document('1'), document('2')];
+    const before = [
+      generatedDetailFixture({ state: 'Generated' }),
+      generatedDetailFixture({ state: 'QAFailed' }),
+      overriddenDetailFixture({ state: 'QAPassed', rowVersion: 5 }),
+      overriddenDetailFixture({ state: 'InReview', rowVersion: 5 }),
+    ];
+    for (const at of before) {
+      open({ ...at, content: { ...content, names }, plannedFiles });
+      const gate = await screen.findByTestId('package-gate');
+      const planned = within(gate).getByTestId('package-planned-files');
+      expect(planned, at.state).toHaveTextContent('Once approved, this package becomes 4 files:');
+      expect(
+        within(planned)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual([
+        'Quarterly report, an Excel workbook',
+        'Quarterly summary, a PowerPoint deck',
+        'Quarterly report for Beach Co-Invest Fund I, a Word document',
+        'Quarterly report for Beach CV Fund II, a Word document',
+      ]);
+      // Plain words only: no template code, version or place.
+      expect(planned).not.toHaveTextContent(/client_|vehicle_|_deck|version/i);
+      expect(planned).not.toHaveTextContent(IDENTIFIER);
+      cleanup();
+      vi.restoreAllMocks();
+    }
+    // A smaller spec names fewer files, and one file is one.
+    open({ ...before[3]!, content: { ...content, names }, plannedFiles: [workbook] });
+    const one = within(await screen.findByTestId('package-gate')).getByTestId(
+      'package-planned-files',
+    );
+    expect(one).toHaveTextContent('Once approved, this package becomes 1 file:');
+    expect(
+      within(one)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Quarterly report, an Excel workbook']);
+    cleanup();
+    vi.restoreAllMocks();
+    // Nothing is named for a Draft, for a package that can have no file, or once it is approved:
+    // from then on the Files card lists the files themselves.
+    for (const detail of [
+      packageDetailFixture(),
+      generatedDetailFixture({ basis: 'net', fileRefusal: 'net_basis' }),
+      approved(),
+    ]) {
+      open(detail);
+      const gate = await screen.findByTestId('package-gate');
+      expect(within(gate).queryByTestId('package-planned-files'), detail.state).toBeNull();
+      cleanup();
+      vi.restoreAllMocks();
+    }
+    open(approved());
+    const files = await screen.findByTestId('package-files');
+    expect(within(files).getAllByTestId('package-file')).toHaveLength(1);
+  });
+
   it("hands the file's bytes to the browser under its name when the reader downloads it", async () => {
     const bytes = new Uint8Array([80, 75, 3, 4, 20, 0, 0, 0, 255, 128]);
     const created: Blob[] = [];

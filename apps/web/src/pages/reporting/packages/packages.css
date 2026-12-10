@@ -79,6 +79,15 @@
 .pb-pkg-actions .pb-command-group {
   column-gap: var(--pb-space-3);
 }
+/* The files an approval will make of the package, under what happens next: a short list in
+   plain words, at the measure of the sentences around it. */
+.pb-pkg-planned {
+  max-width: 78ch;
+  margin: 0 0 var(--pb-space-3);
+}
+.pb-pkg-planned > .pb-pkg-note {
+  margin-bottom: var(--pb-space-1);
+}
 /* The sentence a section opens on: whose reading the figures are, what a tie-out ties to. */
 .pb-pkg-note {
   max-width: 78ch;

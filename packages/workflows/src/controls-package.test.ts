@@ -6,6 +6,7 @@ import {
   REVIEW_COPY_REFUSAL,
   packageCommandRecord,
   packageHasReviewCopies,
+  packagePlansFiles,
   packageStepIsInvestorRelations,
 } from './controls-package.js';
 
@@ -171,5 +172,37 @@ describe('packageHasReviewCopies: the states a package has review copies in (doc
     expect(REVIEW_COPY_REFUSAL).toBe(
       'A review copy is made only while the package is QA passed or In review.',
     );
+  });
+});
+
+describe('packagePlansFiles: the states whose page names the files the package will become (decision 0031, S25 decision 8)', () => {
+  it('is every state from Generated to In review: its content is generated and not yet approved', () => {
+    expect(reportingPackageMachine.states.filter(packagePlansFiles)).toEqual([
+      'Generated',
+      'QAFailed',
+      'QAPassed',
+      'InReview',
+    ]);
+  });
+
+  it('is the state a generation lands in and every state reached from it before the approval, and holds every state with review copies', () => {
+    const reached = new Set<ReportingPackageState>(
+      reportingPackageMachine.transitions.filter((t) => t.command === 'generate').map((t) => t.to),
+    );
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const t of reportingPackageMachine.transitions)
+        if (reached.has(t.from) && t.to !== 'Draft' && t.to !== 'Approved' && !reached.has(t.to)) {
+          reached.add(t.to);
+          grew = true;
+        }
+    }
+    expect(new Set(reportingPackageMachine.states.filter(packagePlansFiles))).toEqual(reached);
+    for (const state of reportingPackageMachine.states.filter(packageHasReviewCopies))
+      expect(packagePlansFiles(state), state).toBe(true);
+    // In Draft a content kept from before a send back is about to be built anew; from Approved on
+    // the package has the files themselves.
+    for (const state of ['Draft', 'Approved', 'Released'] as const)
+      expect(packagePlansFiles(state), state).toBe(false);
   });
 });

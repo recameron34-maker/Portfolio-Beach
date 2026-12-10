@@ -265,6 +265,7 @@ export function packageDetailFixture(
     files: [],
     fileRefusal: null,
     reviewCopies: [],
+    plannedFiles: [],
     ...overrides,
   };
 }

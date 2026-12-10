@@ -21,6 +21,7 @@ import {
   fileRefusalOf,
   overrideMarksOf,
   packageFileRenderer,
+  packageFilesAhead,
   packageFilesFor,
   packageFilesRenderer,
   parseFileMaxBytes,
@@ -544,6 +545,35 @@ describe("the files a client's package becomes (decision 0031 D24, S25 decisions
     // A version it recorded that has left the file is missing: no other version stands in.
     const without = { ...TEMPLATES, templates: TEMPLATES.templates.filter((t) => t !== deck) };
     expect(fileRefusalOf(content, without)).toBe('template_missing');
+  });
+
+  it('names before the approval the files a content becomes, as its review copies list them less their names, and none for a content that can have none (S25 decision 8)', () => {
+    expect(packageFilesAhead(generated(GAMMA), TEMPLATES)).toEqual([
+      {
+        code: WORKBOOK.code,
+        templateVersion: 1,
+        format: 'xlsx',
+        title: 'Quarterly report',
+        vehicleRef: null,
+      },
+      {
+        code: DECK.code,
+        templateVersion: 2,
+        format: 'pptx',
+        title: 'Quarterly summary',
+        vehicleRef: null,
+      },
+    ]);
+    const planned = plannedPackageFiles(generated(ALPHA), TEMPLATES, reviewLockOf(3));
+    if ('refused' in planned) throw new Error(`refused: ${planned.refused}`);
+    expect(packageFilesAhead(generated(ALPHA), TEMPLATES)).toEqual(
+      planned.map(({ fileName: _name, mediaType: _type, ...file }) => file),
+    );
+    expect(planned.map((f) => f.vehicleRef)).toEqual([null, null, '1', '2']);
+    const net: StoredContent = { ...REALIZED_CONTENT, basis: 'net', files: [], template: null };
+    expect(packageFilesAhead(net, TEMPLATES)).toEqual([]);
+    const none: StoredContent = { ...REALIZED_CONTENT, files: [], template: null };
+    expect(packageFilesAhead(none, TEMPLATES)).toEqual([]);
   });
 
   it('a code no version of which serves the basis is refused by name, never left out', () => {

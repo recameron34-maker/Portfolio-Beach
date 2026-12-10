@@ -73,6 +73,18 @@ export function packageHasReviewCopies(state: ReportingPackageState): boolean {
   return state === 'QAPassed' || state === 'InReview';
 }
 
+/**
+ * Whether a package's page names the files it will become (decision 0031, S25 decision 8): its
+ * content is generated and not yet approved, so an approval would make the files that content
+ * records. In Draft a content kept from before a send back is about to be built anew; from
+ * Approved on the package has the files themselves.
+ */
+export function packagePlansFiles(state: ReportingPackageState): boolean {
+  return (
+    state === 'Generated' || state === 'QAFailed' || state === 'QAPassed' || state === 'InReview'
+  );
+}
+
 /** The sentence of the 422 workflow-precondition a review copy answers in any other state. */
 export const REVIEW_COPY_REFUSAL =
   'A review copy is made only while the package is QA passed or In review.';

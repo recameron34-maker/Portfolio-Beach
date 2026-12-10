@@ -32,6 +32,7 @@ import type {
   ReportFileRefusal,
   ReportPackageDetail,
   ReportPackageList,
+  ReportPackagePlannedFile,
   ReportPackageReviewCopy,
   ReportPackageRow,
 } from '@pb/contracts';
@@ -44,6 +45,7 @@ import {
   fileRefusalOf,
   lintTemplates,
   listedFileOrder,
+  packageFilesAhead,
   packageFilesFor,
   packageFilesRenderer,
   packageNoteCiter,
@@ -73,6 +75,7 @@ import {
   overrideCommandRecord,
   packageCommandRecord,
   packageHasReviewCopies,
+  packagePlansFiles,
   packageStepIsInvestorRelations,
   reportOverrideMachine,
   reportingPackageMachine,
@@ -342,6 +345,17 @@ function reviewCopiesOf(
   return 'refused' in planned ? [] : planned;
 }
 
+/**
+ * The files a package will become at its approval, from Generated to In review, as the API names
+ * them (plannedFilesOf, S25 decision 8): from the latest content and the templates, with no render.
+ */
+function plannedFilesOf(
+  sim: Pick<SimReportPackage, 'state' | 'content'>,
+): ReportPackagePlannedFile[] {
+  if (sim.content === null || !packagePlansFiles(sim.state)) return [];
+  return packageFilesAhead(sim.content, previewReportTemplates());
+}
+
 /** The detail of the contract: the package as the session holds it, less what only the machine reads, the bytes of its files and the records of an approval sent back. */
 const detailOf = ({
   submittedBy: _submittedBy,
@@ -353,6 +367,7 @@ const detailOf = ({
   files: sim.files.map(({ body: _body, ...file }) => file),
   fileRefusal: fileRefusalFor(sim),
   reviewCopies: reviewCopiesOf(sim),
+  plannedFiles: plannedFilesOf(sim),
 });
 
 /**

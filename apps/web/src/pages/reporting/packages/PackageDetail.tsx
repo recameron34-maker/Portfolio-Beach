@@ -69,6 +69,8 @@ import {
   overrideLogRows,
   overridesOf,
   packagePositionNames,
+  plannedFileWords,
+  plannedFilesLead,
   positionNames,
   RESULT_WORDS,
   REVIEW_COPIES_NOTE,
@@ -171,14 +173,37 @@ function SendBacks({ detail }: { detail: ReportPackageDetail }): ReactNode {
 }
 
 /**
- * The release gate (docs/18 section 5): where the package stands among the six steps, what
- * happens next and who does it, who prepared, approved and released it, every send back with
- * its reason, and once it is approved
- * the hash its content was locked with (SEC-9.3), with the seal engraved from that hash before
- * it (decision 0031, D14: the seal's seventh placement). The seal lands still: no command of
- * this page is the reader's own lock of a figure. The commands that move the package sit in the
- * header. A released package is moved by nothing; whoever may start a package is linked to the
- * start of its corrected version.
+ * The files the package will become at its approval, in plain words beside the gate (decision
+ * 0031, S25 decision 8): what its latest content records of its client's report spec, from
+ * Generated to In review. Nothing for a package that can have none, whose Files card says why,
+ * and nothing from Approved on, when the Files card lists the files themselves.
+ */
+function PlannedFiles({ detail }: { detail: ReportPackageDetail }): ReactNode {
+  const planned = detail.plannedFiles;
+  if (planned.length === 0) return null;
+  return (
+    <div className="pb-pkg-planned" data-testid="package-planned-files">
+      <p className="pb-pkg-note">{plannedFilesLead(planned.length)}</p>
+      <ul className="pb-list" aria-label="Files once approved">
+        {planned.map((file) => (
+          <li key={`${file.code} ${file.vehicleRef ?? ''}`}>
+            {plannedFileWords(file, fileVehicleName(detail.content, file.vehicleRef))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The release gate (docs/18 section 5): where the package stands among the six steps, what happens
+ * next and who does it, the files an approval will make of it while it waits for one, who prepared,
+ * approved and released it, every send back with its reason, and once it is approved the hash its
+ * content was locked with (SEC-9.3), with the seal engraved from that hash before it (decision
+ * 0031, D14: the seal's seventh placement). The seal lands still: no command of this page is the
+ * reader's own lock of a figure. The commands that move the package sit in the header. A released
+ * package is moved by nothing; whoever may start a package is linked to the start of its corrected
+ * version.
  */
 function ReleaseGateCard({
   detail,
@@ -195,6 +220,7 @@ function ReleaseGateCard({
       <p className="pb-pkg-next" data-testid="package-next">
         {NEXT_STEP_WORDS[detail.state]}
       </p>
+      <PlannedFiles detail={detail} />
       {/* Nothing moves a released package: its correction is a new version, started from the list. */}
       {detail.state === 'Released' && canStart ? (
         <p className="pb-pkg-correct" data-testid="package-correct">

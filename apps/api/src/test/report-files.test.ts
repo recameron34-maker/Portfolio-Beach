@@ -441,6 +441,23 @@ describe('reporting packages: the kept file', () => {
       [CODE, 1],
       [DECK, 2],
     ]);
+    // The page names the same files before the approval (decision 8), with no name or size.
+    expect(waiting.plannedFiles).toEqual([
+      {
+        code: CODE,
+        templateVersion: 1,
+        format: 'xlsx',
+        title: 'Quarterly report',
+        vehicleRef: null,
+      },
+      {
+        code: DECK,
+        templateVersion: 2,
+        format: 'pptx',
+        title: 'Quarterly summary',
+        vehicleRef: null,
+      },
+    ]);
     // A later deck reaches the templates after generation: the package still becomes what it
     // recorded.
     const templates = h.runtime.reportTemplates.templates;
@@ -455,6 +472,8 @@ describe('reporting packages: the kept file', () => {
         [DECK, 2, null],
       ]);
       expect((await keptRows(done.id)).map((row) => row.code)).toEqual([CODE, DECK]);
+      // From the approval on the files are the package's own: none is planned any more.
+      expect(done.plannedFiles).toEqual([]);
     } finally {
       templates.pop();
     }
@@ -493,6 +512,7 @@ describe('reporting packages: the kept file', () => {
     // client's spec lists no file for a net basis.
     expect(net.content?.files).toEqual([]);
     expect(net.fileRefusal).toBe('net_basis');
+    expect(net.plannedFiles).toEqual([]);
     const old = await inReview('ir.one', clientA, prior);
     // Content as it was stored before names, notes, realizations and files (version 1),
     // written as the database owner.
