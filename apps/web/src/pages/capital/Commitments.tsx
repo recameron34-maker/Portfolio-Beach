@@ -87,9 +87,12 @@ function fundDetail(row: FundCommitmentRow): ReactNode[] {
   ];
 }
 
-function UnfundedCard({ list }: { list: CommitmentList }): ReactNode {
+function UnfundedCard({ list, noted }: { list: CommitmentList; noted: number }): ReactNode {
   const chart = unfundedChart(list.items);
   const caveats = unfundedCaveats(chart);
+  // The note under the tiles names the commitments with no recorded cash flow: when they are the
+  // ones the chart leaves out, the visible caveats do not say so again. The summary keeps it all.
+  const shown = chart.omitted === noted ? unfundedCaveats({ ...chart, omitted: 0 }) : caveats;
   const largest = chart.bars[0];
   return (
     <Card testId="unfunded-card">
@@ -115,9 +118,9 @@ function UnfundedCard({ list }: { list: CommitmentList }): ReactNode {
             ].join(' ')}
             testId="unfunded-chart"
           />
-          {caveats.length > 0 ? (
+          {shown.length > 0 ? (
             <p className="pb-meta" data-testid="unfunded-caveats">
-              {caveats.join(' ')}
+              {shown.join(' ')}
             </p>
           ) : null}
         </>
@@ -281,7 +284,7 @@ export function CommitmentsPage(): ReactNode {
           Unfunded.
         </p>
       )}
-      <UnfundedCard list={list} />
+      <UnfundedCard list={list} noted={noFlow} />
       <Card testId="commitments-card">
         <SectionHeader
           aside={

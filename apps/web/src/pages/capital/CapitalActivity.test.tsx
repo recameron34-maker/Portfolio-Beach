@@ -220,8 +220,10 @@ describe('commitments and unfunded', () => {
         /Unfunded by sponsor fund across 4 commitments; the largest is Skerry Fund I at \$3\.8M\. 1 commitment has no recorded cash flow/,
       ),
     ).toHaveClass('pb-visually-hidden');
+    // The note under the tiles already says which commitments are left out, so the chart's visible
+    // caveat does not repeat it; the chart's summary for a screen reader, read on its own, keeps it.
     expect(screen.getByTestId('unfunded-caveats')).toHaveTextContent(
-      'Oysterbed Credit Fund I is called beyond its commitment, so its unfunded reads below zero.',
+      /^Oysterbed Credit Fund I is called beyond its commitment, so its unfunded reads below zero\.$/,
     );
 
     const table = screen.getByRole('table', { name: 'Commitments' });
