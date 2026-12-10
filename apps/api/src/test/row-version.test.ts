@@ -3,7 +3,13 @@ import { fileURLToPath } from 'node:url';
 import type { Response } from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { latestQuarterEndOnOrBefore } from '@pb/calc';
-import { IF_MATCH_CASES, ROUTES, problemDetails, rowVersionEtag } from '@pb/contracts';
+import {
+  IF_MATCH_CASES,
+  ROUTES,
+  disclosureLibrary,
+  problemDetails,
+  rowVersionEtag,
+} from '@pb/contracts';
 import type { RouteDefinition } from '@pb/contracts';
 import type { AppRole } from '@pb/db';
 import { ProblemError } from '../common/problem.js';
@@ -98,6 +104,7 @@ const VALID_BODY: Readonly<Record<string, object>> = {
     command: 'dismiss',
     reason: 'The statement is for another vehicle',
   },
+  'POST /api/v1/disclosures/{id}/commands': { command: 'approve' },
 };
 
 /**
@@ -214,10 +221,20 @@ describe('the routes the contract marks ifMatch', () => {
   /**
    * Where each guarded record kind is read, and the table a seeded one comes from. A base case is
    * read with the other versions of its position, so its read is found by the position
-   * (`parent`) and answers the versions in a list (`list`), each with its own row version.
+   * (`parent`) and answers the versions in a list (`list`), each with its own row version; a
+   * version of the disclosure library is read in the library (`rows` finds every version in it).
    */
   const READS: Readonly<
-    Record<string, { path: string; table: string; parent?: string; list?: string }>
+    Record<
+      string,
+      {
+        path: string;
+        table: string;
+        parent?: string;
+        list?: string;
+        rows?: (body: unknown) => readonly { id: string; rowVersion: number }[];
+      }
+    >
   > = {
     valuation: { path: '/api/v1/valuations/{id}', table: 'mon.valuation' },
     capital_notice: { path: '/api/v1/capital-notices/{id}', table: 'mon.capital_notice' },
@@ -236,6 +253,11 @@ describe('the routes the contract marks ifMatch', () => {
       parent: 'investment_id',
       list: 'versions',
     },
+    disclosure: {
+      path: '/api/v1/disclosures',
+      table: 'rpt.disclosure',
+      rows: (body) => disclosureLibrary.parse(body).codes.flatMap((c) => c.versions),
+    },
   };
 
   it('tag the record they guard: its read answers the row version as the ETag a command may carry back', async () => {
@@ -251,12 +273,12 @@ describe('the routes the contract marks ifMatch', () => {
           .get(read.path.replace('{id}', id))
           .set('authorization', h.as('operations'));
         if (res.status !== 200) continue; // behind a wall operations is not on
-        if (read.list !== undefined) {
+        if (read.list !== undefined || read.rows !== undefined) {
           // Several records in one answer: no single tag stands for it, so each record carries
           // the row version a command sends back, and the answer is stored by nobody either.
-          const rows = (res.body as Record<string, { id: string; rowVersion: number }[]>)[
-            read.list
-          ];
+          const rows =
+            read.rows?.(res.body) ??
+            (res.body as Record<string, { id: string; rowVersion: number }[]>)[read.list ?? ''];
           expect(rows?.find((row) => row.id === record)?.rowVersion, kind).toBe(stored);
           expect(res.headers['cache-control'], kind).toBe('no-store');
           tagged = true;
@@ -293,7 +315,7 @@ describe('the routes the contract marks ifMatch', () => {
       const text = readFileSync(`${src}/${file}`, 'utf8');
       if (!text.includes('ifMatchVersions(')) continue;
       const answers = text.match(
-        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow)> \{/g,
+        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion)> \{/g,
       );
       expect(text.split('withEtag(').length - 1, file).toBe(answers?.length ?? 0);
     }
