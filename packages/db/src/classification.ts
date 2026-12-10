@@ -256,6 +256,18 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       passed: 'internal',
     },
   },
+  // The disclosure library (migration 0034, SEC-2.1): the firm's own wording, by code, with no
+  // client or position in it. An Approved version is published (Public in docs/05) once a report
+  // prints it, but the same columns hold Drafts, so they take the stricter class. Who wrote and
+  // who approved a version is personal.
+  'rpt.disclosure': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: {
+      written_by: 'confidential_personal',
+      approved_by: 'confidential_personal',
+    },
+  },
   // The kept file of an approved package (migration 0028, SEC-2.1): its bytes are the client's
   // report, and its name tells the period and the basis; how the file was made and the hashes
   // that identify it say nothing about a client, as the package's own workflow columns. The

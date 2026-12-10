@@ -202,7 +202,20 @@ export const ids = {
   commitmentFundWalled: 'f0000000-0000-4000-8000-000000000004',
   capitalNoticeFundWalled: 'f0000000-0000-4000-8000-000000000005',
   cashFlowFundWalled: 'f0000000-0000-4000-8000-000000000006',
+  // The disclosure library (migration 0034, decision 0031 D25). The migration seeds version 1
+  // of each code, of origin reference; the fixture retires that of basis_gross at the end of
+  // June 2024 and adds its version 2, written by investor relations and approved by the
+  // approver from the next day, and a Draft of version 2 of classification.
+  disclosureBasisGrossV2: 'f1000000-0000-4000-8000-000000000001',
+  disclosureClassificationDraft: 'f1000000-0000-4000-8000-000000000002',
 } as const;
+
+/** What a package note may be cited for, as the reference wording of a package note says. */
+export const PACKAGE_NOTE_SCOPE = JSON.stringify({
+  reports: ['package'],
+  bases: ['gross', 'net'],
+  formats: ['xlsx', 'docx', 'pptx'],
+});
 
 /** The synthetic bank details every fixture wire instruction carries, encrypted with the prototype key. */
 export const FIXTURE_BANK_DETAILS: BankDetails = {
@@ -572,5 +585,14 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.interactionOpen}', '${ids.sponsor}', null, '${u.dealTeam}'),
       ('${ids.interactionWalled}', '${ids.sponsorWalled}', '${ids.contactWalled}', null),
       ('${ids.interactionWalled}', '${ids.sponsorWalled}', null, '${u.wallMember}');
+  `);
+  // The disclosure library (migration 0034): the reference version of basis_gross ends on 30
+  // June 2024 and a version 2 written by investor relations and approved by the approver takes
+  // effect the next day; investor relations have written a Draft of version 2 of classification.
+  await handle.exec(`
+    update rpt.disclosure set state = 'Retired', effective_to = '2024-06-30' where code = 'basis_gross' and version = 1;
+    insert into rpt.disclosure (id, code, version, text, effective_from, applies_to, state, written_by, approved_by, approved_at) values
+      ('${ids.disclosureBasisGrossV2}', 'basis_gross', 2, 'These figures are gross of management fees and carried interest.', '2024-07-01', '{"reports": ["package"], "bases": ["gross"], "formats": ["xlsx", "docx", "pptx"]}', 'Approved', '${u.investorRelationsA}', '${u.approver}', '2024-06-20T10:00:00Z'),
+      ('${ids.disclosureClassificationDraft}', 'classification', 2, 'Highly Confidential: client data, prepared only for the client named in this package.', '2024-07-01', '${PACKAGE_NOTE_SCOPE}', 'Draft', '${u.investorRelationsA}', null, null);
   `);
 }
