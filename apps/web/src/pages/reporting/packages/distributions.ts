@@ -22,6 +22,9 @@ export const DISTRIBUTION_NOTE =
 /** The card before anything is recorded. */
 export const NO_DISTRIBUTION = 'No file recorded as sent yet';
 
+/** The card of a Released package with no kept file (a net package, say): nothing to record. */
+export const NO_FILE_TO_RECORD = 'This package has no file, so there is nothing to record as sent';
+
 type FileOfPackage = Pick<ReportPackageFile, 'code' | 'vehicleRef'>;
 
 /** A file's key in the form: its template's code, and for a file of one vehicle the vehicle's place. */

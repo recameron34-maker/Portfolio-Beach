@@ -24,6 +24,7 @@ import {
   distributionProblems,
   fileChoiceWords,
   NO_DISTRIBUTION,
+  NO_FILE_TO_RECORD,
   recordedWords,
 } from './distributions.js';
 import type { DistributionField, DistributionForm } from './distributions.js';
@@ -35,8 +36,9 @@ import { FILE_FORMAT_WORDS, shortHash } from './packages.js';
  * and the ends of the file's hash as the record keeps them, the day it was sent, and who recorded
  * it and when, in the order the files were sent. Everyone who reads the package reads it
  * (decision 6). Operations, or investor relations entitled to the package's client, record a
- * file sent; the form opens above the card. A package short of Released has nothing to record,
- * and the card is absent.
+ * file sent; the form opens above the card. A Released package with no kept file (a net
+ * package, say) has nothing to record: the card says so and offers no form. A package short of
+ * Released has nothing to record, and the card is absent.
  */
 export function DistributionCard({
   detail,
@@ -58,7 +60,9 @@ export function DistributionCard({
     wasRecording.current = recording;
   }, [recording]);
   if (detail.state !== 'Released' || detail.releasedAt === null) return null;
-  const may = mayRecordDistribution(roles, clientIds, detail.client.id);
+  // A record names a kept file, so only a package with one offers the form.
+  const hasFile = detail.files.length > 0;
+  const may = hasFile && mayRecordDistribution(roles, clientIds, detail.client.id);
   return (
     <>
       {recording ? (
@@ -91,7 +95,7 @@ export function DistributionCard({
         </SectionHeader>
         <p className="pb-meta">{DISTRIBUTION_NOTE}</p>
         {detail.distributions.length === 0 ? (
-          <EmptyLine title={NO_DISTRIBUTION} />
+          <EmptyLine title={hasFile ? NO_DISTRIBUTION : NO_FILE_TO_RECORD} />
         ) : (
           <ul className="pb-pkg-files" aria-label="Files sent">
             {detail.distributions.map((record) => (

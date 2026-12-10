@@ -225,6 +225,32 @@ describe('the distribution log on a package page', () => {
     }
   });
 
+  it('a Released package with no file keeps its card, says it has no file to record, and offers no recording', async () => {
+    const net: ReportPackageDetail = {
+      ...released(),
+      basis: 'net',
+      files: [],
+      fileRefusal: 'net_basis',
+    };
+    for (const [who, me] of [
+      ['operations', rolePrincipal(['operations'])],
+      ['investor relations of the client', entitledIr([CLIENT_ID.alpha])],
+    ] as const) {
+      open(net, me);
+      const card = await screen.findByTestId('package-distributions');
+      expect(within(card).getByRole('heading', { name: 'Distribution' }), who).toBeInTheDocument();
+      expect(card, who).toHaveTextContent(
+        'This package has no file, so there is nothing to record as sent',
+      );
+      expect(card, who).not.toHaveTextContent('No file recorded as sent yet');
+      await waitFor(() => expect(sentTo(ME)).toBe(true));
+      expect(within(card).queryByRole('button'), who).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Record a distribution' }), who).toBeNull();
+      cleanup();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('records the file sent, to whom, on which day and with a note, and lists it', async () => {
     const entry = sent({
       id: '00000000-0000-4000-8000-000000000933',
