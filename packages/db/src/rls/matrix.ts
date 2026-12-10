@@ -221,6 +221,39 @@ export const READ_MATRIX: Record<string, Row> = {
   'rel.capture_optin': row(0, 1, 0, 0, 0, 0, 2, 1, 2),
 };
 
+/** The clients the count is asked about, in order: Alpha and Beta, committed to the vehicle, and Delta, committed to nothing. */
+export const POSITION_COUNT_CLIENTS: readonly string[] = [ids.clientA, ids.clientB, ids.clientC];
+
+const countsOf = (june: readonly (number | null)[], december: readonly (number | null)[]) => ({
+  '2024-06-30': june,
+  '2023-12-31': december,
+});
+const ENTITLED = countsOf([3, 3, 0], [2, 2, 0]);
+const NOT_ENTITLED = countsOf([null, null, null], [null, null, null]);
+
+/**
+ * What pb.client_position_counts answers each actor (migration 0035, decision 0031 S11), for the
+ * clients of POSITION_COUNT_CLIENTS on two quarter ends: the positions held on the date in the
+ * vehicles the client is committed to, counted as the function's owner reads the book, so the
+ * walled positions are counted for a caller outside their walls too (three on 2024-06-30, two of
+ * them walled; two on 2023-12-31, before the third was entered). Only a caller entitled to the
+ * client, as a package's own read policy decides it, gets a number; anyone else gets null.
+ */
+export const POSITION_COUNTS: Record<
+  ActorName,
+  Readonly<Record<'2024-06-30' | '2023-12-31', readonly (number | null)[]>>
+> = {
+  viewer: NOT_ENTITLED,
+  deal_team: ENTITLED,
+  operations: ENTITLED,
+  approver: ENTITLED,
+  'investor_relations(A)': countsOf([3, null, null], [2, null, null]),
+  platform_admin: NOT_ENTITLED,
+  auditor: ENTITLED,
+  'wall_member(deal_team)': ENTITLED,
+  service: ENTITLED,
+};
+
 export interface WriteCase {
   name: string;
   sql: string;
