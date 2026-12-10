@@ -12,6 +12,9 @@ import {
   clientList,
   investmentDetail,
   isPackageRun,
+  realizationOutlookDetail,
+  reportOverrideSetBody,
+  reportOverrideWithdrawBody,
   reportPackageCommandBody,
   reportPackageContent,
   reportPackageCreateBody,
@@ -40,28 +43,34 @@ import {
   listedFileOrder,
   packageFilesRenderer,
   packageNoteCiter,
+  overrideMarksOf,
   plannedPackageFiles,
+  qaOverridesOf,
   qaPassed,
   renderSettingsOf,
   reviewLockOf,
   runReportQa,
 } from '@pb/report-engine';
 import type {
+  LiveOverride,
   PackageContent,
   PackageFilesRenderer,
   PackageFilesResult,
   PackageRenderSettings,
   PositionSource,
   QaSettings,
+  Realization,
   ReportTemplateFile,
 } from '@pb/report-engine';
 import {
   REVIEW_COPY_REFUSAL,
   attempt,
   disclosureCiter,
+  overrideCommandRecord,
   packageCommandRecord,
   packageHasReviewCopies,
   packageStepIsInvestorRelations,
+  reportOverrideMachine,
   reportingPackageMachine,
 } from '@pb/workflows';
 import type { ReportingPackageCommand } from '@pb/workflows';
@@ -671,10 +680,34 @@ const unavailable = (instance: string, detail: string): Response =>
   problem(503, 'unavailable', detail, { instance, simulated: true });
 
 /**
+ * The outlook on record of a position as the credential reads it, as generation in the API reads
+ * mon.realization_outlook (decision 0031, S24 decision 1): one set in this session, else the
+ * credential's recorded answer where it holds a row (a row has the time it was set; the default
+ * the API answers for no row has none), else none.
+ */
+function outlookOf(ctx: SimContext, credential: string, investmentId: string): Realization | null {
+  const set = ctx.state.outlooks.get(investmentId);
+  if (set !== undefined) return set.outlook;
+  const recorded = ctx.recordings.read(
+    credential,
+    `/api/v1/monitoring/outlook/${encodeURIComponent(investmentId)}`,
+    realizationOutlookDetail,
+  );
+  return recorded === undefined || recorded.setAt === null ? null : recorded.outlook;
+}
+
+/** The overrides in force on a package: each shows in its line from the next generation on. */
+const liveOverrides = (sim: Pick<SimReportPackage, 'overrides'>): LiveOverride[] =>
+  sim.overrides
+    .filter((o) => o.withdrawn === null)
+    .map(({ elementId, value }) => ({ elementId, value }));
+
+/**
  * The positions the credential may open, as its own recordings hold them: every position the
  * book names and every one a simulated close created, with the one-pager the credential reads
  * (a walled position it cannot open is not there at all), the versions of its marks as they
- * stand in this session and its recorded approved flows. The book gives the ids only.
+ * stand in this session, its recorded approved flows and its outlook on record. The book gives
+ * the ids only.
  */
 function positionsOf(
   ctx: SimContext,
@@ -707,6 +740,7 @@ function positionsOf(
         id,
       ),
       flows: detail.cashFlows,
+      outlook: outlookOf(ctx, credential, id),
     });
   }
   return out;
@@ -724,7 +758,7 @@ function contentFor(
   book: PreviewBook,
   credential: string,
   client: ClientList['items'][number],
-  pkg: Pick<SimReportPackage, 'periodEnd' | 'asOf' | 'label' | 'basis'>,
+  pkg: Pick<SimReportPackage, 'periodEnd' | 'asOf' | 'label' | 'basis' | 'overrides'>,
   explanations: Readonly<Record<string, string>>,
 ): PackageContent {
   return buildPackageContent(
@@ -765,6 +799,7 @@ function contentFor(
         pkg.basis,
       ),
       templates: previewReportTemplates(),
+      overrides: liveOverrides(pkg),
     },
   );
 }
@@ -808,7 +843,11 @@ function generate(
       simulated: true,
       errors: [{ path: 'explanations', message: EXPLANATION_NOT_HELD }],
     });
-  const found = runReportQa(snapshot, previewQaSettings());
+  const found = runReportQa(
+    snapshot,
+    previewQaSettings(),
+    qaOverridesOf(liveOverrides(sim), snapshot, previewReportTemplates(), sim.content),
+  );
   const failed = found.filter((f) => !f.passed).length;
   const runNo = (sim.findings[0]?.runNo ?? 0) + 1;
 
@@ -1006,6 +1045,102 @@ export const reportPackageCommandRoute = defineSimRoute({
   },
 });
 
+/* ---- Overrides of an element of a package (docs/18 section 19, decision 0031 D23) ---- */
+
+type OverrideMove =
+  { command: 'set'; value: string; reason: string } | { command: 'withdraw'; reason: string };
+
+/**
+ * Sets or withdraws the override of one element of a package, in the API's order: 404 for a
+ * package of a client the caller is not entitled to (every move is investor relations' own,
+ * SEC-5.2), 412 for a stale If-Match, then the machine with the record the API reads
+ * (overrideCommandRecord: the package's state, the positions of its latest content and the
+ * marks of its files), so a refusal reads as the API's. The override takes effect at the next
+ * generation; the change log names the person, the element and the value, and the activity
+ * keeps the reason.
+ */
+function overrideMove(ctx: SimContext, req: SimRequest<unknown>, move: OverrideMove): Response {
+  const instance = req.url.pathname;
+  const sim = ctx.state.reportPackages.get(req.params.id ?? '');
+  if (sim === undefined || !visibleTo(ctx, req, sim) || !entitled(req.actor, sim.client.id))
+    return notFound(instance);
+  const stale = staleIfMatch(req.headers, sim.rowVersion, instance);
+  if (stale !== null) return stale;
+  const elementId = req.params.elementId ?? '';
+  const live = sim.overrides.find((o) => o.elementId === elementId && o.withdrawn === null);
+  const result = attempt(
+    reportOverrideMachine,
+    live === undefined ? 'NotSet' : 'Set',
+    move.command,
+    {
+      actorId: req.actor.userId,
+      actorRoles: req.actor.roles,
+      reason: move.reason,
+      record: {
+        ...overrideCommandRecord({
+          packageState: sim.state,
+          elementId,
+          positions: sim.content?.lines.map((line) => line.ref) ?? null,
+          marks: sim.content === null ? {} : overrideMarksOf(sim.content, previewReportTemplates()),
+          value: move.command === 'set' ? move.value : null,
+        }),
+      },
+    },
+  );
+  if (!result.ok) return workflowProblem(result, { instance, simulated: true });
+  const value = move.command === 'set' ? move.value : live?.value;
+  if (value === undefined) throw new Error('a withdrawal passed the machine with none live');
+
+  const at = ctx.env.now();
+  const by = personOf(req.actor);
+  sim.overrides =
+    live === undefined
+      ? [
+          ...sim.overrides,
+          { elementId, value, reason: move.reason, setBy: by, setAt: at, withdrawn: null },
+        ]
+      : sim.overrides.map((o) =>
+          o === live ? { ...o, withdrawn: { by, at, reason: move.reason } } : o,
+        );
+  sim.changeLog = [...sim.changeLog, { at, by, override: move.command, elementId, value }];
+  sim.rowVersion += 1;
+  recordActivity(ctx, req.actor, {
+    action: `report_package.override_${move.command}`,
+    entity: 'report_package',
+    entityId: sim.id,
+    reason: move.reason,
+    from: sim.state,
+    to: sim.state,
+  });
+  return answer(sim);
+}
+
+/** PUT /api/v1/report-packages/{id}/overrides/{elementId} (investor relations): a value of the element's closed list, with a reason. */
+export const setOverrideRoute = defineSimRoute({
+  method: 'PUT',
+  path: '/api/v1/report-packages/{id}/overrides/{elementId}',
+  what: 'override',
+  body: reportOverrideSetBody,
+  idempotent: true,
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
+    return overrideMove(ctx, req, { command: 'set', ...req.body });
+  },
+});
+
+/** DELETE /api/v1/report-packages/{id}/overrides/{elementId} (investor relations): the live override withdrawn, with a reason. */
+export const withdrawOverrideRoute = defineSimRoute({
+  method: 'DELETE',
+  path: '/api/v1/report-packages/{id}/overrides/{elementId}',
+  what: 'override',
+  body: reportOverrideWithdrawBody,
+  idempotent: true,
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
+    return overrideMove(ctx, req, { command: 'withdraw', ...req.body });
+  },
+});
+
 /* ---- The package the reporting area opens on (decision 0031, D34; docs/14 section 14) ---- */
 
 /**
@@ -1070,7 +1205,7 @@ function openingCase(ctx: SimContext): OpeningCase | null {
         book,
         preparer.externalId,
         client,
-        { periodEnd, asOf, label: 'preliminary', basis: 'gross' },
+        { periodEnd, asOf, label: 'preliminary', basis: 'gross', overrides: [] },
         {},
       );
     } catch (error) {

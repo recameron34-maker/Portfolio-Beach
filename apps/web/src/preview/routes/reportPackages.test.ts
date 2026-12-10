@@ -15,6 +15,7 @@ import {
   isPackageRun,
   reportPackageDetail,
   reportPackageList,
+  realizationOutlookCode,
   reportPackageRow,
   seesAllClients,
   valuationRow,
@@ -143,7 +144,15 @@ const opens = (user: DatasetUser, investmentId: string): boolean =>
     (w) => w.memberUserIds.includes(user.id) && w.records.some((r) => r.entityId === investmentId),
   );
 
-/** A position as the record holds it: its names, every version of its marks and its approved flows. */
+/** The outlook on record of a position (mon.realization_outlook), or null where none is. */
+const outlookRow = (investmentId: string) =>
+  dataset.realizationOutlooks.find((o) => o.investmentId === investmentId);
+const outlookOnRecord = (investmentId: string) => {
+  const row = outlookRow(investmentId);
+  return row === undefined ? null : realizationOutlookCode.parse(row.outlook.split('.').pop());
+};
+
+/** A position as the record holds it: its names, every version of its marks, its approved flows and its outlook. */
 const positionOf = (inv: (typeof dataset.investments)[number]) => ({
   ref: inv.investmentNumber,
   vehicleRef: inv.vehicleId,
@@ -168,6 +177,7 @@ const positionOf = (inv: (typeof dataset.investments)[number]) => ({
     .filter((f) => f.investmentId === inv.id && f.status === APPROVED)
     .sort((a, b) => (a.flowDate < b.flowDate ? -1 : a.flowDate > b.flowDate ? 1 : 0))
     .map((f) => ({ date: f.flowDate, flowType: f.flowType, amount: f.amount })),
+  outlook: outlookOnRecord(inv.id),
 });
 
 /** The one-pager the API records for a position (GET /investments/{id}). */
@@ -259,8 +269,26 @@ function generatedFixtures(): PreviewFixtures {
     b.add(c, VALUATIONS_PATH, { items: [], nextCursor: null, asOf: dataset.asOf, periods: [] });
     for (const inv of dataset.investments) {
       const path = `/api/v1/investments/${inv.id}`;
-      if (opens(user, inv.id)) b.add(c, path, onePager(inv));
-      else b.notFound(c, path);
+      const outlookPath = `/api/v1/monitoring/outlook/${inv.id}`;
+      if (!opens(user, inv.id)) {
+        b.notFound(c, path);
+        b.notFound(c, outlookPath);
+        continue;
+      }
+      b.add(c, path, onePager(inv));
+      // The outlook as the API answers it: the row on record with the time it was set, or the
+      // default of no row, which has none.
+      const row = outlookRow(inv.id);
+      b.add(c, outlookPath, {
+        investmentId: inv.id,
+        investmentNumber: inv.investmentNumber,
+        companyName: onePager(inv).companyName,
+        outlook: outlookOnRecord(inv.id) ?? 'none',
+        horizonMonths: row?.horizonMonths ?? 18,
+        note: row?.note ?? null,
+        setBy: null,
+        setAt: row?.setAt ?? null,
+      });
     }
   }
   return b.build();
@@ -2821,5 +2849,128 @@ describe('reporting packages in the preview: the package the demo opens on', () 
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('reporting packages in the preview: overrides of a realization box (decision 0031, S24)', () => {
+  const SET = 'The sponsor signed the sale of the company';
+  const WITHDRAWN = 'The buyer walked away from the sale';
+  const at = (id: string, element: string) => `${BASE}/${id}/overrides/${element}`;
+  const refusal = (answer: Answer) => ({ status: answer.status, ...problemOf(answer) });
+
+  it('reads the outlook on record into each line at generation, as the API does', async () => {
+    const { f } = session();
+    const d = await started(f, 'ir.one', clientA, period);
+    const lines = contentOf(await run(f, 'ir.one', d.id, { command: 'generate' })).lines;
+    expect(lines.some((line) => line.realization !== null)).toBe(true);
+    for (const line of lines) {
+      const id = dataset.investments.find((i) => i.investmentNumber === line.ref)?.id ?? '';
+      const outlook = outlookOnRecord(id);
+      expect(line.realization, line.ref).toEqual(
+        outlook === null ? null : { value: outlook, source: 'record' },
+      );
+    }
+  });
+
+  it('investor relations set one with a reason, the next generation shows it and QA-OVR-01 passes, and a withdrawal takes it out again', async () => {
+    const { f, state } = session();
+    const d = await started(f, 'ir.one', clientA, period);
+    const generated = await run(f, 'ir.one', d.id, { command: 'generate' });
+    const line = contentOf(generated).lines[0];
+    if (line === undefined) throw new Error('the package holds a line');
+    const element = `realization:${line.ref}`;
+    const value = line.realization?.value === 'full' ? 'partial' : 'full';
+
+    const set = detailOf(await send(f, 'ir.one', 'PUT', at(d.id, element), { value, reason: SET }));
+    expect(set.overrides).toEqual([
+      {
+        elementId: element,
+        value,
+        reason: SET,
+        setBy: { id: userOf('ir.one').id, name: userOf('ir.one').displayName },
+        setAt: expect.any(String),
+        withdrawn: null,
+      },
+    ]);
+    expect(set.changeLog.filter((e) => !isPackageRun(e))).toEqual([
+      { at: expect.any(String), by: expect.anything(), override: 'set', elementId: element, value },
+    ]);
+    // It takes effect at the next generation: the content is as it was, and the failed checks
+    // wait for that generation, in the words of the API.
+    expect(contentOf(set).lines[0]?.realization).toEqual(line.realization);
+    if (set.state === 'QAFailed')
+      expect(
+        refusal(await command(f, 'head.one', d.id, { command: 'overrideQa', reason: SET })),
+      ).toMatchObject({ status: 422 });
+    expect(state.audit.at(-1)).toMatchObject({
+      action: 'report_package.override_set',
+      reason: SET,
+    });
+
+    const regenerate = set.state === 'Draft' ? 'generate' : 'regenerate';
+    const next = await run(f, 'ir.one', d.id, { command: regenerate });
+    expect(contentOf(next).lines[0]?.realization).toEqual({ value, source: 'override' });
+    expect(
+      next.findings.filter((x) => x.rule === 'QA-OVR-01').map((x) => [x.entityRef, x.passed]),
+    ).toEqual([[line.ref, true]]);
+    // Never the reason in the content.
+    expect(JSON.stringify(next.content)).not.toContain(SET);
+
+    const withdrawn = detailOf(
+      await send(f, 'ir.one', 'DELETE', at(d.id, element), { reason: WITHDRAWN }),
+    );
+    expect(withdrawn.overrides[0]?.withdrawn).toMatchObject({ reason: WITHDRAWN });
+    const after = await run(f, 'ir.one', d.id, {
+      command: withdrawn.state === 'Draft' ? 'generate' : 'regenerate',
+    });
+    expect(contentOf(after).lines[0]?.realization).toEqual(line.realization);
+    expect(after.findings.filter((x) => x.rule === 'QA-OVR-01').map((x) => x.entityRef)).toEqual([
+      'package',
+    ]);
+  });
+
+  it('refuses in the order and the words of the API: 404 outside the entitlement, 403 to another role, 412 for a stale version, 422 for a value or a position the package does not take, 409 for a second live one', async () => {
+    const { f } = session();
+    const d = await run(f, 'ir.one', (await started(f, 'ir.one', clientA, period)).id, {
+      command: 'generate',
+    });
+    const ref = contentOf(d).lines[0]?.ref ?? '';
+    const element = `realization:${ref}`;
+    const body = { value: 'partial', reason: SET };
+    expect(refusal(await send(f, 'ir.two', 'PUT', at(d.id, element), body))).toMatchObject({
+      status: 404,
+    });
+    expect(refusal(await send(f, 'head.one', 'PUT', at(d.id, element), body))).toMatchObject({
+      status: 403,
+    });
+    expect(
+      refusal(
+        await send(f, 'ir.one', 'PUT', at(d.id, element), body, {
+          'if-match': `"${d.rowVersion + 5}"`,
+        }),
+      ),
+    ).toMatchObject({ status: 412 });
+    expect(
+      refusal(await send(f, 'ir.one', 'PUT', at(d.id, element), { value: 'sold', reason: SET })),
+    ).toMatchObject({
+      status: 422,
+      detail: `report_override: sold is not a value of the realization of ${ref}, which takes none, partial or full`,
+    });
+    expect(
+      refusal(await send(f, 'ir.one', 'PUT', at(d.id, 'realization:INV-9999'), body)),
+    ).toMatchObject({
+      status: 422,
+      detail:
+        "report_override: the realization of INV-9999 names a position the package's latest content does not hold",
+    });
+    expect(
+      refusal(await send(f, 'ir.one', 'DELETE', at(d.id, element), { reason: SET })),
+    ).toMatchObject({
+      status: 409,
+    });
+    detailOf(await send(f, 'ir.one', 'PUT', at(d.id, element), body));
+    expect(refusal(await send(f, 'ir.one', 'PUT', at(d.id, element), body))).toMatchObject({
+      status: 409,
+    });
   });
 });
