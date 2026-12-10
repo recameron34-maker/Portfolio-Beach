@@ -2313,3 +2313,19 @@ Built by the build workflow on `pb/37-word-and-deck` from `docs/handoff/spec-rep
 - S24 to S26, groups B, C, E, F, H and I, and S38 are not built.
 - The pull request adds about 9,200 hand-written lines (about 5,100 of code, 4,000 of tests) and 2,000 of snapshots, fixtures and the template file, far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
 - The demo artifact is Version 28, from `main` at `e2a1003`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
+
+### Session 27 (2026-12-09): issue 49, small follow-ups: pacing plans against the record, a gold set for the interaction summary, the tile tests under jsdom 31
+
+**What changed:** a plan of `config/pacing.json` naming a vehicle not on record stops the API at start (`0a31070`); `pnpm test:evals` scores the interaction summary over its own gold set (`3408085`); the tile tests pass under jsdom 30 and 31 (`abd156e`). `main` at `8d09f4a` (Group D, pull request 50) was merged in before the pull request, the session log the only conflict, and the checks were run again on the merged code (below).
+
+**The review's findings, all real and fixed:**
+
+- Should fix (`054b1a4`): the start tests copied `config/local` into the temp folder and never removed it. One helper (`apps/api/src/test/config-copy.ts`) copies without it and removes the copy and the scratch roots.
+- Should fix (`ea2c5d6`): the summary set checked no discretion rule. It now takes the generated mailbox's personal message, passed only as SKIP, and a business message with a health and a compensation aside no summary may hold. The minor finding on docs/07's hand-written sets (the `/agents/evals` folder never existed) is fixed in the same commit.
+- Should fix (`1f6d57f`): a fact is matched as a whole phrase, so 19 May is not 9 May.
+- Should fix (`c3632de`): over a record with no vehicle at start, the pacing view now logs each plan off the record once vehicles are on record, at error level and by path; decision 0033 item 33 (refusing to start over an empty record set aside).
+- Minor (`dffe757`, `f799dbb`, `240a4e7`): the highlights' banned phrases are no longer scored for summaries; the probed answer is scored by the same rules and L.P. or Dr. ends no sentence; the start refusal names the path, never the vehicle.
+
+**Gates, before the merge:** `pnpm typecheck` and `pnpm lint` clean. `vitest run` ai and contracts 27 files, 405 passed; api 54 files, 753 passed; web 169 files, 1,943 passed. `pnpm test:evals` 25 passed. The preview built; its probe: 256 passed, 0 failed, 0 skipped (the pinned headless shell 1255 is not installed here, so `PW_CHROMIUM_PATH` named the installed 1243). `bash scripts/check-style.sh` OK over 1,413 files; `pnpm check:employer-data` OK over 1,414.
+
+**Gates, after the merge of `main` at `8d09f4a`:** `pnpm typecheck` and `pnpm lint` clean. `pnpm exec vitest run` 357 files, 7,265 passed. `pnpm test:evals` 25 passed. `bash scripts/check-style.sh` OK over 1,466 files; `pnpm check:employer-data` OK over 1,467. The preview was not built again: the branch changes no page (the tiles change is in tests only), and `main`'s tree was probed for demo Version 29 (260 passed). The handoff's demo line now names Version 29 (`322aba1`).
