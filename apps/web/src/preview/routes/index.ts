@@ -39,6 +39,7 @@ import {
   statisticCommandRoute,
   statisticRegisterRoute,
 } from './statistics.js';
+import { recordDistributionRoute } from './distributions.js';
 import {
   documentCommandRoute,
   documentPagesRoute,
@@ -235,6 +236,7 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   statisticRegisterRoute,
   proposeStatisticRoute,
   statisticCommandRoute,
+  recordDistributionRoute,
   resetRoute,
 ];
 

@@ -127,7 +127,7 @@ const EXPLANATION_NOT_HELD = 'An explanation names a position the package does n
 const CLIENTS_PATH = '/api/v1/clients';
 const PACKAGES_PATH = '/api/v1/report-packages';
 
-const notFound = (instance: string): Response =>
+export const notFound = (instance: string): Response =>
   problem(404, 'not-found', NOT_FOUND, { instance, simulated: true });
 
 let settingsCache: QaSettings | null = null;
@@ -233,7 +233,11 @@ function linesVisible(ctx: SimContext, credential: string, sim: SimReportPackage
  * Who reads a package (the select policy of rpt.package): the roles that read every client and
  * whoever is entitled to its client, each only when they read every position in it.
  */
-const visibleTo = (ctx: SimContext, req: SimRequest<unknown>, sim: SimReportPackage): boolean =>
+export const visibleTo = (
+  ctx: SimContext,
+  req: SimRequest<unknown>,
+  sim: SimReportPackage,
+): boolean =>
   (seesAllClients(req.actor.roles) || entitled(req.actor, sim.client.id)) &&
   linesVisible(ctx, req.credential, sim);
 
@@ -1225,7 +1229,7 @@ async function makeOpeningPackage(ctx: SimContext): Promise<void> {
  * (and again after a reset). A fault is logged, which the probe fails on, and the area then
  * opens without it: no request of the area fails for it.
  */
-function openReporting(ctx: SimContext): Promise<void> {
+export function openReporting(ctx: SimContext): Promise<void> {
   if (!ctx.opensOnPackage) return Promise.resolve();
   ctx.state.openingPackage ??= makeOpeningPackage(ctx).catch((error: unknown) => {
     console.error('preview: the opening package could not be made', error);

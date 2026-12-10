@@ -15,6 +15,7 @@ import {
   disclosureVersion,
   reportPackageContent,
   reportPackageDetail,
+  reportPackageDistribution,
   reportPackageList,
   reportPackageRow,
   seesAllClients,
@@ -22,7 +23,12 @@ import {
   statisticRegister,
   valuationRow,
 } from '@pb/contracts';
-import type { ClientList, InvestmentDetail, ReportPackageDetail } from '@pb/contracts';
+import type {
+  ClientList,
+  InvestmentDetail,
+  ReportPackageDetail,
+  ReportPackageDistribution,
+} from '@pb/contracts';
 import {
   QA_RULES,
   STALE_FOOTNOTE,
@@ -48,6 +54,7 @@ import {
   PACKAGE_POSITIONS_PROBLEM,
   PACKAGE_POSITIONS_UNREAD,
   disclosureCiter,
+  releaseDay,
   statisticCiter,
 } from '@pb/workflows';
 import brand from '../../../../../config/brand.json';
@@ -2256,6 +2263,125 @@ const sendBacksOf = (state: PreviewState, id: string): PreviewState['audit'] =>
 /** The route of a kept file: the workbook of the package, or the document of one vehicle. */
 const pathOf = (id: string, file: ReportPackageDetail['files'][number]): string =>
   file.vehicleRef === null ? filePath(id, file.code) : documentPath(id, file.vehicleRef);
+
+describe('reporting packages in the preview: the distribution log (decision 0031 D27)', () => {
+  const RECIPIENT = 'Avery Lindqvist';
+  const record = (
+    f: typeof fetch,
+    who: string,
+    id: string,
+    body: Record<string, unknown>,
+    extra: Record<string, string> = {},
+  ): Promise<Answer> => send(f, who, 'POST', `${BASE}/${id}/distributions`, body, extra);
+  const recordedOf = (answer: Answer): ReportPackageDistribution => {
+    expect(answer.status, answer.text).toBe(201);
+    expect(answer.headers.get('x-pb-simulated')).toBe('true');
+    return reportPackageDistribution.parse(answer.json);
+  };
+  const read = async (f: typeof fetch, who: string, id: string): Promise<ReportPackageDetail> =>
+    detailOf(await send(f, who, 'GET', `${BASE}/${id}`));
+
+  it('records the served file of a Released package as the API does, lists it to whoever reads the package and audits ids alone', async () => {
+    const { f, state } = session();
+    const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
+    expect(done.distributions).toEqual([]);
+    const today = releaseDay(done.releasedAt ?? '');
+    const workbook = done.files.find((x) => x.vehicleRef === null)!;
+    const first = recordedOf(
+      await record(f, 'ir.one', done.id, {
+        code: workbook.code,
+        recipient: ` ${RECIPIENT}  `,
+        sentOn: today,
+      }),
+    );
+    expect(first).toEqual({
+      id: first.id,
+      code: workbook.code,
+      vehicleRef: null,
+      format: workbook.format,
+      fileName: workbook.fileName,
+      version: done.version,
+      sha256: workbook.sha256,
+      recipient: RECIPIENT,
+      sentOn: today,
+      note: null,
+      recordedBy: named('ir.one'),
+      recordedAt: first.recordedAt,
+    });
+    const document = done.files.find((x) => x.vehicleRef === '1')!;
+    const second = recordedOf(
+      await record(f, 'ops.one', done.id, {
+        code: document.code,
+        vehicle: '1',
+        recipient: 'Rowan Castellanos',
+        sentOn: today,
+        note: 'Sent by courier.',
+      }),
+    );
+    expect(second).toMatchObject({ sha256: document.sha256, recordedBy: named('ops.one') });
+    for (const who of ['ir.one', 'ops.one', 'head.one', 'audit.one'])
+      expect((await read(f, who, done.id)).distributions, who).toEqual([first, second]);
+    // Which package, which file and which record: never the recipient (decision 5).
+    const events = state.audit.filter((e) => e.action === 'distribution.record');
+    expect(events.map((e) => [e.entityId, e.details])).toEqual([
+      [first.id, { packageId: done.id, code: workbook.code }],
+      [second.id, { packageId: done.id, code: document.code, vehicleRef: '1' }],
+    ]);
+    expect(JSON.stringify(state.audit)).not.toContain(RECIPIENT);
+    expect(window.__pbPreviewMisses).toEqual([]);
+  });
+
+  it('refuses in the API words: 404 for a package the caller may not record for, 422 for a package not Released, a file not served and a day out of range', async () => {
+    const { f } = session();
+    const draft = await started(f, 'ir.one', clientA, period);
+    const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
+    const today = releaseDay(done.releasedAt ?? '');
+    const body = { code: done.files[0]!.code, recipient: RECIPIENT, sentOn: today };
+    const refused = async (who: string, id: string, over: Record<string, unknown>) => {
+      const answer = await record(f, who, id, { ...body, ...over });
+      expect(answer.status, answer.text).toBe(422);
+      return problemOf(answer).detail;
+    };
+    expect(await refused('ir.one', draft.id, {})).toBe(
+      'A distribution is recorded only for a Released package, and this package is not released yet.',
+    );
+    for (const over of [{ code: 'no_such_template' }, { vehicle: '99' }])
+      expect(await refused('ir.one', done.id, over), JSON.stringify(over)).toBe(
+        'The package serves no such file: record one of the files the package lists.',
+      );
+    expect(await refused('ir.one', done.id, { sentOn: addDays(today, 1) })).toBe(
+      `${dateWords(addDays(today, 1))} is after today, ${dateWords(today)}: record a distribution once the file has been sent.`,
+    );
+    expect(await refused('ops.one', done.id, { sentOn: addDays(today, -1) })).toBe(
+      `${dateWords(addDays(today, -1))} is before the package was released on ${dateWords(today)}: a file is not sent before its package is released.`,
+    );
+    for (const id of [done.id, NO_SUCH_ID])
+      expect(problemOf(await record(f, 'ir.two', id, body))).toEqual({
+        code: 'not-found',
+        detail: 'Reporting package not found',
+      });
+    for (const who of ['deal.one', 'head.one', 'audit.one'])
+      expect((await record(f, who, done.id, body)).status, who).toBe(403);
+    expect((await record(f, 'ir.one', done.id, { ...body, recipient: ' ' })).status).toBe(400);
+    expect((await read(f, 'ir.one', done.id)).distributions).toEqual([]);
+  });
+
+  it('records once per key, as the API does', async () => {
+    const { f } = session();
+    const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
+    const body = {
+      code: done.files[0]!.code,
+      recipient: RECIPIENT,
+      sentOn: releaseDay(done.releasedAt ?? ''),
+    };
+    const key = { 'idempotency-key': 'distribution-0001' };
+    const first = await record(f, 'ops.one', done.id, body, key);
+    const again = await record(f, 'ops.one', done.id, body, key);
+    expect(again.headers.get('idempotency-replayed')).toBe('true');
+    expect(again.json).toEqual(recordedOf(first));
+    expect((await read(f, 'ops.one', done.id)).distributions).toHaveLength(1);
+  });
+});
 
 describe('reporting packages in the preview: a package sent back (decision 0031, D18)', () => {
   it('takes the journey: passed, found wrong, sent back, generated again, approved, with the reason on the page and in the audit trail', async () => {
