@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { disclosureLibrary, disclosureVersion, problemDetails } from '@pb/contracts';
+import type { HighlightStyle } from '@pb/ai';
+import {
+  DISCLOSURE_REFUSALS,
+  disclosureLibrary,
+  disclosureVersion,
+  problemDetails,
+} from '@pb/contracts';
 import type { DisclosureLibrary, DisclosureVersion } from '@pb/contracts';
 import type { SyntheticDataset } from '@pb/db';
+import { HIGHLIGHT_STYLE } from '../extraction/settings.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -219,6 +226,21 @@ describe('the disclosure library', () => {
       expect(problem((await write('ir.one', bad).expect(400)).body).type).toBe(
         `${PROBLEM}validation`,
       );
+    expect((await versionsOf('ir.one', 'no_mark')).map((v) => v.version)).toEqual([1]);
+  });
+
+  it('refuses a Draft whose wording holds a phrase the house style bans, naming the phrase, as it refuses a long dash', async () => {
+    // The first banned phrase of config/style.json, the list the style scan reads, never spelled here.
+    const phrase = h.app.get<HighlightStyle>(HIGHLIGHT_STYLE).bannedPhrases[0]!;
+    const refused = await write('ir.one', {
+      code: 'no_mark',
+      text: `Not calculable: no locked mark at the quarter end, a ${phrase.toUpperCase()} gap.`,
+      effectiveFrom: '2026-01-01',
+    }).expect(422);
+    expect(problem(refused.body)).toMatchObject({
+      type: `${PROBLEM}workflow-precondition`,
+      detail: DISCLOSURE_REFUSALS.bannedPhrase(phrase),
+    });
     expect((await versionsOf('ir.one', 'no_mark')).map((v) => v.version)).toEqual([1]);
   });
 
