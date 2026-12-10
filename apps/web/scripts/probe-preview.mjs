@@ -4584,6 +4584,117 @@ check(
     ),
   `${oneLine(refusedFirst)}; ${offeredEnd}; ${oneLine(approvedSaid)}`,
 );
+// ---- The approved statistics (decision 0031, S29): the section lists the seeded statistic,
+// investor relations propose one as of the quarter end, an approver approves it, and the next
+// generation cites it, in the session by the same rules as the API ----
+const STATISTICS = '/api/v1/approved-statistics';
+const registerOf = async (who) => (await api(who, 'GET', STATISTICS)).json?.statistics ?? [];
+const statisticsSection = page.getByTestId('statistics');
+const [seededStatistic] = await registerOf(preparer);
+const seededRow = statisticsSection.getByTestId(`statistic-${seededStatistic?.id}`);
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/disclosures`);
+await seededRow.waitFor();
+await settle();
+const seededText = await seededRow.innerText();
+check(
+  'statistics: the section lists the seeded statistic with its value, as-of date, state, people and expiry, and offers investor relations a proposal and nothing else',
+  (await registerOf(preparer)).length === 1 &&
+    seededStatistic.state === 'Approved' &&
+    [
+      'Co-investments completed',
+      seededStatistic.value,
+      'As of Mar 31, 2025',
+      `Proposed by ${by('ir.one').displayName}`,
+      `Approved by ${by('head.one').displayName}`,
+      'Expires Jun 30, 2030',
+    ].every((words) => seededText.includes(words)) &&
+    (await seededRow.getByRole('button').count()) === 0 &&
+    (await statisticsSection.getByRole('button').allInnerTexts()).join() ===
+      'Propose a statistic' &&
+    (await api('viewer.one', 'GET', STATISTICS)).status === 404,
+  oneLine(seededText),
+);
+await statisticsSection.getByRole('button', { name: 'Propose a statistic' }).click();
+const proposeForm = page.getByTestId('statistic-propose-form');
+const offeredAsOf = await proposeForm.getByRole('combobox', { name: 'As of' }).innerText();
+const offeredExpiry = await proposeForm.getByLabel('Expires').inputValue();
+await proposeForm.getByRole('button', { name: 'Propose' }).click();
+await libraryStatus.filter({ hasText: 'was proposed' }).waitFor();
+const proposedSaid = await libraryStatus.innerText();
+const proposedStatistic = (await registerOf(preparer)).find((x) => x.state === 'Proposed');
+const proposedRow = statisticsSection.getByTestId(`statistic-${proposedStatistic?.id}`);
+await proposedRow.waitFor();
+await settle();
+// The rule's count at the quarter end, made here by hand from the dataset: the co-investments
+// entered by then that no wall covers.
+const walledIds = new Set(
+  d.walls.flatMap((w) => w.records.filter((r) => r.entity === 'investment').map((r) => r.entityId)),
+);
+const countedByHand = d.investments.filter(
+  (i) =>
+    i.dealType === 'deal_type.co_invest_equity' &&
+    !walledIds.has(i.id) &&
+    i.entryDate <= quarterEnd,
+).length;
+check(
+  'statistics: investor relations propose one as of the quarter end the form offers, with the configured expiry; the session counts its value by the rule, and its proposer approves nothing',
+  offeredAsOf === 'Jun 30, 2025' &&
+    offeredExpiry === addDays(asOf, definitions.reporting.statisticExpiryDays) &&
+    proposedStatistic?.asOf === quarterEnd &&
+    proposedStatistic.expiresAt === offeredExpiry &&
+    proposedStatistic.value === String(countedByHand) &&
+    proposedSaid.includes(
+      `Co-investments completed as of Jun 30, 2025 was proposed with the value ${countedByHand}.`,
+    ) &&
+    proposedStatistic.proposedBy.name === by(preparer).displayName &&
+    (await proposedRow.getByRole('button').count()) === 0,
+  `${offeredAsOf}; ${offeredExpiry}; ${oneLine(proposedSaid)}; by hand ${countedByHand}`,
+);
+await switchTo('head.one');
+await page.goto(`${origin}/#/reporting/disclosures`);
+await proposedRow.waitFor();
+await settle();
+await proposedRow
+  .getByRole('button', { name: 'Approve Co-investments completed as of Jun 30, 2025' })
+  .click();
+await libraryStatus.filter({ hasText: 'was approved' }).waitFor();
+const statisticApprovedSaid = await libraryStatus.innerText();
+await settle();
+// The next generation cites it: a corrected version of the released package, started with a
+// reason and generated, records the statistic approved in the session.
+const corrected = await api(preparer, 'POST', PACKAGES, {
+  ...startBody,
+  correctionReason: 'Probe: the corrected version cites the statistic approved in the session',
+});
+const correctedGenerate = await packageCommand(preparer, corrected.json?.id, {
+  command: 'generate',
+});
+const correctedPackage = await packageOf(preparer, corrected.json?.id);
+const approvedStatisticNow = (await registerOf('head.one')).find(
+  (x) => x.id === proposedStatistic?.id,
+);
+check(
+  'statistics: an approver approves it in the session, and the next generation of a package for the quarter cites it',
+  statisticApprovedSaid.includes(
+    'Co-investments completed as of Jun 30, 2025 was approved. Reports cite it from that quarter end',
+  ) &&
+    (await proposedRow.innerText()).includes(`Approved by ${by('head.one').displayName}`) &&
+    approvedStatisticNow?.state === 'Approved' &&
+    corrected.status === 201 &&
+    correctedGenerate.status === 200 &&
+    isDeepStrictEqual(correctedPackage?.content?.statistics, [
+      {
+        id: approvedStatisticNow.id,
+        name: 'co_investments_completed',
+        value: approvedStatisticNow.value,
+        unit: 'count',
+        asOf: quarterEnd,
+        expiresAt: approvedStatisticNow.expiresAt,
+      },
+    ]),
+  `${oneLine(statisticApprovedSaid)}; start ${corrected.status}, generate ${correctedGenerate.status}; ${JSON.stringify(correctedPackage?.content?.statistics)}`,
+);
 await api('viewer.one', 'POST', '/api/v1/preview/reset');
 const afterReset = (await api(preparer, 'GET', PACKAGES)).json?.items ?? [];
 const openingAgain = await packageOf(preparer, openingId);
@@ -4598,6 +4709,14 @@ check(
     (openingAgain.approvedAt.slice(0, 10) !== openingPackage.approvedAt.slice(0, 10) ||
       openingAgain.files?.[0]?.sha256 === openingFile.sha256),
   `${afterReset.length} listed; ${openingAgain?.contentHash}; file ${openingAgain?.files?.[0]?.sha256}`,
+);
+check(
+  'statistics: a reset forgets the statistics of the session, and the register holds the seeded one again',
+  isDeepStrictEqual(
+    (await registerOf(preparer)).map((x) => [x.id, x.state, x.value]),
+    [[seededStatistic.id, 'Approved', seededStatistic.value]],
+  ),
+  JSON.stringify((await registerOf(preparer)).map((x) => [x.asOf, x.state])),
 );
 check(
   'disclosures: a reset forgets the versions of the session, and the classification line is the reference wording again',

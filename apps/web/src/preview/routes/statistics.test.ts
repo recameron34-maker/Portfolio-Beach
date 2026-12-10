@@ -193,6 +193,8 @@ describe('the approved statistics register in the preview', () => {
         withdrawReason: null,
         rowVersion: 1,
       });
+      // Stamped on the clock day the register is judged on, never the browser's date.
+      expect(statistic.proposedAt).toMatch(new RegExp(`^${AS_OF}T`));
       // The event names the statistic and its date, nothing more.
       expect(state.audit.filter((e) => e.entityId === statistic.id)).toMatchObject([
         { action: 'statistic.propose', to: 'Proposed', details: { name: CO, asOf } },
@@ -256,6 +258,7 @@ describe('the approved statistics register in the preview', () => {
       state: 'Approved',
       value: statistic.value,
       approvedBy: person(USERS.head),
+      approvedAt: expect.stringMatching(new RegExp(`^${AS_OF}T`)),
       rowVersion: 2,
     });
     const again = await command(f, USERS.head.externalId, statistic.id, { command: 'approve' });
@@ -280,6 +283,7 @@ describe('the approved statistics register in the preview', () => {
       value: seeded.value,
       approvedBy: seeded.approvedBy,
       withdrawnBy: person(USERS.head),
+      withdrawnAt: expect.stringMatching(new RegExp(`^${AS_OF}T`)),
       withdrawReason: reason,
       rowVersion: 2,
     });

@@ -9,9 +9,11 @@ import {
   disclosureLibrary,
   reportPackageDetail,
   reportPackageList,
+  statisticRegister,
   weeklyIssueDetail,
 } from '@pb/contracts';
 import type { DisclosureVersion, QaFindingRow, ReportPackageDetail } from '@pb/contracts';
+import { readDocumentLayout } from '@pb/docx';
 import { failingPackageCase, generateDataset } from '@pb/synthetic';
 import { readPdf } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
@@ -35,7 +37,9 @@ import { apiCall, latestQuarter, loadDataset, settled, signInAs, switchTo } from
  * started, investor relations write a new wording of its classification line on the Disclosures
  * tab, from the first day of the quarter, and an approver approves it once the reference wording
  * is retired the day before (decision 0031, S28): the package generated after cites the new
- * version, and its workbook prints it.
+ * version, and its workbook prints it. Investor relations also propose the co-investments
+ * completed as of the quarter end on that tab, and an approver approves it (S29): the package
+ * cites it, and its vehicle documents print it with its as-of date.
  *
  * This is not critical journey 5 of docs/12 (fix data, regenerate with identical layout,
  * release): that one needs the template engine.
@@ -271,6 +275,51 @@ test('the packages journey: a failing package is started, overridden with a reas
       ]);
       await switchTo(page, PREPARER, d);
       return { code: 'classification', version: 2, text: CLASSIFICATION };
+    });
+
+  /* ---- The register (decision 0031, S29): investor relations propose the co-investments
+     completed as of the quarter end, and an approver who did not propose it approves it ---- */
+  const statistic =
+    await test.step('investor relations propose the statistic as of the quarter end, and an approver approves it', async () => {
+      const registerOf = async (who: string) =>
+        (await apiCall(page, 'GET', '/api/v1/approved-statistics', who, statisticRegister))
+          .statistics;
+      // The seeded statistic is as of the quarter before; none is as of this quarter end yet.
+      expect((await registerOf(PREPARER)).filter((s) => s.asOf === quarter)).toEqual([]);
+      const title = `Co-investments completed as of ${shownDate(quarter)}`;
+      await page.goto('/reporting/disclosures');
+      const section = page.getByTestId('statistics');
+      const said = page.getByTestId('disclosure-action-status');
+      await section.getByRole('button', { name: 'Propose a statistic' }).click();
+      const form = page.getByTestId('statistic-propose-form');
+      await expect(form.getByRole('combobox', { name: 'Statistic' })).toHaveText(
+        'Co-investments completed',
+      );
+      // The quarter end of the package to come is chosen already; no field takes a value.
+      await expect(form.getByRole('combobox', { name: 'As of' })).toHaveText(shownDate(quarter));
+      await form.getByRole('button', { name: 'Propose' }).click();
+      await expect(said).toContainText(`${title} was proposed with the value `);
+      const proposed = (await registerOf(PREPARER)).find((s) => s.asOf === quarter);
+      if (proposed === undefined) throw new Error('no statistic is proposed as of the quarter end');
+      await expect(said).toHaveText(
+        `${title} was proposed with the value ${proposed.value}. An approver who did not propose it approves it.`,
+      );
+      const row = section.getByTestId(`statistic-${proposed.id}`);
+      await expect(row).toContainText('Proposed');
+      await expect(row).toContainText(`Proposed by ${userName(PREPARER)}`);
+      // Whoever proposed it approves nothing.
+      await expect(row.getByRole('button')).toHaveCount(0);
+
+      await switchTo(page, APPROVER, d);
+      await page.goto('/reporting/disclosures');
+      await row.getByRole('button', { name: `Approve ${title}` }).click();
+      await expect(said).toHaveText(
+        `${title} was approved. Reports cite it from that quarter end, through ${shownDate(proposed.expiresAt)}.`,
+      );
+      await expect(row).toContainText(`Approved by ${userName(APPROVER)}`);
+      await expectNoSeriousViolations(page);
+      await switchTo(page, PREPARER, d);
+      return proposed;
     });
 
   /* ---- Investor relations starts the package from the list ---- */
@@ -757,6 +806,37 @@ test('the packages journey: a failing package is started, overridden with a reas
     await expect(slides).toHaveCount(0);
   });
 
+  await test.step('the vehicle document generated after cites the statistic approved for the quarter end', async () => {
+    // The content records the statistic as it was cited, and each vehicle document prints it.
+    expect(approved.content?.statistics).toEqual([
+      {
+        id: statistic.id,
+        name: 'co_investments_completed',
+        value: statistic.value,
+        unit: 'count',
+        asOf: quarter,
+        expiresAt: statistic.expiresAt,
+      },
+    ]);
+    const document = approved.files[2];
+    if (document?.format !== 'docx')
+      throw new Error('a gross package lists a Word document for each vehicle after its deck');
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      fileRows.nth(2).getByRole('button', { name: 'Download' }).click(),
+    ]);
+    const bytes = await readFile(await download.path());
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(document.sha256);
+    const layout = await readDocumentLayout(bytes, { inflateRaw: nodeInflateRaw });
+    const rows = layout.blocks.flatMap((block) =>
+      block.kind === 'table' ? block.rows.map((row) => row.map((cell) => cell.text)) : [],
+    );
+    expect(rows).toContainEqual([
+      'Firm co-investments completed',
+      `${statistic.value} as of ${shownDate(quarter)}`,
+    ]);
+  });
+
   /* ---- Investor relations releases; the page is read only ---- */
   await openAs(page, PREPARER, id);
   await actions(page).getByRole('button', { name: 'Release' }).click();
@@ -850,9 +930,10 @@ test('the packages journey: a failing package is started, overridden with a reas
   expect(audit.items.find((e) => e.action === 'report_package.send_back')?.reason).toBe(
     SEND_BACK_REASON,
   );
-  // The download and Look inside each read the workbook once and Look inside the deck once, and
-  // each read is on the trail.
+  // The download and Look inside each read the workbook once, Look inside the deck once and the
+  // download of a vehicle document once, and each read is on the trail.
   expect(who('file_download')).toEqual([
+    userName(APPROVER),
     userName(APPROVER),
     userName(APPROVER),
     userName(APPROVER),

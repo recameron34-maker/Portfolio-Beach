@@ -63,6 +63,14 @@ export function ensureStatistics(
   return (state.statistics ??= seedStatistics(recordings));
 }
 
+/**
+ * When a command is taken on the register, by the preview's clock: the recorded day the register
+ * is judged on (the API's clock when the preview was built), at the browser's time of day. A
+ * statistic's dates then read in one calendar, proposed on the day its expiry is counted from, as
+ * the API's own clock stamps them; the browser's date would put it after an expiry it has not met.
+ */
+const registerNow = (ctx: SimContext): string => `${ctx.recordings.asOf}${ctx.env.now().slice(10)}`;
+
 const registerOf = (ctx: SimContext): ApprovedStatistic[] => [
   ...ensureStatistics(ctx.state, ctx.recordings).values(),
 ];
@@ -194,7 +202,7 @@ export const proposeStatisticRoute = defineSimRoute({
       expiresAt: body.expiresAt,
       state: 'Proposed',
       proposedBy: personOf(req.actor),
-      proposedAt: ctx.env.now(),
+      proposedAt: registerNow(ctx),
       approvedBy: null,
       approvedAt: null,
       withdrawnBy: null,
@@ -249,7 +257,7 @@ export const statisticCommandRoute = defineSimRoute({
     if (!result.ok) return workflowProblem(result, { instance, simulated: true });
     const after = result.to;
     if (after === 'NotProposed') throw new Error('no command moves a statistic to NotProposed');
-    const at = ctx.env.now();
+    const at = registerNow(ctx);
     const moved: ApprovedStatistic =
       body.command === 'approve'
         ? {
