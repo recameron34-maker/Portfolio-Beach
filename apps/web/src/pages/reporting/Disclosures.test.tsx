@@ -91,7 +91,7 @@ describe('the Disclosures tab', () => {
     const card = await screen.findByTestId('disclosure-classification', {}, TIMEOUT);
     // The page claims what the library holds: the wording reports print by code. The weekly
     // report's footnotes are still worded by config and code (decision 0031, Group E).
-    expect(screen.getByText('The wording reports print by code, with its versions')).toBeVisible();
+    expect(screen.getByText('The wording each report prints, by code and version')).toBeVisible();
     expect(within(card).getByRole('heading', { name: /^Classification/ })).toBeVisible();
     const now = within(card).getByTestId('disclosure-classification-v2');
     expect(within(now).getByText('Approved')).toHaveClass('pb-badge', 'pb-badge-good');
@@ -107,7 +107,7 @@ describe('the Disclosures tab', () => {
     expect(within(old).getByText('Retired')).toHaveClass('pb-badge-neutral');
     expect(within(old).getByText(CLASS_OLD)).toBeVisible();
     expect(old).toHaveTextContent('In effect from Jan 1, 2000 to Jun 30, 2025');
-    expect(old).toHaveTextContent('Reference wording');
+    expect(old).toHaveTextContent('Reference wording that came with the library');
     expect(old).not.toHaveTextContent('Approved by');
     const draft = screen.getByTestId('disclosure-stale_valuation-v2');
     expect(within(draft).getByText('Draft')).toHaveClass('pb-badge-watch');
@@ -136,6 +136,24 @@ describe('the Disclosures tab', () => {
     // A reader who is neither investor relations nor an approver is offered nothing to do.
     expect(screen.queryByRole('button', { name: 'Write a new version' })).toBeNull();
     expect(actionNames()).toEqual([]);
+  });
+
+  it('names a code in words alone and draws a fill-in field as its words, not as it is typed', async () => {
+    open(as(['viewer']));
+    const card = await screen.findByTestId('disclosure-stale_valuation', {}, TIMEOUT);
+    expect(within(card).getByRole('heading', { name: 'Stale valuation' })).toBeVisible();
+    expect(card).not.toHaveTextContent('stale_valuation');
+    expect(card).not.toHaveTextContent('{markDate}');
+    const ref = within(card).getByTestId('disclosure-stale_valuation-v1');
+    expect(within(ref).getByText('mark date')).toHaveClass('pb-disclosure-field');
+    expect(ref).toHaveTextContent(
+      'Carried at the mark of mark date, rolled forward for cash flows since.',
+    );
+    expect(ref).toHaveTextContent('A report fills in the mark date when it prints this wording.');
+    // A wording with no field says nothing about one.
+    expect(screen.getByTestId('disclosure-classification-v2')).not.toHaveTextContent(
+      'A report fills in',
+    );
   });
 
   it('offers each action only to who may take it', async () => {

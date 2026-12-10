@@ -10,12 +10,14 @@ import {
   draftProblems,
   EMPTY_DRAFT,
   endForDraft,
+  fieldNote,
   placeholderHint,
   retireProblem,
   scopeWords,
   versionApproval,
   versionDays,
   versionOrigin,
+  wordingParts,
 } from './disclosures.js';
 
 const versionsOf = (code: string): DisclosureVersion[] =>
@@ -43,7 +45,7 @@ describe('the disclosure library in words', () => {
     expect(shown.map(versionOrigin)).toEqual([
       'Written by Avery Mbeki',
       'Written by Rowan Castellanos',
-      'Reference wording',
+      'Reference wording that came with the library',
     ]);
     expect(shown.map(versionApproval)).toEqual([
       'Waiting for an approver who did not write it',
@@ -142,7 +144,31 @@ describe('the disclosure library in words', () => {
     expect(placeholderHint('From {b} to {a}.')).toBe(
       'Keep {a} and {b} once each: a report fills them in.',
     );
-    expect(placeholderHint('Plain words.')).toBe('Up to 1,000 characters, with no placeholder.');
+    expect(placeholderHint('Plain words.')).toBe('Up to 1,000 characters, with no fill-in fields.');
+  });
+
+  it('cuts a wording at its fill-in fields, each in words, and says a report fills them in', () => {
+    expect(wordingParts(STALE_REF)).toEqual([
+      { text: 'Carried at the mark of ', field: false },
+      { text: 'mark date', field: true },
+      { text: ', rolled forward for cash flows since.', field: false },
+    ]);
+    expect(fieldNote(STALE_REF)).toBe(
+      'A report fills in the mark date when it prints this wording.',
+    );
+    // Only what the approval rule counts as a field is drawn as one; other braces stay text.
+    expect(wordingParts('From {asOf} to {1} and {asOf}.')).toEqual([
+      { text: 'From ', field: false },
+      { text: 'as of', field: true },
+      { text: ' to {1} and ', field: false },
+      { text: 'as of', field: true },
+      { text: '.', field: false },
+    ]);
+    expect(fieldNote('From {startDate} to {asOf}, {asOf}.')).toBe(
+      'A report fills in the as of and start date when it prints this wording.',
+    );
+    expect(wordingParts('Plain words.')).toEqual([{ text: 'Plain words.', field: false }]);
+    expect(fieldNote('Plain words.')).toBeNull();
   });
 
   it('offers the end that lets a Draft be approved, and refuses an end before the first day', () => {

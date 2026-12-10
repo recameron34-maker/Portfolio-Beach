@@ -39,7 +39,38 @@ export function versionDays(v: DisclosureVersion): string {
 
 /** The seeded reference wording has no author; every other version names who wrote it. */
 export const versionOrigin = (v: DisclosureVersion): string =>
-  v.writtenBy === null ? 'Reference wording' : `Written by ${v.writtenBy.name}`;
+  v.writtenBy === null
+    ? 'Reference wording that came with the library'
+    : `Written by ${v.writtenBy.name}`;
+
+/** A fill-in field as a person reads it: {markDate} is "mark date". */
+export const fieldWords = (name: string): string =>
+  name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+
+/**
+ * A wording cut at its fill-in fields, so the page draws each field in words rather than as it is
+ * typed. A field is what the approval rule counts as one (disclosurePlaceholders); anything else
+ * in braces stays text.
+ */
+export function wordingParts(text: string): { text: string; field: boolean }[] {
+  const fields = new Set(disclosurePlaceholders(text).map((name) => `{${name}}`));
+  const parts: { text: string; field: boolean }[] = [];
+  for (const piece of text.split(/(\{[^{}]*\})/)) {
+    if (piece === '') continue;
+    const last = parts.at(-1);
+    if (fields.has(piece)) parts.push({ text: fieldWords(piece.slice(1, -1)), field: true });
+    else if (last !== undefined && !last.field) last.text += piece;
+    else parts.push({ text: piece, field: false });
+  }
+  return parts;
+}
+
+/** What a reader is told about a wording's fill-in fields, or null when it has none. */
+export function fieldNote(text: string): string | null {
+  const names = [...new Set(disclosurePlaceholders(text))].map(fieldWords);
+  if (names.length === 0) return null;
+  return `A report fills in the ${joinList(names)} when it prints this wording.`;
+}
 
 /** Who approved a version and when; what a Draft waits for; nothing for the reference wording. */
 export function versionApproval(v: DisclosureVersion): string | null {
@@ -164,7 +195,7 @@ export function draftBody(form: DraftForm): DisclosureDraftBody {
 /** The placeholders a new version keeps, as its code's earlier versions hold them. */
 export function placeholderHint(latestText: string): string {
   const names = disclosurePlaceholders(latestText).map((name) => `{${name}}`);
-  if (names.length === 0) return 'Up to 1,000 characters, with no placeholder.';
+  if (names.length === 0) return 'Up to 1,000 characters, with no fill-in fields.';
   return names.length === 1
     ? `Keep ${names[0] ?? ''} once: a report fills it in.`
     : `Keep ${joinList(names)} once each: a report fills them in.`;
