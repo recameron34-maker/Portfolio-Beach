@@ -1132,6 +1132,48 @@ describe('reporting packages in the preview: the notes the disclosure library ci
     const after = detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`));
     expect(after).toMatchObject({ state: 'Draft', content: null, rowVersion: 1, findings: [] });
   });
+
+  it('judges the library again at the approval, in the words of the API, and keeps no file when a note has moved', async () => {
+    const { f } = session();
+    const draft = await started(f, 'ir.one', clientA, period);
+    const review = await inReview(f, draft.id);
+    expect(noteOf(review, 'basis_gross')?.version).toBe(1);
+    const approve = () => command(f, 'head.one', draft.id, { command: 'approve' });
+
+    // The cited version retired before the period end: none is in effect then.
+    await disclosureCommand(f, referenceOf('basis_gross').id, {
+      command: 'retire',
+      effectiveTo: prior,
+    });
+    let refused = await approve();
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `No Approved version of basis_gross is in effect on ${dateWords(period)}, so the package cannot cite it. An approver approves one in the disclosure library first.`,
+    });
+
+    // Version 2 approved from the day after: the package still cites version 1.
+    const written = await send(f, 'ir.one', 'POST', DISCLOSURES_PATH, {
+      code: 'basis_gross',
+      text: NEW_BASIS,
+      effectiveFrom: addDays(prior, 1),
+    });
+    expect(written.status, written.text).toBe(201);
+    await disclosureCommand(f, disclosureVersion.parse(written.json).id, { command: 'approve' });
+    refused = await approve();
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `The package cites version 1 of basis_gross, and version 2 is the one in effect on ${dateWords(period)}. Send the package back and generate it again to cite it.`,
+    });
+    const after = detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`));
+    expect(after).toMatchObject({
+      state: 'InReview',
+      contentHash: null,
+      files: [],
+      rowVersion: review.rowVersion,
+    });
+  });
 });
 
 describe('reporting packages in the preview: what a person writes on a package', () => {

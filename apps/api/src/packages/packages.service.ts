@@ -62,7 +62,7 @@ import {
 } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
-import { libraryCiter, noteRefusalProblem } from '../disclosures/library.js';
+import { confirmCitedNotes, libraryCiter, noteRefusalProblem } from '../disclosures/library.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 
 /*
@@ -477,6 +477,15 @@ export class PackagesService {
       }
 
       if (body.command === 'approve') {
+        // The library judged again in this transaction (decision 0031 D25): a note that is no
+        // longer the version in effect at the period end refuses the approval by name (422),
+        // and the package stays In review with no file.
+        await confirmCitedNotes(
+          tx,
+          reportPackageContent.parse(locked.content),
+          this.templates,
+          locked.basis,
+        );
         // The canonical JSON of @pb/contracts (sorted keys, no spaces): the same text the static
         // preview hashes, so a hash taken on one side verifies on the other.
         const contentHash = createHash('sha256')

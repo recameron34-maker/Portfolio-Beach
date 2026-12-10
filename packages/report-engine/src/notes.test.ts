@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NoteRefusedError, PACKAGE_NOTE_CODES } from './content.js';
 import {
   WEEKLY_NOTE_LIBRARY_CODES,
+  confirmPackageNotes,
   packageNoteCiter,
   packageNoteUse,
   weeklyNoteUse,
@@ -78,6 +79,67 @@ describe('the use a package cites a note for', () => {
     });
     expect(asked).toEqual([
       { code: 'basis_gross', day: '2025-06-30', use: packageNoteUse(FILE, 'gross') },
+    ]);
+  });
+});
+
+describe("a package's notes judged again at its approval", () => {
+  /** A library in which each code is at the version given, worded "<code> v<n>.". */
+  const libraryAt =
+    (versions: Record<string, number>): LibraryCiter =>
+    (code) => {
+      const version = versions[code];
+      return version === undefined
+        ? { refused: `No Approved version of ${code} is in effect.` }
+        : { code, version, text: `${code} v${version}.` };
+    };
+  const content = (notes: { code: string; version?: number; text: string }[]) => ({
+    periodEnd: '2025-06-30',
+    notes,
+  });
+  const refusalOf = (judge: () => void): readonly string[] => {
+    try {
+      judge();
+    } catch (error) {
+      if (error instanceof NoteRefusedError) return error.sentences;
+      throw error;
+    }
+    return [];
+  };
+
+  it('passes each note still the version in effect at the period end, asked for the package use', () => {
+    const { cite, asked } = recording();
+    const cited = content([{ code: 'classification', version: 4, text: 'x' }]);
+    expect(refusalOf(() => confirmPackageNotes(cited, cite, FILE, 'gross'))).toEqual([]);
+    // Content of version 1 cites no note, and nothing more is asked.
+    expect(
+      refusalOf(() => confirmPackageNotes({ periodEnd: '2025-06-30' }, cite, FILE, 'gross')),
+    ).toEqual([]);
+    expect(asked).toEqual([
+      { code: 'classification', day: '2025-06-30', use: packageNoteUse(FILE, 'gross') },
+    ]);
+  });
+
+  it('refuses by name a note whose version is no longer the one in effect, and one the library cannot cite', () => {
+    const cited = content([
+      { code: 'classification', version: 1, text: 'classification v1.' },
+      { code: 'basis_gross', version: 1, text: 'basis_gross v1.' },
+      { code: 'no_mark', version: 1, text: 'no_mark v1.' },
+    ]);
+    const library = libraryAt({ classification: 1, basis_gross: 2 });
+    expect(refusalOf(() => confirmPackageNotes(cited, library, FILE, 'gross'))).toEqual([
+      'The package cites version 1 of basis_gross, and version 2 is the one in effect on Jun 30, 2025. Send the package back and generate it again to cite it.',
+      'No Approved version of no_mark is in effect.',
+    ]);
+  });
+
+  it('judges a note of content version 2, which names no version, by its words', () => {
+    const library = libraryAt({ classification: 2 });
+    const same = content([{ code: 'classification', text: 'classification v2.' }]);
+    expect(refusalOf(() => confirmPackageNotes(same, library, FILE, 'gross'))).toEqual([]);
+    const other = content([{ code: 'classification', text: 'classification v1.' }]);
+    expect(refusalOf(() => confirmPackageNotes(other, library, FILE, 'gross'))).toEqual([
+      'The package cites wording of classification that is not version 2, the one in effect on Jun 30, 2025. Send the package back and generate it again to cite it.',
     ]);
   });
 });

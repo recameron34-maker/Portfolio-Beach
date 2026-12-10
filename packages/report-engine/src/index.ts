@@ -50,12 +50,13 @@ export type {
 } from './content.js';
 export {
   WEEKLY_NOTE_LIBRARY_CODES,
+  confirmPackageNotes,
   packageNoteCiter,
   packageNoteUse,
   weeklyNoteUse,
   weeklyNotesOf,
 } from './notes.js';
-export type { LibraryCiter, NoteUse } from './notes.js';
+export type { CitedNotes, LibraryCiter, NoteUse } from './notes.js';
 export { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
 export type {
   PositionRecord,

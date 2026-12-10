@@ -32,6 +32,7 @@ import {
   FileNotWritableError,
   NoteRefusedError,
   buildPackageContent,
+  confirmPackageNotes,
   fileLockOf,
   fileRefusalOf,
   lintTemplates,
@@ -924,6 +925,19 @@ export const reportPackageCommandRoute = defineSimRoute({
       reason = body.reason;
       details = { overridden };
     } else if (body.command === 'approve') {
+      // The library judged again, as the API judges it: a note that is no longer the version in
+      // effect at the period end refuses the approval by name, and nothing changes.
+      try {
+        confirmPackageNotes(
+          sim.content ?? { periodEnd: sim.periodEnd },
+          disclosureCiter(libraryVersions(ctx)),
+          previewReportTemplates(),
+          sim.basis,
+        );
+      } catch (error) {
+        if (!(error instanceof NoteRefusedError)) throw error;
+        return problem(422, 'workflow-precondition', error.message, { instance, simulated: true });
+      }
       if (subtleCrypto() === undefined)
         return unavailable(
           instance,

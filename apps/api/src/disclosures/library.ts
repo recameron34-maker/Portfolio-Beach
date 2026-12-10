@@ -2,8 +2,8 @@ import { asc, inArray } from 'drizzle-orm';
 import { disclosureScope } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { NoteRefusedError, weeklyNotesOf } from '@pb/report-engine';
-import type { LibraryCiter, ReportTemplateFile, WeeklyNotes } from '@pb/report-engine';
+import { NoteRefusedError, confirmPackageNotes, weeklyNotesOf } from '@pb/report-engine';
+import type { CitedNotes, LibraryCiter, ReportTemplateFile, WeeklyNotes } from '@pb/report-engine';
 import { disclosureCiter } from '@pb/workflows';
 import { ProblemError } from '../common/problem.js';
 
@@ -44,6 +44,26 @@ export function noteRefusalProblem(error: unknown): unknown {
   return error instanceof NoteRefusedError
     ? new ProblemError(422, 'workflow-precondition', error.message)
     : error;
+}
+
+/**
+ * A package's notes judged again at its approval (decision 0031 D25), as the approver reads the
+ * library in the approval's own transaction: a note that is no longer the version in effect at
+ * the period end, or one the library cannot cite, refuses the approval by name (422), and nothing
+ * of the approval is written.
+ */
+export async function confirmCitedNotes(
+  tx: Tx,
+  content: CitedNotes,
+  templates: ReportTemplateFile,
+  basis: 'gross' | 'net' | null,
+): Promise<void> {
+  const cite = await libraryCiter(tx);
+  try {
+    confirmPackageNotes(content, cite, templates, basis);
+  } catch (error) {
+    throw noteRefusalProblem(error);
+  }
 }
 
 /**

@@ -268,3 +268,127 @@ describe('a report cites the disclosure library on its day', () => {
     expect(kept[0]?.n).toBe(0);
   });
 });
+
+/**
+ * The library judged again at a package's approval (decision 0031 D25, spec section 4.10: "by
+ * dates and state at generation and again at approval"). A package generated while one version
+ * was in effect is not approved once the library says another version, or none, is in effect at
+ * its period end: the approval is refused by name, the package stays In review with no file kept,
+ * and once sent back and generated again it cites the library as it stands. Its own harness, so
+ * the library starts as the migration seeds it.
+ */
+describe("a package's approval cites the disclosure library again", () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await startHarness();
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  const post = (who: string, path: string, body: object) =>
+    h
+      .http()
+      .post(path)
+      .set('authorization', h.as(who))
+      .set('idempotency-key', randomUUID())
+      .send(body);
+  const detailOf = (body: unknown): ReportPackageDetail => reportPackageDetail.parse(body);
+  const run = async (who: string, id: string, body: object) =>
+    detailOf((await post(who, `${PACKAGES}/${id}/commands`, body).expect(200)).body);
+  const inReview = async (id: string): Promise<ReportPackageDetail> => {
+    const d = await run('ir.one', id, { command: 'generate' });
+    if (d.state === 'QAFailed')
+      await run('head.one', id, { command: 'overrideQa', reason: 'Reviewed with operations' });
+    return run('ir.one', id, { command: 'submit' });
+  };
+  const keptFiles = async (id: string): Promise<number> =>
+    (
+      await h.runtime.db.query<{ n: number }>(
+        'select count(*)::int as n from rpt.report_file where package_id = $1',
+        [id],
+      )
+    )[0]?.n ?? -1;
+
+  it('refuses the approval by name when the cited version is no longer in effect at the period end', async () => {
+    const period = latestQuarterEndOnOrBefore(h.dataset.asOf);
+    const older = containingQuarterEnd(addMonths(period, -6));
+    const clientA = h.dataset.users.find((u) => u.externalId === 'ir.one')?.clientIds[0];
+    const started = detailOf(
+      (
+        await post('ir.one', PACKAGES, {
+          clientId: clientA,
+          periodEnd: period,
+          asOf: h.dataset.asOf,
+          basis: 'gross',
+          label: 'preliminary',
+        }).expect(201)
+      ).body,
+    );
+    const review = await inReview(started.id);
+    expect(review.state).toBe('InReview');
+    const cited = review.content?.notes?.find((n) => n.code === 'basis_gross');
+    expect(cited?.version).toBe(1);
+    const reference = disclosureLibrary
+      .parse((await h.http().get(LIBRARY).set('authorization', h.as('head.one')).expect(200)).body)
+      .codes.find((c) => c.code === 'basis_gross')
+      ?.versions.find((v) => v.version === 1);
+
+    // An approver retires the cited version to end before the period: none is in effect then.
+    await post('head.one', `${LIBRARY}/${reference?.id ?? ''}/commands`, {
+      command: 'retire',
+      effectiveTo: older,
+    }).expect(200);
+    const approve = () =>
+      post('head.one', `${PACKAGES}/${started.id}/commands`, { command: 'approve' });
+    let refused = problemDetails.parse((await approve().expect(422)).body);
+    expect(refused.type).toBe('https://portfolio-beach.example/problems/workflow-precondition');
+    expect(refused.detail).toBe(
+      `No Approved version of basis_gross is in effect on ${dateWords(period)}, so the package cannot cite it. An approver approves one in the disclosure library first.`,
+    );
+
+    // Investor relations write version 2 and another approver approves it: the package still
+    // cites version 1, so its approval is refused by name all the same.
+    const draft = disclosureVersion.parse(
+      (
+        await post('ir.one', LIBRARY, {
+          code: 'basis_gross',
+          text: 'Every figure in this package is gross of fees and carry.',
+          effectiveFrom: addDays(older, 1),
+        }).expect(201)
+      ).body,
+    );
+    await post('head.one', `${LIBRARY}/${draft.id}/commands`, { command: 'approve' }).expect(200);
+    refused = problemDetails.parse((await approve().expect(422)).body);
+    expect(refused.detail).toBe(
+      `The package cites version 1 of basis_gross, and version 2 is the one in effect on ${dateWords(period)}. Send the package back and generate it again to cite it.`,
+    );
+    const after = detailOf(
+      (
+        await h
+          .http()
+          .get(`${PACKAGES}/${started.id}`)
+          .set('authorization', h.as('ir.one'))
+          .expect(200)
+      ).body,
+    );
+    expect(after).toMatchObject({ state: 'InReview', contentHash: null, files: [] });
+    expect(after.rowVersion).toBe(review.rowVersion);
+    expect(await keptFiles(started.id)).toBe(0);
+
+    // Sent back and generated again, it cites version 2 and is approved with its files.
+    await run('head.one', started.id, {
+      command: 'sendBack',
+      reason: 'The basis sentence has a new version',
+    });
+    await inReview(started.id);
+    const approved = detailOf((await approve().expect(200)).body);
+    expect(approved.state).toBe('Approved');
+    expect(approved.content?.notes?.find((n) => n.code === 'basis_gross')).toEqual({
+      code: 'basis_gross',
+      version: 2,
+      text: 'Every figure in this package is gross of fees and carry.',
+    });
+    expect(approved.files.length).toBeGreaterThan(0);
+  });
+});
