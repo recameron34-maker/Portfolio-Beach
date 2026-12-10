@@ -4,26 +4,40 @@ export {
   WEEKLY_CONTENT_VERSION,
   WEEKLY_NOTE_CODES,
   buildWeeklyIssueContent,
-  parseWeeklyNotes,
+  buildWeeklyPipeline,
+  buildWeeklySchedule,
   parseWeeklyWords,
   positionsHeld,
+  stageOnDate,
   weeklyReportOf,
 } from './weekly.js';
 export type {
+  PipelineMove,
+  PipelineRecord,
+  PipelineSettings,
   WeeklyContentSettings,
   WeeklyIssueContent,
+  WeeklyIssueContentV1,
+  WeeklyIssueContentV2,
   WeeklyNoteCode,
   WeeklyNotes,
+  WeeklyPipeline,
+  WeeklyPipelineLine,
+  WeeklyPipelineMove,
+  WeeklyPipelineStage,
   WeeklyPosition,
   WeeklyReportSource,
+  WeeklyReportSourceV2,
   WeeklyWords,
 } from './weekly.js';
 export { WEEKLY_TOKENS, isWeeklyToken } from './weekly-tokens.js';
 export type { WeeklyRows, WeeklyToken, WeeklyTokensOf } from './weekly-tokens.js';
 export {
   bindWeeklyTemplate,
+  irrShownAsWord,
   issueLockOf,
   weeklyFileRenderer,
+  weeklyIrrFootnotes,
   weeklyTemplatesOf,
 } from './weekly-file.js';
 export type {
@@ -31,6 +45,7 @@ export type {
   WeeklyFileContent,
   WeeklyFileRenderer,
   WeeklyFileReport,
+  WeeklyFileReportV2,
   WeeklyRenderResult,
 } from './weekly-file.js';
 export {

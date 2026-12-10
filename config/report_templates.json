@@ -1004,6 +1004,541 @@
           ]
         }
       ]
+    },
+    {
+      "code": "weekly_workbook",
+      "version": 2,
+      "format": "xlsx",
+      "content": "weekly_issue",
+      "title": "Weekly report",
+      "bases": ["gross"],
+      "sheets": [
+        {
+          "name": "Summary",
+          "columnWidths": [28, 72],
+          "blocks": [
+            { "kind": "title" },
+            { "kind": "gap" },
+            { "kind": "field", "label": "As of", "token": "issue.asOf" },
+            { "kind": "field", "label": "Period end", "token": "issue.periodEnd" },
+            { "kind": "field", "label": "Version", "token": "issue.version" },
+            { "kind": "field", "label": "Positions held", "token": "issue.positionsHeld" },
+            { "kind": "field", "label": "Positions on record", "token": "issue.positionsOnRecord" },
+            { "kind": "gap" },
+            { "kind": "field", "label": "Content hash (SHA-256)", "token": "issue.contentHash" },
+            { "kind": "field", "label": "Issued on", "token": "issue.issuedOn" },
+            { "kind": "field", "label": "Calculation version", "token": "issue.calcVersion" },
+            { "kind": "gap" },
+            { "kind": "note", "code": "classification" }
+          ]
+        },
+        {
+          "name": "Totals",
+          "columnWidths": [18, 18, 18, 18, 12, 12, 12, 16, 12],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                {
+                  "label": "Active investments",
+                  "token": "summary.activeInvestments",
+                  "style": "integer"
+                },
+                { "label": "Invested (USD)", "token": "summary.invested", "style": "money" },
+                {
+                  "label": "Distributions (USD)",
+                  "token": "summary.distributions",
+                  "style": "money"
+                },
+                { "label": "NAV (USD)", "token": "summary.nav", "style": "money" },
+                { "label": "DPI (x)", "token": "summary.dpi", "style": "money" },
+                { "label": "RVPI (x)", "token": "summary.rvpi", "style": "money" },
+                { "label": "TVPI (x)", "token": "summary.tvpi", "style": "money" },
+                { "label": "Gross MOIC (x)", "token": "summary.grossMoic", "style": "money" },
+                { "label": "Gross IRR", "token": "summary.grossIrr", "style": "percent" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Vehicles",
+          "columnWidths": [36, 12, 18, 18, 18, 16],
+          "blocks": [
+            {
+              "kind": "table",
+              "freezeHeader": true,
+              "columns": [
+                { "label": "Vehicle", "token": "vehicle.name", "style": "text" },
+                { "label": "Positions", "token": "vehicle.positions", "style": "integer" },
+                { "label": "Invested (USD)", "token": "vehicle.invested", "style": "money" },
+                {
+                  "label": "Distributions (USD)",
+                  "token": "vehicle.distributions",
+                  "style": "money"
+                },
+                { "label": "NAV (USD)", "token": "vehicle.nav", "style": "money" },
+                { "label": "Gross MOIC (x)", "token": "vehicle.grossMoic", "style": "money" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Movers",
+          "columnWidths": [18, 32, 16, 20, 18, 12],
+          "blocks": [
+            {
+              "kind": "table",
+              "freezeHeader": true,
+              "columns": [
+                { "label": "Investment number", "token": "mover.ref", "style": "text" },
+                { "label": "Company", "token": "mover.company", "style": "text" },
+                { "label": "Mark period end", "token": "mover.periodEnd", "style": "text" },
+                {
+                  "label": "Prior fair value (USD)",
+                  "token": "mover.priorFairValue",
+                  "style": "money"
+                },
+                { "label": "Fair value (USD)", "token": "mover.fairValue", "style": "money" },
+                { "label": "Change", "token": "mover.change", "style": "percent" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Stale valuations",
+          "columnWidths": [18, 32, 24, 90],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Investment number", "token": "stale.ref", "style": "text" },
+                { "label": "Company", "token": "stale.company", "style": "text" },
+                {
+                  "label": "Latest locked period end",
+                  "token": "stale.lockedPeriodEnd",
+                  "style": "text"
+                },
+                { "label": "Note", "token": "stale.footnote", "style": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Capital activity",
+          "columnWidths": [16, 14, 32, 18, 32, 32, 14, 14, 18, 10, 18],
+          "blocks": [
+            {
+              "kind": "table",
+              "freezeHeader": true,
+              "columns": [
+                { "label": "Type", "token": "notice.type", "style": "text" },
+                { "label": "State", "token": "notice.state", "style": "text" },
+                { "label": "Vehicle", "token": "notice.vehicle", "style": "text" },
+                { "label": "Investment number", "token": "notice.ref", "style": "text" },
+                { "label": "Company", "token": "notice.company", "style": "text" },
+                { "label": "Sponsor fund", "token": "notice.fund", "style": "text" },
+                { "label": "Issue date", "token": "notice.issueDate", "style": "text" },
+                { "label": "Due date", "token": "notice.dueDate", "style": "text" },
+                { "label": "Amount", "token": "notice.amount", "style": "money" },
+                { "label": "Currency", "token": "notice.currency", "style": "text" },
+                { "label": "Settled to date", "token": "notice.settled", "style": "money" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Pipeline",
+          "columnWidths": [14, 10, 22, 10, 18],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Stage", "token": "stage.name", "style": "text" },
+                { "label": "Deals", "token": "stage.deals", "style": "integer" },
+                {
+                  "label": "Deals without a target",
+                  "token": "stage.unrecorded",
+                  "style": "integer"
+                },
+                { "label": "Currency", "token": "stage.currency", "style": "text" },
+                { "label": "Total target", "token": "stage.total", "style": "money" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Live deals",
+          "columnWidths": [24, 28, 28, 34, 12, 18, 10, 14, 18, 14],
+          "blocks": [
+            {
+              "kind": "table",
+              "freezeHeader": true,
+              "columns": [
+                { "label": "Deal", "token": "deal.name", "style": "text" },
+                { "label": "Company", "token": "deal.company", "style": "text" },
+                { "label": "Sponsor", "token": "deal.sponsor", "style": "text" },
+                { "label": "Deal type", "token": "deal.type", "style": "text" },
+                { "label": "Stage", "token": "deal.stage", "style": "text" },
+                { "label": "Target", "token": "deal.target", "style": "money" },
+                { "label": "Currency", "token": "deal.currency", "style": "text" },
+                { "label": "Days in stage", "token": "deal.daysInStage", "style": "integer" },
+                { "label": "Stage guide (days)", "token": "deal.agingDays", "style": "integer" },
+                { "label": "Past the guide", "token": "deal.aging", "style": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Closed or passed",
+          "columnWidths": [24, 28, 28, 14, 12, 14, 40],
+          "blocks": [
+            {
+              "kind": "field",
+              "label": "Days to the as-of date",
+              "token": "pipeline.activityDays"
+            },
+            { "kind": "gap" },
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Deal", "token": "move.deal", "style": "text" },
+                { "label": "Company", "token": "move.company", "style": "text" },
+                { "label": "Sponsor", "token": "move.sponsor", "style": "text" },
+                { "label": "From stage", "token": "move.from", "style": "text" },
+                { "label": "To stage", "token": "move.to", "style": "text" },
+                { "label": "Date", "token": "move.date", "style": "text" },
+                { "label": "Pass reason", "token": "move.passReason", "style": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Schedule of investments",
+          "columnWidths": [36, 18, 32, 18, 20, 18, 16, 12],
+          "blocks": [
+            {
+              "kind": "table",
+              "freezeHeader": true,
+              "columns": [
+                { "label": "Vehicle", "token": "schedule.vehicle", "style": "text" },
+                { "label": "Investment number", "token": "schedule.ref", "style": "text" },
+                { "label": "Company", "token": "schedule.company", "style": "text" },
+                { "label": "Invested (USD)", "token": "schedule.invested", "style": "money" },
+                {
+                  "label": "Distributions (USD)",
+                  "token": "schedule.distributions",
+                  "style": "money"
+                },
+                { "label": "NAV (USD)", "token": "schedule.nav", "style": "money" },
+                { "label": "Gross MOIC (x)", "token": "schedule.grossMoic", "style": "money" },
+                { "label": "Gross IRR", "token": "schedule.grossIrr", "style": "percent" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Positions",
+          "columnWidths": [18, 32, 36, 22],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Investment number", "token": "position.ref", "style": "text" },
+                { "label": "Company", "token": "position.company", "style": "text" },
+                { "label": "Vehicle", "token": "position.vehicle", "style": "text" },
+                { "label": "Held on the as-of date", "token": "position.held", "style": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Commentary",
+          "columnWidths": [120],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Commentary", "token": "commentary.paragraph", "style": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Notes",
+          "columnWidths": [120],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [{ "label": "Note", "token": "reportNote.sentence", "style": "text" }]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "weekly_pdf",
+      "version": 2,
+      "format": "pdf",
+      "content": "weekly_issue",
+      "title": "Weekly report",
+      "bases": ["gross"],
+      "sheets": [
+        {
+          "name": "Summary",
+          "columnWidths": [30, 120],
+          "blocks": [
+            { "kind": "title" },
+            { "kind": "gap" },
+            { "kind": "field", "label": "As of", "token": "issue.asOf" },
+            { "kind": "field", "label": "Period end", "token": "issue.periodEnd" },
+            { "kind": "field", "label": "Version", "token": "issue.version" },
+            { "kind": "field", "label": "Positions held", "token": "issue.positionsHeld" },
+            { "kind": "field", "label": "Positions on record", "token": "issue.positionsOnRecord" },
+            { "kind": "gap" },
+            { "kind": "field", "label": "Content hash (SHA-256)", "token": "issue.contentHash" },
+            { "kind": "field", "label": "Issued on", "token": "issue.issuedOn" },
+            { "kind": "field", "label": "Calculation version", "token": "issue.calcVersion" },
+            { "kind": "gap" },
+            { "kind": "note", "code": "classification" }
+          ]
+        },
+        {
+          "name": "Totals",
+          "columnWidths": [20, 18, 21, 18, 15, 15, 15, 17, 17],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                {
+                  "label": "Active investments",
+                  "token": "summary.activeInvestments",
+                  "style": "integer"
+                },
+                { "label": "Invested (USD)", "token": "summary.invested", "style": "money" },
+                {
+                  "label": "Distributions (USD)",
+                  "token": "summary.distributions",
+                  "style": "money"
+                },
+                { "label": "NAV (USD)", "token": "summary.nav", "style": "money" },
+                { "label": "DPI (x)", "token": "summary.dpi", "style": "money" },
+                { "label": "RVPI (x)", "token": "summary.rvpi", "style": "money" },
+                { "label": "TVPI (x)", "token": "summary.tvpi", "style": "money" },
+                { "label": "Gross MOIC (x)", "token": "summary.grossMoic", "style": "money" },
+                { "label": "Gross IRR", "token": "summary.grossIrr", "style": "percent" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Vehicles",
+          "columnWidths": [60, 12, 18, 21, 18, 17],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Vehicle", "token": "vehicle.name", "style": "text" },
+                { "label": "Positions", "token": "vehicle.positions", "style": "integer" },
+                { "label": "Invested (USD)", "token": "vehicle.invested", "style": "money" },
+                {
+                  "label": "Distributions (USD)",
+                  "token": "vehicle.distributions",
+                  "style": "money"
+                },
+                { "label": "NAV (USD)", "token": "vehicle.nav", "style": "money" },
+                { "label": "Gross MOIC (x)", "token": "vehicle.grossMoic", "style": "money" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Movers",
+          "columnWidths": [20, 46, 18, 23, 18, 18],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Investment number", "token": "mover.ref", "style": "text" },
+                { "label": "Company", "token": "mover.company", "style": "text" },
+                { "label": "Mark period end", "token": "mover.periodEnd", "style": "text" },
+                {
+                  "label": "Prior fair value (USD)",
+                  "token": "mover.priorFairValue",
+                  "style": "money"
+                },
+                { "label": "Fair value (USD)", "token": "mover.fairValue", "style": "money" },
+                { "label": "Change", "token": "mover.change", "style": "percent" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Stale valuations",
+          "columnWidths": [20, 40, 26, 74],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Investment number", "token": "stale.ref", "style": "text" },
+                { "label": "Company", "token": "stale.company", "style": "text" },
+                {
+                  "label": "Latest locked period end",
+                  "token": "stale.lockedPeriodEnd",
+                  "style": "text"
+                },
+                { "label": "Note", "token": "stale.footnote", "style": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Capital activity",
+          "columnWidths": [13, 11, 20, 13, 18, 16, 13, 13, 17, 10, 17],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Type", "token": "notice.type", "style": "text" },
+                { "label": "State", "token": "notice.state", "style": "text" },
+                { "label": "Vehicle", "token": "notice.vehicle", "style": "text" },
+                { "label": "Investment", "token": "notice.ref", "style": "text" },
+                { "label": "Company", "token": "notice.company", "style": "text" },
+                { "label": "Sponsor fund", "token": "notice.fund", "style": "text" },
+                { "label": "Issue date", "token": "notice.issueDate", "style": "text" },
+                { "label": "Due date", "token": "notice.dueDate", "style": "text" },
+                { "label": "Amount", "token": "notice.amount", "style": "money" },
+                { "label": "Currency", "token": "notice.currency", "style": "text" },
+                { "label": "Settled to date", "token": "notice.settled", "style": "money" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Pipeline",
+          "columnWidths": [24, 10, 24, 12, 20],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Stage", "token": "stage.name", "style": "text" },
+                { "label": "Deals", "token": "stage.deals", "style": "integer" },
+                {
+                  "label": "Deals without a target",
+                  "token": "stage.unrecorded",
+                  "style": "integer"
+                },
+                { "label": "Currency", "token": "stage.currency", "style": "text" },
+                { "label": "Total target", "token": "stage.total", "style": "money" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Live deals",
+          "columnWidths": [22, 20, 20, 18, 10, 16, 10, 13, 18, 14],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Deal", "token": "deal.name", "style": "text" },
+                { "label": "Company", "token": "deal.company", "style": "text" },
+                { "label": "Sponsor", "token": "deal.sponsor", "style": "text" },
+                { "label": "Deal type", "token": "deal.type", "style": "text" },
+                { "label": "Stage", "token": "deal.stage", "style": "text" },
+                { "label": "Target", "token": "deal.target", "style": "money" },
+                { "label": "Currency", "token": "deal.currency", "style": "text" },
+                { "label": "Days in stage", "token": "deal.daysInStage", "style": "integer" },
+                { "label": "Stage guide (days)", "token": "deal.agingDays", "style": "integer" },
+                { "label": "Past the guide", "token": "deal.aging", "style": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Closed or passed",
+          "columnWidths": [24, 22, 22, 12, 10, 14, 57],
+          "blocks": [
+            {
+              "kind": "field",
+              "label": "Days to the as-of date",
+              "token": "pipeline.activityDays"
+            },
+            { "kind": "gap" },
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Deal", "token": "move.deal", "style": "text" },
+                { "label": "Company", "token": "move.company", "style": "text" },
+                { "label": "Sponsor", "token": "move.sponsor", "style": "text" },
+                { "label": "From stage", "token": "move.from", "style": "text" },
+                { "label": "To stage", "token": "move.to", "style": "text" },
+                { "label": "Date", "token": "move.date", "style": "text" },
+                { "label": "Pass reason", "token": "move.passReason", "style": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Schedule of investments",
+          "columnWidths": [30, 13, 30, 18, 21, 18, 17, 14],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Vehicle", "token": "schedule.vehicle", "style": "text" },
+                { "label": "Investment", "token": "schedule.ref", "style": "text" },
+                { "label": "Company", "token": "schedule.company", "style": "text" },
+                { "label": "Invested (USD)", "token": "schedule.invested", "style": "money" },
+                {
+                  "label": "Distributions (USD)",
+                  "token": "schedule.distributions",
+                  "style": "money"
+                },
+                { "label": "NAV (USD)", "token": "schedule.nav", "style": "money" },
+                { "label": "Gross MOIC (x)", "token": "schedule.grossMoic", "style": "money" },
+                { "label": "Gross IRR", "token": "schedule.grossIrr", "style": "percent" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Positions",
+          "columnWidths": [20, 50, 60, 23],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Investment number", "token": "position.ref", "style": "text" },
+                { "label": "Company", "token": "position.company", "style": "text" },
+                { "label": "Vehicle", "token": "position.vehicle", "style": "text" },
+                { "label": "Held on the as-of date", "token": "position.held", "style": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Commentary",
+          "columnWidths": [160],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Commentary", "token": "commentary.paragraph", "style": "text" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Notes",
+          "columnWidths": [160],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [{ "label": "Note", "token": "reportNote.sentence", "style": "text" }]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

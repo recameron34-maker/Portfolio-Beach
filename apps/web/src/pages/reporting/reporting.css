@@ -40,6 +40,9 @@
 .pb-issue-holds {
   margin: 0;
 }
+.pb-issue-holds + .pb-issue-holds {
+  margin-top: var(--pb-space-2);
+}
 .pb-issue-hash {
   display: grid;
   justify-items: start;
@@ -65,4 +68,29 @@
 }
 .pb-disclosures-list {
   max-width: 72ch;
+}
+
+/* The pipeline section: a stage's total target is one line a currency, never two added together. */
+.pb-pipeline-total {
+  display: block;
+}
+
+/* The schedule of investments: each vehicle opens its positions on the panel grey, its figures the
+   report's own for it, at the weight of a total (two classes, so the phone's held first column
+   keeps the grey; its type stays in the quiet ink). */
+.pb-schedule-table .pb-group-row > * {
+  background: var(--pb-surface-2);
+  font-weight: 600;
+}
+.pb-schedule-table .pb-group-row > th {
+  padding: var(--pb-cell-py) var(--pb-space-2);
+  border-bottom: 1px solid var(--pb-hairline);
+  text-align: left;
+  vertical-align: top;
+}
+.pb-schedule-table .pb-group-row .pb-cell-sub {
+  font-weight: 400;
+}
+.pb-schedule-table tbody tr.pb-group-row:hover > * {
+  background: var(--pb-surface-2);
 }

@@ -17,7 +17,7 @@ import {
   toDollars,
   valueCreationRollup,
 } from '@pb/calc';
-import { canonicalJson } from '@pb/contracts';
+import { canonicalJson, readsPipeline } from '@pb/contracts';
 import { readDocumentLayout } from '@pb/docx';
 import { contentVehicles, pdfFigure, runReportQa } from '@pb/report-engine';
 import { accountingExports, failingPackageCase, generateDataset } from '@pb/synthetic';
@@ -3889,6 +3889,99 @@ check(
       issueBook.sheets.map((sheet) => sheet.name),
     ),
   `${issueRowText.replace(/\s+/g, ' ')}; ${new URL(page.url()).hash}; ${(await pdfRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}; ${(await bookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}`,
+);
+// The pipeline section and the schedule of investments (decision 0031, As built: S38): the live
+// report the build recorded for each reader carries both, under the reader's walls, but a role
+// that does not read the pipeline has no pipeline section (SEC-5.4); the opening issue holds its
+// issuer's as recorded; the issue page and the live page lay them out.
+const WEEKLY = '/api/v1/reports/weekly';
+const LIVE_STAGES = ['Sourced', 'Screening', 'Prescreen', 'Diligence', 'IC', 'Approved', 'Closing'];
+const walledDeal = d.scenarios.walled_opportunity?.[0];
+const liveOf = (externalId) => recorded(externalId, WEEKLY).json;
+const dealsIn = (report) =>
+  [...(report?.pipeline?.opportunities ?? []), ...(report?.pipeline?.moves ?? [])].map(
+    (o) => o.opportunityId,
+  );
+const linesIn = (report) => (report?.schedule ?? []).flatMap((v) => v.lines);
+/**
+ * The sections are there: a line per position under byVehicle's vehicles and, for a role that
+ * reads the pipeline, the seven live stages; for any other role, no pipeline section at all.
+ */
+const sectionsOf = (user, report) =>
+  (readsPipeline(user.roles)
+    ? isDeepStrictEqual(
+        report?.pipeline?.stages?.map((s) => s.stage),
+        LIVE_STAGES,
+      )
+    : report?.pipeline === null) &&
+  isDeepStrictEqual(
+    report?.schedule?.map((v) => v.vehicleId),
+    report?.byVehicle?.map((v) => v.vehicleId),
+  ) &&
+  linesIn(report).length === report?.summary?.activeInvestments;
+const withoutSections = d.users.filter((u) => !sectionsOf(u, liveOf(u.externalId)));
+const noPipeline = d.users.filter((u) => !readsPipeline(u.roles));
+check(
+  "weekly report: every reader's live report carries the schedule of investments (a line per position held, under the vehicles of byVehicle) and, for a role that reads the pipeline, the pipeline (the seven live stages); a platform admin's has no pipeline section; the walled deal is in a wall member's pipeline and not in an outsider's",
+  withoutSections.length === 0 &&
+    noPipeline.some((u) => u.roles.includes('platform_admin')) &&
+    walledDeal !== undefined &&
+    dealsIn(liveOf('deal.three')).includes(walledDeal) &&
+    !dealsIn(liveOf('ops.one')).includes(walledDeal) &&
+    !dealsIn(liveOf('viewer.one')).includes(walledDeal),
+  `sections not as the role reads them: ${withoutSections.map((u) => u.externalId).join(', ') || 'none'}; no pipeline for ${noPipeline.map((u) => u.externalId).join(', ') || 'nobody'}; ${dealsIn(liveOf('ops.one')).length} deals for ops.one, ${dealsIn(liveOf('deal.three')).length} for deal.three`,
+);
+const issuerLive = liveOf(d.users.find((u) => u.displayName === shownIssue?.issuedBy)?.externalId);
+check(
+  "weekly report: the opening issue holds its issuer's pipeline and schedule as the build recorded them, so it names no deal behind the wall and a viewer reads it, and a platform admin, who reads no pipeline, gets 404 for it",
+  issuerLive !== undefined &&
+    isDeepStrictEqual(shownIssue?.report?.pipeline, issuerLive.pipeline) &&
+    isDeepStrictEqual(shownIssue?.report?.schedule, issuerLive.schedule) &&
+    !dealsIn(shownIssue?.report).includes(walledDeal) &&
+    (await api('viewer.one', 'GET', `${ISSUES}/${shownIssue?.id}`)).status === 200 &&
+    (await api('admin.one', 'GET', `${ISSUES}/${shownIssue?.id}`)).status === 404,
+  `${dealsIn(shownIssue?.report).length} deals, ${linesIn(shownIssue?.report).length} schedule lines`,
+);
+/** The rows each section shows on the page against what the report holds. */
+async function sectionsShown(report) {
+  const pipeline = page.getByTestId('weekly-pipeline');
+  const schedule = page.getByTestId('weekly-schedule');
+  await schedule.waitFor();
+  const rows = (card, name) => card.getByRole('table', { name }).locator('tbody tr').count();
+  const live = report.pipeline.opportunities.length;
+  const moves = report.pipeline.moves.length;
+  const shown = {
+    stages: live === 0 ? 0 : await rows(pipeline, 'Pipeline by stage'),
+    deals: live === 0 ? 0 : await rows(pipeline, 'Live deals'),
+    liveEmpty: await pipeline.getByTestId('pipeline-live-empty').count(),
+    moves: moves === 0 ? 0 : await rows(pipeline, 'Closed or passed'),
+    movesEmpty: await pipeline.getByTestId('pipeline-moves-empty').count(),
+    vehicles: await schedule.locator('tbody tr.pb-group-row').count(),
+    lines: await schedule.locator('tbody tr:not(.pb-group-row)').count(),
+  };
+  const expected = {
+    stages: live === 0 ? 0 : LIVE_STAGES.length,
+    deals: live,
+    liveEmpty: live === 0 ? 1 : 0,
+    moves,
+    movesEmpty: moves === 0 ? 1 : 0,
+    vehicles: report.schedule.length,
+    lines: linesIn(report).length,
+  };
+  return { ok: isDeepStrictEqual(shown, expected), detail: JSON.stringify(shown) };
+}
+const issueSections = await sectionsShown(shownIssue.report);
+check(
+  'weekly report: the issue page lays out the pipeline (a row a stage, a row a live deal, the closes and passes or a line saying there were none) and the schedule (a heading row a vehicle, a row a position)',
+  issueSections.ok,
+  issueSections.detail,
+);
+await page.goto(`${origin}/#/reporting`);
+const liveSections = await sectionsShown(liveOf('ops.one'));
+check(
+  "weekly report: the live page lays out ops.one's pipeline and schedule of investments the same way",
+  liveSections.ok,
+  liveSections.detail,
 );
 await switchTo(preparer);
 await page.goto(`${origin}/#/reporting/packages`);

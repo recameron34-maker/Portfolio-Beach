@@ -461,18 +461,8 @@ export type CapitalNoticeControlDetail = s.CapitalNoticeDetail;
 
 /* ---- Pipeline: opportunities (M5 skeleton, docs/18 section 4) ---- */
 
-export const dealStage = z.enum([
-  'Sourced',
-  'Screening',
-  'Prescreen',
-  'Diligence',
-  'IC',
-  'Approved',
-  'Closing',
-  'Closed',
-  'Passed',
-]);
-export type DealStage = z.infer<typeof dealStage>;
+/** The stages are dealStage of schemas.ts, which the weekly report's pipeline section reads too. */
+const dealStage = s.dealStage;
 
 export const dealTypeCode = s.taxonomyCodeOf('deal_type');
 export const passReasonCode = s.taxonomyCodeOf('pass_reason');
