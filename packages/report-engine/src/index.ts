@@ -79,12 +79,13 @@ export { BRAND_COLOR_KEYS, PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page
 export type { BrandColors, DeckSlide } from './deck-page.js';
 export { deckGeometry } from './deck-geometry.js';
 export type { DeckGeometry } from './deck-geometry.js';
-export type { FileContent, FileLock, FileNote, FileWords } from './bind.js';
+export type { FileContent, FileLock, FileNote, FileWords, KeptLock, ReviewLock } from './bind.js';
 export {
   BASIS_WORDS,
   HELD_WORDS,
   LABEL_WORDS,
   MARK_WORDS,
+  REVIEW_COPY_WORDS,
   codeWords,
   listCodeWords,
 } from './words.js';
@@ -99,9 +100,12 @@ export {
   XLSX_MEDIA_TYPE,
   fileLockOf,
   fileRefusalOf,
+  listedFileOrder,
   packageFileRenderer,
   packageFilesRenderer,
   parseFileMaxBytes,
+  plannedPackageFiles,
+  reviewLockOf,
 } from './render.js';
 export type {
   FileRefusal,
@@ -109,6 +113,8 @@ export type {
   PackageFileRenderer,
   PackageFilesRenderer,
   PackageFilesResult,
+  PlannedPackageFile,
+  PlannedPackageFiles,
   RenderResult,
   PackageRenderSettings,
   RenderSettings,

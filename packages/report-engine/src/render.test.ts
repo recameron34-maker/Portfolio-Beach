@@ -4,7 +4,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import { readLayout, readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
-import type { FileLock } from './bind.js';
+import type { FileLock, KeptLock } from './bind.js';
 import { parseBrandColors } from './deck-page.js';
 import {
   CHANGED_CONTENT,
@@ -256,7 +256,8 @@ describe('the file of a package', () => {
     expectTypeOf<Parameters<PackageFileRenderer>>().toEqualTypeOf<
       [content: StoredContent, templates: ReportTemplateFile, lock: FileLock]
     >();
-    expectTypeOf<keyof FileLock>().toEqualTypeOf<'version' | 'contentHash' | 'approvedOn'>();
+    expectTypeOf<keyof KeptLock>().toEqualTypeOf<'version' | 'contentHash' | 'approvedOn'>();
+    expectTypeOf<ReturnType<typeof fileLockOf>>().toEqualTypeOf<KeptLock>();
     expect(render).toHaveLength(3);
   });
 

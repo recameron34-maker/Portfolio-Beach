@@ -4,7 +4,7 @@ import type { DocumentInput, DocumentPosition } from '@pb/docx';
 import { DeckError, writeDeck } from '@pb/pptx';
 import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
 import { bindTemplate, markStateOf, packageRowRefs } from './bind.js';
-import type { FileContent, FileLock, FileWords } from './bind.js';
+import type { FileContent, FileLock, FileWords, KeptLock, ReviewLock } from './bind.js';
 import { CONTENT_VERSION } from './content.js';
 import type { PackageContent } from './content.js';
 import { DeckFitError, bindDeck } from './deck.js';
@@ -121,7 +121,8 @@ function fileContentOf(content: StoredContent): FileContent | null {
 
 /**
  * The quarter, the basis and the package's version, and no client name (decision 0031, D11);
- * a file of one vehicle adds the vehicle's place among the content's, never its name.
+ * a file of one vehicle adds the vehicle's place among the content's, never its name, and a
+ * review copy ends in `review`, so no review copy shares a kept file's name (D19).
  */
 function fileNameOf(
   content: FileContent,
@@ -131,8 +132,16 @@ function fileNameOf(
 ): string {
   const quarter = `${yearOf(content.periodEnd)}-q${quarterOf(content.periodEnd)}`;
   const of = vehicle === null ? '' : `vehicle-${vehicle.ref}`;
-  const parts = [quarter, content.basis ?? '', `v${lock.version}`, of];
+  const review = 'review' in lock ? 'review' : '';
+  const parts = [quarter, content.basis ?? '', `v${lock.version}`, of, review];
   return `${parts.filter((part) => part !== '').join('-')}.${format}`;
+}
+
+/** The media type of a file of a template, by its format. */
+function mediaTypeOf(format: ReportTemplate['format']): string {
+  if (format === 'docx') return DOCX_MEDIA_TYPE;
+  if (format === 'pptx') return PPTX_MEDIA_TYPE;
+  return XLSX_MEDIA_TYPE;
 }
 
 /** The template a content's file is made from, with the content as a file takes it, or why there is none. */
@@ -177,12 +186,20 @@ export function fileLockOf(approval: {
   contentHash: string;
   /** The approval time as an ISO timestamp in UTC. */
   approvedAt: string;
-}): FileLock {
+}): KeptLock {
   return {
     version: approval.version,
     contentHash: approval.contentHash,
     approvedOn: new Date(approval.approvedAt).toISOString().slice(0, 10),
   };
+}
+
+/**
+ * The lock of a review copy of a package's version (decision 0031, D19): rendered by the same
+ * call as a kept file, it carries no hash and no approval date, and its name says review.
+ */
+export function reviewLockOf(version: number): ReviewLock {
+  return { version, review: true };
 }
 
 /**
@@ -287,21 +304,14 @@ function makeFile(
   vehicle: ContentVehicle | null = null,
 ): RenderedFile {
   const fileName = fileNameOf(content, lock, template.format, vehicle);
+  const mediaType = mediaTypeOf(template.format);
   if (template.format === 'docx')
-    return {
-      fileName,
-      mediaType: DOCX_MEDIA_TYPE,
-      bytes: documentBytes(template, content, lock, settings),
-    };
+    return { fileName, mediaType, bytes: documentBytes(template, content, lock, settings) };
   if (template.format === 'pptx')
-    return {
-      fileName,
-      mediaType: PPTX_MEDIA_TYPE,
-      bytes: deckBytes(template, content, lock, settings),
-    };
+    return { fileName, mediaType, bytes: deckBytes(template, content, lock, settings) };
   const workbook = bindTemplate(template, content, lock, settings);
   try {
-    return { fileName, mediaType: XLSX_MEDIA_TYPE, bytes: writeStyledWorkbook(workbook) };
+    return { fileName, mediaType, bytes: writeStyledWorkbook(workbook) };
   } catch (error) {
     // A cell the writer refuses is the content's, and is told by its place alone.
     if (error instanceof WorkbookError && error.at !== undefined)
@@ -360,36 +370,108 @@ function companionTemplates(
   return [...latest.values()];
 }
 
+/** One file of a package before it is made: its template, and the vehicle the content is cut to. */
+interface FileCut {
+  template: ReportTemplate;
+  /** Null for a file of the whole package. */
+  vehicle: ContentVehicle | null;
+  content: FileContent;
+}
+
 /**
- * The renderer of every file of a package, with its settings from config: the file of the
- * template the content names, then each companion template's, one for each vehicle of the
- * content where the template is made per vehicle. A content that can have no file of its own
- * template has none at all, and one file over the size limit refuses them all: the files of an
- * approval are made together or not at all.
+ * The files of a content, in the order they are made: the file of the template the content
+ * names, then each companion template's, one for each vehicle of the content where the template
+ * is made per vehicle. The renderer and the list of the files a package will have both walk it.
+ */
+function fileCutsOf(
+  templates: ReportTemplateFile,
+  found: { template: ReportTemplate; fileContent: FileContent },
+): FileCut[] {
+  const { fileContent } = found;
+  const companions = companionTemplates(templates, found.template, fileContent.basis);
+  return [found.template, ...companions].flatMap((template) =>
+    (template.per === 'vehicle' ? contentVehicles(fileContent) : [null]).map((vehicle) => ({
+      template,
+      vehicle,
+      content: vehicle === null ? fileContent : vehicleContent(fileContent, vehicle.name),
+    })),
+  );
+}
+
+/**
+ * The renderer of every file of a package, with its settings from config, made in the order of
+ * `fileCutsOf`. A content that can have no file of its own template has none at all, and one
+ * file over the size limit refuses them all: the files of an approval are made together or not
+ * at all. A review copy is made by the same call with a review lock (`reviewLockOf`).
  */
 export function packageFilesRenderer(settings: PackageRenderSettings): PackageFilesRenderer {
   return (content, templates, lock) => {
     const found = templateOf(content, templates);
     if ('refused' in found) return found;
-    const { fileContent } = found;
     const files: PackageFile[] = [];
-    const companions = companionTemplates(templates, found.template, fileContent.basis);
-    for (const template of [found.template, ...companions]) {
-      const cuts: (ContentVehicle | null)[] =
-        template.per === 'vehicle' ? contentVehicles(fileContent) : [null];
-      for (const vehicle of cuts) {
-        const cut = vehicle === null ? fileContent : vehicleContent(fileContent, vehicle.name);
-        const file = makeFile(template, cut, lock, settings, vehicle);
-        if (file.bytes.length > settings.maxBytes) return { refused: 'too_large' };
-        files.push({
-          code: template.code,
-          templateVersion: template.version,
-          format: template.format,
-          vehicleRef: vehicle?.ref ?? null,
-          ...file,
-        });
-      }
+    for (const { template, vehicle, content: cut } of fileCutsOf(templates, found)) {
+      const file = makeFile(template, cut, lock, settings, vehicle);
+      if (file.bytes.length > settings.maxBytes) return { refused: 'too_large' };
+      files.push({
+        code: template.code,
+        templateVersion: template.version,
+        format: template.format,
+        vehicleRef: vehicle?.ref ?? null,
+        ...file,
+      });
     }
     return files;
   };
+}
+
+/**
+ * The order the files of a package are listed in, kept or planned, as the API's query orders
+ * them: by template code in byte order, then by the vehicle's place, the whole package first.
+ */
+export function listedFileOrder(
+  a: { code: string; vehicleRef: string | null },
+  b: { code: string; vehicleRef: string | null },
+): number {
+  const place = (ref: string | null): number => (ref === null ? 0 : Number(ref));
+  if (a.code !== b.code) return a.code < b.code ? -1 : 1;
+  return place(a.vehicleRef) - place(b.vehicleRef);
+}
+
+/** A file a package will have, named and typed before any bytes are made: what a list of review copies shows. */
+export interface PlannedPackageFile {
+  code: string;
+  templateVersion: number;
+  format: ReportTemplate['format'];
+  /** The template's own title. */
+  title: string;
+  vehicleRef: string | null;
+  fileName: string;
+  mediaType: string;
+}
+export type PlannedPackageFiles = PlannedPackageFile[] | { refused: FileRefusal };
+
+/**
+ * The files the renderer would make of a content with a lock, without making them, listed in
+ * `listedFileOrder`: what a package in review will have at approval. A content that can have no
+ * file is refused as the renderer refuses it; the size, which only the bytes tell, is not known
+ * here.
+ */
+export function plannedPackageFiles(
+  content: StoredContent,
+  templates: ReportTemplateFile,
+  lock: FileLock,
+): PlannedPackageFiles {
+  const found = templateOf(content, templates);
+  if ('refused' in found) return found;
+  return fileCutsOf(templates, found)
+    .map(({ template, vehicle, content: cut }) => ({
+      code: template.code,
+      templateVersion: template.version,
+      format: template.format,
+      title: template.title,
+      vehicleRef: vehicle?.ref ?? null,
+      fileName: fileNameOf(cut, lock, template.format, vehicle),
+      mediaType: mediaTypeOf(template.format),
+    }))
+    .sort(listedFileOrder);
 }

@@ -13,7 +13,7 @@ import type {
   TokensOf,
 } from './template.js';
 import { soleVehicle } from './vehicles.js';
-import { BASIS_WORDS, LABEL_WORDS, MARK_WORDS } from './words.js';
+import { BASIS_WORDS, LABEL_WORDS, MARK_WORDS, REVIEW_COPY_WORDS } from './words.js';
 import type { MarkState } from './words.js';
 
 /*
@@ -28,11 +28,24 @@ import type { MarkState } from './words.js';
  * What ties a kept file to the approval it was made at: the package's version, the hash of the
  * approved content and the day of the approval (UTC), as an ISO date.
  */
-export interface FileLock {
+export interface KeptLock {
   version: number;
   contentHash: string;
   approvedOn: string;
 }
+
+/**
+ * The lock of a review copy (decision 0031, D19): the package's version and nothing of an
+ * approval, for there is none. Where a kept file carries the content hash a review copy says
+ * `REVIEW_COPY_WORDS`, and where it carries the approval date the missing placeholder (rule 10).
+ */
+export interface ReviewLock {
+  version: number;
+  review: true;
+}
+
+/** The lock a file is made with: a kept file's approval, or a review copy's want of one. */
+export type FileLock = KeptLock | ReviewLock;
 
 /** The words a file takes from config: the missing-value placeholder (`missingValue` of config/brand.json). */
 export interface FileWords {
@@ -111,8 +124,8 @@ const PACKAGE: Readonly<Record<TokensOf<'package'>, (bound: Bound) => Value>> = 
   'package.status': (b) => (b.content.status === null ? null : LABEL_WORDS[b.content.status]),
   'package.version': (b) => String(b.lock.version),
   'package.positions': (b) => String(b.content.lines.length),
-  'lock.contentHash': (b) => b.lock.contentHash,
-  'lock.approvedOn': (b) => dateWords(b.lock.approvedOn),
+  'lock.contentHash': (b) => ('review' in b.lock ? REVIEW_COPY_WORDS : b.lock.contentHash),
+  'lock.approvedOn': (b) => ('review' in b.lock ? null : dateWords(b.lock.approvedOn)),
 };
 
 /**
