@@ -25,6 +25,10 @@ describe('the report templates contract', () => {
     const parsed = reportTemplates.parse(shipped());
     expect(parsed.templates.map((t) => `${t.code} v${t.version} ${t.format}`)).toEqual([
       'client_quarterly_workbook v1 xlsx',
+      'weekly_workbook v1 xlsx',
+      'weekly_pdf v1 pdf',
+      'vehicle_quarterly_document v1 docx',
+      'client_summary_deck v1 pptx',
     ]);
     expect(parsed.templates[0]?.sheets.map((s) => s.name)).toEqual([
       'Cover',
@@ -32,6 +36,27 @@ describe('the report templates contract', () => {
       'Client share',
       'Notes',
     ]);
+    // A template is bound to a package's content unless it names a weekly issue's (D29).
+    expect(parsed.templates.map((t) => t.content)).toEqual([
+      undefined,
+      'weekly_issue',
+      'weekly_issue',
+      undefined,
+      undefined,
+    ]);
+    // A document names its page and its font, and says it is made for each vehicle.
+    expect(parsed.templates[3]).toMatchObject({ per: 'vehicle', font: 'Calibri' });
+    expect(parsed.templates[3]?.page).toEqual({
+      width: 15840,
+      height: 12240,
+      margins: { top: 1080, right: 1080, bottom: 1080, left: 1080 },
+    });
+  });
+
+  it('refuses a template bound to a kind of content it does not know', () => {
+    const file = shipped() as { templates: Record<string, unknown>[] };
+    file.templates[1] = { ...file.templates[1], content: 'client_letter' };
+    expect(reportTemplates.safeParse(file).success).toBe(false);
   });
 
   it('refuses a key it does not know, at any level', () => {
@@ -55,6 +80,7 @@ describe('the report templates contract', () => {
     });
     expect(reportTemplates.safeParse(paragraph).success).toBe(false);
     expect(reportTemplates.safeParse(withTemplate((t) => (t.format = 'odt'))).success).toBe(false);
+    expect(reportTemplates.safeParse(withTemplate((t) => (t.format = 'pdf'))).success).toBe(true);
   });
 
   it('refuses a version that is not a whole number from 1, and a basis that is none', () => {

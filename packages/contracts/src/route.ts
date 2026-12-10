@@ -11,6 +11,24 @@ import type { z } from 'zod';
 export const WORKBOOK_MEDIA_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
+/** The media type of a PDF: the body of a route that serves one. */
+export const PDF_MEDIA_TYPE = 'application/pdf';
+
+/** The media type of a Word document (.docx): the body of a route that serves one. */
+export const DOCUMENT_MEDIA_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+/** The media type of a PowerPoint deck (.pptx): the body of a route that serves one. */
+export const DECK_MEDIA_TYPE =
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
+/** The media types a kept file can have. */
+export type FileMediaType =
+  | typeof WORKBOOK_MEDIA_TYPE
+  | typeof PDF_MEDIA_TYPE
+  | typeof DOCUMENT_MEDIA_TYPE
+  | typeof DECK_MEDIA_TYPE;
+
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export interface RouteDefinition {
@@ -25,8 +43,13 @@ export interface RouteDefinition {
   body?: z.ZodTypeAny;
   response: z.ZodTypeAny;
   responseStatus?: number;
-  /** The success body's media type; application/json unless a route serves a file such as a CSV export or a workbook. */
-  responseContentType?: 'application/json' | 'text/csv' | typeof WORKBOOK_MEDIA_TYPE;
+  /**
+   * The success body's media type; application/json unless a route serves a file such as a CSV
+   * export or a workbook. A list for a route that serves a kept file in one of several formats:
+   * each is a raw binary body of that type.
+   */
+  responseContentType?:
+    'application/json' | 'text/csv' | typeof WORKBOOK_MEDIA_TYPE | readonly FileMediaType[];
   /**
    * The route accepts an Idempotency-Key header and a repeat returns the original result (docs/17
    * section 3): every command and create that changes a financial record.

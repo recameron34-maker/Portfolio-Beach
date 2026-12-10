@@ -308,6 +308,38 @@ export const ROUTES: readonly RouteDefinition[] = [
     response: s.weeklyReport,
   },
   {
+    method: 'POST',
+    path: `${API_PREFIX}/reports/weekly/issues`,
+    summary:
+      'Issue the weekly report as the caller reads it for a date (docs/18 section 23): frozen with its hash, a new version when the date was issued before',
+    tags: ['reporting'],
+    roles: ['operations'],
+    auth: true,
+    body: s.weeklyIssueBody,
+    response: s.weeklyIssueDetail,
+    responseStatus: 201,
+    idempotent: true,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/reports/weekly/issues`,
+    summary: 'The issued weekly reports the caller reads every position of, newest first',
+    tags: ['reporting'],
+    roles: [],
+    auth: true,
+    response: s.weeklyIssueList,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/reports/weekly/issues/{id}`,
+    summary:
+      "One issued weekly report as its issuer read it. 404 when the issue or any position in it is not the caller's to read",
+    tags: ['reporting'],
+    roles: [],
+    auth: true,
+    response: s.weeklyIssueDetail,
+  },
+  {
     method: 'GET',
     path: `${API_PREFIX}/audit/events`,
     summary: 'Audit trail: who did what, when (SEC-11.1); never business values',

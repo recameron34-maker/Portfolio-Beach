@@ -14,3 +14,32 @@ export const LABEL_WORDS: Readonly<Record<'preliminary' | 'final', string>> = {
   preliminary: 'Preliminary',
   final: 'Final',
 };
+
+/** How a line's end NAV stands: on a mark of the quarter, on an earlier one rolled forward, or on none. */
+export const MARK_WORDS: Readonly<Record<'current' | 'carried' | 'none', string>> = {
+  current: 'Current mark',
+  carried: 'Carried forward',
+  none: 'No mark',
+};
+export type MarkState = keyof typeof MARK_WORDS;
+
+/** Whether a position a weekly issue names was held on the as-of date. */
+export const HELD_WORDS = { held: 'Yes', notHeld: 'No' } as const;
+
+/**
+ * A stored code in words, where no list of words exists for it: "capital_call" is "Capital
+ * call". Underscores become spaces and the first letter a capital; nothing else changes.
+ */
+export function codeWords(code: string): string {
+  const words = code.split('_').join(' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * A code of a list in words, where no list of words exists for it: the list's name before the
+ * point is not said, so "notice_type.principal_repayment" is "Principal repayment", as a bare
+ * "principal_repayment" is.
+ */
+export function listCodeWords(code: string): string {
+  return codeWords(code.slice(code.indexOf('.') + 1));
+}

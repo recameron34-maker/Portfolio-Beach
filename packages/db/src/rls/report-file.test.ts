@@ -91,9 +91,76 @@ describe('rpt.report_file', () => {
       /check constraint/,
     );
     await refusedForSystemStep(
-      insert(approved).replace(", 'xlsx', ", ", 'pdf', "),
+      insert(approved).replace(", 'xlsx', ", ", 'odt', "),
       /check constraint/,
     );
+  });
+
+  it('is kept as a Word document and as a deck as well (migration 0031)', async () => {
+    for (const format of ['docx', 'pptx'])
+      await asSystemStep(async (stx) => {
+        await stx.execute(
+          sql.raw(insert(ids.packageApprovedA).replace(", 'xlsx', ", `, '${format}', `)),
+        );
+        const kept = await stx.execute(
+          sql.raw(
+            `select format, vehicle_ref from rpt.report_file where package_id = '${ids.packageApprovedA}' and code = 'client_quarterly_summary'`,
+          ),
+        );
+        // A file of the whole package names no vehicle.
+        expect(kept.rows).toEqual([{ format, vehicle_ref: null }]);
+      });
+  });
+
+  /** A file of one vehicle of the package: the same row with the vehicle's place named. */
+  const forVehicle = (ref: string, code = 'vehicle_quarterly_document'): string =>
+    insert(ids.packageApprovedA, {}, code)
+      .replace('package_id, code', 'package_id, vehicle_ref, code')
+      .replace(
+        `values ('${ids.packageApprovedA}', `,
+        `values ('${ids.packageApprovedA}', '${ref}', `,
+      );
+
+  it('is kept once for a package, a code, a vehicle and an approval: one document for each vehicle', async () => {
+    await asSystemStep(async (stx) => {
+      await stx.execute(sql.raw(forVehicle('1')));
+      await stx.execute(sql.raw(forVehicle('2')));
+      const kept = await stx.execute(
+        sql.raw(
+          `select vehicle_ref from rpt.report_file where package_id = '${ids.packageApprovedA}' and code = 'vehicle_quarterly_document' order by vehicle_ref`,
+        ),
+      );
+      expect(kept.rows.map((row) => row.vehicle_ref)).toEqual(['1', '2']);
+      // The fixture's file is of the whole package: a file of one vehicle of the same code stands beside it.
+      await stx.execute(sql.raw(forVehicle('1', 'client_quarterly_workbook')));
+    });
+    // A second document for the same vehicle is refused, in the transaction that kept the first.
+    await expectDbRejection(
+      withUserContext(handle.db, contextOf('approver'), (tx) =>
+        asSystemActor(tx, async (stx) => {
+          await stx.execute(sql.raw(forVehicle('1')));
+          await stx.execute(sql.raw(forVehicle('1')));
+        }),
+      ),
+      /duplicate key|unique/,
+    );
+  });
+
+  it('names a vehicle by its place among the vehicles of the content, from 1, never by a name', async () => {
+    for (const ref of ['0', '01', 'Harbor Fund', ''])
+      await refusedForSystemStep(forVehicle(ref), /check constraint/);
+  });
+
+  it('is kept as a PDF as well as a workbook: the two formats a writer exists for', async () => {
+    await asSystemStep(async (stx) => {
+      await stx.execute(sql.raw(insert(ids.packageApprovedA).replace(", 'xlsx', ", ", 'pdf', ")));
+      const kept = await stx.execute(
+        sql.raw(
+          `select format from rpt.report_file where package_id = '${ids.packageApprovedA}' and code = 'client_quarterly_summary'`,
+        ),
+      );
+      expect(kept.rows.map((row) => row.format)).toEqual(['pdf']);
+    });
   });
 
   it('is kept once for a package, a code and an approval; a later approval keeps a file of its own', async () => {

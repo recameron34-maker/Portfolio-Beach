@@ -81,7 +81,7 @@ export interface ReadWorkbookOptions extends Partial<ReadLimits> {
   inflateRaw: InflateRaw;
 }
 
-interface Relationship {
+export interface Relationship {
   id: string;
   type: string;
   target: string;
@@ -94,7 +94,8 @@ function dirOf(path: string): string {
   return slash < 0 ? '' : path.slice(0, slash + 1);
 }
 
-function relationshipsPathOf(path: string): string {
+/** Where the relationships of a part are kept: `word/document.xml` gives `word/_rels/document.xml.rels`. */
+export function relationshipsPathOf(path: string): string {
   const slash = path.lastIndexOf('/');
   const base = slash < 0 ? path : path.slice(slash + 1);
   return `${dirOf(path)}_rels/${base}.rels`;
@@ -130,7 +131,8 @@ export function resolvePartPath(baseDir: string, target: string): string {
   return out.join('/');
 }
 
-function readRelationships(root: XmlElement, part: string): Relationship[] {
+/** The relationships a relationships part lists; an external target is left out. */
+export function readRelationships(root: XmlElement, part: string): Relationship[] {
   if (localName(root.name) !== 'Relationships') {
     throw new WorkbookError(`${part} is not a relationships part`, 'malformed');
   }
@@ -313,6 +315,47 @@ function readSheetRows(
   return rows;
 }
 
+/** What one read holds every part to. */
+export interface PartLimits {
+  maxDepth: number;
+  /** The most elements and text nodes one part may hold. */
+  maxNodes: number;
+  maxPartBytes: number;
+  maxTotalPartBytes: number;
+}
+
+/**
+ * Reads the parts of one Office file under one byte budget: a part parsed, or null when the file
+ * does not hold it. Every part read counts against the budget before it is inflated. `file` names
+ * the kind of file in the refusal (`workbook`, `document`); the other Office readers start here
+ * too (decision 0031, D22).
+ */
+export function partReader(
+  bytes: Uint8Array,
+  inflateRaw: InflateRaw,
+  limits: PartLimits,
+  file: string,
+): (path: string) => Promise<XmlElement | null> {
+  const directory = readZipDirectory(bytes);
+  let declaredBytes = 0;
+  return async (path) => {
+    const entry = directory.get(path);
+    if (!entry) return null;
+    declaredBytes += entry.uncompressedSize;
+    if (declaredBytes > limits.maxTotalPartBytes) {
+      throw new WorkbookError(
+        `The parts of the ${file} declare ${declaredBytes} bytes together, more than the ${limits.maxTotalPartBytes} the reader accepts`,
+        'too_large',
+      );
+    }
+    const text = decodeUtf8(
+      await readZipEntry(bytes, entry, inflateRaw, limits.maxPartBytes),
+      path,
+    );
+    return parseXml(text, { maxDepth: limits.maxDepth, maxNodes: limits.maxNodes, part: path });
+  };
+}
+
 /** A workbook opened for one read: its parts under one byte budget, and its sheets in order. */
 export interface OpenWorkbook {
   /** A part parsed, or null when the file does not hold it; every part read counts against the budget. */
@@ -345,25 +388,12 @@ export async function openWorkbook(
     maxPartBytes: options.maxPartBytes ?? READ_LIMITS.maxPartBytes,
     maxTotalPartBytes: options.maxTotalPartBytes ?? READ_LIMITS.maxTotalPartBytes,
   };
-  const maxNodes = nodeBudget(limits.maxCells);
-  const directory = readZipDirectory(bytes);
-  let declaredBytes = 0;
-  const readPart = async (path: string): Promise<XmlElement | null> => {
-    const entry = directory.get(path);
-    if (!entry) return null;
-    declaredBytes += entry.uncompressedSize;
-    if (declaredBytes > limits.maxTotalPartBytes) {
-      throw new WorkbookError(
-        `The parts of the workbook declare ${declaredBytes} bytes together, more than the ${limits.maxTotalPartBytes} the reader accepts`,
-        'too_large',
-      );
-    }
-    const text = decodeUtf8(
-      await readZipEntry(bytes, entry, options.inflateRaw, limits.maxPartBytes),
-      path,
-    );
-    return parseXml(text, { maxDepth: limits.maxDepth, maxNodes, part: path });
-  };
+  const readPart = partReader(
+    bytes,
+    options.inflateRaw,
+    { ...limits, maxNodes: nodeBudget(limits.maxCells) },
+    'workbook',
+  );
   const relationshipsOf = async (path: string): Promise<Relationship[] | null> => {
     const root = await readPart(path);
     return root ? readRelationships(root, path) : null;

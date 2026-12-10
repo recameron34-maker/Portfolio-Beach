@@ -168,7 +168,11 @@ function Column({
   );
 }
 
-/** The closed deals, with the fields of a card, as one open table after the board; the passed ones are the pass log. */
+/**
+ * The closed deals, with the fields of a card, as one open table after the board; the passed ones
+ * are the pass log. A deal's days count from the move to Closed, not from the closing's close
+ * date, which can differ, so the column keeps the card's name, "Days in stage".
+ */
 function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
   return (
     <>

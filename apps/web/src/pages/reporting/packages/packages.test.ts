@@ -23,6 +23,7 @@ import {
   entityWords,
   filterPackages,
   findingValue,
+  fileVehicleName,
   FOOTNOTE_WORDS,
   footnoteSentence,
   footnoteWords,
@@ -250,6 +251,38 @@ describe('the words a package carries in its content', () => {
     // Version 1, and a Draft with no content: the reader's own list, as before.
     expect(packagePositionNames({}, listed)).toBe(listed);
     expect(packagePositionNames(null, listed)).toBe(listed);
+  });
+});
+
+describe('the vehicle a file is for', () => {
+  const lines = ['INV-1', 'INV-2', 'INV-3'].map((ref) => ({ ref }));
+  const names = {
+    client: 'Client Alpha Pension',
+    lines: {
+      'INV-1': {
+        company: 'Company One',
+        vehicle: 'Beach Co-Invest Fund I',
+        sponsor: 'Sponsor One',
+      },
+      'INV-2': { company: 'Company Two', vehicle: 'Beach CV Fund II', sponsor: 'Sponsor One' },
+      'INV-3': {
+        company: 'Company Three',
+        vehicle: 'Beach Co-Invest Fund I',
+        sponsor: 'Sponsor Two',
+      },
+    },
+  };
+
+  it('is the vehicle at that place among the vehicles the content names, in the order its lines first name them', () => {
+    expect(fileVehicleName({ lines, names }, '1')).toBe('Beach Co-Invest Fund I');
+    expect(fileVehicleName({ lines, names }, '2')).toBe('Beach CV Fund II');
+  });
+
+  it('is nothing for a file of the whole package, and the place alone where the content names no such vehicle', () => {
+    expect(fileVehicleName({ lines, names }, null)).toBeNull();
+    expect(fileVehicleName({ lines, names }, '3')).toBe('Vehicle 3');
+    expect(fileVehicleName({ lines }, '1')).toBe('Vehicle 1');
+    expect(fileVehicleName(null, '1')).toBe('Vehicle 1');
   });
 });
 
