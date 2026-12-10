@@ -162,6 +162,59 @@ function exposures(
     }));
 }
 
+/** The bucket of a taxonomy code with its label; a code nobody recorded is its own bucket. */
+const taxonomyBucket =
+  (labels: ReadonlyMap<string, string>) =>
+  (code: string | null): { key: string; label: string } =>
+    code === null
+      ? { key: 'unknown', label: 'Not recorded' }
+      : { key: code, label: labels.get(code) ?? code };
+
+/**
+ * The cut of the active positions by a company's sector or geography: the Exposure tab's buckets,
+ * and the ones the pacing view sets beside its target ranges, so one share is one figure on both
+ * (decision 0033). A fund position has no sector and no country of its own: its NAV is one bucket
+ * in both cuts, never spread over the fund's holdings and never read as a value nobody recorded
+ * (decision 0027, D15).
+ */
+export function companyExposures(
+  active: readonly Position[],
+  activeNav: Decimal | null,
+  labels: ReadonlyMap<string, string>,
+  dimension: 'sector' | 'geography',
+): ExposureBucket[] {
+  const taxonomy = taxonomyBucket(labels);
+  return exposures(active, activeNav, (p) =>
+    p.row.dealType === FUND_COMMITMENT_DEAL_TYPE
+      ? FUND_COMMITMENTS_BUCKET
+      : taxonomy(p.row[dimension]),
+  );
+}
+
+/** The active positions the transaction can see with the NAV their shares are of and both company cuts. */
+export async function loadCompanyExposures(
+  tx: Tx,
+  asOf: string,
+): Promise<{
+  activePositions: number;
+  heldNav: string | null;
+  labels: ReadonlyMap<string, string>;
+  cuts: Record<'sector' | 'geography', ExposureBucket[]>;
+}> {
+  const active = (await loadInvestmentsWithMetrics(tx, asOf)).filter((p) => p.row.isActive);
+  const labels = await loadLabels(tx);
+  const activeNav = sumCalculable(active, navOf);
+  return {
+    activePositions: active.length,
+    heldNav: str(activeNav),
+    labels,
+    cuts: {
+      sector: companyExposures(active, activeNav, labels, 'sector'),
+      geography: companyExposures(active, activeNav, labels, 'geography'),
+    },
+  };
+}
+
 /**
  * NAV per vehicle split by deal type (the stacked chart on the Exposure tab): the active
  * positions with a Locked mark, grouped by vehicle, each vehicle's segments the deal type buckets
@@ -570,16 +623,8 @@ export class AnalyticsService {
         valuations: p.valuations,
         isActive: p.row.isActive,
       });
-      const taxonomy = (code: string | null): { key: string; label: string } =>
-        code === null
-          ? { key: 'unknown', label: 'Not recorded' }
-          : { key: code, label: labels.get(code) ?? code };
+      const taxonomy = taxonomyBucket(labels);
       const dealTypeOf = (p: Position): { key: string; label: string } => taxonomy(p.row.dealType);
-      // A fund position has no sector and no country of its own: its NAV is one bucket in both
-      // cuts, never spread over the fund's holdings and never read as a value nobody recorded
-      // (decision 0027, D15).
-      const ofCompany = (p: Position, code: string | null): { key: string; label: string } =>
-        p.row.dealType === FUND_COMMITMENT_DEAL_TYPE ? FUND_COMMITMENTS_BUCKET : taxonomy(code);
       const dealTypes = exposures(active, activeNav, dealTypeOf);
       await audit({ action: 'analytics.read', entity: 'core.investment' });
       return {
@@ -590,8 +635,8 @@ export class AnalyticsService {
         active: pooledPositionMetrics(active.map(input), asOf),
         realized: pooledPositionMetrics(realized.map(input), asOf),
         exposures: {
-          sector: exposures(active, activeNav, (p) => ofCompany(p, p.row.sector)),
-          geography: exposures(active, activeNav, (p) => ofCompany(p, p.row.geography)),
+          sector: companyExposures(active, activeNav, labels, 'sector'),
+          geography: companyExposures(active, activeNav, labels, 'geography'),
           dealType: dealTypes,
           vehicle: exposures(active, activeNav, (p) => ({
             key: p.row.vehicleId,

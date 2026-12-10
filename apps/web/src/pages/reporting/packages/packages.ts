@@ -11,15 +11,24 @@ import {
 } from '@pb/contracts';
 import type {
   QaFindingRow,
+  ReportFileRefusal,
   ReportPackageCommandBody,
+  ReportPackageContent,
   ReportPackageCreateBody,
   ReportPackageDetail,
+  ReportPackageFile,
   ReportPackageLine,
   ReportPackageRow,
   ReportPackageRun,
   ReportPackageState,
 } from '@pb/contracts';
-import { STALE_FOOTNOTE } from '@pb/report-engine';
+import {
+  BASIS_WORDS,
+  contentVehicles,
+  LABEL_WORDS,
+  MARK_DATE_PLACEHOLDER,
+  STALE_FOOTNOTE,
+} from '@pb/report-engine';
 import type { QaRule } from '@pb/report-engine';
 import { reportingPackageMachine } from '@pb/workflows';
 import type { ReportingPackageCommand } from '@pb/workflows';
@@ -89,6 +98,24 @@ export function positionNames(
   items: readonly { investmentNumber: string; companyName: string }[],
 ): PositionNames {
   return new Map(items.map((p) => [p.investmentNumber, p.companyName]));
+}
+
+/**
+ * The names a package's page shows. Content of version 2 names its own lines (decision 0031,
+ * D5): the company each was generated with, which is what a file prints, whatever the record
+ * says today. The reader's own list names anything else, and everything for content stored
+ * before names, or for a Draft.
+ */
+export function packagePositionNames(
+  content: Pick<ReportPackageContent, 'names'> | null,
+  listed: PositionNames,
+): PositionNames {
+  const lines = content?.names?.lines;
+  if (lines === undefined) return listed;
+  return new Map([
+    ...listed,
+    ...Object.entries(lines).map(([ref, name]): [string, string] => [ref, name.company]),
+  ]);
 }
 
 /** A position by its number, with the company when the reader can list it: "INV-0007 Tidewater Analytics". */
@@ -410,6 +437,27 @@ export function footnoteWords(
   return words === undefined ? labelOf(code) : words(line);
 }
 
+/**
+ * The sentence of a footnote as the page shows it. Content of version 2 carries the sentence
+ * of each note it cites (decision 0031, D7), and the page shows that one, with the date of the
+ * line's mark where the sentence takes it; a date the line does not hold is the placeholder.
+ * The page's own words stand only for content stored before notes (version 1), and for a code
+ * the content carries no sentence for.
+ */
+export function footnoteSentence(
+  content: {
+    lines: readonly Pick<ReportPackageLine, 'ref' | 'endNavMarkDate'>[];
+    notes?: ReportPackageContent['notes'];
+  },
+  note: { ref: string; code: string },
+): string {
+  const line = content.lines.find((l) => l.ref === note.ref);
+  const sentence = content.notes?.find((n) => n.code === note.code)?.text;
+  if (sentence === undefined) return footnoteWords(note.code, line);
+  const dated = line?.endNavMarkDate ?? null;
+  return sentence.replaceAll(MARK_DATE_PLACEHOLDER, dated === null ? MISSING : formatDate(dated));
+}
+
 /* ---- The release gate ---- */
 
 /** The six steps of the gate; a failed and a passed QA are one step with two outcomes. */
@@ -443,6 +491,79 @@ export function gateSteps(pkg: Pick<ReportPackageRow, 'state' | 'qa'>): Step[] {
     const status: StepStatus = i < at ? 'done' : i === at ? 'current' : 'upcoming';
     return { key: step, label: step === 'QA' ? qaStepWords(pkg) : humanizeState(step), status };
   });
+}
+
+/* ---- The files of a package (decision 0031, D10 and D13) ---- */
+
+/** What a reader calls each format a kept file can have. */
+export const FILE_FORMAT_WORDS: Readonly<Record<ReportPackageFile['format'], string>> = {
+  xlsx: 'Excel workbook',
+  pdf: 'PDF',
+  docx: 'Word document',
+  pptx: 'PowerPoint deck',
+};
+
+/**
+ * The vehicle a file of one vehicle is for, by the name the package's own content gives it: the
+ * file names the vehicle by its place among the content's vehicles (contentVehicles of
+ * @pb/report-engine, the rule the file was made by). Null for a file of the whole package. Where
+ * the content names no vehicle at that place, the place stands in, never a guessed name.
+ */
+export function fileVehicleName(
+  content: { lines: readonly { ref: string }[]; names?: ReportPackageContent['names'] } | null,
+  vehicleRef: string | null,
+): string | null {
+  if (vehicleRef === null) return null;
+  const names = content?.names;
+  const vehicles =
+    content === null || names === undefined ? [] : contentVehicles({ lines: content.lines, names });
+  return vehicles.find((v) => v.ref === vehicleRef)?.name ?? `Vehicle ${vehicleRef}`;
+}
+
+/** Why a package has no file and can have none as it stands, one sentence for each reason. */
+export const FILE_REFUSAL_WORDS: Readonly<Record<ReportFileRefusal, string>> = {
+  net_basis: 'Net figures are not worked out yet, so a net package has no file.',
+  content_before_files:
+    'This package was generated before files existed. Start a new version to get a file.',
+  too_large: 'One of the files would be over the size limit, so none was made.',
+  template_missing: 'No file template is on record for this package, so it has no file.',
+};
+
+/** Said under the files: the page cannot see whether the browser kept a download (decision 0031, D13). */
+export const LOOK_INSIDE_NOTE =
+  'Look inside reads the same file on this page, where a download is not possible.';
+
+/** When a package's files are made: said until the package is approved. */
+export const FILE_MADE_AT_APPROVAL = 'The files are made when the package is approved.';
+
+/**
+ * What the Files card says of a package with no file: why it can have none, else when its file
+ * is made. A package that is approved, may have a file and lists none says only that.
+ */
+export function noFileWords(pkg: Pick<ReportPackageDetail, 'fileRefusal' | 'contentHash'>): {
+  title: string;
+  detail?: string;
+} {
+  if (pkg.fileRefusal !== null)
+    return { title: 'No file', detail: FILE_REFUSAL_WORDS[pkg.fileRefusal] };
+  // The content hash is set by the approval, so before it the file is still to come.
+  if (pkg.contentHash === null) return { title: 'No file yet', detail: FILE_MADE_AT_APPROVAL };
+  return { title: 'No file' };
+}
+
+/** A file's size as it is on record: the whole number of bytes, grouped. */
+export function fileSizeWords(bytes: number): string {
+  return `${bytes.toLocaleString('en-US')} ${bytes === 1 ? 'byte' : 'bytes'}`;
+}
+
+/** The first and last eight characters of a hash, for a line that offers the whole value beside it. */
+export function shortHash(hash: string): string {
+  return hash.length <= 16 ? hash : `${hash.slice(0, 8)}\u2026${hash.slice(-8)}`;
+}
+
+/** "Download started: 2025-q2-gross-v1.xlsx": the page started it and cannot see whether the browser kept it. */
+export function downloadStartedWords(fileName: string): string {
+  return `Download started: ${fileName}`;
 }
 
 /**
@@ -619,11 +740,8 @@ export type PackageLabel = ReportPackageRow['label'];
 export const PACKAGE_BASES: readonly PackageBasis[] = reportPackageBasis.options;
 export const PACKAGE_LABELS: readonly PackageLabel[] = reportPackageLabel.options;
 
-export const BASIS_WORDS: Readonly<Record<PackageBasis, string>> = { gross: 'Gross', net: 'Net' };
-export const LABEL_WORDS: Readonly<Record<PackageLabel, string>> = {
-  preliminary: 'Preliminary',
-  final: 'Final',
-};
+/** The words for a basis and a label are the report engine's, the ones a file prints (rule 7). */
+export { BASIS_WORDS, LABEL_WORDS };
 
 export function isPackageBasis(value: string): value is PackageBasis {
   return (PACKAGE_BASES as readonly string[]).includes(value);

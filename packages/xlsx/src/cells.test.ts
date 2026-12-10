@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_COLUMNS,
   MAX_ROWS,
+  MAX_NUMBER_DIGITS,
   cellReference,
   columnIndex,
   columnLetters,
+  decimalProblem,
   decodeExcelEscapes,
   encodeExcelEscapes,
   parseCellReference,
@@ -108,5 +110,29 @@ describe('Excel escapes', () => {
     }
     expect(() => encodeExcelEscapes('bad \ud800 text')).toThrow(WorkbookError);
     expect(() => encodeExcelEscapes('\udc00')).toThrow(WorkbookError);
+  });
+});
+
+describe('a number cell is a canonical decimal string (decision 0031, D4)', () => {
+  it('accepts a sign, digits and a fraction, and nothing a float would have made', () => {
+    for (const fine of ['0', '-0', '7', '-12450950.25', '0.125', '10.50', '100']) {
+      expect(decimalProblem(fine), fine).toBeNull();
+    }
+    for (const bad of ['', '-', '00', '007', '1.', '.5', '+1', '1e3', '1E+30', '1 ', '1_0', '١']) {
+      expect(decimalProblem(bad), bad).toContain('not a canonical decimal string');
+    }
+    for (const bad of [1, 1.5, null, undefined, 10n, { v: '1' }]) {
+      expect(decimalProblem(bad)).toContain('is not a decimal string');
+    }
+  });
+
+  it('counts digits without the zeros that carry no value, up to the limit', () => {
+    expect(MAX_NUMBER_DIGITS).toBe(15);
+    expect(decimalProblem('999999999999999')).toBeNull();
+    expect(decimalProblem('0.999999999999999')).toBeNull();
+    expect(decimalProblem('9999999999999.990000')).toBeNull();
+    expect(decimalProblem('1000000000000000')).toContain('more than 15 digits');
+    expect(decimalProblem('0.9999999999999999')).toContain('more than 15 digits');
+    expect(decimalProblem(`1${'0'.repeat(400)}`)).toContain('more than 15 digits');
   });
 });

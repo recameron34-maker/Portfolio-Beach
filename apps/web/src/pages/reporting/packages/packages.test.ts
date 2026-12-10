@@ -23,7 +23,9 @@ import {
   entityWords,
   filterPackages,
   findingValue,
+  fileVehicleName,
   FOOTNOTE_WORDS,
+  footnoteSentence,
   footnoteWords,
   gateSteps,
   isPackageBasis,
@@ -35,6 +37,7 @@ import {
   packageWords,
   parsedStartBody,
   parsePackagesSearch,
+  packagePositionNames,
   personCommands,
   positionNames,
   positionWords,
@@ -184,6 +187,102 @@ describe('the words for a footnote', () => {
 
   it('words a footnote it does not know from its code, never as the code', () => {
     expect(footnoteWords('no_end_nav', undefined)).toBe('No end nav');
+  });
+});
+
+/*
+ * Content of version 2 carries its own words (decision 0031, D5 and D7): the names of its lines
+ * and the sentence of each note it cites. The page shows those, and keeps its own words and the
+ * reader's own list only for content stored before them.
+ */
+describe('the words a package carries in its content', () => {
+  const lines = [
+    { ref: 'INV-0002', endNavMarkDate: '2025-03-28' },
+    { ref: 'INV-0005', endNavMarkDate: null },
+  ];
+  const note = { ref: 'INV-0002', code: STALE_FOOTNOTE };
+  const notes = [{ code: STALE_FOOTNOTE, text: 'Held at the mark of {markDate}, as approved.' }];
+
+  it("shows the content's sentence for a footnote, filled with the date of the line's mark", () => {
+    expect(footnoteSentence({ lines, notes }, note)).toBe(
+      'Held at the mark of Mar 28, 2025, as approved.',
+    );
+    // A date the line does not hold is the placeholder, never another date.
+    expect(footnoteSentence({ lines, notes }, { ...note, ref: 'INV-0005' })).toBe(
+      `Held at the mark of ${MISSING}, as approved.`,
+    );
+    expect(footnoteSentence({ lines, notes }, { ...note, ref: 'INV-0009' })).toBe(
+      `Held at the mark of ${MISSING}, as approved.`,
+    );
+  });
+
+  it("keeps the page's own words only for version 1, and for a code the content has no sentence for", () => {
+    expect(footnoteSentence({ lines }, note)).toBe(
+      'Carried at the mark of Mar 28, 2025, rolled forward for cash flows since.',
+    );
+    expect(footnoteSentence({ lines, notes }, { ref: 'INV-0002', code: 'no_end_nav' })).toBe(
+      'No end nav',
+    );
+  });
+
+  it("names a position by the content's company, and by the reader's own list only where the content names none", () => {
+    const listed = positionNames([
+      { investmentNumber: 'INV-0002', companyName: 'Renamed Since Holdings' },
+      { investmentNumber: 'INV-0009', companyName: 'Saltmarsh Foods' },
+    ]);
+    const named = packagePositionNames(
+      {
+        names: {
+          client: 'Client Alpha Pension',
+          lines: {
+            'INV-0002': {
+              company: 'Tidewater Analytics',
+              vehicle: 'Harbor Co-Invest Fund I',
+              sponsor: 'Longshore Partners',
+            },
+          },
+        },
+      },
+      listed,
+    );
+    // The name the package was generated with, whatever the record says today.
+    expect(positionWords('INV-0002', named)).toBe('INV-0002 Tidewater Analytics');
+    expect(positionWords('INV-0009', named)).toBe('INV-0009 Saltmarsh Foods');
+    // Version 1, and a Draft with no content: the reader's own list, as before.
+    expect(packagePositionNames({}, listed)).toBe(listed);
+    expect(packagePositionNames(null, listed)).toBe(listed);
+  });
+});
+
+describe('the vehicle a file is for', () => {
+  const lines = ['INV-1', 'INV-2', 'INV-3'].map((ref) => ({ ref }));
+  const names = {
+    client: 'Client Alpha Pension',
+    lines: {
+      'INV-1': {
+        company: 'Company One',
+        vehicle: 'Beach Co-Invest Fund I',
+        sponsor: 'Sponsor One',
+      },
+      'INV-2': { company: 'Company Two', vehicle: 'Beach CV Fund II', sponsor: 'Sponsor One' },
+      'INV-3': {
+        company: 'Company Three',
+        vehicle: 'Beach Co-Invest Fund I',
+        sponsor: 'Sponsor Two',
+      },
+    },
+  };
+
+  it('is the vehicle at that place among the vehicles the content names, in the order its lines first name them', () => {
+    expect(fileVehicleName({ lines, names }, '1')).toBe('Beach Co-Invest Fund I');
+    expect(fileVehicleName({ lines, names }, '2')).toBe('Beach CV Fund II');
+  });
+
+  it('is nothing for a file of the whole package, and the place alone where the content names no such vehicle', () => {
+    expect(fileVehicleName({ lines, names }, null)).toBeNull();
+    expect(fileVehicleName({ lines, names }, '3')).toBe('Vehicle 3');
+    expect(fileVehicleName({ lines }, '1')).toBe('Vehicle 1');
+    expect(fileVehicleName(null, '1')).toBe('Vehicle 1');
   });
 });
 

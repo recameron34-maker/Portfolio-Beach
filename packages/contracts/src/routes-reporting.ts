@@ -1,6 +1,12 @@
 import * as r from './reporting.js';
 import type { RouteDefinition } from './route.js';
-import { API_PREFIX } from './route.js';
+import {
+  API_PREFIX,
+  DECK_MEDIA_TYPE,
+  DOCUMENT_MEDIA_TYPE,
+  PDF_MEDIA_TYPE,
+  WORKBOOK_MEDIA_TYPE,
+} from './route.js';
 
 /**
  * The reporting package routes (docs/04 M14, docs/18 section 5). A package is client data: the
@@ -35,6 +41,29 @@ export const REPORTING_ROUTES: readonly RouteDefinition[] = [
     roles: PACKAGE_READ_ROLES,
     auth: true,
     response: r.reportPackageDetail,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/report-packages/{id}/files/{code}`,
+    summary:
+      "The kept file of an approved package, by its template code, and by its vehicle for a file made for one (the workbook, the summary deck, or the Word document of a vehicle): the bytes made at the approval, as an attachment that is never cached. 404 when the package, the file or any position in the package is not the caller's. Each download is audited",
+    tags: ['reporting'],
+    roles: PACKAGE_READ_ROLES,
+    auth: true,
+    query: r.reportPackageFileQuery,
+    response: r.reportFileBytes,
+    responseContentType: [WORKBOOK_MEDIA_TYPE, DOCUMENT_MEDIA_TYPE, DECK_MEDIA_TYPE],
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/reports/weekly/issues/{id}/files/{format}`,
+    summary:
+      "The kept file of an issued weekly report, by its format (xlsx or pdf): the bytes made at the issue, as an attachment that is never cached. 404 when the issue, the file or any position in the issue is not the caller's. Each download is audited",
+    tags: ['reporting'],
+    roles: [],
+    auth: true,
+    response: r.reportFileBytes,
+    responseContentType: [WORKBOOK_MEDIA_TYPE, PDF_MEDIA_TYPE],
   },
   {
     method: 'POST',

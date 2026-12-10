@@ -4,9 +4,11 @@ import type {
   QaFindingRow,
   ReportPackageContent,
   ReportPackageDetail,
+  ReportPackageFile,
   ReportPackageList,
   ReportPackageRow,
 } from '@pb/contracts';
+import { WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
 import { runReportQa } from '@pb/report-engine';
 import { ID } from './fixtures.js';
 import { PERSON as VALUATION_PERSON } from './fixtures-valuations.js';
@@ -227,6 +229,22 @@ const qaOf = (findings: readonly QaFindingRow[]): ReportPackageRow['qa'] => ({
   overridden: findings.filter((f) => f.override !== null).length,
 });
 
+/** The kept workbook of an approval as the detail lists it: what names it, never its bytes. */
+export function packageFileFixture(overrides: Partial<ReportPackageFile> = {}): ReportPackageFile {
+  return {
+    code: 'client_quarterly_workbook',
+    templateVersion: 1,
+    format: 'xlsx',
+    title: 'Quarterly report',
+    fileName: '2025-q2-gross-v1.xlsx',
+    mediaType: WORKBOOK_MEDIA_TYPE,
+    bytes: 8412,
+    sha256: '0123456789abcdef'.repeat(4),
+    vehicleRef: null,
+    ...overrides,
+  };
+}
+
 /** A Draft as its page opens on it: nothing generated, no findings, no run. */
 export function packageDetailFixture(
   overrides: Partial<ReportPackageDetail> = {},
@@ -240,6 +258,8 @@ export function packageDetailFixture(
     findings: [],
     tieOutExplanations: {},
     changeLog: [],
+    files: [],
+    fileRefusal: null,
     ...overrides,
   };
 }

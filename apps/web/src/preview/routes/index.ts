@@ -9,11 +9,9 @@ import {
   canonicalRequestBody,
   isIdempotencyKey,
   parseIfMatch,
-  principal,
   storableAnswer,
 } from '@pb/contracts';
 import { jsonResponse, problem, validationProblem } from '../problems.js';
-import type { SimActor } from '../state.js';
 import { capitalNoticeCommandRoute } from './capitalNotices.js';
 import {
   changeRequestCommandRoute,
@@ -29,7 +27,7 @@ import {
   createLegalTermRoute,
   legalTermCommandRoute,
 } from './closings.js';
-import { invalidIfMatch } from './common.js';
+import { actorFor, invalidIfMatch } from './common.js';
 import type { SimContext, SimRoute } from './common.js';
 import {
   documentCommandRoute,
@@ -76,6 +74,7 @@ import {
 import {
   createReportPackageRoute,
   reportPackageCommandRoute,
+  reportPackageFileRoute,
   reportPackageRoute,
   reportPackagesRoute,
 } from './reportPackages.js';
@@ -100,6 +99,12 @@ import {
   valuationDetailRoute,
 } from './valuations.js';
 import {
+  issueWeeklyReportRoute,
+  weeklyIssueFileRoute,
+  weeklyIssueRoute,
+  weeklyIssuesRoute,
+} from './weeklyIssues.js';
+import {
   weeklyCommandRoute,
   weeklyDropsRoute,
   weeklyFileRoute,
@@ -121,8 +126,8 @@ export type { SimContext, SimRoute } from './common.js';
  * runs, the monitoring board) or that it seeds from the recordings and changes in the session
  * (the valuation detail, the wire register, the trade tickets, the change requests, the pipeline,
  * the closings, the one-pager of a position a simulated close created, the base case of a
- * position, whose comparison is worked out here on every read, the valuation suggestions and the
- * reporting packages, which are never recorded). A literal path is listed
+ * position, whose comparison is worked out here on every read, the valuation suggestions, the
+ * reporting packages and the weekly issues, which are never recorded). A literal path is listed
  * before the parameterized path it would also match (the review queue before the document, the
  * batch commands before a version's commands, the quarter-end check before a request's commands).
  * Anything else that is not a GET is a miss.
@@ -205,7 +210,12 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   reportPackagesRoute,
   createReportPackageRoute,
   reportPackageRoute,
+  reportPackageFileRoute,
   reportPackageCommandRoute,
+  issueWeeklyReportRoute,
+  weeklyIssuesRoute,
+  weeklyIssueRoute,
+  weeklyIssueFileRoute,
   resetRoute,
 ];
 
@@ -219,20 +229,6 @@ export function findSimRoute(
     if (params !== null) return { route, params };
   }
   return undefined;
-}
-
-/** The acting user as the API reports it: the credential's recorded GET /api/v1/auth/me. */
-export function actorFor(ctx: SimContext, credential: string): SimActor | undefined {
-  const me = ctx.recordings.read(credential, '/api/v1/auth/me', principal);
-  if (me === undefined) return undefined;
-  return {
-    userId: me.userId,
-    externalId: me.externalId,
-    displayName: me.displayName,
-    roles: me.roles,
-    // The entitlements the sign-in recorded: which client lines of a deal this reader is shown.
-    clientIds: me.clientIds,
-  };
 }
 
 export interface SimCall {

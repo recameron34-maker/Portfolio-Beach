@@ -45,3 +45,57 @@
     width: 100%;
   }
 }
+
+/* Interaction timeline (Relationships.tsx): the date, the kind and who was on it with the draft
+   summary, in aligned columns like the deal's activity timeline; the text wraps under on a phone. */
+.pb-sponsors-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pb-sponsors-timeline > li {
+  display: grid;
+  grid-template-columns: 104px 72px minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--pb-space-1) var(--pb-space-3);
+  padding: var(--pb-space-3) 0;
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-sponsors-timeline > li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.pb-sponsors-timeline-date {
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--pb-muted-strong);
+  white-space: nowrap;
+}
+.pb-sponsors-timeline-kind,
+.pb-sponsors-timeline-source {
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+}
+.pb-sponsors-timeline-text > p {
+  max-width: 72ch;
+  margin: 0;
+}
+.pb-sponsors-timeline-people {
+  font-weight: 500;
+}
+.pb-sponsors-timeline-text > .pb-sponsors-timeline-summary {
+  margin: var(--pb-space-1) 0;
+}
+/* Under a list: how much of it is shown, and what M6 still owes. */
+.pb-sponsors-more,
+.pb-sponsors-later {
+  margin: var(--pb-space-3) 0 0;
+}
+@media (max-width: 760px) {
+  .pb-sponsors-timeline > li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .pb-sponsors-timeline-text {
+    grid-column: 1 / -1;
+  }
+}

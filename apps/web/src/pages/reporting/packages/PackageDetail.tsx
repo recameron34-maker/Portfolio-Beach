@@ -6,7 +6,8 @@ import { Button } from '@fluentui/react-components';
 import { ChevronRight16Regular } from '@fluentui/react-icons';
 import type { QaFindingRow, ReportPackageContent, ReportPackageDetail } from '@pb/contracts';
 import { ApiError } from '../../../api/client.js';
-import { investmentsQuery, LIST_LIMIT, meQuery } from '../../../app/queries.js';
+import { fetchPackageFile, investmentsQuery, LIST_LIMIT, meQuery } from '../../../app/queries.js';
+import { LockedSeal } from '../../../components/marks/Seal.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
 import { StepStrip } from '../../../components/StepStrip.js';
 import { ActionLogCard, ActionStatus } from '../../../components/WorkflowActions.js';
@@ -33,7 +34,9 @@ import {
   plural,
 } from '../../../lib/format.js';
 import { useActionLog } from '../../../lib/workflow.js';
+import type { ActionLog } from '../../../lib/workflow.js';
 import { reportPackageQuery } from './api.js';
+import { KeptFiles } from './KeptFiles.js';
 import { PackageActions } from './PackageActions.js';
 import {
   BASIS_WORDS,
@@ -44,9 +47,10 @@ import {
   endNavCell,
   entityWords,
   explanationRows,
+  fileVehicleName,
   findingResult,
   findingValue,
-  footnoteWords,
+  footnoteSentence,
   gainLossCell,
   gateSteps,
   generatedBy,
@@ -54,7 +58,9 @@ import {
   markCell,
   NET_NOTICE,
   NEXT_STEP_WORDS,
+  noFileWords,
   overridesOf,
+  packagePositionNames,
   positionNames,
   RESULT_WORDS,
   ruleWords,
@@ -106,9 +112,11 @@ function NotGenerated(): ReactNode {
 /**
  * The release gate (docs/18 section 5): where the package stands among the six steps, what
  * happens next and who does it, who prepared, approved and released it, and once it is approved
- * the hash its content was locked with (SEC-9.3). The commands that move it sit in the header. A
- * released package is moved by nothing; whoever may start a package is linked to the start of
- * its corrected version.
+ * the hash its content was locked with (SEC-9.3), with the seal engraved from that hash before
+ * it (decision 0031, D14: the seal's seventh placement). The seal lands still: no command of
+ * this page is the reader's own lock of a figure. The commands that move the package sit in the
+ * header. A released package is moved by nothing; whoever may start a package is linked to the
+ * start of its corrected version.
  */
 function ReleaseGateCard({
   detail,
@@ -152,11 +160,40 @@ function ReleaseGateCard({
         ]}
       />
       {detail.contentHash === null ? null : (
-        <p className="pb-pkg-hash" data-testid="package-hash">
-          <span className="pb-pkg-hash-label">Content hash (SHA-256)</span>
-          <span className="pb-key pb-pkg-hash-value">{detail.contentHash}</span>
-          <span className="pb-meta">Taken over everything this package shows, as approved.</span>
-        </p>
+        <div className="pb-pkg-sealed">
+          <LockedSeal hash={detail.contentHash} size={96} />
+          <p className="pb-pkg-hash" data-testid="package-hash">
+            <span className="pb-pkg-hash-label">Content hash (SHA-256)</span>
+            <span className="pb-key pb-pkg-hash-value">{detail.contentHash}</span>
+            <span className="pb-meta">Taken over everything this package shows, as approved.</span>
+          </p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * The files of the package's approval (decision 0031, D10): made once, when it is approved, and
+ * never changed: its workbook, and a Word document for each vehicle, named by the vehicle as the
+ * package's own content names it. Before that the card says when the file is made; for a package
+ * that can have none it says why.
+ */
+function FilesCard({ detail, log }: { detail: ReportPackageDetail; log: ActionLog }): ReactNode {
+  const none = noFileWords(detail);
+  return (
+    <Card testId="package-files">
+      <SectionHeader>Files</SectionHeader>
+      {detail.files.length === 0 ? (
+        <EmptyLine title={none.title} detail={none.detail} />
+      ) : (
+        <KeptFiles
+          ownerId={detail.id}
+          files={detail.files}
+          about={(file) => fileVehicleName(detail.content, file.vehicleRef)}
+          read={(file) => fetchPackageFile(detail.id, file)}
+          log={log}
+        />
       )}
     </Card>
   );
@@ -472,12 +509,7 @@ function FootnotesCard({
               {content.footnotes.map((note) => (
                 <tr key={`${note.ref} ${note.code}`}>
                   <PositionTh positionRef={note.ref} names={names} />
-                  <td>
-                    {footnoteWords(
-                      note.code,
-                      content.lines.find((line) => line.ref === note.ref),
-                    )}
-                  </td>
+                  <td>{footnoteSentence(content, note)}</td>
                 </tr>
               ))}
             </tbody>
@@ -651,13 +683,17 @@ function ChangeLogCard({ detail }: { detail: ReportPackageDetail }): ReactNode {
 function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
   const log = useActionLog();
   const me = useQuery(meQuery);
-  // The reader's own positions list gives each number its company; a position the reader cannot
-  // list, or a list that did not load, leaves the number alone.
+  const { content } = detail;
+  // A package generated with names shows those beside its numbers. The reader's own positions
+  // list names anything else, and every position of content stored before names; a position the
+  // reader cannot list, or a list that did not load, leaves the number alone.
   const positions = useQuery(investmentsQuery({ limit: LIST_LIMIT }));
-  const names = useMemo(() => positionNames(positions.data?.items ?? []), [positions.data]);
+  const names = useMemo(
+    () => packagePositionNames(content, positionNames(positions.data?.items ?? [])),
+    [content, positions.data],
+  );
   // The result line can take focus: a command that leaves the person no button lands there.
   const statusId = useId();
-  const { content } = detail;
   return (
     <div data-testid="package-detail">
       <PageHeader
@@ -702,6 +738,7 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
         detail={detail}
         canStart={(me.data?.roles ?? []).some((role) => START_ROLES.includes(role))}
       />
+      <FilesCard detail={detail} log={log} />
       <ChecksCard detail={detail} names={names} />
       <PositionsCard detail={detail} content={content} names={names} />
       <FootnotesCard content={content} names={names} />
@@ -715,7 +752,7 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
 
 /**
  * One reporting package (docs/04 M14): its header with the commands that move it, its release
- * gate, the checks of its latest run with what each expected and found, its positions, footnotes
+ * gate, its files, the checks of its latest run with what each expected and found, its positions, footnotes
  * and client share as stored, the tie-out explanations and the generation runs. A package of a
  * client the reader does not read answers 404 and reads as not found, so nothing says it exists.
  */

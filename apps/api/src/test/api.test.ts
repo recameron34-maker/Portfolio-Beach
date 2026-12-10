@@ -121,6 +121,16 @@ describe('Portfolio Beach API', () => {
       expect(parsed.checks.database?.ok).toBe(true);
       expect(ready.headers['x-request-id']).toBeDefined();
     });
+    it('readiness lists the report templates loaded at start, by code and version', async () => {
+      const ready = await h.http().get('/health/ready').expect(200);
+      expect(healthReady.parse(ready.body).reportTemplates).toEqual([
+        { code: 'client_quarterly_workbook', version: 1, format: 'xlsx' },
+        { code: 'weekly_workbook', version: 1, format: 'xlsx' },
+        { code: 'weekly_pdf', version: 1, format: 'pdf' },
+        { code: 'vehicle_quarterly_document', version: 1, format: 'docx' },
+        { code: 'client_summary_deck', version: 1, format: 'pptx' },
+      ]);
+    });
   });
 
   describe('authentication and problem details (docs/17 section 3)', () => {
@@ -161,7 +171,10 @@ describe('Portfolio Beach API', () => {
         .expect(400);
       const problem = problemDetails.parse(res.body);
       expect(problem.errors?.map((e) => e.path).sort()).toEqual(['(root)', 'limit']);
-      expect(JSON.stringify(problem)).not.toContain('500');
+      // The value sent is echoed nowhere; the request id is random and may hold the same digits.
+      const { request_id: requestId, ...told } = problem;
+      expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(JSON.stringify(told)).not.toContain('500');
     });
     it('answers a body that is not JSON with a fixed message, never the text that was sent (SEC-11.4)', async () => {
       const res = await h

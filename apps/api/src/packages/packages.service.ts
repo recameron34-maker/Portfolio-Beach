@@ -1,35 +1,60 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
+import type { Logger } from 'pino';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { isQuarterEnd } from '@pb/calc';
-import { canonicalJson, reportPackageContent } from '@pb/contracts';
+import { canonicalJson, reportPackageContent, reportPackageFile } from '@pb/contracts';
 import type {
   QaFindingRow,
   ReportPackageCommandBody,
+  ReportFileRefusal,
+  ReportPackageContent,
   ReportPackageCreateBody,
   ReportPackageDetail,
+  ReportPackageFile,
   ReportPackageList,
   ReportPackageRow,
   ReportPackageRun,
   ReportPackageState,
+  ReportTemplates,
 } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { buildPackageSnapshot, qaPassed, runReportQa, snapshotRequestOf } from '@pb/report-engine';
-import type { QaFinding } from '@pb/report-engine';
+import {
+  FileNotWritableError,
+  buildPackageContent,
+  fileLockOf,
+  fileRefusalOf,
+  parsePackageNotes,
+  qaPassed,
+  runReportQa,
+} from '@pb/report-engine';
+import type {
+  FileLock,
+  PackageFilesRenderer,
+  PackageFilesResult,
+  PackageNotes,
+  QaFinding,
+} from '@pb/report-engine';
 import {
   attempt,
   packageCommandRecord,
   packageStepIsInvestorRelations,
   reportingPackageMachine,
 } from '@pb/workflows';
-import { configDecimal, configInteger } from '../common/definitions.js';
+import { configDecimal, configError, configInteger } from '../common/definitions.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
-import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
+import {
+  ADAPTERS,
+  DEFINITIONS,
+  LOGGER,
+  PACKAGE_FILE_RENDERER,
+  REPORT_TEMPLATES,
+} from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
@@ -44,13 +69,22 @@ import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
  * or ran one of its generations neither overrides its failed findings nor approves it, and
  * whoever submitted it does not approve it (SEC-5.6); approval locks the content with a hash
  * (SEC-9.3); a Released package never changes, and a correction is a new version with a reason.
+ * The content names its client and its lines and carries the sentence of each note it cites,
+ * as they read when it was generated (decision 0031, D5 and D7), so the hash covers them.
  * Every command runs through reportingPackageMachine and is audited. A package of a client the
  * caller does not read is 404, and so is a step of investor relations for a client the caller is
  * not entitled to.
+ * Approval also makes the package's file (docs/18 section 18, decision 0031 D10 and D11): in the
+ * approval's own transaction the system step renders it from the stored content, the template
+ * the content names and the lock, and keeps the bytes in rpt.report_file with their SHA-256. A
+ * package that can have no file is approved all the same, and its detail says why. The file is
+ * served, to whoever reads the package and every position in it, only while its content hash
+ * and approval time are the package's; each download is audited with no content (SEC-11.4).
  */
 
 const pkg = schema.reportingPackage;
 const finding = schema.qaResult;
+const file = schema.reportFile;
 const preparer = alias(schema.appUser, 'pkg_preparer');
 const reviewer = alias(schema.appUser, 'pkg_reviewer');
 const releaser = alias(schema.appUser, 'pkg_releaser');
@@ -58,17 +92,26 @@ const overrider = alias(schema.appUser, 'qa_overrider');
 
 const ENTITY = 'rpt.package';
 const NOT_FOUND = 'Reporting package not found';
+// One answer whether the package, the file or a position in it is not the caller's (D11).
+const FILE_NOT_FOUND = 'Report file not found';
 const CLIENT_NOT_FOUND = 'Client not found';
 const EXPLANATION_NOT_HELD = 'An explanation names a position the package does not hold';
 
 interface Definitions {
   rollForwardToleranceUsd?: unknown;
   priorYearPeriodEndToleranceDays?: unknown;
-  reporting?: { weeklyMoversCount?: unknown };
+  reporting?: { weeklyMoversCount?: unknown; packageNotes?: unknown };
   [key: string]: unknown;
 }
 
 type PackageRecord = typeof pkg.$inferSelect;
+
+/** The bytes of a kept file with what the response says about them. */
+export interface KeptFile {
+  fileName: string;
+  mediaType: string;
+  bytes: Uint8Array;
+}
 
 /**
  * One generation run as rpt.package.change_log holds it: the person is the user id, and the
@@ -95,6 +138,9 @@ export class PackagesService {
     private readonly db: DbService,
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
+    @Inject(REPORT_TEMPLATES) private readonly templates: ReportTemplates,
+    @Inject(PACKAGE_FILE_RENDERER) private readonly renderFiles: PackageFilesRenderer,
+    @Inject(LOGGER) private readonly logger: Logger,
   ) {}
 
   async list(principal: Principal, requestId: string): Promise<ReportPackageList> {
@@ -107,6 +153,71 @@ export class PackagesService {
   async detail(principal: Principal, requestId: string, id: string): Promise<ReportPackageDetail> {
     requireUuid(id, NOT_FOUND);
     return this.db.run(principal, requestId, (tx) => this.loadDetail(tx, id));
+  }
+
+  /**
+   * The kept file of a package's approval, by its template code and, for a file of one vehicle,
+   * by the vehicle's place among the content's. The row is read under the caller's own
+   * row-level security, so a package of another client, or one that holds a position behind a
+   * wall the caller is outside, has no file for this request (SEC-5.2, SEC-5.3, SEC-5.5). A
+   * file of an approval the package no longer holds is not served. A file of the whole package
+   * answers only with no vehicle, and a file of one vehicle only with its own.
+   */
+  async file(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    code: string,
+    vehicleRef: string | null,
+  ): Promise<KeptFile> {
+    requireUuid(id, FILE_NOT_FOUND);
+    return this.db.run(principal, requestId, async (tx, audit) => {
+      const kept = (
+        await tx
+          .select({ row: file })
+          .from(file)
+          .innerJoin(
+            pkg,
+            and(
+              eq(pkg.id, file.packageId),
+              eq(pkg.contentHash, file.contentHash),
+              eq(pkg.approvedAt, file.lockedAt),
+            ),
+          )
+          .where(
+            and(
+              eq(file.packageId, id),
+              eq(file.code, code),
+              vehicleRef === null ? isNull(file.vehicleRef) : eq(file.vehicleRef, vehicleRef),
+            ),
+          )
+      )[0]?.row;
+      if (kept === undefined) throw new ProblemError(404, 'not-found', FILE_NOT_FOUND);
+      // Which file left the product, for whom and when: never what it holds (SEC-11.1, SEC-11.4).
+      await audit({
+        action: 'report_package.file_download',
+        entity: ENTITY,
+        entityId: id,
+        details: {
+          code: kept.code,
+          format: kept.format,
+          sha256: kept.sha256,
+          bytes: kept.byteSize,
+          // The vehicle's place among the content's, never its name.
+          ...(kept.vehicleRef === null ? {} : { vehicleRef: kept.vehicleRef }),
+        },
+      });
+      this.logger.info(
+        {
+          event: 'report_file.downloaded',
+          format: kept.format,
+          code: kept.code,
+          template_version: kept.templateVersion,
+        },
+        'report file downloaded',
+      );
+      return { fileName: kept.fileName, mediaType: kept.mediaType, bytes: kept.bytes };
+    });
   }
 
   async create(
@@ -287,17 +398,20 @@ export class PackagesService {
         const contentHash = createHash('sha256')
           .update(canonicalJson(locked.content))
           .digest('hex');
+        const approvedAt = new Date(this.adapters.clock.now());
         await this.claim(tx, locked, {
           state: result.to,
           reviewerId: principal.userId,
-          approvedAt: new Date(this.adapters.clock.now()),
+          approvedAt,
           contentHash,
         });
+        // The same transaction: a file that cannot be written leaves the package In review.
+        const files = await this.keepFiles(tx, locked, contentHash, approvedAt);
         await audit({
           action: 'report_package.approve',
           entity: ENTITY,
           entityId: id,
-          details: { state: { before: from, after: result.to }, contentHash },
+          details: { state: { before: from, after: result.to }, contentHash, files },
         });
         return this.loadDetail(tx, id);
       }
@@ -323,7 +437,179 @@ export class PackagesService {
   }
 
   /**
-   * Builds the snapshot as the caller reads the book, stores it and runs the QA rules. The
+   * The system step of an approval (docs/18 section 18): renders every file the package can
+   * have from its stored content, the templates and the lock (its workbook, then a document for
+   * each vehicle of the content), and keeps each. The renderer is handed nothing of the
+   * package's row but its version. A package that can have no file keeps none; a render that
+   * throws ends the approval. Returns what the audit event lists.
+   */
+  private async keepFiles(
+    tx: Tx,
+    locked: PackageRecord,
+    contentHash: string,
+    approvedAt: Date,
+  ): Promise<
+    { code: string; templateVersion: number; sha256: string; bytes: number; vehicleRef?: string }[]
+  > {
+    const content = reportPackageContent.parse(locked.content);
+    const started = performance.now();
+    const rendered = this.writableFiles(
+      content,
+      fileLockOf({ version: locked.version, contentHash, approvedAt: approvedAt.toISOString() }),
+    );
+    // The time of the one render step that made every file of the approval.
+    const renderMs = Math.round(performance.now() - started);
+    if ('refused' in rendered) {
+      this.logger.info(
+        { event: 'report_file.refused', reason: rendered.refused },
+        'report file not made',
+      );
+      return [];
+    }
+    const kept = rendered.map((made) => ({
+      made,
+      sha256: createHash('sha256').update(made.bytes).digest('hex'),
+    }));
+    await asSystemActor(tx, async (stx) => {
+      await stx.insert(file).values(
+        kept.map(({ made, sha256 }) => ({
+          packageId: locked.id,
+          code: made.code,
+          templateVersion: made.templateVersion,
+          format: made.format,
+          vehicleRef: made.vehicleRef,
+          fileName: made.fileName,
+          mediaType: made.mediaType,
+          byteSize: made.bytes.length,
+          sha256,
+          contentHash,
+          bytes: made.bytes,
+          lockedAt: approvedAt,
+        })),
+      );
+    });
+    for (const { made } of kept)
+      this.logger.info(
+        {
+          event: 'report_file.made',
+          format: made.format,
+          code: made.code,
+          template_version: made.templateVersion,
+          duration_ms: renderMs,
+        },
+        'report file made',
+      );
+    return kept.map(({ made, sha256 }) => ({
+      code: made.code,
+      templateVersion: made.templateVersion,
+      sha256,
+      bytes: made.bytes.length,
+      ...(made.vehicleRef === null ? {} : { vehicleRef: made.vehicleRef }),
+    }));
+  }
+
+  /**
+   * The render of an approval. A cell the workbook cannot hold, or text a document cannot keep,
+   * is a 422 that names the place and never the value, and the approval's transaction ends: the
+   * package stays In review and keeps no file.
+   */
+  private writableFiles(content: ReportPackageContent, lock: FileLock): PackageFilesResult {
+    try {
+      return this.renderFiles(content, this.templates, lock);
+    } catch (error) {
+      if (error instanceof FileNotWritableError)
+        throw new ProblemError(422, error.problem, error.message);
+      throw error;
+    }
+  }
+
+  /**
+   * The files served for a package: those of the approval it holds, by code and then by
+   * vehicle, a file of the whole package first. A file of an approval that was sent back stays
+   * in the table and is not listed. The bytes are not read.
+   */
+  private async filesOf(tx: Tx, record: PackageRecord): Promise<ReportPackageFile[]> {
+    if (record.contentHash === null || record.approvedAt === null) return [];
+    const rows = await tx
+      .select({
+        code: file.code,
+        templateVersion: file.templateVersion,
+        format: file.format,
+        vehicleRef: file.vehicleRef,
+        fileName: file.fileName,
+        mediaType: file.mediaType,
+        byteSize: file.byteSize,
+        sha256: file.sha256,
+      })
+      .from(file)
+      .where(
+        and(
+          eq(file.packageId, record.id),
+          eq(file.contentHash, record.contentHash),
+          eq(file.lockedAt, record.approvedAt),
+        ),
+      )
+      // Codes by their bytes, as the static preview sorts them, whatever the database's collation;
+      // a vehicle's place is a count: the tenth follows the ninth.
+      .orderBy(sql`${file.code} collate "C" asc`, sql`${file.vehicleRef}::integer asc nulls first`);
+    return rows.map(({ byteSize, format, ...row }) => ({
+      ...row,
+      format: reportPackageFile.shape.format.parse(format),
+      // The template's title as config holds it; its code once that version has left config.
+      title:
+        this.templates.templates.find(
+          (t) => t.code === row.code && t.version === row.templateVersion,
+        )?.title ?? row.code,
+      bytes: byteSize,
+    }));
+  }
+
+  /**
+   * Why a package has no file, or null when it has one or may still get one. Before approval
+   * the reason is what the content and the templates tell without a render. After it, with no
+   * file kept, the renderer is asked again with the approval's own lock, so the size is told
+   * too; the renderer is pure, so while the templates stand the answer is the approval's. A read
+   * never fails on a render: what a later template cannot hold tells no reason.
+   */
+  private fileRefusalFor(
+    record: PackageRecord,
+    content: ReportPackageContent | null,
+    files: readonly ReportPackageFile[],
+  ): ReportFileRefusal | null {
+    if (content === null || files.length > 0) return null;
+    const early = fileRefusalOf(content, this.templates);
+    if (early !== null || record.contentHash === null || record.approvedAt === null) return early;
+    try {
+      const again = this.renderFiles(
+        content,
+        this.templates,
+        fileLockOf({
+          version: record.version,
+          contentHash: record.contentHash,
+          approvedAt: record.approvedAt.toISOString(),
+        }),
+      );
+      return 'refused' in again ? again.refused : null;
+    } catch (error) {
+      if (error instanceof FileNotWritableError) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * The sentence of each note a package may cite (`reporting.packageNotes`, decision 0031 D7),
+   * read when a package is generated. A block that cannot be read is a 500 naming the key.
+   */
+  private packageNotes(): PackageNotes {
+    try {
+      return parsePackageNotes(this.definitions.reporting?.packageNotes);
+    } catch {
+      throw configError('reporting.packageNotes');
+    }
+  }
+
+  /**
+   * Builds the content as the caller reads the book, stores it and runs the QA rules. The
    * findings and the QA outcome are the system step's (docs/18 section 5: qaPass and qaFail are
    * the service's commands), so no person states whether a package passed.
    */
@@ -347,7 +633,17 @@ export class PackagesService {
       this.definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',
     );
+    const notes = this.packageNotes();
     const kept = { ...(locked.tieOutExplanations as Record<string, string>), ...explanations };
+
+    // The client's name as the record holds it today: the content keeps it from here on.
+    const client = (
+      await tx
+        .select({ name: schema.client.name })
+        .from(schema.client)
+        .where(eq(schema.client.id, locked.clientId))
+    )[0];
+    if (client === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
 
     // The client's share of each vehicle it is committed to, and the positions of those vehicles.
     const commitments = await tx
@@ -381,12 +677,13 @@ export class PackagesService {
         ),
       );
 
-    // What the record says becomes the request by the one rule the static preview also runs
+    // What the record says becomes the content by the one rule the static preview also runs
     // (@pb/report-engine): Locked marks only, each for the quarter it reports for, flows to the
-    // as-of date, the shares on record.
-    const snapshot = buildPackageSnapshot(
-      snapshotRequestOf({
+    // as-of date, the shares on record, and the names and the note sentences as they read now.
+    const snapshot = buildPackageContent(
+      {
         clientRef: locked.clientId,
+        clientName: client.name,
         periodEnd: locked.periodEnd,
         asOf: locked.asOf,
         label: locked.label,
@@ -398,6 +695,9 @@ export class PackagesService {
         positions: loaded.map((p) => ({
           ref: p.row.investmentNumber,
           vehicleRef: p.row.vehicleId,
+          companyName: p.row.companyName,
+          vehicleName: p.row.vehicleName,
+          sponsorName: p.row.sponsorName,
           entryDate: p.row.entryDate,
           exitDate: p.row.exitDate,
           valuations: p.valuations,
@@ -414,7 +714,8 @@ export class PackagesService {
         explanations: kept,
         moversCount,
         toleranceDays,
-      }),
+      },
+      { notes, templates: this.templates },
     );
     // An explanation is for a position of this package. One for any other number is refused
     // before anything is written, so nothing is kept for a position the package does not hold.
@@ -610,6 +911,7 @@ export class PackagesService {
             },
     }));
     const content = record.content === null ? null : reportPackageContent.parse(record.content);
+    const files = await this.filesOf(tx, record);
     return {
       ...row,
       correctionReason: record.correctionReason,
@@ -619,6 +921,8 @@ export class PackagesService {
       findings,
       tieOutExplanations: record.tieOutExplanations as Record<string, string>,
       changeLog: await this.changeLogOf(tx, record),
+      files,
+      fileRefusal: this.fileRefusalFor(record, content, files),
     };
   }
 

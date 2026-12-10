@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WORKBOOK_MEDIA_TYPE } from './route.js';
 import * as s from './schemas.js';
 
 /*
@@ -78,8 +79,38 @@ export const reportPackageContent = z.object({
       explanations: z.record(z.string(), z.string()),
     })
     .nullable(),
+  /**
+   * From version 2 (decision 0031, D5) the content carries every word a file prints, written at
+   * generation and never read from a live record after: the names below and the sentences of
+   * the notes the package cites. Content stored before that has none of the three and is
+   * version 1 (contentVersionOf); it is read as it is, never rewritten.
+   */
+  contentVersion: z.literal(2).optional(),
+  names: z
+    .object({
+      client: z.string(),
+      /** By position number: the company, the vehicle that holds the position and the sponsor. */
+      lines: z.record(
+        z.string(),
+        z.object({ company: z.string(), vehicle: z.string(), sponsor: z.string() }),
+      ),
+    })
+    .optional(),
+  /** One sentence per code; the stale footnote's keeps its mark date placeholder. */
+  notes: z.array(z.object({ code: z.string(), text: z.string() })).optional(),
+  /**
+   * The template the package's file is made from, by code and version (decision 0031, D6),
+   * chosen at generation: the highest version that serves the basis. Null when none does (a net
+   * package); absent on content generated before templates, which names none either.
+   */
+  template: z.object({ code: z.string(), version: z.number().int() }).nullable().optional(),
 });
 export type ReportPackageContent = z.infer<typeof reportPackageContent>;
+
+/** The version of a stored content: 1 when it names none (content from before names and notes). */
+export function contentVersionOf(content: Pick<ReportPackageContent, 'contentVersion'>): 1 | 2 {
+  return content.contentVersion ?? 1;
+}
 
 /** One finding of one QA run; `override` is set when an approver overrode a finding that failed. */
 export const qaFindingRow = z.object({
@@ -139,6 +170,51 @@ export const reportPackageRun = z.object({
 });
 export type ReportPackageRun = z.infer<typeof reportPackageRun>;
 
+/**
+ * Why a package has no file (docs/18 section 18): its basis is one no template serves, its
+ * content was stored before names and notes, the file is over the size limit of config, or the
+ * content names no template the templates file holds. The codes are the renderer's own.
+ */
+export const reportFileRefusal = z.enum([
+  'net_basis',
+  'content_before_files',
+  'too_large',
+  'template_missing',
+]);
+export type ReportFileRefusal = z.infer<typeof reportFileRefusal>;
+
+/**
+ * The vehicle a file of one vehicle is for: its place among the vehicles of the package's
+ * content, from 1 in the order the content's lines first name each, as digits. A place and
+ * never a name: a vehicle held for one client alone may be named after that client.
+ */
+export const reportFileVehicleRef = z.string().regex(/^[1-9][0-9]*$/);
+
+/**
+ * One kept file of a package (rpt.report_file, decision 0031 D10): made at the approval, from
+ * one template version, and never changed. The bytes come from the file route; the template's
+ * code is the last part of that route's path, and a file of one vehicle is asked for with its
+ * `vehicleRef` in the query. A file of the whole package (the workbook) has no vehicle.
+ */
+export const reportPackageFile = s.reportFile.extend({
+  vehicleRef: reportFileVehicleRef.nullable(),
+});
+export type ReportPackageFile = z.infer<typeof reportPackageFile>;
+
+/** The query of a package's file route: the vehicle of a file made for one, and nothing for a file of the whole package. */
+export const reportPackageFileQuery = z
+  .object({ vehicle: reportFileVehicleRef.optional() })
+  .strict();
+export type ReportPackageFileQuery = z.infer<typeof reportPackageFileQuery>;
+
+/**
+ * The body of a file route: the kept bytes, as they were made. A workbook or a Word document on
+ * a package's route, a workbook or a PDF on a weekly issue's: each route names its media types.
+ */
+export const reportFileBytes = z
+  .instanceof(Uint8Array)
+  .meta({ contentMediaType: WORKBOOK_MEDIA_TYPE });
+
 export const reportPackageDetail = reportPackageRow.extend({
   correctionReason: z.string().nullable(),
   /** SHA-256 of the approved content, hex. */
@@ -150,6 +226,10 @@ export const reportPackageDetail = reportPackageRow.extend({
   tieOutExplanations: z.record(z.string(), z.string()),
   /** The generation runs, in run order. */
   changeLog: z.array(reportPackageRun),
+  /** The files of the package's approval, by code and then by vehicle; none before it is Approved. */
+  files: z.array(reportPackageFile),
+  /** Why the package has no file and can have none as it stands; null when it has or may have one. */
+  fileRefusal: reportFileRefusal.nullable(),
 });
 export type ReportPackageDetail = z.infer<typeof reportPackageDetail>;
 

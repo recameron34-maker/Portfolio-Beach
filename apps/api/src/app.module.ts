@@ -3,6 +3,7 @@ import type { DynamicModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AnalyticsController } from './analytics/analytics.controller.js';
 import { AnalyticsService } from './analytics/analytics.service.js';
+import { PacingService } from './analytics/pacing.service.js';
 import { AuditController } from './audit/audit.controller.js';
 import { AuditService } from './audit/audit.service.js';
 import { AuthController } from './auth/auth.controller.js';
@@ -25,12 +26,16 @@ import {
   DILIGENCE_TEMPLATES,
   LOOKTHROUGH_MAPPING,
   OPS_DROP_TEMPLATES,
+  PACING_CONFIG,
   ADAPTERS,
   CONFIG,
   DB_HANDLE,
   DEFINITIONS,
   LOGGER,
   MOCK_USERS,
+  PACKAGE_FILE_RENDERER,
+  WEEKLY_FILE_RENDERER,
+  REPORT_TEMPLATES,
 } from './common/tokens.js';
 import type { Runtime } from './composition.js';
 import { DataController } from './data/data.controller.js';
@@ -70,6 +75,9 @@ import { PackagesService } from './packages/packages.service.js';
 import { ReportsController } from './reports/reports.controller.js';
 import { ReportsService } from './reports/reports.service.js';
 import { SponsorsController } from './sponsors/sponsors.controller.js';
+import { CaptureService } from './relationships/capture.service.js';
+import { RelationshipsController } from './relationships/relationships.controller.js';
+import { RelationshipsService } from './relationships/relationships.service.js';
 import { SponsorsService } from './sponsors/sponsors.service.js';
 import { SuggestionDerivationService } from './suggestions/derivation.service.js';
 import { SuggestionsController } from './suggestions/suggestions.controller.js';
@@ -93,6 +101,7 @@ export const CONTROLLERS = [
   UnderwritingController,
   VehiclesController,
   SponsorsController,
+  RelationshipsController,
   ValuationsController,
   SuggestionsController,
   CapitalController,
@@ -132,6 +141,10 @@ export class AppModule implements NestModule {
         { provide: OPS_DROP_TEMPLATES, useValue: runtime.opsDropTemplates },
         { provide: CLOSING_CHECKLIST, useValue: runtime.closingChecklist },
         { provide: DILIGENCE_TEMPLATES, useValue: runtime.diligenceTemplates },
+        { provide: PACING_CONFIG, useValue: runtime.pacing },
+        { provide: REPORT_TEMPLATES, useValue: runtime.reportTemplates },
+        { provide: PACKAGE_FILE_RENDERER, useValue: runtime.packageFileRenderer },
+        { provide: WEEKLY_FILE_RENDERER, useValue: runtime.weeklyFileRenderer },
         { provide: EXTRACTION_SCHEMAS, useValue: runtime.extractionSchemas },
         { provide: HIGHLIGHT_STYLE, useValue: loadHighlightStyle(runtime.config.PB_CONFIG_DIR) },
         { provide: FIELD_CIPHER, useValue: runtime.fieldCipher },
@@ -142,6 +155,8 @@ export class AppModule implements NestModule {
         UnderwritingService,
         VehiclesService,
         SponsorsService,
+        CaptureService,
+        RelationshipsService,
         ValuationsService,
         ValuationWorkflowService,
         SuggestionDerivationService,
@@ -150,6 +165,7 @@ export class AppModule implements NestModule {
         WiresService,
         ChangeRequestsService,
         AnalyticsService,
+        PacingService,
         ReportsService,
         PackagesService,
         AuditService,

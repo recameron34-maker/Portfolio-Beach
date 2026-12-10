@@ -1,0 +1,536 @@
+{
+  "template": "weekly_pdf.v1",
+  "page": {
+    "width": 792,
+    "height": 612
+  },
+  "top": 554,
+  "foot": {
+    "x": 36,
+    "right": 756,
+    "y": 36,
+    "font": "Helvetica",
+    "size": 7
+  },
+  "sections": [
+    {
+      "name": "Summary",
+      "heading": {
+        "x": 36,
+        "font": "Helvetica-Bold",
+        "size": 16
+      },
+      "fixed": [
+        {
+          "x": 36,
+          "under": 20,
+          "font": "Helvetica-Bold",
+          "size": 8
+        },
+        {
+          "x": 169.44,
+          "under": 20,
+          "font": "Helvetica",
+          "size": 8
+        },
+        {
+          "x": 36,
+          "under": 32,
+          "font": "Helvetica-Bold",
+          "size": 8
+        },
+        {
+          "x": 169.44,
+          "under": 32,
+          "font": "Helvetica",
+          "size": 8
+        },
+        {
+          "x": 36,
+          "under": 44,
+          "font": "Helvetica-Bold",
+          "size": 8
+        },
+        {
+          "x": 169.44,
+          "under": 44,
+          "font": "Helvetica",
+          "size": 8
+        },
+        {
+          "x": 36,
+          "under": 56,
+          "font": "Helvetica-Bold",
+          "size": 8
+        },
+        {
+          "x": 169.44,
+          "under": 56,
+          "font": "Helvetica",
+          "size": 8
+        },
+        {
+          "x": 36,
+          "under": 68,
+          "font": "Helvetica-Bold",
+          "size": 8
+        },
+        {
+          "x": 169.44,
+          "under": 68,
+          "font": "Helvetica",
+          "size": 8
+        },
+        {
+          "x": 36,
+          "under": 88,
+          "font": "Helvetica-Bold",
+          "size": 8
+        },
+        {
+          "x": 169.44,
+          "under": 88,
+          "font": "Helvetica",
+          "size": 8
+        },
+        {
+          "x": 36,
+          "under": 100,
+          "font": "Helvetica-Bold",
+          "size": 8
+        },
+        {
+          "x": 169.44,
+          "under": 100,
+          "font": "Helvetica",
+          "size": 8
+        },
+        {
+          "x": 36,
+          "under": 112,
+          "font": "Helvetica-Bold",
+          "size": 8
+        },
+        {
+          "x": 169.44,
+          "under": 112,
+          "font": "Helvetica",
+          "size": 8
+        },
+        {
+          "x": 36,
+          "under": 132,
+          "font": "Helvetica-Oblique",
+          "size": 8
+        }
+      ],
+      "table": null
+    },
+    {
+      "name": "Totals",
+      "heading": {
+        "x": 36,
+        "font": "Helvetica-Bold",
+        "size": 11
+      },
+      "fixed": [],
+      "table": {
+        "under": 14,
+        "columns": [
+          {
+            "label": "Active investments",
+            "x": 46.05,
+            "right": 118.96,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Invested (USD)",
+            "x": 142.13,
+            "right": 199.02,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Distributions (USD)",
+            "x": 218.66,
+            "right": 292.43,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "NAV (USD)",
+            "x": 331.17,
+            "right": 372.5,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "DPI (x)",
+            "x": 413.88,
+            "right": 439.22,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "RVPI (x)",
+            "x": 475.26,
+            "right": 505.94,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "TVPI (x)",
+            "x": 542.87,
+            "right": 572.66,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Gross MOIC (x)",
+            "x": 590.04,
+            "right": 648.27,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Gross IRR",
+            "x": 684.77,
+            "right": 723.89,
+            "font": "Helvetica-Bold",
+            "size": 8
+          }
+        ]
+      }
+    },
+    {
+      "name": "Vehicles",
+      "heading": {
+        "x": 36,
+        "font": "Helvetica-Bold",
+        "size": 11
+      },
+      "fixed": [],
+      "table": {
+        "under": 14,
+        "columns": [
+          {
+            "label": "Vehicle",
+            "x": 36,
+            "right": 64.02,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Positions",
+            "x": 314.25,
+            "right": 350.26,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Invested (USD)",
+            "x": 373.42,
+            "right": 430.32,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Distributions (USD)",
+            "x": 449.95,
+            "right": 523.73,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "NAV (USD)",
+            "x": 562.46,
+            "right": 603.79,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Gross MOIC (x)",
+            "x": 621.18,
+            "right": 679.41,
+            "font": "Helvetica-Bold",
+            "size": 8
+          }
+        ]
+      }
+    },
+    {
+      "name": "Movers",
+      "heading": {
+        "x": 36,
+        "font": "Helvetica-Bold",
+        "size": 11
+      },
+      "fixed": [],
+      "table": {
+        "under": 14,
+        "columns": [
+          {
+            "label": "Investment number",
+            "x": 36,
+            "right": 109.79,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Company",
+            "x": 124.96,
+            "right": 161.41,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Mark period end",
+            "x": 329.57,
+            "right": 391.36,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Prior fair value (USD)",
+            "x": 425.47,
+            "right": 505.94,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Fair value (USD)",
+            "x": 524.21,
+            "right": 586,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Change",
+            "x": 636.73,
+            "right": 666.06,
+            "font": "Helvetica-Bold",
+            "size": 8
+          }
+        ]
+      }
+    },
+    {
+      "name": "Stale valuations",
+      "heading": {
+        "x": 36,
+        "font": "Helvetica-Bold",
+        "size": 11
+      },
+      "fixed": [],
+      "table": {
+        "under": 14,
+        "columns": [
+          {
+            "label": "Investment number",
+            "x": 36,
+            "right": 109.79,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Company",
+            "x": 124.96,
+            "right": 161.41,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Latest locked period end",
+            "x": 302.88,
+            "right": 397.13,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Note",
+            "x": 418.53,
+            "right": 436.3,
+            "font": "Helvetica-Bold",
+            "size": 8
+          }
+        ]
+      }
+    },
+    {
+      "name": "Capital activity",
+      "heading": {
+        "x": 36,
+        "font": "Helvetica-Bold",
+        "size": 11
+      },
+      "fixed": [],
+      "table": {
+        "under": 14,
+        "columns": [
+          {
+            "label": "Type",
+            "x": 36,
+            "right": 54.67,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "State",
+            "x": 93.82,
+            "right": 113.38,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Vehicle",
+            "x": 142.75,
+            "right": 170.77,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Investment",
+            "x": 231.71,
+            "right": 273.94,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Company",
+            "x": 289.54,
+            "right": 325.98,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Sponsor fund",
+            "x": 369.6,
+            "right": 421.6,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Issue date",
+            "x": 440.77,
+            "right": 479.9,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Due date",
+            "x": 498.59,
+            "right": 532.38,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Amount",
+            "x": 595.82,
+            "right": 626.03,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Currency",
+            "x": 632.03,
+            "right": 667.15,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Settled to date",
+            "x": 691.01,
+            "right": 746.13,
+            "font": "Helvetica-Bold",
+            "size": 8
+          }
+        ]
+      }
+    },
+    {
+      "name": "Positions",
+      "heading": {
+        "x": 36,
+        "font": "Helvetica-Bold",
+        "size": 11
+      },
+      "fixed": [],
+      "table": {
+        "under": 14,
+        "columns": [
+          {
+            "label": "Investment number",
+            "x": 36,
+            "right": 109.79,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Company",
+            "x": 124.96,
+            "right": 161.41,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Vehicle",
+            "x": 347.36,
+            "right": 375.38,
+            "font": "Helvetica-Bold",
+            "size": 8
+          },
+          {
+            "label": "Held on the as-of date",
+            "x": 614.24,
+            "right": 697.81,
+            "font": "Helvetica-Bold",
+            "size": 8
+          }
+        ]
+      }
+    },
+    {
+      "name": "Commentary",
+      "heading": {
+        "x": 36,
+        "font": "Helvetica-Bold",
+        "size": 11
+      },
+      "fixed": [],
+      "table": {
+        "under": 14,
+        "columns": [
+          {
+            "label": "Commentary",
+            "x": 36,
+            "right": 84.9,
+            "font": "Helvetica-Bold",
+            "size": 8
+          }
+        ]
+      }
+    },
+    {
+      "name": "Notes",
+      "heading": {
+        "x": 36,
+        "font": "Helvetica-Bold",
+        "size": 11
+      },
+      "fixed": [],
+      "table": {
+        "under": 14,
+        "columns": [
+          {
+            "label": "Note",
+            "x": 36,
+            "right": 53.78,
+            "font": "Helvetica-Bold",
+            "size": 8
+          }
+        ]
+      }
+    }
+  ]
+}

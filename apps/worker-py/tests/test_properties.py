@@ -7,7 +7,7 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from calc_check import attribution, bridge, credit, fund, marks, multiples, rollup
+from calc_check import attribution, bridge, credit, fund, marks, multiples, pacing, rollup
 from calc_check import suggestion as sg
 from calc_check import underwriting as uw
 from calc_check.irr import Flow, npv, xirr
@@ -1314,3 +1314,122 @@ def test_net_of_cash_a_still_quarter_is_the_plain_change_and_cash_alone_is_no_ga
         }
     )
     assert Fraction(flat["gainLoss"]) == 0 and Fraction(flat["change"]) == 0
+
+
+# ---- Pacing and exposure targets (docs/08 section 14) ----
+
+
+@st.composite
+def pacing_commitments(draw: st.DrawFn) -> list[dict[str, Any]]:
+    return [
+        {
+            "vintage": draw(st.one_of(st.none(), st.integers(2010, 2016))),
+            "amount": str(draw(cents(0, 90_000_000))),
+            "currency": draw(st.sampled_from(["USD", "USD", "USD", "EUR"])),
+        }
+        for _ in range(draw(st.integers(0, 8)))
+    ]
+
+
+@st.composite
+def exposure_lines(draw: st.DrawFn) -> list[dict[str, Any]]:
+    amounts = draw(st.lists(st.one_of(st.none(), cents(0, 900_000_000)), max_size=9))
+    return [
+        {"key": f"bucket.{n}", "amount": None if amount is None else str(amount)}
+        for n, amount in enumerate(amounts)
+    ]
+
+
+@st.composite
+def exposure_ranges(draw: st.DrawFn) -> dict[str, dict[str, str | None]]:
+    ranges: dict[str, dict[str, str | None]] = {}
+    for n in draw(st.sets(st.integers(0, 11))):
+        low, high = sorted(draw(st.tuples(st.integers(0, 10_000), st.integers(0, 10_000))))
+        which = draw(st.sampled_from(["both", "low", "high"]))
+        ranges[f"bucket.{n}"] = {
+            "low": None if which == "high" else str(Decimal(low) / Decimal(10_000)),
+            "high": None if which == "low" else str(Decimal(high) / Decimal(10_000)),
+        }
+    return ranges
+
+
+@given(pacing_commitments())
+def test_a_plan_of_zero_is_not_calculable_and_the_difference_still_stands(
+    commitments: list[dict[str, Any]],
+) -> None:
+    answer = pacing.pacing_by_vintage(
+        {
+            "currency": "USD",
+            "commitments": commitments,
+            "plan": {"currency": "USD", "years": {"2012": "0", "2014": "0.00"}},
+        }
+    )
+    for year in answer["years"]:
+        if year["year"] in (2012, 2014):
+            assert year["shareOfPlan"] is None and year["reason"] == "zero_plan"
+            assert year["planned"] == 0 and year["difference"] == year["committed"]
+    total = answer["total"]
+    assert total["plannedYears"] == 2 and total["shareOfPlan"] is None
+    assert total["reason"] == "zero_plan" and total["difference"] == total["committed"]
+
+
+@given(pacing_commitments(), st.randoms(use_true_random=False))
+def test_pacing_does_not_depend_on_the_order_it_is_given_in(
+    commitments: list[dict[str, Any]], rng: Any
+) -> None:
+    years = {"2011": "30000000.00", "2013": "0", "2015": "12500000.50", "2019": "1.00"}
+    asked = {
+        "currency": "USD",
+        "commitments": commitments,
+        "plan": {"currency": "USD", "years": years},
+    }
+    shuffled = list(commitments)
+    rng.shuffle(shuffled)
+    keys = list(years)
+    rng.shuffle(keys)
+    turned = {
+        "currency": "USD",
+        "commitments": shuffled,
+        "plan": {"currency": "USD", "years": {key: years[key] for key in keys}},
+    }
+    first = pacing.pacing_by_vintage(asked)
+    assert pacing.pacing_by_vintage(turned) == first
+    # Nothing is lost or counted twice: the years add up to every placed commitment.
+    placed = sum(
+        (
+            Fraction(c["amount"])
+            for c in commitments
+            if c["currency"] == "USD" and c["vintage"] is not None
+        ),
+        Fraction(0),
+    )
+    assert sum((Fraction(y["committed"]) for y in first["years"]), Fraction(0)) == placed
+    assert Fraction(first["committedAllYears"]) == placed
+
+
+@given(exposure_lines(), exposure_ranges(), st.randoms(use_true_random=False))
+def test_shares_of_one_base_sum_to_one_whatever_the_order(
+    lines: list[dict[str, Any]], ranges: dict[str, dict[str, str | None]], rng: Any
+) -> None:
+    answer = pacing.exposure_against_ranges(lines, ranges)
+    shuffled = list(lines)
+    rng.shuffle(shuffled)
+    keys = list(ranges)
+    rng.shuffle(keys)
+    assert pacing.exposure_against_ranges(shuffled, {k: ranges[k] for k in keys}) == answer
+    shares = [Fraction(line["share"]) for line in answer["lines"] if line["share"] is not None]
+    if not any(line["amount"] is not None and Fraction(line["amount"]) > 0 for line in lines):
+        assert shares == []
+        return
+    # Each share is rounded half up to ten places, so each is at most half a place out.
+    assert abs(sum(shares, Fraction(0)) - 1) <= Fraction(5, 10**11) * len(shares)
+    outside = 0
+    for line in answer["lines"]:
+        if line["status"] is None:
+            continue
+        share = Fraction(line["share"])
+        below = line["low"] is not None and share < Fraction(line["low"])
+        above = line["high"] is not None and share > Fraction(line["high"])
+        assert line["status"] == ("below" if below else "above" if above else "within")
+        outside += below or above
+    assert answer["outOfRange"] == outside

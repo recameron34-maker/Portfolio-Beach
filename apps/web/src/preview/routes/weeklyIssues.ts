@@ -1,0 +1,348 @@
+import { canonicalJson, commitmentList, weeklyIssueBody, weeklyReport } from '@pb/contracts';
+import type { WeeklyIssueDetail, WeeklyIssueList, WeeklyIssueSummary } from '@pb/contracts';
+import {
+  FileNotWritableError,
+  buildWeeklyIssueContent,
+  issueLockOf,
+  parseWeeklyNotes,
+  parseWeeklyWords,
+  positionsHeld,
+  weeklyFileRenderer,
+  weeklyReportOf,
+  weeklyTemplatesOf,
+} from '@pb/report-engine';
+import type { WeeklyContentSettings, WeeklyFileRenderer } from '@pb/report-engine';
+import definitions from '../../../../../config/definitions.json';
+import { attempt, weeklyIssueMachine } from '@pb/workflows';
+import { sha256Hex, subtleCrypto } from '../hash.js';
+import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
+import type { SimReportFile, SimWeeklyIssue } from '../state.js';
+import { actorFor, canOpen, defineSimRoute, noBook, recordActivity } from './common.js';
+import type { SimContext } from './common.js';
+import { previewRenderSettings, previewReportTemplates } from './reportPackages.js';
+
+/**
+ * The weekly issue (docs/04 M12, docs/18 section 23, decision 0031 D29) simulated in the
+ * browser, the way apps/api/src/reports/reports.service.ts serves it. The report an issuer
+ * reads here is their own recorded GET /api/v1/reports/weekly, which the API assembled for
+ * them; an issue freezes that recording through the engine's content builder, hashes the
+ * canonical JSON of the contracts and goes through the machine, so content, hash and refusals
+ * are the API's. The count on record is the book's, which is the system actor's view. Nothing
+ * is recorded: an issue lives in the session. A reader who cannot open every position an issue
+ * lists gets 404, by the rule the other simulated routes ask a wall with (canOpen). The files of
+ * an issue are rendered when it is issued by the engine's renderer, with the templates and the
+ * settings the simulated packages use, so the bytes are the ones the API keeps for the same
+ * content and lock; they are held in the page's memory and gone with the session. The area opens
+ * on one issue the simulation makes itself, through the issuing route, so the files of an issue
+ * can be read before anyone issues (the end of this file).
+ */
+
+const LIVE = '/api/v1/reports/weekly';
+const COMMITMENTS = '/api/v1/commitments';
+const NOT_FOUND = 'Issued report not found';
+const FILE_NOT_FOUND = 'Report file not found';
+
+let settingsCache: WeeklyContentSettings | null = null;
+/**
+ * What an issue reads beside the report, from the blocks the API reads: the sentence of each
+ * note its files print (`reporting.weeklyNotes`) and the word that stands for an IRR that is
+ * not meaningful (`irr.displayShortPeriodAs`). A missing or malformed key throws, naming it; no
+ * default stands in for it.
+ */
+export function previewWeeklySettings(): WeeklyContentSettings {
+  const config = definitions as {
+    irr?: { displayShortPeriodAs?: unknown };
+    reporting?: { weeklyNotes?: unknown };
+  };
+  settingsCache ??= {
+    notes: parseWeeklyNotes(config.reporting?.weeklyNotes),
+    words: parseWeeklyWords(config.irr?.displayShortPeriodAs),
+  };
+  return settingsCache;
+}
+
+let rendererCache: WeeklyFileRenderer | null = null;
+/** The renderer as the API makes it at start (apps/api/src/composition.ts). */
+function previewWeeklyFileRenderer(): WeeklyFileRenderer {
+  rendererCache ??= weeklyFileRenderer(previewRenderSettings());
+  return rendererCache;
+}
+
+/**
+ * The system step of an issue as the API takes it (reports.service.ts, keepFiles): one file for
+ * each weekly template at its highest version, from the content, that template and the lock.
+ * A file over the size limit is not kept and the issue stands without it.
+ */
+async function renderFiles(sim: Omit<SimWeeklyIssue, 'files'>): Promise<SimReportFile[]> {
+  const lock = issueLockOf(sim);
+  const files: SimReportFile[] = [];
+  for (const template of weeklyTemplatesOf(previewReportTemplates())) {
+    const rendered = previewWeeklyFileRenderer()(sim.content, template, lock);
+    if ('refused' in rendered) continue;
+    files.push({
+      code: template.code,
+      templateVersion: template.version,
+      format: template.format,
+      title: template.title,
+      fileName: rendered.fileName,
+      mediaType: rendered.mediaType,
+      bytes: rendered.bytes.length,
+      sha256: await sha256Hex(rendered.bytes),
+      body: rendered.bytes,
+    });
+  }
+  return files;
+}
+
+const summaryOf = (sim: SimWeeklyIssue): WeeklyIssueSummary => ({
+  id: sim.id,
+  asOf: sim.asOf,
+  periodEnd: sim.periodEnd,
+  version: sim.version,
+  contentHash: sim.contentHash,
+  positionsHeld: sim.positionsHeld,
+  positionsOnRecord: sim.positionsOnRecord,
+  issuedBy: sim.issuedBy,
+  issuedAt: sim.issuedAt,
+  // The files as the API lists them: never their bytes.
+  files: sim.files.map(({ body: _body, ...listed }) => listed),
+});
+
+const detailOf = (sim: SimWeeklyIssue): WeeklyIssueDetail => ({
+  ...summaryOf(sim),
+  report: weeklyReportOf(sim.content),
+});
+
+/**
+ * Whether the credential reads the issue (the select policy of rpt.weekly_issue): every
+ * position it lists (pb.content_lines_visible) and every commitment a notice in it is read
+ * through (pb.content_commitments_visible), so a client's separate account stays its client's
+ * (SEC-5.2, SEC-5.4). A commitment is the reader's when their own recorded list of commitments
+ * holds it, which the API answered under their row-level security. A number the book does not
+ * know, or a commitment no recording of the reader holds, is not readable.
+ */
+function issueVisible(ctx: SimContext, credential: string, sim: SimWeeklyIssue): boolean {
+  const idOf = new Map<string, string>();
+  for (const inv of ctx.book?.investments ?? []) idOf.set(inv.investmentNumber, inv.id);
+  const lines = sim.content.lines.every((line) => {
+    const id = idOf.get(line.ref);
+    return id !== undefined && canOpen(ctx, credential, id);
+  });
+  if (!lines || sim.content.commitments.length === 0) return lines;
+  const read = new Set(
+    ctx.recordings.read(credential, COMMITMENTS, commitmentList)?.items.map((c) => c.id),
+  );
+  return sim.content.commitments.every((id) => read.has(id));
+}
+
+/** POST /api/v1/reports/weekly/issues: operations issue the report they read. */
+export const issueWeeklyReportRoute = defineSimRoute({
+  method: 'POST',
+  path: '/api/v1/reports/weekly/issues',
+  what: 'body',
+  body: weeklyIssueBody,
+  idempotent: true,
+  handle: async (req, ctx) => {
+    await openWeekly(ctx);
+    const instance = req.url.pathname;
+    const step = attempt(weeklyIssueMachine, 'NotIssued', 'issue', {
+      actorId: req.actor.userId,
+      actorRoles: req.actor.roles,
+      record: {},
+    });
+    if (!step.ok) return workflowProblem(step, { instance, simulated: true });
+    const book = ctx.book;
+    const report = ctx.recordings.read(req.credential, LIVE, weeklyReport);
+    if (book === null || report === undefined) return noBook(instance);
+    const asOf = req.body.asOf ?? report.asOf;
+    if (asOf !== report.asOf)
+      return problem(
+        422,
+        'workflow-precondition',
+        `The preview holds the weekly report of ${report.asOf} only, so only that date can be issued here.`,
+        { instance, simulated: true },
+      );
+    const content = buildWeeklyIssueContent(report, previewWeeklySettings());
+    const contentHash = await sha256Hex(canonicalJson(content));
+    const issues = [...ctx.state.weeklyIssues.values()].filter((i) => i.asOf === asOf);
+    const issuedRow = {
+      id: ctx.env.newId(),
+      asOf,
+      periodEnd: report.periodEnd,
+      // Counted over every issue of the date, read or not, as the system actor counts them.
+      version: Math.max(0, ...issues.map((i) => i.version)) + 1,
+      contentHash,
+      positionsHeld: positionsHeld(content),
+      // The book is the system actor's view: every position held on the date, walled or not.
+      positionsOnRecord: book.investments.filter(
+        (i) => i.entryDate <= asOf && (i.exitDate === null || i.exitDate > asOf),
+      ).length,
+      issuedBy: req.actor.displayName,
+      issuedAt: ctx.env.now(),
+      content,
+    };
+    let files: SimReportFile[];
+    try {
+      files = await renderFiles(issuedRow);
+    } catch (error) {
+      // As the API: a cell the workbook cannot hold is a 422 naming the cell, never its value.
+      if (error instanceof FileNotWritableError)
+        return problem(422, error.problem, error.message, { instance, simulated: true });
+      throw error;
+    }
+    const sim: SimWeeklyIssue = { ...issuedRow, files };
+    ctx.state.weeklyIssues.set(sim.id, sim);
+    recordActivity(ctx, req.actor, {
+      action: 'weekly_report.issue',
+      entity: 'weekly_issue',
+      entityId: sim.id,
+      reason: null,
+      from: 'NotIssued',
+      to: step.to,
+      details: {
+        asOf,
+        version: sim.version,
+        contentHash,
+        positionsHeld: sim.positionsHeld,
+        positionsOnRecord: sim.positionsOnRecord,
+        // The session's activity holds flat values: the count, where the API lists each file.
+        files: files.length,
+      },
+    });
+    return jsonResponse(201, detailOf(sim), { simulated: true });
+  },
+});
+
+/** GET /api/v1/reports/weekly/issues: the issues the caller reads every position of, newest first. */
+export const weeklyIssuesRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/reports/weekly/issues',
+  what: 'issues',
+  body: null,
+  handle: async (req, ctx) => {
+    await openWeekly(ctx);
+    const list: WeeklyIssueList = {
+      items: [...ctx.state.weeklyIssues.values()]
+        .filter((sim) => issueVisible(ctx, req.credential, sim))
+        .sort((a, b) => (a.asOf === b.asOf ? b.version - a.version : a.asOf < b.asOf ? 1 : -1))
+        .map(summaryOf),
+    };
+    return jsonResponse(200, list, { simulated: true });
+  },
+});
+
+/** GET /api/v1/reports/weekly/issues/{id}: one issue as it was issued, or 404. */
+export const weeklyIssueRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/reports/weekly/issues/{id}',
+  what: 'issue',
+  body: null,
+  handle: async (req, ctx) => {
+    await openWeekly(ctx);
+    const sim = ctx.state.weeklyIssues.get(req.params.id ?? '');
+    if (sim === undefined || !issueVisible(ctx, req.credential, sim))
+      return problem(404, 'not-found', NOT_FOUND, { instance: req.url.pathname, simulated: true });
+    return jsonResponse(200, detailOf(sim), { simulated: true });
+  },
+});
+
+/**
+ * GET /api/v1/reports/weekly/issues/{id}/files/{format}: the kept file of an issue, by its
+ * format, as an attachment. 404 for an issue, a format or a position that is not the reader's.
+ * Each download is one event that names the file and holds nothing of it (SEC-11.1, SEC-11.4).
+ */
+export const weeklyIssueFileRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/reports/weekly/issues/{id}/files/{format}',
+  what: 'file',
+  body: null,
+  handle: async (req, ctx) => {
+    await openWeekly(ctx);
+    const sim = ctx.state.weeklyIssues.get(req.params.id ?? '');
+    const file =
+      sim === undefined || !issueVisible(ctx, req.credential, sim)
+        ? undefined
+        : sim.files.find((f) => f.format === req.params.format);
+    if (sim === undefined || file === undefined)
+      return problem(404, 'not-found', FILE_NOT_FOUND, {
+        instance: req.url.pathname,
+        simulated: true,
+      });
+    recordActivity(ctx, req.actor, {
+      action: 'weekly_report.file_download',
+      entity: 'weekly_issue',
+      entityId: sim.id,
+      reason: null,
+      from: null,
+      to: null,
+      details: { code: file.code, format: file.format, sha256: file.sha256, bytes: file.bytes },
+    });
+    return bytesResponse(file.body, {
+      mediaType: file.mediaType,
+      fileName: file.fileName,
+      simulated: true,
+    });
+  },
+});
+
+/* ---- The issue the weekly report opens on (decision 0031, D34, as the opening package) ---- */
+
+/**
+ * The id of the opening issue: the same in every session, so a link to it still opens after a
+ * reload or a reset has made it again.
+ */
+export const OPENING_ISSUE_ID = '0a9e4c10-0000-4000-8000-000000000002';
+
+/**
+ * Makes the opening issue through the route a person's issue takes, so it is refused where a
+ * person's would be and is on the session's activity under the issuer's name. The issuer is
+ * found by properties and never by a name: of the people the machine lets issue and whose
+ * report is recorded, the one whose report names the fewest positions (the first of them in the
+ * recordings' order), so the issue lists no position a wall hides from the others and both the
+ * readers within a wall and those outside it read it. Nothing is issued where nothing could be
+ * hashed (a browser with no SHA-256), or where the session already holds the issue.
+ */
+async function makeOpeningIssue(ctx: SimContext): Promise<void> {
+  if (subtleCrypto() === undefined || ctx.state.weeklyIssues.has(OPENING_ISSUE_ID)) return;
+  let issuer: { actor: NonNullable<ReturnType<typeof actorFor>>; positions: number } | null = null;
+  for (const user of ctx.recordings.users) {
+    const actor = actorFor(ctx, user.externalId);
+    const report = ctx.recordings.read(user.externalId, LIVE, weeklyReport);
+    if (actor === undefined || report === undefined) continue;
+    const may = attempt(weeklyIssueMachine, 'NotIssued', 'issue', {
+      actorId: actor.userId,
+      actorRoles: actor.roles,
+      record: {},
+    });
+    if (may.ok && (issuer === null || report.positions.length < issuer.positions))
+      issuer = { actor, positions: report.positions.length };
+  }
+  if (issuer === null) return;
+  const answered = await issueWeeklyReportRoute.handle(
+    {
+      credential: issuer.actor.externalId,
+      actor: issuer.actor,
+      url: new URL('/api/v1/reports/weekly/issues', window.location.href),
+      headers: new Headers(),
+      params: {},
+      body: weeklyIssueBody.parse({}),
+      query: undefined,
+    },
+    // The route as a person's request reaches it, less the wait for this very issue.
+    { ...ctx, opensOnPackage: false, env: { ...ctx.env, newId: () => OPENING_ISSUE_ID } },
+  );
+  if (!answered.ok) throw new Error(`the issue answered ${answered.status}`);
+}
+
+/**
+ * Waits for the opening issue, making it when an issue is first asked for in the session (and
+ * again after a reset). A fault is logged, which the probe fails on, and the page then opens
+ * without it: no request of the page fails for it.
+ */
+function openWeekly(ctx: SimContext): Promise<void> {
+  if (!ctx.opensOnPackage) return Promise.resolve();
+  ctx.state.openingIssue ??= makeOpeningIssue(ctx).catch((error: unknown) => {
+    console.error('preview: the opening weekly issue could not be made', error);
+  });
+  return ctx.state.openingIssue;
+}

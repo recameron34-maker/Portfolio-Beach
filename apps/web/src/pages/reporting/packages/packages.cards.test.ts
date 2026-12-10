@@ -26,6 +26,9 @@ import {
   overridesOf,
   RESULT_WORDS,
   splitFindings,
+  fileSizeWords,
+  noFileWords,
+  shortHash,
 } from './packages.js';
 
 /** An identifier a page must never show: a rule code, or a uuid. */
@@ -310,5 +313,29 @@ describe('the change log of a package', () => {
     ]);
     expect(changeLogRows([])).toEqual([]);
     expect(JSON.stringify(changeLogRows([first, second]))).not.toMatch(IDENTIFIER);
+  });
+});
+
+describe('the words of the Files card', () => {
+  it('writes a size as the whole number of bytes on record, grouped', () => {
+    expect(fileSizeWords(1)).toBe('1 byte');
+    expect(fileSizeWords(8412)).toBe('8,412 bytes');
+    expect(fileSizeWords(5000000)).toBe('5,000,000 bytes');
+  });
+
+  it('shortens a hash to its ends, and leaves alone what is too short to shorten', () => {
+    expect(shortHash('0123456789abcdef'.repeat(4))).toBe('01234567\u202689abcdef');
+    expect(shortHash('h-00000104')).toBe('h-00000104');
+  });
+
+  it('says when the file is made until the approval, and never that a file is still to come after it', () => {
+    expect(noFileWords({ fileRefusal: null, contentHash: null })).toEqual({
+      title: 'No file yet',
+      detail: 'The files are made when the package is approved.',
+    });
+    expect(noFileWords({ fileRefusal: null, contentHash: 'a'.repeat(64) })).toEqual({
+      title: 'No file',
+    });
+    expect(noFileWords({ fileRefusal: 'net_basis', contentHash: null }).title).toBe('No file');
   });
 });

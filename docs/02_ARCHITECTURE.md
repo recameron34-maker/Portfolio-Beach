@@ -31,7 +31,7 @@ See `docs/13_BUILD_APPROACH.md` for why this stack was chosen over Power Platfor
           +-------------------------+---------------------------+
           v                         v                           v
    Document worker (Python)   AI service (Anthropic,      Integration workers
-   PDF parse, Office gen      approved endpoint,          Graph (mail, calendar,
+   PDF parse, file check      approved endpoint,          Graph (mail, calendar,
                               typed outputs, evals)       SharePoint, Teams),
                                                           the accounting system files, Ops drops,
                                                           the look-through data provider extract
@@ -61,7 +61,7 @@ The installer, the templates and the pipeline template are specified in decision
 |   |-- web/                      # React + TS + Vite + Fluent UI v9
 |   |-- api/                      # NestJS API (modules mirror docs/04)
 |   |-- worker-ts/                # workflows, integrations, schedulers
-|   |-- worker-py/                # document parsing, Office generation, calc cross-check
+|   |-- worker-py/                # document parsing, calc cross-check, the independent check of report files (decision 0031, D2)
 |   |-- outlook-addin/            # Office add-in (React)
 |   |-- teams-app/                # Teams app manifest, adaptive cards, bot
 |   `-- ops-agents/               # Beach Ops agents (docs/15): prompts, tools, evals
@@ -74,7 +74,7 @@ The installer, the templates and the pipeline template are specified in decision
 |   |-- workflows/                # typed state-machine transition tables (docs/18) shared by API and tests
 |   |-- validation/               # shared validation rules (Zod)
 |   |-- ai/                       # prompt registry, schemas, model client, redaction, evals
-|   |-- report-engine/            # template binding + QA checks (TS orchestration, Python rendering)
+|   |-- report-engine/            # template binding + QA checks + the file renderer (TypeScript writers in the prototype, decision 0031 D1; Python rendering is the production note of docs/13)
 |   |-- ui/                       # shared components + brand tokens
 |   `-- contracts/                # API types shared by web, add-in and Teams app
 |-- infra/                        # Bicep only, one values file per installation (decision 0028, D14)

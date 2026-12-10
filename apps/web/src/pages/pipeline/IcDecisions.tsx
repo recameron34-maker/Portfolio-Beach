@@ -178,7 +178,7 @@ function DecisionForm({
       <FluentField
         className="pb-pipe-span-2"
         label="Conditions"
-        hint="One per line; blank lines are dropped."
+        hint="One per line; blank lines are dropped. Each condition of an approval becomes an open diligence task for the deal lead."
       >
         <Textarea
           value={conditions}

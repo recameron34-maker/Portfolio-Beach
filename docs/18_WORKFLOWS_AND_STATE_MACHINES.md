@@ -41,6 +41,7 @@ Sourced > Screening > Prescreen > Diligence > IC > Approved > Closing > Closed. 
 Precondition added in Phase 3: Approved > Closing requires the closing record ready, a close date and a commitment amount given with the command (docs/04 M8); the command opens the closing of section 12 and its checklist from `config/closing_checklist.json`.
 Rules made exact by the Phase 3 review:
 - **IC > Approved** reads the latest IC decision recorded since the deal last entered IC, and it must be an approval. A decision from before a pass stays on record and no longer opens Approved; from a reopen until the deal is at IC again no decision counts. Diligence tasks done or waived before a pass stay done (the work was done); the gates show how many of those required for IC predate the reopen (`carriedOver`).
+- **Conditions of an approval** (decision 0033): recording an approved IC decision creates one open diligence task for each of its conditions, in the same write and once only (a condition whose task the deal already has is not made again). The tasks are not required for IC and move by the task commands like any other: complete and waive from open, reopen from done or waived, anything else refused.
 - **The allocation tie-out** sums received amounts only. A requested amount never stands in for a received one: a line with no received amount keeps the tie-out false, and the confirmation's refusal says on how many lines one is missing.
 - **Closing > Closed** also requires the closing confirmed by operations (section 12); the gates show it as `closing.confirmed`.
 - **A deal that reaches Closing again** (passed, reopened and approved again) keeps its closing record: the new close date and commitment are written and audited with the values before and after, and a confirmed closing returns to Open through the reopen row of section 12 as a system step, so operations confirm again before the deal can close. Items already received stay received.
@@ -58,7 +59,7 @@ Draft > Generated > QAFailed | QAPassed; QAFailed > Generated (after fix); QAPas
 | QAFailed | Generated | Investor relations, entitled to the client | `regenerate` |
 | QAFailed | QAPassed | Approver (not whoever started the package, nor anyone who ran one of its generations) | `overrideQa`: reason required; recorded against every failed finding of the run |
 | QAPassed | InReview | Investor relations, entitled to the client | `submit`: the submitter is recorded (`rpt.package.submitted_by`) |
-| InReview | Approved | Approver (not whoever started the package, nor anyone who ran one of its generations, nor whoever submitted it) | `approve`: locks the content with its hash |
+| InReview | Approved | Approver (not whoever started the package, nor anyone who ran one of its generations, nor whoever submitted it) | `approve`: locks the content with its hash; and in the same transaction the system step makes and keeps each file the package can have (section 18) |
 | Approved | Released | Investor relations entitled to the client, or Operations | `release` |
 
 **Segregation of duties (SEC-5.6).** A package's figures are the reading of whoever generated it, so preparing a package is starting it or running any of its generations (the change log names each run's person). None of those people overrides its failed checks or approves it. Whoever submitted it does not approve it either, so the hand-over to review is always between two people. One function builds the record the machine reads, for the API and for the static preview (`packageCommandRecord` in `packages/workflows/src/controls-package.ts`: `preparedBy`, `generatedBy`, `submittedBy`), and the table row holds the reviewer apart from all three (migrations 0019 and 0024). A package from before migration 0024 has no submitter on record, and that rule bars nobody on it.
@@ -237,3 +238,25 @@ The machine: name `person_access`, states `Active` and `Inactive`, commands `swi
 Forbidden and tested, exactly two pairs: (Active, `switchPersonOn`) and (Inactive, `switchPersonOff`). Rejection tests: each pair; any other role, the auditor included; switching off yourself; switching off the system actor; no reason. One audit event, `app_user.access_changed`, with the old value, the new value and the reason. Switching a person off takes effect at their next request, because the row is read on every request; that request answers 403 `account-inactive`.
 
 This switch is the product's own and the smaller of two. Who may sign in at all, and with which role, is assigned in the firm's tenant (`docs/05` SEC-4.3) and is never edited here: switching a person on gives them nothing the tenant has not assigned.
+
+## 18. Report files (`rpt.report_file`, decision 0031)
+Designed by decision 0031 and built by the slices of `docs/handoff/spec-report-files.md`: the kept file with its Group A, the review copy with its Group B, the weekly issue and the distribution log with their own groups.
+
+- A file is made only by the system step of an approval or of a weekly issue. No person and no other step writes `rpt.report_file`.
+- A file is made only from content of version 2 or later, only for a basis its template lists, only within the size limit of config. A package that cannot have a file is still approved; the reason is shown on its page (`net_basis`, `content_before_files`, `template_missing`, `too_large`).
+- A kept file is never changed or deleted. It belongs to one approval, and is listed and served only while its content hash and approval time are the package's.
+- A review copy is rendered on request at QAPassed and InReview and is never kept.
+- The distribution log is append-only and only for a Released package's served file.
+
+Forbidden, each with a rejection test: inserting a file for a package that is not Approved, or with another content hash; inserting as any role but the service role; updating or deleting a file; a review copy at Draft, Generated, QAFailed, Approved or Released; a file or a review copy for a net package; any file route for a reader who does not read the package and every position in it (404).
+
+## 23. Weekly issue (`rpt.weekly_issue`, decision 0031 D29)
+The weekly report (M12) is each reader's own live page until operations issue it. An issue is the report as its issuer read it, frozen with its content hash and with how many positions it holds of how many are on record. `weeklyIssueMachine` in `packages/workflows/src/machines.ts`; sections 19 to 22 belong to groups of `docs/handoff/spec-report-files.md` that are not built, so their numbers are kept free.
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| (none) | Issued | Operations | `issue`, for an as-of date. The content holds only positions the issuer reads. A second issue of a date is a new row with the next version, never a move of the first |
+
+Issued is the only state a row has, and nothing leaves it: no column of an issue is updated and no row is deleted (`pb.reject_mutation`, and no grant). An issue is read by whoever reads every position its content lists (`pb.content_lines_visible`, the wall of a package) and every commitment a notice in it is read through (`pb.content_commitments_visible`: client entitlement, SEC-5.2 and SEC-5.4), under any role; a reader who does not gets 404 and still has the live page. The files of an issue are kept by its own system step (section 18), for its content hash and issue time.
+
+Forbidden, each with a rejection test: any change to an issue; an issue by another role, the system actor included, or in another person's name; an issue that lists a position or a commitment its issuer does not read, or holds a notice read through a commitment it does not list; an issue whose count of positions is not that of its held lines, or whose content is not of the row's dates; a file for an issue written by anything but the system step, or for another content hash or issue time.

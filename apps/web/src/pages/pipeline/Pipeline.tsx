@@ -4,7 +4,12 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
 import { Add16Regular } from '@fluentui/react-icons';
-import type { DealStage, OpportunityPage, OpportunityRow } from '@pb/contracts';
+import type {
+  DealStage,
+  OpportunityBoardRow,
+  OpportunityPage,
+  OpportunityRow,
+} from '@pb/contracts';
 import { dealStageMachine } from '@pb/workflows';
 import { meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -28,11 +33,14 @@ import { humanizeState } from '../../lib/states.js';
 import { blockedTitle } from '../../lib/workflow.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { opportunitiesQuery } from './api.js';
+import { PassLog } from './PassLog.js';
 import {
   agingHint,
   agingTone,
   dealTypeOptions,
   filterOpportunities,
+  FIT_FLAG_NOTE,
+  fitFlagText,
   groupByStage,
   isAging,
   mayUse,
@@ -44,14 +52,10 @@ import type { PipelineFilters } from './pipeline.js';
 import './pipeline.css';
 
 const META =
-  'Every deal from first look to close: one column a stage in flight, then the closed and passed deals. Passed deals keep their reason code.';
+  'Every deal from first look to close: one column a stage in flight, then the closed deals. Passed deals keep their reason code in the pass log, searched by name, sponsor, reason and date.';
 
 /** The stages drawn as columns, Sourced through Closing; Closed and Passed follow the board as a table. */
 const BOARD_STAGES: readonly DealStage[] = STAGES.filter((s) => s !== 'Closed' && s !== 'Passed');
-
-function isSettled(stage: DealStage): boolean {
-  return stage === 'Closed' || stage === 'Passed';
-}
 
 function sponsorText(row: OpportunityRow): string {
   return row.sponsorFund === null
@@ -97,10 +101,12 @@ function DaysInStage({ row }: { row: OpportunityRow }): ReactNode {
 /**
  * A deal on the board: the same rows on every card, in the same order, so cards compare down a
  * column: the deal, the company, the sponsor and fund, the deal type, the deal lead, then the
- * figures (the target on the left, the days in stage on the right). Each line wraps rather than
- * being cut short, so nothing on a card is lost at any width. The whole card opens the deal.
+ * figures (the target on the left, the days in stage on the right), and last the fund-fit flag
+ * when the API answered one (a draft measure, decision 0033). Each line wraps rather than being
+ * cut short, so nothing on a card is lost at any width. The whole card opens the deal.
  */
-function OpportunityCard({ row }: { row: OpportunityRow }): ReactNode {
+function OpportunityCard({ row }: { row: OpportunityBoardRow }): ReactNode {
+  const flag = fitFlagText(row.fitFlags);
   return (
     <li
       className="pb-pipe-card"
@@ -120,6 +126,11 @@ function OpportunityCard({ row }: { row: OpportunityRow }): ReactNode {
         <Target value={row.targetCommitment} />
         <DaysInStage row={row} />
       </span>
+      {flag === null ? null : (
+        <span className="pb-pipe-card-flag" data-testid="fit-flag">
+          {flag}
+        </span>
+      )}
     </li>
   );
 }
@@ -130,7 +141,7 @@ function Column({
   index,
 }: {
   stage: DealStage;
-  rows: readonly OpportunityRow[];
+  rows: readonly OpportunityBoardRow[];
   index: number;
 }): ReactNode {
   const name = humanizeState(stage);
@@ -157,13 +168,13 @@ function Column({
   );
 }
 
-/** Closed and Passed deals, with the fields of a card, as one open table after the board. */
-function SettledTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
+/** The closed deals, with the fields of a card, as one open table after the board; the passed ones are the pass log. */
+function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
   return (
     <>
-      <Subhead>Closed and passed</Subhead>
-      <TableWrap label="Closed and passed">
-        <table className="pb-table" aria-label="Closed and passed">
+      <Subhead>Closed</Subhead>
+      <TableWrap label="Closed">
+        <table className="pb-table" aria-label="Closed">
           <thead>
             <tr>
               <th>Deal</th>
@@ -173,7 +184,6 @@ function SettledTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode 
               <th className="num">Target</th>
               <th>Deal lead</th>
               <th className="num">Days in stage</th>
-              <th>Stage</th>
             </tr>
           </thead>
           <tbody>
@@ -190,7 +200,6 @@ function SettledTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode 
                 <NumCell>{formatMoneyM(r.targetCommitment)}</NumCell>
                 <td className="pb-nowrap">{r.owner === null ? 'No deal lead' : r.owner.name}</td>
                 <NumCell>{String(r.daysInStage)}</NumCell>
-                <td>{humanizeState(r.stage)}</td>
               </tr>
             ))}
           </tbody>
@@ -224,11 +233,14 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
   const [filters, setFilters] = useState<PipelineFilters>({ ownerId: '', dealType: '' });
   const canCreate = mayUse(roles, PIPELINE_ROLES.createOpportunity);
   const newBlocked = blockedTitle({ allowed: canCreate, roles: PIPELINE_ROLES.createOpportunity });
-  const rows = filterOpportunities(page.items, filters);
+  // The card draws the deals in flight and the closed ones; the passed ones are the pass log's, so
+  // neither the card's count nor its filters read them.
+  const drawn = page.items.filter((r) => r.stage !== 'Passed');
+  const rows = filterOpportunities(drawn, filters);
   const columns = groupByStage(rows);
-  const settled = rows.filter((r) => isSettled(r.stage));
-  const owners = ownerOptions(page.items);
-  const dealTypes = dealTypeOptions(page.items);
+  const closed = rows.filter((r) => r.stage === 'Closed');
+  const owners = ownerOptions(drawn);
+  const dealTypes = dealTypeOptions(drawn);
   const owner = owners.find((o) => o.id === filters.ownerId);
   const c = counts(page.items);
   const partial = page.nextCursor !== null;
@@ -273,7 +285,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
         <CountTile label="Passed" count={c.passed} hint="With a reason code" partial={partial} />
       </div>
       <Card testId="pipeline-card">
-        <SectionHeader aside={`${rows.length} of ${plural(page.items.length, 'deal')}`}>
+        <SectionHeader aside={`${rows.length} of ${plural(drawn.length, 'deal')}`}>
           Board
         </SectionHeader>
         <Toolbar>
@@ -322,6 +334,12 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
             detail="Deals appear here once the deal team logs a new opportunity."
             testId="pipeline-empty"
           />
+        ) : drawn.length === 0 ? (
+          <EmptyState
+            title="No deal is in flight or closed"
+            detail="Every deal on record was passed: the pass log below lists them."
+            testId="pipeline-empty"
+          />
         ) : rows.length === 0 ? (
           <EmptyState
             title="No deals match these filters"
@@ -335,7 +353,12 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
                 <Column key={stage} stage={stage} rows={columns.get(stage) ?? []} index={i} />
               ))}
             </ol>
-            {settled.length === 0 ? null : <SettledTable rows={settled} />}
+            {rows.some((r) => fitFlagText(r.fitFlags) !== null) ? (
+              <p className="pb-meta pb-pipe-note" data-testid="pipeline-fit-note">
+                {FIT_FLAG_NOTE}
+              </p>
+            ) : null}
+            {closed.length === 0 ? null : <ClosedTable rows={closed} />}
           </>
         )}
         {partial ? (
@@ -345,6 +368,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
           </p>
         ) : null}
       </Card>
+      <PassLog />
       <WorkflowSpec
         machine={dealStageMachine}
         title="Deal stages"
@@ -357,9 +381,10 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
 
 /**
  * The pipeline board (docs/04 M5): one column per live stage in the order of docs/18 section 4, a
- * card per deal with its days in stage against the aging guide, then the Closed and Passed deals
- * as a table with the same fields; filters by deal lead and deal type over both, the way in to a
- * new opportunity for the deal team, and how a deal moves between stages, folded.
+ * card per deal with its days in stage against the aging guide, then the closed deals as a table
+ * with the same fields; filters by deal lead and deal type over both, the way in to a new
+ * opportunity for the deal team, the pass log with its search, and how a deal moves between
+ * stages, folded.
  */
 export function PipelinePage(): ReactNode {
   const me = useQuery(meQuery);

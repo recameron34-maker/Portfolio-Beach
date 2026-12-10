@@ -2,6 +2,7 @@ import { capitalNoticeControlDetail } from './controls.js';
 import { CONTROL_ROUTES } from './routes-controls.js';
 import { REPORTING_ROUTES } from './routes-reporting.js';
 import { UNDERWRITING_ROUTES } from './routes-underwriting.js';
+import { pacingView } from './pacing.js';
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
 import * as s from './schemas.js';
@@ -159,6 +160,27 @@ export const ROUTES: readonly RouteDefinition[] = [
   },
   {
     method: 'GET',
+    path: `${API_PREFIX}/sponsors/{id}/contacts`,
+    summary:
+      'The contacts of a sponsor, by name, each with the count and the latest date of its interactions (404 when the sponsor is not visible)',
+    tags: ['relationships'],
+    roles: s.RELATIONSHIP_READ_ROLES,
+    auth: true,
+    response: s.sponsorContactList,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/sponsors/{id}/interactions`,
+    summary:
+      'The interactions captured with a sponsor, newest first, each with its draft summary and the people on it; never a subject or a body (404 when the sponsor is not visible)',
+    tags: ['relationships'],
+    roles: s.RELATIONSHIP_READ_ROLES,
+    auth: true,
+    query: s.pageQuery,
+    response: s.sponsorInteractionPage,
+  },
+  {
+    method: 'GET',
     path: `${API_PREFIX}/commitments`,
     summary:
       'Fund commitments with called, distributed and unfunded (primary program and separate accounts)',
@@ -222,6 +244,17 @@ export const ROUTES: readonly RouteDefinition[] = [
   },
   {
     method: 'GET',
+    path: `${API_PREFIX}/analytics/pacing`,
+    summary:
+      'Pacing and exposure targets: commitments by vintage beside each vehicle plan, and shares of held NAV beside their target ranges, over what the caller may read; actuals against plan, no forecast (M17)',
+    tags: ['analytics'],
+    roles: [],
+    auth: true,
+    query: s.asOfQuery,
+    response: pacingView,
+  },
+  {
+    method: 'GET',
     path: `${API_PREFIX}/analytics/value-creation`,
     summary:
       'Value creation: per equity and continuation vehicle position, the EBITDA bridge from entry (EBITDA growth, multiple expansion, debt paydown) and our gain by driver at our entry stake, with the remainder; the portfolio roll-up; performance by entry multiple and entry net leverage band (M13, M20)',
@@ -273,6 +306,38 @@ export const ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: s.asOfQuery,
     response: s.weeklyReport,
+  },
+  {
+    method: 'POST',
+    path: `${API_PREFIX}/reports/weekly/issues`,
+    summary:
+      'Issue the weekly report as the caller reads it for a date (docs/18 section 23): frozen with its hash, a new version when the date was issued before',
+    tags: ['reporting'],
+    roles: ['operations'],
+    auth: true,
+    body: s.weeklyIssueBody,
+    response: s.weeklyIssueDetail,
+    responseStatus: 201,
+    idempotent: true,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/reports/weekly/issues`,
+    summary: 'The issued weekly reports the caller reads every position of, newest first',
+    tags: ['reporting'],
+    roles: [],
+    auth: true,
+    response: s.weeklyIssueList,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/reports/weekly/issues/{id}`,
+    summary:
+      "One issued weekly report as its issuer read it. 404 when the issue or any position in it is not the caller's to read",
+    tags: ['reporting'],
+    roles: [],
+    auth: true,
+    response: s.weeklyIssueDetail,
   },
   {
     method: 'GET',

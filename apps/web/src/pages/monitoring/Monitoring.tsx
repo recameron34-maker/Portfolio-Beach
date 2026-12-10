@@ -14,6 +14,8 @@ import {
   monitoringBoardQuery,
 } from '../../app/queries.js';
 import type { MonitoringBoardFilters } from '../../app/queries.js';
+import { freshness } from '../../components/marks/geometry.js';
+import { Postmark } from '../../components/marks/Postmark.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -43,6 +45,7 @@ import {
   csvRowCount,
   documentStatusWord,
   downloadText,
+  DUE_DAYS_AFTER_QUARTER_END,
   everyPage,
   exportFileName,
   exportResult,
@@ -231,6 +234,33 @@ function BoardTable({
 }
 
 /**
+ * The board's postmark (decision 0029): the quarter's date, worn by the board's own as-of day (never
+ * the machine clock) against the day the next quarter's reports are due by the hub's rule. Only a
+ * fresh board's first load draws it in.
+ */
+function BoardPostmark({
+  data,
+  firstLoad,
+}: {
+  data: MonitoringBoard;
+  firstLoad: boolean;
+}): ReactNode {
+  const { state, due } = freshness(data.periodEnd, data.asOf, DUE_DAYS_AFTER_QUARTER_END);
+  return (
+    <span className="pb-monitoring-postmark">
+      <Postmark
+        asOf={data.periodEnd}
+        today={data.asOf}
+        label={`Reports for the quarter ended ${formatDate(data.periodEnd)}, as of ${formatDate(data.asOf)}. The next quarter's reports ${state === 'overdue' ? 'were' : 'are'} due ${formatDate(due)}.`}
+        width={120}
+        lagDays={DUE_DAYS_AFTER_QUARTER_END}
+        draw={firstLoad && state === 'fresh'}
+      />
+    </span>
+  );
+}
+
+/**
  * The monitoring board (docs/04 M9, decision 0012): one row per position held on the quarter end,
  * under the Portfolio tabs. The quarter and the as-of day are the API's unless the reader picks
  * them; the rows are what the reader's row-level security allows, so a walled position is absent
@@ -301,6 +331,11 @@ export function MonitoringPage(): ReactNode {
           >
             Export CSV
           </Button>
+        }
+        mark={
+          data === undefined ? undefined : (
+            <BoardPostmark data={data} firstLoad={period === undefined && asOfInput === null} />
+          )
         }
       />
       <TabNav label="Portfolio" items={PORTFOLIO_TABS} />

@@ -291,6 +291,18 @@ describe('the frame around every page', () => {
         <AppShell />
       </QueryClientProvider>,
     );
+  /**
+   * The size of the mark beside each "Portfolio Beach" on the page, when it is the stamp's small
+   * drawing (its "pb" outline belongs to the standard one) and decoration only.
+   */
+  const stampsBesideTheName = (): (string | null)[] =>
+    screen.getAllByText('Portfolio Beach').map((name) => {
+      const mark = name.previousElementSibling;
+      expect(mark?.tagName).toBe('svg');
+      expect(mark).toHaveAttribute('aria-hidden', 'true');
+      expect(mark?.querySelector('path[transform="translate(15.2 20.6)"]')).toBeNull();
+      return mark?.getAttribute('width') ?? null;
+    });
   /** A phone-width screen: the media helpers read (max-width: 760px). */
   const narrowScreen = (): void => {
     vi.stubGlobal('matchMedia', (query: string) => ({
@@ -343,6 +355,8 @@ describe('the frame around every page', () => {
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(screen.getAllByRole('navigation', { name: 'Main' })).toHaveLength(1);
     expect(screen.getAllByText('Portfolio Beach')).toHaveLength(1);
+    // The rail's mark is the stamp at 20px, decoration beside the name it stands for.
+    expect(stampsBesideTheName()).toEqual(['20']);
   });
 
   it('on a phone asks for the switcher users with the page, before the drawer opens', async () => {
@@ -376,8 +390,11 @@ describe('the frame around every page', () => {
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     // No navigation until the drawer opens; then one, and still one status.
     expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
+    // The bar's mark, and then the drawer's, is the stamp at 24px.
+    expect(stampsBesideTheName()).toEqual(['24']);
     await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
     const drawer = await screen.findByRole('dialog', { name: 'Navigation' });
+    expect(stampsBesideTheName()).toEqual(['24', '24']);
     expect(within(drawer).getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
     expect(drawer).toHaveTextContent('synthetic data only');
     expect(screen.getAllByRole('navigation', { name: 'Main' })).toHaveLength(1);

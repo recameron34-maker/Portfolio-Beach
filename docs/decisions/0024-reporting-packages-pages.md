@@ -1,6 +1,6 @@
 # 0024: The Reporting, Packages pages (the release gate in the web app and the static preview)
 
-- **Status:** Accepted for the prototype
+- **Status:** Accepted for the prototype. Closed by decision 0031: item 1 of "Still open" (a package follows the walls of its positions, D17), item 2 (the way back, D18) and how content from before a field existed is read (D5)
 - **Date:** 2026-11-18
 - **Deciders:** repo owner (the roadmap line); built in Claude Code
 

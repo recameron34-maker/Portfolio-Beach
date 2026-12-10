@@ -16,17 +16,19 @@
     "probe:preview": "node scripts/probe-preview.mjs"
   },
   "dependencies": {
-    "@fluentui/react-components": "9.75.1",
-    "@fluentui/react-icons": "2.0.345",
+    "@fluentui/react-components": "9.75.3",
+    "@fluentui/react-icons": "2.0.347",
     "@pb/ai": "workspace:*",
     "@pb/calc": "workspace:*",
     "@pb/contracts": "workspace:*",
+    "@pb/docx": "workspace:*",
     "@pb/pdf": "workspace:*",
+    "@pb/pptx": "workspace:*",
     "@pb/report-engine": "workspace:*",
     "@pb/validation": "workspace:*",
     "@pb/workflows": "workspace:*",
     "@pb/xlsx": "workspace:*",
-    "@tanstack/react-query": "5.107.1",
+    "@tanstack/react-query": "5.108.4",
     "@tanstack/react-router": "1.170.46",
     "ag-grid-community": "36.3.0",
     "ag-grid-react": "36.3.0",
@@ -35,19 +37,19 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
+    "@axe-core/playwright": "4.14.1",
     "@pb/adapters": "workspace:*",
     "@pb/db": "workspace:*",
     "@pb/synthetic": "workspace:*",
-    "@playwright/test": "1.65.0",
+    "@playwright/test": "1.65.2",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.8",
-    "@types/react": "19.3.0",
+    "@testing-library/user-event": "14.6.14",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.2.1",
+    "@vitejs/plugin-react": "6.3.1",
     "jsdom": "30.1.3",
-    "vite": "8.3.6",
+    "vite": "8.4.1",
     "world-atlas": "2.0.2"
   }
 }

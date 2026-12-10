@@ -574,7 +574,8 @@ describe('when a caller gives every slot', () => {
       );
       // The people are the given sign-in's own, and the prototype models are on the given client.
       expect(runtime.mockUsers.map((u) => u.externalId)).toEqual(['given.one']);
-      expect(await ai.healthCheck()).toEqual({ ok: true, detail: '3 fixtures' });
+      // Four: the classifier, the two extractors and the interaction summarizer.
+      expect(await ai.healthCheck()).toEqual({ ok: true, detail: '4 fixtures' });
       // The nine stand-ins of the door were not built: none of its folders exists.
       expect(readdirSync(scratch)).toEqual([]);
     } finally {

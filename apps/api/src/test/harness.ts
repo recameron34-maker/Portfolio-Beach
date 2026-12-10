@@ -6,8 +6,8 @@ import request from 'supertest';
 import type { AppRole } from '@pb/db';
 import { loadSyntheticDataset } from '@pb/db';
 import { createTestDb } from '@pb/db/testing';
-import { generateDataset, generateDocuments } from '@pb/synthetic';
-import type { DocumentSet, SyntheticDocument } from '@pb/synthetic';
+import { generateDataset, generateDocuments, generateMailbox, mailboxFiles } from '@pb/synthetic';
+import type { DocumentSet, Mailbox, SyntheticDocument } from '@pb/synthetic';
 import type { SyntheticDataset } from '@pb/db';
 import { FixedClock } from '@pb/adapters';
 import { createApp } from '../app.js';
@@ -24,6 +24,8 @@ export interface Harness {
   documents: DocumentSet;
   /** The documents a test added to the inbox beside the set (HarnessOptions.extraDocuments); none by default. */
   extraDocuments: SyntheticDocument[];
+  /** The mailbox of made-up messages written to PB_MAIL_ROOT before the runtime was built; the stand-in mail adapter serves it. */
+  mailbox: Mailbox;
   http: () => request.Agent;
   /** Bearer credential for the first user holding a role (or the named external id). */
   as: (roleOrExternalId: string) => string;
@@ -89,6 +91,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     PB_DOCUMENT_ROOT: join(scratch, 'documents'),
     PB_ACCOUNTING_ROOT: join(scratch, 'accounting'),
     PB_DROP_ROOT: join(scratch, 'drops'),
+    PB_MAIL_ROOT: join(scratch, 'mail'),
   });
   // The document root is written before the runtime is built, so the composition loads the
   // truths and registers the prototype models over them.
@@ -98,6 +101,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     documents: [...documents.documents, ...extraDocuments],
     expectations: documents.expectations,
   });
+  // The mailbox, the way `pnpm synth` writes it: the door to the stand-ins reads it at startup.
+  const mailbox = generateMailbox(dataset);
+  mkdirSync(config.PB_MAIL_ROOT, { recursive: true });
+  for (const file of mailboxFiles(mailbox))
+    writeFileSync(join(config.PB_MAIL_ROOT, file.fileName), file.json);
   const runtime = await buildRuntime(config, {
     db,
     logger: createLogger('silent'),
@@ -137,6 +145,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     dataset,
     documents,
     extraDocuments,
+    mailbox,
     http: () => request(server),
     as,
     close: async () => {

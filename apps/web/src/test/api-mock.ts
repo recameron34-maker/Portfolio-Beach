@@ -4,6 +4,8 @@ import type { ProblemDetails } from '@pb/contracts';
 export interface MockResponse {
   status: number;
   body: unknown;
+  /** A body that is not JSON (a kept file): answered as these bytes, under this media type. */
+  file?: { bytes: Uint8Array; mediaType: string };
 }
 
 /**
@@ -17,6 +19,13 @@ export type MockRoutes = Record<
 >;
 
 export const ok = (body: unknown): MockResponse => ({ status: 200, body });
+
+/** A 200 whose body is a file's bytes, as the file routes answer. */
+export const okBytes = (bytes: Uint8Array, mediaType: string): MockResponse => ({
+  status: 200,
+  body: null,
+  file: { bytes, mediaType },
+});
 
 const CODES: Record<number, string> = {
   403: 'forbidden',
@@ -58,12 +67,20 @@ export function mockApi(routes: MockRoutes): void {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const url = new URL(raw, 'http://test.local');
       const route = routes[url.pathname + url.search] ?? routes[url.pathname];
-      const { status, body } =
+      const { status, body, file } =
         route === undefined
           ? failing(404, url.pathname)
           : typeof route === 'function'
             ? route(url, (init?.method ?? 'GET').toUpperCase())
             : route;
+      if (file !== undefined)
+        return Promise.resolve(
+          // The bytes are handed over as they are; the cast is for the typed-array generics alone.
+          new Response(file.bytes as BodyInit, {
+            status,
+            headers: { 'content-type': file.mediaType },
+          }),
+        );
       return Promise.resolve(
         new Response(JSON.stringify(body), {
           status,

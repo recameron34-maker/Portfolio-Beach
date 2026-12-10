@@ -175,8 +175,7 @@ export function ActivityTab(): ReactNode {
               subject="Capital notices"
               notReady={{
                 title: 'Capital notices are not in this timeline yet',
-                detail:
-                  'The notices list is not built in this version, so the timeline shows cash flows and valuation versions only.',
+                detail: 'The timeline shows cash flows and valuation versions only.',
               }}
               forbidden={{
                 title: 'Capital notices are not visible to your role',

@@ -49,6 +49,10 @@ describe('sponsors directory', () => {
     renderWithQuery(<SponsorsPage />);
     const table = await screen.findByRole('table', { name: 'Sponsors' });
     expect(within(table).getAllByRole('row')).toHaveLength(4);
+    expect(
+      screen.getByText("Contacts and interactions on each sponsor's page"),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('not built yet');
     expect(within(table).getByRole('link', { name: 'Kelpwood Capital Partners' })).toHaveAttribute(
       'href',
       `/sponsors/${VS_ID.sponsorKelpwood}`,
@@ -145,7 +149,11 @@ describe('sponsor 360', () => {
 
   it('shows the banner, description, tiles, NAV by position, funds, positions and commitments', async () => {
     params.id = VS_ID.sponsorKelpwood;
-    mockApi({ [sponsorPath(VS_ID.sponsorKelpwood)]: ok(sponsorDetailFixture()) });
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok(sponsorDetailFixture()),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+    });
     renderWithQuery(<SponsorDetailPage />);
     const banner = await screen.findByTestId('sponsor-banner');
     expect(
@@ -227,16 +235,20 @@ describe('sponsor 360', () => {
     ).toHaveTextContent('$33.0M');
     expect(screen.getByText(/no recorded cash flow yet shows -/)).toBeInTheDocument();
 
-    expect(screen.getByTestId('sponsor-relationship')).toHaveTextContent(
-      'Not built yet. This section will hold contacts, the relationship score, warm paths, coverage and AGM notes.',
+    // Contacts and interactions are sections of their own (Relationships.test.tsx); what M6 still
+    // owes is one line under them, and no section is titled by what is missing.
+    expect(await screen.findByTestId('sponsor-contacts-empty')).toBeInTheDocument();
+    expect(screen.getByTestId('sponsor-relationship-later')).toHaveTextContent(
+      'The relationship score, warm paths, cooling alerts and coverage are not built in this version.',
     );
+    expect(document.body.textContent).not.toContain('Not built yet');
     expect(screen.getByTestId('sponsor-calc-version')).toHaveTextContent(
       'Figures use calculation rules version 0.1.0.',
     );
     // Funds first, then our positions and the NAV of each, the commitments and the contacts.
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.firstChild?.textContent),
-    ).toEqual(['Funds', 'Our positions', 'Exposure', 'Commitments', 'Contacts and interactions']);
+    ).toEqual(['Funds', 'Our positions', 'Exposure', 'Commitments', 'Contacts', 'Interactions']);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
   });

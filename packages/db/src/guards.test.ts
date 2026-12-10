@@ -1965,4 +1965,64 @@ describe('database guards', () => {
       expect(await positionOf(commitmentOtherVehicle)).toBeNull();
     });
   });
+
+  describe('Captured interactions (docs/04 M6, SEC-13.2)', () => {
+    const asDealTeam = (fn: (tx: Tx) => Promise<unknown>): Promise<void> =>
+      withUserContext(
+        handle.db,
+        { userId: ids.users.dealTeam, roles: ['deal_team'] },
+        async (tx) => {
+          await fn(tx);
+        },
+      );
+
+    it('an interaction changes only by being removed', async () => {
+      await expectDbRejection(
+        asDealTeam((tx) =>
+          tx.execute(
+            sql`update rel.interaction set ai_summary = 'Rewritten.' where id = ${ids.interactionOpen}`,
+          ),
+        ),
+        /changes only by being removed/,
+      );
+    });
+
+    it('a removed interaction keeps neither its summary nor its subject hash', async () => {
+      await expectDbRejection(
+        asDealTeam((tx) =>
+          tx.execute(
+            sql`update rel.interaction set removed_at = now() where id = ${ids.interactionOpen}`,
+          ),
+        ),
+        /check constraint/,
+      );
+    });
+
+    it('an attendee is a contact of the sponsor of the interaction', async () => {
+      await expectDbRejection(
+        handle.exec(
+          `insert into rel.interaction_attendee (interaction_id, sponsor_id, contact_id) values ('${ids.interactionOpen}', '${ids.sponsor}', '${ids.contactWalled}')`,
+        ),
+        /foreign key constraint/,
+      );
+    });
+
+    it('a removed interaction cannot change again and keeps its message id', async () => {
+      await handle.exec(
+        `update rel.interaction set removed_at = now(), ai_summary = null, subject_hash = null where id = '${ids.interactionWalled}'`,
+      );
+      await expectDbRejection(
+        handle.exec(
+          `update rel.interaction set removed_at = now() where id = '${ids.interactionWalled}'`,
+        ),
+        /was removed and cannot change/,
+      );
+      await expectDbRejection(
+        handle.exec(
+          `insert into rel.interaction (sponsor_id, type, occurred_at, subject_hash, captured_by, source_message_id) values ('${ids.sponsorWalled}', 'email', now(), repeat('d', 64), '${ids.users.wallMember}', 'fixture-message-walled')`,
+        ),
+        /unique constraint/,
+      );
+    });
+  });
 });

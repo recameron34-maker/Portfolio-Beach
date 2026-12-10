@@ -157,7 +157,8 @@ const tile = (page: Page, label: string) =>
 async function judgeOn(page: Page, asOf: string): Promise<void> {
   await page.getByRole('combobox', { name: 'Quarter' }).click();
   await page.getByRole('option', { name: quarterOption(quarterEnd) }).click();
-  await page.getByLabel('As of').fill(asOf);
+  // Exact: the header's postmark is named in a sentence that says "as of" too.
+  await page.getByLabel('As of', { exact: true }).fill(asOf);
   await expect(page.getByText(`, as of ${shownDate(asOf)}`)).toBeVisible();
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
 }

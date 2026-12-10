@@ -1,4 +1,4 @@
-import { D, ZERO, navRollForward, toDecimalString, valueChange } from '@pb/calc';
+import { D, ZERO, navRollForward, toCents, toDecimalString, valueChange } from '@pb/calc';
 import type { Decimal, DecimalInput } from '@pb/calc';
 
 /*
@@ -104,8 +104,11 @@ function read(value: string | null): Decimal | null | 'bad' {
 
 const text = (value: Decimal | null): string | null => toDecimalString(value);
 
+/** What the ranking reads of a line: a package's line, or a position of the weekly report. */
+export type MoverLine = Pick<QaLine, 'ref' | 'beginNav' | 'endNav' | 'enteredInPeriod'>;
+
 /** The movers of a set of lines: largest value change by size first, ties by position number. */
-export function rankMovers(lines: readonly QaLine[], count: number): string[] {
+export function rankMovers(lines: readonly MoverLine[], count: number): string[] {
   const ranked: { ref: string; size: Decimal }[] = [];
   for (const line of lines) {
     if (line.enteredInPeriod) continue;
@@ -500,7 +503,7 @@ export function runReportQa(snapshot: QaSnapshot, settings: QaSettings): QaFindi
       snapshot.basis,
     );
 
-  // QA-CLI-01: a client line is its position's end NAV times the client's ownership share.
+  // QA-CLI-01: a client line is its position's end NAV times the client's ownership share, to the cent.
   for (const client of snapshot.clientLines) {
     const entity = `${client.clientRef}:${client.ref}`;
     const line = snapshot.lines.find((l) => l.ref === client.ref);
@@ -532,7 +535,7 @@ export function runReportQa(snapshot: QaSnapshot, settings: QaSettings): QaFindi
         text(nav),
       );
     } else {
-      const expected = end.times(share);
+      const expected = toCents(end.times(share));
       const ok = within(nav.minus(expected));
       add(
         'QA-CLI-01',

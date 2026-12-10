@@ -241,6 +241,34 @@ describe('package snapshot: lines from Locked marks and approved flows', () => {
     expect(failed(runReportQa(snapshot, SETTINGS))).toEqual([]);
   });
 
+  it("rounds a client's share of NAV half up to the cent, whatever the ownership share (docs/08, QA-CLI-01)", () => {
+    const marked = (ref: string, nav: string): PositionRecord =>
+      position(ref, { marks: [{ periodEnd: PERIOD, nav }] });
+    const snapshot = buildPackageSnapshot(
+      request([marked('INV-A', '12345678.91'), marked('INV-B', '100.10')], {
+        shares: [
+          { clientRef: 'CLIENT-1', vehicleRef: 'VEH-1', ownershipPct: '0.33333333' },
+          { clientRef: 'CLIENT-2', vehicleRef: 'VEH-1', ownershipPct: '0.25' },
+        ],
+      }),
+    );
+    // 12,345,678.91 x 0.33333333 = 4,115,226.2621810703 and 100.10 x 0.25 = 25.025, half up.
+    expect(snapshot.clientLines.map((c) => `${c.clientRef} ${c.ref} ${c.nav}`)).toEqual([
+      'CLIENT-1 INV-A 4115226.26',
+      'CLIENT-1 INV-B 33.37',
+      'CLIENT-2 INV-A 3086419.73',
+      'CLIENT-2 INV-B 25.03',
+    ]);
+    // The rule expects the figure as it is stored: the share to the cent, not the raw product.
+    const findings = runReportQa(snapshot, SETTINGS).filter((f) => f.rule === 'QA-CLI-01');
+    expect(findings.map((f) => `${f.passed} ${f.expected} ${f.actual}`)).toEqual([
+      'true 4115226.26 4115226.26',
+      'true 33.37 33.37',
+      'true 3086419.73 3086419.73',
+      'true 25.03 25.03',
+    ]);
+  });
+
   it('orders lines by position number, ranks the movers and carries the labels, commentary and prior release', () => {
     // A up 20%, C up 50% (200 to 300), no flows.
     const c = position('INV-C', {
@@ -541,6 +569,9 @@ describe('package snapshot: a mark dated a few days off the quarter end it repor
 const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource => ({
   ref,
   vehicleRef: 'VEH-1',
+  companyName: `Company ${ref}`,
+  vehicleName: 'Vehicle One',
+  sponsorName: 'Sponsor One',
   entryDate: '2022-01-15',
   exitDate: null,
   valuations: [
@@ -556,6 +587,7 @@ const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource
 
 const source = (over: Partial<SnapshotSource> = {}): SnapshotSource => ({
   clientRef: 'CLIENT-1',
+  clientName: 'Client One',
   periodEnd: PERIOD,
   asOf: '2025-08-09',
   label: 'final',

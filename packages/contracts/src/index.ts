@@ -7,6 +7,7 @@ export * from './suggestions.js';
 export * from './routes-controls.js';
 export * from './reporting.js';
 export * from './routes-reporting.js';
+export * from './report-templates.js';
 export * from './underwriting.js';
 export * from './routes-underwriting.js';
 export * from './lock.js';
@@ -14,4 +15,11 @@ export * from './row-version.js';
 export * from './idempotency.js';
 export * from './connections.js';
 export * from './clearance.js';
-export { routePathMatcher } from './route.js';
+export * from './pacing.js';
+export {
+  routePathMatcher,
+  DECK_MEDIA_TYPE,
+  DOCUMENT_MEDIA_TYPE,
+  PDF_MEDIA_TYPE,
+  WORKBOOK_MEDIA_TYPE,
+} from './route.js';

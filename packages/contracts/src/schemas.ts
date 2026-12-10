@@ -123,6 +123,13 @@ export const healthReady = z.object({
   status: z.enum(['ok', 'degraded']),
   version: z.string(),
   checks: z.record(z.string(), z.object({ ok: z.boolean(), detail: z.string().optional() })),
+  /**
+   * The report templates loaded at start (config/report_templates.json), by code and version.
+   * Absent from an answer recorded before templates existed.
+   */
+  reportTemplates: z
+    .array(z.object({ code: z.string(), version: z.number().int(), format: z.string() }))
+    .optional(),
 });
 
 export const featureFlag = z.object({
@@ -611,6 +618,58 @@ export type SponsorDetail = z.infer<typeof sponsorDetail>;
 export type SponsorSummary = z.infer<typeof sponsorSummary>;
 export type VehicleSummary = z.infer<typeof vehicleSummary>;
 
+/* ---- Contacts and interactions (M6) ---- */
+
+/**
+ * The roles that read a sponsor's contacts and interactions. Contact names and addresses, mail
+ * metadata and summaries are personal data, so they are role-gated (docs/05 section 2): a viewer,
+ * investor relations and a platform admin read none of it (SEC-5.4).
+ */
+export const RELATIONSHIP_READ_ROLES = ['deal_team', 'approver', 'operations', 'auditor'] as const;
+
+/** A person at a sponsor, with the counters of the interactions on record (docs/04 M6). */
+export const sponsorContact = z.object({
+  id: uuid,
+  fullName: z.string(),
+  title: z.string().nullable(),
+  email: z.string(),
+  /** Interactions on record that name this contact; a removed interaction never counts. */
+  interactions: z.number().int().nonnegative(),
+  /** When the latest of them happened; null when there is none. */
+  lastInteractionAt: z.string().nullable(),
+});
+export type SponsorContact = z.infer<typeof sponsorContact>;
+
+export const sponsorContactList = z.object({ items: z.array(sponsorContact) });
+export type SponsorContactList = z.infer<typeof sponsorContactList>;
+
+export const interactionType = z.enum(['email', 'meeting', 'call', 'event']);
+
+/**
+ * One captured interaction: when, who was on it and the summary a model drafted from the redacted
+ * message. There is no subject and no body: neither is stored (rule 4, SEC-6.4).
+ */
+export const sponsorInteraction = z.object({
+  id: uuid,
+  type: interactionType,
+  occurredAt: z.string(),
+  /** A draft a model wrote and nobody approved; null when the record holds none. */
+  aiSummary: z.string().nullable(),
+  /** The sponsor's contacts who were on it, by name. */
+  contacts: z.array(z.object({ id: uuid, fullName: z.string() })),
+  /** Our people who were on it, by display name: only those who opted in to capture (SEC-13.1). */
+  colleagues: z.array(z.string()),
+  /** The person whose mailbox it was captured from. */
+  capturedBy: z.string(),
+});
+export type SponsorInteraction = z.infer<typeof sponsorInteraction>;
+
+export const sponsorInteractionPage = z.object({
+  items: z.array(sponsorInteraction),
+  nextCursor: z.string().nullable(),
+});
+export type SponsorInteractionPage = z.infer<typeof sponsorInteractionPage>;
+
 /* ---- Valuations (M10) ---- */
 
 export const valuationState = z.enum([
@@ -1089,11 +1148,26 @@ export type WallList = z.infer<typeof wallList>;
 
 /* ---- Weekly report (M12) ---- */
 
+/** A position the weekly report names, by its number (decision 0031 D29). */
+export const weeklyPosition = z.object({
+  ref: z.string(),
+  companyName: z.string(),
+  vehicleName: z.string(),
+  /**
+   * Held on the as-of date: one of the positions the figures stand on. False for a position a
+   * capital notice names and the as-of date does not hold.
+   */
+  held: z.boolean(),
+});
+export type WeeklyPosition = z.infer<typeof weeklyPosition>;
+
 export const weeklyReport = z.object({
   asOf: isoDate,
   /** Latest quarter end on or before the as-of date. */
   periodEnd: isoDate,
   preparedFor: z.string(),
+  /** Every position the report names, by number: an issue lists them as its lines. */
+  positions: z.array(weeklyPosition),
   summary: pooledMetrics.extend({ activeInvestments: z.number().int() }),
   byVehicle: z.array(
     z.object({
@@ -1139,6 +1213,77 @@ export const weeklyReport = z.object({
   calcVersion: z.string(),
 });
 export type WeeklyReport = z.infer<typeof weeklyReport>;
+
+/* ---- Kept report files (rpt.report_file, decision 0031 D10 and D29) ---- */
+
+/**
+ * One kept file: made once, at the approval of a package or at the issue of a weekly report,
+ * from one template version, and never changed. The bytes come from a file route.
+ */
+export const reportFile = z.object({
+  /** The template's code. */
+  code: z.string(),
+  templateVersion: z.number().int(),
+  /** A workbook, a PDF, a Word document or a deck: the formats a writer exists for (REPORT_TEMPLATE_FORMATS). */
+  format: z.enum(['xlsx', 'pdf', 'docx', 'pptx']),
+  /** The template's title; its code when the templates file no longer holds that version. */
+  title: z.string(),
+  fileName: z.string(),
+  mediaType: z.string(),
+  /** The size of the file in bytes. */
+  bytes: z.number().int().positive(),
+  /** SHA-256 of the bytes, hex. */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type ReportFile = z.infer<typeof reportFile>;
+
+/* ---- Weekly issue (M12, docs/18 section 23, decision 0031 D29) ---- */
+
+/** `rpt.weekly_issue.content`: the report as its issuer read it, its positions under `lines`. */
+export const weeklyIssueContent = z.object({
+  contentVersion: z.literal(1),
+  lines: z.array(weeklyPosition),
+  /**
+   * Every commitment a notice of the report is read through, or names the fund of: whoever
+   * reads the issue reads each of them, so a client's separate account stays its client's.
+   */
+  commitments: z.array(uuid),
+  /** The sentence of each note the issue's files print, as config worded it at the issue. */
+  notes: z.array(z.object({ code: z.enum(['classification']), text: z.string() })),
+  /** The words the files print in place of a figure, as config worded them at the issue. */
+  words: z.object({ irrNotMeaningful: z.string().min(1) }),
+  report: weeklyReport.omit({ positions: true }),
+});
+export type WeeklyIssueContent = z.infer<typeof weeklyIssueContent>;
+
+/** Issue the report as the caller reads it for a date; today when none is given. */
+export const weeklyIssueBody = z.object({ asOf: isoDate.optional() }).strict();
+export type WeeklyIssueBody = z.infer<typeof weeklyIssueBody>;
+
+export const weeklyIssueSummary = z.object({
+  id: uuid,
+  asOf: isoDate,
+  periodEnd: isoDate,
+  /** A second issue of a date is version 2, and so on. */
+  version: z.number().int().min(1),
+  /** SHA-256 of the content's canonical JSON, hex (SEC-9.3). */
+  contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+  /** The positions the issue holds, of those held on the as-of date on record. */
+  positionsHeld: z.number().int().min(0),
+  positionsOnRecord: z.number().int().min(0),
+  issuedBy: z.string(),
+  issuedAt: z.string(),
+  /** The files made at the issue, by template code; each is read from the file route by its format. */
+  files: z.array(reportFile),
+});
+export type WeeklyIssueSummary = z.infer<typeof weeklyIssueSummary>;
+
+/** The issues the caller reads (every position in each), newest first. */
+export const weeklyIssueList = z.object({ items: z.array(weeklyIssueSummary) });
+export type WeeklyIssueList = z.infer<typeof weeklyIssueList>;
+
+export const weeklyIssueDetail = weeklyIssueSummary.extend({ report: weeklyReport });
+export type WeeklyIssueDetail = z.infer<typeof weeklyIssueDetail>;
 
 /* ---- Intake: staging, validation, approval, then production (M2, SEC-9.1) ---- */
 

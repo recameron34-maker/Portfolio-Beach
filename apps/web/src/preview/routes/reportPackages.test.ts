@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
+  DECK_MEDIA_TYPE,
+  DOCUMENT_MEDIA_TYPE,
+  WORKBOOK_MEDIA_TYPE,
   canonicalJson,
   reportPackageDetail,
   reportPackageList,
@@ -12,13 +15,21 @@ import type { ClientList, InvestmentDetail, ReportPackageDetail } from '@pb/cont
 import {
   QA_RULES,
   STALE_FOOTNOTE,
+  buildPackageContent,
   buildPackageSnapshot,
+  contentVehicles,
+  fileLockOf,
+  packageFilesRenderer,
+  parseFileMaxBytes,
+  parseBrandColors,
+  parsePackageNotes,
   qaPassed,
   runReportQa,
   snapshotRequestOf,
 } from '@pb/report-engine';
-import type { QaFinding, QaSnapshot, SnapshotSource } from '@pb/report-engine';
+import type { PackageContent, QaFinding, SnapshotSource } from '@pb/report-engine';
 import { failingPackageCase, generateDataset, previewBook } from '@pb/synthetic';
+import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
 import { parseBook } from '../book.js';
 import type { PreviewBook } from '../book.js';
@@ -27,6 +38,7 @@ import { sha256Hex } from '../hash.js';
 import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
 import { VALUATIONS_PATH, createPreviewState } from '../state.js';
+import { previewReportTemplates } from './reportPackages.js';
 import type { PreviewState } from '../state.js';
 import {
   FixtureBuilder,
@@ -65,6 +77,8 @@ const SETTINGS = {
 };
 /** How far a mark may be dated from the quarter end it reports for: the key the API reads. */
 const TOLERANCE_DAYS = definitions.priorYearPeriodEndToleranceDays;
+/** The sentence of each note a package may cite: the block the API reads (decision 0031, D7). */
+const NOTES = parsePackageNotes(definitions.reporting.packageNotes);
 
 /* ---- The generator's world ---- */
 
@@ -110,10 +124,13 @@ const opens = (user: DatasetUser, investmentId: string): boolean =>
     (w) => w.memberUserIds.includes(user.id) && w.records.some((r) => r.entityId === investmentId),
   );
 
-/** A position as the record holds it: every version of its marks and its approved flows. */
+/** A position as the record holds it: its names, every version of its marks and its approved flows. */
 const positionOf = (inv: (typeof dataset.investments)[number]) => ({
   ref: inv.investmentNumber,
   vehicleRef: inv.vehicleId,
+  companyName: dataset.portfolioCompanies.find((c) => c.id === inv.portfolioCompanyId)?.name ?? '',
+  vehicleName: dataset.vehicles.find((v) => v.id === inv.vehicleId)?.name ?? '',
+  sponsorName: dataset.sponsors.find((x) => x.id === inv.sponsorId)?.name ?? '',
   entryDate: inv.entryDate,
   exitDate: inv.exitDate,
   valuations: dataset.valuations
@@ -142,6 +159,7 @@ function onePager(inv: (typeof dataset.investments)[number]): InvestmentDetail {
   return investmentFixture(inv.id, {
     investmentNumber: inv.investmentNumber,
     companyName: listed.companyName,
+    sponsorName: record.sponsorName,
     dealType: inv.dealType,
     vehicleId: inv.vehicleId,
     vehicleName: listed.vehicleName,
@@ -229,18 +247,23 @@ function generatedFixtures(): PreviewFixtures {
 }
 const generated = generatedFixtures();
 
+const clientNameOf = (clientId: string): string =>
+  dataset.clients.find((c) => c.id === clientId)?.name ?? '';
+
 /**
- * The snapshot of a package built straight from the dataset, as the API builds it from its
- * tables: the positions the preparer may open, the client's commitments, the releases before it.
+ * The content of a package built straight from the dataset, as the API builds it from its
+ * tables: the positions the preparer may open, the client's commitments, the releases before
+ * it, the names on record and the sentences of config.
  */
-function snapshotFromDataset(
+function contentFromDataset(
   preparer: string,
   request: Pick<SnapshotSource, 'clientRef' | 'periodEnd' | 'label' | 'basis'> &
     Partial<Pick<SnapshotSource, 'released' | 'explanations'>>,
-): QaSnapshot {
+): PackageContent {
   const user = userOf(preparer);
-  return buildPackageSnapshot(
-    snapshotRequestOf({
+  return buildPackageContent(
+    {
+      clientName: clientNameOf(request.clientRef),
       asOf: dataset.asOf,
       commitments: dataset.lpCommitments
         .filter((l) => l.clientId === request.clientRef)
@@ -251,7 +274,8 @@ function snapshotFromDataset(
       moversCount: SETTINGS.moversCount,
       toleranceDays: TOLERANCE_DAYS,
       ...request,
-    }),
+    },
+    { notes: NOTES, templates: previewReportTemplates() },
   );
 }
 
@@ -279,12 +303,26 @@ interface Session {
   f: typeof fetch;
   state: PreviewState;
 }
+/**
+ * A page session. The tests of the gate start from no package, so the package the demo opens on
+ * is made only where a test asks for it (the last block of this file).
+ */
 function session(
   fixtures: PreviewFixtures = generated,
   withBook: PreviewBook | null = book,
+  openingPackage = false,
+  clock: Pick<typeof env, 'now'> = env,
 ): Session {
   const state = createPreviewState();
-  return { f: createPreviewFetch(fixtures, never, { env, state, book: withBook }), state };
+  return {
+    f: createPreviewFetch(fixtures, never, {
+      env: { ...env, ...clock },
+      state,
+      book: withBook,
+      openingPackage,
+    }),
+    state,
+  };
 }
 
 const create = (f: typeof fetch, who: string, body: Record<string, unknown>): Promise<Answer> =>
@@ -491,7 +529,7 @@ describe('reporting packages in the preview: who starts and who reads', () => {
 });
 
 describe('reporting packages in the preview: generating and the QA gate', () => {
-  it('builds the snapshot the API builds from the same record, and finds exactly what the rules find on it', async () => {
+  it('writes the content the API writes for the same book, and finds exactly what the rules find on it', async () => {
     const { f } = session();
     const draft = await started(f, 'ir.one', clientA, period);
     const answer = await command(f, 'ir.one', draft.id, { command: 'generate' });
@@ -501,14 +539,33 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     expect(answer.headers.get('etag')).toBe('"3"');
 
     const content = contentOf(d);
-    expect(content).toEqual(
-      snapshotFromDataset('ir.one', {
-        clientRef: clientA,
-        periodEnd: period,
-        label: 'preliminary',
-        basis: 'gross',
-      }),
+    const fromDataset = contentFromDataset('ir.one', {
+      clientRef: clientA,
+      periodEnd: period,
+      label: 'preliminary',
+      basis: 'gross',
+    });
+    expect(content).toEqual(fromDataset);
+    // Version 2 (decision 0031, D5 and D7): the client and every line by name, as the record
+    // names them, and the sentence of each note the package cites, as config words it.
+    expect(content.contentVersion).toBe(2);
+    // The template its file is made from, chosen at generation as the API chooses it (D6).
+    expect(content.template).toEqual({ code: 'client_quarterly_workbook', version: 1 });
+    expect(content.names?.client).toBe(clientNameOf(clientA));
+    expect(Object.keys(content.names?.lines ?? {}).sort()).toEqual(
+      content.lines.map((l) => l.ref).sort(),
     );
+    const first = dataset.investments.find((i) => i.investmentNumber === content.lines[0]?.ref);
+    expect(first).toBeDefined();
+    expect(content.names?.lines[first?.investmentNumber ?? '']).toEqual({
+      company: dataset.portfolioCompanies.find((c) => c.id === first?.portfolioCompanyId)?.name,
+      vehicle: dataset.vehicles.find((v) => v.id === first?.vehicleId)?.name,
+      sponsor: dataset.sponsors.find((x) => x.id === first?.sponsorId)?.name,
+    });
+    expect((content.notes ?? []).slice(0, 2)).toEqual([
+      { code: 'classification', text: NOTES.classification },
+      { code: 'basis_gross', text: NOTES.basis_gross },
+    ]);
     expect(content.lines.length).toBeGreaterThan(0);
     expect(content.clientLines.length).toBeGreaterThan(0);
     expect(content.clientLines.every((c) => c.clientRef === clientA)).toBe(true);
@@ -634,7 +691,7 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     // The gain is what the two marks and the flows between the two closes give: the API's own
     // test works it out from the dataset, and the shared rule gives the same line here.
     expect(line).toEqual(
-      snapshotFromDataset(who.externalId, {
+      contentFromDataset(who.externalId, {
         clientRef: clientId,
         periodEnd: period,
         label: 'final',
@@ -705,6 +762,7 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     const asMember = buildPackageSnapshot(
       snapshotRequestOf({
         clientRef: clientC,
+        clientName: clientNameOf(clientC),
         periodEnd: period,
         asOf: dataset.asOf,
         label: 'preliminary',
@@ -1599,5 +1657,557 @@ describe('reporting packages in the preview: the record as the session leaves it
       404,
     );
     expect(detailOf(await send(f, IR.externalId, 'GET', `${BASE}/${draft.id}`))).toEqual(draft);
+  });
+});
+
+/* ---- The file of an approval (decision 0031, D10, D11, D13) ---- */
+
+const FILE_NOT_FOUND = 'Report file not found';
+const WORKBOOK = 'client_quarterly_workbook';
+const DOCUMENT = 'vehicle_quarterly_document';
+const DECK = 'client_summary_deck';
+const filePath = (id: string, code = WORKBOOK): string => `${BASE}/${id}/files/${code}`;
+/** The document of one vehicle, by the vehicle's place in the query. */
+const documentPath = (id: string, vehicle: string): string =>
+  `${filePath(id, DOCUMENT)}?vehicle=${encodeURIComponent(vehicle)}`;
+/** The renderer as the API makes it at start: the size limit and the placeholder of config. */
+const renderAsTheApi = packageFilesRenderer({
+  maxBytes: parseFileMaxBytes(definitions.reporting.fileMaxBytes),
+  missing: brand.missingValue,
+  brand: parseBrandColors(brand.colors),
+});
+
+/** One read of the file route, with the body as bytes. */
+async function fileOf(
+  f: typeof fetch,
+  who: string,
+  path: string,
+): Promise<{ status: number; headers: Headers; bytes: Uint8Array }> {
+  const res = await f(path, {
+    headers: { accept: WORKBOOK_MEDIA_TYPE, authorization: `Bearer ${who}` },
+  });
+  return {
+    status: res.status,
+    headers: res.headers,
+    bytes: new Uint8Array(await res.arrayBuffer()),
+  };
+}
+
+/** Generates and takes a package to In review, an approver overriding a failed gate on the way. */
+async function inReview(f: typeof fetch, id: string): Promise<ReportPackageDetail> {
+  const d = await run(f, 'ir.one', id, { command: 'generate' });
+  if (d.state === 'QAFailed')
+    await run(f, 'head.one', id, { command: 'overrideQa', reason: 'Reviewed with operations' });
+  return run(f, 'ir.one', id, { command: 'submit' });
+}
+
+const downloadsOf = (state: PreviewState, id: string): PreviewState['audit'] =>
+  state.audit.filter((e) => e.action === 'report_package.file_download' && e.entityId === id);
+
+describe('reporting packages in the preview: the file of an approval', () => {
+  it('keeps at the approval the same bytes the API keeps for the same content, template and lock, and serves them with the headers of the API', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    const before = await inReview(f, draft.id);
+    // Nothing is made before the approval, and nothing says a package can have no file.
+    expect(before).toMatchObject({ state: 'InReview', files: [], fileRefusal: null });
+    const early = await send(f, 'ir.one', 'GET', filePath(draft.id));
+    expect(early.status).toBe(404);
+    expect(problemOf(early)).toEqual({ code: 'not-found', detail: FILE_NOT_FOUND });
+
+    const d = await run(f, 'head.one', draft.id, { command: 'approve' });
+    // What the API renders for this approval: the shared renderer, the templates and the lock.
+    const rendered = renderAsTheApi(
+      contentOf(d),
+      previewReportTemplates(),
+      fileLockOf({
+        version: d.version,
+        contentHash: d.contentHash ?? '',
+        approvedAt: d.approvedAt ?? '',
+      }),
+    );
+    if ('refused' in rendered) throw new Error(`no file: ${rendered.refused}`);
+    const titleOf = (code: string): string | undefined =>
+      previewReportTemplates().templates.find((t) => t.code === code)?.title;
+    // The workbook, then a document for each vehicle of the content, by its place, then the deck.
+    const made = contentOf(d);
+    if (made.names === undefined) throw new Error('the content names no vehicle');
+    const vehicles = contentVehicles({ lines: made.lines, names: made.names });
+    expect(vehicles.length).toBeGreaterThan(0);
+    expect(rendered.map((file) => [file.code, file.vehicleRef])).toEqual([
+      [WORKBOOK, null],
+      ...vehicles.map((v) => [DOCUMENT, v.ref]),
+      [DECK, null],
+    ]);
+    // The package lists its files by code, then by the vehicle's place.
+    const listed = [...rendered].sort((a, b) =>
+      a.code === b.code ? Number(a.vehicleRef) - Number(b.vehicleRef) : a.code < b.code ? -1 : 1,
+    );
+    expect(d.files).toEqual(
+      await Promise.all(
+        listed.map(async (file) => ({
+          code: file.code,
+          templateVersion: file.templateVersion,
+          format: file.format,
+          vehicleRef: file.vehicleRef,
+          title: titleOf(file.code),
+          fileName: file.fileName,
+          mediaType: file.mediaType,
+          bytes: file.bytes.length,
+          sha256: await sha256Hex(file.bytes),
+        })),
+      ),
+    );
+    expect(d.fileRefusal).toBeNull();
+    const [workbook] = rendered;
+    const documents = rendered.filter((file) => file.code === DOCUMENT);
+    const deck = rendered.find((file) => file.code === DECK);
+    if (workbook === undefined || deck === undefined) throw new Error('no workbook or no deck');
+    expect(workbook.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1\.xlsx$/);
+    for (const file of rendered)
+      expect(file.bytes.length).toBeLessThanOrEqual(definitions.reporting.fileMaxBytes);
+
+    // The document of each vehicle answers by the vehicle's place, with its own bytes.
+    for (const document of documents) {
+      expect(document.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1-vehicle-[1-9]\d*\.docx$/);
+      const read = await fileOf(f, 'ops.one', documentPath(draft.id, document.vehicleRef ?? ''));
+      expect(read.status).toBe(200);
+      expect(read.headers.get('content-type')).toBe(DOCUMENT_MEDIA_TYPE);
+      expect(read.headers.get('content-disposition')).toBe(
+        `attachment; filename="${document.fileName}"`,
+      );
+      expect(read.bytes).toEqual(document.bytes);
+    }
+
+    // The deck answers by its code alone, with its own bytes and its media type.
+    const slides = await fileOf(f, 'ops.one', filePath(draft.id, DECK));
+    expect(slides.status).toBe(200);
+    expect(slides.headers.get('content-type')).toBe(DECK_MEDIA_TYPE);
+    expect(slides.headers.get('content-disposition')).toBe(
+      `attachment; filename="${deck.fileName}"`,
+    );
+    expect(deck.fileName).toMatch(/^\d{4}-q[1-4]-gross-v1\.pptx$/);
+    expect(slides.bytes).toEqual(deck.bytes);
+
+    const got = await fileOf(f, 'audit.one', filePath(draft.id));
+    expect(got.status).toBe(200);
+    expect(got.headers.get('content-type')).toBe(WORKBOOK_MEDIA_TYPE);
+    expect(got.headers.get('content-disposition')).toBe(
+      `attachment; filename="${workbook.fileName}"`,
+    );
+    expect(got.headers.get('cache-control')).toBe('no-store');
+    expect(got.headers.get('content-length')).toBe(String(workbook.bytes.length));
+    expect(got.headers.get('x-pb-simulated')).toBe('true');
+    expect(got.bytes).toEqual(workbook.bytes);
+
+    // A Released package serves the files of its approval, and lists them unchanged.
+    const out = await run(f, 'ops.one', draft.id, { command: 'release' });
+    expect(out.files).toEqual(d.files);
+    expect((await fileOf(f, 'ir.one', filePath(draft.id))).bytes).toEqual(workbook.bytes);
+
+    // Each download is one event that names the file and holds nothing of it (SEC-11.4): a
+    // document's names its vehicle by its place, the workbook's names none.
+    const downloads = downloadsOf(state, draft.id);
+    expect(downloads.map((e) => e.actorExternalId)).toEqual([
+      ...documents.map(() => 'ops.one'),
+      'ops.one',
+      'audit.one',
+      'ir.one',
+    ]);
+    expect(downloads[documents.length]?.details).toEqual({
+      code: DECK,
+      format: 'pptx',
+      sha256: await sha256Hex(deck.bytes),
+      bytes: deck.bytes.length,
+    });
+    expect(downloads[0]).toMatchObject({
+      entity: 'report_package',
+      reason: null,
+      from: null,
+      to: null,
+    });
+    expect(downloads[0]?.details).toEqual({
+      code: DOCUMENT,
+      format: 'docx',
+      sha256: d.files.find((file) => file.code === DOCUMENT)?.sha256,
+      bytes: documents[0]?.bytes.length,
+      vehicleRef: '1',
+    });
+    expect(downloads.at(-1)?.details).toEqual({
+      code: WORKBOOK,
+      format: 'xlsx',
+      sha256: d.files[0]?.sha256,
+      bytes: workbook.bytes.length,
+    });
+    expect(window.__pbPreviewMisses).toEqual([]);
+  });
+
+  it('answers 404 for a file the reader does not read or the package does not have, and writes no event for it', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await inReview(f, draft.id);
+    await run(f, 'head.one', draft.id, { command: 'approve' });
+    // Investor relations of another client, a code the package has no file of, no such package;
+    // a document with no vehicle, the workbook with one, and a vehicle the content does not have.
+    for (const [who, path] of [
+      ['ir.two', filePath(draft.id)],
+      ['ir.two', documentPath(draft.id, '1')],
+      ['ir.one', filePath(draft.id, 'client_quarterly_deck')],
+      ['ir.one', filePath(NO_SUCH_ID)],
+      ['ir.one', filePath(draft.id, DOCUMENT)],
+      ['ir.one', `${filePath(draft.id)}?vehicle=1`],
+      ['ir.one', documentPath(draft.id, '99')],
+      ['ir.one', documentPath(NO_SUCH_ID, '1')],
+    ] as const) {
+      const refused = await send(f, who, 'GET', path);
+      expect(refused.status, `${who} ${path}`).toBe(404);
+      expect(problemOf(refused)).toEqual({ code: 'not-found', detail: FILE_NOT_FOUND });
+    }
+    // A vehicle named in any way but its place is a query the route refuses, as the API does.
+    for (const vehicle of ['0', '01', 'Harbor Fund', '']) {
+      const refused = await send(f, 'ir.one', 'GET', documentPath(draft.id, vehicle));
+      expect(refused.status, vehicle).toBe(400);
+      expect(problemOf(refused)).toEqual({ code: 'validation', detail: 'Invalid query' });
+    }
+    // The roles that read no package never reach the route.
+    for (const who of ['viewer.one', 'admin.one']) {
+      expect((await send(f, who, 'GET', filePath(draft.id))).status, who).toBe(403);
+      expect((await send(f, who, 'GET', documentPath(draft.id, '1'))).status, who).toBe(403);
+    }
+    expect(downloadsOf(state, draft.id)).toEqual([]);
+  });
+
+  it('reads an approved package that kept no file even when a render of it now fails, and tells no reason', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await inReview(f, draft.id);
+    await run(f, 'head.one', draft.id, { command: 'approve' });
+    // As if the approval kept none and a later template could not hold a name it stores.
+    const sim = state.reportPackages.get(draft.id)!;
+    const [ref, names] = Object.entries(sim.content!.names!.lines)[0]!;
+    sim.content!.names!.lines[ref] = { ...names, company: 'Saltmarsh\tLogistics' };
+    sim.files = [];
+    const read = await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`);
+    expect(read.status).toBe(200);
+    expect(detailOf(read)).toMatchObject({ state: 'Approved', files: [], fileRefusal: null });
+  });
+
+  it('keeps no file for a net package and says why, before the approval and after it', async () => {
+    const { f } = session();
+    const draft = await started(f, 'ir.one', clientB, prior, { basis: 'net' });
+    const before = await inReview(f, draft.id);
+    expect(before).toMatchObject({ files: [], fileRefusal: 'net_basis' });
+    const d = await run(f, 'head.one', draft.id, { command: 'approve' });
+    expect(d).toMatchObject({ state: 'Approved', files: [], fileRefusal: 'net_basis' });
+    expect((await send(f, 'ir.one', 'GET', filePath(draft.id))).status).toBe(404);
+  });
+
+  it('answers a 422 naming the cell, and never its value, for a figure the workbook cannot hold, and leaves the package In review', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await inReview(f, draft.id);
+    const sim = state.reportPackages.get(draft.id);
+    const line = sim?.content?.clientLines[0];
+    if (sim === undefined || line === undefined) throw new Error('no client line to change');
+    // The share to the cent, as the snapshot writes it (decision 0031, D16).
+    for (const c of sim.content?.clientLines ?? []) expect(c.nav).toMatch(/^-?\d+(\.\d{1,2})?$/);
+    const stored = line.nav;
+    // More digits than a spreadsheet keeps exactly, put into the stored content.
+    line.nav = '4115226.2621810703';
+    const refused = await command(f, 'head.one', draft.id, { command: 'approve' });
+    expect(refused.status).toBe(422);
+    const problem = problemOf(refused);
+    expect(problem.code).toBe('report-file-not-writable');
+    expect(problem.detail).toMatch(/cell D2 on sheet Client share /);
+    expect(problem.detail).not.toMatch(/4115226/);
+    expect(sim).toMatchObject({ state: 'InReview', contentHash: null, files: [] });
+    line.nav = stored;
+    const d = await run(f, 'head.one', draft.id, { command: 'approve' });
+    expect(d.files[0]?.code).toBe(WORKBOOK);
+  });
+
+  it('answers a 422 naming the position, and never the text, for a name a document cannot keep, and keeps no file at all', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await inReview(f, draft.id);
+    const sim = state.reportPackages.get(draft.id);
+    const ref = sim?.content?.lines[0]?.ref ?? '';
+    const names = sim?.content?.names?.lines[ref];
+    if (sim === undefined || names === undefined) throw new Error('no line to change');
+    const stored = names.company;
+    for (const broken of [`${stored}\tLtd`, `${stored}\nLtd`]) {
+      // A tab or a line break inside a name: a workbook keeps it, a document does not.
+      names.company = broken;
+      const refused = await command(f, 'head.one', draft.id, { command: 'approve' });
+      expect(refused.status).toBe(422);
+      const problem = problemOf(refused);
+      expect(problem.code).toBe('report-file-not-writable');
+      expect(problem.detail).toBe(
+        `The document cannot be made: the row of ${ref} in the section Positions (row 1 of its table, column 2) holds text a document cannot keep as it is stored.`,
+      );
+      expect(problem.detail).not.toContain(stored);
+      // The workbook, which keeps such text, is not kept either.
+      expect(sim).toMatchObject({ state: 'InReview', contentHash: null, files: [] });
+    }
+    names.company = stored;
+    const d = await run(f, 'head.one', draft.id, { command: 'approve' });
+    expect(d.files.map((file) => file.format)).toContain('docx');
+  });
+
+  it('hides a package that holds a position behind a wall, and its file, from an entitled reader outside the wall', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.two', clientC, period);
+    const made = await run(f, 'ir.two', draft.id, { command: 'generate' });
+    const first = contentOf(made).lines[0];
+    const sim = state.reportPackages.get(draft.id);
+    const content = sim?.content ?? null;
+    if (sim === undefined || content === null || first === undefined)
+      throw new Error('no generated package');
+    // The package as a wall member would have generated it: one line more, the walled position.
+    sim.content = { ...content, lines: [...content.lines, { ...first, ref: WALLED }] };
+    // Outside the wall the package is not there at all, whatever the client entitlement says.
+    for (const who of ['ir.two', 'ops.one', 'audit.one']) {
+      const refused = await send(f, who, 'GET', `${BASE}/${draft.id}`);
+      expect(refused.status, who).toBe(404);
+      expect(problemOf(refused).detail).toBe('Reporting package not found');
+      expect(reportPackageList.parse((await send(f, who, 'GET', BASE)).json).items).toEqual([]);
+      expect((await send(f, who, 'GET', filePath(draft.id))).status, who).toBe(404);
+    }
+    // Nor does anyone outside the wall move it.
+    for (const who of ['ir.two', 'ops.one'])
+      expect((await command(f, who, draft.id, { command: 'regenerate' })).status, who).toBe(404);
+    // A wall member who reads the client reads it.
+    const read = detailOf(await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`));
+    expect(contentOf(read).lines.map((l) => l.ref)).toContain(WALLED);
+    expect(
+      reportPackageList.parse((await send(f, 'head.one', 'GET', BASE)).json).items,
+    ).toHaveLength(1);
+
+    // The walled position as a key of the prior release only, no longer a line: still hidden.
+    sim.content = {
+      ...content,
+      priorRelease: { endNav: { [WALLED]: '1' }, explanations: {} },
+    };
+    expect((await send(f, 'ir.two', 'GET', `${BASE}/${draft.id}`)).status).toBe(404);
+    expect((await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`)).status).toBe(200);
+  });
+});
+
+/* ---- The package the demo opens on (decision 0031, D34; docs/14 section 14) ---- */
+
+interface Opening {
+  client: (typeof dataset.clients)[number];
+  preparer: DatasetUser;
+  content: PackageContent;
+  findings: QaFinding[];
+}
+let openingFound: Opening | undefined;
+/**
+ * The opening package's case, found in the dataset by its properties and never typed: the first
+ * client, in the dataset's order, that reports gross, has an investor relations user entitled
+ * to it, is committed to no vehicle that holds a position behind a wall, and whose gross package
+ * of the quarter before the book's latest passes every rule of the gate. The package is labelled
+ * preliminary, the label the rules allow whatever the marks (a final one fails on a stale mark).
+ */
+function openingCase(): Opening {
+  if (openingFound !== undefined) return openingFound;
+  for (const client of dataset.clients) {
+    if (!client.reportingBases.includes('gross')) continue;
+    const preparer = dataset.users.find(
+      (u) => u.roles.includes('investor_relations') && u.clientIds.includes(client.id),
+    );
+    if (preparer === undefined) continue;
+    const vehicles = new Set(
+      dataset.lpCommitments.filter((l) => l.clientId === client.id).map((l) => l.vehicleId),
+    );
+    if (dataset.investments.some((i) => vehicles.has(i.vehicleId) && walledIds.has(i.id))) continue;
+    const content = contentFromDataset(preparer.externalId, {
+      clientRef: client.id,
+      periodEnd: prior,
+      label: 'preliminary',
+      basis: 'gross',
+    });
+    const findings = runReportQa(content, SETTINGS);
+    if (content.lines.length === 0 || !findings.every((f) => f.passed)) continue;
+    openingFound = { client, preparer, content, findings };
+    return openingFound;
+  }
+  throw new Error('the book has no client whose package the demo can open on');
+}
+
+/** The steps of the gate on a package, in the order they were taken, each with who took it. */
+const stepsOf = (state: PreviewState, id: string): string[] =>
+  state.audit
+    .filter((e) => e.entity === 'report_package' && e.entityId === id)
+    .map((e) => `${e.action} ${e.actorExternalId}`);
+
+/** A clock a day after the sessions' own, for an approval on another date. */
+const nextDay = {
+  now: (): string => new Date(Date.UTC(2025, 6, 2, 9, 0, 0) + ++ticks * 1000).toISOString(),
+};
+
+describe('reporting packages in the preview: the package the demo opens on', () => {
+  it("the opening package's case passes the ten rules on the seeded book", () => {
+    const { client, content, findings } = openingCase();
+    // Named, so a change to the seed that moves the choice fails here (docs/14 section 14).
+    expect(client.name).toBe('Client Alpha Pension');
+    expect(QA_RULES).toHaveLength(10);
+    expect(findings.length).toBeGreaterThan(0);
+    expect(findings.filter((f) => !f.passed)).toEqual([]);
+    expect(findings.filter((f) => !QA_RULES.includes(f.rule))).toEqual([]);
+    expect(content.lines.length).toBeGreaterThan(0);
+    // No position of the package sits behind a wall, so whoever reads the client reads it.
+    const walledNumbers = new Set(
+      dataset.investments.filter((i) => walledIds.has(i.id)).map((i) => i.investmentNumber),
+    );
+    expect(content.lines.filter((l) => walledNumbers.has(l.ref))).toEqual([]);
+  });
+
+  it('opens the Packages list with one Released package that has a file, made by the people the gate requires', async () => {
+    const { client, preparer, content } = openingCase();
+    const { f, state } = session(generated, book, true);
+    const items = reportPackageList.parse((await send(f, 'ops.one', 'GET', BASE)).json).items;
+    expect(items).toHaveLength(1);
+    const row = items[0];
+    if (row === undefined) throw new Error('the list holds the opening package');
+    expect(row).toMatchObject({
+      client: { id: client.id, name: client.name },
+      periodEnd: prior,
+      asOf: dataset.asOf,
+      basis: 'gross',
+      label: 'preliminary',
+      version: 1,
+      state: 'Released',
+      preparedBy: { id: preparer.id, name: preparer.displayName },
+      qa: { runNo: 1, failed: 0, overridden: 0 },
+    });
+
+    const d = detailOf(await send(f, 'audit.one', 'GET', `${BASE}/${row.id}`));
+    // The content the shared rule writes for the same book, and the hash of its canonical JSON.
+    expect(d.content).toEqual(content);
+    expect(d.contentHash).toBe(await sha256Hex(canonicalJson(d.content)));
+    // Approved by an approver who did not prepare it; released by investor relations.
+    const reviewer = dataset.users.find((u) => u.id === d.reviewer?.id);
+    expect(reviewer?.roles).toContain('approver');
+    expect(reviewer?.id).not.toBe(preparer.id);
+    expect(stepsOf(state, row.id)).toEqual([
+      `report_package.create ${preparer.externalId}`,
+      `report_package.generate ${preparer.externalId}`,
+      `report_package.submit ${preparer.externalId}`,
+      `report_package.approve ${reviewer?.externalId ?? ''}`,
+      `report_package.release ${preparer.externalId}`,
+    ]);
+
+    // The files of that approval and their bytes: the workbook, the summary deck and a Word
+    // document for each vehicle of the content, there without a click.
+    expect(d.fileRefusal).toBeNull();
+    expect(d.files.map((file) => [file.code, file.format, file.vehicleRef])).toEqual([
+      [WORKBOOK, 'xlsx', null],
+      [DECK, 'pptx', null],
+      ...contentVehicles(content).map((v) => [DOCUMENT, 'docx', v.ref]),
+    ]);
+    expect(d.files.length).toBeGreaterThan(1);
+    const got = await fileOf(f, 'ops.one', filePath(row.id));
+    expect(got.status).toBe(200);
+    expect(await sha256Hex(got.bytes)).toBe(d.files[0]?.sha256);
+    for (const file of d.files.slice(1)) {
+      const path =
+        file.vehicleRef === null
+          ? filePath(row.id, file.code)
+          : documentPath(row.id, file.vehicleRef);
+      const read = await fileOf(f, 'ops.one', path);
+      expect(read.status).toBe(200);
+      expect(await sha256Hex(read.bytes)).toBe(file.sha256);
+    }
+
+    // Made once: the next reads find the same package and make no other.
+    const again = reportPackageList.parse((await send(f, 'head.one', 'GET', BASE)).json).items;
+    expect(again.map((p) => p.id)).toEqual([row.id]);
+    expect(state.reportPackages.size).toBe(1);
+    // Whoever reads the client reads it; investor relations of other clients do not.
+    for (const user of dataset.users.filter((u) => u.roles.includes('investor_relations'))) {
+      const seen = reportPackageList.parse((await send(f, user.externalId, 'GET', BASE)).json);
+      const reads = seesAllClients(user.roles) || user.clientIds.includes(client.id);
+      expect(seen.items.length, user.externalId).toBe(reads ? 1 : 0);
+    }
+    expect(window.__pbPreviewMisses).toEqual([]);
+  });
+
+  it('is there for the first request of the reporting area, whichever it is, under an id a link can keep', async () => {
+    const first = session(generated, book, true);
+    const [row] = reportPackageList.parse((await send(first.f, 'ops.one', 'GET', BASE)).json).items;
+    if (row === undefined) throw new Error('the list holds the opening package');
+    // Another page session (a reload): the detail and the file are read before any list.
+    const reload = session(generated, book, true);
+    expect(detailOf(await send(reload.f, 'ops.one', 'GET', `${BASE}/${row.id}`)).state).toBe(
+      'Released',
+    );
+    const other = session(generated, book, true);
+    expect((await fileOf(other.f, 'ops.one', filePath(row.id))).status).toBe(200);
+    // Two requests at once make one package, not two.
+    const both = session(generated, book, true);
+    await Promise.all([
+      send(both.f, 'ops.one', 'GET', BASE),
+      send(both.f, 'head.one', 'GET', BASE),
+    ]);
+    expect(both.state.reportPackages.size).toBe(1);
+    // A new version of it needs a reason, as after any release.
+    const { client, preparer } = openingCase();
+    const next = await create(both.f, preparer.externalId, {
+      clientId: client.id,
+      periodEnd: prior,
+      basis: 'gross',
+      label: 'preliminary',
+    });
+    expect(next.status).toBe(422);
+  });
+
+  it('is made again after a reset, with the same content hash, and the same file hash when the approval date is the same', async () => {
+    const { f, state } = session(generated, book, true);
+    const opened = async (g: typeof fetch): Promise<ReportPackageDetail> => {
+      const [row] = reportPackageList.parse((await send(g, 'ops.one', 'GET', BASE)).json).items;
+      if (row === undefined) throw new Error('the list holds the opening package');
+      return detailOf(await send(g, 'ops.one', 'GET', `${BASE}/${row.id}`));
+    };
+    const before = await opened(f);
+    // Something of the session beside it, which the reset forgets.
+    const { preparer } = openingCase();
+    await started(f, preparer.externalId, before.client.id, period);
+    expect(state.reportPackages.size).toBe(2);
+
+    expect((await send(f, 'ir.one', 'POST', '/api/v1/preview/reset')).status).toBe(200);
+    expect(state.reportPackages.size).toBe(0);
+    const after = await opened(f);
+    expect(state.reportPackages.size).toBe(1);
+    expect(after.state).toBe('Released');
+    expect(after.id).toBe(before.id);
+    expect(after.contentHash).toBe(before.contentHash);
+    expect(after.approvedAt?.slice(0, 10)).toBe(before.approvedAt?.slice(0, 10));
+    expect(after.files[0]?.sha256).toBe(before.files[0]?.sha256);
+
+    // An approval on another date locks another file over the same content.
+    const later = await opened(session(generated, book, true, nextDay).f);
+    expect(later.contentHash).toBe(before.contentHash);
+    expect(later.approvedAt?.slice(0, 10)).not.toBe(before.approvedAt?.slice(0, 10));
+    expect(later.files[0]?.sha256).not.toBe(before.files[0]?.sha256);
+  });
+
+  it('makes nothing where the preview cannot: no book, or a browser with no SHA-256', async () => {
+    const bare = session(generated, null, true);
+    expect(
+      reportPackageList.parse((await send(bare.f, 'ops.one', 'GET', BASE)).json).items,
+    ).toEqual([]);
+    const real = globalThis.crypto;
+    // A page opened over plain http has no SubtleCrypto, so nothing could be approved.
+    vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => real.getRandomValues(a) });
+    try {
+      const plain = session(generated, book, true);
+      expect(
+        reportPackageList.parse((await send(plain.f, 'ops.one', 'GET', BASE)).json).items,
+      ).toEqual([]);
+      expect(plain.state.audit).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

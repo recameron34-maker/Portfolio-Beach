@@ -1967,6 +1967,369 @@ A session on another model (UI work, handoff section 11), at the owner's request
 
 - The build of issue 28, in the two pull requests of the specification's section 2, then the demo republished.
 
+### Session 19, continued (2026-12-05): issue 28, the marks of record in the web app (decision 0029); pull requests 26, 29 and 30 merged; why the host's check was red on `main`
+
+The same session, on another model, as UI work under the handoff's section 11: the build of issue 28 from the planning session's specification (`docs/handoff/spec-marks-of-record.md`), in the two pull requests of its section 2. Each ran as a workflow in the one tree: builders one after another, a review, a fixer, a verifier and a closer, with a look at every placement in a browser for the second. In neither did anything change under `packages/`, `apps/api`, `apps/worker-py`, `tools/`, `apps/web/src/preview/routes`, `apps/web/scripts` or `apps/site`, nor any migration, `docs/08`, `docs/18`, `lib/format.ts` or rule value in `config/` (the new `marks` block of `config/brand.json` holds theme tokens only). No page sends another request, shows another figure or offers another action, and no dependency was added. Nothing of section 10 was built.
+
+**What changed**
+
+- **Pull request 1, the marks** (`8361f32` to `91d6e8a`, as pull request 29). The specification's reference code moved with `git mv` into `apps/web/src/components/marks/`, in the repository's format and names: the product's stamp and the fund stamp (`Stamp.tsx`), the locked seal engraved from a lock's SHA-256 (`Seal.tsx`, which draws nothing unless the hash is 64 hexadecimal characters), the postmark that wears as the next quarter's reports come due (`Postmark.tsx`), the sign-in picture drawn from the sun's position at the reader's own time (`LakeScene.tsx`), and `geometry.ts` (no clock, no network), `palette.ts`, `pictures.ts`, `fund-picture.ts` and `marks.css`. Their colours are a `marks` block of `config/brand.json`, exported once by `apps/web/src/app/theme.ts`; nothing else paints with them. 32 tests in 3 files. Decision 0029, with its line in the index. Its review (fidelity to the reference, the repository's rules, every mark rendered at its sizes in light and dark) made 21 findings, some the same from two readers: 12 applied, 9 left with reasons. The code fixes (`65df86e`): the picture is named "Afternoon light" or "Sunset light" after noon, where the reference said "Morning light" on a summer evening; `nextQuarterEnd` no longer skips a quarter on the day before a quarter end; a drawn postmark's lines end whole (a dash of 120 units, not 110). When the next quarter's reports fall due is the document hub's rule (`documents.expectedDueDaysAfterQuarterEnd`, 45 days), which the placement passes to the postmark. Pull request 1 placed nothing.
+- **Pull request 2, the placements** (`pb/28-marks-placements`, 12 commits over `main`, `6de3586` to `483c944`). Decision 0029, "The placements", says what each one settled.
+  1. The wordmark's mark is the stamp's small drawing: 20px in the rail and the sign-in bar, 24px in the phone bar and the drawer's header, its paper on the text edge the three-bar square sat on (`6de3586`).
+  2. The browser tab's icon is the small stamp, an SVG data URI in `apps/web/index.html` rendered once from `<Stamp size={64} drawing="small" />`; `components/marks/tab-icon.test.tsx` renders it again and compares the two (`9a96eb7`).
+  3. The sign-in page opens on a postcard of the water at the reader's time of day, with "Greetings from Portfolio Beach." under it. The moment is read once, when the page opens, and the title and the user list are as they were (`1bfcfff`).
+  4. A Locked version's lock section carries the seal drawn from its hash, 96px, before the lock text. It presses in only right after the reader's own Lock command on that page, never on a load, a return or a refetch, and a fixture hash such as `h-00000104` draws none (`518bab9`).
+  5. The monitoring board's header carries the postmark of its quarter, 120px wide (96px on a phone), worn by the board's own as-of day and never by the machine's clock, and named in words with its date and its state. `PageHeader` gains one slot for it, `mark` (`b056f5a`).
+  6. Each vehicle carries its fund stamp: 20px and `aria-hidden` before its name in the list, 48px with its vintage beside its title on its own page (`f5725ea`).
+- **`docs/06`** (sections 1, 2 and 5) takes in the marks and their placements (`bee5646`, then `483c944` after the fixes).
+- **The review of pull request 2** read the code and the rules, and looked at every placement in Chromium at 1440 and 390 wide, at standard and double density: 14 findings, one blocking. 11 were applied:
+  - Blocking: the 20px stamp made every row of the vehicles list 6px taller than the 32px `docs/06` asks, 39px with the hairline and 38 for the last. The name's box now sits at the cell's top, as the cell's text does, so the rows are 33px again (32 the last), and a new browser test measures every row and each stamp's paper; it fails on 39 and 38 without the fix. A comment in `vehicles.css` ties the stamp's two insets to the sizes `Vehicles.tsx` draws, which that test holds (`f0176d7`).
+  - At 390 wide a long vehicle title dropped its 48px stamp to a line of its own; the title now wraps beside the stamp (`f0176d7`).
+  - Two rules the code kept but no test held, each now held by a test that fails only on its own break (`b4f08c7`): a postmark that is due but not yet worn lands still, and another reader's lock, read back by a refetch, leaves the seal still.
+  - Beside the seal at 1440 the 64-character hash broke into 61 characters and a stub of 3; it now breaks at its middle only (`dfb27be`).
+  - The fund stamp's vintage at 48px was 4px type, a smudge at standard density; it is now 6px (8 units on a baseline of 53, spaced 0.16), the largest that fits under the picture (`17a030d`).
+  - On a phone the seal is below the first screen, so its press may play unseen; accepted, since the seal is there, still, when the reader scrolls to it.
+  - Decision 0029 settles the look's two questions (the vintage changed; the sky after sunset kept as drawn, for the reasons it gives) and records the checks; `docs/06` follows the fixes (`483c944`).
+  - The other three were for records outside the fix run's files and were left for this record (open items).
+- **The demo artifact** was republished on 2026-12-05 as Version 25 (version id `1796503654-5fc2`), from the preview built at `483c944`: 118 files, with the 10 hashed assets of Version 24 that this build no longer names removed. It shows the marks, and everything else since Version 24 (`6bf7a3a`, 2026-12-02), the eight small items of the fourth part among them.
+- **Merges into `main`.** On the owner's standing ask of 2026-12-05, "Commit and merge anything that is ready as usual", pull request 26 was merged at 18:55:24 UTC (`e0cb7fc`) and pull request 29 at 18:55:59 (`9269707`), after 29 was retargeted from `claude/gifted-tesla-eg7s85` to `main`. Each had passed every gating check on its head (`b2cdae6` and `91d6e8a`: the guard, `security`, `ci`, `e2e`, CodeQL and "infrastructure templates"), and each merge commit holds exactly that head's tree, so what landed is what was tested. The host's production builds published both: build `1f003b9e` (version `c064ee7c`) at 19:00:37 and build `3337ad69` (version `6b230117`) at 19:05:01. Dependabot closed pull request 27 at 19:12 UTC ("Looks like these dependencies are updatable in another way, so this is no longer needed.") and opened pull request 30 in its place at 19:14: 25 minor and patch updates, among them wrangler 4.161.0 to 4.170.0 in `apps/site`, Prettier 3.9.10 to 3.10.1, Vitest 5.1.0 to 5.1.2, Playwright 1.65.0 to 1.65.2 and PGlite 0.5.15 to 0.6.1. Its six gating checks passed by 19:59 UTC, and it was merged at 20:53 UTC (`bef378b`). On that push to `main` the guard, `security`, `ci` and "infrastructure templates" passed (the `e2e` job runs only on a pull request), and the host's production build succeeded at 20:59 UTC. Pull request 2 was verified on `483c944`, which is built on `91d6e8a` (the tree of `9269707`), so its own pull request's checks are the first to run it with those updates.
+- **Why the host's check was red on `main`.** After the two merges, "Workers Builds: portfolio-beach" showed a failure on `9269707`. Read from GitHub's check runs with `filter=all`, and the host's path reproduced in scratch clones; nothing was deployed and no setting changed.
+  - The production builds never failed: the six from pushes to `main` since 2026-11-19 all succeeded, each with a version id, the two above among them (read at about 19:20 UTC; pull request 30's, at 20:59, succeeded too).
+  - The red run is build `264686fb`, a preview build of the same commit. The session's working branch, `claude/gifted-tesla-eg7s85`, was fast-forwarded to `9269707` and pushed at 18:56:27, 28 seconds after the merge, which started it, and it failed at 19:08:00. GitHub shows only the newest run of each check unless asked for all, so that failure hides the production build's success. The red mark on `92a126a` on 2026-11-25 was the same case.
+  - Every preview build fails. Of the 149 builds GitHub holds for commits in `main`'s history since 2026-11-12, the 6 production builds succeeded and all 143 preview builds failed, on every branch but `main`, Dependabot's included; a sample of five commits that are only on branches, `483c944` among them, failed the same way. Previews stop after 79 to 383 seconds (median 138) where production takes 257 to 428 (median 302), so they most likely stop before the site's build. The likeliest cause, which one build log would confirm: the host's default preview command, `npx wrangler preview`, refuses to run in CI when the Wrangler configuration has no `previews` block, and the root `wrangler.toml` has none.
+  - The host's whole path, run at `e0cb7fc` and at `9269707` (a frozen install, the root build, then `npx wrangler deploy --dry-run`, which runs the site build with the full preview build), exited 0 at both, with byte-identical Worker bundles; the uploaded folder differs by 649 bytes in 9 renamed chunks. Memory and time stay far inside the host's limits (a peak of 2.35 GB against 8 GB, about 5 minutes against 20).
+  - `npx wrangler` at the repository root finds no wrangler in the project, since the root `package.json` names none, so the host most likely downloads the newest release (4.171.0, of 2026-12-03) rather than the version `apps/site` pins (4.161.0 then, 4.170.0 since pull request 30). 4.171.0 and 4.161.0 built byte-identical Worker bundles.
+  - The owner's choices are in handoff section 8.
+- **The sandbox's disk filled up** during the verification. Every whole test run leaves a `pb-seed-cli-*` folder of about 120 MB in the system temp folder: the seed CLI block of `packages/db/src/seed.test.ts` (lines 538 to 602) makes it with `mkdtempSync` and never removes it. About 10 GB of them were deleted by hand on 2026-12-05. Nothing of this is in pull request 2. Another session has since opened issue 31 and pull request 32 (`pb/31-test-temp-folders`), which make each test remove the folders it makes; by its count a whole run on `9269707` left 107 folders, 180 MB.
+- **Outside the repository: two designs for the website.** The owner asked to see what an outside design service would suggest for the public website (`apps/site`). Two designs were made from the site's own words and compared with the current site; nothing in the repository changed for them. Both invented words and numbers (video lengths, statuses, and a mock of the app full of made-up figures and firm names), so none of their words is used. The owner then asked: "Use the best ideas make sure to merge with the new design language you are building from the repo". That website change is issue 33, opened that evening, in two pull requests of its own after this one.
+- **The records:** decision 0029 (its status line, and the last bullets of its verification: the republishing step's checks and Version 25), the handoff (its opening and sections 1, 3, 5, 6, 7 and 8) and this entry. No file of code changed after `483c944`.
+
+**Verified**
+
+By the verifier of pull request 1, on `91d6e8a`: `pnpm typecheck` 0 errors (and `tsc -b --force` over all 15 projects); `pnpm lint` clean; `pnpm exec vitest run` 305 files and 6,364 tests passed; `bash scripts/check-style.sh` OK (1,306 files); `pnpm check:employer-data` OK (1,307 files); the website's `typecheck`, `test` (78 passed in 2 files), `build:site-only` (191 files) and `check` (94 passed, 0 failed); the preview built (118 files) and its probe 239 passed, 0 failed, 0 skipped. Each review fix was broken on purpose and the test meant to catch it failed, then the fix was restored. On GitHub, every gating check passed on `91d6e8a`.
+
+By the verifier of pull request 2, on `483c944`, one step at a time (logs in the run's scratch folder, `issue28/verify1/`):
+
+| Step | Result |
+|---|---|
+| `pnpm typecheck`, then `pnpm exec tsc -b --force` | exit 0; the forced build in 67.46 seconds |
+| `pnpm lint` | exit 0; ESLint clean; Prettier: all matched files use Prettier code style |
+| `pnpm exec vitest run` | 306 files and 6,382 tests passed (305 and 6,364 on `91d6e8a`: the new `tab-icon.test.tsx` and 18 new tests) |
+| `bash scripts/check-style.sh` | OK (1,307 files) |
+| `pnpm check:employer-data` | OK (1,308 files) |
+| The website's `typecheck`, `test`, `build:site-only` and `check` | exit 0; 78 passed in 2 files; 191 files, 32.4 MB, the guard OK (88 files); 94 passed, 0 failed |
+| `pnpm --filter @pb/api build`, then `pnpm --filter @pb/web build:preview` | exit 0; 118 files beside `artifact.html`, no simulation code, employer data OK (30 files) |
+| The preview's probe | 239 passed, 0 failed, 0 skipped (as on `91d6e8a`: `apps/web/scripts` is unchanged) |
+| `e2e/a11y.spec.ts`, first runs | light: 29 passed, 3 failed (20.0 minutes); dark: 26 passed, 6 failed (26.9 minutes); every failure a long sweep that timed out waiting for a page |
+| The six dark failures, each alone | 6 of 6 passed, in 41.7 to 75.2 seconds |
+| `e2e/a11y.spec.ts` again, light and dark | light 32 of 32 (13.3 minutes, inside the next row's run); dark 32 passed (14.1 minutes) |
+| The whole browser suite | 79 passed in 20 files (25.7 minutes), 0 failed: `vehicles-sponsors.spec.ts` 6 of 6, `monitoring.spec.ts` 2 of 2, `a11y.spec.ts` 32 of 32 |
+| `git status` | 0 lines; only ignored build output; head `483c944` |
+| `git diff --stat -M 91d6e8a..HEAD` | 27 files changed, 720 insertions, 83 deletions |
+
+- Why the first accessibility runs failed: free disk was down to about 3 GB (Chromium's crash handler logged "No space left on device"), with the test scratch folders above and another agent's clone and builds on it, and the dark run overlapped that agent's preview build and wrangler dry run. The three light failures failed alone on `91d6e8a` too, and scratch sweeps on both heads saw module requests fail with `net::ERR_INSUFFICIENT_RESOURCES` and an empty page. With 14 GB free and no other load, the six dark failures passed alone, then the whole suite (the light spec in it) and the dark spec passed whole. That is the sandbox, not the change.
+- In fresh browser contexts on the suite's stack: axe over the sign-in, monitoring, vehicles, vehicle and Locked valuation pages at 1280 and 390 wide, in light and dark, found no serious or critical issue and no console error. Two Locked versions with different hashes drew different seals (plainly so at four times the size; at 96px on a standard screen, in the engraved band's texture), and a Reopened version drew none. The postmark was named "Reports for the quarter ended Jun 30, 2025, as of Jun 30, 2025. The next quarter's reports are due Nov 14, 2025.", by the 45-day rule (the specification's example, Nov 29, is out of date).
+- Every one of the 12 commits ends with the two attribution lines. Size before this record: 803 changed lines in 27 files, 292 of them source and styles, 446 tests and 65 docs.
+- On GitHub (read with `gh api`; this record changed nothing there): pull request 26's head `b2cdae6` and pull request 29's `91d6e8a` passed every gating check before their merges. On `bef378b`, read at 21:12 UTC: the guard, `security`, `ci` and "infrastructure templates" passed, `e2e` was skipped as on every push to `main`, and the host's production build succeeded. On `483c944` only the host's preview build has run, and failed as on every branch: no pull request is open from that branch yet, so no workflow has run there.
+
+By this record, on its own tree (only this log, the handoff and decision 0029 changed after `483c944`): `bash scripts/check-style.sh` OK (1,307 files) and `pnpm check:employer-data` OK (1,308 files), the verifier's counts, since no file was added.
+
+Not run after the verifier, and said here so nobody assumes it: the gates that read only `packages/`, `apps/api` and `apps/worker-py` (`test:calc`, `test:rls`, `test:workflows`, `test:evals`, `check:classification`, `openapi:generate`) and `pnpm check:dependencies`, whose inputs neither pull request changed, so their last results stand (handoff section 6); and anything on `main` with pull request 30's updates, which the placements' own pull request runs first.
+
+**Open items**
+
+- **Issue 28's placements** go to `main` in their own pull request from `pb/28-marks-placements`. Its checks start when it opens, and run on its merge with `main` (`bef378b`, with pull request 30's updates); read them on its last push before the merge. If pull request 32 is merged first, this log conflicts at its foot: keep both entries.
+- **Three edits the review of pull request 2 left for its record** were made after this record, in the pull request's next commit: decision 0026's status line says that its three-bar mark and its sign-in without a picture are superseded by 0029; the index in `docs/decisions/README.md` drops "once pull request 2 places them," from 0029's line and carries the same note on 0026's; and `apps/web/README.md` describes the wordmark as the stamp (20px in the rail and the sign-in bar, 24px in the phone bar and the drawer), the tab icon as the stamp held to `Stamp` by `components/marks/tab-icon.test.tsx`, `PageHeader`'s new `mark` slot, and `components/marks/` itself.
+- **The host's preview builds:** the owner's choices are in handoff section 8. Until one is made, every push to a branch shows a red "Workers Builds" check that is not a gate, and a session that pushes a working branch to `main`'s merge commit right after a merge turns `main`'s head red the same way: avoid that push, or read check runs with `filter=all`.
+- **The wrangler the host's deploy runs** is not pinned: `npx wrangler` at the repository root most likely downloads the newest release, not the version `apps/site` pins. The host's documentation says it uses the version set in `package.json`, and the root `package.json` names none. Settle it with the ws override below, since both move the same version.
+- **The test scratch folders:** until pull request 32 (issue 31) is merged, a long-lived sandbox checks its free disk before the browser suite and removes old `pb-seed-cli-*` folders from the system temp folder.
+- **Now due, since pull request 26 is merged** (session 19, second part): check once from a browser that an https page of the live site carries `Strict-Transport-Security`, and that a `.webm` answers `Range: bytes=0-99` with 206.
+- **The ws override:** look again on or after 2026-12-18 (handoff section 7). Pull request 30 moved `apps/site` to wrangler 4.170.0, whose miniflare still pins ws 8.21.0, so the override stays until then.
+- **Dependabot:** pull requests 21 (jsdom) and 10 (TypeScript 6) each need a few lines of test changed first, by a builder-model session; 2 to 6 wait for the owner to comment `@dependabot recreate` on each, now that pull request 26 is merged (handoff section 8).
+- **The handoff's section 10**, which this session leaves alone, says one thing that is now out of date: install and connect's slices S30 to S34 and the pipeline template of S39 "wait for pull request 26", which is merged.
+- **The website's mark** (`apps/site/src/render/mark.ts`) still draws the three bars. The website's redesign, issue 33, takes up the owner's ask above; it names decision record 0030 for the ideas it takes and sets aside.
+- Credit funds Group B (slices S6 to S11) waits for the builder model, from 2026-12-09.
+
+### Session 20 (2026-12-09): issue 33, Part 1: the website takes the stamp, and its media is made again (decision 0030)
+
+Issue 33 is the website's redesign, on the owner's ask of 2026-12-05 after seeing two outside drafts beside the site: "Use the best ideas make sure to merge with the new design language you are building from the repo". It is two parts, each its own pull request. This entry is Part 1, on `pb/33-site-stamp` from `main` at `4af0740`. It ran as one workflow in one tree, with two passes in place of three on the owner's instruction of 2026-12-09 (handoff section 4): a builder, one adversarial review, a fixer, the media run alone on the machine, then this close, which is the final verification and the records. Nothing changed under `apps/web`, `packages/`, `apps/api`, `apps/worker-py`, `tools/` or `config/`. No dependency was added, and the site's words (`apps/site/src/content/site.ts`) are as they were.
+
+**What changed**
+
+- **The stamp is the site's mark, read and never redrawn** (`0f1a107`). `apps/site/scripts/lib/stamp.mjs` reads the web app's tab icon, the data URI in `apps/web/index.html` that `tab-icon.test.tsx` holds to the `Stamp` component, and gives it back as the 404 page's icon (the href as written), as `favicon.svg` (decoded, 4,257 bytes) and inline beside the name (`mark(size, slot)` in `src/render/mark.ts`). The inline copy differs from the icon in its size, its class and the ending of its one id, so every id on a page is its own. It sits at 24px beside the 16px name in the header, the footer and the 404 page, drawn out by an eighth of its box so its paper is on the text edge, in its own colours in both themes. The three bars are gone from `mark.ts`, `favicon.ts`, the 404 page and `site.css`. The build fails when the web app's page has no such icon or its shape has changed.
+- **The brochures take the stamp** (`1ae876c`). `scripts/make-brochures.mjs` sets it before the name at every head, and `brochures/brochure.css` drops the bars it drew with gradients. The stamp's box keeps the 12pt the bars took and the drawing is scaled by 4/3, so every sheet has the room it had.
+- **The recordings' title card takes the ledger look** (`cc5237e`): a flat card in the page colour, the stamp at 32px beside the name, "Demo video" in sentence case, the notice over a hairline at the foot, no gradient and no keyframes (the click mark grows by a transition).
+- **The one review** read `cc5237e` and made six findings, two blocking, one to fix and three minor.
+  - Blocking, fixed (`a6e4fd3`): up to 400px wide, where the header shows the stamp alone, the page's reset squeezed the drawing to the 18px of its link. The rule now says `max-width: none`, and a unit test and a new browser check at 390 and 360 wide hold the 24 by 24 pixels.
+  - Blocking, a run instruction and no defect of the code: the plain command for the recordings stops at its first take on this sandbox, after deleting the old recordings. The media run used the setup `apps/site/README.md` describes.
+  - To fix, fixed (`f01b449`): the page's scrollbar took 15px of every recorded frame, so the card and the caption bar stopped short of the right edge. In a recording the page now shows none.
+  - Minor, taken (`f01b449`): two gaps in the tests' pins, and a subtitle that left one word on its second line.
+  - Minor, a record: `docs/handoff/map-install-connect.md` still described both marks as three bars; corrected in this close.
+- **The media, made again** from a preview built on the branch, each step alone on the machine, no script changed: the 23 screenshots (`a8878d0`, 50 files), the three brochures and their covers (`9b17fe2`, 7 files) and the six recordings (`b418a91`, 13 files). The pictures now show the tool with its marks placed: the stamp in the rail of every shot, the seal beside the lock text, the postmark on the monitoring board.
+- **The records:** decision 0030 (new: the options for reading the stamp, the fifteen decisions of Part 1 with the stamp's contrast figures, what is set aside from the drafts, and a Part 2 section the second pull request completes) and its line in the index; `docs/06` section 5 (the website's mark, the brochures' and the title card's); decision 0029's line on the website's mark; decision 0026's two lines on the site's scene tokens, which nothing paints any more; the handoff (its opening and sections 1, 4, 6, 7, 8 and 11); one line of `docs/handoff/map-install-connect.md`; `apps/site/README.md` (the mark and what holds it, the title card, the brochures, both symptoms of a missing ffmpeg build, the new check); and this entry. `CLAUDE.md` is unchanged (open items).
+
+**Verified**
+
+By this close, on `b418a91` (the code and the media), one step at a time:
+
+| Step | Result |
+|---|---|
+| `pnpm --filter @pb/site typecheck` | exit 0 (`tsc -b`) |
+| `pnpm --filter @pb/site test` | Test Files 2 passed (2); Tests 85 passed (85). 78 before this change |
+| `pnpm --filter @pb/site build:site-only` | exit 0; check-employer-data: OK (84 files); 187 files, 32.4 MB; largest `demo/preview/fixtures.json` (4.5 MB) |
+| `pnpm --filter @pb/site check` | check-site: 98 passed, 0 failed (served from /portfolio-beach/). 94 before: four new checks hold the phone header's stamp |
+| `bash scripts/check-style.sh` | check-style: OK (1308 files) |
+| `pnpm check:employer-data` | check-employer-data: OK (1309 files) |
+| `pnpm lint` | exit 0; ESLint clean; All matched files use Prettier code style! |
+| `pnpm typecheck` | exit 0 |
+| `git diff --stat 4af0740..b418a91`, the media apart | 13 files changed, 309 insertions, 92 deletions |
+| The same, the media only | 70 files (67 pictures, PDFs and recordings, and 3 manifests) |
+
+- By the media run, on the same tree: `build:artifact` 71 files and 23.5 MB, and `check:artifact` 86 passed, 0 failed (82 before).
+- The media: 23 screenshots at 1440 by 900; brochures of 3, 2 and 3 pages, the room left on each sheet as before the stamp (37, 65 and 21; 51 and 69; 56, 112 and 100 px); six recordings, each on its first take, of 54.1 to 62.4 seconds and 1.9 to 2.3 MB, 1280 by 720 VP8 with a mono Opus track, each narrated. All 61 captions are the earlier text, so every spoken clip came from the cache and no voice model was fetched.
+- Looked at, in the run's scratch folder: by the media run, all 23 screenshots, the three covers and eight sheets, the first second and one frame for each caption of every recording (61 frames) and the six posters; by this close (`site-redesign/part1-final/`), the built page whole at 1440 in light and dark and at 390 in light with every picture loaded, the header at 360 in light and dark, and the 404 page. Measured at the close: the stamp 24 by 24 at every width, at x 127 beside the link at x 130 at 1440, and with its paper on the 16px gutter at 390 and 360; the menu button 40 by 40 inside the view (x 334 and x 304); no sideways scroll; the 404 page answering 404 with the stamp beside the name.
+- After the records, on this entry's own tree: `bash scripts/check-style.sh` OK (1309 files) and `pnpm check:employer-data` OK (1310 files), one more each for decision 0030.
+- Not run, and said here so nobody assumes it: `pnpm --filter @pb/web test` and the tool's browser suite, since no file of `apps/web` changed (the site only reads its `index.html`); the whole `pnpm exec vitest run`; and the gates that read only `packages/`, `apps/api` and `apps/worker-py`. The pull request's own checks run them.
+
+**Open items**
+
+- **Part 2, a calmer page,** is on `pb/33-site-calm` and goes in after Part 1. Its pull request writes its section of decision 0030, its part of `apps/site/README.md`, the handoff and this log. If its entry, or another branch's, reaches `main` first, this log conflicts at its foot: keep both entries.
+- **Part 1's pull request** is opened by the lead session from `pb/33-site-stamp`; its description is written. The live site shows the stamp and the new media once it is merged, since a push to `main` publishes. The host's preview build will show red on the branch, as on every branch; it is not a gate.
+- **`CLAUDE.md` section 4** does not yet record the owner's instructions of 2026-12-09. This close ran as a subagent, which does not change that file on another agent's word. The bullet's text is in the pull request's description, for the session that holds the owner's own message to add.
+- **For the owner:** the tour recording opens on the tool's own sign-in page, postcard included, for its first caption (about 7 seconds). It is the tool as built, not a picture the site draws. If the rule against a postcard on the site should reach into the recording, the tour's script changes and that recording is made again (handoff section 8).
+- **The recordings' overlay** keeps its caption bar, its ring and its pointer as they were. Bringing them to the ledger look is a change of its own and means recording the six again.
+- **The site's scene tokens:** nothing paints any of the fifteen now. They stay until a decision record of its own removes them, with an edit of the contrast pairs in `apps/site/scripts/check-site.mjs`, whose comment over those pairs still speaks of the hero's sky and the shore band.
+- **A trace after the title card:** for up to five seconds, about 0.3% of the pixels where the card's text stood sit 3 to 10 levels of 255 under white, from the second encoding. Measured, not seen at normal contrast, and left.
+- **Dates in the pictures:** the simulated approvals in the valuation lock, monitoring and intake shots and in the recordings carry the day of the run, Dec 9, 2026.
+- **No apple-touch-icon yet.** The stamp the site reads is the small drawing, right up to 32px.
+- **The demo artifact** was not republished: nothing of `apps/web` changed, so Version 25 stands.
+
+**After the close: the owner's later directions of the day, and what the lead session did with them**
+
+Written by the session that holds the owner's messages, in the same pull request.
+
+- **The words, as typed:** "also note that there are many things to build out for the upcoming PE portal phases, get started on those soon"; "the credit funds are a minor part of our team, youve done enough there for now (we also dont do direct loans)"; "any loan would be a granular part of a sponsors portfolio and we would get limited data on it from teh overall fund financials and quarterly report. actual credit position metrics would be much more important much further in the build when we get to the credit and portfolio management teams that feed into the greater ultimate CFO page; which is also a second priority to finishing the PE portal". Earlier in the day, on the draft branch `local-ai-development` (pull request 35): "you may make any needed changes to anything you find, it was all created in chat gpt just as brainstorming for when my usage limits reset" and "you may force push if beneficial btw".
+- **Credit funds are parked.** A worktree had been set up for Group B (slices S6 to S11, issue 36) and had no commit; it was removed, its branch deleted and issue 36 closed as not planned. Decision 0027 has a "Parked" section and a new status, `docs/09` says so on its line, and the handoff's sections 4 and 10 carry the reading and the new order. No code changed: Group A and the direct-loan pages and words from before it stay as built.
+- **`CLAUDE.md` section 4** has two new bullets: two review passes and the portal first; credit funds parked and no direct loans. Each quotes the owner and marks the builder's reading as the builder's. The open item above is closed by this.
+- **The next portal phase is started:** issue 37, the files a report package becomes (the rest of Phase 4), on `pb/37-report-files`. Its specification is being written there (`docs/handoff/spec-report-files.md`), with one adversarial review, before its Group A is built: one approved package made into one real file.
+- **The draft branch `local-ai-development`** (pull request 35, the owner's brainstorm from outside this build): an employer acronym in one README line and a new mention of the owner's web domain were reworded, and the branch's history was rebuilt so that no commit on it carries either (`docs/10` section 2). The one force push was made with a lease on that branch only, on the owner's word; the repository policy that denies a force push is unchanged. Its lint errors and a click race in one of its browser checks were fixed. On its head `3e77e95` every gating check passed (`ci`, `e2e`, `security`, the employer-data and style guard) and CodeQL; the host's preview build is red there as on every branch. That branch's own session log has the detail. The commits that were replaced may still be fetchable by their hashes on the host until it collects them; only the host's support can purge them, which is the owner's to ask for.
+- **Verified for this addendum:** `bash scripts/check-style.sh` and `pnpm check:employer-data` pass on the tree with these records (the counts are in the pull request's description). Records only: no test, build or media file changed after the final verification above.
+
+**Part 2: a calmer page (the second pull request, from `pb/33-site-calm`)**
+
+Built on `pb/33-site-calm` from `main` at `4af0740` in seven commits (`4c6e85c` to `ecdd095`): one build, one adversarial review and one fix run. Then Part 1 was merged in (`8f4df1a`, no conflict) and these records were written. Decision 0030's Part 2 section gives each decision with its reason.
+
+- **What changed** (five hand-written files under `apps/site/src`, 452 lines added and 226 removed): the opening is one centred column over the home shot on a flat band of panel grey; what it brings together is two plain lists and one quiet notice; who uses it and the roadmap are quiet tables from one helper, `ledger()`, which stack on a phone; the controls are a two-column list under hairlines in the one dark band; eleven icons the page no longer draws are removed (eight remain). The only new words are four column headers. No media, script, dependency or config changed.
+- **The review** (three findings): the tests did not hold the lists side by side, their stacking or the centred lede, fixed with five assertions (`ecdd095`); the table cells now say `text-align: left` themselves, taken; the wide name column between 641px and about 760px, left by choice.
+- **Verified on the merge of both parts** (`8f4df1a`): `pnpm --filter @pb/site typecheck` exit 0; `test` "Test Files 2 passed (2)", "Tests 92 passed (92)"; `build:site-only` "dist: 187 files, 32.4 MB", the guard over it "check-employer-data: OK (84 files)"; `check` "check-site: 98 passed, 0 failed (served from /portfolio-beach/)"; `pnpm typecheck` exit 0; `pnpm lint` "All matched files use Prettier code style!"; `bash scripts/check-style.sh` "check-style: OK (1309 files)"; `pnpm check:employer-data` "check-employer-data: OK (1310 files)". Not run: the plain `build` and every media script.
+- **Looked at once,** the built page at 1440 and 390 wide in light: the stamp 24 by 24 beside the name in the footer and in the header at 1440 (at 400px and below the header shows the stamp alone, as Part 1 built it), the calmer layout, no sideways scroll.
+- **No media was made again:** no committed picture, brochure or recording shows the site's own page; all show the tool.
+- **Open:** the pull request is opened by the lead session and goes in after Part 1's (pull request 38); until then it lists Part 1's commits too. The name column's width between 641px and about 760px. `isIconName` is exported from `icons.ts` for the tests only. `docs/06` does not yet say the website uses the tool's quiet table and notice.
+
+### Session 21 (2026-12-09): issue 41, the front office gaps: a deal's own lists, a sponsor's contacts and interactions, and mail capture on the mock mailbox (decision 0032)
+
+Built on `pb/41-front-office` from `main` at `4af0740`: ten build commits (`53900fb` to `9b45e37`), one adversarial review, three fix commits, `main` merged in (`5d8ca3b`, the website's two pull requests) and this record. Nothing was built for credit funds or direct loans.
+
+- **The deal workspace** (`53900fb`, `9ae281c`, `c6a4469`): the tabs no longer say a built list is not built, and the Tasks tab lists the open work on the position, derived from the built modules, with who the next step is with.
+- **The record** (`dbae0d8`, `27ae80c`): migration `0026_relationships.sql`, four tables in `rel` (contacts, the capture opt-in, interactions, attendees), classified, with their rows in the access matrix; a seed of fictional contacts, a captured history and a mailbox of new messages.
+- **Capture** (`eded114`, `2c8dd12`, `4574624`): the `interaction_summary` prompt and its prototype model, the mock mailbox behind the `adapter.mail` switch, and a capture service: opt-in first, redaction before the model, one interaction per message, no subject, body or address stored or logged. It has no route: nothing in the product starts a capture.
+- **Reading** (`f16223e`, `9b45e37`): two contract routes (a sponsor's contacts, a sponsor's interactions), role-gated in the API and by row-level security, answered by the preview too; a section on the Sponsors page and a brief on the deal's Sponsor tab.
+- **The review, seven findings, none blocking.**
+  - A walled sponsor was not protected by capture (should fix): real. Fixed in `d7acb4e`: a message with a participant who is a contact the person cannot see is left alone; walled sponsors' names and their people's join the walled names; a short name is matched as a word. The test walls a sponsor and failed first with three rows stored.
+  - Rule 4 rested on the prototype model (should fix): real. Fixed in `793a28c`: a summary that holds a whole sentence of its message, or twelve of its words in a row (both in config), is refused. The tests run a model that answers its input and failed first with six messages stored as summaries.
+  - The port is shaped for mailbox-wide access (minor): real. Recorded in decision 0032, point 14, and on the port: a prototype call that a real adapter's decision record replaces (`47f020f`).
+  - A mailbox-scoped message id would store a message twice (minor): real. The port's contract now says the id is the same in every mailbox, with a test that the colleague captures a shared message second as a duplicate (`47f020f`).
+  - `subject_hash` is unsalted and unread (minor): real, not taken: twelve files and the access matrix, not a few lines. Open, in decision 0032.
+  - The contacts read counted in the page's process (minor): real. The database now counts from the sponsor index (`47f020f`).
+  - Records out of step (minor): real. `docs/03`'s note and rows, `docs/11` E5 and G1, the classification of `prompt_version` and `model_id`, and this entry.
+- **Main merged:** main held decision 0030 (the website follows the marks), so this branch's record is 0032; 0031 is kept for the report files branch. Migration 0026 keeps its number.
+- **Verified on the merged code** (`5d8ca3b`, then the records): `pnpm typecheck` exit 0; `pnpm lint` exit 0, "All matched files use Prettier code style!"; `pnpm exec vitest run` "Test Files 312 passed (312)", "Tests 6616 passed (6616)" in 404 seconds; `pnpm test:rls` "Tests 2046 passed (2046)"; `pnpm test:workflows` "Tests 371 passed (371)"; `pnpm test:evals` "Tests 16 passed (16)"; `pnpm check:classification` "OK (1090 columns classified)"; `pnpm openapi:generate` "wrote openapi.json (97 paths)", tree clean; the preview built and its probe "242 passed, 0 failed, 0 skipped"; `e2e/vehicles-sponsors.spec.ts` "7 passed"; `bash scripts/check-style.sh` and `pnpm check:employer-data` OK. The whole browser suite was not run here: the pull request's checks run it.
+- **Open:**
+  - The three items of decision 0032's "Open after the review": the subject hash; a summary stored before a wall was raised; no route to capture, opt out or remove (SEC-13.2). Capture gets no route before the first two are settled.
+  - The `interaction_summary` prompt has no gold eval set: the prototype model answers recorded summaries. One is needed before a real model is called.
+  - A real mail adapter, calendar capture and any app-level permission each need their own decision record (rule 3).
+  - Not built in Phase 5: the relationship score, warm paths and cooling alerts; the fund-fit flag and pass log search; pacing; the coverage map and AGM calendar; a fund commitment deal's close.
+
+### Report files, Group A (2026-12-09): the preview's built size around slice S8 (decision 0031)
+
+A short note the specification asks of slice S8; the close of Group A (slice S10) writes the full record.
+
+- The preview has no reporting chunk of its own. The app is one entry chunk and the simulation one shim chunk, so both are measured, after `pnpm --filter @pb/api build && pnpm --filter @pb/web build:preview`.
+- Before S8, on `4589568`: entry 2,955,917 bytes, shim 333,491 bytes.
+- After S8: entry 2,958,940 bytes (3,023 more: the Files card, the download helper, the seal's placement), shim 347,960 bytes (14,469 more: the renderer and the file route).
+- No recorded file was added to the artifact, and `MAX_FIXTURE_BYTES` is untouched.
+
+### Session 22 (2026-12-09): report files, Group A: one approved package becomes one real Excel workbook (decision 0031, issue 37, pull request 40)
+
+Built by the build workflow on `pb/37-report-files` from `docs/handoff/spec-report-files.md`, one builder after another, then one adversarial review, its fixes and this close. Synthetic data only.
+
+**What changed, slice by slice**
+
+- S1 (`7c73e9d`): decision 0031 and the corrections it makes to the numbered documents.
+- S2 (`832f272`, `81a33ad`): `@pb/xlsx` writes typed cells in closed styles from decimal strings, and reads a file's layout back.
+- S3 (`04c4319`): migration 0027, a package is read only by whoever reads every position its content holds.
+- S4 (`fa3e390`, `5dc9911`): content version 2 carries names and the sentences of its notes; the page reads them from the content.
+- S5 (`2bc6225`, `7d44e49`): `config/report_templates.json`, its contract and its lint; the template version recorded at generation.
+- S6 (`a85bb6c`, `8935022`): the binder and the renderer, a pure function of content, template and lock, with geometry, grid and hash snapshots.
+- S7 (`3c50077`, `d635d9f`, `4589568`): migration 0028, `rpt.report_file`; the file made inside the approval's transaction, served to the package's readers, each download audited.
+- S8 (`ab8e5e6`, `933857f`): the preview keeps and serves the same bytes; the Files card, Download and the seal beside the hash.
+- S9 (`dac7c37`, `a63f7a1`): Look inside reads the same bytes back on the page; the file walk in the probe and in the browser journey.
+- S10 (`ec013b4`): the demo opens on a Released package with its file.
+
+**The review (six findings) and what was done**
+
+- Blocking, a share of NAV stored unrounded broke the writer for any ownership share that is not round: fixed (`61c7de4`). The share is rounded half up to the cent where the snapshot writes it; a cell the writer refuses is a 422 naming the cell, never its value, in the API and the preview.
+- Should fix, the template lint let sentences through: fixed (`61c02cb`). A ceiling of 40 characters the file cannot raise, five words at most, no end of a sentence anywhere in a label.
+- Should fix, the group was not closed: this entry, the gates below, decision 0031 "As built: Group A" and the handoff.
+- Minor, a file of an earlier approval would be read through the package as it is now: not taken. Not reachable until a package can be sent back (Group B, D18); recorded in decision 0031.
+- Minor, the wall did not cover the positions a prior release is keyed by: fixed (`06131cf`, and `847cdc9` for a type the first commit missed behind a pipe), in migration 0027 and in the preview.
+- Minor, a render test claimed two markers it could not prove: fixed (`06131cf`), the test now says what it proves.
+- Found by the gates, not by the review: the journey's two width checks read the page once, right after the window went to 390px, and failed one run in two with nothing wrong on the page. They now ask until the page fits (`0ffabcf`).
+
+**Gates, once, on the merged code (`1d4e78c`, `main` at `10cb9b1` merged in; `0ffabcf` after it changes one browser spec)**
+
+- `pnpm typecheck` clean; `pnpm lint` clean.
+- `pnpm exec vitest run`: 321 files, 6,629 tests passed, in 357 seconds.
+- `pnpm test:rls` 1,994 passed; `pnpm test:workflows` 371 passed; `pnpm test:calc` 192 tests in 9 files, 72 Python tests, the cross-check 880 cases with 0 mismatches.
+- `pnpm check:classification` OK, 1,061 columns; `pnpm openapi:generate` 96 paths, the tree clean after it.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 244 passed, 0 failed, 0 skipped.
+- `e2e/report-packages.spec.ts`: 1 passed, three runs of three after `0ffabcf`.
+- `bash scripts/check-style.sh` OK over 1,347 files; `pnpm check:employer-data` OK over 1,348.
+- Not run here: the whole browser suite (the pull request's checks run it), `pnpm test:evals`, `pnpm check:dependencies` and `pnpm check:infra` (no prompt, dependency file or template of theirs changed).
+
+**Open**
+
+- Group B of the specification is next. Its first duty is the read rule of a kept file once a package can be sent back (the minor finding above).
+- Migration numbers: this branch holds 0027 (the wall on reading a package) and 0028 (`rpt.report_file`). It wrote them as 0026 and 0027 (the numbers the slice lines above carried before this correction); issue 41 landed `0026_relationships.sql` on `main` first (pull request 42), so when `main` was merged in the two were renumbered, with `docs/03`, decision 0031 and the handoff, and this entry took session 22 after main's session 21.
+- The gates again on the merged and renumbered code (`main` at `bd91445` merged in), each once: `pnpm typecheck` and `pnpm lint` clean; `pnpm exec vitest run` 327 files and 6,849 tests; `pnpm test:rls` 2,147; `pnpm test:workflows` 371; `pnpm check:classification` 1,107 columns; `pnpm openapi:generate` 98 paths with a clean tree; the preview 116 files and its probe 247 passed; `e2e/report-packages.spec.ts` and `e2e/vehicles-sponsors.spec.ts` 8 passed; `bash scripts/check-style.sh` OK over 1,365 files and `pnpm check:employer-data` OK over 1,366. These replace the counts above as the baseline for Group B.
+- The lint cannot tell a short clause with no point from a label; a person reading the templates file does, and a test holds the hash of every template version.
+- Not confirmed, as decision 0031 already says: that a desktop spreadsheet program opens the file, and whether the hosted demo's frame allows a download. Look inside works without one.
+- The demo artifact is not republished by this session; the built folder is `apps/web/dist-preview`.
+
+### Session 23 (2026-12-09): issue 43, the pipeline finish and pacing targets (decision 0033)
+
+Built by the build workflow on `pb/43-pipeline-pacing`, one builder after another, then one adversarial review, its fixes and this close. Synthetic data only. Nothing new for credit funds or direct loans.
+
+**What changed**
+
+- Pipeline (`b6fee21`, `941a3c6`, `dd9c37b`, `0e6111f`): a draft fund-fit flag on the board's cards for each fit measure at or below its floor in config; a pass log searched through the route by deal or company name, sponsor, reason and the day of the pass; each condition of an IC approval becomes an open diligence task of the deal lead, once only; journey 6 covers all three.
+- Pacing and targets (`f9d03ea`, `f36082a`, `f9b0dc2`, `e3f076a`): rules 14.1 and 14.2 of `docs/08` with golden files and the Python cross-check; `config/pacing.json` behind a contract; `GET /api/v1/analytics/pacing`; the "Pacing and targets" tab of Analytics, recorded for each made-up person in the preview. Actuals against plan, never a forecast. No migration.
+
+**The review (eight findings) and what was done**
+
+- Blocking, the `partial` flag told a reader outside a wall that a walled record exists, and with the as-of date the day it entered the book (SEC-5.3): fixed (`98564de`). The system-actor count and the flag are gone from the service and the contract; the page tells every reader alike that the figures count only what that reader may read.
+- Blocking, a plan set for a client's separate account was shown to readers not entitled to the client, beside a false zero (SEC-5.2, rule 10): fixed (`98564de`). A plan whose vehicle the reader reads no commitment of is listed only for a reader entitled to every client. The review's own remedy (count past entitlement and walls) was set aside: the vehicle would appear or vanish with a walled commitment.
+- Should fix, the pass log took its empty state, total and choices from the board's first page: fixed (`ab0b2df`). It reads the passed deals themselves.
+- Minor, a plan year still ahead was answered with a shortfall that only the page blanked: fixed (`98564de`), the API answers no difference and no share, reason `plan_year_ahead`.
+- Minor, the two new config groups were read at each request: fixed (`215a36a`), the API refuses to start without them. The second half (a plan naming no vehicle on record is dropped silently) is open, below.
+- Minor, a condition task's title could pass the 200 characters of the task contract: fixed (`215a36a`), cut at the bound; the whole text stays on the decision.
+- Minor, the flag's words said what a floor of 0 means: fixed (`215a36a`), each measure reads "at its floor".
+- Minor, no session log entry, the whole gates not run, one large pull request: this entry and the gates below; the size is open, below.
+
+**Gates, once, on the merged code (`2a47a75`, `main` at `46c2533` merged in)**
+
+- `pnpm typecheck` clean; `pnpm lint` clean.
+- `pnpm exec vitest run`: 333 files, 6,918 tests passed, in 371 seconds (327 and 6,849 on `main`).
+- `pnpm test:calc` 201 tests in 10 files, 76 Python tests, the cross-check 920 cases with 0 mismatches; `pnpm test:rls` 2,147 passed; `pnpm test:workflows` 388 passed (371 on `main`).
+- `pnpm check:classification` OK, 1,107 columns; `pnpm openapi:generate` 99 paths, the tree clean after it.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 252 passed, 0 failed, 0 skipped.
+- `e2e/journey6.spec.ts` and `e2e/vehicles-sponsors.spec.ts`: 9 passed.
+- `bash scripts/check-style.sh` OK over 1,382 files; `pnpm check:employer-data` OK over 1,383.
+- Not run here: the whole browser suite (the pull request's checks run it), `pnpm check:dependencies` and `pnpm check:infra` (no dependency file or template changed).
+
+**Open**
+
+- A plan in `config/pacing.json` whose vehicle name matches no vehicle on record is dropped without a word. Naming it in the view would show a plan's name to readers who may not be entitled to it; an operations check is the place.
+- A vehicle with a plan and no commitment yet is shown only to a reader entitled to every client (decision 0033, item 26).
+- The branch is one pull request of about 5,600 changed lines (about 4,900 without the golden file), far past the target of about 800. It is one commit a slice, to be read commit by commit; it was not split into four.
+- Left by decision 0033: a forecast of calls, distributions and NAV; a plan kept as a record with edits and approval; position sizing targets. Not built in Phase 5: the relationship score, warm paths and cooling alerts, the coverage map and AGM calendar, a fund commitment deal's close, the generators and the background check.
+- The demo artifact is not republished by this session; the built folder is `apps/web/dist-preview`.
+
+### Session 24 (2026-12-09): report files, Group G: the weekly report is issued and kept, with its workbook and its PDF (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-weekly-files` from `docs/handoff/spec-report-files.md`, one builder a slice, then one adversarial review, its fixes and this close, with `main` (pull request 44) merged in (`77979a5`). Synthetic data only.
+
+**What changed, slice by slice**
+
+- S35 (`446d5f7`, `c6d1310`, `7b923e8`, `8334fa1`): migration 0029, `rpt.weekly_issue` (`docs/18` section 23): operations issue the weekly report of a date, and the issue keeps its content unchanged; the API, the preview and the Reporting page issue one and open one.
+- S36 (`bd26420`, `fe86c09`, `0d2b090`): the `weekly_workbook` template, its tokens and its renderer; the workbook is made and kept at the issue, with Download and Look inside on the issue's page.
+- S37 (`9dff432`, `25b8969`, `1d6bf0b`, `9c7d33c`, `0b2333a`): migration 0030, a kept file may be a PDF; the PDF binder with its page, geometry reader and locks; the `weekly_pdf` template; both files made at the issue; the preview opens on an issue.
+
+**The review's findings**
+
+- Blocking, real, fixed (`edc3af3`): an issue and its files ignored client entitlement for a notice read through a client-directed commitment. The content now lists those commitments; row-level security, the API and the preview show an issue only to whoever reads each one, and the guard refuses a notice whose commitment is not listed (SEC-5.2, SEC-5.4).
+- Should fix, real, fixed (`daa2b5d`): a flagged pooled IRR printed the placeholder where the page says "NM". The content carries the word from `config/definitions.json` and both files print it.
+- Should fix, real, fixed (`fbe2bbc`): the PDF printed every stored decimal. Its binder now rounds half up, in decimal arithmetic, to two places; the content and the workbook keep every stored digit.
+- Should fix, real, fixed in part (`eb5c665`): a name the PDF cannot write is refused with a sentence that names the position and counts rows under the header. The issue is still refused whole (a 422, as in Group A): see Open.
+- Found by the gates (`2be0437`): the readiness test's list of templates lacked `weekly_pdf`.
+
+**Gates, on the merged tree**
+
+- `pnpm typecheck` and `pnpm lint` clean.
+- `pnpm exec vitest run`: 341 files, 7,103 passed and 1 failed (the readiness expectation above); once fixed, `apps/api/src/test/api.test.ts` passed alone (26 tests). The whole run was not repeated.
+- `pnpm test:rls` 2,231 passed; `pnpm test:workflows` 397 passed; `pnpm check:classification` OK, 1,123 columns; `pnpm openapi:generate` 102 paths, the tree clean after it.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 256 passed, 0 failed, 0 skipped.
+- `e2e/report-packages.spec.ts`: 1 passed. `bash scripts/check-style.sh` OK over 1,410 files; `pnpm check:employer-data` OK over 1,411.
+- Not run: `pnpm test:calc` (`packages/calc` did not change), the whole browser suite, `pnpm check:dependencies` and `pnpm check:infra`.
+
+**Open**
+
+- An issue kept with its workbook when the PDF alone cannot be written needs a stored reason for the Files card; until then one such name blocks every issue that names it (decision 0031, "As built: Group G").
+- S38 and groups B to F, H and I of the specification are not built.
+- The pull request adds about 9,600 lines (about 3,900 of code, 3,000 of tests, 2,600 of snapshots, fixtures and the template file), far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
+- The demo artifact is Version 27, from `main` at `cbcfb35`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
+
+### Session 25 (2026-12-09): report files, Group D, slices S20 to S23: a Word document per vehicle and a summary deck for an approved package (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-word-and-deck` from `docs/handoff/spec-report-files.md`, one builder a slice, then one adversarial review, its fixes and this close, with `pb/37-weekly-files` and then `main` at `e2a1003` merged in (`157d841`). Synthetic data only.
+
+**What changed, slice by slice**
+
+- S20 (`b502cee`, `bd5fe35`, `363cf8f`, `7c4ec59`): `@pb/docx`, a Word writer and layout reader with no dependency, on the zip and XML layer of `@pb/xlsx`.
+- S22 (`e09c6a1`, `2a6c3aa`, `ea85e0a`, `a02e7d7`, `4e46a2a`): `@pb/pptx`, a deck writer and layout reader on the same layer; a grid of text boxes stands in for a table (D22).
+- S21 (`f2cdc0f`, `2ab8dc2`, `41b28e8`, `09aace4`, `1dd469e`): migration 0031; one document per vehicle kept at approval beside the workbook, served by the one file route and listed on the one Files card with Download and Look inside, in the API and the preview.
+- S23 (`7ccc497`, `f97b274`, `8edce58`, `146c22d`): the summary deck in the brand's colours, made and kept at approval; Look inside draws its slides at scale.
+
+**The review's findings** (one adversarial review; no blocking finding)
+
+- Should fix, real, fixed (`b4df8dd`): a document broke a figure from 100 million up across two lines of its cell. A figure is now measured in Helvetica (Arial's metrics) at the cell's size, and one wider than its column refuses the approval with the 422 that names the place.
+- Minor, real, not taken: the deck cuts words by a count of characters, so a long name in capitals can wrap onto the row below. A measured cut is more than a few lines (Open).
+- Minor, real, fixed (`8e44b2d`): a line with no End NAV drew the empty frame of a zero; it now draws neither bar nor frame.
+- Minor, real, fixed (`ce7a9e8`): a read of an approved package that kept no file could fail on a render; it now tells no reason instead (tested through the preview's read; the API has the same catch).
+- Minor, latent, fixed (`ce7a9e8`): the API lists file codes in the C collation, as the preview does.
+- Minor, real, fixed (`463fd9f`): two sentences of the Files card now speak of the files in the plural.
+- Found by the gates (`a501a63`): the readiness test's list of templates lacked the document and the deck.
+
+**Gates, on the final code**
+
+- `pnpm typecheck` and `pnpm lint` clean. `pnpm exec vitest run`: 356 files, 7,248 passed and 1 failed (`api.test.ts`: a random request id held the digits the test searches for; fixed in `8c069bb`, and the file then passed alone, 26 tests).
+- `pnpm test:rls` 2,244 passed; `pnpm test:workflows` 397 passed; `pnpm check:classification` OK, 1,124 columns; `pnpm openapi:generate` 102 paths, the tree clean after it.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 260 passed, 0 failed, 0 skipped. `e2e/report-packages.spec.ts`: 1 passed. `bash scripts/check-style.sh` OK over 1,463 files; `pnpm check:employer-data` OK over 1,464.
+- Not run: `pnpm test:calc` (`packages/calc` did not change), the whole browser suite, `pnpm check:dependencies` (no dependency changed) and `pnpm check:infra`.
+
+**Open**
+
+- The deck's cut of words (above). A money column of the document holds up to 99,999,999.99; a larger figure refuses the approval until a template version widens it.
+- S24 to S26, groups B, C, E, F, H and I, and S38 are not built.
+- The pull request adds about 9,200 hand-written lines (about 5,100 of code, 4,000 of tests) and 2,000 of snapshots, fixtures and the template file, far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
+- The demo artifact is Version 28, from `main` at `e2a1003`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
+
+### Session 27 (2026-12-09): issue 49, small follow-ups: pacing plans against the record, a gold set for the interaction summary, the tile tests under jsdom 31
+
+**What changed:** a plan of `config/pacing.json` naming a vehicle not on record stops the API at start (`0a31070`); `pnpm test:evals` scores the interaction summary over its own gold set (`3408085`); the tile tests pass under jsdom 30 and 31 (`abd156e`). `main` at `8d09f4a` (Group D, pull request 50) was merged in before the pull request, the session log the only conflict, and the checks were run again on the merged code (below).
+
+**The review's findings, all real and fixed:**
+
+- Should fix (`054b1a4`): the start tests copied `config/local` into the temp folder and never removed it. One helper (`apps/api/src/test/config-copy.ts`) copies without it and removes the copy and the scratch roots.
+- Should fix (`ea2c5d6`): the summary set checked no discretion rule. It now takes the generated mailbox's personal message, passed only as SKIP, and a business message with a health and a compensation aside no summary may hold. The minor finding on docs/07's hand-written sets (the `/agents/evals` folder never existed) is fixed in the same commit.
+- Should fix (`1f6d57f`): a fact is matched as a whole phrase, so 19 May is not 9 May.
+- Should fix (`c3632de`): over a record with no vehicle at start, the pacing view now logs each plan off the record once vehicles are on record, at error level and by path; decision 0033 item 33 (refusing to start over an empty record set aside).
+- Minor (`dffe757`, `f799dbb`, `240a4e7`): the highlights' banned phrases are no longer scored for summaries; the probed answer is scored by the same rules and L.P. or Dr. ends no sentence; the start refusal names the path, never the vehicle.
+
+**Gates, before the merge:** `pnpm typecheck` and `pnpm lint` clean. `vitest run` ai and contracts 27 files, 405 passed; api 54 files, 753 passed; web 169 files, 1,943 passed. `pnpm test:evals` 25 passed. The preview built; its probe: 256 passed, 0 failed, 0 skipped (the pinned headless shell 1255 is not installed here, so `PW_CHROMIUM_PATH` named the installed 1243). `bash scripts/check-style.sh` OK over 1,413 files; `pnpm check:employer-data` OK over 1,414.
+
+**Gates, after the merge of `main` at `8d09f4a`:** `pnpm typecheck` and `pnpm lint` clean. `pnpm exec vitest run` 357 files, 7,265 passed. `pnpm test:evals` 25 passed. `bash scripts/check-style.sh` OK over 1,466 files; `pnpm check:employer-data` OK over 1,467. The preview was not built again: the branch changes no page (the tiles change is in tests only), and `main`'s tree was probed for demo Version 29 (260 passed). The handoff's demo line now names Version 29 (`322aba1`).
+
 ### A maintenance session (2026-12-05): tests remove the scratch folders they make (issue 31)
 
 Issue 31: test runs left their scratch folders under the system temp folder. The seed CLI block of `packages/db/src/seed.test.ts` alone left about 120 MB a run, and on a long-lived sandbox 95 of its folders (about 10 GB) nearly filled the disk and broke a Playwright run until they were removed by hand on 2026-12-05. Branch `pb/31-test-temp-folders`.

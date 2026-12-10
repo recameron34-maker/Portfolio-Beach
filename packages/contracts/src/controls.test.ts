@@ -965,6 +965,7 @@ describe('opportunity bodies', () => {
       receivedDate: '2025-06-01',
       targetCommitment: '15000000.00',
       currency: 'USD',
+      stageEnteredOn: '2025-06-08',
       daysInStage: 12,
       passReasonCode: null,
       investmentId: null,
