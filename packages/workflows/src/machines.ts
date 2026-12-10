@@ -1,5 +1,6 @@
 import type { Check, Machine, TransitionContext } from './machine.js';
 import { all, flag, notAmong, notSameAs, requireReason } from './machine.js';
+import { statisticExpired } from './controls-statistic.js';
 
 // ---- 1. Valuation (docs/18 section 1) --------------------------------------------------------
 export type ValuationState = 'Draft' | 'OpsPrepared' | 'DealTeamApproved' | 'Locked' | 'Reopened';
@@ -1009,6 +1010,96 @@ export const disclosureMachine: Machine<DisclosureState, DisclosureCommand> = {
   ],
 };
 
+// ---- 21. Approved statistic (docs/18 section 21, decision 0031 D26) ---------------------------
+export type ApprovedStatisticState = 'NotProposed' | 'Proposed' | 'Approved' | 'Withdrawn';
+export type ApprovedStatisticCommand = 'propose' | 'approve' | 'withdraw' | 'edit';
+
+/** The date a record holds under a key, or null when it holds none. */
+const dateAt = (ctx: TransitionContext, key: string): string | null => {
+  const value = ctx.record[key];
+  return typeof value === 'string' && ISO_DATE.test(value) ? value : null;
+};
+
+/** A proposal is as of today or an earlier day, and expires after that day and not before today. */
+const proposalDates: Check = (ctx) => {
+  const asOf = dateAt(ctx, 'asOf');
+  const expiresAt = dateAt(ctx, 'expiresAt');
+  const today = dateAt(ctx, 'today');
+  if (asOf === null || expiresAt === null || today === null)
+    return 'a statistic is proposed as of today or an earlier day, and expires after that day and not before today';
+  if (asOf > today)
+    return 'a statistic is proposed as of today or an earlier day, never a day still to come';
+  if (expiresAt <= asOf) return 'a statistic expires after its as-of date';
+  return statisticExpired(expiresAt, today)
+    ? 'a statistic is proposed with an expiry of today or later'
+    : null;
+};
+
+/** Its expiry date has not passed on the clock's day (decision 0031 D26: the expiry is judged at approval). */
+const notExpired: Check = (ctx) => {
+  const expiresAt = dateAt(ctx, 'expiresAt');
+  const today = dateAt(ctx, 'today');
+  return expiresAt !== null && today !== null && !statisticExpired(expiresAt, today)
+    ? null
+    : 'a statistic is not approved once its expiry date has passed: withdraw it and propose it again with a later expiry';
+};
+
+/**
+ * rpt.approved_statistic.state: a number a client document states about the firm, from the
+ * closed register (packages/contracts statistics.ts). Investor relations propose one in their own
+ * name (NotProposed is the statistic before its row exists, the table's "(none)"), as of today or
+ * an earlier day and expiring after it and not before today (asOf, expiresAt, today: the clock's
+ * day); its value is the register's rule at the as-of date, computed then. An approver who did
+ * not propose it (proposedBy) approves it while its expiry has not passed, and an approver
+ * withdraws a Proposed or Approved one with a reason. Nothing leaves Withdrawn, and no statistic
+ * is edited in any state: a new figure is a new statistic, and edit is named so the table
+ * refuses it.
+ */
+export const approvedStatisticMachine: Machine<ApprovedStatisticState, ApprovedStatisticCommand> = {
+  name: 'approved_statistic',
+  states: ['NotProposed', 'Proposed', 'Approved', 'Withdrawn'],
+  commands: ['propose', 'approve', 'withdraw', 'edit'],
+  initial: 'NotProposed',
+  terminal: ['Withdrawn'],
+  transitions: [
+    {
+      from: 'NotProposed',
+      to: 'Proposed',
+      command: 'propose',
+      roles: ['investor_relations'],
+      precondition: proposalDates,
+      note: "In the proposer's own name; the value is the register's rule at the as-of date, never typed.",
+    },
+    {
+      from: 'Proposed',
+      to: 'Approved',
+      command: 'approve',
+      roles: ['approver'],
+      precondition: all(
+        notSameAs('proposedBy', 'whoever proposed a statistic does not approve it (SEC-5.6)'),
+        notExpired,
+      ),
+      note: 'Never by whoever proposed it; its figures never change from here.',
+    },
+    {
+      from: 'Proposed',
+      to: 'Withdrawn',
+      command: 'withdraw',
+      roles: ['approver'],
+      precondition: requireReason,
+      note: "In the approver's own name; the row stays as the record of it.",
+    },
+    {
+      from: 'Approved',
+      to: 'Withdrawn',
+      command: 'withdraw',
+      roles: ['approver'],
+      precondition: requireReason,
+      note: "In the approver's own name; the row stays as the record of it.",
+    },
+  ],
+};
+
 // ---- 23. Weekly issue (docs/18 section 23, decision 0031 D29) --------------------------------
 export type WeeklyIssueState = 'NotIssued' | 'Issued';
 export type WeeklyIssueCommand = 'issue';
@@ -1052,5 +1143,6 @@ export const MACHINES = {
   underwritingCase: underwritingCaseMachine,
   valuationSuggestion: valuationSuggestionMachine,
   disclosure: disclosureMachine,
+  approvedStatistic: approvedStatisticMachine,
   weeklyIssue: weeklyIssueMachine,
 } as const;

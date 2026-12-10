@@ -5,4 +5,5 @@ export * from './controls-closing.js';
 export * from './controls-disclosure.js';
 export * from './controls-package.js';
 export * from './controls-pipeline.js';
+export * from './controls-statistic.js';
 export * from './controls-suggestion.js';

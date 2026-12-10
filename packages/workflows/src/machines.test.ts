@@ -95,6 +95,10 @@ const happyRecord = {
   clashingVersion: null,
   effectiveFrom: '2025-01-01',
   endDate: '2025-06-30',
+  // A statistic another person proposed as of March 2025, read in June 2025, expiring in 2030.
+  asOf: '2025-03-31',
+  expiresAt: '2030-06-30',
+  today: '2025-06-30',
 };
 
 interface CtxOverrides {
