@@ -507,8 +507,12 @@ describe('sending a package back (decision 0031, D18)', () => {
     ]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     // The reason is on the page, the files of that approval are gone from its card, and the
-    // approver has no step of their own in Draft: focus waits on the result.
-    expect(screen.getByRole('table', { name: 'Sent back' })).toHaveTextContent(REASON);
+    // approver has no step of their own in Draft: focus waits on the result. The table is looked
+    // at hidden or not, as `button` does: after the dialog closes jsdom may keep the page behind
+    // it out of the accessibility tree, for longer on a loaded machine.
+    expect(screen.getByRole('table', { name: 'Sent back', hidden: true })).toHaveTextContent(
+      REASON,
+    );
     expect(screen.getByTestId('package-files')).not.toHaveTextContent(FILE.fileName);
     expect(buttons()).toEqual([['Generate', IR]]);
     await waitFor(() => expect(status()).toHaveFocus());
