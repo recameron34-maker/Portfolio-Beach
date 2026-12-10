@@ -171,17 +171,48 @@ export function placeholderHint(latestText: string): string {
 }
 
 /**
- * The last day that lets the next Draft of a code be approved: the day before the earliest Draft
- * that starts after this version's first day. Null when no Draft waits on it.
+ * The last day that lets the next Draft of a code be approved: the day before the one Draft that
+ * starts after this version's first day. Null when none waits on it, or when more than one does:
+ * a Draft is never withdrawn, so with two the approver names the end rather than the page.
  */
 export function endForDraft(
   versions: readonly DisclosureVersion[],
   v: DisclosureVersion,
 ): { day: string; draft: DisclosureVersion } | null {
-  const next = versions
-    .filter((d) => d.state === 'Draft' && d.effectiveFrom > v.effectiveFrom)
-    .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))[0];
+  const waiting = versions.filter((d) => d.state === 'Draft' && d.effectiveFrom > v.effectiveFrom);
+  const next = waiting.length === 1 ? waiting[0] : undefined;
   return next === undefined ? null : { day: addDays(next.effectiveFrom, -1), draft: next };
+}
+
+/**
+ * What a report citing a code meets on the days no version covers (docs/18 section 20), one
+ * sentence each: a gap between two versions, which no later approval can fill since a version is
+ * approved with no end, and the days after the last version ends. A Draft covers no day; a code
+ * with no other version has nothing approved. Versions never share a day (migration 0034).
+ */
+export function coverageNotices(versions: readonly DisclosureVersion[]): string[] {
+  const spans = versions
+    .filter((v) => v.state !== 'Draft')
+    .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  if (spans.length === 0)
+    return [
+      'No version of this code is approved, so a report that cites it is refused until an approver approves one.',
+    ];
+  const notices: string[] = [];
+  for (const [i, v] of spans.entries()) {
+    if (v.effectiveTo === null) continue;
+    const from = addDays(v.effectiveTo, 1);
+    const next = spans[i + 1];
+    if (next === undefined)
+      notices.push(
+        `No version is in effect from ${formatDate(from)}: a report for a day from then is refused until an approver approves one.`,
+      );
+    else if (next.effectiveFrom > from)
+      notices.push(
+        `No version is in effect from ${formatDate(from)} to ${formatDate(addDays(next.effectiveFrom, -1))}: a report for a day in between is refused.`,
+      );
+  }
+  return notices;
 }
 
 /** Why a last day cannot be sent, or null: a date on or after the version's first day. */

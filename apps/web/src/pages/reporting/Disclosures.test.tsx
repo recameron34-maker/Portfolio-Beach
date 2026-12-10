@@ -111,9 +111,12 @@ describe('the Disclosures tab', () => {
     expect(draft).toHaveTextContent('To be in effect from Jan 1, 2026 once approved');
     expect(draft).toHaveTextContent('Written by Avery Mbeki');
     expect(draft).toHaveTextContent('Waiting for an approver who did not write it');
-    // A code with no Approved version says what that means for a report that cites it.
+    // A code whose last version ended names the first day a report that cites it is refused.
     expect(screen.getByTestId('disclosure-no_mark')).toHaveTextContent(
-      'No version of this code is approved, so a report that cites it is refused until an approver approves one.',
+      'No version is in effect from Jul 1, 2025: a report for a day from then is refused until an approver approves one.',
+    );
+    expect(screen.getByTestId('disclosure-classification')).not.toHaveTextContent(
+      'No version is in effect',
     );
     // What the page will hold besides the library, in a plain sentence, and no badge: the
     // approved statistics alone. The distribution log is a card of a Released package, and the
@@ -311,6 +314,9 @@ describe('the Disclosures tab', () => {
     expect(last).toHaveValue('2025-12-31');
     expect(dialog).toHaveTextContent(
       'Version 2 is written to start on Jan 1, 2026: this end lets it be approved.',
+    );
+    expect(dialog).toHaveTextContent(
+      'A retirement cannot be undone, and its last day never changes.',
     );
     fireEvent.change(last, { target: { value: '1999-12-31' } });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Retire version' }));

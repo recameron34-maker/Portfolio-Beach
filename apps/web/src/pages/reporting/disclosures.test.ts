@@ -3,6 +3,7 @@ import type { DisclosureVersion, Principal } from '@pb/contracts';
 import { libraryFixture, STALE_DRAFT, STALE_REF } from '../../test/fixtures-disclosures.js';
 import { rolePrincipal, USER_ID } from '../../test/fixtures-valuations.js';
 import {
+  coverageNotices,
   disclosureRights,
   draftBody,
   draftFor,
@@ -150,10 +151,56 @@ describe('the disclosure library in words', () => {
       draft: staleDraft,
     });
     expect(endForDraft(versionsOf('classification'), classNow)).toBeNull();
+    // With two Drafts waiting, no day is offered: the approver names the end themselves.
+    const another = { ...staleDraft, id: 'stale-v3', version: 3, effectiveFrom: '2026-04-01' };
+    expect(endForDraft([another, ...versionsOf('stale_valuation')], staleRef)).toBeNull();
     expect(retireProblem(staleRef, '')).toBe('Give the last day as a date.');
     expect(retireProblem(staleRef, '1999-12-31')).toBe(
       'Give a day on or after Jan 1, 2000, its first day.',
     );
     expect(retireProblem(staleRef, '2000-01-01')).toBeNull();
+  });
+
+  it('names the days no version covers: a gap between versions, and the days after the last one ends', () => {
+    const at = (
+      version: number,
+      state: DisclosureVersion['state'],
+      effectiveFrom: string,
+      effectiveTo: string | null,
+    ): DisclosureVersion => ({
+      ...classNow,
+      id: `v${version}`,
+      version,
+      state,
+      effectiveFrom,
+      effectiveTo,
+    });
+    expect(coverageNotices(versionsOf('classification'))).toEqual([]);
+    expect(coverageNotices(versionsOf('stale_valuation'))).toEqual([]);
+    expect(coverageNotices(versionsOf('no_mark'))).toEqual([
+      'No version is in effect from Jul 1, 2025: a report for a day from then is refused until an approver approves one.',
+    ]);
+    // Version 1 retired while version 2 still waits as a Draft: a report up to the end generates.
+    expect(
+      coverageNotices([
+        at(2, 'Draft', '2025-01-01', null),
+        at(1, 'Retired', '2000-01-01', '2024-12-31'),
+      ]),
+    ).toEqual([
+      'No version is in effect from Jan 1, 2025: a report for a day from then is refused until an approver approves one.',
+    ]);
+    // Version 1 ended with June 2024 and version 2 starts in 2025: the days between are refused.
+    expect(
+      coverageNotices([
+        at(2, 'Approved', '2025-01-01', null),
+        at(1, 'Retired', '2000-01-01', '2024-06-30'),
+      ]),
+    ).toEqual([
+      'No version is in effect from Jul 1, 2024 to Dec 31, 2024: a report for a day in between is refused.',
+    ]);
+    // A Draft covers no day: a code with nothing else has no approved version.
+    expect(coverageNotices([at(1, 'Draft', '2026-01-01', null)])).toEqual([
+      'No version of this code is approved, so a report that cites it is refused until an approver approves one.',
+    ]);
   });
 });

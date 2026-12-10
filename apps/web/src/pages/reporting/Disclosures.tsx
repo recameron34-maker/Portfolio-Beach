@@ -36,6 +36,7 @@ import {
 } from './disclosures-api.js';
 import {
   codeTitle,
+  coverageNotices,
   DISCLOSURE_TONES,
   disclosureRights,
   endForDraft,
@@ -173,7 +174,7 @@ export function DisclosuresPage(): ReactNode {
   );
 }
 
-/** One code: its versions newest first, and what a report citing it meets when none is approved. */
+/** One code: its versions newest first, and what a report citing it meets on a day none covers. */
 function CodeCard({
   code,
   versions,
@@ -193,12 +194,11 @@ function CodeCard({
   return (
     <Card testId={`disclosure-${code}`}>
       <SectionHeader aside={<span className="pb-key">{code}</span>}>{title}</SectionHeader>
-      {versions.some((v) => v.state === 'Approved') ? null : (
-        <p className="pb-notice pb-disclosure-none">
-          No version of this code is approved, so a report that cites it is refused until an
-          approver approves one.
+      {coverageNotices(versions).map((notice) => (
+        <p key={notice} className="pb-notice pb-disclosure-none">
+          {notice}
         </p>
-      )}
+      ))}
       <ol className="pb-disclosure-versions" aria-label={`Versions of ${title}`}>
         {versions.map((v) => {
           const approval = versionApproval(v);
@@ -257,8 +257,9 @@ function CodeCard({
 }
 
 /**
- * Retires an Approved version with its last day in effect (an approver). With a Draft of its code
- * waiting, the day before that Draft starts is offered, since that end is what lets it be approved.
+ * Retires an Approved version with its last day in effect (an approver). With one Draft of its
+ * code waiting, the day before that Draft starts is offered, since that end is what lets it be
+ * approved. The dialog says a retirement is final: nothing moves a version out of Retired.
  */
 function RetireDialog({
   version,
@@ -299,7 +300,8 @@ function RetireDialog({
             <DialogContent className="pb-dialog-content">
               <p className="pb-meta">
                 It stays in effect to its last day, and in every report already made from it. A
-                report for a later day prints the version approved for that day, or is refused.
+                report for a later day prints the version approved for that day, or is refused. A
+                retirement cannot be undone, and its last day never changes.
               </p>
               <FluentField
                 label="Last day in effect"
