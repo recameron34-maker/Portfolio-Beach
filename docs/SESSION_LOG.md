@@ -2493,3 +2493,31 @@ Built by the build workflow on `pb/37-every-position-and-readers` from `docs/han
 - The edge test above. S24, S25, S29, S30 and groups C, F, H and I are not built on this branch.
 - The pull request adds about 2,210 hand-written lines (about 660 of code, 1,460 of tests and checks, 90 of documents and records), besides `expected.json`, `uv.lock` and three binary samples, past the target of about 800. Not split: the run built both slices on one branch; S26 (`5244720`, about 420 lines) reads on its own, and S11 is one control through every layer, most of it tests.
 - The demo artifact is published from `main` and does not hold this branch; its built preview is `apps/web/dist-preview`.
+
+### Session 33 (2026-12-10): report files, Group E, slices S29 and S30: approved statistics and the distribution log (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-statistics-and-distributions` from `docs/handoff/spec-report-files.md`, on `pb/37-every-position-and-readers` at `b32643a`, one builder a seam, then one adversarial review, its fixes and this close, with `main` at `9d28f55` (pull request 56) merged in (`0a65f9d`, records only, no conflict, nothing renumbered). Session 32 is the report overrides' and client report specs' (S24 and S25), built beside it on `pb/37-overrides-and-specs`. Synthetic data only.
+
+**What changed**
+
+- S29 (`43a2dc6` to `b7debd4`): `rpt.approved_statistic` (migration 0037, `docs/18` section 21), a closed register of one statistic, the co-investments completed on or before an as-of date on no wall, counted by one rule the API, the static preview and the generator share; nobody types a value. Investor relations propose with a quarter end and an expiry (default `reporting.statisticExpiryDays`); an approver who did not propose it approves, or withdraws with a reason. Version 2 of the vehicle document prints it with its as-of date in words (content version 5); generation refuses by name with none Approved as of the period end or the latest expired, and approval refuses one withdrawn or expired since. The Disclosures tab has an "Approved statistics" section; the seed adds one Approved statistic as of the quarter before the dataset's as-of date.
+- S30 (`6f384fd` to `599b38d`): `rpt.distribution_log` (migration 0038, `docs/18` section 18): operations, or investor relations of the client, record which served file of a Released package went to whom and on which day; the version and the SHA-256 come from the records, and the recipient never reaches an event, a log line or telemetry. The package detail lists the records, and a Distribution card on a Released package lists them with a form. A Draft disclosure holding a phrase the house style bans is refused by name (`4578642`).
+
+**The review's findings** (one adversarial review: two should fix, one minor)
+
+- Should fix, real, fixed (`52f3186`): the card offered "Record a distribution" on a Released package with no file (a net package). It now says the package has no file to record and offers no form; a test covers operations and investor relations.
+- Should fix, real, fixed (`d38a6b0`): `docs/18` called the citing a later slice. Sections 5 and 21 now state the 422 refusals of generate, regenerate and approve with their tests, and a rejection test for regenerate after a withdrawal was added.
+- Minor, real, fixed (`4944510`): decision 0031 and `docs/14` gave a false reason for the seeded statistic's far expiry: the suites and the preview judge it on the dataset's day, a local `pnpm dev` API on the system clock.
+- After the merge: `docs/03`'s migration range and M14's scope count 0037, 0038 and Group E as built (`6f250d4`). The whole suite then failed three tests, fixed in `1a49241`: the base cases' hash sets the seeded statistic aside, as it does the other arrays from streams of their own, and a page's config error names the key, not the file, as the copy guard asks.
+
+**Verified**
+
+- On `6f250d4`: `pnpm typecheck` and `pnpm lint` clean; `pnpm test:rls` 2,654 passed; `pnpm test:workflows` 468 passed; `pnpm check:classification` OK, 1,189 columns; `pnpm openapi:generate` 108 paths, the tree clean after it; `pnpm test:evals` 25 passed; `pnpm test:calc` 201 tests in 10 files, 79 Python tests and 920 cross-check cases with 0 mismatches; `uv run --project apps/worker-py pytest` 79 passed; `pnpm exec vitest run` 393 files, 8,078 passed and the 3 failed above.
+- On `1a49241`, which changed one page's error and one test (the records after it change no code): `pnpm typecheck` clean; `pnpm exec vitest run` 393 files, 8,081 passed. The preview rebuilt (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe 278 passed, 0 failed, 0 skipped. `e2e/report-packages.spec.ts`: 1 passed. `bash scripts/check-style.sh` OK over 1,565 files and `pnpm check:employer-data` OK over 1,566.
+
+**Open**
+
+- The weekly report's footnotes are still worded by config and code, not cited from the library. More statistics: each is a registry entry and a pull request. Correcting a retirement's last day.
+- The report overrides (S24, S25) write content version 4 with each line's realization and the files of its spec; this branch writes version 5 with the statistics and neither. Whichever merges second makes the next version hold both, every stored version still rendering byte for byte.
+- The pull request adds about 8,120 hand-written lines (about 3,500 of code, the two migrations' 219 among them, 4,440 of tests and checks, 100 of config and 80 of documents and records), besides 461 lines of snapshots, 279 of test fixtures and 3 of the lockfile, past the target of about 800. Not split: the run built both slices on one branch; S29 (`43a2dc6` to `b7debd4`) and S30 (`6f384fd` to `599b38d`) read on their own, and more than half is tests.
+- The demo artifact is published from `main` and does not hold this branch; its built preview is `apps/web/dist-preview`.
