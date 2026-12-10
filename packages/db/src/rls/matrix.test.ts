@@ -3,8 +3,14 @@ import { sql } from 'drizzle-orm';
 import { createTestDb } from '../testing.js';
 import type { DbHandle } from '../client.js';
 import { withUserContext } from '../context.js';
-import { actors, ids, loadFixture } from './fixture.js';
-import { ACTOR_NAMES, READ_MATRIX, WRITE_MATRIX } from './matrix.js';
+import { actors, ids, loadFixture, positionCountsAs } from './fixture.js';
+import {
+  ACTOR_NAMES,
+  POSITION_COUNT_CLIENTS,
+  POSITION_COUNTS,
+  READ_MATRIX,
+  WRITE_MATRIX,
+} from './matrix.js';
 import type { ActorName } from './matrix.js';
 import { expectDbRejection } from '../test-utils.js';
 
@@ -407,6 +413,76 @@ describe('RLS access matrix', () => {
         },
       );
       expect(totals).toEqual({ lines: 3, missing: 2, received: '6000000.00' });
+    });
+  });
+
+  /*
+   * The count behind "every position or no package" (migration 0035, decision 0031 S11): one
+   * number, the positions a package of the client would hold on the date, counted as the owner
+   * reads the book, walled positions too. A caller entitled to the client, as a package's own read
+   * policy decides it, gets the number; anyone else gets null, never a row, a name or a figure.
+   */
+  describe("the count of a client's positions", () => {
+    it('returns a number and no row: one integer, not a set, from a definer with the pinned search path', async () => {
+      const rows = await handle.query<{
+        args: string;
+        result: string;
+        set: boolean;
+        secdef: boolean;
+        volatile: string;
+        config: string[] | null;
+      }>(
+        `select pg_get_function_identity_arguments(p.oid) as args, pg_get_function_result(p.oid) as result,
+                p.proretset as set, p.prosecdef as secdef, p.provolatile as volatile, p.proconfig as config
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'pb' and p.proname = 'client_position_counts'`,
+      );
+      expect(rows).toEqual([
+        {
+          args: 'client uuid, on_date date',
+          result: 'integer',
+          set: false,
+          secdef: true,
+          volatile: 's',
+          config: ['search_path=pg_catalog, public'],
+        },
+      ]);
+    });
+
+    for (const name of ACTOR_NAMES) {
+      for (const [onDate, expected] of Object.entries(POSITION_COUNTS[name])) {
+        it(`${name} is answered ${expected.map(String).join(', ')} on ${onDate}`, async () => {
+          expect(
+            await positionCountsAs(handle, actorByName(name), onDate, POSITION_COUNT_CLIENTS),
+          ).toEqual(expected);
+        });
+      }
+    }
+
+    it('counts the walled positions for a caller who reads only the open one', async () => {
+      // Investor relations (A) reads one position of the vehicle and is told there are three.
+      expect(await countAs('investor_relations(A)', 'core.investment')).toBe(1);
+      expect(
+        await positionCountsAs(handle, actorByName('investor_relations(A)'), '2024-06-30', [
+          ids.clientA,
+        ]),
+      ).toEqual([3]);
+    });
+
+    it('answers an unauthenticated transaction null, and a client that does not exist null to a reader of one client', async () => {
+      const unauthenticated = await handle.db.transaction(async (tx) => {
+        await tx.execute(sql`set local role pb_app`);
+        const r = await tx.execute<{ n: number | null }>(
+          sql`select pb.client_position_counts(${ids.clientA}::uuid, '2024-06-30'::date) as n`,
+        );
+        return r.rows[0]?.n;
+      });
+      expect(unauthenticated).toBeNull();
+      expect(
+        await positionCountsAs(handle, actorByName('investor_relations(A)'), '2024-06-30', [
+          '40000000-0000-4000-8000-000000000099',
+        ]),
+      ).toEqual([null]);
     });
   });
 

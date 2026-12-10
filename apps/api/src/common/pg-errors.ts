@@ -31,6 +31,9 @@ export const isForeignKeyViolation = (error: unknown): boolean => pgErrorCode(er
 
 export const isUniqueViolation = (error: unknown): boolean => pgErrorCode(error) === '23505';
 
+/** A transaction at repeatable read met a row changed since its snapshot (SQLSTATE 40001). */
+export const isSerializationFailure = (error: unknown): boolean => pgErrorCode(error) === '40001';
+
 /** True for a unique violation on the named constraint or unique index: the key two commands raced for. */
 export const isUniqueViolationOn = (error: unknown, constraint: string): boolean =>
   isUniqueViolation(error) && pgConstraint(error) === constraint;

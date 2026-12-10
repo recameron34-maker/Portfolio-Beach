@@ -1,6 +1,6 @@
 # 0024: The Reporting, Packages pages (the release gate in the web app and the static preview)
 
-- **Status:** Accepted for the prototype. Closed by decision 0031: item 1 of "Still open" (a package follows the walls of its positions, D17), item 2 (the way back, D18) and how content from before a field existed is read (D5)
+- **Status:** Accepted for the prototype. Closed by decision 0031: item 1 of "Still open" (a package follows the walls of its positions, D17), item 2 (the way back, D18) and how content from before a field existed is read (D5). Its "a package holds the positions its preparer could read" (SEC-5.3 below) is superseded by decision 0031, S11: a package holds every position of its client, or it is not generated
 - **Date:** 2026-11-18
 - **Deciders:** repo owner (the roadmap line); built in Claude Code
 

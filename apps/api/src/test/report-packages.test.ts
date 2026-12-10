@@ -527,7 +527,7 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     expect(hashOf({ ...content, asOf: content.periodEnd })).not.toBe(d.contentHash);
 
     const hash = d.contentHash;
-    d = await stepped('ops.one', d, { command: 'release' }, 1);
+    d = await stepped('ir.two', d, { command: 'release' }, 1);
     // Releasing changes nothing the hash covers.
     expect(d.contentHash).toBe(hash);
     expect(d.content).toEqual(content);

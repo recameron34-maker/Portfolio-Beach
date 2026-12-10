@@ -210,14 +210,14 @@ describe('reporting packages: send back with a reason', () => {
     ).toBe('reporting_package: sendBack is not allowed from QAFailed');
     // Released is immutable: a correction is a new version. (Generated is a state the system
     // leaves within the generation's own step, so no person ever finds a package in it.)
-    const released = await run('ops.one', (await approved('ir.two', clientC, earlier, 'net')).id, {
+    const released = await run('ir.two', (await approved('ir.two', clientC, earlier, 'net')).id, {
       command: 'release',
     });
     expect(
       (await refusal('head.one', released.id, { command: 'sendBack', reason: REASON }, 409)).detail,
     ).toBe('reporting_package: sendBack is not allowed from Released');
     for (const d of [draft, failed, released])
-      expect((await read('ops.one', d.id)).sendBacks).toEqual([]);
+      expect((await read('head.one', d.id)).sendBacks).toEqual([]);
   });
 
   it('a send back clears the submitter, the reviewer, the approval time and the content hash; the history keeps the earlier row and the audit trail the reason', async () => {

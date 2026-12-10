@@ -179,10 +179,15 @@ export const READ_MATRIX: Record<string, Row> = {
   // holds the walled position too and stays inside the wall. A third lists the separate account
   // commitment of Client Beta, which a notice in it is read through: whoever reads that
   // commitment reads it (SEC-5.2, SEC-5.4), so a viewer, investor relations (A) and a platform
-  // admin do not; the system actor, which keeps the files, reads every issue. No history
-  // table: a row never changes. No issue has a file in the fixture, so rpt.report_file counts
-  // as before.
-  'rpt.weekly_issue': row(1, 2, 2, 2, 1, 1, 2, 3, 3),
+  // admin do not; the system actor, which keeps the files, reads every issue. A fourth's
+  // pipeline names the walled opportunity: whoever reads every deal it lists reads it (decision
+  // 0031, As built: S38), so the wall member and the system actor alone. A fifth's names the
+  // open opportunity under the walled sponsor, whose name its issuer read: whoever reads every
+  // sponsor it lists reads it, so the same two. A sixth's names the open opportunity under the
+  // open sponsor: the pipeline section is read by the roles that read the pipeline and by the
+  // system actor, so every actor reads it but a platform admin (SEC-5.4). No history table: a
+  // row never changes. No issue has a file in the fixture, so rpt.report_file counts as before.
+  'rpt.weekly_issue': row(2, 3, 3, 3, 2, 1, 3, 6, 6),
   // Their history is read by operations, approvers and the auditor, and nobody else. A
   // package's history holds every snapshot it ever showed, so investor relations entitled to
   // the client, who read the package itself, do not read its past images, and neither does the
@@ -234,6 +239,39 @@ export const READ_MATRIX: Record<string, Row> = {
   // package's: two inserts and the withdrawal.
   'rpt.override': row(0, 2, 2, 2, 2, 0, 2, 2, 2),
   'rpt.override_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+};
+
+/** The clients the count is asked about, in order: Alpha and Beta, committed to the vehicle, and Delta, committed to nothing. */
+export const POSITION_COUNT_CLIENTS: readonly string[] = [ids.clientA, ids.clientB, ids.clientC];
+
+const countsOf = (june: readonly (number | null)[], december: readonly (number | null)[]) => ({
+  '2024-06-30': june,
+  '2023-12-31': december,
+});
+const ENTITLED = countsOf([3, 3, 0], [2, 2, 0]);
+const NOT_ENTITLED = countsOf([null, null, null], [null, null, null]);
+
+/**
+ * What pb.client_position_counts answers each actor (migration 0035, decision 0031 S11), for the
+ * clients of POSITION_COUNT_CLIENTS on two quarter ends: the positions held on the date in the
+ * vehicles the client is committed to, counted as the function's owner reads the book, so the
+ * walled positions are counted for a caller outside their walls too (three on 2024-06-30, two of
+ * them walled; two on 2023-12-31, before the third was entered). Only a caller entitled to the
+ * client, as a package's own read policy decides it, gets a number; anyone else gets null.
+ */
+export const POSITION_COUNTS: Record<
+  ActorName,
+  Readonly<Record<'2024-06-30' | '2023-12-31', readonly (number | null)[]>>
+> = {
+  viewer: NOT_ENTITLED,
+  deal_team: ENTITLED,
+  operations: ENTITLED,
+  approver: ENTITLED,
+  'investor_relations(A)': countsOf([3, null, null], [2, null, null]),
+  platform_admin: NOT_ENTITLED,
+  auditor: ENTITLED,
+  'wall_member(deal_team)': ENTITLED,
+  service: ENTITLED,
 };
 
 export interface WriteCase {

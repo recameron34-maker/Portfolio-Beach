@@ -1618,6 +1618,22 @@ describe('database guards', () => {
       const after = await handle.query<{ r: string }>('select current_user as r');
       expect(after[0]?.r).not.toBe('pb_app');
     });
+    it('runs at read committed unless the caller asks for repeatable read, which holds one snapshot for every read of the transaction', async () => {
+      const level = (isolation?: 'repeatable read') =>
+        withUserContext(
+          handle.db,
+          { userId: ids.users.viewer, roles: ['viewer'] },
+          async (tx) => {
+            const r = await tx.execute<{ level: string }>(
+              sql`select current_setting('transaction_isolation') as level`,
+            );
+            return r.rows[0]?.level;
+          },
+          isolation === undefined ? undefined : { isolationLevel: isolation },
+        );
+      expect(await level()).toBe('read committed');
+      expect(await level('repeatable read')).toBe('repeatable read');
+    });
     it('refuses a role that is not an application role, so a comma-joined string never carries the service role (SEC-5.3)', async () => {
       // The roles setting is one comma-joined string that pb.current_roles() splits again.
       for (const roles of [

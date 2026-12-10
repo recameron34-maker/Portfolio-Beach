@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDEMPOTENCY_KEY_HEADER } from '@pb/contracts';
 import type { Principal, ProblemDetails, ReportPackageDetail } from '@pb/contracts';
+import { PACKAGE_POSITIONS_PROBLEM, PACKAGE_POSITIONS_UNREAD } from '@pb/workflows';
 import type { MockResponse } from '../../../test/api-mock.js';
 import { mockApi, ok } from '../../../test/api-mock.js';
 import {
@@ -687,6 +688,31 @@ describe('a command the API refuses', () => {
     const log = screen.getByRole('list', { name: 'Actions this session' });
     expect(within(log).getByRole('listitem')).toHaveTextContent(
       /^Refused.*preparer cannot approve/,
+    );
+  });
+
+  it('shows a generation refused because the preparer does not read every position of the client, in its own words, and the package stays a Draft (decision 0031 S11)', async () => {
+    open(['investor_relations'], draft(), {
+      status: 422,
+      body: {
+        ...refusalFixture(422, PACKAGE_POSITIONS_UNREAD),
+        type: `https://portfolio-beach.example/problems/${PACKAGE_POSITIONS_PROBLEM}`,
+      },
+    });
+    await waitFor(() => expect(button('Generate')).toBeEnabled());
+    await userEvent.click(button('Generate'));
+    const said = await within(status()).findByText(
+      `Generate: Blocked by a rule. ${PACKAGE_POSITIONS_UNREAD}`,
+    );
+    expect(said).toHaveClass('pb-notice-bad');
+    // Who must prepare the package is said whole, the words in parentheses included.
+    expect(said).toHaveTextContent('(a member of each wall on them).');
+    // Nothing moved: the package is still a Draft and Generate is still offered.
+    expect(within(screen.getByTestId('package-banner')).getByText('Draft')).toBeInTheDocument();
+    expect(buttons()).toEqual([['Generate', null]]);
+    const log = screen.getByRole('list', { name: 'Actions this session' });
+    expect(within(log).getByRole('listitem')).toHaveTextContent(
+      /^Refused.*deal wall you are not on/,
     );
   });
 

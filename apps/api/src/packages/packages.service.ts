@@ -39,6 +39,7 @@ import {
   packageFilesAhead,
   packageFilesFor,
   packageNoteCiter,
+  packagePositionCount,
   plannedPackageFiles,
   qaOverridesOf,
   qaPassed,
@@ -49,6 +50,7 @@ import type {
   FileLock,
   PackageFilesRenderer,
   PackageFilesResult,
+  PositionSource,
   QaFinding,
 } from '@pb/report-engine';
 import {
@@ -59,11 +61,14 @@ import {
   packageCommandRecord,
   packageHasReviewCopies,
   packagePlansFiles,
+  packagePositionsRefusal,
   packageStepIsInvestorRelations,
   reportOverrideMachine,
   reportingPackageMachine,
 } from '@pb/workflows';
+import type { PackagePositionCounts } from '@pb/workflows';
 import { configDecimal, configInteger } from '../common/definitions.js';
+import { isSerializationFailure } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
 import {
@@ -76,6 +81,7 @@ import {
 } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
+import type { AuditEntry } from '../db/db.service.js';
 import { confirmCitedNotes, libraryCiter, noteRefusalProblem } from '../disclosures/library.js';
 import { outlookCodeOf } from '../monitoring/settings.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
@@ -127,6 +133,21 @@ interface Definitions {
 }
 
 type PackageRecord = typeof pkg.$inferSelect;
+
+/** 409: the package changed between this step's read of it and its write. */
+const packageChanged = (): ProblemError =>
+  new ProblemError(409, 'workflow-transition', 'The package changed while this ran');
+
+/**
+ * The book a generation reads, as the preparer reads it: the client's share of each vehicle it is
+ * committed to, the positions of those vehicles, and the two counts of every position or no
+ * package (decision 0031 S11).
+ */
+interface PackageBook {
+  commitments: { vehicleRef: string; ownershipPct: string | null }[];
+  positions: PositionSource[];
+  counts: PackagePositionCounts;
+}
 
 /** The bytes of a kept file or a review copy with what the response says about them. */
 export interface KeptFile {
@@ -434,7 +455,8 @@ export class PackagesService {
     ifMatch: readonly number[] | undefined,
   ): Promise<ReportPackageDetail> {
     requireUuid(id, NOT_FOUND);
-    return this.db.run(principal, requestId, async (tx, audit) => {
+    const readsTheBook = body.command === 'generate' || body.command === 'regenerate';
+    return this.inCommandTransaction(principal, requestId, readsTheBook, async (tx, audit) => {
       const locked = (await tx.select().from(pkg).where(eq(pkg.id, id)).for('update'))[0];
       if (locked === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
       const from = locked.state;
@@ -449,6 +471,12 @@ export class PackagesService {
         throw new ProblemError(404, 'not-found', NOT_FOUND);
       requireFreshRow(ifMatch, locked.rowVersion, 'reporting_package');
 
+      // A generation reads the book first, so the machine is told whether the preparer reads
+      // every position of the client (decision 0031 S11) by counts taken in this transaction.
+      const generation =
+        body.command === 'generate' || body.command === 'regenerate'
+          ? { book: await this.readBook(tx, locked), explanations: body.explanations ?? {} }
+          : undefined;
       const result = attempt(reportingPackageMachine, from, body.command, {
         actorId: principal.userId,
         actorRoles: principal.roles,
@@ -458,18 +486,34 @@ export class PackagesService {
         // Who prepared the package: whoever started it, everyone who ran a generation or set or
         // withdrew an override, and whoever submitted it. The machine refuses each of them where
         // the table says (SEC-5.6), and an override newer than the latest run where it says.
+        // A generation also gives the counts, and is refused unless they are equal (decision
+        // 0031 S11): a preparer outside a wall reads fewer positions than are on record.
         record: {
-          ...packageCommandRecord({
-            preparedBy: locked.preparedBy,
-            changeLog: storedChangeLog.parse(locked.changeLog),
-            submittedBy: locked.submittedBy,
-          }),
+          ...packageCommandRecord(
+            {
+              preparedBy: locked.preparedBy,
+              changeLog: storedChangeLog.parse(locked.changeLog),
+              submittedBy: locked.submittedBy,
+            },
+            generation?.book.counts,
+          ),
         },
       });
-      if (!result.ok) throw workflowProblem(result);
+      if (!result.ok) {
+        const refusal = packagePositionsRefusal(result);
+        throw refusal === null
+          ? workflowProblem(result)
+          : new ProblemError(refusal.status, refusal.code, refusal.detail);
+      }
 
-      if (body.command === 'generate' || body.command === 'regenerate') {
-        const outcome = await this.generate(tx, principal, locked, body.explanations ?? {});
+      if (generation !== undefined) {
+        const outcome = await this.generate(
+          tx,
+          principal,
+          locked,
+          generation.book,
+          generation.explanations,
+        );
         await audit({
           action: `report_package.${body.command}`,
           entity: ENTITY,
@@ -708,6 +752,32 @@ export class PackagesService {
   }
 
   /**
+   * The transaction of a command. A generation compares two reads of the book (decision 0031
+   * S11), so it reads one snapshot: at repeatable read a change committed after its first read
+   * cannot move one count and not the other. A write that then meets a row changed since the
+   * snapshot fails with a serialization failure, answered as the package's own conflict, and
+   * nothing of the step is written.
+   */
+  private async inCommandTransaction<T>(
+    principal: Principal,
+    requestId: string,
+    readsTheBook: boolean,
+    fn: (tx: Tx, audit: (entry: AuditEntry) => Promise<void>) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.db.run(
+        principal,
+        requestId,
+        fn,
+        readsTheBook ? { isolationLevel: 'repeatable read' } : undefined,
+      );
+    } catch (error) {
+      if (readsTheBook && isSerializationFailure(error)) throw packageChanged();
+      throw error;
+    }
+  }
+
+  /**
    * The system step of an approval (docs/18 section 18): renders every file the package can
    * have from its stored content, the templates and the lock (its workbook, then a document for
    * each vehicle of the content), and keeps each. The renderer is handed nothing of the
@@ -900,6 +970,81 @@ export class PackagesService {
   }
 
   /**
+   * The book of a generation as the preparer reads it: the client's share of each vehicle it is
+   * committed to and the positions of those vehicles, each with its realization outlook on
+   * record (decision 0031, S24), under the preparer's row-level security,
+   * so a position behind a wall the preparer is not on is not read. Beside it, in the same
+   * transaction, the count on record (pb.client_position_counts, which counts every position by
+   * the snapshot's rule and answers nothing but the number) and the count of this read by the
+   * same rule (packagePositionCount): every position or no package (decision 0031 S11).
+   */
+  private async readBook(tx: Tx, locked: PackageRecord): Promise<PackageBook> {
+    const commitments = await tx
+      .select({
+        vehicleId: schema.lpCommitment.vehicleId,
+        ownershipPct: schema.lpCommitment.ownershipPct,
+      })
+      .from(schema.lpCommitment)
+      .where(eq(schema.lpCommitment.clientId, locked.clientId))
+      .orderBy(asc(schema.lpCommitment.vehicleId));
+    const vehicleIds = [...new Set(commitments.map((c) => c.vehicleId))];
+    const loaded =
+      vehicleIds.length === 0
+        ? []
+        : await loadInvestmentsWithMetrics(
+            tx,
+            locked.asOf,
+            inArray(schema.investment.vehicleId, vehicleIds),
+          );
+    // The outlook on record of each position, read under the preparer's rights as the rest of
+    // the record is (none on record is none): it shows in the position's line unless an override
+    // is in force (decision 0031, S24 decisions 1 and 3).
+    const outlook = schema.realizationOutlook;
+    const outlooks = new Map(
+      loaded.length === 0
+        ? []
+        : (
+            await tx
+              .select({ investmentId: outlook.investmentId, outlook: outlook.outlook })
+              .from(outlook)
+              .where(
+                inArray(
+                  outlook.investmentId,
+                  loaded.map((p) => p.row.id),
+                ),
+              )
+          ).map((r) => [r.investmentId, outlookCodeOf(r.outlook)] as const),
+    );
+    const book = {
+      periodEnd: locked.periodEnd,
+      commitments: commitments.map((c) => ({
+        vehicleRef: c.vehicleId,
+        ownershipPct: c.ownershipPct,
+      })),
+      positions: loaded.map((p) => ({
+        ref: p.row.investmentNumber,
+        vehicleRef: p.row.vehicleId,
+        companyName: p.row.companyName,
+        vehicleName: p.row.vehicleName,
+        sponsorName: p.row.sponsorName,
+        entryDate: p.row.entryDate,
+        exitDate: p.row.exitDate,
+        valuations: p.valuations,
+        flows: p.flows.map((f) => ({ date: f.flowDate, flowType: f.flowType, amount: f.amount })),
+        outlook: outlooks.get(p.row.id) ?? null,
+      })),
+    };
+    const onRecord = await tx.execute<{ n: number | null }>(
+      sql`select pb.client_position_counts(${locked.clientId}::uuid, ${locked.periodEnd}::date) as n`,
+    );
+    return {
+      commitments: book.commitments,
+      positions: book.positions,
+      counts: { onRecord: onRecord.rows[0]?.n ?? null, read: packagePositionCount(book) },
+    };
+  }
+
+  /**
    * Builds the content as the caller reads the book, stores it and runs the QA rules. The
    * findings and the QA outcome are the system step's (docs/18 section 5: qaPass and qaFail are
    * the service's commands), so no person states whether a package passed.
@@ -908,6 +1053,7 @@ export class PackagesService {
     tx: Tx,
     principal: Principal,
     locked: PackageRecord,
+    book: PackageBook,
     explanations: Record<string, string>,
   ): Promise<{ state: ReportPackageState; runNo: number; findings: number; failed: number }> {
     const tolerance = configDecimal(
@@ -941,44 +1087,8 @@ export class PackagesService {
     const files = packageFilesFor(this.clientReports, this.templates, client.name, locked.basis);
     const notes = packageNoteCiter(await libraryCiter(tx), this.templates, locked.basis, files);
 
-    // The client's share of each vehicle it is committed to, and the positions of those vehicles.
-    const commitments = await tx
-      .select({
-        vehicleId: schema.lpCommitment.vehicleId,
-        ownershipPct: schema.lpCommitment.ownershipPct,
-      })
-      .from(schema.lpCommitment)
-      .where(eq(schema.lpCommitment.clientId, locked.clientId))
-      .orderBy(asc(schema.lpCommitment.vehicleId));
-    const vehicleIds = [...new Set(commitments.map((c) => c.vehicleId))];
-    const loaded =
-      vehicleIds.length === 0
-        ? []
-        : await loadInvestmentsWithMetrics(
-            tx,
-            locked.asOf,
-            inArray(schema.investment.vehicleId, vehicleIds),
-          );
-
-    // The outlook on record of each position, read under the preparer's rights as the rest of
-    // the record is (none on record is none), and the overrides in force on the package: each
-    // shows in its line from this generation on (decision 0031, S24 decisions 1 and 3).
-    const outlook = schema.realizationOutlook;
-    const outlooks = new Map(
-      loaded.length === 0
-        ? []
-        : (
-            await tx
-              .select({ investmentId: outlook.investmentId, outlook: outlook.outlook })
-              .from(outlook)
-              .where(
-                inArray(
-                  outlook.investmentId,
-                  loaded.map((p) => p.row.id),
-                ),
-              )
-          ).map((r) => [r.investmentId, outlookCodeOf(r.outlook)] as const),
-    );
+    // The overrides in force on the package: each shows in its line from this generation on
+    // (decision 0031, S24 decision 3).
     const live = await tx
       .select({ elementId: override.elementId, value: override.value })
       .from(override)
@@ -1010,22 +1120,8 @@ export class PackagesService {
         asOf: locked.asOf,
         label: locked.label,
         basis: locked.basis,
-        commitments: commitments.map((c) => ({
-          vehicleRef: c.vehicleId,
-          ownershipPct: c.ownershipPct,
-        })),
-        positions: loaded.map((p) => ({
-          ref: p.row.investmentNumber,
-          vehicleRef: p.row.vehicleId,
-          companyName: p.row.companyName,
-          vehicleName: p.row.vehicleName,
-          sponsorName: p.row.sponsorName,
-          entryDate: p.row.entryDate,
-          exitDate: p.row.exitDate,
-          valuations: p.valuations,
-          flows: p.flows.map((f) => ({ date: f.flowDate, flowType: f.flowType, amount: f.amount })),
-          outlook: outlooks.get(p.row.id) ?? null,
-        })),
+        commitments: book.commitments,
+        positions: book.positions,
         released: released.map((r) => {
           const content = reportPackageContent.safeParse(r.content);
           return {
@@ -1126,8 +1222,7 @@ export class PackagesService {
         ),
       )
       .returning();
-    if (updated.length === 0)
-      throw new ProblemError(409, 'workflow-transition', 'The package changed while this ran');
+    if (updated.length === 0) throw packageChanged();
   }
 
   private async latestRun(tx: Tx, packageId: string): Promise<number | null> {

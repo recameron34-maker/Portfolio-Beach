@@ -401,7 +401,7 @@ test('the packages journey: a failing package is started, overridden with a reas
   // The position's line: no begin NAV and no gain, each saying why, beside the end NAV on record.
   const positions = page.getByTestId('package-positions');
   await expect(positions).toContainText(
-    `Built from the positions ${userName(PREPARER)} could read when it was generated.`,
+    `Every position the client held in the quarter, as the record stood when ${userName(PREPARER)} generated it.`,
   );
   const lineRow = positions.getByRole('row').filter({ hasText: positionNumber });
   await expect(lineRow.getByRole('rowheader')).toHaveText(about);
@@ -1013,5 +1013,63 @@ test('the packages journey: a failing package is started, overridden with a reas
     await expect(pdfRow.getByRole('group', { name: `Page 1 of ${pdf.fileName}` })).toContainText(
       grouped(invested),
     );
+  });
+
+  /* ---- Version 2 of both weekly templates (decision 0031, As built: S38): the issue's page
+     shows the pipeline section and the schedule, and its workbook holds a sheet for each ---- */
+  await test.step('the issued report shows the pipeline section and the schedule, and Look inside its workbook lists their sheets', async () => {
+    const issueId = new URL(page.url()).pathname.split('/').pop() ?? '';
+    const issued = await apiCall(
+      page,
+      'GET',
+      `/api/v1/reports/weekly/issues/${issueId}`,
+      'ops.one',
+      weeklyIssueDetail,
+    );
+    const schedule = issued.report.schedule;
+    if (schedule === undefined) throw new Error('an issue of content version 2 holds a schedule');
+    const numbers = schedule.flatMap((v) => v.lines.map((l) => l.investmentNumber));
+    expect(numbers.length).toBeGreaterThan(0);
+    await expect(
+      page.getByTestId('weekly-pipeline').getByRole('heading', { level: 2 }),
+    ).toContainText('Pipeline');
+    const shownSchedule = page.getByTestId('weekly-schedule');
+    await expect(shownSchedule.getByRole('heading', { level: 2 })).toContainText(
+      'Schedule of investments',
+    );
+    for (const n of numbers)
+      await expect(shownSchedule.getByRole('row').filter({ hasText: n })).toHaveCount(1);
+    expect(issued.files.map((f) => `${f.format} v${f.templateVersion}`).sort()).toEqual([
+      'pdf v2',
+      'xlsx v2',
+    ]);
+    const workbook = issued.files.find((f) => f.format === 'xlsx');
+    if (workbook === undefined) throw new Error('an issue keeps a workbook');
+    const workbookRow = page
+      .getByTestId('weekly-issue-files')
+      .getByTestId('package-file')
+      .filter({ hasText: workbook.fileName });
+    await workbookRow.getByRole('button', { name: 'Look inside' }).click();
+    const inside = workbookRow.getByTestId('file-inside');
+    await expect(inside.getByRole('tab')).toHaveText([
+      'Summary',
+      'Totals',
+      'Vehicles',
+      'Movers',
+      'Stale valuations',
+      'Capital activity',
+      'Pipeline',
+      'Live deals',
+      'Closed or passed',
+      'Schedule of investments',
+      'Positions',
+      'Commentary',
+      'Notes',
+    ]);
+    // The schedule's sheet holds a row for each position the page lists under its vehicle.
+    await inside.getByRole('tab', { name: 'Schedule of investments' }).click();
+    const sheet = inside.getByRole('tabpanel');
+    for (const n of numbers)
+      await expect(sheet.getByRole('row').filter({ hasText: n })).toHaveCount(1);
   });
 });

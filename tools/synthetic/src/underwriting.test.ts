@@ -94,6 +94,10 @@ describe.each([
     } = d;
     const before = {
       ...rest,
+      // The walled deal's wall has since gained an investor relations user of each client that
+      // holds it (decision 0031 S11), after the deal team member and the approver it had: those
+      // two alone, the walls are what they were, so nothing else moved.
+      walls: rest.walls.map((w) => ({ ...w, memberUserIds: w.memberUserIds.slice(0, 2) })),
       scenarios: Object.fromEntries(
         Object.entries(scenarios).filter(([tag]) => !tag.startsWith('underwriting_')),
       ),
