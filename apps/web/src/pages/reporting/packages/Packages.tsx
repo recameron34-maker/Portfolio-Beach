@@ -261,11 +261,15 @@ export function PackagesPage(): ReactNode {
         ) : (
           <PackageTable rows={rows} />
         )}
-        {/* With no package at all the empty state has said it. */}
+        {/* With no package at all the empty state has said it. With none waiting, the line says
+            so in words rather than as a zero, and only of the packages this reader can see: the
+            list holds the clients the reader reads (SEC-5.2), so another may still be waiting. */}
         {items.length === 0 ? null : (
           <p className="pb-meta" data-testid="package-count">
-            {plural(rows.length, 'package')} shown; {plural(inProgress, 'package')} not yet
-            released.
+            {plural(rows.length, 'package')} shown;{' '}
+            {inProgress === 0
+              ? 'every package you can see is released.'
+              : `${plural(inProgress, 'package')} not yet released.`}
           </p>
         )}
       </Card>

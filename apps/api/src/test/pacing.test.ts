@@ -1,3 +1,6 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Principal } from '@pb/adapters';
 import { D, pacingByVintage } from '@pb/calc';
@@ -10,15 +13,78 @@ import {
   pacingView,
 } from '@pb/contracts';
 import type { PacingView } from '@pb/contracts';
+import type { DbHandle } from '@pb/db';
+import { createTestDb } from '@pb/db/testing';
 import pacingJson from '../../../../config/pacing.json' with { type: 'json' };
+import { PacingService } from '../analytics/pacing.service.js';
+import type { Logger } from '../common/logging.js';
 import { DbService } from '../db/db.service.js';
 import { openCommitmentPosition } from '../portfolio/commitment-position.js';
+import { startOverConfig } from './config-copy.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 const config = pacingConfig.parse(pacingJson);
 const PROGRAM = 'Beach Primary Program';
 const ACCOUNT = 'Client Gamma Separate Account';
+
+/**
+ * Builds the runtime over a record, with config/pacing.json's plans replaced by the ones given:
+ * null when it starts, else what stopped it.
+ */
+const startWithPlans = (
+  db: DbHandle,
+  plans: readonly unknown[],
+  logger?: Logger,
+): Promise<unknown> =>
+  startOverConfig(
+    db,
+    (dir) => writeFileSync(join(dir, 'pacing.json'), JSON.stringify({ ...pacingJson, plans })),
+    logger,
+  );
+
+describe('config/pacing.json at startup, beside the record', () => {
+  it('starts over a record with no vehicle yet, and says the vehicles of the plans were not checked', async () => {
+    const lines: string[] = [];
+    const logger = pino({ level: 'warn' }, { write: (line: string) => void lines.push(line) });
+    const db = await createTestDb();
+    try {
+      expect(await startWithPlans(db, pacingJson.plans, logger)).toBeNull();
+    } finally {
+      await db.close();
+    }
+    const warned = lines
+      .map((line) => JSON.parse(line) as { msg?: string; plans?: number })
+      .filter((line) => line.msg?.includes('pacing plans'));
+    expect(warned).toEqual([
+      expect.objectContaining({
+        plans: pacingJson.plans.length,
+        msg: 'no vehicle on record, so the vehicles of the pacing plans were not checked at start; the pacing view checks them once vehicles are on record',
+      }),
+    ]);
+  });
+
+  it('reports no plan off the record from the view while the record holds no vehicle', async () => {
+    // No book is loaded to hold the names yet, so a plan cannot be told to be misnamed.
+    const lines: string[] = [];
+    const logger = pino({ level: 'info' }, { write: (line: string) => void lines.push(line) });
+    const operations: Principal = {
+      userId: '7e000000-0000-4000-8000-000000000049',
+      externalId: 'ops.empty',
+      displayName: 'Operations on an empty record',
+      roles: ['operations'],
+      clientIds: [],
+    };
+    const db = await createTestDb();
+    try {
+      const service = new PacingService(new DbService(db), config, logger);
+      expect((await service.view(operations, 'req-empty', '2025-12-31')).vehicles).toEqual([]);
+    } finally {
+      await db.close();
+    }
+    expect(lines).toEqual([]);
+  });
+});
 
 describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () => {
   let h: Harness;
@@ -48,6 +114,55 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
     );
     return rows[0]?.n ?? -1;
   };
+
+  it('refuses to start on a plan whose vehicle is not on record, naming the plan by its path and never the vehicle', async () => {
+    // The seeded book holds the vehicle of every committed plan, and a client's own account is a
+    // vehicle like any other.
+    expect(await startWithPlans(h.runtime.db, pacingJson.plans)).toBeNull();
+    const account = { vehicle: ACCOUNT, currency: 'USD', years: { '2021': '9000000.00' } };
+    expect(await startWithPlans(h.runtime.db, [...pacingJson.plans, account])).toBeNull();
+    const typo = { vehicle: 'Beach Primary Programme', currency: 'USD', years: { '2024': '1.00' } };
+    const refusal = await startWithPlans(h.runtime.db, [...pacingJson.plans, typo]);
+    expect(refusal).toBeInstanceOf(Error);
+    expect((refusal as Error).message).toBe(
+      'config file is not valid (pacing.json): plans.1.vehicle: the vehicle is not on record',
+    );
+  });
+
+  it('reports a plan whose vehicle is not on record once, at error level and by its path, when the book came after the start', async () => {
+    // A start over a record with no vehicle yet checks no plan (the test above); once the book is
+    // loaded, the view reads the vehicles the plans name for a reader entitled to every client,
+    // and says the first time it finds a plan that names none. The API keeps serving.
+    const principalOf = (externalId: string): Principal => {
+      const user = h.dataset.users.find((u) => u.externalId === externalId)!;
+      return {
+        userId: user.id,
+        externalId: user.externalId,
+        displayName: user.displayName,
+        roles: [...user.roles],
+        clientIds: [...user.clientIds],
+      };
+    };
+    const lines: string[] = [];
+    const logger = pino({ level: 'info' }, { write: (line: string) => void lines.push(line) });
+    const typo = { vehicle: 'Beach Primary Programme', currency: 'USD', years: { '2024': '1.00' } };
+    const service = new PacingService(
+      h.app.get(DbService),
+      pacingConfig.parse({ ...pacingJson, plans: [...pacingJson.plans, typo] }),
+      logger,
+    );
+    // A reader who is shown no plan of a vehicle without commitments reads no planned name.
+    await service.view(principalOf('viewer.one'), 'req-off-record-0', h.dataset.asOf);
+    expect(lines).toEqual([]);
+    const ops = principalOf('ops.one');
+    const first = await service.view(ops, 'req-off-record-1', h.dataset.asOf);
+    await service.view(ops, 'req-off-record-2', h.dataset.asOf);
+    expect(first.vehicles.map((v) => v.vehicleName)).toContain(PROGRAM);
+    expect(lines.map((line) => JSON.parse(line) as Record<string, unknown>)).toEqual([
+      expect.objectContaining({ level: 50, file: 'pacing.json', path: 'plans.1.vehicle' }),
+    ]);
+    expect(lines.join('\n')).not.toContain('Programme');
+  });
 
   it('requires authentication, defaults the date to the clock and refuses unknown query keys', async () => {
     await h.http().get('/api/v1/analytics/pacing').expect(401);

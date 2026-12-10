@@ -545,11 +545,14 @@ export function ClientsPage(): ReactNode {
   );
 }
 
-/** What the Disclosures page will hold once it is built (M19). */
+/**
+ * What the Disclosures page will hold once it is built (M19), and only that: client packages and
+ * the weekly report already add the stale valuation footnote on their own, from a sentence in the
+ * settings, so what is still to come is its wording kept in the library with the rest.
+ */
 const DISCLOSURES_PLANNED = [
-  'The disclosure library: the approved wording that reports insert, with its versions.',
+  'The disclosure library: the approved wording that reports insert, footnotes included, with its versions.',
   'The register of approved statistics: each value with its as-of date, source, approver and expiry.',
-  'Footnotes added on their own when a valuation is stale.',
   'Consents from affiliated parties, which block a closing until they are recorded.',
   'A log of every report sent.',
 ];
