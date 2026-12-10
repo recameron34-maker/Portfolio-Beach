@@ -2420,5 +2420,5 @@ Built by the build workflow on `pb/37-disclosure-library` from `docs/handoff/spe
 **Open**
 
 - S29 (approved statistics) and S30 (the distribution log). The weekly footnotes and the weekly issue's library code and version, once S38 is merged (`parseWeeklyNotes` goes then). Banned phrases in a Draft; correcting a retirement's last day.
-- The pull request adds about 6,280 hand-written lines (about 2,670 of code with the migration, 3,520 of tests and checks, 90 of records) and about 210 of fixtures, past the target of about 800. It was not split, since S28 stands on S27's table, rules and routes and the group was built in one run; it is one commit a seam or a finding, to be read commit by commit.
+- The pull request adds about 6,260 hand-written lines (about 2,670 of code with the migration, 3,520 of tests and checks, 70 of records) and about 210 of fixtures, past the target of about 800. It was not split, since S28 stands on S27's table, rules and routes and the group was built in one run; it is one commit a seam or a finding, to be read commit by commit.
 - The demo artifact is published from `main` and does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
