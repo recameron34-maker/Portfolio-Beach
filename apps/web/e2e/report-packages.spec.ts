@@ -865,6 +865,31 @@ test('the packages journey: a failing package is started, overridden with a reas
   });
   expect(late.status()).toBe(409);
 
+  // The distribution log (decision 0031 D27): investor relations of the client record that a kept
+  // file was sent, and the card lists it with the version and the day. The product sends nothing.
+  await test.step('investor relations record a file sent, and the Distribution card lists it', async () => {
+    const card = page.getByTestId('package-distributions');
+    await expect(card).toContainText('No file recorded as sent yet');
+    await card.getByRole('button', { name: 'Record a distribution' }).click();
+    const record = page.getByTestId('package-distribution-form');
+    await record.getByRole('combobox', { name: 'File' }).click();
+    await page
+      .getByRole('option', { name: 'Quarterly report (Excel workbook)', exact: true })
+      .click();
+    await record.getByRole('textbox', { name: 'Sent to' }).fill('Avery Lindqvist');
+    await record.getByRole('button', { name: 'Record', exact: true }).click();
+    await expect(status(page)).toContainText('was recorded as sent on');
+    await expect(status(page)).not.toContainText('Avery Lindqvist');
+    await expect(record).toHaveCount(0);
+    const listed = card.getByTestId('package-distribution');
+    await expect(listed).toHaveCount(1);
+    await expect(listed).toContainText('Avery Lindqvist');
+    await expect(listed).toContainText('Excel workbook');
+    await expect(listed).toContainText(`Version ${released.version}`);
+    await expect(listed).toContainText(`Recorded by ${userName(PREPARER)}`);
+    await expectNoSeriousViolations(page);
+  });
+
   // The way to its corrected version, for whoever may start a package: the list opens its start
   // form with this package's client, quarter and basis, and asks for the reason.
   await page

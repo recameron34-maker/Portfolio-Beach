@@ -4437,6 +4437,44 @@ check(
     unexplainedVersion.status === 422,
   `${releasedPackage?.state}; regenerate ${lateRegenerate.status}; start again ${unexplainedVersion.status}`,
 );
+// The distribution log (decision 0031 D27, S30): investor relations of the client record in the
+// session, through the card, that a kept file was sent; the package lists it with the version and
+// the hash of the file it names, and the shared rule refuses a day after the session's clock.
+const distributionsCard = page.getByTestId('package-distributions');
+await distributionsCard.getByRole('button', { name: 'Record a distribution' }).click();
+const distributionForm = page.getByTestId('package-distribution-form');
+await distributionForm.getByRole('combobox', { name: 'File' }).click();
+await page.getByRole('option').first().click();
+await distributionForm.getByRole('textbox', { name: 'Sent to' }).fill('Avery Lindqvist');
+await distributionForm.getByRole('button', { name: 'Record', exact: true }).click();
+await packageStatus.filter({ hasText: 'was recorded as sent on' }).waitFor();
+const listedDistribution = distributionsCard.getByTestId('package-distribution');
+await listedDistribution.waitFor();
+const distributed = await packageOf(preparer, packageId);
+const sentRecord = distributed?.distributions?.[0];
+const sentFile = distributed?.files?.find(
+  (f) => f.code === sentRecord?.code && f.vehicleRef === sentRecord?.vehicleRef,
+);
+const lateRecord = await api(preparer, 'POST', `${PACKAGES}/${packageId}/distributions`, {
+  code: sentRecord?.code ?? '',
+  recipient: 'Rowan Castellanos',
+  sentOn: '2999-01-01',
+});
+check(
+  'packages: investor relations of the client record through the card that a kept file was sent, the package lists it with the version and hash of that file, and a day after today is refused',
+  distributed?.distributions?.length === 1 &&
+    sentRecord?.recipient === 'Avery Lindqvist' &&
+    sentRecord.version === distributed.version &&
+    sentFile !== undefined &&
+    sentRecord.sha256 === sentFile.sha256 &&
+    sentRecord.recordedBy.name === by(preparer).displayName &&
+    (await listedDistribution.innerText()).includes('Avery Lindqvist') &&
+    (await distributionForm.count()) === 0 &&
+    !(await packageStatus.innerText()).includes('Avery Lindqvist') &&
+    lateRecord.status === 422 &&
+    String(lateRecord.json?.detail ?? '').includes('is after today'),
+  `${distributed?.distributions?.length} listed; late ${lateRecord.status} ${oneLine(String(lateRecord.json?.detail ?? ''))}`,
+);
 // The way to the corrected version: a link on the released package, for whoever may start one.
 await page.getByTestId('package-correct').getByRole('link').click();
 await startForm.getByRole('textbox', { name: 'Reason for the new version' }).waitFor();
@@ -4481,11 +4519,13 @@ await switchTo('deal.one');
 await page.goto(`${origin}/#${packageHash}`);
 await page.getByTestId('package-hash').waitFor();
 check(
-  'packages: not found for investor relations of another client, not visible to a viewer, read only for the deal team',
+  'packages: not found for investor relations of another client, not visible to a viewer, read only for the deal team, who read the distribution log and record nothing',
   viewerPackage.includes('not visible to your role') &&
     (await page.getByTestId('package-banner').innerText()).includes('Released') &&
     (await packageActions.count()) === 0 &&
-    (await page.getByTestId('package-correct').count()) === 0,
+    (await page.getByTestId('package-correct').count()) === 0 &&
+    (await page.getByTestId('package-distribution').count()) === 1 &&
+    (await page.getByRole('button', { name: 'Record a distribution' }).count()) === 0,
   oneLine(viewerPackage),
 );
 // ---- The disclosure library (decision 0031, S28): the page lists it, and a version is written,
