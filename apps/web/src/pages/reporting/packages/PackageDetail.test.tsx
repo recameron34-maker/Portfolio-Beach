@@ -299,7 +299,7 @@ describe('a reporting package page', () => {
       ],
     ]);
     expect(within(gateCard).getByTestId('package-send-backs')).toHaveTextContent(
-      'The files of an approval that was sent back are kept as records and can no longer be downloaded.',
+      'Sent back to Draft. The files of an approval that was sent back are kept as records and can no longer be downloaded.',
     );
     // Back in Draft: no approval, no hash, no file.
     expect(screen.getByTestId('package-next')).toHaveTextContent(
@@ -307,6 +307,62 @@ describe('a reporting package page', () => {
     );
     expect(screen.queryByTestId('package-hash')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(IDENTIFIER);
+  });
+
+  it('words its send backs as history once the package has moved on, and speaks of kept files only after an approval was sent back', async () => {
+    const approved = {
+      reviewer: PKG_PERSON.approver,
+      approvedAt: '2025-08-18T14:05:00.000Z',
+      contentHash: 'a1b2c3d4'.repeat(8),
+      rowVersion: 12,
+    };
+    const back = {
+      at: '2025-08-17T11:00:00.000Z',
+      by: PKG_PERSON.approver,
+      reason: 'The cover letter is to be redone first',
+    };
+    const block = async (): Promise<HTMLElement> => {
+      await screen.findByTestId('package-banner');
+      return within(screen.getByTestId('package-gate')).getByTestId('package-send-backs');
+    };
+    // Approved again after a send back from In review: no file was kept before it.
+    open(
+      overriddenDetailFixture({
+        state: 'Approved',
+        ...approved,
+        sendBacks: [{ ...back, from: 'InReview' }],
+      }),
+    );
+    expect(await block()).toHaveTextContent(
+      /^Sent back to Draft earlier, and generated again since\.When/,
+    );
+    expect(cellsOf('Sent back')).toEqual([
+      ['Aug 17, 2025 11:00:00 UTC', PKG_PERSON.approver.name, 'In review', back.reason],
+    ]);
+    cleanup();
+    vi.restoreAllMocks();
+    // Approved again after a send back from Approved: the earlier approval's files are records.
+    open(
+      overriddenDetailFixture({
+        state: 'Approved',
+        ...approved,
+        sendBacks: [{ ...back, from: 'Approved' }],
+      }),
+    );
+    expect(await block()).toHaveTextContent(
+      'Sent back to Draft earlier, and generated again since. The files of an approval that was sent back are kept as records and can no longer be downloaded.',
+    );
+    cleanup();
+    vi.restoreAllMocks();
+    // Back in Draft from QA passed: in Draft, and no approval was sent back.
+    open(
+      overriddenDetailFixture({
+        state: 'Draft',
+        rowVersion: 7,
+        sendBacks: [{ ...back, from: 'QAPassed' }],
+      }),
+    );
+    expect(await block()).toHaveTextContent(/^Sent back to Draft\.When/);
   });
 
   it('offers investor relations the corrected version of a released package, and nobody else', async () => {

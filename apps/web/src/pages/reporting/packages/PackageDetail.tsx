@@ -71,6 +71,7 @@ import {
   RESULT_WORDS,
   REVIEW_COPIES_NOTE,
   ruleWords,
+  sendBackNote,
   sendBackRows,
   splitFindings,
   START_ROLES,
@@ -119,17 +120,15 @@ function NotGenerated(): ReactNode {
 
 /**
  * Every send back of the package (decision 0031, D18), newest first: when, by whom, from which
- * step and why. The files of an approval that was sent back are records the page no longer lists.
+ * step and why, under a sentence that stays true once the package has moved on. The files of an
+ * approval that was sent back are records the page no longer lists.
  */
 function SendBacks({ detail }: { detail: ReportPackageDetail }): ReactNode {
   const rows = sendBackRows(detail.sendBacks);
   if (rows.length === 0) return null;
   return (
     <div data-testid="package-send-backs">
-      <p className="pb-meta pb-pkg-note">
-        Sent back to Draft. The files of an approval that was sent back are kept as records and can
-        no longer be downloaded.
-      </p>
+      <p className="pb-meta pb-pkg-note">{sendBackNote(detail.state, detail.sendBacks)}</p>
       <TableWrap label="Sent back">
         <table className="pb-table" aria-label="Sent back">
           <thead>

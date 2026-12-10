@@ -420,6 +420,27 @@ export function sendBackRows(sendBacks: readonly ReportPackageSendBack[]): SendB
   }));
 }
 
+/** Said once an approval was sent back: its files stay, and are no longer served (D18). */
+const SENT_BACK_FILES =
+  'The files of an approval that was sent back are kept as records and can no longer be downloaded.';
+
+/**
+ * What the release gate says above a package's send backs (D18), true in every state: that it is
+ * back in Draft while it is, else that it was generated again since; and what became of kept files
+ * only when an approval was sent back, for a package keeps no file before one.
+ */
+export function sendBackNote(
+  state: ReportPackageState,
+  sendBacks: readonly Pick<ReportPackageSendBack, 'from'>[],
+): string {
+  // Only a send back returns a generated package to Draft, so a Draft that has one is there by it.
+  const where =
+    state === 'Draft'
+      ? 'Sent back to Draft.'
+      : 'Sent back to Draft earlier, and generated again since.';
+  return sendBacks.some((back) => back.from === 'Approved') ? `${where} ${SENT_BACK_FILES}` : where;
+}
+
 /** The generation runs of a package, newest first, with the time in words and the person by name. */
 export function changeLogRows(runs: readonly ReportPackageRun[]): ChangeLogRow[] {
   return [...runs]
