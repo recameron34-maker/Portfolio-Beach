@@ -34,7 +34,7 @@ describe('the seeded approved statistic (docs/14 section 14, decision 0031 S29)'
     expect(later.approvedStatistics[0]!.expiresAt).toBe('2030-09-30');
   });
 
-  it('expires at a fixed date five years after the dataset, so the demo on the real clock finds it in date', () => {
+  it('expires at a fixed date five years after the dataset, so a local run on the system clock finds it in date', () => {
     expect(SEEDED_STATISTIC_LIFE_MONTHS).toBeGreaterThanOrEqual(60);
     expect(statistics[0]!.expiresAt).toBe('2030-06-30');
   });

@@ -19,9 +19,10 @@ export interface GeneratedStatistics {
 }
 
 /**
- * How long the seeded statistic stays citable, from the dataset's as-of date. The demo and the
- * browser suite run on the real clock, so the expiry is a fixed date at least five years ahead
- * of the dataset; the expiry refusals are tested on an injected clock instead.
+ * How long the seeded statistic stays citable, from the dataset's as-of date. The test suites
+ * and the static preview judge it on the dataset's day, but an API run locally with `pnpm dev`
+ * reads the system clock, so the expiry is a fixed date at least five years ahead of the
+ * dataset; the expiry refusals are tested on an injected clock instead.
  */
 export const SEEDED_STATISTIC_LIFE_MONTHS = 60;
 
