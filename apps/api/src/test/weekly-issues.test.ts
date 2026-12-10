@@ -477,6 +477,104 @@ describe('weekly issues', () => {
     });
   });
 
+  describe('once the pipeline of an issue names a deal behind a wall (decision 0031, As built: S38)', () => {
+    // A date of its own, so the versions of the other dates stand as the tests around count them.
+    const AS_OF = '2025-06-27';
+    const OUTSIDE = ['ops.one', 'viewer', 'audit.one', 'ir.one', 'admin.one'];
+    // The second operator, inside a wall of the deal alone, and the seeded wall's members.
+    const INSIDE = ['ops.two', 'deal.three', 'head.one'];
+    let kept: WeeklyIssueDetail;
+    let deal = '';
+    let member: [string, string] = ['', ''];
+    beforeAll(async () => {
+      deal = h.dataset.opportunities?.find((o) => o.scenarioTag === 'walled_opportunity')?.id ?? '';
+      const issuer = h.dataset.users.find((u) => u.externalId === 'ops.two');
+      if (deal === '' || issuer === undefined) throw new Error('the seed holds no walled deal');
+      // Written as the database owner: walls have no route in the prototype. A wall of the deal
+      // alone, so its member reads the deal and none of the seeded wall's positions.
+      const wall = await h.runtime.db.query<{ id: string }>(
+        "insert into core.wall (name, description) values ('Pipeline test wall', 'The walled deal alone.') returning id",
+      );
+      member = [wall[0]?.id ?? '', issuer.id];
+      await h.runtime.db.query(
+        "insert into core.walled_record (wall_id, entity, entity_id) values ($1, 'opportunity', $2)",
+        [member[0], deal],
+      );
+      await h.runtime.db.query(
+        'insert into core.wall_member (wall_id, user_id) values ($1, $2)',
+        member,
+      );
+      kept = weeklyIssueDetail.parse((await issue('ops.two', { asOf: AS_OF }).expect(201)).body);
+    });
+    afterAll(async () => {
+      await h.runtime.db.query(
+        'delete from core.wall_member where wall_id = $1 and user_id = $2',
+        member,
+      );
+    });
+
+    it('lists the deal among the opportunities of its content, holds no walled position and keeps both files', async () => {
+      expect(kept.report.pipeline?.opportunities.map((o) => o.opportunityId)).toContain(deal);
+      const stored = await h.runtime.db.query<{ opportunities: string[] }>(
+        "select content->'opportunities' as opportunities from rpt.weekly_issue where id = $1",
+        [kept.id],
+      );
+      expect(stored[0]?.opportunities).toContain(deal);
+      // The positions are every reader's: the deal alone decides who reads the issue.
+      for (const who of OUTSIDE) {
+        const live = weeklyReport.parse((await get(who, `${LIVE}?asOf=${AS_OF}`).expect(200)).body);
+        expect(live.positions, who).toEqual(kept.report.positions);
+        expect(
+          live.pipeline.opportunities.map((o) => o.opportunityId),
+          who,
+        ).not.toContain(deal);
+      }
+      expect(kept.files.map((f) => f.format).sort()).toEqual(['pdf', 'xlsx']);
+    });
+
+    it('a reader outside the wall gets 404 for the issue and both files and does not see it listed', async () => {
+      const downloads =
+        "select count(*)::int as n from audit.event where action = 'weekly_report.file_download'";
+      const before = await count(downloads);
+      for (const who of OUTSIDE) {
+        const refused = await get(who, `${ISSUES}/${kept.id}`).expect(404);
+        expect(problemDetails.parse(refused.body).detail, who).toBe('Issued report not found');
+        const list = await listed(who);
+        expect(list, who).not.toContain(kept.id);
+        // An issue that names no walled deal is still theirs.
+        expect(list, who).toContain(first.id);
+        for (const format of ['xlsx', 'pdf']) {
+          const file = await download(who, kept.id, format).expect(404);
+          expect(file.headers['content-type'], who).toContain('application/problem+json');
+        }
+      }
+      expect(await count(downloads)).toBe(before);
+    });
+
+    it('a member of a wall of the deal reads the issue and both files, whatever their role', async () => {
+      for (const who of INSIDE) {
+        const read = weeklyIssueDetail.parse(
+          (await get(who, `${ISSUES}/${kept.id}`).expect(200)).body,
+        );
+        expect(read, who).toEqual(kept);
+        expect(await listed(who), who).toContain(kept.id);
+        for (const file of kept.files) {
+          const res = await download(who, kept.id, file.format).expect(200);
+          expect(sha256(res.body as Buffer), who).toBe(file.sha256);
+        }
+      }
+    });
+
+    it('the next issue of the date, by an operator outside the wall, is the next version and names no walled deal', async () => {
+      const next = weeklyIssueDetail.parse(
+        (await issue('ops.one', { asOf: AS_OF }).expect(201)).body,
+      );
+      // The system actor numbers versions over every issue of the date, the walled one too.
+      expect(next.version).toBe(kept.version + 1);
+      expect(next.report.pipeline?.opportunities.map((o) => o.opportunityId)).not.toContain(deal);
+    });
+  });
+
   describe('once a position of the issue is behind a wall', () => {
     beforeAll(async () => {
       // Every signed-in reader of the open positions reads the issue until then.

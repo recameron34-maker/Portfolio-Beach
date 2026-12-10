@@ -150,6 +150,9 @@ export const ids = {
   // A third, of an earlier date: it lists the separate account commitment of Client Beta, which
   // a notice in it is read through, and holds the open position alone.
   weeklyIssueClient: 'c0000000-0000-4000-8000-00000000000f',
+  // A fourth, of content version 2 (decision 0031, As built: S38): it holds the open position
+  // alone and its pipeline names the walled opportunity, which it lists.
+  weeklyIssuePipeline: 'c0000000-0000-4000-8000-000000000010',
   /** A second notice on the open investment with no ticket yet, so a ticket can be drafted on it. */
   capitalNoticeOpenDistribution: 'b0000000-0000-4000-8000-00000000001a',
   // The review fixes (migration 0014): a quarter-end exception about each change request (CR-QE-01),
@@ -283,6 +286,9 @@ export const FIXTURE_ISSUE = {
   /** The date and the issue time of the issue that lists a client's commitment. */
   clientAsOf: '2024-08-02',
   clientIssuedAt: '2024-08-02T16:00:00Z',
+  /** The date and the issue time of the issue whose pipeline names the walled opportunity. */
+  pipelineAsOf: '2024-07-26',
+  pipelineIssuedAt: '2024-07-26T16:00:00Z',
 } as const;
 
 /**
@@ -299,6 +305,31 @@ export function fixtureIssueContent(
     lines: refs.map((ref) => ({ ref, held: true })),
     commitments,
     report: { asOf: FIXTURE_ISSUE.asOf, periodEnd: FIXTURE_ISSUE.periodEnd, ...over },
+  });
+}
+
+/**
+ * The content of a weekly issue of version 2 (decision 0031, As built: S38), as JSON text for
+ * SQL: the positions named as its lines, a pipeline section whose live deals are those named,
+ * and the opportunities it lists (the same deals unless given).
+ */
+export function fixturePipelineContent(
+  refs: readonly string[],
+  deals: readonly string[],
+  listed: readonly string[] = deals,
+  over: Partial<Record<'asOf' | 'periodEnd', string>> = {},
+): string {
+  return JSON.stringify({
+    contentVersion: 2,
+    lines: refs.map((ref) => ({ ref, held: true })),
+    commitments: [],
+    opportunities: listed,
+    report: {
+      asOf: FIXTURE_ISSUE.asOf,
+      periodEnd: FIXTURE_ISSUE.periodEnd,
+      ...over,
+      pipeline: { opportunities: deals.map((opportunityId) => ({ opportunityId })), moves: [] },
+    },
   });
 }
 
@@ -463,7 +494,8 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into rpt.weekly_issue (id, as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values
       ('${ids.weeklyIssueOpen}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.issuedAt}'),
       ('${ids.weeklyIssueWalled}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 2, '${fixtureIssueContent(['INV-0001', 'INV-0002'])}', '${FIXTURE_ISSUE.contentHash}', 2, 2, '${u.operations2}', '2024-08-09T17:00:00Z'),
-      ('${ids.weeklyIssueClient}', '${FIXTURE_ISSUE.clientAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'], { asOf: FIXTURE_ISSUE.clientAsOf }, [ids.commitmentSmaB])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.clientIssuedAt}');
+      ('${ids.weeklyIssueClient}', '${FIXTURE_ISSUE.clientAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'], { asOf: FIXTURE_ISSUE.clientAsOf }, [ids.commitmentSmaB])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.clientIssuedAt}'),
+      ('${ids.weeklyIssuePipeline}', '${FIXTURE_ISSUE.pipelineAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityWalled], undefined, { asOf: FIXTURE_ISSUE.pipelineAsOf })}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.pipelineIssuedAt}');
     insert into ops.data_exception (id, source, entity, entity_id, rule_id, expected, actual, severity, state) values
       ('${ids.exceptionOpenChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestOpen}', 'CR-QE-01', 'Applied by 2024-09-30', 'Submitted', 'exception_severity.medium', 'open'),
       ('${ids.exceptionWalledChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestWalled}', 'CR-QE-01', 'Applied by 2024-09-30', 'Routed', 'exception_severity.medium', 'open');
