@@ -106,7 +106,7 @@ describe('reporting packages: the kept file', () => {
       .filter((line) => (line as { event?: unknown }).event === event);
 
   beforeAll(async () => {
-    h = await startHarness();
+    h = await startHarness({ wallMembers: ['ir.two'] });
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     const entitled = (externalId: string): string => {

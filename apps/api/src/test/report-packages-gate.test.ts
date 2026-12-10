@@ -74,7 +74,7 @@ describe('reporting packages: what the boundary and the gate refuse', () => {
   let clientC: string;
 
   beforeAll(async () => {
-    h = await startHarness({ extraUsers });
+    h = await startHarness({ extraUsers, wallMembers: ['ir.two'] });
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     earlier = containingQuarterEnd(addMonths(prior, -3));

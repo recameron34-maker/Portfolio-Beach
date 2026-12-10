@@ -5,6 +5,7 @@ import {
   DOCUMENT_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
   canonicalJson,
+  reportPackageContent,
   reportPackageDetail,
   reportPackageList,
   reportPackageRow,
@@ -20,6 +21,7 @@ import {
   contentVehicles,
   fileLockOf,
   packageFilesRenderer,
+  packagePositionCount,
   parseFileMaxBytes,
   parseBrandColors,
   parsePackageNotes,
@@ -31,6 +33,7 @@ import {
 } from '@pb/report-engine';
 import type { PackageContent, QaFinding, SnapshotSource } from '@pb/report-engine';
 import { failingPackageCase, generateDataset, previewBook } from '@pb/synthetic';
+import { PACKAGE_POSITIONS_PROBLEM, PACKAGE_POSITIONS_UNREAD } from '@pb/workflows';
 import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
 import { parseBook } from '../book.js';
@@ -85,6 +88,26 @@ const NOTES = parsePackageNotes(definitions.reporting.packageNotes);
 /* ---- The generator's world ---- */
 
 const dataset = generateDataset({ profile: 'small', seed: 42 });
+/**
+ * Investor relations entitled to ir.two's client and on every wall of the seed, as the API's
+ * tests add one (wallMembers): a package is generated only by someone who reads every position
+ * of its client (decision 0031 S11), and ir.two stays outside the wall on a position of its
+ * client. Added before anything is built from the dataset, so the book and the recordings know them.
+ */
+const WALL_MEMBER = 'ir.walled';
+{
+  const two = dataset.users.find((u) => u.externalId === 'ir.two');
+  if (two === undefined) throw new Error('no user ir.two');
+  const member = {
+    ...two,
+    id: '5f000000-0000-4000-8000-000000000001',
+    externalId: WALL_MEMBER,
+    displayName: 'Test ir walled',
+    email: `${WALL_MEMBER}@portfolio-beach.example`,
+  };
+  dataset.users.push(member);
+  for (const wall of dataset.walls) wall.memberUserIds.push(member.id);
+}
 const book = parseBook(JSON.parse(JSON.stringify(previewBook(dataset))));
 const period = latestQuarterEndOnOrBefore(dataset.asOf);
 const prior = containingQuarterEnd(addMonths(period, -3));
@@ -606,9 +629,11 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
   it('catches the reporting scenarios of the synthetic book', async () => {
     const { f } = session();
     let seen = 0;
+    // ir.two's client by the wall member entitled to it, who reads every position of it: a
+    // package is generated only by such a person (decision 0031 S11).
     for (const [who, clients] of [
       ['ir.one', userOf('ir.one').clientIds],
-      ['ir.two', userOf('ir.two').clientIds],
+      [WALL_MEMBER, userOf(WALL_MEMBER).clientIds],
     ] as const) {
       for (const clientId of clients) {
         const draft = await started(f, who, clientId, period, { basis: 'net', label: 'final' });
@@ -665,19 +690,30 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     // No mark of it is dated on a quarter end: only the quarter rule finds one.
     expect(locked.filter((v) => v.periodEnd === prior || v.periodEnd === period)).toEqual([]);
 
-    // A client committed to its vehicle, and investor relations entitled to that client.
+    // A client committed to its vehicle, and investor relations entitled to that client who
+    // read every position of it, as only they generate its package (decision 0031 S11).
     const committed = new Set(
       dataset.lpCommitments.filter((l) => l.vehicleId === shifted.vehicleId).map((l) => l.clientId),
     );
+    const fits = (u: DatasetUser, clientId: string): boolean => {
+      const vehicles = new Set(
+        dataset.lpCommitments.filter((l) => l.clientId === clientId).map((l) => l.vehicleId),
+      );
+      return (
+        committed.has(clientId) &&
+        dataset.investments.every((i) => !vehicles.has(i.vehicleId) || opens(u, i.id))
+      );
+    };
     const who = dataset.users.find(
       (u) =>
         u.roles.length === 1 &&
         u.roles[0] === 'investor_relations' &&
-        u.clientIds.some((id) => committed.has(id)),
+        u.clientIds.some((id) => fits(u, id)),
     );
-    const clientId = who?.clientIds.find((id) => committed.has(id));
-    if (who === undefined || clientId === undefined)
+    if (who === undefined)
       throw new Error('investor relations are entitled to a client that holds the position');
+    const clientId = who.clientIds.find((id) => fits(who, id));
+    if (clientId === undefined) throw new Error('the reader has no such client');
 
     const { f } = session();
     const draft = await started(f, who.externalId, clientId, period, { label: 'final' });
@@ -751,8 +787,8 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     expect(failed.has(`QA-QTD-01 ${ref}`)).toBe(true);
   });
 
-  it('leaves out a position behind a wall the preparer is not on', async () => {
-    const { f } = session();
+  it("refuses generate, 422, to a preparer outside a wall on a position of the client, in the API's words, and a wall member generates it with every position (decision 0031 S11)", async () => {
+    const { f, state } = session();
     const walled = dataset.investments.find((i) => i.investmentNumber === WALLED);
     // The walled position sits in a vehicle this client is committed to, and is held this quarter.
     expect(
@@ -761,6 +797,7 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
       ),
     ).toBe(true);
     expect(opens(userOf('ir.two'), walled?.id ?? '')).toBe(false);
+    expect(opens(userOf(WALL_MEMBER), walled?.id ?? '')).toBe(true);
     const asMember = buildPackageSnapshot(
       snapshotRequestOf({
         clientRef: clientC,
@@ -781,20 +818,28 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     );
     expect(asMember.lines.map((l) => l.ref)).toContain(WALLED);
 
+    // ir.two starts the package and is refused its generation: the sentence says who must
+    // prepare it, and names no position, company, deal or wall, and no count.
     const draft = await started(f, 'ir.two', clientC, period);
-    const d = await run(f, 'ir.two', draft.id, { command: 'generate' });
-    const content = contentOf(d);
-    expect(content.lines.map((l) => l.ref)).not.toContain(WALLED);
-    expect(content.clientLines.map((c) => c.ref)).not.toContain(WALLED);
-    expect(JSON.stringify(d)).not.toContain(WALLED);
-    // Everything else the wall member would see is there.
-    expect(content.lines.map((l) => l.ref)).toEqual(
-      asMember.lines.map((l) => l.ref).filter((ref) => ref !== WALLED),
+    const refused = await command(f, 'ir.two', draft.id, { command: 'generate' });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: PACKAGE_POSITIONS_PROBLEM,
+      detail: PACKAGE_POSITIONS_UNREAD,
+    });
+    const company = dataset.portfolioCompanies.find((c) => c.id === walled?.portfolioCompanyId);
+    for (const name of [WALLED, company?.name ?? WALLED, ...dataset.walls.map((w) => w.name)])
+      expect(JSON.stringify(refused.json)).not.toContain(name);
+    expect(problemOf(refused).detail).not.toMatch(/\d/);
+    // Nothing changed and nothing is on the activity.
+    expect(detailOf(await send(f, 'ir.two', 'GET', `${BASE}/${draft.id}`))).toEqual(draft);
+    expect(state.audit.filter((e) => e.entityId === draft.id).map((e) => e.action)).not.toContain(
+      'report_package.generate',
     );
-    // A reader on the wall reads the package as it was built: the line is not added for them.
-    expect(contentOf(detailOf(await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`)))).toEqual(
-      content,
-    );
+    // A wall member entitled to the client generates it: every position, the walled one too.
+    const d = await run(f, WALL_MEMBER, draft.id, { command: 'generate' });
+    expect(contentOf(d).lines.map((l) => l.ref)).toEqual(asMember.lines.map((l) => l.ref));
+    expect(contentOf(d).lines.map((l) => l.ref)).toContain(WALLED);
   });
 
   it('moves through the gate: an approver overrides a failed QA with a reason, reviews, and the package is released', async () => {
@@ -1145,8 +1190,8 @@ describe('reporting packages in the preview: which release a package ties to', (
     await released(f, TEAM, (await started(f, 'ir.one', clientB, prior, { basis: 'net' })).id);
     await released(
       f,
-      { ...TEAM, preparer: 'ir.two' },
-      (await started(f, 'ir.two', clientC, prior)).id,
+      { preparer: WALL_MEMBER, approver: 'head.one', releaser: WALL_MEMBER },
+      (await started(f, WALL_MEMBER, clientC, prior)).id,
     );
     const inProgress = await started(f, 'ir.one', clientB, prior);
     const generatedOnly = await run(f, 'ir.one', inProgress.id, { command: 'generate' });
@@ -1297,7 +1342,10 @@ const Q1 = '2025-03-31';
 /**
  * The hand-built world of the other preview tests, with six investor relations users added:
  * their sign-ins, the one client (a fifth of the one vehicle every position is in) and the
- * one-pagers they may open, which is every position but the walled one.
+ * one-pagers they may open, which is every position but the walled one. The book of this world
+ * leaves the walled position out: a package is generated only by someone who reads every
+ * position of its client (decision 0031 S11), which the generator's world above tests, and this
+ * world is about marks that change inside the session.
  */
 function handBuilt(): { fixtures: PreviewFixtures; book: PreviewBook } {
   const world = buildWorld();
@@ -1370,24 +1418,26 @@ function handBuilt(): { fixtures: PreviewFixtures; book: PreviewBook } {
   }
   // The book names the positions; the figures still come from each reader's own recordings.
   const blank = testBook();
-  const listed = Object.values(world.investments).map((inv) => ({
-    id: inv.id,
-    investmentNumber: inv.investmentNumber,
-    companyName: inv.companyName,
-    canonicalName: inv.companyName.toLowerCase(),
-    aliases: [],
-    dealType: inv.dealType,
-    currency: 'USD',
-    entryDate: inv.entryDate,
-    exitDate: inv.exitDate,
-    isActive: inv.isActive,
-    sector: null,
-    geography: null,
-    sponsorId: inv.sponsorId,
-    sponsorFundId: inv.sponsorFundId,
-    vehicleId: inv.vehicleId,
-    vehicleName: inv.vehicleName,
-  }));
+  const listed = Object.values(world.investments)
+    .filter((inv) => inv.id !== IDS.walled)
+    .map((inv) => ({
+      id: inv.id,
+      investmentNumber: inv.investmentNumber,
+      companyName: inv.companyName,
+      canonicalName: inv.companyName.toLowerCase(),
+      aliases: [],
+      dealType: inv.dealType,
+      currency: 'USD',
+      entryDate: inv.entryDate,
+      exitDate: inv.exitDate,
+      isActive: inv.isActive,
+      sector: null,
+      geography: null,
+      sponsorId: inv.sponsorId,
+      sponsorFundId: inv.sponsorFundId,
+      vehicleId: inv.vehicleId,
+      vehicleName: inv.vehicleName,
+    }));
   return { fixtures, book: { ...blank, investments: listed } };
 }
 
@@ -1423,7 +1473,7 @@ describe('reporting packages in the preview: the record as the session leaves it
       ownershipPct: '0.20000000',
       nav: '200',
     });
-    // The walled position is not in the preparer's package; the exited one left before the quarter.
+    // The walled position is not in this world's book; the exited one left before the quarter.
     expect(contentOf(d).lines.map((l) => l.ref)).toEqual([
       'INV-0001',
       'INV-LOCK',
@@ -1958,15 +2008,12 @@ describe('reporting packages in the preview: the file of an approval', () => {
 
   it('hides a package that holds a position behind a wall, and its file, from an entitled reader outside the wall', async () => {
     const { f, state } = session();
-    const draft = await started(f, 'ir.two', clientC, period);
-    const made = await run(f, 'ir.two', draft.id, { command: 'generate' });
-    const first = contentOf(made).lines[0];
+    const draft = await started(f, WALL_MEMBER, clientC, period);
+    const made = await run(f, WALL_MEMBER, draft.id, { command: 'generate' });
     const sim = state.reportPackages.get(draft.id);
-    const content = sim?.content ?? null;
-    if (sim === undefined || content === null || first === undefined)
-      throw new Error('no generated package');
-    // The package as a wall member would have generated it: one line more, the walled position.
-    sim.content = { ...content, lines: [...content.lines, { ...first, ref: WALLED }] };
+    if (sim === undefined || sim.content === null) throw new Error('no generated package');
+    // Its preparer is on the wall, so the package holds the walled position (decision 0031 S11).
+    expect(contentOf(made).lines.map((l) => l.ref)).toContain(WALLED);
     // Outside the wall the package is not there at all, whatever the client entitlement says.
     for (const who of ['ir.two', 'ops.one', 'audit.one']) {
       const refused = await send(f, who, 'GET', `${BASE}/${draft.id}`);
@@ -1986,10 +2033,18 @@ describe('reporting packages in the preview: the file of an approval', () => {
     ).toHaveLength(1);
 
     // The walled position as a key of the prior release only, no longer a line: still hidden.
-    sim.content = {
-      ...content,
+    // The content is the package as ir.two reads the book, which holds no line of it.
+    const outside = contentFromDataset('ir.two', {
+      clientRef: clientC,
+      periodEnd: period,
+      label: 'preliminary',
+      basis: 'gross',
+    });
+    expect(JSON.stringify(outside)).not.toContain(WALLED);
+    sim.content = reportPackageContent.parse({
+      ...outside,
       priorRelease: { endNav: { [WALLED]: '1' }, explanations: {} },
-    };
+    });
     expect((await send(f, 'ir.two', 'GET', `${BASE}/${draft.id}`)).status).toBe(404);
     expect((await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`)).status).toBe(200);
   });
@@ -2166,8 +2221,12 @@ describe('reporting packages in the preview: a package sent back (decision 0031,
     // From Draft, QA failed (which has regenerate) and Released (a correction is a new version).
     const failed = await started(f, 'ir.one', clientA, period, { label: 'final' });
     expect((await run(f, 'ir.one', failed.id, { command: 'generate' })).state).toBe('QAFailed');
-    const out = await started(f, 'ir.two', clientC, prior);
-    await released(f, { preparer: 'ir.two', approver: 'head.one', releaser: 'ops.one' }, out.id);
+    const out = await started(f, WALL_MEMBER, clientC, prior);
+    await released(
+      f,
+      { preparer: WALL_MEMBER, approver: 'head.one', releaser: WALL_MEMBER },
+      out.id,
+    );
     for (const [id, from] of [
       [draft.id, 'Draft'],
       [failed.id, 'QAFailed'],
@@ -2398,9 +2457,13 @@ describe('reporting packages in the preview: the review copy (decision 0031, D19
     if (generatedSim === undefined) throw new Error('no package');
     generatedSim.state = 'Generated';
     await refusedIn('ir.one', failed.id, 'Generated');
-    const out = await started(f, 'ir.two', clientC, prior);
-    await released(f, { preparer: 'ir.two', approver: 'head.one', releaser: 'ops.one' }, out.id);
-    await refusedIn('ir.two', out.id, 'Released');
+    const out = await started(f, WALL_MEMBER, clientC, prior);
+    await released(
+      f,
+      { preparer: WALL_MEMBER, approver: 'head.one', releaser: WALL_MEMBER },
+      out.id,
+    );
+    await refusedIn(WALL_MEMBER, out.id, 'Released');
     const approvedOne = await started(f, 'ir.one', clientA, prior);
     await atQaPassed(f, approvedOne.id);
     await run(f, 'ir.one', approvedOne.id, { command: 'submit' });
@@ -2440,27 +2503,15 @@ describe('reporting packages in the preview: the review copy (decision 0031, D19
     await atQaPassed(f, net.id);
     expect(problemOf(await send(f, 'ir.one', 'GET', reviewPath(net.id)))).toEqual(absent);
 
-    // The package as a wall member would have generated it: one line more, the walled position.
-    const walled = await started(f, 'ir.two', clientC, period);
-    const made = await run(f, 'ir.two', walled.id, { command: 'generate' });
+    // Generated by a wall member, the package holds the walled position (decision 0031 S11).
+    const walled = await started(f, WALL_MEMBER, clientC, period);
+    const made = await run(f, WALL_MEMBER, walled.id, { command: 'generate' });
+    expect(contentOf(made).lines.map((l) => l.ref)).toContain(WALLED);
     if (made.state === 'QAFailed')
       await run(f, 'head.one', walled.id, {
         command: 'overrideQa',
         reason: 'Reviewed with operations',
       });
-    const sim = state.reportPackages.get(walled.id);
-    const content = sim?.content ?? null;
-    const first = content?.lines[0];
-    if (sim === undefined || content === null || first === undefined || content.names === undefined)
-      throw new Error('no generated package');
-    sim.content = {
-      ...content,
-      lines: [...content.lines, { ...first, ref: WALLED }],
-      names: {
-        ...content.names,
-        lines: { ...content.names.lines, [WALLED]: content.names.lines[first.ref]! },
-      },
-    };
     // Outside the wall every review copy is a file that is not there.
     for (const who of ['ir.two', 'ops.one', 'audit.one'])
       for (const path of [reviewPath(walled.id), reviewPath(walled.id, DECK)])
@@ -2540,6 +2591,23 @@ describe('reporting packages in the preview: the package the demo opens on', () 
       dataset.investments.filter((i) => walledIds.has(i.id)).map((i) => i.investmentNumber),
     );
     expect(content.lines.filter((l) => walledNumbers.has(l.ref))).toEqual([]);
+  });
+
+  it("the demo's preparer reads every position of the client the book holds, so the opening package is generated as before (decision 0031 S11)", () => {
+    const { client, preparer } = openingCase();
+    const commitments = dataset.lpCommitments
+      .filter((l) => l.clientId === client.id)
+      .map((l) => ({ vehicleRef: l.vehicleId }));
+    const count = (investments: typeof dataset.investments): number =>
+      packagePositionCount({
+        periodEnd: prior,
+        commitments,
+        positions: investments.map(positionOf),
+      });
+    expect(count(dataset.investments)).toBeGreaterThan(0);
+    expect(count(dataset.investments.filter((i) => opens(preparer, i.id)))).toBe(
+      count(dataset.investments),
+    );
   });
 
   it('opens the Packages list with one Released package that has a file, made by the people the gate requires', async () => {

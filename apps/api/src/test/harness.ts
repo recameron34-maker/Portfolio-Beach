@@ -51,6 +51,12 @@ export interface HarnessOptions {
    * seed gives nobody: a person who holds two roles, say. They sign in like any other user.
    */
   extraUsers?: (dataset: SyntheticDataset) => SyntheticDataset['users'];
+  /**
+   * People, by external id, who join every wall of the seed before it is loaded. A package is
+   * generated only by someone who reads every position of its client (decision 0031 S11), so a
+   * test that generates for a client with a walled position names its preparer here.
+   */
+  wallMembers?: readonly string[];
 }
 
 /**
@@ -80,6 +86,12 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const dataset = generateDataset({ profile: 'small', seed: 42 });
   // Added before the load, so the database and the sign-in both know them.
   dataset.users.push(...(options.extraUsers?.(dataset) ?? []));
+  for (const externalId of options.wallMembers ?? []) {
+    const member = dataset.users.find((u) => u.externalId === externalId);
+    if (member === undefined) throw new Error(`no user ${externalId} to join the walls`);
+    for (const wall of dataset.walls)
+      if (!wall.memberUserIds.includes(member.id)) wall.memberUserIds.push(member.id);
+  }
   const db = await createTestDb();
   await loadSyntheticDataset(db, dataset);
   const scratch = mkdtempSync(join(tmpdir(), 'pb-api-'));

@@ -37,7 +37,7 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
   const settings = { toleranceUsd: '1', moversCount: 5 };
 
   beforeAll(async () => {
-    h = await startHarness();
+    h = await startHarness({ wallMembers: ['ir.two'] });
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     const entitled = (externalId: string): string => {
@@ -543,7 +543,7 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     expect(hashOf({ ...content, asOf: content.periodEnd })).not.toBe(d.contentHash);
 
     const hash = d.contentHash;
-    d = await stepped('ops.one', d, { command: 'release' }, 1);
+    d = await stepped('ir.two', d, { command: 'release' }, 1);
     // Releasing changes nothing the hash covers.
     expect(d.contentHash).toBe(hash);
     expect(d.content).toEqual(content);

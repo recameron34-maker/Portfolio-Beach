@@ -114,7 +114,7 @@ describe('reporting packages: the review copy', () => {
   };
 
   beforeAll(async () => {
-    h = await startHarness();
+    h = await startHarness({ wallMembers: ['ir.two'] });
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     earlier = containingQuarterEnd(addMonths(prior, -3));
@@ -231,14 +231,14 @@ describe('reporting packages: the review copy', () => {
       command: 'approve',
     });
     await refusedIn('ir.two', approved, 'Approved');
-    const released = await run('ops.one', approved.id, { command: 'release' });
+    const released = await run('ir.two', approved.id, { command: 'release' });
     await refusedIn('ir.two', released, 'Released');
     // A refusal writes no audit event.
     for (const d of [failed, approved]) expect(await reviewEvents(d.id)).toEqual([]);
   });
 
   it('a review copy is not kept and writes its audit event, with code, format, SHA-256 and size, and telemetry with the format and the template alone', async () => {
-    const review = await inReview('ir.two', clientC, period);
+    const review = await inReview('ir.one', clientA, earlier);
     const made = reviewFiles(review);
     const info = vi.spyOn(h.runtime.logger, 'info');
     for (const copy of review.reviewCopies)
@@ -249,7 +249,7 @@ describe('reporting packages: the review copy', () => {
     info.mockRestore();
     // Nothing is kept: the files are made at approval and not before.
     expect(await keptCount(review.id)).toBe(0);
-    expect((await read('ir.two', review.id)).files).toEqual([]);
+    expect((await read('ir.one', review.id)).files).toEqual([]);
     expect(await reviewEvents(review.id)).toEqual(
       review.reviewCopies.map((copy) => {
         const bytes = made.get(`${copy.code} ${String(copy.vehicleRef)}`)!.bytes;

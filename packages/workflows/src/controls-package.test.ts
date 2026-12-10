@@ -66,6 +66,12 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
 describe('packageCommandRecord: whether the preparer reads every position of the client (decision 0031 S11)', () => {
   const recordOf = (positions?: PackagePositionCounts) =>
     packageCommandRecord({ preparedBy: STARTER, runs: [], submittedBy: null }, positions);
+  const generation = (positions?: PackagePositionCounts, roles = ['investor_relations']) =>
+    attempt(reportingPackageMachine, 'Draft', 'generate', {
+      actorId: STARTER,
+      actorRoles: roles,
+      record: { ...recordOf(positions) },
+    });
 
   it('says so when the preparer read as many positions as are on record, or more', () => {
     expect(recordOf({ onRecord: 6, read: 6 }).readsEveryPosition).toBe(true);
@@ -109,6 +115,36 @@ describe('packageCommandRecord: whether the preparer reads every position of the
       { ...refused, message: `capital_notice: ${PACKAGE_POSITIONS_UNREAD}` },
     ] as const)
       expect(packagePositionsRefusal(other)).toBeNull();
+  });
+
+  it('gives the machine a record it refuses a generation on, answered with a problem of its own whose sentence names nothing', () => {
+    const refused = generation({ onRecord: 6, read: 5 });
+    expect(refused).toEqual({
+      ok: false,
+      code: 'precondition',
+      message: `reporting_package: ${PACKAGE_POSITIONS_UNREAD}`,
+    });
+    expect(packagePositionsRefusal(refused)).toEqual({
+      status: 422,
+      code: PACKAGE_POSITIONS_PROBLEM,
+      detail: PACKAGE_POSITIONS_UNREAD,
+    });
+    expect(PACKAGE_POSITIONS_PROBLEM).toBe('package-positions-unread');
+    // A preparer who reads every position generates as before.
+    const passed = generation({ onRecord: 6, read: 6 });
+    expect(passed).toEqual({ ok: true, to: 'Generated' });
+    expect(packagePositionsRefusal(passed)).toBeNull();
+    // Every other refusal is the machine's own, answered as before.
+    expect(packagePositionsRefusal(generation({ onRecord: 6, read: 5 }, ['viewer']))).toBeNull();
+    expect(
+      packagePositionsRefusal(
+        attempt(reportingPackageMachine, 'InReview', 'approve', {
+          actorId: STARTER,
+          actorRoles: ['approver'],
+          record: { preparedBy: STARTER },
+        }),
+      ),
+    ).toBeNull();
   });
 });
 
