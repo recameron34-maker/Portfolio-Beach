@@ -30,7 +30,7 @@ const EXPIRY_KEY = 'reporting.statisticExpiryDays';
 /** The default expiry's distance from the clock's day: a whole number of days above zero. Throws naming the key (rule 9). */
 export function parseExpiryDays(value: unknown): number {
   if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value;
-  throw new Error(`${EXPIRY_KEY} of config/definitions.json is a whole number of days above zero`);
+  throw new Error(`${EXPIRY_KEY} must be a whole number of days above zero`);
 }
 
 /** How many days after the clock's day the proposal form's expiry starts (config/definitions.json). */
