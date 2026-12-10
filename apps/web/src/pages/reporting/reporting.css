@@ -59,14 +59,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Disclosures: the state as a dot and a word with its sentence, then what the page will hold. */
-.pb-disclosures-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--pb-space-1) var(--pb-space-3);
-  margin: 0 0 var(--pb-space-4);
-}
+/* Disclosures: what the page will hold besides the library (the library is disclosures.css). */
 .pb-disclosures-lead {
   margin: 0 0 var(--pb-space-1);
 }

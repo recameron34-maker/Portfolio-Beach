@@ -68,12 +68,8 @@ import { DiligenceTab } from '../pages/deal/DiligenceTab.js';
 import { PortfolioPage } from '../pages/Portfolio.js';
 import { VehicleDetailPage, VehiclesPage } from '../pages/portfolio/Vehicles.js';
 import { WatchlistPage } from '../pages/portfolio/Watchlist.js';
-import {
-  ClientsPage,
-  DisclosuresPage,
-  WeeklyIssuePage,
-  WeeklyReportPage,
-} from '../pages/reporting/Reporting.js';
+import { ClientsPage, WeeklyIssuePage, WeeklyReportPage } from '../pages/reporting/Reporting.js';
+import { DisclosuresPage } from '../pages/reporting/Disclosures.js';
 // Reporting packages (decision 0024): the list, starting one, and a package with its release gate.
 import { PackageDetailPage } from '../pages/reporting/packages/PackageDetail.js';
 import { PackagesPage } from '../pages/reporting/packages/Packages.js';

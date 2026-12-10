@@ -1,0 +1,50 @@
+/* The Disclosures tab (docs/04 M19): each code's versions newest first, a hairline between two,
+   each wording in full under its state; the approved one ruled in the good ink, a retired one in
+   the quiet ink. */
+.pb-notice.pb-disclosure-none {
+  margin: 0 0 var(--pb-space-3);
+}
+.pb-disclosure-versions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-disclosure-version + .pb-disclosure-version {
+  margin-top: var(--pb-space-3);
+  padding-top: var(--pb-space-3);
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-disclosure-version-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-1) var(--pb-space-3);
+}
+.pb-disclosure-version-name {
+  font-weight: 600;
+}
+.pb-disclosure-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--pb-space-2);
+  margin-left: auto;
+}
+.pb-disclosure-text {
+  max-width: 78ch;
+  margin: var(--pb-space-2) 0;
+  padding: 0 0 0 var(--pb-space-3);
+  border-left: 2px solid var(--pb-hairline);
+  overflow-wrap: anywhere;
+}
+.pb-disclosure-version.is-approved .pb-disclosure-text {
+  border-left-color: var(--pb-good);
+}
+.pb-disclosure-version.is-retired .pb-disclosure-text {
+  color: var(--pb-muted);
+}
+.pb-meta-list.pb-disclosure-facts {
+  display: flex;
+}
+.pb-disclosure-scope-line {
+  margin: var(--pb-space-1) 0 0;
+}
