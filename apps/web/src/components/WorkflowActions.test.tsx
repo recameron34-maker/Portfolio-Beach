@@ -225,6 +225,35 @@ describe('workflow action pieces', () => {
     expect(onSubmit).toHaveBeenCalledWith('restated');
   });
 
+  it('asks for a value from a closed list beside the reason when the step takes one, and sends both', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <ReasonDialog
+        title="Override"
+        subject="INV-0001 Meridian Data Partners"
+        choice={{
+          label: 'Realization',
+          options: [
+            { value: 'none', text: 'None expected' },
+            { value: 'full', text: 'Full' },
+          ],
+        }}
+        onCancel={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+    const dialog = await screen.findByRole('dialog');
+    const submit = within(dialog).getByRole('button', { name: 'Override' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Sale agreed');
+    // A reason alone is not enough: the value is chosen from the list, never typed.
+    expect(submit).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /Realization/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Full' }));
+    expect(submit).toBeEnabled();
+    await userEvent.click(submit);
+    expect(onSubmit).toHaveBeenCalledWith('Sale agreed', 'full');
+  });
+
   it('draws the result of a command that ran with a neutral dot, so the words alone say how it went', () => {
     // A command that ran is recorded as good, and its sentence may still read "is now QA failed":
     // on the neutral band a green dot before those words would say the opposite.

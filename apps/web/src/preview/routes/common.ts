@@ -100,7 +100,7 @@ const CONTRACT: readonly RouteDefinition[] = [...ROUTES, ...SIMULATED_ROUTES];
  * route file may repeat the flag for the reader, and one that contradicts it does not load.
  */
 export function defineSimRoute<B, Q = undefined>(spec: {
-  method: 'GET' | 'POST' | 'PATCH' | 'PUT';
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   path: string;
   what: string;
   body: z.ZodType<B> | null;

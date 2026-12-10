@@ -1,4 +1,4 @@
-import type { ContentStatistic, PackageStatisticCiter } from './content.js';
+import type { ContentFile, ContentStatistic, PackageStatisticCiter } from './content.js';
 import { packageTemplatesOf } from './render.js';
 import { statisticsOf } from './template.js';
 import type { ReportTemplateFile } from './template.js';
@@ -14,21 +14,28 @@ import type { ReportTemplateFile } from './template.js';
 /** The register: the statistic of a name a report cites for a period end, or the sentence saying why it cannot. */
 export type RegisterCiter = (name: string, day: string) => ContentStatistic | { refused: string };
 
-/** The statistics the files of a package of a basis cite, by name, each once, in the order they are made. */
+/**
+ * The statistics the files of a package of a basis cite, by name, each once, in the order they
+ * are made: the files its client's spec gives it, as generation records them (`packageFilesFor`,
+ * S25 decision 7).
+ */
 export function packageStatisticNames(
   templates: ReportTemplateFile,
   basis: 'gross' | 'net' | null,
+  files: readonly ContentFile[],
 ): string[] {
-  return [...new Set(packageTemplatesOf(templates, basis).flatMap((t) => statisticsOf(t)))];
+  const named = packageTemplatesOf(templates, { files }, basis);
+  return [...new Set(named.flatMap((t) => statisticsOf(t)))];
 }
 
-/** The register as a package's generation reads it (ContentSettings.statistics). */
+/** The register as a package's generation reads it (ContentSettings.statistics), for the files it becomes. */
 export function packageStatisticCiter(
   cite: RegisterCiter,
   templates: ReportTemplateFile,
   basis: 'gross' | 'net' | null,
+  files: readonly ContentFile[],
 ): PackageStatisticCiter {
-  const names = packageStatisticNames(templates, basis);
+  const names = packageStatisticNames(templates, basis, files);
   return (periodEnd) => {
     const statistics: ContentStatistic[] = [];
     const refused: string[] = [];

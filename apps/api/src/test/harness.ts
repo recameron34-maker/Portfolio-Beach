@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { approvedStatistic } from '@pb/contracts';
-import type { ApprovedStatistic, StatisticName } from '@pb/contracts';
+import type { ApprovedStatistic, ReportTemplates, StatisticName } from '@pb/contracts';
 import type { AppRole } from '@pb/db';
 import { loadSyntheticDataset } from '@pb/db';
 import { createTestDb } from '@pb/db/testing';
@@ -54,6 +54,11 @@ export interface HarnessOptions {
    * seed gives nobody: a person who holds two roles, say. They sign in like any other user.
    */
   extraUsers?: (dataset: SyntheticDataset) => SyntheticDataset['users'];
+  /**
+   * Changes the report templates as loaded and linted from config before the app is built: a
+   * mark config does not hold yet, say, such as the element kind a template lets be overridden.
+   */
+  reportTemplates?: (templates: ReportTemplates) => ReportTemplates;
 }
 
 /**
@@ -125,6 +130,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     Object.entries(runtime.definitions).filter(([key]) => !dropped.has(key)),
   );
   if ('accountingLayout' in options) runtime.accountingLayout = options.accountingLayout;
+  if (options.reportTemplates !== undefined)
+    runtime.reportTemplates = options.reportTemplates(runtime.reportTemplates);
   const app = await createApp(runtime);
   const server = app.getHttpServer() as Parameters<typeof request>[0];
   const as = (roleOrExternalId: string): string => {

@@ -5,6 +5,8 @@ import type { StyleName } from '@pb/xlsx';
 import { PACKAGE_NOTE_CODES, STALE_NOTE } from './content.js';
 import {
   BRAND_COLOR_KEYS,
+  DECK_BOX_INSET,
+  DECK_BOX_TOKEN,
   DECK_CHARACTER,
   DECK_COLOR_ROLES,
   DECK_MIN_ROW,
@@ -19,6 +21,7 @@ import type { DocumentPage } from './document-page.js';
 import { PDF_FACES, PDF_MAX_CHARACTERS, pdfColumnRoom, pdfWidth } from './pdf-page.js';
 import { WEEKLY_NOTE_CODES } from './weekly.js';
 import { WEEKLY_TOKENS } from './weekly-tokens.js';
+import { REALIZATION_WORDS } from './words.js';
 
 /*
  * A report template (decision 0031, D6): typed data of config/report_templates.json, bound to a
@@ -89,6 +92,11 @@ export interface ReportTemplate {
   title: string;
   bases: readonly ('gross' | 'net')[];
   sheets: readonly TemplateSheet[];
+  /**
+   * The elements of a package a person may override in the file, by kind, each with the closed
+   * list of values it takes (decision 0031 D23): `overrideMarksOf` reads them.
+   */
+  overrides?: Readonly<Record<string, readonly string[]>> | undefined;
 }
 
 /** config/report_templates.json, as its contract (reportTemplates of @pb/contracts) reads it. */
@@ -175,6 +183,11 @@ export const TEMPLATE_TOKENS = {
   'line.markStatus': of('lines'),
   /** The marks of the line's notes, as the notes table numbers them. */
   'line.noteMarks': of('lines'),
+  /**
+   * The line's realization in words: the override in force at generation, else the outlook on
+   * record then. Content from version 4 holds it (decision 0031, D23).
+   */
+  'line.realization': { ...of('lines'), since: 4 },
   'clientLine.ref': of('clientLines'),
   'clientLine.company': of('clientLines'),
   /** The client's share of the vehicle, as stored: a rate between 0 and 1. */
@@ -240,6 +253,14 @@ export function statisticsOf(
   const names = tokensOf(template).flatMap((token) => statisticOfToken(token) ?? []);
   return [...new Set(names)];
 }
+
+/**
+ * The token each kind of element a template may mark is printed by (decision 0031, D23): a
+ * template marks only what one of its tables prints, so an override always changes its file.
+ */
+const MARKED_TOKENS: Readonly<Record<string, TemplateToken>> = {
+  realization: 'line.realization',
+};
 
 /** The closed list of styles: the workbook writer's own (decision 0031, D4). */
 export const TEMPLATE_STYLES: readonly StyleName[] = STYLE_NAMES;
@@ -348,6 +369,14 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
     )
       problems.push(`${where}: only a document names a page or a font`);
     problems.push(...deckProblems(template).map((p) => `${where}: ${p}`));
+    const printed = new Set(tokensOf(template));
+    for (const kind of Object.keys(template.overrides ?? {})) {
+      const shownBy = Object.hasOwn(MARKED_TOKENS, kind) ? MARKED_TOKENS[kind] : undefined;
+      if (shownBy === undefined)
+        problems.push(`${where}: "${kind}" is not an element a template marks`);
+      else if (!printed.has(shownBy))
+        problems.push(`${where}: it marks the ${kind}, which none of its tables prints`);
+    }
     const slide = template.format === 'pptx' ? template.slide : undefined;
     template.bases.forEach((basis, i) => {
       if (template.bases.indexOf(basis) !== i)
@@ -472,6 +501,14 @@ function deckLabelProblems(block: TemplateBlock, sheet: TemplateSheet, max: numb
   const out = block.columns.flatMap((column, index) =>
     fits(column.label, index, 'small') ? [] : [`, column ${index + 1}: ${wide}`],
   );
+  // A box holds every word its token gives, between its own insets: a realization is never cut.
+  const longest = Math.max(...Object.values(REALIZATION_WORDS).map((word) => word.length));
+  block.columns.forEach((column, index) => {
+    if (column.token !== DECK_BOX_TOKEN) return;
+    const width = (sheet.columnWidths[index] ?? 0) * DECK_CHARACTER - 2 * DECK_BOX_INSET;
+    if (boxCharacters(width, 'small') < longest)
+      out.push(`, column ${index + 1}: the box is narrower than the longest of its words`);
+  });
   if (block.bar === undefined) return out;
   const { bar } = block;
   const drawn = block.columns.find((column) => column.token === bar.token);

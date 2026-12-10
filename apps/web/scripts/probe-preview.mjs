@@ -4626,7 +4626,8 @@ check(
 );
 // ---- The approved statistics (decision 0031, S29): the section lists the seeded statistic,
 // investor relations propose one as of the quarter end, an approver approves it, and the next
-// generation cites it, in the session by the same rules as the API ----
+// generation cites it (the corrected version of the realization boxes below, generated after
+// the approval), in the session by the same rules as the API ----
 const STATISTICS = '/api/v1/approved-statistics';
 const registerOf = async (who) => (await api(who, 'GET', STATISTICS)).json?.statistics ?? [];
 const statisticsSection = page.getByTestId('statistics');
@@ -4701,16 +4702,80 @@ await proposedRow
 await libraryStatus.filter({ hasText: 'was approved' }).waitFor();
 const statisticApprovedSaid = await libraryStatus.innerText();
 await settle();
-// The next generation cites it: a corrected version of the released package, started with a
-// reason and generated, records the statistic approved in the session.
+// The row's words now, on this page: the next generation is the corrected version below.
+const statisticApprovedRow = await proposedRow.innerText();
+// ---- The realization boxes and their overrides (decision 0031, S24): on a corrected version of
+// the journey's package, generation writes each position's box from the outlook on record;
+// investor relations override one in the Overrides card with a value of the closed list and a
+// reason, withdraw it and set it again; the session refuses what the API refuses; and only the
+// next generation shows a change, never with its reason. Its first generation comes after the
+// statistic's approval above, so it also cites that statistic (S29) ----
+const boxReason = 'probe: a signed sale agreement was announced after the quarter end';
 const corrected = await api(preparer, 'POST', PACKAGES, {
   ...startBody,
-  correctionReason: 'Probe: the corrected version cites the statistic approved in the session',
+  correctionReason: 'probe: a corrected version for the realization boxes',
 });
-const correctedGenerate = await packageCommand(preparer, corrected.json?.id, {
-  command: 'generate',
-});
-const correctedPackage = await packageOf(preparer, corrected.json?.id);
+const boxedId = corrected.json?.id;
+// A position the deal team may open, so the outlook it sets now is the box on record.
+const boxRef = approvedPackage?.content?.lines?.find(
+  (l) => d.investments.find((i) => i.investmentNumber === l.ref)?.id !== walledId,
+)?.ref;
+const boxInvestmentId = d.investments.find((i) => i.investmentNumber === boxRef)?.id;
+const boxPath = `${PACKAGES}/${boxedId}/overrides/${encodeURIComponent(`realization:${boxRef}`)}`;
+const overridesCard = page.getByTestId('package-overrides');
+const boxesTable = overridesCard.getByRole('table', { name: 'Realization boxes' });
+const boxRow = boxesTable.getByRole('row').filter({ hasText: boxRef });
+const boxCells = () => boxRow.getByRole('cell').allInnerTexts();
+const boxDialog = page.getByRole('dialog');
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/packages/${boxedId}`);
+await overridesCard.getByText('Not generated yet').waitFor();
+const cardBeforeRun = await overridesCard.innerText();
+const outlookForBox = await api(
+  'deal.one',
+  'PUT',
+  `/api/v1/monitoring/outlook/${boxInvestmentId}`,
+  { outlook: 'partial', horizonMonths: 12, note: null, reason: 'probe: a sale process started' },
+);
+await packageActions.getByRole('button', { name: 'Generate' }).click();
+await packageStatus.filter({ hasText: 'version 2 is now QA failed' }).waitFor();
+const boxedRun = await packageOf(preparer, boxedId);
+const boxedLines = boxedRun?.content?.lines ?? [];
+// The outlook on record of each position as investor relations read it, as generation reads it.
+const onRecord = [];
+for (const l of boxedLines) {
+  const id = d.investments.find((i) => i.investmentNumber === l.ref)?.id;
+  const answer = await api(preparer, 'GET', `/api/v1/monitoring/outlook/${id}`);
+  onRecord.push(
+    answer.status === 200 && typeof answer.json?.setAt === 'string'
+      ? { value: answer.json.outlook, source: 'record' }
+      : null,
+  );
+}
+const firstCells = await boxCells();
+check(
+  'overrides: before the first generation the card says the boxes are those the generation finds; generated, each line holds the outlook on record as investor relations read it (none where there is none), and the card lists each position with its box and an Override button',
+  corrected.status === 201 &&
+    corrected.json?.version === 2 &&
+    cardBeforeRun.includes('The boxes are those of the positions the generation finds') &&
+    outlookForBox.status === 200 &&
+    boxedRun?.state === 'QAFailed' &&
+    boxedRun.content?.contentVersion === 5 &&
+    boxedLines.length > 0 &&
+    boxedLines.every((l, i) => isDeepStrictEqual(l.realization, onRecord[i])) &&
+    isDeepStrictEqual(boxedLines.find((l) => l.ref === boxRef)?.realization, {
+      value: 'partial',
+      source: 'record',
+    }) &&
+    boxedRun.findings.some(
+      (f) => f.rule === 'QA-OVR-01' && f.entityRef === 'package' && f.passed,
+    ) &&
+    (await boxesTable.locator('tbody tr').count()) === boxedLines.length &&
+    (await overridesCard.getByRole('button', { name: /^Override, / }).count()) ===
+      boxedLines.length &&
+    isDeepStrictEqual(firstCells.slice(0, 4), ['Partial, outlook on record', 'None', '', '']),
+  `${corrected.status} version ${corrected.json?.version}; ${onRecord.filter((b) => b !== null).length} of ${boxedLines.length} boxes on record; ${firstCells.join(' | ')}`,
+);
 const approvedStatisticNow = (await registerOf('head.one')).find(
   (x) => x.id === proposedStatistic?.id,
 );
@@ -4719,11 +4784,11 @@ check(
   statisticApprovedSaid.includes(
     'Co-investments completed as of Jun 30, 2025 was approved. Reports cite it from that quarter end',
   ) &&
-    (await proposedRow.innerText()).includes(`Approved by ${by('head.one').displayName}`) &&
+    statisticApprovedRow.includes(`Approved by ${by('head.one').displayName}`) &&
     approvedStatisticNow?.state === 'Approved' &&
     corrected.status === 201 &&
-    correctedGenerate.status === 200 &&
-    isDeepStrictEqual(correctedPackage?.content?.statistics, [
+    boxedRun?.qa?.runNo === 1 &&
+    isDeepStrictEqual(boxedRun.content?.statistics, [
       {
         id: approvedStatisticNow.id,
         name: 'co_investments_completed',
@@ -4733,8 +4798,161 @@ check(
         expiresAt: approvedStatisticNow.expiresAt,
       },
     ]),
-  `${oneLine(statisticApprovedSaid)}; start ${corrected.status}, generate ${correctedGenerate.status}; ${JSON.stringify(correctedPackage?.content?.statistics)}`,
+  `${oneLine(statisticApprovedSaid)}; start ${corrected.status}, generated in run ${boxedRun?.qa?.runNo}; ${JSON.stringify(boxedRun?.content?.statistics)}`,
 );
+
+await boxRow.getByRole('button', { name: new RegExp(`^Override, ${boxRef} `) }).click();
+const boxSubject = await boxDialog.innerText();
+await boxDialog.getByRole('combobox', { name: /Realization/ }).click();
+await page.getByRole('option', { name: 'Full', exact: true }).click();
+await boxDialog.getByRole('textbox', { name: /Reason/ }).fill(boxReason);
+await boxDialog.getByRole('button', { name: 'Override' }).click();
+await packageStatus.filter({ hasText: 'the realization box shows Full from the next' }).waitFor();
+await boxRow.getByText('from the next generation').waitFor();
+const setPackage = await packageOf(preparer, boxedId);
+const setCells = await boxCells();
+check(
+  'overrides: investor relations override the box with Full and a reason in the reason dialog; it is recorded with their name and listed in the change log, and the line keeps its box until the next generation, as the card says',
+  boxSubject.includes(
+    'the box shows Partial, the outlook on record when the package was generated',
+  ) &&
+    boxSubject.includes('no file shows it') &&
+    (await packageStatus.innerText()).endsWith(`from the next generation ${SIMULATED}`) &&
+    setPackage?.rowVersion === boxedRun.rowVersion + 1 &&
+    isDeepStrictEqual(setPackage.content, boxedRun.content) &&
+    isDeepStrictEqual(
+      setPackage.overrides.map((o) => [o.elementId, o.value, o.reason, o.setBy.name, o.withdrawn]),
+      [[`realization:${boxRef}`, 'full', boxReason, by(preparer).displayName, null]],
+    ) &&
+    setPackage.changeLog.some(
+      (e) => e.override === 'set' && e.elementId === `realization:${boxRef}` && e.value === 'full',
+    ) &&
+    setCells[0] === 'Partial, outlook on record' &&
+    setCells[1] === 'Full, from the next generation' &&
+    setCells[2].startsWith(by(preparer).displayName) &&
+    setCells[3] === boxReason &&
+    (await overridesCard.innerText()).includes(
+      'Until the package is generated again, its failed checks cannot be overridden and it cannot be submitted.',
+    ),
+  `${oneLine(await packageStatus.innerText())}; ${setCells.join(' | ')}`,
+);
+
+// What the session refuses, in the API's own statuses, and nothing changes.
+const sendBox = (who, method, path, body, version = setPackage?.rowVersion) =>
+  api(who, method, path, body, { 'if-match': `"${version}"` });
+const setTwice = await sendBox(preparer, 'PUT', boxPath, { value: 'none', reason: 'probe: twice' });
+const approverSets = await sendBox('head.one', 'PUT', boxPath, {
+  value: 'none',
+  reason: 'probe: an approver',
+});
+const outsiderSets = await sendBox(outsiderIr.externalId, 'PUT', boxPath, {
+  value: 'none',
+  reason: 'probe: another client',
+});
+const staleWithdraw = await sendBox(
+  preparer,
+  'DELETE',
+  boxPath,
+  { reason: 'probe: a stale page' },
+  boxedRun?.rowVersion,
+);
+const offList = await sendBox(
+  preparer,
+  'PUT',
+  `${PACKAGES}/${boxedId}/overrides/${encodeURIComponent(`realization:${breakRef}`)}`,
+  { value: 'sometime', reason: 'probe: not on the closed list' },
+);
+const notHeld = await sendBox(
+  preparer,
+  'PUT',
+  `${PACKAGES}/${boxedId}/overrides/${encodeURIComponent('realization:INV-9999')}`,
+  { value: 'full', reason: 'probe: a position the package does not hold' },
+);
+const qaTooSoon = await packageCommand('head.one', boxedId, {
+  command: 'overrideQa',
+  reason: 'probe: before the next generation',
+});
+check(
+  'overrides: a second override of the box, an approver, investor relations of another client, a stale page, a value off the closed list, a position the package does not hold, and the override of the failed checks before the next generation are each refused, and nothing changes',
+  setTwice.status === 409 &&
+    approverSets.status === 403 &&
+    outsiderSets.status === 404 &&
+    staleWithdraw.status === 412 &&
+    offList.status === 422 &&
+    notHeld.status === 422 &&
+    qaTooSoon.status === 422 &&
+    (await packageOf(preparer, boxedId))?.rowVersion === setPackage?.rowVersion,
+  [setTwice, approverSets, outsiderSets, staleWithdraw, offList, notHeld, qaTooSoon]
+    .map((r) => r.status)
+    .join(', '),
+);
+
+// Withdrawn, then set again: the next generation shows the box of the override in force.
+await boxRow.getByRole('button', { name: new RegExp(`^Withdraw, ${boxRef} `) }).click();
+await boxDialog.getByRole('textbox', { name: /Reason/ }).fill('probe: the agreement fell through');
+await boxDialog.getByRole('button', { name: 'Withdraw' }).click();
+await packageStatus.filter({ hasText: 'the override is withdrawn' }).waitFor();
+await boxRow.getByRole('button', { name: new RegExp(`^Override, ${boxRef} `) }).waitFor();
+const withdrawnPackage = await packageOf(preparer, boxedId);
+const withdrawnCells = await boxCells();
+await boxRow.getByRole('button', { name: new RegExp(`^Override, ${boxRef} `) }).click();
+await boxDialog.getByRole('combobox', { name: /Realization/ }).click();
+await page.getByRole('option', { name: 'Full', exact: true }).click();
+await boxDialog.getByRole('textbox', { name: /Reason/ }).fill(boxReason);
+await boxDialog.getByRole('button', { name: 'Override' }).click();
+await boxRow.getByRole('button', { name: new RegExp(`^Withdraw, ${boxRef} `) }).waitFor();
+await packageActions.getByRole('button', { name: 'Regenerate' }).click();
+// A tie-out that failed with no explanation on record asks for one first, and may be left empty.
+const explanationsForm = page.getByTestId('package-explanations-form');
+const runTwo = packageStatus.filter({ hasText: 'in run 2' });
+await runTwo.or(explanationsForm).first().waitFor();
+if (await explanationsForm.isVisible())
+  await explanationsForm.getByRole('button', { name: 'Regenerate' }).click();
+await runTwo.waitFor();
+await boxRow.getByText('Full, override').waitFor();
+const regenerated = await packageOf(preparer, boxedId);
+const nextCells = await boxCells();
+const qaAfterRun = await packageCommand(
+  'head.one',
+  boxedId,
+  { command: 'overrideQa', reason: 'probe: the breaks are disclosed in the cover letter' },
+  { 'if-match': `"${regenerated?.rowVersion}"` },
+);
+check(
+  'overrides: withdrawn with a reason and set again, the next generation shows the box of the override in force as the only change to the content, never its reason; the check that each override shows passes, the failed checks may then be overridden, and the change log lists all three',
+  isDeepStrictEqual(
+    withdrawnPackage?.overrides?.[0]?.withdrawn?.by?.name,
+    by(preparer).displayName,
+  ) &&
+    withdrawnPackage.overrides[0].withdrawn.reason === 'probe: the agreement fell through' &&
+    isDeepStrictEqual(withdrawnCells.slice(0, 4), [
+      'Partial, outlook on record',
+      'None, from the next generation',
+      '',
+      '',
+    ]) &&
+    regenerated?.state === 'QAFailed' &&
+    regenerated.qa.runNo === 2 &&
+    isDeepStrictEqual(regenerated.content, {
+      ...boxedRun.content,
+      lines: boxedLines.map((l) =>
+        l.ref === boxRef ? { ...l, realization: { value: 'full', source: 'override' } } : l,
+      ),
+    }) &&
+    !JSON.stringify(regenerated.content).includes(boxReason) &&
+    regenerated.findings.some(
+      (f) => f.rule === 'QA-OVR-01' && f.entityRef === boxRef && f.passed,
+    ) &&
+    isDeepStrictEqual(nextCells.slice(0, 4), ['Full, override', 'Full', nextCells[2], boxReason]) &&
+    nextCells[2].startsWith(by(preparer).displayName) &&
+    (await page
+      .getByRole('table', { name: 'Overrides set or withdrawn' })
+      .locator('tbody tr')
+      .count()) === 3 &&
+    qaAfterRun.status === 200,
+  `${regenerated?.state} run ${regenerated?.qa?.runNo}; ${nextCells.join(' | ')}; override of the checks ${qaAfterRun.status}`,
+);
+
 await api('viewer.one', 'POST', '/api/v1/preview/reset');
 const afterReset = (await api(preparer, 'GET', PACKAGES)).json?.items ?? [];
 const openingAgain = await packageOf(preparer, openingId);

@@ -103,4 +103,30 @@ export const REPORTING_ROUTES: readonly RouteDefinition[] = [
     idempotent: true,
     ifMatch: 'reporting_package',
   },
+  {
+    method: 'PUT',
+    path: `${API_PREFIX}/report-packages/{id}/overrides/{elementId}`,
+    summary:
+      'Set an override of one element of a package (docs/18 section 19), such as the realization of a position, with a value of its closed list and a reason, while the package is Draft or QA failed: investor relations entitled to the client. 422 for a position the latest content does not hold, an element no template of the package marks or a value outside its list; 409 while the element has a live override; 404 for a package the caller may not read. It shows in the files from the next generation on',
+    tags: ['reporting'],
+    roles: ['investor_relations'],
+    auth: true,
+    body: r.reportOverrideSetBody,
+    response: r.reportPackageDetail,
+    idempotent: true,
+    ifMatch: 'reporting_package',
+  },
+  {
+    method: 'DELETE',
+    path: `${API_PREFIX}/report-packages/{id}/overrides/{elementId}`,
+    summary:
+      'Withdraw the live override of an element of a package, with a reason, while the package is Draft or QA failed: investor relations entitled to the client. The override stays on record, withdrawn; a new one is a new override. 409 when the element has no live override; 404 for a package the caller may not read',
+    tags: ['reporting'],
+    roles: ['investor_relations'],
+    auth: true,
+    body: r.reportOverrideWithdrawBody,
+    response: r.reportPackageDetail,
+    idempotent: true,
+    ifMatch: 'reporting_package',
+  },
 ];

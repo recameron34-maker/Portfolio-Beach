@@ -59,6 +59,9 @@ const BASE = '/api/v1/report-packages';
 const APPROVER = 'head.one';
 const REASON = 'Packages journey: the missing start mark is disclosed in the cover letter';
 const SEND_BACK_REASON = 'Packages journey: the cover letter is to be redone first';
+const BOX_REASON = 'Packages journey: a signed sale agreement was announced after the quarter end';
+/** The words of a realization box, as the page and the deck show them (decision 0031, S24). */
+const BOX_WORDS = { none: 'None expected', partial: 'Partial', full: 'Full' } as const;
 /** What a review copy says where a kept file carries its hash (decision 0031, D19). */
 const REVIEW_COPY = 'Review copy, not approved';
 
@@ -485,6 +488,79 @@ test('the packages journey: a failing package is started, overridden with a reas
   await expectNoSeriousViolations(page);
   await page.setViewportSize({ width: 1280, height: 720 });
 
+  /* ---- A realization box (decision 0031, S24): investor relations override the box of the
+     break position with a reason, and it shows from the next generation on ---- */
+  const box =
+    await test.step('investor relations override a realization box with a reason, regenerate, and the page shows the new box', async () => {
+      const shown = line.realization ?? null;
+      const value: keyof typeof BOX_WORDS = shown?.value === 'full' ? 'partial' : 'full';
+      const boxRow = page
+        .getByTestId('package-overrides')
+        .getByRole('table', { name: 'Realization boxes' })
+        .getByRole('row')
+        .filter({ hasText: positionNumber });
+      // As generated: the outlook on record, or the placeholder and why when there was none.
+      await expect(boxRow.getByRole('cell').first()).toContainText(
+        shown === null
+          ? 'No outlook on record when the package was generated'
+          : `${BOX_WORDS[shown.value]}, outlook on record`,
+      );
+      await boxRow.getByRole('button', { name: `Override, ${about}` }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('combobox', { name: /Realization/ }).click();
+      await page.getByRole('option', { name: BOX_WORDS[value], exact: true }).click();
+      await dialog.getByRole('textbox', { name: /Reason/ }).fill(BOX_REASON);
+      await dialog.getByRole('button', { name: 'Override' }).click();
+      await expect(status(page)).toHaveText(
+        `${about}: the realization box shows ${BOX_WORDS[value]} from the next generation (audited)`,
+      );
+      await expect(boxRow.getByRole('cell').nth(1)).toHaveText(
+        `${BOX_WORDS[value]}, from the next generation`,
+      );
+      await expect(boxRow.getByRole('cell').nth(3)).toHaveText(BOX_REASON);
+      // Until the next generation the line keeps its box.
+      const set = await read(page, id);
+      expect(set.content).toEqual(content);
+      expect(
+        set.overrides.map((o) => [o.elementId, o.value, o.reason, o.setBy.name, o.withdrawn]),
+      ).toEqual([[`realization:${positionNumber}`, value, BOX_REASON, userName(PREPARER), null]]);
+
+      // Regenerate: a tie-out that failed with no explanation asks for one first, and the boxes
+      // may be left empty.
+      await actions(page).getByRole('button', { name: 'Regenerate' }).click();
+      const explanations = page.getByTestId('package-explanations-form');
+      const runTwo = status(page).filter({ hasText: 'in run 2' });
+      await expect(runTwo.or(explanations).first()).toBeVisible();
+      if (await explanations.isVisible())
+        await explanations.getByRole('button', { name: 'Regenerate' }).click();
+      await expect(status(page)).toHaveText(
+        `${WORDS} is now QA failed: ${failed.length} of ${total} checks failed in run 2 (audited)`,
+      );
+      await expect(boxRow.getByRole('cell').first()).toHaveText(`${BOX_WORDS[value]}, override`);
+      await expect(boxRow.getByRole('cell').nth(1)).toHaveText(BOX_WORDS[value]);
+      await expect(page.getByRole('table', { name: 'Overrides set or withdrawn' })).toContainText(
+        BOX_REASON,
+      );
+      // The box is the one change to the content: the override's value, from the override, and
+      // never its reason. The check that each override shows passes.
+      const regenerated = await read(page, id);
+      const boxed = {
+        ...content,
+        lines: content.lines.map((l) =>
+          l.ref === positionNumber
+            ? { ...l, realization: { value, source: 'override' as const } }
+            : l,
+        ),
+      };
+      expect(regenerated.content).toEqual(boxed);
+      expect(JSON.stringify(regenerated.content)).not.toContain(BOX_REASON);
+      expect(regenerated.findings).toContainEqual(
+        expect.objectContaining({ rule: 'QA-OVR-01', entityRef: positionNumber, passed: true }),
+      );
+      expect(failedOf(regenerated)).toHaveLength(failed.length);
+      return { content: boxed, value };
+    });
+
   /* ---- Who else reads it ---- */
   // Investor relations without the client: the package does not exist for them. A viewer is
   // told whom packages are for. The deal team reads it and is offered nothing it can use.
@@ -528,8 +604,8 @@ test('the packages journey: a failing package is started, overridden with a reas
   expect(overridden.qa).toMatchObject({ failed: failed.length, overridden: failed.length });
   for (const f of failedOf(overridden))
     expect(f.override).toMatchObject({ reason: REASON, approver: { name: userName(APPROVER) } });
-  // The figures are what was generated: an override changes no line.
-  expect(overridden.content).toEqual(content);
+  // The figures are those generated last: the override of the checks changes no line.
+  expect(overridden.content).toEqual(box.content);
 
   /* ---- Investor relations submits; the approver approves and the hash shows ---- */
   await openAs(page, PREPARER, id);
@@ -643,7 +719,7 @@ test('the packages journey: a failing package is started, overridden with a reas
   expect(approved.reviewer?.name).toBe(userName(APPROVER));
   // The hash is taken over the content as stored, and the page shows it in full.
   expect(approved.contentHash).toBe(sha256(canonicalJson(approved.content)));
-  expect(approved.content).toEqual(content);
+  expect(approved.content).toEqual(box.content);
   const hash = page.getByTestId('package-hash');
   await expect(hash).toContainText('Content hash (SHA-256)');
   await expect(hash).toContainText(approved.contentHash ?? 'no hash');
@@ -802,6 +878,13 @@ test('the packages journey: a failing package is started, overridden with a reas
       )
       .toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1280, height: 720 });
+    // The status slide holds the realization box of each position, the override's value for
+    // the break position, and never the override's reason (decision 0031, S24).
+    await slides.getByRole('tab', { name: 'Slide 3', exact: true }).click();
+    const statusSlide = slides.getByRole('group', { name: `Slide 3 of ${deck.fileName}` });
+    await expect(statusSlide).toContainText('Realization');
+    await expect(statusSlide).toContainText(BOX_WORDS[box.value]);
+    await expect(statusSlide).not.toContainText(BOX_REASON);
     await deckRow.getByRole('button', { name: 'Look inside' }).click();
     await expect(slides).toHaveCount(0);
   });
@@ -852,7 +935,7 @@ test('the packages journey: a failing package is started, overridden with a reas
     contentHash: approved.contentHash,
     releasedBy: { name: userName(PREPARER) },
   });
-  expect(released.content).toEqual(content);
+  expect(released.content).toEqual(box.content);
   await expectNoSeriousViolations(page);
   // A command sent past the page is refused by the API: nothing leaves Released.
   const late = await page.request.post(`${BASE}/${id}/commands`, {

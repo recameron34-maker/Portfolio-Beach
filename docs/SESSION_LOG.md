@@ -2494,6 +2494,35 @@ Built by the build workflow on `pb/37-every-position-and-readers` from `docs/han
 - The pull request adds about 2,210 hand-written lines (about 660 of code, 1,460 of tests and checks, 90 of documents and records), besides `expected.json`, `uv.lock` and three binary samples, past the target of about 800. Not split: the run built both slices on one branch; S26 (`5244720`, about 420 lines) reads on its own, and S11 is one control through every layer, most of it tests.
 - The demo artifact is published from `main` and does not hold this branch; its built preview is `apps/web/dist-preview`.
 
+### Session 32 (2026-12-10): report files, Group D close, S24 and S25: report overrides and client report specs (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-overrides-and-specs` from `docs/handoff/spec-report-files.md`, one builder a slice, then one adversarial review, its fixes and this close, with `main` at `9d28f55` merged in (`8016495`).
+
+**What changed**
+
+- S24 (`a1f4107` to `626d883`): investor relations entitled to the client override a position's realization box on the summary deck (version 2) with a reason while the package is Draft or QA failed. It shows from the next generation, `QA-OVR-01` checks it, and whoever set or withdrew one is refused the QA override and the approval (migration 0036, `docs/18` section 19, content version 4). The package's page has an Overrides card; the preview answers both routes.
+- S25 (`c981deb` to `535e2fb`): `config/client_reports.json` names the files each client's package becomes; a generation records them, the approval makes exactly those, and the release gate names them before the approval.
+
+**The merge** (`8016495`): fourteen files in conflict, each resolved so both sides hold. The package command record reads the change log and S11's position counts; generation reads the outlooks, the overrides in force and the counts; deck v2 follows the weekly v2 templates; the docs keep S11 beside S24 and S25. No migration renumbered (main ends at 0035). One preview test now releases Client Gamma Insurance's package by a member of the wall, since its book holds the walled position (S11).
+
+**The review's findings**
+
+- F1, should fix, real, fixed (`55b55ad`): a client spec that named no client on record was silently ignored. `clientReportsOffRecord` names it by its place; a test holds the shipped file to the generator's clients, the preview's build stops on one, and the API logs it once when a reader of every client lists them (its system actor reads no client, SEC-5.2, so nothing is checked at start).
+- F4, minor, real, fixed (`2982082`): the read-only card said the files carried every override. It lists the overrides in force and marks one no file shows.
+- F2, minor, real, not taken: the card does not ask whether the files mark the realization. Every shipped gross list holds the deck, and the fix spans contract, API, preview and page.
+- F3, minor, real, not taken: nothing reads `config/local` for the specs; decision 0031 (S25, decision 7) leaves that to one reader for every config file.
+
+**Verified** on `8016495` (the records after it change no code)
+
+- `pnpm typecheck` and `pnpm lint` clean; `pnpm exec vitest run` 385 files, 7,999 passed; `pnpm test:rls` 2,603 passed; `pnpm test:workflows` 456 passed; `pnpm check:classification` OK, 1,169 columns; `pnpm openapi:generate` 106 paths, tree clean; `pnpm test:evals` 25 passed.
+- The preview rebuilt (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe 277 passed, 0 failed, 0 skipped. `e2e/report-packages.spec.ts`: 1 passed. `bash scripts/check-style.sh` OK over 1,538 files and `pnpm check:employer-data` OK over 1,539.
+
+**Open**
+
+- F2 and F3 above. `docs/11` F4 still says ten QA rules; there are eleven with `QA-OVR-01`. S29, S30 and groups C, F, H and I are not built.
+- The pull request adds about 6,500 hand-written lines (about 3,000 of code and config with the migration, 3,450 of tests and checks, 70 of records), besides about 1,320 of deck snapshots and fixtures, past the target of about 800. Not split: S25 records its files in the content version 4 that S24 introduced, so S24 alone would leave version 4 contents without files; the commits go slice by slice.
+- The demo artifact is published from `main` and does not hold this branch; its built preview is `apps/web/dist-preview`.
+
 ### Session 33 (2026-12-10): report files, Group E, slices S29 and S30: approved statistics and the distribution log (decision 0031, issue 37)
 
 Built by the build workflow on `pb/37-statistics-and-distributions` from `docs/handoff/spec-report-files.md`, on `pb/37-every-position-and-readers` at `b32643a`, one builder a seam, then one adversarial review, its fixes and this close, with `main` at `9d28f55` (pull request 56) merged in (`0a65f9d`, records only, no conflict, nothing renumbered). Session 32 is the report overrides' and client report specs' (S24 and S25), built beside it on `pb/37-overrides-and-specs`. Synthetic data only.
@@ -2518,6 +2547,6 @@ Built by the build workflow on `pb/37-statistics-and-distributions` from `docs/h
 **Open**
 
 - The weekly report's footnotes are still worded by config and code, not cited from the library. More statistics: each is a registry entry and a pull request. Correcting a retirement's last day.
-- The report overrides (S24, S25) write content version 4 with each line's realization and the files of its spec; this branch writes version 5 with the statistics and neither. Whichever merges second makes the next version hold both, every stored version still rendering byte for byte.
+- The report overrides (S24, S25) write content version 4 with each line's realization and the files of its spec; this branch writes version 5 with the statistics and neither. Whichever merges second makes the next version hold both, every stored version still rendering byte for byte. Done when `main` at `0bea638` (pull request 57) was merged into this branch: version 5 holds version 4's realizations and files and the statistics, and versions 2, 3 and 4 render as before.
 - The pull request adds about 8,120 hand-written lines (about 3,500 of code, the two migrations' 219 among them, 4,440 of tests and checks, 100 of config and 80 of documents and records), besides 461 lines of snapshots, 279 of test fixtures and 3 of the lockfile, past the target of about 800. Not split: the run built both slices on one branch; S29 (`43a2dc6` to `b7debd4`) and S30 (`6f384fd` to `599b38d`) read on their own, and more than half is tests.
 - The demo artifact is published from `main` and does not hold this branch; its built preview is `apps/web/dist-preview`.

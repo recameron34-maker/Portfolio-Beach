@@ -1,16 +1,31 @@
 import type { KeptLock } from '../bind.js';
 import type { PackageContent, PackageNoteCode } from '../content.js';
+import type { LineRealization, QaLine } from '../qa.js';
 
 /*
  * Two hand-built contents of version 3 for the file tests (decision 0031, D8), with fictional
- * names, and the first as version 5 stores it, citing an approved statistic (S29). Every figure
- * is a decimal string as a package stores it, and each line rolls forward: begin NAV plus
- * contributions, less distributions, plus the gain or loss, is the end NAV.
+ * names, the two as version 4 stores them, each line with its realization (S24) and the files
+ * the default client spec gave a gross package on version 4 (S25), and the first as version 5
+ * stores it, citing an approved statistic (S29). Every figure is a decimal string as a package
+ * stores it, and each line rolls forward: begin NAV plus contributions, less distributions, plus
+ * the gain or loss, is the end NAV.
  */
 
-/** A content of version 3: what version 5 stores, but with no statistics. */
-export type StoredContentV3 = Omit<PackageContent, 'contentVersion' | 'statistics'> & {
+/**
+ * A content of version 3: what version 5 stores, but no line carries its realization and it
+ * records no files and no statistics.
+ */
+export type StoredContentV3 = Omit<
+  PackageContent,
+  'contentVersion' | 'lines' | 'files' | 'statistics'
+> & {
   contentVersion: 3;
+  lines: QaLine[];
+};
+
+/** A content of version 4: what version 5 stores, but with no statistics. */
+export type StoredContentV4 = Omit<PackageContent, 'contentVersion' | 'statistics'> & {
+  contentVersion: 4;
 };
 
 const NOTES: Readonly<Record<PackageNoteCode, string>> = {
@@ -243,12 +258,55 @@ export const CHANGED_LOCK: KeptLock = {
 };
 
 /**
- * The fixed fixture as version 5 stores it: the approved statistic its documents cite, a count
- * as of the quarter end before its period end.
+ * The fixed fixture as version 4 stores it: a realization on record, one an override set, an
+ * outlook of none on record, and a line with none on record at all, which a file prints as missing.
+ */
+/** The files of the default spec for a gross package, as generation recorded them on version 4 (S25). */
+const DEFAULT_FILES: PackageContent['files'] = [
+  { code: 'client_quarterly_workbook', version: 1 },
+  { code: 'vehicle_quarterly_document', version: 1 },
+  { code: 'client_summary_deck', version: 2 },
+];
+const REALIZATIONS: readonly (LineRealization | null)[] = [
+  { value: 'partial', source: 'record' },
+  { value: 'full', source: 'override' },
+  { value: 'none', source: 'record' },
+  null,
+];
+export const REALIZED_CONTENT: StoredContentV4 = {
+  ...FIXED_CONTENT,
+  contentVersion: 4,
+  files: DEFAULT_FILES,
+  lines: FIXED_CONTENT.lines.map((line, index) => ({
+    ...line,
+    realization: REALIZATIONS[index] ?? null,
+  })),
+};
+
+/** The changed fixture as version 4 stores it: no realization on record but one override. */
+export const REALIZED_CHANGED: StoredContentV4 = {
+  ...CHANGED_CONTENT,
+  contentVersion: 4,
+  files: DEFAULT_FILES,
+  lines: CHANGED_CONTENT.lines.map((line) => ({
+    ...line,
+    realization: line.ref === 'INV-0105' ? { value: 'partial', source: 'override' } : null,
+  })),
+};
+
+/**
+ * The fixed fixture as version 5 stores it: everything version 4 records, the files the default
+ * spec gives a gross package now (the document of version 2, which cites the statistic), and the
+ * approved statistic its documents cite, a count as of the quarter end before its period end.
  */
 export const CITED_CONTENT: PackageContent = {
-  ...FIXED_CONTENT,
+  ...REALIZED_CONTENT,
   contentVersion: 5,
+  files: [
+    { code: 'client_quarterly_workbook', version: 1 },
+    { code: 'vehicle_quarterly_document', version: 2 },
+    { code: 'client_summary_deck', version: 2 },
+  ],
   statistics: [
     {
       id: '5a000000-0000-4000-8000-000000000001',

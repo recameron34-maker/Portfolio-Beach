@@ -13,10 +13,12 @@ import {
   WORKBOOK_MEDIA_TYPE,
   canonicalJson,
   disclosureVersion,
+  isPackageRun,
   reportPackageContent,
   reportPackageDetail,
   reportPackageDistribution,
   reportPackageList,
+  realizationOutlookCode,
   reportPackageRow,
   seesAllClients,
   statisticLabel,
@@ -36,6 +38,7 @@ import {
   buildPackageSnapshot,
   contentVehicles,
   fileLockOf,
+  packageFilesFor,
   packageFilesRenderer,
   packageNoteCiter,
   packagePositionCount,
@@ -67,7 +70,7 @@ import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
 import { VALUATIONS_PATH, createPreviewState } from '../state.js';
 import { DISCLOSURES_PATH } from './disclosures.js';
-import { previewReportTemplates } from './reportPackages.js';
+import { previewClientReports, previewReportTemplates } from './reportPackages.js';
 import { STATISTICS_PATH } from './statistics.js';
 import type { PreviewState } from '../state.js';
 import {
@@ -183,7 +186,15 @@ const opens = (user: DatasetUser, investmentId: string): boolean =>
     (w) => w.memberUserIds.includes(user.id) && w.records.some((r) => r.entityId === investmentId),
   );
 
-/** A position as the record holds it: its names, every version of its marks and its approved flows. */
+/** The outlook on record of a position (mon.realization_outlook), or null where none is. */
+const outlookRow = (investmentId: string) =>
+  dataset.realizationOutlooks.find((o) => o.investmentId === investmentId);
+const outlookOnRecord = (investmentId: string) => {
+  const row = outlookRow(investmentId);
+  return row === undefined ? null : realizationOutlookCode.parse(row.outlook.split('.').pop());
+};
+
+/** A position as the record holds it: its names, every version of its marks, its approved flows and its outlook. */
 const positionOf = (inv: (typeof dataset.investments)[number]) => ({
   ref: inv.investmentNumber,
   vehicleRef: inv.vehicleId,
@@ -208,6 +219,7 @@ const positionOf = (inv: (typeof dataset.investments)[number]) => ({
     .filter((f) => f.investmentId === inv.id && f.status === APPROVED)
     .sort((a, b) => (a.flowDate < b.flowDate ? -1 : a.flowDate > b.flowDate ? 1 : 0))
     .map((f) => ({ date: f.flowDate, flowType: f.flowType, amount: f.amount })),
+  outlook: outlookOnRecord(inv.id),
 });
 
 /** The one-pager the API records for a position (GET /investments/{id}). */
@@ -335,8 +347,26 @@ function generatedFixtures(): PreviewFixtures {
     b.add(c, VALUATIONS_PATH, { items: [], nextCursor: null, asOf: dataset.asOf, periods: [] });
     for (const inv of dataset.investments) {
       const path = `/api/v1/investments/${inv.id}`;
-      if (opens(user, inv.id)) b.add(c, path, onePager(inv));
-      else b.notFound(c, path);
+      const outlookPath = `/api/v1/monitoring/outlook/${inv.id}`;
+      if (!opens(user, inv.id)) {
+        b.notFound(c, path);
+        b.notFound(c, outlookPath);
+        continue;
+      }
+      b.add(c, path, onePager(inv));
+      // The outlook as the API answers it: the row on record with the time it was set, or the
+      // default of no row, which has none.
+      const row = outlookRow(inv.id);
+      b.add(c, outlookPath, {
+        investmentId: inv.id,
+        investmentNumber: inv.investmentNumber,
+        companyName: onePager(inv).companyName,
+        outlook: outlookOnRecord(inv.id) ?? 'none',
+        horizonMonths: row?.horizonMonths ?? 18,
+        note: row?.note ?? null,
+        setBy: null,
+        setAt: row?.setAt ?? null,
+      });
     }
   }
   return b.build();
@@ -349,7 +379,8 @@ const clientNameOf = (clientId: string): string =>
 /**
  * The content of a package built straight from the dataset, as the API builds it from its
  * tables: the positions the preparer may open, the client's commitments, the releases before
- * it, the names on record and the notes the seeded library cites.
+ * it, the names on record, the files its client's spec gives it, the notes the seeded library
+ * cites and the statistics the seeded register cites for them.
  */
 function contentFromDataset(
   preparer: string,
@@ -357,6 +388,9 @@ function contentFromDataset(
     Partial<Pick<SnapshotSource, 'released' | 'explanations'>>,
 ): PackageContent {
   const user = userOf(preparer);
+  const templates = previewReportTemplates();
+  const client = clientNameOf(request.clientRef);
+  const files = packageFilesFor(previewClientReports(), templates, client, request.basis);
   return buildPackageContent(
     {
       clientName: clientNameOf(request.clientRef),
@@ -372,12 +406,13 @@ function contentFromDataset(
       ...request,
     },
     {
-      notes: packageNoteCiter(disclosureCiter(LIBRARY), previewReportTemplates(), request.basis),
-      templates: previewReportTemplates(),
+      notes: packageNoteCiter(disclosureCiter(LIBRARY), templates, request.basis, files),
+      files,
       statistics: packageStatisticCiter(
         statisticCiter(REGISTER.statistics, dataset.asOf, statisticLabel),
-        previewReportTemplates(),
+        templates,
         request.basis,
+        files,
       ),
     },
   );
@@ -650,9 +685,10 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
       basis: 'gross',
     });
     expect(content).toEqual(fromDataset);
-    // Version 5 (decision 0031, D5 and D7, and Group E): the client and every line by name, as
-    // the record names them, each note the package cites as the library cites it, and the
-    // statistic its vehicle document cites, the seeded one as of the quarter before.
+    // Version 5 (decision 0031, D5 and D7, Group E, S24 and S29): the client and every line by
+    // name, as the record names them, each note the package cites as the library cites it, each
+    // line's realization, and the statistic its vehicle document cites, the seeded one as of the
+    // quarter before.
     expect(content.contentVersion).toBe(5);
     expect(content.statistics?.map((s) => [s.name, s.asOf])).toEqual([
       ['co_investments_completed', prior],
@@ -1153,7 +1189,7 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     });
     // The findings shown are those of the latest run, and the log lists both runs.
     expect(d.findings.every((x) => x.runNo === 2)).toBe(true);
-    expect(d.changeLog.map((r) => r.runNo)).toEqual([1, 2]);
+    expect(d.changeLog.filter(isPackageRun).map((r) => r.runNo)).toEqual([1, 2]);
     // An explanation stays on the package: a later run without one keeps it.
     d = await run(f, 'ir.one', next.id, { command: 'regenerate' });
     expect(d.qa.runNo).toBe(3);
@@ -2625,9 +2661,10 @@ describe('reporting packages in the preview: a package sent back (decision 0031,
       notes: _o,
       statistics: _s,
       template: _t,
+      files: _files,
       ...old
     } = sim.content;
-    sim.content = old;
+    sim.content = { ...old, lines: old.lines.map(({ realization: _r, ...line }) => line) };
     const read = async () => detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`));
     expect((await read()).fileRefusal).toBe('content_before_files');
     // Back in Draft the content is kept, but the next generation builds it anew.
@@ -2895,11 +2932,11 @@ describe('reporting packages in the preview: the review copy (decision 0031, D19
 });
 
 describe('reporting packages in the preview: the package the demo opens on', () => {
-  it("the opening package's case passes the ten rules on the seeded book", () => {
+  it("the opening package's case passes the eleven rules on the seeded book", () => {
     const { client, content, findings } = openingCase();
     // Named, so a change to the seed that moves the choice fails here (docs/14 section 14).
     expect(client.name).toBe('Client Alpha Pension');
-    expect(QA_RULES).toHaveLength(10);
+    expect(QA_RULES).toHaveLength(11);
     expect(findings.length).toBeGreaterThan(0);
     expect(findings.filter((f) => !f.passed)).toEqual([]);
     expect(findings.filter((f) => !QA_RULES.includes(f.rule))).toEqual([]);
@@ -3074,6 +3111,201 @@ describe('reporting packages in the preview: the package the demo opens on', () 
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('reporting packages in the preview: overrides of a realization box (decision 0031, S24)', () => {
+  const SET = 'The sponsor signed the sale of the company';
+  const WITHDRAWN = 'The buyer walked away from the sale';
+  const at = (id: string, element: string) => `${BASE}/${id}/overrides/${element}`;
+  const refusal = (answer: Answer) => ({ status: answer.status, ...problemOf(answer) });
+
+  it('reads the outlook on record into each line at generation, as the API does', async () => {
+    const { f } = session();
+    const d = await started(f, 'ir.one', clientA, period);
+    const lines = contentOf(await run(f, 'ir.one', d.id, { command: 'generate' })).lines;
+    expect(lines.some((line) => line.realization !== null)).toBe(true);
+    for (const line of lines) {
+      const id = dataset.investments.find((i) => i.investmentNumber === line.ref)?.id ?? '';
+      const outlook = outlookOnRecord(id);
+      expect(line.realization, line.ref).toEqual(
+        outlook === null ? null : { value: outlook, source: 'record' },
+      );
+    }
+  });
+
+  it('investor relations set one with a reason, the next generation shows it and QA-OVR-01 passes, and a withdrawal takes it out again', async () => {
+    const { f, state } = session();
+    const d = await started(f, 'ir.one', clientA, period);
+    const generated = await run(f, 'ir.one', d.id, { command: 'generate' });
+    const line = contentOf(generated).lines[0];
+    if (line === undefined) throw new Error('the package holds a line');
+    const element = `realization:${line.ref}`;
+    const value = line.realization?.value === 'full' ? 'partial' : 'full';
+
+    const set = detailOf(await send(f, 'ir.one', 'PUT', at(d.id, element), { value, reason: SET }));
+    expect(set.overrides).toEqual([
+      {
+        elementId: element,
+        value,
+        reason: SET,
+        setBy: { id: userOf('ir.one').id, name: userOf('ir.one').displayName },
+        setAt: expect.any(String),
+        withdrawn: null,
+      },
+    ]);
+    expect(set.changeLog.filter((e) => !isPackageRun(e))).toEqual([
+      { at: expect.any(String), by: expect.anything(), override: 'set', elementId: element, value },
+    ]);
+    // It takes effect at the next generation: the content is as it was, and the failed checks
+    // wait for that generation, in the words of the API.
+    expect(contentOf(set).lines[0]?.realization).toEqual(line.realization);
+    if (set.state === 'QAFailed')
+      expect(
+        refusal(await command(f, 'head.one', d.id, { command: 'overrideQa', reason: SET })),
+      ).toMatchObject({ status: 422 });
+    expect(state.audit.at(-1)).toMatchObject({
+      action: 'report_package.override_set',
+      reason: SET,
+    });
+
+    const regenerate = set.state === 'Draft' ? 'generate' : 'regenerate';
+    const next = await run(f, 'ir.one', d.id, { command: regenerate });
+    expect(contentOf(next).lines[0]?.realization).toEqual({ value, source: 'override' });
+    expect(
+      next.findings.filter((x) => x.rule === 'QA-OVR-01').map((x) => [x.entityRef, x.passed]),
+    ).toEqual([[line.ref, true]]);
+    // Never the reason in the content.
+    expect(JSON.stringify(next.content)).not.toContain(SET);
+
+    const withdrawn = detailOf(
+      await send(f, 'ir.one', 'DELETE', at(d.id, element), { reason: WITHDRAWN }),
+    );
+    expect(withdrawn.overrides[0]?.withdrawn).toMatchObject({ reason: WITHDRAWN });
+    const after = await run(f, 'ir.one', d.id, {
+      command: withdrawn.state === 'Draft' ? 'generate' : 'regenerate',
+    });
+    expect(contentOf(after).lines[0]?.realization).toEqual(line.realization);
+    expect(after.findings.filter((x) => x.rule === 'QA-OVR-01').map((x) => x.entityRef)).toEqual([
+      'package',
+    ]);
+  });
+
+  it('refuses in the order and the words of the API: 404 outside the entitlement, 403 to another role, 412 for a stale version, 422 for a value or a position the package does not take, 409 for a second live one', async () => {
+    const { f } = session();
+    const d = await run(f, 'ir.one', (await started(f, 'ir.one', clientA, period)).id, {
+      command: 'generate',
+    });
+    const ref = contentOf(d).lines[0]?.ref ?? '';
+    const element = `realization:${ref}`;
+    const body = { value: 'partial', reason: SET };
+    expect(refusal(await send(f, 'ir.two', 'PUT', at(d.id, element), body))).toMatchObject({
+      status: 404,
+    });
+    expect(refusal(await send(f, 'head.one', 'PUT', at(d.id, element), body))).toMatchObject({
+      status: 403,
+    });
+    expect(
+      refusal(
+        await send(f, 'ir.one', 'PUT', at(d.id, element), body, {
+          'if-match': `"${d.rowVersion + 5}"`,
+        }),
+      ),
+    ).toMatchObject({ status: 412 });
+    expect(
+      refusal(await send(f, 'ir.one', 'PUT', at(d.id, element), { value: 'sold', reason: SET })),
+    ).toMatchObject({
+      status: 422,
+      detail: `report_override: sold is not a value of the realization of ${ref}, which takes none, partial or full`,
+    });
+    expect(
+      refusal(await send(f, 'ir.one', 'PUT', at(d.id, 'realization:INV-9999'), body)),
+    ).toMatchObject({
+      status: 422,
+      detail:
+        "report_override: the realization of INV-9999 names a position the package's latest content does not hold",
+    });
+    expect(
+      refusal(await send(f, 'ir.one', 'DELETE', at(d.id, element), { reason: SET })),
+    ).toMatchObject({
+      status: 409,
+    });
+    detailOf(await send(f, 'ir.one', 'PUT', at(d.id, element), body));
+    expect(refusal(await send(f, 'ir.one', 'PUT', at(d.id, element), body))).toMatchObject({
+      status: 409,
+    });
+  });
+});
+
+describe("reporting packages in the preview: the files of a client's spec (decision 0031 D24, S25)", () => {
+  /** The files a package of the client config lists the workbook and the deck for will become. */
+  const AHEAD = [
+    {
+      code: WORKBOOK,
+      templateVersion: 1,
+      format: 'xlsx',
+      title: 'Quarterly report',
+      vehicleRef: null,
+    },
+    {
+      code: DECK,
+      templateVersion: 2,
+      format: 'pptx',
+      title: 'Quarterly summary',
+      vehicleRef: null,
+    },
+  ];
+
+  it("names before the approval the files a package will become by its client's spec, and the approval makes exactly those", async () => {
+    const { f } = session();
+    // config/client_reports.json gives this client the workbook and the deck, and no document.
+    const gamma = await started(f, 'ir.two', clientC, prior);
+    expect(gamma.plannedFiles).toEqual([]);
+    let d = await run(f, 'ir.two', gamma.id, { command: 'generate' });
+    expect(contentOf(d).files).toEqual([
+      { code: WORKBOOK, version: 1 },
+      { code: DECK, version: 2 },
+    ]);
+    expect(d.plannedFiles, d.state).toEqual(AHEAD);
+    if (d.state === 'QAFailed')
+      d = await run(f, 'head.one', gamma.id, {
+        command: 'overrideQa',
+        reason: 'Reviewed with operations',
+      });
+    expect(d.plannedFiles).toEqual(AHEAD);
+    expect((await run(f, 'ir.two', gamma.id, { command: 'submit' })).plannedFiles).toEqual(AHEAD);
+    const approved = await run(f, 'head.one', gamma.id, { command: 'approve' });
+    expect(
+      approved.files.map((file) => [file.code, file.templateVersion, file.vehicleRef]),
+    ).toEqual([
+      [WORKBOOK, 1, null],
+      [DECK, 2, null],
+    ]);
+    // From the approval on the files are the package's own: none is planned any more. Its
+    // client's book holds the walled position (S11), so a member of the wall releases it.
+    expect(approved.plannedFiles).toEqual([]);
+    expect((await run(f, WALL_MEMBER, gamma.id, { command: 'release' })).plannedFiles).toEqual([]);
+
+    // A client the spec does not name takes the default: a document for each vehicle as well.
+    const alpha = await atQaPassed(f, (await started(f, 'ir.one', clientA, prior)).id);
+    const made = contentOf(alpha);
+    expect(alpha.plannedFiles.map((file) => [file.code, file.vehicleRef])).toEqual([
+      [WORKBOOK, null],
+      [DECK, null],
+      ...contentVehicles({ lines: made.lines, names: made.names! }).map((v) => [DOCUMENT, v.ref]),
+    ]);
+    // A package sent back to Draft is about to be generated anew: it names none.
+    expect(detailOf(await sendBack(f, 'ir.one', alpha.id)).plannedFiles).toEqual([]);
+  });
+
+  it('a net basis still gets no file, and names none', async () => {
+    const { f } = session();
+    const net = await atQaPassed(
+      f,
+      (await started(f, 'ir.one', clientB, prior, { basis: 'net' })).id,
+    );
+    expect(contentOf(net).files).toEqual([]);
+    expect(net).toMatchObject({ plannedFiles: [], fileRefusal: 'net_basis' });
   });
 });
 

@@ -9,7 +9,7 @@ import {
 } from '@pb/contracts';
 import type { ApprovedStatistic, StatisticPosition } from '@pb/contracts';
 import { packageStatisticCiter } from '@pb/report-engine';
-import type { PackageStatisticCiter, ReportTemplateFile } from '@pb/report-engine';
+import type { ContentFile, PackageStatisticCiter, ReportTemplateFile } from '@pb/report-engine';
 import {
   approvedStatisticMachine,
   attempt,
@@ -75,16 +75,18 @@ const registerOf = (ctx: SimContext): ApprovedStatistic[] => [
   ...ensureStatistics(ctx.state, ctx.recordings).values(),
 ];
 
-/** The register as a package's generation reads it on the clock's day, for the files of its basis. */
+/** The register as a package's generation reads it on the clock's day, for the files it records. */
 export const sessionStatisticCiter = (
   ctx: SimContext,
   templates: ReportTemplateFile,
   basis: 'gross' | 'net' | null,
+  files: readonly ContentFile[],
 ): PackageStatisticCiter =>
   packageStatisticCiter(
     statisticCiter(registerOf(ctx), ctx.recordings.asOf, statisticLabel),
     templates,
     basis,
+    files,
   );
 
 /**

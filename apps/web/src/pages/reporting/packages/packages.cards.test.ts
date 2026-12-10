@@ -290,7 +290,7 @@ describe('the change log of a package', () => {
       ...first,
       at: '2025-08-16T08:00:00.000Z',
       runNo: 2,
-      findings: 26,
+      findings: 27,
       failed: 0,
     };
     expect(changeLogRows([first, second])).toEqual([
@@ -299,7 +299,7 @@ describe('the change log of a package', () => {
         at: 'Aug 16, 2025 08:00:00 UTC',
         by: 'Imogen Tavares',
         positions: 3,
-        checks: 26,
+        checks: 27,
         failed: 0,
       },
       {
@@ -307,7 +307,7 @@ describe('the change log of a package', () => {
         at: 'Aug 15, 2025 10:12:00 UTC',
         by: 'Imogen Tavares',
         positions: 3,
-        checks: 26,
+        checks: 27,
         failed: 1,
       },
     ]);

@@ -1,5 +1,5 @@
 {
-  "_note": "The templates a reporting package's files, and a weekly issue's, are made from (docs/04 M12 and M14, decision 0031 D6 and D29). A template is a code, a whole version, a format (xlsx; pdf for a weekly issue, where a sheet is a section of the pages under its name and a width is a count of digits in the body face; docx for a package, where a sheet is a section under its name as a heading, a run of fields is one table of two columns, and a width is a count of characters of 120 twentieths of a point; a document names its page and its font, and per says it is made once for each vehicle of the package, from that vehicle's lines alone; pptx for a package, where a sheet is a slide under its name, its blocks are text boxes on a grid of rows, a table's lines go on to a further slide when one is full, a table may draw a bar beside each row from one of its money columns in a width of its own after the columns, a width is a count of characters of 88900 English Metric Units, and words longer than their box are cut and marked while a figure never is; a deck names its slide, its font and, for each use of a colour, a key of the colours of config/brand.json, never a colour), the content it is bound to (a package's when none is named, or weekly_issue), the bases it serves and sheets of blocks: title (the template's own title), field (a label and a token), note (a note code: a package's is a code of the disclosure library, and a weekly issue's classification is the library's weekly_classification), table (columns of label, token and style; the last block of its sheet) and gap. Text here is a short label, never a sentence: the lint refuses a label longer than labelMaxLength (which the lint itself holds to 40 characters at most), one of more than five words, or one that ends a sentence or holds the end of one, a token or a style outside the closed lists, and a note that is not a code. A change to a template is a new version beside the old one: a kept package names the version it was generated with, and a test holds the hash of every version.",
+  "_note": "The templates a reporting package's files, and a weekly issue's, are made from (docs/04 M12 and M14, decision 0031 D6 and D29). A template is a code, a whole version, a format (xlsx; pdf for a weekly issue, where a sheet is a section of the pages under its name and a width is a count of digits in the body face; docx for a package, where a sheet is a section under its name as a heading, a run of fields is one table of two columns, and a width is a count of characters of 120 twentieths of a point; a document names its page and its font, and per says it is made once for each vehicle of the package, from that vehicle's lines alone; pptx for a package, where a sheet is a slide under its name, its blocks are text boxes on a grid of rows, a table's lines go on to a further slide when one is full, a table may draw a bar beside each row from one of its money columns in a width of its own after the columns, a width is a count of characters of 88900 English Metric Units, and words longer than their box are cut and marked while a figure never is, and a line's realization (line.realization, from content of version 4) sits in a box drawn on every row; a deck names its slide, its font and, for each use of a colour, a key of the colours of config/brand.json, never a colour), the content it is bound to (a package's when none is named, or weekly_issue), the bases it serves and sheets of blocks: title (the template's own title), field (a label and a token), note (a note code: a package's is a code of the disclosure library, and a weekly issue's classification is the library's weekly_classification), table (columns of label, token and style; the last block of its sheet) and gap. Text here is a short label, never a sentence: the lint refuses a label longer than labelMaxLength (which the lint itself holds to 40 characters at most), one of more than five words, or one that ends a sentence or holds the end of one, a token or a style outside the closed lists, and a note that is not a code. A template may mark what a person may override in its file (overrides: the realization, with its closed list of outlooks), and marks only what one of its tables prints. A change to a template is a new version beside the old one: a kept package names the version it was generated with, and a test holds the hash of every version.",
   "labelMaxLength": 40,
   "templates": [
     {
@@ -1539,6 +1539,88 @@
           ]
         }
       ]
+    },
+    {
+      "code": "client_summary_deck",
+      "version": 2,
+      "format": "pptx",
+      "title": "Quarterly summary",
+      "bases": ["gross"],
+      "slide": {
+        "width": 12192000,
+        "height": 6858000,
+        "margins": { "top": 457200, "right": 609600, "bottom": 457200, "left": 609600 },
+        "rowHeight": 320040
+      },
+      "font": "Calibri",
+      "colors": {
+        "text": "ui.text",
+        "muted": "ui.muted",
+        "panel": "brand.sand",
+        "track": "brand.sand",
+        "bar": "chartSeries.1",
+        "markCurrent": "status.good",
+        "markCarried": "status.watch",
+        "markNone": "chartMuted"
+      },
+      "sheets": [
+        {
+          "name": "Summary",
+          "columnWidths": [26, 67],
+          "blocks": [
+            { "kind": "title" },
+            { "kind": "field", "label": "Client", "token": "client.name" },
+            { "kind": "field", "label": "Period", "token": "period.quarter" },
+            { "kind": "field", "label": "Period end", "token": "period.end" },
+            { "kind": "field", "label": "As of", "token": "period.asOf" },
+            { "kind": "field", "label": "Basis", "token": "package.basis" },
+            { "kind": "field", "label": "Status", "token": "package.status" },
+            { "kind": "field", "label": "Version", "token": "package.version" },
+            { "kind": "field", "label": "Positions", "token": "package.positions" },
+            { "kind": "gap" },
+            { "kind": "field", "label": "Content hash (SHA-256)", "token": "lock.contentHash" },
+            { "kind": "field", "label": "Approved on", "token": "lock.approvedOn" },
+            { "kind": "gap" },
+            { "kind": "note", "code": "classification" },
+            { "kind": "note", "code": "basis_gross" }
+          ]
+        },
+        {
+          "name": "End NAV by position",
+          "columnWidths": [17, 30, 30, 18, 28],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Investment number", "token": "line.ref", "style": "text" },
+                { "label": "Company", "token": "line.company", "style": "text" },
+                { "label": "Vehicle", "token": "line.vehicle", "style": "text" },
+                { "label": "End NAV (USD)", "token": "line.endNav", "style": "money" }
+              ],
+              "bar": { "label": "Share of the largest", "token": "line.endNav" }
+            }
+          ]
+        },
+        {
+          "name": "Position status",
+          "columnWidths": [17, 24, 20, 18, 17, 13, 14],
+          "blocks": [
+            {
+              "kind": "table",
+              "columns": [
+                { "label": "Investment number", "token": "line.ref", "style": "text" },
+                { "label": "Company", "token": "line.company", "style": "text" },
+                { "label": "Sponsor", "token": "line.sponsor", "style": "text" },
+                { "label": "Gain or loss (USD)", "token": "line.gainLoss", "style": "money" },
+                { "label": "Mark", "token": "line.markStatus", "style": "text" },
+                { "label": "Mark date", "token": "line.markDate", "style": "text" },
+                { "label": "Realization", "token": "line.realization", "style": "text" }
+              ]
+            }
+          ]
+        }
+      ],
+      "overrides": { "realization": ["none", "partial", "full"] }
     },
     {
       "code": "vehicle_quarterly_document",

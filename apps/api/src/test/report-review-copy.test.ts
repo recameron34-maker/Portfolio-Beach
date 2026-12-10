@@ -162,8 +162,9 @@ describe('reporting packages: the review copy', () => {
           fileName: expected.fileName,
           mediaType: expected.mediaType,
           format: expected.format,
-          // Version 2 of the vehicle document cites the statistic (decision 0031 S29).
-          templateVersion: copy.code === DOCUMENT ? 2 : 1,
+          // Content of version 5 takes version 2 of the deck, with its realization boxes (S24),
+          // and version 2 of the vehicle document, which cites the statistic (S29).
+          templateVersion: copy.code === DECK || copy.code === DOCUMENT ? 2 : 1,
           title: copy.code === DECK ? 'Quarterly summary' : 'Quarterly report',
         });
         // Its name says review: never the name of a kept file.

@@ -3,6 +3,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { NoteRefusedError, packageStatisticCiter } from '@pb/report-engine';
 import type {
+  ContentFile,
   ContentStatistic,
   PackageStatisticCiter,
   ReportTemplateFile,
@@ -34,15 +35,16 @@ async function registerRows(tx: Tx): Promise<RegisterStatistic[]> {
     .from(register);
 }
 
-/** The register as a package's generation reads it on the clock's day, for the files of its basis. */
+/** The register as a package's generation reads it on the clock's day, for the files it records. */
 export async function registerCiter(
   tx: Tx,
   today: string,
   templates: ReportTemplateFile,
   basis: 'gross' | 'net' | null,
+  files: readonly ContentFile[],
 ): Promise<PackageStatisticCiter> {
   const cite = statisticCiter(await registerRows(tx), today, statisticLabel);
-  return packageStatisticCiter(cite, templates, basis);
+  return packageStatisticCiter(cite, templates, basis, files);
 }
 
 /**

@@ -106,6 +106,13 @@ const VALID_BODY: Readonly<Record<string, object>> = {
     reason: 'The statement is for another vehicle',
   },
   'POST /api/v1/disclosures/{id}/commands': { command: 'approve' },
+  'PUT /api/v1/report-packages/{id}/overrides/{elementId}': {
+    value: 'partial',
+    reason: 'The sponsor signed the sale of the company',
+  },
+  'DELETE /api/v1/report-packages/{id}/overrides/{elementId}': {
+    reason: 'The buyer walked away from the sale',
+  },
   'POST /api/v1/approved-statistics/{id}/commands': { command: 'approve' },
 };
 
@@ -192,7 +199,7 @@ describe('the routes the contract marks ifMatch', () => {
     if (role === undefined) throw new Error(`no synthetic user for ${route.path}`);
     const body = VALID_BODY[`${route.method} ${route.path}`];
     if (body === undefined) throw new Error(`no body for ${route.method} ${route.path}`);
-    const method = route.method.toLowerCase() as 'post' | 'patch';
+    const method = route.method.toLowerCase() as 'post' | 'patch' | 'put' | 'delete';
     return h
       .http()
       [method](route.path.replace(/\{[a-zA-Z]+\}/g, NIL))

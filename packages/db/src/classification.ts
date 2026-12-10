@@ -256,6 +256,20 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       passed: 'internal',
     },
   },
+  // Report overrides (migration 0036, SEC-2.1): a person's decision on one element of a
+  // client's package and the reasons for setting and withdrawing it, the client's restricted
+  // data as the package's send backs are. Who set and who withdrew it is personal; when is
+  // workflow metadata, as the package's own times.
+  'rpt.override': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: {
+      set_by: 'confidential_personal',
+      withdrawn_by: 'confidential_personal',
+      set_at: 'internal',
+      withdrawn_at: 'internal',
+    },
+  },
   // The disclosure library (migration 0034, SEC-2.1): the firm's own wording, by code, with no
   // client or position in it. An Approved version is published (Public in docs/05) once a report
   // prints it, but the same columns hold Drafts, so they take the stricter class. Who wrote and

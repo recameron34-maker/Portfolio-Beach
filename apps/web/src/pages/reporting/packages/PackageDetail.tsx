@@ -44,6 +44,7 @@ import type { ActionLog } from '../../../lib/workflow.js';
 import { reportPackageQuery } from './api.js';
 import { DistributionCard } from './Distributions.js';
 import { KeptFiles } from './KeptFiles.js';
+import { OverridesCard } from './OverridesCard.js';
 import { PackageActions } from './PackageActions.js';
 import {
   BASIS_WORDS,
@@ -66,8 +67,11 @@ import {
   NET_NOTICE,
   NEXT_STEP_WORDS,
   noFileWords,
+  overrideLogRows,
   overridesOf,
   packagePositionNames,
+  plannedFileWords,
+  plannedFilesLead,
   positionNames,
   RESULT_WORDS,
   REVIEW_COPIES_NOTE,
@@ -97,20 +101,30 @@ function byAt(person: { name: string } | null, at: string | null, notYet: string
 /**
  * The row header of a position: its number, written as the app writes an identifier everywhere
  * and never broken across lines, then the company when the reader's own positions list has it.
+ * In a row headed by something else (a time) it is a plain cell.
  */
 function PositionTh({
   positionRef,
   names,
+  header = true,
 }: {
   positionRef: string;
   names: PositionNames;
+  header?: boolean;
 }): ReactNode {
   const name = names.get(positionRef);
-  return (
-    <th scope="row" className="pb-col-text">
+  const words = (
+    <>
       <span className="pb-key pb-nowrap">{positionRef}</span>
       {name === undefined ? null : ` ${name}`}
+    </>
+  );
+  return header ? (
+    <th scope="row" className="pb-col-text">
+      {words}
     </th>
+  ) : (
+    <td className="pb-col-text">{words}</td>
   );
 }
 
@@ -160,14 +174,37 @@ function SendBacks({ detail }: { detail: ReportPackageDetail }): ReactNode {
 }
 
 /**
- * The release gate (docs/18 section 5): where the package stands among the six steps, what
- * happens next and who does it, who prepared, approved and released it, every send back with
- * its reason, and once it is approved
- * the hash its content was locked with (SEC-9.3), with the seal engraved from that hash before
- * it (decision 0031, D14: the seal's seventh placement). The seal lands still: no command of
- * this page is the reader's own lock of a figure. The commands that move the package sit in the
- * header. A released package is moved by nothing; whoever may start a package is linked to the
- * start of its corrected version.
+ * The files the package will become at its approval, in plain words beside the gate (decision
+ * 0031, S25 decision 8): what its latest content records of its client's report spec, from
+ * Generated to In review. Nothing for a package that can have none, whose Files card says why,
+ * and nothing from Approved on, when the Files card lists the files themselves.
+ */
+function PlannedFiles({ detail }: { detail: ReportPackageDetail }): ReactNode {
+  const planned = detail.plannedFiles;
+  if (planned.length === 0) return null;
+  return (
+    <div className="pb-pkg-planned" data-testid="package-planned-files">
+      <p className="pb-pkg-note">{plannedFilesLead(planned.length)}</p>
+      <ul className="pb-list" aria-label="Files once approved">
+        {planned.map((file) => (
+          <li key={`${file.code} ${file.vehicleRef ?? ''}`}>
+            {plannedFileWords(file, fileVehicleName(detail.content, file.vehicleRef))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The release gate (docs/18 section 5): where the package stands among the six steps, what happens
+ * next and who does it, the files an approval will make of it while it waits for one, who prepared,
+ * approved and released it, every send back with its reason, and once it is approved the hash its
+ * content was locked with (SEC-9.3), with the seal engraved from that hash before it (decision
+ * 0031, D14: the seal's seventh placement). The seal lands still: no command of this page is the
+ * reader's own lock of a figure. The commands that move the package sit in the header. A released
+ * package is moved by nothing; whoever may start a package is linked to the start of its corrected
+ * version.
  */
 function ReleaseGateCard({
   detail,
@@ -184,6 +221,7 @@ function ReleaseGateCard({
       <p className="pb-pkg-next" data-testid="package-next">
         {NEXT_STEP_WORDS[detail.state]}
       </p>
+      <PlannedFiles detail={detail} />
       {/* Nothing moves a released package: its correction is a new version, started from the list. */}
       {detail.state === 'Released' && canStart ? (
         <p className="pb-pkg-correct" data-testid="package-correct">
@@ -704,8 +742,19 @@ function ExplanationsCard({
   );
 }
 
-function ChangeLogCard({ detail }: { detail: ReportPackageDetail }): ReactNode {
+/**
+ * The generation runs of a package, and the overrides set or withdrawn (decision 0031, S24),
+ * each with the reason given for it, newest first.
+ */
+function ChangeLogCard({
+  detail,
+  names,
+}: {
+  detail: ReportPackageDetail;
+  names: PositionNames;
+}): ReactNode {
   const rows = changeLogRows(detail.changeLog);
+  const overrides = overrideLogRows(detail);
   return (
     <Card testId="package-change-log">
       <SectionHeader aside={rows.length > 1 ? 'Newest first' : undefined}>Change log</SectionHeader>
@@ -714,7 +763,9 @@ function ChangeLogCard({ detail }: { detail: ReportPackageDetail }): ReactNode {
       ) : (
         <>
           <p className="pb-meta pb-pkg-note">
-            Generation runs. Every other step is in the audit trail.
+            {overrides.length === 0
+              ? 'Generation runs. Every other step is in the audit trail.'
+              : 'Generation runs and the overrides set or withdrawn. Every other step is in the audit trail.'}
           </p>
           <TableWrap label="Change log">
             <table className="pb-table" aria-label="Change log">
@@ -744,6 +795,40 @@ function ChangeLogCard({ detail }: { detail: ReportPackageDetail }): ReactNode {
               </tbody>
             </table>
           </TableWrap>
+          {overrides.length === 0 ? null : (
+            <>
+              <p className="pb-meta pb-pkg-note">
+                The overrides set or withdrawn, newest first, each with its reason.
+              </p>
+              <TableWrap label="Overrides set or withdrawn">
+                <table className="pb-table" aria-label="Overrides set or withdrawn">
+                  <thead>
+                    <tr>
+                      <th>When</th>
+                      <th>By</th>
+                      <th>Position</th>
+                      <th>Change</th>
+                      <th>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {overrides.map((row, i) => (
+                      // Two changes may share a second: the row's place keeps each its own key.
+                      <tr key={`${row.at} ${i}`}>
+                        <th scope="row" className="pb-nowrap">
+                          {row.at}
+                        </th>
+                        <td className="pb-col-text">{row.by}</td>
+                        <PositionTh positionRef={row.ref} names={names} header={false} />
+                        <td className="pb-nowrap">{row.change}</td>
+                        <td className="pb-pkg-detail">{row.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </>
+          )}
         </>
       )}
     </Card>
@@ -817,10 +902,11 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
       />
       <ChecksCard detail={detail} names={names} />
       <PositionsCard detail={detail} content={content} names={names} />
+      <OverridesCard detail={detail} names={names} me={me.data} statusId={statusId} log={log} />
       <FootnotesCard content={content} names={names} />
       <ClientShareCard content={content} names={names} />
       <ExplanationsCard detail={detail} content={content} names={names} />
-      <ChangeLogCard detail={detail} />
+      <ChangeLogCard detail={detail} names={names} />
       <ActionLogCard entries={log.entries} />
     </div>
   );

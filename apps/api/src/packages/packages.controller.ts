@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
   Param,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -14,6 +16,8 @@ import {
 import type { Response } from 'express';
 import type { Principal } from '@pb/adapters';
 import {
+  reportOverrideSetBody,
+  reportOverrideWithdrawBody,
   reportPackageCommandBody,
   reportPackageCreateBody,
   reportPackageFileQuery,
@@ -146,6 +150,65 @@ export class PackagesController {
         req.id ?? 'unknown',
         id,
         parsed,
+        ifMatchVersions(ifMatch),
+      ),
+    );
+  }
+
+  /**
+   * Sets the override of one element of a package (docs/18 section 19), named by the last part
+   * of the path ("realization:INV-0001"), with a value and a reason; it shows in the files from
+   * the next generation on. The service answers 404 for a package that is not the caller's to
+   * prepare, 422 in words for an element or a value the package does not take.
+   */
+  @Put(':id/overrides/:elementId')
+  @Roles('investor_relations')
+  @HttpCode(200)
+  async setOverride(
+    @Param('id') id: string,
+    @Param('elementId') elementId: string,
+    @Body() body: unknown,
+    @Headers('if-match') ifMatch: string | undefined,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ReportPackageDetail> {
+    const parsed = parseOrProblem(reportOverrideSetBody, body, 'body');
+    return withEtag(
+      res,
+      await this.service.override(
+        principal,
+        req.id ?? 'unknown',
+        id,
+        elementId,
+        { command: 'set', ...parsed },
+        ifMatchVersions(ifMatch),
+      ),
+    );
+  }
+
+  /** Withdraws the live override of an element of a package, with a reason; the override stays on record. */
+  @Delete(':id/overrides/:elementId')
+  @Roles('investor_relations')
+  @HttpCode(200)
+  async withdrawOverride(
+    @Param('id') id: string,
+    @Param('elementId') elementId: string,
+    @Body() body: unknown,
+    @Headers('if-match') ifMatch: string | undefined,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ReportPackageDetail> {
+    const parsed = parseOrProblem(reportOverrideWithdrawBody, body, 'body');
+    return withEtag(
+      res,
+      await this.service.override(
+        principal,
+        req.id ?? 'unknown',
+        id,
+        elementId,
+        { command: 'withdraw', ...parsed },
         ifMatchVersions(ifMatch),
       ),
     );

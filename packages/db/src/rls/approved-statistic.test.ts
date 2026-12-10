@@ -61,7 +61,7 @@ describe('rpt.approved_statistic', () => {
     ...statements: string[]
   ): Promise<void> => expectDbRejection(attempt(ctx, ...statements), pattern);
 
-  const NEW_ID = 'f2000000-0000-4000-8000-0000000000ff';
+  const NEW_ID = 'f4000000-0000-4000-8000-0000000000ff';
   /** A statistic as of the end of September 2024 (no other is of that date), in the state and names given. */
   const propose = (
     over: { asOf?: string; expiresAt?: string; state?: string; value?: string },
