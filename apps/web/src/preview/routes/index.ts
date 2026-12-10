@@ -35,6 +35,11 @@ import {
   writeDisclosureRoute,
 } from './disclosures.js';
 import {
+  proposeStatisticRoute,
+  statisticCommandRoute,
+  statisticRegisterRoute,
+} from './statistics.js';
+import {
   documentCommandRoute,
   documentPagesRoute,
   documentRoute,
@@ -227,6 +232,9 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   disclosureLibraryRoute,
   writeDisclosureRoute,
   disclosureCommandRoute,
+  statisticRegisterRoute,
+  proposeStatisticRoute,
+  statisticCommandRoute,
   resetRoute,
 ];
 

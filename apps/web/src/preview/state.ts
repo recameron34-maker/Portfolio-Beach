@@ -462,7 +462,8 @@ export interface SimAuditEvent {
     | 'valuation_suggestion'
     | 'report_package'
     | 'weekly_issue'
-    | 'disclosure';
+    | 'disclosure'
+    | 'approved_statistic';
   entityId: string;
   reason: string | null;
   from: string | null;

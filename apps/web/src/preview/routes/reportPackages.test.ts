@@ -19,6 +19,7 @@ import {
   reportPackageRow,
   seesAllClients,
   statisticLabel,
+  statisticRegister,
   valuationRow,
 } from '@pb/contracts';
 import type { ClientList, InvestmentDetail, ReportPackageDetail } from '@pb/contracts';
@@ -60,6 +61,7 @@ import { createPreviewFetch } from '../shim.js';
 import { VALUATIONS_PATH, createPreviewState } from '../state.js';
 import { DISCLOSURES_PATH } from './disclosures.js';
 import { previewReportTemplates } from './reportPackages.js';
+import { STATISTICS_PATH } from './statistics.js';
 import type { PreviewState } from '../state.js';
 import {
   FixtureBuilder,
@@ -272,6 +274,7 @@ function clientsRead(user: DatasetUser): ClientList {
  */
 const EARLIER = containingQuarterEnd(addMonths(prior, -3));
 const REGISTER = statisticRegisterOf(
+  dataset.asOf,
   [
     ...dataset.approvedStatistics,
     {
@@ -2945,5 +2948,132 @@ describe('reporting packages in the preview: the package the demo opens on', () 
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('reporting packages in the preview: the approved statistics register (decision 0031 S29)', () => {
+  type Held = (typeof REGISTER.statistics)[number];
+  const held = (asOf: string): Held => {
+    const found = REGISTER.statistics.find((s) => s.asOf === asOf);
+    if (found === undefined) throw new Error(`the register holds no statistic as of ${asOf}`);
+    return found;
+  };
+  const cited = ({ id, name, value, unit, asOf, expiresAt }: Held) => ({
+    id,
+    name,
+    value,
+    unit,
+    asOf,
+    expiresAt,
+  });
+  /**
+   * One session read on two days: the recordings' own, and a later one, as the API's clock moves.
+   * The register and the packages are the session's, whichever day reads them.
+   */
+  const twoDays = (later: string) => {
+    const state = createPreviewState();
+    const on = (fixtures: PreviewFixtures) =>
+      createPreviewFetch(fixtures, never, { env, state, book, openingPackage: false });
+    return { today: on(generated), later: on({ ...generated, asOf: later }), state };
+  };
+
+  it('generation cites the latest Approved statistic not after the period end, and refuses by name without one, as the API', async () => {
+    const { f } = session();
+    const now = await atQaPassed(f, (await started(f, 'ir.one', clientA, period)).id);
+    expect(contentOf(now).statistics).toEqual([cited(held(prior))]);
+    const then = await atQaPassed(f, (await started(f, 'ir.one', clientA, EARLIER)).id);
+    expect(contentOf(then).statistics).toEqual([cited(held(EARLIER))]);
+    // A net package becomes no file, so it cites no statistic.
+    const net = await atQaPassed(
+      f,
+      (await started(f, 'ir.one', clientA, period, { basis: 'net' })).id,
+    );
+    expect(contentOf(net).statistics).toEqual([]);
+
+    const before = containingQuarterEnd(addMonths(EARLIER, -3));
+    const draft = await started(f, 'ir.one', clientA, before);
+    const refused = await command(f, 'ir.one', draft.id, { command: 'generate' });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `Co-investments completed: no Approved statistic is as of ${dateWords(before)} or an earlier day, so the package cannot cite it. Investor relations propose one and another person approves it first.`,
+    });
+    const after = detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`));
+    expect(after).toMatchObject({ state: 'Draft', content: null, findings: [] });
+  });
+
+  it('an expired statistic refuses generation, and refuses approval if it expired since, as the API', async () => {
+    const statistic = held(EARLIER);
+    const { today, later } = twoDays(addDays(statistic.expiresAt, 1));
+    const waiting = await inReview(today, (await started(today, 'ir.one', clientB, EARLIER)).id);
+    expect(waiting.content?.statistics).toEqual([cited(statistic)]);
+    const refused = await command(later, 'head.one', waiting.id, { command: 'approve' });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `Co-investments completed as of ${dateWords(EARLIER)} expired on ${dateWords(statistic.expiresAt)}, after the package cited it. Send the package back and generate it again to cite one that has not expired.`,
+    });
+    expect(detailOf(await send(later, 'head.one', 'GET', `${BASE}/${waiting.id}`))).toMatchObject({
+      state: 'InReview',
+      approvedAt: null,
+      files: [],
+    });
+    const draft = await started(later, 'ir.one', clientA, EARLIER);
+    const again = await command(later, 'ir.one', draft.id, { command: 'generate' });
+    expect(problemOf(again).detail).toBe(
+      `Co-investments completed as of ${dateWords(EARLIER)} expired on ${dateWords(statistic.expiresAt)}, so the package cannot cite it. Investor relations propose it again with a later expiry and another person approves it first.`,
+    );
+    // On the day the statistic expires it may still be cited, so the approval goes through.
+    expect(
+      detailOf(await command(today, 'head.one', waiting.id, { command: 'approve' })).state,
+    ).toBe('Approved');
+  });
+
+  it('a statistic proposed and approved in the session is the one the next generation cites', async () => {
+    const { f } = session();
+    const proposal = await send(f, 'ir.one', 'POST', STATISTICS_PATH, {
+      name: 'co_investments_completed',
+      asOf: period,
+      expiresAt: '2030-06-30',
+    });
+    expect(proposal.status, proposal.text).toBe(201);
+    const id = (proposal.json as { id: string }).id;
+    const approved = await send(f, 'head.one', 'POST', `${STATISTICS_PATH}/${id}/commands`, {
+      command: 'approve',
+    });
+    expect(approved.status, approved.text).toBe(200);
+    const statistic = statisticRegister
+      .parse((await send(f, 'head.one', 'GET', STATISTICS_PATH)).json)
+      .statistics.find((s) => s.id === id);
+    expect(statistic).toMatchObject({ state: 'Approved', asOf: period });
+    const d = await atQaPassed(f, (await started(f, 'ir.one', clientA, period)).id);
+    expect(contentOf(d).statistics).toEqual([cited(statistic!)]);
+  });
+
+  it('a withdrawn statistic refuses approval by name, as the API', async () => {
+    const { f } = session();
+    const statistic = held(EARLIER);
+    const waiting = await inReview(f, (await started(f, 'ir.one', clientB, EARLIER)).id);
+    // Withdrawn after the package cited it, by an approver.
+    const withdrawn = await send(
+      f,
+      'head.one',
+      'POST',
+      `${STATISTICS_PATH}/${statistic.id}/commands`,
+      {
+        command: 'withdraw',
+        reason: 'Counted before a late closing was booked.',
+      },
+    );
+    expect(withdrawn.status, withdrawn.text).toBe(200);
+    const refused = await command(f, 'head.one', waiting.id, { command: 'approve' });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `Co-investments completed as of ${dateWords(EARLIER)} is no longer Approved: it was withdrawn after the package cited it. Send the package back and generate it again to cite the statistic approved now.`,
+    });
+    expect(detailOf(await send(f, 'head.one', 'GET', `${BASE}/${waiting.id}`)).state).toBe(
+      'InReview',
+    );
   });
 });

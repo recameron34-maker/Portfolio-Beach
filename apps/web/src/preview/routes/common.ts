@@ -263,6 +263,16 @@ export function canOpen(ctx: SimContext, credential: string, investmentId: strin
   );
 }
 
+/** Whether a wall covers a position of the book: the detail of someone in the recordings answered 404. */
+export const walledPosition = (ctx: SimContext, investmentId: string): boolean =>
+  ctx.recordings.users.some(
+    (u) =>
+      ctx.recordings.status(
+        u.externalId,
+        `/api/v1/investments/${encodeURIComponent(investmentId)}`,
+      ) === 404,
+  );
+
 /** The name shown for a record the caller may not read; the id still travels (apps/api/src/pipeline/rows.ts). */
 export const NOT_VISIBLE = 'Not visible';
 

@@ -113,7 +113,9 @@ describe('the approved statistics register', () => {
 
   it('lists the register to investor relations, approvers, operations and the auditor, and answers 404 to anyone else', async () => {
     for (const who of ['ir.one', 'head.one', 'ops.one', 'audit.one']) {
-      const { statistics } = await list(who);
+      const { asOf, statistics } = await list(who);
+      // Read on the clock's day, which a page judges an expiry against.
+      expect(asOf, who).toBe(h.dataset.asOf);
       const asOfs = statistics.map((x) => x.asOf);
       expect(asOfs, who).toEqual([...asOfs].sort().reverse());
       expect(

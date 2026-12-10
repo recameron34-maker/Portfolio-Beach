@@ -851,10 +851,12 @@ export interface DatasetStatistic {
  * newest as-of date first.
  */
 export function statisticRegisterOf(
+  asOf: string,
   statistics: readonly DatasetStatistic[],
   nameOf: (userId: string) => string,
 ): StatisticRegister {
   return {
+    asOf,
     statistics: [...statistics]
       .sort((a, b) => (a.asOf < b.asOf ? 1 : a.asOf > b.asOf ? -1 : 0))
       .map((s) => ({
@@ -886,6 +888,7 @@ export function statisticRegisterOf(
  */
 export function statisticRegisterFixture(): StatisticRegister {
   return statisticRegisterOf(
+    AS_OF,
     [
       {
         id: uuid(2001),

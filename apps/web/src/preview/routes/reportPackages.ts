@@ -80,6 +80,7 @@ import {
   personOf,
   recordActivity,
   staleIfMatch,
+  walledPosition,
 } from './common.js';
 import type { SimContext, SimRequest } from './common.js';
 import { libraryVersions } from './disclosures.js';
@@ -1098,16 +1099,6 @@ interface OpeningCase {
   periodEnd: string;
 }
 
-/** Whether a wall covers the position: the detail of someone in the recordings answered 404. */
-const walled = (ctx: SimContext, investmentId: string): boolean =>
-  ctx.recordings.users.some(
-    (u) =>
-      ctx.recordings.status(
-        u.externalId,
-        `/api/v1/investments/${encodeURIComponent(investmentId)}`,
-      ) === 404,
-  );
-
 /**
  * The case the reporting area opens on, found by its properties and never by a name (docs/14
  * section 14): the quarter before the latest one the recordings have reached, and the first
@@ -1139,7 +1130,8 @@ function openingCase(ctx: SimContext): OpeningCase | null {
       ?.items.find((c) => c.id === id);
     if (client === undefined) continue;
     const vehicles = new Set(client.vehicles.map((v) => v.vehicleId));
-    if (book.investments.some((i) => vehicles.has(i.vehicleId) && walled(ctx, i.id))) continue;
+    if (book.investments.some((i) => vehicles.has(i.vehicleId) && walledPosition(ctx, i.id)))
+      continue;
     let content: PackageContent;
     try {
       content = contentFor(

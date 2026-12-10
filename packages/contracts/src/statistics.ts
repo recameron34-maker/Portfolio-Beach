@@ -122,8 +122,14 @@ export const approvedStatistic = z
   .strict();
 export type ApprovedStatistic = z.infer<typeof approvedStatistic>;
 
-/** The register, the newest as-of date first. */
-export const statisticRegister = z.object({ statistics: z.array(approvedStatistic) }).strict();
+/**
+ * The register, the newest as-of date first, with the clock's day it was read on: what a page
+ * judges a statistic's expiry against and counts the expiry it offers from, never the browser's
+ * own clock.
+ */
+export const statisticRegister = z
+  .object({ asOf: s.isoDate, statistics: z.array(approvedStatistic) })
+  .strict();
 export type StatisticRegister = z.infer<typeof statisticRegister>;
 
 /** A proposal names a statistic of the register, a quarter end and an expiry; the server computes the value. */

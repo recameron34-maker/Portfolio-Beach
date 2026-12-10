@@ -114,7 +114,7 @@ export class StatisticsService {
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
   ) {}
 
-  /** Every statistic, the newest as-of date first. */
+  /** Every statistic, the newest as-of date first, read on the clock's day. */
   async list(principal: Principal, requestId: string): Promise<StatisticRegister> {
     if (!principal.roles.some((role) => READERS.includes(role))) throw notFound();
     return this.db.run(principal, requestId, async (tx) => {
@@ -123,7 +123,10 @@ export class StatisticsService {
         .from(register)
         .orderBy(desc(register.asOf), asc(register.name), desc(register.proposedAt));
       const names = await namesOf(tx, rows);
-      return { statistics: rows.map((row) => statisticOf(row, names)) };
+      return {
+        asOf: this.adapters.clock.today(),
+        statistics: rows.map((row) => statisticOf(row, names)),
+      };
     });
   }
 
