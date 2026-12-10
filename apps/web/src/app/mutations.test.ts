@@ -422,6 +422,12 @@ describe('describeActionError', () => {
     );
   });
 
+  it('keeps a placeholder in braces as the person types it', () => {
+    const rule =
+      'The text of stale_valuation must hold {markDate} once each and no other placeholder, as its earlier versions do.';
+    expect(plainRule(rule)).toBe(rule);
+  });
+
   it('reads a rule without the reference to the control or the document behind it', () => {
     // The API cites the control; the sentence on the page goes without it.
     expect(plainRule('capital_notice: the ticket preparer cannot approve it (SEC-12.3)')).toBe(

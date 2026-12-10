@@ -159,7 +159,10 @@ export function plainRule(detail: string): string {
       humanizeState(state),
     )
     // A command name in the middle of the sentence: its acronym keeps its capitals ("override QA").
-    .replace(/\b[a-z]+(?:[A-Z][a-z]+)+\b/g, (command) => lowerFirst(commandLabel(command)));
+    // A placeholder in braces ("{markDate}") is what the person types, so it stays as written.
+    .replace(/(?<!\{)\b[a-z]+(?:[A-Z][a-z]+)+\b(?!\})/g, (command) =>
+      lowerFirst(commandLabel(command)),
+    );
   return rule.charAt(0).toUpperCase() + rule.slice(1);
 }
 
