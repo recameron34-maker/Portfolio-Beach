@@ -376,7 +376,9 @@ test('the packages journey: a failing package is started, overridden with a reas
 
   /* ---- Investor relations submits; the approver approves and the hash shows ---- */
   await openAs(page, PREPARER, id);
-  await expect(page.getByTestId('package-next')).toContainText('There is no way back from here');
+  await expect(page.getByTestId('package-next')).toContainText(
+    'sends it back to Draft with a reason',
+  );
   await actions(page).getByRole('button', { name: 'Submit' }).click();
   await expect(status(page)).toHaveText(`${WORDS} is now In review (audited)`);
   await expect(currentStep(page)).toContainText('In review');

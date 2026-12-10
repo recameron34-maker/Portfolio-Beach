@@ -64,6 +64,7 @@ import {
   positionNames,
   RESULT_WORDS,
   ruleWords,
+  sendBackRows,
   splitFindings,
   START_ROLES,
   WHO_READS_PACKAGES,
@@ -110,8 +111,50 @@ function NotGenerated(): ReactNode {
 }
 
 /**
+ * Every send back of the package (decision 0031, D18), newest first: when, by whom, from which
+ * step and why. The files of an approval that was sent back are records the page no longer lists.
+ */
+function SendBacks({ detail }: { detail: ReportPackageDetail }): ReactNode {
+  const rows = sendBackRows(detail.sendBacks);
+  if (rows.length === 0) return null;
+  return (
+    <div data-testid="package-send-backs">
+      <p className="pb-meta pb-pkg-note">
+        Sent back to Draft. The files of an approval that was sent back are kept as records and can
+        no longer be downloaded.
+      </p>
+      <TableWrap label="Sent back">
+        <table className="pb-table" aria-label="Sent back">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>By</th>
+              <th>From</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={`${row.at} ${row.from}`}>
+                <th scope="row" className="pb-nowrap">
+                  {row.at}
+                </th>
+                <td>{row.by}</td>
+                <td className="pb-nowrap">{row.from}</td>
+                <td>{row.reason}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </div>
+  );
+}
+
+/**
  * The release gate (docs/18 section 5): where the package stands among the six steps, what
- * happens next and who does it, who prepared, approved and released it, and once it is approved
+ * happens next and who does it, who prepared, approved and released it, every send back with
+ * its reason, and once it is approved
  * the hash its content was locked with (SEC-9.3), with the seal engraved from that hash before
  * it (decision 0031, D14: the seal's seventh placement). The seal lands still: no command of
  * this page is the reader's own lock of a figure. The commands that move the package sit in the
@@ -159,6 +202,7 @@ function ReleaseGateCard({
             : [{ label: 'Reason for this version', value: detail.correctionReason }]),
         ]}
       />
+      <SendBacks detail={detail} />
       {detail.contentHash === null ? null : (
         <div className="pb-pkg-sealed">
           <LockedSeal hash={detail.contentHash} size={96} />

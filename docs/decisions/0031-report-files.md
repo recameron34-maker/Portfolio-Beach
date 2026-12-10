@@ -158,6 +158,12 @@ As built in S9: Look inside asks the file route for the same bytes Download gets
 - Look inside draws each slide at scale from `readDeckLayout`, a tab per slide: each rectangle with the file's fill and each text box with its text at the file's offset and extent. The deck's font is not loaded, so a box clips its own text on the screen. A second reader opened the deck in the build session; that a desktop program opens it is not confirmed here.
 - Departures from the specification, each because a figure in a file must be the content's own decimal string: the bars are by position, not by vehicle, and the summary slide prints no total (the content holds no totals until S16); there is no top-movers slide and no commentary (S34), and no realization boxes (S24). Which files a client gets is still the rule of S21 (S25 not built).
 
+## As built: Group B, S12 to S14 (2026-12-10)
+
+- S12: `sendBack` (D18) goes through the package's one command route (`POST /api/v1/report-packages/{id}/commands`, body `{ "command": "sendBack", "reason": ... }`), not the specification's own send back path, so one machine keeps one route. It clears the submitter, the reviewer, the approval time and the content hash and keeps the content to generate from. The reason is in the audit event `report_package.send_back` and in `rpt.package.send_backs` (migration 0032, Restricted), which the page reads, since investor relations reads neither the audit trail nor the history.
+- S12: the files of an approval sent back stay as records that no person reads: the API, the preview and row-level security (migration 0032, `pb.package_file_current`) list and serve only the current approval's files. The system actor still reads every kept file, so the verification runbook (S14) reaches the records. A new approval of unchanged content keeps new rows; on the same day their bytes equal the records' (the lock prints the day).
+- S12 leans on S11, not built: the forbidden `generate` or `regenerate` by a preparer who does not read every position of the client is not enforced here.
+
 ## SEC IDs affected
 
 SEC-2.1, SEC-2.2, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-5.6, SEC-8.3, SEC-8.6, SEC-9.1, SEC-9.3, SEC-9.5, SEC-9.6, SEC-10.3, SEC-10.5, SEC-11.1, SEC-11.4, SEC-16.2. The specification's section 4.11 says how each is met.

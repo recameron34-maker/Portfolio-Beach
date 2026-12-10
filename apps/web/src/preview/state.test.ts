@@ -279,6 +279,7 @@ describe('seeding from the recordings', () => {
       sendBacks: [],
       submittedBy: null,
       files: [],
+      records: [],
     });
     resetPreviewState(state);
     expect(state.reportPackages.size).toBe(0);

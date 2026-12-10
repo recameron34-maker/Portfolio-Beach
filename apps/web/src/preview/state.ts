@@ -707,11 +707,13 @@ export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files'> & {
  * relations start it here. submittedBy is who sent it to review (rpt.package.submitted_by):
  * the machine reads it and no answer carries it. files are the files kept at its approval
  * (rpt.report_file, decision 0031 D10), each with its bytes: held in the page's memory and gone
- * with the session, never recorded.
+ * with the session, never recorded. records are the files of an approval that was sent back
+ * (D18): kept as the API keeps them, and never listed or served.
  */
 export type SimReportPackage = Omit<ReportPackageDetail, 'qa' | 'files' | 'fileRefusal'> & {
   submittedBy: string | null;
   files: SimPackageFile[];
+  records: SimPackageFile[];
 };
 
 /** A kept file as an issue lists it, with the bytes the file route answers. */

@@ -178,7 +178,7 @@ describe('a reporting package page', () => {
     expect(document.body.textContent).not.toMatch(IDENTIFIER);
   });
 
-  it('says there is no way back once the checks have passed, by override or not', async () => {
+  it('says who may send a package back once the checks have passed, by override or not', async () => {
     const overridden = generatedDetailFixture();
     const findings = overridden.findings.map((f) =>
       f.passed
@@ -201,7 +201,11 @@ describe('a reporting package page', () => {
     });
     await screen.findByTestId('package-banner');
     expect(gate()[2]).toBe('QA passed by override: current');
-    expect(screen.getByTestId('package-next')).toHaveTextContent('There is no way back from here');
+    expect(screen.getByTestId('package-next')).toHaveTextContent(
+      'investor relations or an approver sends it back to Draft with a reason',
+    );
+    // Never sent back: the gate shows no list of send backs.
+    expect(screen.queryByRole('table', { name: 'Sent back' })).not.toBeInTheDocument();
     expect(
       within(screen.getByRole('table', { name: 'Who moved the package' })).getByRole('row', {
         name: /Checks/,
@@ -246,6 +250,55 @@ describe('a reporting package page', () => {
     expect(screen.getByTestId('package-next')).toHaveTextContent('Released packages are read only');
     // The reader's roles are not known here: nobody is offered the corrected version.
     expect(screen.queryByTestId('package-correct')).not.toBeInTheDocument();
+  });
+
+  it('shows every send back of a package in its release gate, newest first, with who, when, from which step and why', async () => {
+    open(
+      overriddenDetailFixture({
+        state: 'Draft',
+        rowVersion: 9,
+        sendBacks: [
+          {
+            at: '2025-08-16T10:00:00.000Z',
+            by: PKG_PERSON.preparer,
+            from: 'QAPassed',
+            reason: 'A position is missing its sponsor note',
+          },
+          {
+            at: '2025-08-18T15:00:00.000Z',
+            by: PKG_PERSON.approver,
+            from: 'Approved',
+            reason: 'The fee line of one vehicle is wrong',
+          },
+        ],
+      }),
+    );
+    await screen.findByTestId('package-banner');
+    const gateCard = screen.getByTestId('package-gate');
+    expect(within(gateCard).getByRole('table', { name: 'Sent back' })).toBeInTheDocument();
+    expect(cellsOf('Sent back')).toEqual([
+      [
+        'Aug 18, 2025 15:00:00 UTC',
+        PKG_PERSON.approver.name,
+        'Approved',
+        'The fee line of one vehicle is wrong',
+      ],
+      [
+        'Aug 16, 2025 10:00:00 UTC',
+        PKG_PERSON.preparer.name,
+        'QA passed',
+        'A position is missing its sponsor note',
+      ],
+    ]);
+    expect(within(gateCard).getByTestId('package-send-backs')).toHaveTextContent(
+      'The files of an approval that was sent back are kept as records and can no longer be downloaded.',
+    );
+    // Back in Draft: no approval, no hash, no file.
+    expect(screen.getByTestId('package-next')).toHaveTextContent(
+      'Investor relations generates the package',
+    );
+    expect(screen.queryByTestId('package-hash')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(IDENTIFIER);
   });
 
   it('offers investor relations the corrected version of a released package, and nobody else', async () => {

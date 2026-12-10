@@ -15,6 +15,7 @@ import {
   reportPackageContent,
   reportPackageCreateBody,
   reportPackageFileQuery,
+  reportPackageSendBack,
   reportTemplates,
   seesAllClients,
 } from '@pb/contracts';
@@ -306,9 +307,10 @@ function fileRefusalFor(
   }
 }
 
-/** The detail of the contract: the package as the session holds it, less what only the machine reads and the bytes of its files. */
+/** The detail of the contract: the package as the session holds it, less what only the machine reads, the bytes of its files and the records of an approval sent back. */
 const detailOf = ({
   submittedBy: _submittedBy,
+  records: _records,
   ...sim
 }: SimReportPackage): ReportPackageDetail => ({
   ...sim,
@@ -571,6 +573,7 @@ export const createReportPackageRoute = defineSimRoute({
       sendBacks: [],
       submittedBy: null,
       files: [],
+      records: [],
     };
     packages.set(sim.id, sim);
     recordActivity(ctx, req.actor, {
@@ -776,7 +779,9 @@ function generate(
  * overriding its failed checks or approving it), then the write. overrideQa stamps the reason, the approver and the time on every failed finding of the
  * latest run. approve locks the content with SHA-256 over its canonical JSON, the text the API
  * hashes, and keeps the package's file; where the browser offers no SHA-256 the answer is 503
- * and nothing changes.
+ * and nothing changes. sendBack (D18) takes the package to Draft with its reason, clears the
+ * submitter, the reviewer, the approval time and the content hash, and keeps the files of that
+ * approval as records that are no longer listed or served.
  */
 export const reportPackageCommandRoute = defineSimRoute({
   method: 'POST',
@@ -798,7 +803,9 @@ export const reportPackageCommandRoute = defineSimRoute({
     const result = attempt(reportingPackageMachine, from, body.command, {
       actorId: req.actor.userId,
       actorRoles: req.actor.roles,
-      ...(body.command === 'overrideQa' ? { reason: body.reason } : {}),
+      ...(body.command === 'overrideQa' || body.command === 'sendBack'
+        ? { reason: body.reason }
+        : {}),
       // Who prepared the package: whoever started it, everyone who ran a generation and whoever
       // submitted it. The machine refuses each of them where the table says (SEC-5.6).
       record: {
@@ -852,6 +859,25 @@ export const reportPackageCommandRoute = defineSimRoute({
     } else if (body.command === 'release') {
       sim.releasedAt = now;
       sim.releasedBy = personOf(req.actor);
+    } else if (body.command === 'sendBack') {
+      // As the API: the way back clears what the approval and the review set, keeps the content
+      // to generate from, and the files of the approval stay as records nobody is served.
+      sim.sendBacks = [
+        ...sim.sendBacks,
+        {
+          at: now,
+          by: personOf(req.actor),
+          from: reportPackageSendBack.shape.from.parse(from),
+          reason: body.reason,
+        },
+      ];
+      sim.records = [...sim.records, ...sim.files];
+      sim.files = [];
+      sim.submittedBy = null;
+      sim.reviewer = null;
+      sim.approvedAt = null;
+      sim.contentHash = null;
+      reason = body.reason;
     } else {
       // submit: who sent the package to review stays on it, and never approves it.
       sim.submittedBy = req.actor.userId;
@@ -859,7 +885,8 @@ export const reportPackageCommandRoute = defineSimRoute({
     sim.state = result.to;
     sim.rowVersion += 1;
     recordActivity(ctx, req.actor, {
-      action: `report_package.${body.command}`,
+      action:
+        body.command === 'sendBack' ? 'report_package.send_back' : `report_package.${body.command}`,
       entity: 'report_package',
       entityId: sim.id,
       reason,
