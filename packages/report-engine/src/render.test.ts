@@ -11,6 +11,7 @@ import {
   CHANGED_LOCK,
   FIXED_CONTENT,
   FIXED_LOCK,
+  REALIZED_CONTENT,
 } from './fixtures/package-content.js';
 import { workbookGeometry } from './geometry.js';
 import {
@@ -21,6 +22,7 @@ import {
   packageFileRenderer,
   packageFilesRenderer,
   parseFileMaxBytes,
+  qaOverridesOf,
   renderSettingsOf,
   reviewLockOf,
 } from './render.js';
@@ -459,5 +461,26 @@ describe('content stored before version 4 (decision 0031, S24 decision 6)', () =
     }
     for (const content of [CHANGED_CONTENT, versionTwo(CHANGED_CONTENT)])
       expect(made(content, CHANGED_LOCK)).toEqual(BEFORE.changed);
+  });
+});
+
+describe('qaOverridesOf, what QA-OVR-01 reads of a generation (S24, decision 2)', () => {
+  it("takes the marks of the new content's files and names a position the generation dropped by the company the content before it gave", () => {
+    const live = [{ elementId: 'realization:INV-0101', value: 'full' }];
+    const { 'INV-0101': dropped, ...kept } = REALIZED_CONTENT.names.lines;
+    const after: StoredContent = {
+      ...REALIZED_CONTENT,
+      lines: REALIZED_CONTENT.lines.slice(1),
+      names: { ...REALIZED_CONTENT.names, lines: kept },
+    };
+    const read = qaOverridesOf(live, after, TEMPLATES, REALIZED_CONTENT);
+    expect(read.live).toEqual(live);
+    expect(read.marks).toEqual({ realization: ['none', 'partial', 'full'] });
+    expect(read.companies['INV-0101']).toBe(dropped?.company);
+    expect(read.companies['INV-0104']).toBe('Pinecrest Diagnostics');
+    // Before the first generation there is no content before it: the new one names its own.
+    expect(qaOverridesOf(live, after, TEMPLATES, null).companies).not.toHaveProperty('INV-0101');
+    // Content of version 3 takes deck v1, which marks nothing.
+    expect(qaOverridesOf(live, FIXED_CONTENT, TEMPLATES, null).marks).toEqual({});
   });
 });

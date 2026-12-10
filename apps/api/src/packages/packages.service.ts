@@ -36,6 +36,7 @@ import {
   overrideMarksOf,
   packageNoteCiter,
   plannedPackageFiles,
+  qaOverridesOf,
   qaPassed,
   reviewLockOf,
   runReportQa,
@@ -70,6 +71,7 @@ import {
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import { confirmCitedNotes, libraryCiter, noteRefusalProblem } from '../disclosures/library.js';
+import { outlookCodeOf } from '../monitoring/settings.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 
 /*
@@ -933,6 +935,31 @@ export class PackagesService {
             inArray(schema.investment.vehicleId, vehicleIds),
           );
 
+    // The outlook on record of each position, read under the preparer's rights as the rest of
+    // the record is (none on record is none), and the overrides in force on the package: each
+    // shows in its line from this generation on (decision 0031, S24 decisions 1 and 3).
+    const outlook = schema.realizationOutlook;
+    const outlooks = new Map(
+      loaded.length === 0
+        ? []
+        : (
+            await tx
+              .select({ investmentId: outlook.investmentId, outlook: outlook.outlook })
+              .from(outlook)
+              .where(
+                inArray(
+                  outlook.investmentId,
+                  loaded.map((p) => p.row.id),
+                ),
+              )
+          ).map((r) => [r.investmentId, outlookCodeOf(r.outlook)] as const),
+    );
+    const live = await tx
+      .select({ elementId: override.elementId, value: override.value })
+      .from(override)
+      .where(and(eq(override.packageId, locked.id), isNull(override.withdrawnAt)))
+      .orderBy(asc(override.setAt));
+
     // Every package released to this client on this basis: the tie-out reads the last one before
     // this quarter, and snapshotRequestOf picks it.
     const released = await tx
@@ -972,6 +999,7 @@ export class PackagesService {
           exitDate: p.row.exitDate,
           valuations: p.valuations,
           flows: p.flows.map((f) => ({ date: f.flowDate, flowType: f.flowType, amount: f.amount })),
+          outlook: outlooks.get(p.row.id) ?? null,
         })),
         released: released.map((r) => {
           const content = reportPackageContent.safeParse(r.content);
@@ -985,7 +1013,7 @@ export class PackagesService {
         moversCount,
         toleranceDays,
       },
-      { notes, templates: this.templates },
+      { notes, templates: this.templates, overrides: live },
     );
     // An explanation is for a position of this package. One for any other number is refused
     // before anything is written, so nothing is kept for a position the package does not hold.
@@ -994,7 +1022,12 @@ export class PackagesService {
       throw new ProblemError(400, 'validation', 'Invalid body', [
         { path: 'explanations', message: EXPLANATION_NOT_HELD },
       ]);
-    const findings = runReportQa(snapshot, { toleranceUsd: tolerance, moversCount });
+    const before = reportPackageContent.safeParse(locked.content);
+    const findings = runReportQa(
+      snapshot,
+      { toleranceUsd: tolerance, moversCount },
+      qaOverridesOf(live, snapshot, this.templates, before.success ? before.data : null),
+    );
     const passed = qaPassed(findings);
     const failed = findings.filter((f) => !f.passed).length;
     const runNo = ((await this.latestRun(tx, locked.id)) ?? 0) + 1;

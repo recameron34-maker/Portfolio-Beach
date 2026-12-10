@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import { isPackageRun, problemDetails, reportPackageDetail } from '@pb/contracts';
-import type { ReportPackageDetail, ReportTemplates } from '@pb/contracts';
+import type { ReportPackageDetail } from '@pb/contracts';
 import type { SyntheticDataset } from '@pb/db';
+import { nodeInflateRaw } from '@pb/xlsx/node';
+import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -31,16 +33,6 @@ function extraUsers(dataset: SyntheticDataset): User[] {
   }));
 }
 
-/** The summary deck marks the realization of a position, as its next version will: no template in config marks one yet. */
-const marked = (file: ReportTemplates): ReportTemplates => ({
-  ...file,
-  templates: file.templates.map((t) =>
-    t.code === 'client_summary_deck'
-      ? { ...t, overrides: { realization: ['none', 'partial', 'full'] } }
-      : t,
-  ),
-});
-
 /**
  * Report overrides (docs/18 section 19, decision 0031 D23): investor relations entitled to the
  * client set one on an element a template of the package's files marks, with a value of its
@@ -59,7 +51,7 @@ describe('report overrides: set and withdrawn with a reason while a package is p
   let clientB: string;
 
   beforeAll(async () => {
-    h = await startHarness({ extraUsers, reportTemplates: marked });
+    h = await startHarness({ extraUsers });
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     earlier = containingQuarterEnd(addMonths(prior, -3));
@@ -314,5 +306,90 @@ describe('report overrides: set and withdrawn with a reason while a package is p
       'reporting_package: whoever set or withdrew an override of the package cannot approve it (SEC-5.6)',
     );
     expect((await run('head.one', d.id, { command: 'approve' })).state).toBe('Approved');
+  });
+
+  it('the next generation writes the override into its line and the outlook on record into every other, QA-OVR-01 passes, and no approved file holds the reason', async () => {
+    const marker = 'MARKER-NEVER-ECHOED-0031';
+    // A quarter no other test here starts a package for.
+    const d = await prepared(
+      clientA,
+      containingQuarterEnd(addMonths(earlier, -3)),
+      'gross',
+      'final',
+    );
+    // Generation read the outlook on record for each position, under the preparer's rights:
+    // none on record is none, never a guess.
+    const recorded = await h.runtime.db.query<{ ref: string; outlook: string }>(
+      `select i.investment_number as ref, o.outlook from mon.realization_outlook o
+         join core.investment i on i.id = o.investment_id`,
+    );
+    const onRecord = new Map(
+      recorded.map((r) => [r.ref, r.outlook.replace('realization_outlook.', '')]),
+    );
+    const lines = d.content?.lines ?? [];
+    for (const line of lines)
+      expect(line.realization, line.ref).toEqual(
+        onRecord.has(line.ref) ? { value: onRecord.get(line.ref), source: 'record' } : null,
+      );
+    expect(lines.some((line) => line.realization !== null)).toBe(true);
+
+    const element = elementOf(d);
+    const ref = element.slice('realization:'.length);
+    const value = lines[0]?.realization?.value === 'full' ? 'partial' : 'full';
+    const reason = `${SET} ${marker}`;
+    await send('put', 'ir.one', at(d.id, element), { value, reason }).expect(200);
+    // Nothing moves until the next generation: the content still shows what generation found.
+    expect((await read('ir.one', d.id)).content?.lines[0]?.realization).toEqual(
+      lines[0]?.realization,
+    );
+
+    const again = d.state === 'Draft' ? 'generate' : 'regenerate';
+    const next = await run('ir.one', d.id, { command: again });
+    expect(next.content?.lines.map((line) => line.realization)).toEqual(
+      lines.map((line) => (line.ref === ref ? { value, source: 'override' } : line.realization)),
+    );
+    expect(
+      next.findings.filter((f) => f.rule === 'QA-OVR-01').map((f) => [f.entityRef, f.passed]),
+    ).toEqual([[ref, true]]);
+    // The content keeps the value and its source, never the reason.
+    expect(JSON.stringify(next.content)).not.toContain(marker);
+
+    if (next.state === 'QAFailed')
+      await run('head.one', d.id, { command: 'overrideQa', reason: SET });
+    await run('ir.one', d.id, { command: 'submit' });
+    const approved = await run('head.one', d.id, { command: 'approve' });
+    expect(approved.state).toBe('Approved');
+    const words = value === 'full' ? 'Full' : 'Partial';
+    let boxes = 0;
+    for (const file of approved.files) {
+      const path = `${BASE}/${d.id}/files/${file.code}${
+        file.vehicleRef === null ? '' : `?vehicle=${encodeURIComponent(file.vehicleRef)}`
+      }`;
+      const bytes = new Uint8Array(
+        (await send('get', 'ir.one', path).responseType('blob').expect(200)).body as Buffer,
+      );
+      for (const [name, entry] of readZipDirectory(bytes)) {
+        const part = new TextDecoder().decode(
+          await readZipEntry(bytes, entry, nodeInflateRaw, 50_000_000),
+        );
+        expect(part, `${file.fileName} ${name}`).not.toContain(marker);
+        if (file.code !== 'client_summary_deck' || !name.startsWith('ppt/slides/slide')) continue;
+        // Each shape of a slide by its name, with its words: the row of the position carries the
+        // override in its box.
+        const shapes = new Map(
+          [...part.matchAll(/<p:sp>.*?name="([^"]+)".*?<\/p:sp>/gs)].map(([shape, named]) => [
+            named,
+            [...(shape ?? '').matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(([, t]) => t).join(''),
+          ]),
+        );
+        for (const [named, text] of shapes) {
+          const row = /^row\.(\d+)\.1$/.exec(named ?? '')?.[1];
+          if (row === undefined || text !== ref || !shapes.has(`row.${row}.7`)) continue;
+          expect(shapes.get(`row.${row}.7`)).toBe(words);
+          boxes += 1;
+        }
+      }
+    }
+    expect(boxes).toBe(1);
   });
 });

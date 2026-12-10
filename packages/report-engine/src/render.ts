@@ -6,13 +6,13 @@ import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
 import { bindTemplate, markStateOf, packageRowRefs } from './bind.js';
 import type { FileContent, FileLock, FileWords, KeptLock, ReviewLock } from './bind.js';
 import { CONTENT_VERSION, templateServing } from './content.js';
-import type { PackageContent } from './content.js';
+import type { LiveOverride, PackageContent } from './content.js';
 import { DeckFitError, bindDeck } from './deck.js';
 import type { DeckPlace } from './deck.js';
 import { PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page.js';
 import type { BrandColors } from './deck-page.js';
 import { DOCX_MEDIA_TYPE, DocumentFitError, bindDocument, documentPlaces } from './document.js';
-import type { QaSnapshot } from './qa.js';
+import type { QaOverrides, QaSnapshot } from './qa.js';
 import { templateContentOf, templateContentVersion } from './template.js';
 import type { ReportTemplate, ReportTemplateFile } from './template.js';
 import { contentVehicles, vehicleContent } from './vehicles.js';
@@ -527,6 +527,24 @@ export function overrideMarksOf(
       marks.set(kind, held === undefined ? [...values] : held.filter((v) => values.includes(v)));
     }
   return Object.fromEntries([...marks].filter(([, values]) => values.length > 0));
+}
+
+/**
+ * What QA-OVR-01 reads of a generation (decision 0031, S24 decision 2), for the API and the
+ * static preview alike: the overrides in force, the marks the files of the new content give, and
+ * each position's company as the new content names it, else as the content before it did, so an
+ * override of a position the generation dropped is still named by its company.
+ */
+export function qaOverridesOf(
+  live: readonly LiveOverride[],
+  content: StoredContent,
+  templates: ReportTemplateFile,
+  before: StoredContent | null,
+): QaOverrides {
+  const companies: Record<string, string> = {};
+  for (const names of [before?.names, content.names])
+    for (const [ref, line] of Object.entries(names?.lines ?? {})) companies[ref] = line.company;
+  return { live, marks: overrideMarksOf(content, templates), companies };
 }
 
 /** A file a package will have, named and typed before any bytes are made: what a list of review copies shows. */
