@@ -246,12 +246,13 @@ function VersionTable({
                   )}
                 </td>
               ),
-              // No Locked mark for the quarter before: the placeholder, with its reason in words.
+              // The prior is the Locked mark of the quarter before alone, so the reason says that
+              // much: an older Locked mark may exist.
               prior:
                 row.priorFairValue === null ? (
                   <td key="prior" className="num is-missing">
                     <span aria-hidden="true">{MISSING}</span>
-                    <span className="pb-cell-sub">No earlier mark</span>
+                    <span className="pb-cell-sub">No Locked mark for the quarter before</span>
                   </td>
                 ) : (
                   <NumCell key="prior">{formatMoneyM(row.priorFairValue)}</NumCell>

@@ -553,7 +553,21 @@ function OutlookCard({ id }: { id: string }): ReactNode {
                   : `Within ${plural(o.horizonMonths, 'month')}`,
             },
             { label: 'Note', value: o.note ?? 'No note' },
-            { label: 'Set by', value: o.setBy ?? 'Not set by anyone yet' },
+            // Nobody has set it only when it carries no time either; a set outlook whose setter
+            // is not recorded shows the placeholder with that reason.
+            {
+              label: 'Set by',
+              value:
+                o.setBy ??
+                (o.setAt === null ? (
+                  'Not set by anyone yet'
+                ) : (
+                  <>
+                    <span aria-hidden="true">{MISSING}</span>
+                    <span className="pb-cell-sub">Not recorded</span>
+                  </>
+                )),
+            },
             { label: 'Set', value: o.setAt === null ? 'Not set yet' : formatDateTime(o.setAt) },
           ]}
         />
