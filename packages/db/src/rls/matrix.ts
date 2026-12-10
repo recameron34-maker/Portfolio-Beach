@@ -228,7 +228,7 @@ export const READ_MATRIX: Record<string, Row> = {
   // approvers alone: six seeded images, the retirement and the two inserts.
   'rpt.disclosure': row(7, 7, 7, 8, 8, 7, 7, 7, 7),
   'rpt.disclosure_history': row(0, 0, 8, 9, 0, 0, 8, 0, 0),
-  // Report overrides (migration 0036, decision 0031 D23 and D24, SEC-5.2, SEC-5.3): read with
+  // Report overrides (migration 0036, decision 0031 D23, SEC-5.2, SEC-5.3): read with
   // their package and no wider. Two on the package of client Alpha that failed QA, one withdrawn
   // and one live, so whoever reads that package reads both. The history reads like the
   // package's: two inserts and the withdrawal.

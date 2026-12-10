@@ -427,7 +427,7 @@ export class PackagesService {
         record: {
           ...packageCommandRecord({
             preparedBy: locked.preparedBy,
-            runs: storedChangeLog.parse(locked.changeLog),
+            changeLog: storedChangeLog.parse(locked.changeLog),
             submittedBy: locked.submittedBy,
           }),
         },

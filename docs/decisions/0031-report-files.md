@@ -183,6 +183,11 @@ As built in S9: Look inside asks the file route for the same bytes Download gets
 - S28: the static preview cites from the session's library through the same `disclosureCiter` and skips, never fakes, an opening package or issue the library refuses. The Disclosures tab writes dates as the app does, names the days no version covers, refuses a long dash in a Draft and says that a retirement is final.
 - Not built: S29 and S30; a check of banned phrases in a Draft's wording (only the long dash is refused); correcting a retirement's last day; and a check, when a version is approved, that it covers every use a later report needs (generation refuses instead).
 
+## As built: Group D close, S24 and S25 (2026-12-10)
+
+- S24, decision 3: an override takes effect at the next generation. The package's change log keeps each override set or withdrawn beside the runs, so one newer than the latest run is known by the log's order, never the clock, and `overrideQa` and `submit` are refused by name (422) until the package is generated again (`docs/18` sections 5 and 19). Set aside: applying an override to the stored content at once, which would change figures nobody generated.
+- S24, decision 4: setting or withdrawing an override prepares the package (SEC-5.6). `packageCommandRecord` names `overriddenBy` beside the generators, so the machine refuses that person's override of the failed checks and approval, and the database's reviewer check of migration 0024 covers them through the same log. Set aside: a list of override authors kept apart from the change log, a second record of the same people.
+
 ## SEC IDs affected
 
 SEC-2.1, SEC-2.2, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-5.6, SEC-8.3, SEC-8.6, SEC-9.1, SEC-9.3, SEC-9.5, SEC-9.6, SEC-10.3, SEC-10.5, SEC-11.1, SEC-11.4, SEC-16.2. The specification's section 4.11 says how each is met.

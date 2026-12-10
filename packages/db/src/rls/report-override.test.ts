@@ -25,7 +25,7 @@ const movePackageA = (state: string): string =>
   `update rpt.package set state = '${state}', reviewer_id = '${APPROVER}', approved_at = now(), content_hash = repeat('a', 64), released_at = now(), released_by = '${APPROVER}' where id = '${ids.packageA}'`;
 
 /**
- * Report overrides (migration 0036, docs/18 section 19, decision 0031 D23 and D24): read with the
+ * Report overrides (migration 0036, docs/18 section 19, decision 0031 D23): read with the
  * package and no wider, set and withdrawn by investor relations entitled to the client in their
  * own name, one live override per package and element, nothing changed but by a withdrawal,
  * nothing written while the package is not Draft or QA failed, a reason for both moves, and no

@@ -208,7 +208,7 @@ export const ids = {
   // approver from the next day, and a Draft of version 2 of classification.
   disclosureBasisGrossV2: 'f1000000-0000-4000-8000-000000000001',
   disclosureClassificationDraft: 'f1000000-0000-4000-8000-000000000002',
-  // Report overrides (migration 0036, docs/18 section 19, decision 0031 D23 and D24). On the
+  // Report overrides (migration 0036, docs/18 section 19, decision 0031 D23). On the
   // package of client Alpha that failed QA, investor relations (A) set the realization of the
   // open position to full and withdrew it, then set it to partial, which is live.
   overrideWithdrawnA: 'f2000000-0000-4000-8000-000000000001',

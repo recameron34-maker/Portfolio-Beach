@@ -13,28 +13,74 @@ const STARTER = '10000000-0000-4000-8000-000000000001';
 const SECOND = '10000000-0000-4000-8000-000000000002';
 const THIRD = '10000000-0000-4000-8000-000000000003';
 const APPROVER = '10000000-0000-4000-8000-000000000004';
+const FOURTH = '10000000-0000-4000-8000-000000000006';
 
 describe('packageCommandRecord: who prepared a package, as the machine reads it', () => {
   it('names whoever started it, everyone who ran a generation once each, and whoever submitted it', () => {
     expect(
       packageCommandRecord({
         preparedBy: STARTER,
-        runs: [{ by: THIRD }, { by: SECOND }, { by: THIRD }],
+        changeLog: [{ by: THIRD }, { by: SECOND }, { by: THIRD }],
         submittedBy: SECOND,
       }),
-    ).toEqual({ preparedBy: STARTER, generatedBy: [SECOND, THIRD], submittedBy: SECOND });
-    // A Draft: nobody generated it and nobody submitted it.
-    expect(packageCommandRecord({ preparedBy: STARTER, runs: [], submittedBy: null })).toEqual({
+    ).toEqual({
       preparedBy: STARTER,
-      generatedBy: [],
-      submittedBy: null,
+      generatedBy: [SECOND, THIRD],
+      overriddenBy: [],
+      submittedBy: SECOND,
+      overriddenSinceGeneration: [],
     });
+    // A Draft: nobody generated it and nobody submitted it.
+    expect(packageCommandRecord({ preparedBy: STARTER, changeLog: [], submittedBy: null })).toEqual(
+      {
+        preparedBy: STARTER,
+        generatedBy: [],
+        overriddenBy: [],
+        submittedBy: null,
+        overriddenSinceGeneration: [],
+      },
+    );
+  });
+
+  it('names everyone who set or withdrew an override, and the elements overridden after the latest generation, by the order of the change log', () => {
+    const one = 'realization:INV-0001';
+    const two = 'realization:INV-0002';
+    const changeLog = [
+      { by: SECOND },
+      { by: THIRD, elementId: one },
+      { by: SECOND },
+      { by: APPROVER, elementId: two },
+      { by: THIRD, elementId: two },
+    ];
+    expect(packageCommandRecord({ preparedBy: STARTER, changeLog, submittedBy: null })).toEqual({
+      preparedBy: STARTER,
+      generatedBy: [SECOND],
+      overriddenBy: [THIRD, APPROVER].sort(),
+      submittedBy: null,
+      overriddenSinceGeneration: [two],
+    });
+    // Generated again, nothing is newer; before any generation, every override is.
+    expect(
+      packageCommandRecord({
+        preparedBy: STARTER,
+        changeLog: [...changeLog, { by: SECOND }],
+        submittedBy: null,
+      }).overriddenSinceGeneration,
+    ).toEqual([]);
+    expect(
+      packageCommandRecord({
+        preparedBy: STARTER,
+        changeLog: changeLog.slice(1, 2),
+        submittedBy: null,
+      }).overriddenSinceGeneration,
+    ).toEqual([one]);
   });
 
   it('gives the machine a record it refuses each of those people on, and nobody else', () => {
+    // FOURTH set an override and the package was generated again since (decision 0031 D23).
     const record = packageCommandRecord({
       preparedBy: STARTER,
-      runs: [{ by: SECOND }],
+      changeLog: [{ by: FOURTH, elementId: 'realization:INV-0001' }, { by: SECOND }],
       submittedBy: THIRD,
     });
     const ok = (state: ReportingPackageState, command: ReportingPackageCommand, actorId: string) =>
@@ -44,13 +90,22 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
         reason: 'Agreed with the client',
         record: { ...record },
       }).ok;
-    expect([STARTER, SECOND, THIRD, APPROVER].map((who) => ok('InReview', 'approve', who))).toEqual(
-      [false, false, false, true],
-    );
+    const people = [STARTER, SECOND, THIRD, FOURTH, APPROVER];
+    expect(people.map((who) => ok('InReview', 'approve', who))).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
     // Nobody has submitted a package whose checks failed: the submitter rule is approve's alone.
-    expect(
-      [STARTER, SECOND, THIRD, APPROVER].map((who) => ok('QAFailed', 'overrideQa', who)),
-    ).toEqual([false, false, true, true]);
+    expect(people.map((who) => ok('QAFailed', 'overrideQa', who))).toEqual([
+      false,
+      false,
+      true,
+      false,
+      true,
+    ]);
   });
 });
 

@@ -167,7 +167,7 @@ export const disclosure = rpt.table('disclosure', {
 
 /**
  * A person's decision on one element of a package that its template lets be overridden
- * (migration 0036, docs/18 section 19, decision 0031 D23 and D24): set and withdrawn by
+ * (migration 0036, docs/18 section 19, decision 0031 D23): set and withdrawn by
  * investor relations entitled to the client while the package is Draft or QA failed, a reason
  * for both. One live override per package and element; the only change a row takes is its
  * withdrawal, and a new override is a new row. Never deleted.

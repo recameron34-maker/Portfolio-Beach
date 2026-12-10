@@ -901,7 +901,7 @@ export const reportPackageCommandRoute = defineSimRoute({
       record: {
         ...packageCommandRecord({
           preparedBy: sim.preparedBy.id,
-          runs: sim.changeLog.map((r) => ({ by: r.by.id })),
+          changeLog: sim.changeLog.map((r) => ({ by: r.by.id })),
           submittedBy: sim.submittedBy,
         }),
       },
