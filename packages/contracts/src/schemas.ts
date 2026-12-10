@@ -1146,6 +1146,22 @@ export const wallList = z.object({
 });
 export type WallList = z.infer<typeof wallList>;
 
+/* ---- Deal stages (docs/18 section 4) ---- */
+
+/** The stages of a deal in pipeline order: Sourced to Closing while live, then Closed or Passed. */
+export const dealStage = z.enum([
+  'Sourced',
+  'Screening',
+  'Prescreen',
+  'Diligence',
+  'IC',
+  'Approved',
+  'Closing',
+  'Closed',
+  'Passed',
+]);
+export type DealStage = z.infer<typeof dealStage>;
+
 /* ---- Weekly report (M12) ---- */
 
 /** A position the weekly report names, by its number (decision 0031 D29). */
@@ -1213,6 +1229,87 @@ export const weeklyReport = z.object({
   calcVersion: z.string(),
 });
 export type WeeklyReport = z.infer<typeof weeklyReport>;
+
+/** A live stage of the pipeline section: its deals, their recorded targets and how many have none. */
+export const weeklyPipelineStage = z.object({
+  stage: dealStage,
+  count: z.number().int().min(0),
+  /** The recorded target commitments added up, one total per currency, by currency. */
+  totals: z.array(z.object({ currency: z.string(), total: decimalString })),
+  /** The deals of the stage with no target commitment recorded: in no total. */
+  unrecorded: z.number().int().min(0),
+});
+
+/** A live deal on the as-of date, on one line. */
+export const weeklyPipelineLine = z.object({
+  opportunityId: uuid,
+  name: z.string(),
+  companyName: z.string(),
+  /** The sponsor's name as the reader read it; "Not visible" for one they may not read. */
+  sponsorName: z.string(),
+  /** The deal type's label, never its code. */
+  dealTypeLabel: z.string(),
+  /** The stage it was in on the as-of date, read from its stage history. */
+  stage: dealStage,
+  /** Null when no target commitment is recorded: the missing placeholder, never a zero. */
+  targetCommitment: decimalString.nullable(),
+  currency: z.string(),
+  stageEnteredOn: isoDate,
+  /** Days from the day it entered its stage to the as-of date. */
+  daysInStage: z.number().int().min(0),
+  /** The days config pipeline.stageAgingDays gives its stage, and whether it has sat there longer. */
+  agingDays: z.number().int().min(0),
+  aging: z.boolean(),
+});
+
+/** A deal that closed or was passed in the days of the section's window. */
+export const weeklyPipelineMove = z.object({
+  opportunityId: uuid,
+  name: z.string(),
+  companyName: z.string(),
+  sponsorName: z.string(),
+  fromStage: dealStage.nullable(),
+  /** The stage it settled in: Closed or Passed. */
+  toStage: dealStage,
+  movedOn: isoDate,
+  /** The pass reason's label; null for a close, and for a pass the deal has moved on from since. */
+  passReason: z.string().nullable(),
+});
+
+/** The pipeline as the reader reads it on the as-of date (decision 0031, As built: S38). */
+export const weeklyPipeline = z.object({
+  /** config reporting.pipelineActivityDays: the moves are those of the days ending on the as-of date. */
+  activityDays: z.number().int().min(0),
+  /** Every live stage, Sourced to Closing, in pipeline order. */
+  stages: z.array(weeklyPipelineStage),
+  /** Every live deal, by stage in pipeline order, then by name. */
+  opportunities: z.array(weeklyPipelineLine),
+  /** The deals closed or passed in the window, by day, then by name. */
+  moves: z.array(weeklyPipelineMove),
+});
+export type WeeklyPipeline = z.infer<typeof weeklyPipeline>;
+
+/** A position held on the as-of date, with its own results as the portfolio grid gives them. */
+export const weeklyScheduleLine = z.object({
+  investmentId: uuid,
+  investmentNumber: z.string(),
+  companyName: z.string(),
+  invested: decimalString.nullable(),
+  distributions: decimalString.nullable(),
+  nav: decimalString.nullable(),
+  grossMoic: decimalString.nullable(),
+  grossIrr: decimalString.nullable(),
+  /** Why the gross IRR is not shown as a figure; the report's footnote names the word shown. */
+  irrFlag,
+});
+
+/** The positions one vehicle holds on the as-of date, by number. */
+export const weeklyScheduleVehicle = z.object({
+  vehicleId: uuid,
+  vehicleName: z.string(),
+  lines: z.array(weeklyScheduleLine),
+});
+export type WeeklyScheduleVehicle = z.infer<typeof weeklyScheduleVehicle>;
 
 /* ---- Kept report files (rpt.report_file, decision 0031 D10 and D29) ---- */
 
