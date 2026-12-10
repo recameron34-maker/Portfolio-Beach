@@ -5,8 +5,10 @@ import {
   buildWeeklyIssueContent,
   buildWeeklyPipeline,
   buildWeeklySchedule,
+  heldOnDate,
   parseWeeklyWords,
   positionsHeld,
+  positionsReadableOf,
   stageOnDate,
   weeklyReportOf,
 } from './weekly.js';
@@ -216,6 +218,59 @@ describe('the content of a weekly issue', () => {
     const before = JSON.stringify(source);
     build(Object.freeze(source));
     expect(JSON.stringify(source)).toBe(before);
+  });
+});
+
+describe('positionsReadableOf: how many of the positions a reader can read an issue holds (decision 0031, D29 as amended)', () => {
+  // The positions a reader's own row-level security returns, by number and the dates held.
+  const held = (ref: string, entryDate = '2024-01-15', exitDate: string | null = null) => ({
+    ref,
+    entryDate,
+    exitDate,
+  });
+  const content = build(report());
+
+  it('is held on a date from the entry date, and up to the day before the exit date', () => {
+    expect(heldOnDate(held('INV-0101', '2025-08-08'), '2025-08-08')).toBe(true);
+    expect(heldOnDate(held('INV-0101', '2025-08-09'), '2025-08-08')).toBe(false);
+    expect(heldOnDate(held('INV-0101', '2024-01-15', '2025-08-09'), '2025-08-08')).toBe(true);
+    expect(heldOnDate(held('INV-0101', '2024-01-15', '2025-08-08'), '2025-08-08')).toBe(false);
+  });
+
+  it('counts the positions the reader reads that are held on the as-of date, and the issue holds its held lines among them', () => {
+    // INV-0101 and INV-0102 are held lines; INV-0104 is a position the issuer could not read.
+    const readable = [held('INV-0101'), held('INV-0102'), held('INV-0104')];
+    expect(positionsReadableOf(content, readable)).toEqual({ held: 2, readable: 3 });
+  });
+
+  it('is all of them for a reader who reads nothing the issue does not hold', () => {
+    expect(positionsReadableOf(content, [held('INV-0102'), held('INV-0101')])).toEqual({
+      held: 2,
+      readable: 2,
+    });
+  });
+
+  it('never counts a position the reader cannot read, nor one not held on the as-of date', () => {
+    const readable = [
+      held('INV-0101'),
+      held('INV-0102'),
+      // Entered after the as-of date, exited before it, and the line a notice names, not held.
+      held('INV-0105', '2025-08-09'),
+      held('INV-0106', '2023-02-01', '2025-07-01'),
+      held('INV-0103', '2023-02-01', '2025-07-31'),
+    ];
+    expect(positionsReadableOf(content, readable)).toEqual({ held: 2, readable: 2 });
+    expect(positionsReadableOf(content, [...readable, held('INV-0104')])).toEqual({
+      held: 2,
+      readable: 3,
+    });
+  });
+
+  it('counts each held line once, even where the positions read now no longer show it held or show it twice', () => {
+    // A held line whose dates were corrected since the issue still counts, and is not counted twice.
+    const readable = [held('INV-0101', '2025-09-01'), held('INV-0102'), held('INV-0102')];
+    expect(positionsReadableOf(content, readable)).toEqual({ held: 2, readable: 2 });
+    expect(positionsReadableOf(content, [])).toEqual({ held: 2, readable: 2 });
   });
 });
 

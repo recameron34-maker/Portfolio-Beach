@@ -242,6 +242,45 @@ export function positionsHeld(content: { lines: readonly { held: boolean }[] }):
   return content.lines.filter((line) => line.held).length;
 }
 
+/** A position as its reader reads it now: its number and the dates it is held between. */
+export interface ReadablePosition {
+  ref: string;
+  /** The entry date, an ISO date. */
+  entryDate: string;
+  /** The exit date, an ISO date, or null while the position is held. */
+  exitDate: string | null;
+}
+
+/**
+ * Whether a position is held on a date: entered on or before it, and not exited by then. The
+ * API's `heldOn` reads the same in SQL, so a reader's count and the report's lines agree.
+ */
+export function heldOnDate(
+  position: Pick<ReadablePosition, 'entryDate' | 'exitDate'>,
+  asOf: string,
+): boolean {
+  return position.entryDate <= asOf && (position.exitDate === null || position.exitDate > asOf);
+}
+
+/**
+ * How many positions an issue holds, and of how many its reader can read on its as-of date:
+ * counted when they read it, from the positions their own row-level security returns, never
+ * from a count kept with the issue (decision 0031, D29 as amended; SEC-5.3). A reader reads
+ * every position an issue holds, so its held lines are among them, counted once each even
+ * where a position's dates were corrected since; a position they cannot read is never passed
+ * in, so it is never counted. The API and the preview both count with this one rule.
+ */
+export function positionsReadableOf(
+  content: { lines: readonly { ref: string; held: boolean }[]; report: { asOf: string } },
+  readable: readonly ReadablePosition[],
+): { held: number; readable: number } {
+  const refs = new Set(content.lines.filter((line) => line.held).map((line) => line.ref));
+  const held = refs.size;
+  for (const position of readable)
+    if (heldOnDate(position, content.report.asOf)) refs.add(position.ref);
+  return { held, readable: refs.size };
+}
+
 /* ---- The pipeline section (decision 0031, As built: S38) ---- */
 
 /** A move of a deal's stage as its history records it, on the day (UTC) it was made. */
