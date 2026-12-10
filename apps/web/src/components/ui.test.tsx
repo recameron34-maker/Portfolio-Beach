@@ -552,6 +552,13 @@ describe('tab row on a phone', () => {
       /\.pb-tabs\[data-more-before\]::before \{\s*content: '\\2039';\s*content: '\\2039' \/ '';\s*left: 0;/,
     );
     expect(css).toMatch(/\.pb-tabs\[data-more-after\]::after \{\s*right: 0;/);
+    // The chevron is sized from the type scale, as every text in the app is: no raw size.
+    const chevron =
+      /\.pb-tabs\[data-more-before\]::before,\s*\.pb-tabs\[data-more-after\]::after \{([^}]*)\}/.exec(
+        css,
+      )?.[1] ?? '';
+    expect(chevron).toMatch(/font-size: var\(--pb-text-title\);/);
+    expect(css).not.toMatch(/font-size:\s*\d/);
   });
 
   it('marks nothing on a wide screen, where the tabs wrap', () => {

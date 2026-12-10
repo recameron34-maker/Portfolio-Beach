@@ -2261,12 +2261,18 @@ p:last-child {
 .pb-grid[data-more-after] .ag-grid-viewport {
   mask-image: linear-gradient(to left, transparent, var(--pb-text) var(--pb-space-6));
 }
-/* A phone wraps the company name (Portfolio.tsx): its lines keep the text's own leading, and a
-   one-line name keeps the row's height. */
+/* A phone wraps the company name (Portfolio.tsx), and the grid sizes a wrapped row to its cell:
+   the lines, the padding around them and the cell's 1px borders. The padding is what the density's
+   row height leaves around one line, so a one-line name keeps the row at 36px, or 30px in Compact
+   rows, and each further line adds its own leading. It pads the value, not the cell: the grid
+   measures a cell again only when the box around the value changes size, as it then does when the
+   density changes. */
 .pb-grid .ag-cell-wrap-text {
-  padding-block: var(--pb-space-2);
   line-height: var(--pb-text-md-lh);
   word-break: normal;
+}
+.pb-grid .ag-cell-wrap-text .ag-cell-value {
+  padding-block: calc((var(--ag-row-height) - var(--pb-text-md-lh)) / 2 - 1px);
 }
 /* The grid's controls in one row over it: search, deal type, active only, then on the right the
    count, the row density and the export. Previous and Next sit under the grid, right-aligned, and
@@ -2969,7 +2975,7 @@ p:last-child {
     height: 36px;
     padding-inline: var(--pb-space-1);
     color: var(--pb-muted-strong);
-    font-size: 20px;
+    font-size: var(--pb-text-title);
     line-height: 1;
     pointer-events: none;
   }
@@ -3125,9 +3131,8 @@ p:last-child {
     content: none;
   }
 }
-/* A narrow phone: tabs a little closer, so a row of four (Reporting's) fits without scrolling. The
-   row still starts on the page's edge, and the current tab's rule spans its words. */
-/* On the narrowest phones a tab keeps 8px each side, so a row of four (Reporting) fits whole. */
+/* A narrow phone: a tab keeps 8px each side, so a row of four (Reporting's) fits without
+   scrolling. The row still starts on the page's edge, and the current tab's rule spans its words. */
 @media (max-width: 420px) {
   .pb-tabs {
     --pb-tab-pad: var(--pb-space-2);
