@@ -1,5 +1,14 @@
 export { QA_RULES, STALE_FOOTNOTE, moversKey, qaPassed, rankMovers, runReportQa } from './qa.js';
-export type { MoverLine, QaFinding, QaLine, QaRule, QaSettings, QaSnapshot } from './qa.js';
+export type {
+  LineRealization,
+  MoverLine,
+  QaFinding,
+  QaLine,
+  QaOverrides,
+  QaRule,
+  QaSettings,
+  QaSnapshot,
+} from './qa.js';
 export {
   WEEKLY_CONTENT_VERSION,
   WEEKLY_NOTE_CODES,
@@ -43,8 +52,10 @@ export {
 } from './content.js';
 export type {
   ContentSettings,
+  LiveOverride,
   NoteCitation,
   PackageContent,
+  PackageLine,
   PackageNoteCiter,
   PackageNoteCode,
 } from './content.js';
@@ -100,10 +111,13 @@ export {
   HELD_WORDS,
   LABEL_WORDS,
   MARK_WORDS,
+  REALIZATION_WORDS,
   REVIEW_COPY_WORDS,
   codeWords,
+  isRealization,
   listCodeWords,
 } from './words.js';
+export type { Realization } from './words.js';
 export { PDF_MEDIA_TYPE, PDF_PAGE, PDF_PLACES, pdfFigure } from './pdf-page.js';
 export { pdfGeometry, pdfSections } from './pdf-geometry.js';
 export type { PdfGeometry, PdfSectionGeometry, PdfSectionRuns, PlacedRun } from './pdf-geometry.js';

@@ -65,8 +65,9 @@ export class FileNotWritableError extends Error {
 }
 
 /**
- * A package's content as it is stored: of version 3, of version 2 (whose notes carry no version
- * of the library), or of version 1 with none of the four below.
+ * A package's content as it is stored: of version 4, of version 3 (whose lines carry no
+ * realization), of version 2 (whose notes carry no version of the library either), or of
+ * version 1 with none of the four below.
  */
 export interface StoredContent extends QaSnapshot {
   contentVersion?: number | undefined;
@@ -137,11 +138,12 @@ export function renderSettingsOf(definitions: unknown, brand: unknown): PackageR
 }
 
 /**
- * The versions a file is made from: this engine's, and version 2, whose notes differ only in
- * carrying no version of the library. A file reads a note by its code and its sentence alone,
- * so a content of either gives the same bytes.
+ * The versions a file is made from: this engine's, version 3, whose lines carry no realization,
+ * and version 2, whose notes carry no version of the library either. A file reads a note by its
+ * code and its sentence alone, and no template prints the realization yet, so a content of any
+ * of them gives the same bytes.
  */
-const RENDERED_VERSIONS: readonly number[] = [2, CONTENT_VERSION];
+const RENDERED_VERSIONS: readonly number[] = [2, 3, CONTENT_VERSION];
 
 /** Content a file can be made from, or null for content stored before names and notes. */
 function fileContentOf(content: StoredContent): FileContent | null {

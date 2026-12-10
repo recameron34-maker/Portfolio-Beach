@@ -182,7 +182,7 @@ describe('a reporting package page', () => {
       within(screen.getByRole('table', { name: 'Who moved the package' })).getByRole('row', {
         name: /Checks/,
       }),
-    ).toHaveTextContent('1 of 26 failed');
+    ).toHaveTextContent('1 of 27 failed');
     expect(document.body.textContent).not.toMatch(IDENTIFIER);
   });
 
@@ -474,20 +474,20 @@ describe('the cards of a reporting package', () => {
       ],
     ]);
     expect(within(checks).getByText('Failed')).toHaveClass('pb-badge-bad');
-    const toggle = screen.getByRole('button', { name: 'Show the 25 checks that passed' });
+    const toggle = screen.getByRole('button', { name: 'Show the 26 checks that passed' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     // A quiet toggle whose chevron turns when the rows are shown.
     expect(toggle.querySelector('.pb-pkg-toggle-chevron')).not.toBeNull();
     await userEvent.click(toggle);
     const rows = cellsOf('Checks');
-    expect(rows).toHaveLength(26);
+    expect(rows).toHaveLength(27);
     // Only the rows the reader asked for carry the class that fades them in.
     const bodyRows = within(screen.getByRole('table', { name: 'Checks' }))
       .getAllByRole('row')
       .slice(1);
     expect(bodyRows.map((tr) => tr.classList.contains('pb-pkg-passed'))).toEqual([
       false,
-      ...Array<boolean>(25).fill(true),
+      ...Array<boolean>(26).fill(true),
     ]);
     // The failed check stays first; every other row passed.
     expect(rows[0]![0]).toBe('Failed');
@@ -550,7 +550,7 @@ describe('the cards of a reporting package', () => {
   it('shows the figures of the three lines to the cent where a check compares them', async () => {
     open(generatedDetailFixture());
     await screen.findByTestId('package-checks');
-    await showPassed(25);
+    await showPassed(26);
     // Line 1: 12,450,950.25 - 11,900,000.00 - 300,000.00 + 0.00 = 250,950.25.
     expect(checkRow('NAV roll-forward', 'INV-0001').slice(3, 5)).toEqual([
       '$12,450,950.25',
@@ -694,7 +694,7 @@ describe('the cards of a reporting package', () => {
       expect(number, table).toHaveClass('pb-key', 'pb-nowrap');
       expect(header.querySelectorAll('.pb-key'), table).toHaveLength(1);
     }
-    await showPassed(25);
+    await showPassed(26);
     expect(checkRow('NAV roll-forward', 'INV-0001 Meridian Data Partners')[0]).toBe('Passed');
     expect(checkRow('Movers list', 'Whole package')[3]).toBe(
       'INV-0001 Meridian Data Partners, INV-0002',
@@ -766,11 +766,11 @@ describe('the cards of a reporting package', () => {
     const content = packageContentFixture({ status: 'preliminary' });
     open(generatedDetailFixture({ label: 'preliminary' }, content));
     await screen.findByTestId('package-checks');
-    expect(screen.getByTestId('package-checks-passed')).toHaveTextContent('All 26 checks passed.');
+    expect(screen.getByTestId('package-checks-passed')).toHaveTextContent('All 27 checks passed.');
     expect(screen.queryByRole('table', { name: 'Checks' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('package-override')).not.toBeInTheDocument();
-    await showPassed(26);
-    expect(cellsOf('Checks')).toHaveLength(26);
+    await showPassed(27);
+    expect(cellsOf('Checks')).toHaveLength(27);
   });
 
   it('shows the hash of the content in full once the package is approved, and not before', async () => {
@@ -883,8 +883,8 @@ describe('the cards of a reporting package', () => {
       ['INV-0002', 'A late distribution was booked to the prior quarter.'],
     ]);
     // An explained difference passes its tie-out: last released against this begin NAV, to the cent.
-    // With a release to tie to, each line has its own tie-out, so the run has 28 checks.
-    await showPassed(27);
+    // With a release to tie to, each line has its own tie-out, so the run has 29 checks.
+    await showPassed(28);
     expect(checkRow('Ties to the last released package', 'INV-0001').slice(3, 5)).toEqual([
       '$11,500,000.00',
       '$11,900,000.00',
@@ -910,8 +910,8 @@ describe('the cards of a reporting package', () => {
         .map((th) => th.textContent),
     ).toEqual(['Run', 'When', 'By', 'Positions', 'Checks', 'Failed']);
     expect(cellsOf('Change log')).toEqual([
-      ['Run 2', 'Aug 16, 2025 08:00:00 UTC', 'Avery Mbeki', '3', '26', '1'],
-      ['Run 1', 'Aug 15, 2025 10:12:00 UTC', 'Imogen Tavares', '3', '26', '1'],
+      ['Run 2', 'Aug 16, 2025 08:00:00 UTC', 'Avery Mbeki', '3', '27', '1'],
+      ['Run 1', 'Aug 15, 2025 10:12:00 UTC', 'Imogen Tavares', '3', '27', '1'],
     ]);
     // The figures are the reading of whoever ran the latest generation.
     expect(screen.getByTestId('package-positions-note')).toHaveTextContent(

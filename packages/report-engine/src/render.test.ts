@@ -108,7 +108,7 @@ describe('the file of a package', () => {
     expect(two.length).toBeGreaterThan(1);
     expect(two).toEqual(listed(FIXED_CONTENT));
     // A version this engine never wrote is not read.
-    expect(refusal({ ...FIXED_CONTENT, contentVersion: 4 })).toBe('content_before_files');
+    expect(refusal({ ...FIXED_CONTENT, contentVersion: 5 })).toBe('content_before_files');
   });
 
   it('geometry snapshot: the layout read back equals the snapshot of version 1', async () => {

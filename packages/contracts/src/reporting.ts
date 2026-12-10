@@ -52,6 +52,16 @@ export const reportPackageLine = z.object({
   endNavMarkDate: s.isoDate.nullable(),
   recordedQuarterStartNav: s.decimalString.nullable(),
   latestFigureDate: s.isoDate.nullable(),
+  /**
+   * From content version 4 (decision 0031, D23): the realization the line shows, the override
+   * in force at generation or else the outlook on record then, by its value and where it came
+   * from; null when neither was. Never an override's reason. A line of an earlier version has none.
+   */
+  realization: z
+    .object({ value: s.realizationOutlookCode, source: z.enum(['record', 'override']) })
+    .strict()
+    .nullable()
+    .optional(),
 });
 export type ReportPackageLine = z.infer<typeof reportPackageLine>;
 
@@ -83,10 +93,11 @@ const reportPackageContentFields = z.object({
    * From version 2 (decision 0031, D5) the content carries every word a file prints, written at
    * generation and never read from a live record after: the names below and the sentences of
    * the notes the package cites. Version 3 (Group E) adds to each note the version of the
-   * disclosure library it was cited at. Content stored before version 2 has none of the three
-   * and is version 1 (contentVersionOf); each is read as it is, never rewritten.
+   * disclosure library it was cited at, and version 4 (S24) to each line its realization.
+   * Content stored before version 2 has none of the three and is version 1 (contentVersionOf);
+   * each is read as it is, never rewritten.
    */
-  contentVersion: z.union([z.literal(2), z.literal(3)]).optional(),
+  contentVersion: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
   names: z
     .object({
       client: z.string(),
@@ -98,8 +109,8 @@ const reportPackageContentFields = z.object({
     })
     .optional(),
   /**
-   * One sentence per code; the stale footnote's keeps its mark date placeholder. On version 3
-   * each names the version of the library it was cited at; on version 2 none does.
+   * One sentence per code; the stale footnote's keeps its mark date placeholder. From version 3
+   * on each names the version of the library it was cited at; on version 2 none does.
    */
   notes: z
     .array(
@@ -114,23 +125,40 @@ const reportPackageContentFields = z.object({
   template: z.object({ code: z.string(), version: z.number().int() }).nullable().optional(),
 });
 
-/** The snapshot a package shows (QaSnapshot of @pb/report-engine), stored on the package. */
+/**
+ * The snapshot a package shows (QaSnapshot of @pb/report-engine), stored on the package. A note
+ * names the version of the library it was cited at from content version 3 on, and a line its
+ * realization from version 4 on; content of an earlier version carries neither.
+ */
 export const reportPackageContent = reportPackageContentFields.superRefine((content, ctx) => {
-  const cited = content.contentVersion === 3;
+  const version = content.contentVersion ?? 1;
+  const cited = version >= 3;
   for (const [i, note] of (content.notes ?? []).entries())
     if ((note.version !== undefined) !== cited)
       ctx.addIssue({
         code: 'custom',
         path: ['notes', i, 'version'],
         message: cited
-          ? 'A note of content version 3 names the version of the library it was cited at'
-          : 'Only a note of content version 3 names a version of the library',
+          ? 'A note of content version 3 or later names the version of the library it was cited at'
+          : 'Only a note of content version 3 or later names a version of the library',
+      });
+  const realized = version >= 4;
+  for (const [i, line] of content.lines.entries())
+    if ((line.realization !== undefined) !== realized)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['lines', i, 'realization'],
+        message: realized
+          ? 'A line of content version 4 records its realization, or null for none'
+          : 'Only a line of content version 4 records a realization',
       });
 });
 export type ReportPackageContent = z.infer<typeof reportPackageContent>;
 
 /** The version of a stored content: 1 when it names none (content from before names and notes). */
-export function contentVersionOf(content: Pick<ReportPackageContent, 'contentVersion'>): 1 | 2 | 3 {
+export function contentVersionOf(
+  content: Pick<ReportPackageContent, 'contentVersion'>,
+): 1 | 2 | 3 | 4 {
   return content.contentVersion ?? 1;
 }
 

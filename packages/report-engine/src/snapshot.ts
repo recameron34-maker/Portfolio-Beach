@@ -14,6 +14,7 @@ import {
 import type { Decimal, TypedCashFlow } from '@pb/calc';
 import { STALE_FOOTNOTE, rankMovers } from './qa.js';
 import type { QaLine, QaSnapshot } from './qa.js';
+import type { Realization } from './words.js';
 
 /*
  * The package snapshot (docs/08 section 7): the lines of a reporting package for one quarter,
@@ -77,6 +78,12 @@ export interface PositionSource {
   valuations: readonly { periodEnd: string; state: string; fairValue: string }[];
   /** Its approved cash flows, each with the stored flow type (the taxonomy code). */
   flows: readonly { date: string; flowType: string; amount: string }[];
+  /**
+   * Its realization outlook on record at generation (`mon.realization_outlook`), read under the
+   * preparer's rights as the rest is; null or absent when none is on record. The snapshot's
+   * figures never read it; buildPackageContent writes it into the line (decision 0031, D23).
+   */
+  outlook?: Realization | null | undefined;
 }
 
 /**

@@ -104,7 +104,7 @@ const entered = stored('INV-N', {
 });
 
 describe('buildPackageContent', () => {
-  it("writes contentVersion 3, the client's name, each line's company, vehicle and sponsor, and the code, version and sentence of every note the package cites", () => {
+  it("writes contentVersion 4, the client's name, each line's company, vehicle and sponsor, and the code, version and sentence of every note the package cites", () => {
     const from = source({
       positions: [stored('INV-A'), stale, entered],
       commitments: [
@@ -114,8 +114,8 @@ describe('buildPackageContent', () => {
     });
     const content = buildPackageContent(from, SETTINGS);
 
-    expect(CONTENT_VERSION).toBe(3);
-    expect(content.contentVersion).toBe(3);
+    expect(CONTENT_VERSION).toBe(4);
+    expect(content.contentVersion).toBe(4);
     expect(content.names).toEqual({
       client: 'Client Alpha Pension',
       lines: {
@@ -158,9 +158,46 @@ describe('buildPackageContent', () => {
       names: _names,
       notes: _notes,
       template: _template,
+      lines,
       ...snapshot
     } = buildPackageContent(from, SETTINGS);
-    expect(snapshot).toEqual(buildPackageSnapshot(snapshotRequestOf(from)));
+    // Each line gains its realization (version 4), and nothing else of it changes.
+    const bare = lines.map(({ realization: _realization, ...line }) => line);
+    expect({ ...snapshot, lines: bare }).toEqual(buildPackageSnapshot(snapshotRequestOf(from)));
+  });
+
+  it("records each line's realization: the override in force on its element, else the outlook on record at generation, else none, and never an override's reason", () => {
+    const REASON = 'MARKER-OVERRIDE-REASON-4R';
+    const from = source({
+      positions: [stored('INV-A', { outlook: 'partial' }), { ...stale, outlook: 'none' }, entered],
+      commitments: [
+        { vehicleRef: 'VEH-1', ownershipPct: '0.25' },
+        { vehicleRef: 'VEH-2', ownershipPct: '0.1' },
+      ],
+    });
+    // As the record holds an override, reason and all; generation reads its element and value.
+    const overrides = [
+      { elementId: 'realization:INV-S', value: 'full', reason: REASON, setBy: 'MARKER-PERSON' },
+      // A position this generation does not hold: no line takes it (QA-OVR-01 fails it).
+      { elementId: 'realization:INV-GONE', value: 'partial', reason: REASON },
+    ];
+    const content = buildPackageContent(from, { ...SETTINGS, overrides });
+    expect(content.lines.map((line) => [line.ref, line.realization])).toEqual([
+      ['INV-A', { value: 'partial', source: 'record' }],
+      // Entered in the quarter with no outlook on record: none, which a file prints as missing.
+      ['INV-N', null],
+      ['INV-S', { value: 'full', source: 'override' }],
+    ]);
+    const stored_ = JSON.stringify(content);
+    expect(stored_).not.toContain(REASON);
+    expect(stored_).not.toContain('MARKER-PERSON');
+    expect(stored_).not.toContain('INV-GONE');
+    // With no override in force the outlook on record stands, an outlook of none included.
+    expect(buildPackageContent(from, SETTINGS).lines.map((line) => line.realization)).toEqual([
+      { value: 'partial', source: 'record' },
+      null,
+      { value: 'none', source: 'record' },
+    ]);
   });
 
   it('generation takes the Approved version in effect at the period end, for the codes the package cites alone', () => {

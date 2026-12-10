@@ -569,9 +569,10 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
       basis: 'gross',
     });
     expect(content).toEqual(fromDataset);
-    // Version 3 (decision 0031, D5 and D7, and Group E): the client and every line by name, as
-    // the record names them, and each note the package cites as the library cites it.
-    expect(content.contentVersion).toBe(3);
+    // Version 4 (decision 0031, D5 and D7, Group E and S24): the client and every line by name,
+    // as the record names them, each note the package cites as the library cites it, and each
+    // line's realization.
+    expect(content.contentVersion).toBe(4);
     // The template its file is made from, chosen at generation as the API chooses it (D6).
     expect(content.template).toEqual({ code: 'client_quarterly_workbook', version: 1 });
     expect(content.names?.client).toBe(clientNameOf(clientA));
@@ -2382,7 +2383,7 @@ describe('reporting packages in the preview: a package sent back (decision 0031,
     const sim = state.reportPackages.get(draft.id);
     if (sim === undefined || sim.content === null) throw new Error('no content');
     const { contentVersion: _v, names: _n, notes: _o, template: _t, ...old } = sim.content;
-    sim.content = old;
+    sim.content = { ...old, lines: old.lines.map(({ realization: _r, ...line }) => line) };
     const read = async () => detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`));
     expect((await read()).fileRefusal).toBe('content_before_files');
     // Back in Draft the content is kept, but the next generation builds it anew.
@@ -2658,11 +2659,11 @@ describe('reporting packages in the preview: the review copy (decision 0031, D19
 });
 
 describe('reporting packages in the preview: the package the demo opens on', () => {
-  it("the opening package's case passes the ten rules on the seeded book", () => {
+  it("the opening package's case passes the eleven rules on the seeded book", () => {
     const { client, content, findings } = openingCase();
     // Named, so a change to the seed that moves the choice fails here (docs/14 section 14).
     expect(client.name).toBe('Client Alpha Pension');
-    expect(QA_RULES).toHaveLength(10);
+    expect(QA_RULES).toHaveLength(11);
     expect(findings.length).toBeGreaterThan(0);
     expect(findings.filter((f) => !f.passed)).toEqual([]);
     expect(findings.filter((f) => !QA_RULES.includes(f.rule))).toEqual([]);

@@ -376,7 +376,7 @@ describe('the content of a package: read by version', () => {
     const content = reportPackageContent.parse(named);
     expect(content).toEqual(named);
     expect(contentVersionOf(content)).toBe(2);
-    expect(reportPackageContent.safeParse({ ...named, contentVersion: 4 }).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 5 }).success).toBe(false);
     expect(reportPackageContent.safeParse({ ...named, contentVersion: 1 }).success).toBe(false);
     const { sponsor: _sponsor, ...unnamed } = named.names.lines['INV-0007'];
     expect(
@@ -413,6 +413,41 @@ describe('the content of a package: read by version', () => {
     const [note] = reportPackageContent.parse(named).notes ?? [];
     expect(note).toEqual(named.notes[0]);
     expect(note !== undefined && 'version' in note).toBe(false);
+  });
+
+  it('content of version 4 records the realization of each line, its value and its source, and no earlier version does', () => {
+    const cited = {
+      ...named,
+      contentVersion: 3,
+      notes: [{ code: 'stale_valuation', version: 1, text: 'Carried at the mark of {markDate}.' }],
+    };
+    const realized = (realization: unknown) => ({
+      ...cited,
+      contentVersion: 4,
+      lines: cited.lines.map((line) => ({ ...line, realization })),
+    });
+    const override = { value: 'partial', source: 'override' };
+    const content = reportPackageContent.parse(realized(override));
+    expect(content).toEqual(realized(override));
+    expect(contentVersionOf(content)).toBe(4);
+    // None on record is said as such, and is never left out.
+    expect(reportPackageContent.parse(realized(null)).lines[0]?.realization).toBeNull();
+    expect(reportPackageContent.safeParse({ ...cited, contentVersion: 4 }).success).toBe(false);
+    // A value from the closed list, from the record or an override, and nothing else beside them.
+    for (const wrong of [
+      { value: 'most', source: 'record' },
+      { value: 'full', source: 'guess' },
+      { ...override, reason: 'The sponsor said so.' },
+    ])
+      expect(reportPackageContent.safeParse(realized(wrong)).success).toBe(false);
+    // A line of an earlier version never carries one.
+    const early = { ...cited, lines: cited.lines.map((line) => ({ ...line, realization: null })) };
+    expect(reportPackageContent.safeParse(early).success).toBe(false);
+    // The realization is part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    expect(text(realized({ value: 'full', source: 'override' }))).not.toBe(
+      text(realized(override)),
+    );
   });
 
   it('the canonical text, which the content hash is taken over, changes when a name or the sentence of a note changes', () => {

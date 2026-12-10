@@ -24,6 +24,23 @@ export const MARK_WORDS: Readonly<Record<'current' | 'carried' | 'none', string>
 export type MarkState = keyof typeof MARK_WORDS;
 
 /**
+ * A position's realization outlook, as a page and a file say it (the labels of the
+ * realization_outlook list, docs/03): what the box on a summary deck's position status shows,
+ * whether the outlook is on record or an override set it (decision 0031, D23).
+ */
+export const REALIZATION_WORDS: Readonly<Record<'none' | 'partial' | 'full', string>> = {
+  none: 'None expected',
+  partial: 'Partial',
+  full: 'Full',
+};
+export type Realization = keyof typeof REALIZATION_WORDS;
+
+/** Whether a stored value is a realization outlook of the closed list. */
+export function isRealization(value: string): value is Realization {
+  return Object.hasOwn(REALIZATION_WORDS, value);
+}
+
+/**
  * What a review copy says in the fixed place where a kept file carries the content hash
  * (decision 0031, D19): the file is the package as it stands, and no approval stands behind it.
  */

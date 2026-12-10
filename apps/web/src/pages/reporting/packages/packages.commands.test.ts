@@ -154,14 +154,14 @@ describe('the override of the failed checks', () => {
 describe('the result of a command in words', () => {
   it('says what a generation found and where the package stands', () => {
     expect(commandResultWords('generate', generatedDetailFixture())).toBe(
-      'Client Alpha Pension, Q2 2025, gross, version 1 is now QA failed: 1 of 26 checks failed in run 1',
+      'Client Alpha Pension, Q2 2025, gross, version 1 is now QA failed: 1 of 27 checks failed in run 1',
     );
     const passed = generatedDetailFixture(
       { label: 'preliminary' },
       packageContentFixture({ status: 'preliminary' }),
     );
     expect(commandResultWords('regenerate', { ...passed, qa: { ...passed.qa, runNo: 2 } })).toBe(
-      'Client Alpha Pension, Q2 2025, gross, version 1 is now QA passed: all 26 checks passed in run 2',
+      'Client Alpha Pension, Q2 2025, gross, version 1 is now QA passed: all 27 checks passed in run 2',
     );
   });
 

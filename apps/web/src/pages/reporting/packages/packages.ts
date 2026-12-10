@@ -28,8 +28,10 @@ import type {
 import {
   BASIS_WORDS,
   contentVehicles,
+  isRealization,
   LABEL_WORDS,
   MARK_DATE_PLACEHOLDER,
+  REALIZATION_WORDS,
   REVIEW_COPY_WORDS,
   STALE_FOOTNOTE,
 } from '@pb/report-engine';
@@ -130,8 +132,8 @@ export function positionWords(ref: string, names: PositionNames = NO_NAMES): str
 
 /* ---- Checks ---- */
 
-/** How a check's expected and found values are said: dollars to the cent, a date, a label or positions. */
-export type ValueKind = 'money' | 'date' | 'label' | 'positions' | 'text';
+/** How a check's expected and found values are said: dollars to the cent, a date, a label, positions or a realization. */
+export type ValueKind = 'money' | 'date' | 'label' | 'positions' | 'realization' | 'text';
 
 export interface RuleWords {
   name: string;
@@ -150,6 +152,7 @@ export const RULE_WORDS: Readonly<Record<QaRule, RuleWords>> = {
   'QA-MOV-01': { name: 'Movers list', kind: 'positions' },
   'QA-LBL-01': { name: 'Preliminary or final, gross or net', kind: 'label' },
   'QA-CLI-01': { name: 'Client share of NAV', kind: 'money' },
+  'QA-OVR-01': { name: 'Overrides shown in the files', kind: 'realization' },
 };
 
 /** A rule the engine added after this page was written: named as a check, its values shown as sent. */
@@ -217,6 +220,8 @@ export function findingValue(
       const refs = positionsOf(value);
       return refs.length === 0 ? 'None' : refs.map((ref) => positionWords(ref, names)).join(', ');
     }
+    case 'realization':
+      return isRealization(value) ? REALIZATION_WORDS[value] : value;
     case 'text':
       return value;
   }

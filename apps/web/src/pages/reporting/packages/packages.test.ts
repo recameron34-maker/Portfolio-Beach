@@ -81,6 +81,7 @@ describe('the words for a check', () => {
       'Movers list',
       'Preliminary or final, gross or net',
       'Client share of NAV',
+      'Overrides shown in the files',
     ]);
     const names = QA_RULES.map((rule) => RULE_WORDS[rule].name);
     expect(new Set(names).size).toBe(names.length);
@@ -110,6 +111,10 @@ describe('the words for a check', () => {
     expect(findingValue('QA-LBL-01', 'final')).toBe('Final');
     expect(findingValue('QA-LBL-01', 'gross')).toBe('Gross');
     expect(findingValue('QA-LBL-01', 'net')).toBe('Net');
+    // A realization as its box says it.
+    expect(findingValue('QA-OVR-01', 'none')).toBe('None expected');
+    expect(findingValue('QA-OVR-01', 'partial')).toBe('Partial');
+    expect(findingValue('QA-OVR-01', 'full')).toBe('Full');
   });
 
   it('lists the movers by position, in the order the check gives, and says when there are none', () => {
