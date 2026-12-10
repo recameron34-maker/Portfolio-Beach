@@ -36,11 +36,10 @@ import {
   lintTemplates,
   listedFileOrder,
   packageFilesRenderer,
-  parseBrandColors,
-  parseFileMaxBytes,
   parsePackageNotes,
   plannedPackageFiles,
   qaPassed,
+  renderSettingsOf,
   reviewLockOf,
   runReportQa,
 } from '@pb/report-engine';
@@ -194,21 +193,13 @@ export function previewReportTemplates(): ReportTemplateFile {
 
 let renderCache: PackageRenderSettings | null = null;
 /**
- * What the API reads at start to render a file (apps/api/src/composition.ts): the size limit of
- * `reporting.fileMaxBytes`, and the missing-value placeholder and the colours of
- * config/brand.json. A missing or malformed key throws, naming it; no default stands in for it.
+ * What the API reads at start to render a file (apps/api/src/composition.ts), read by the same
+ * `renderSettingsOf`: the size limit of `reporting.fileMaxBytes`, and the missing-value
+ * placeholder and the colours of config/brand.json. A missing or malformed key throws, naming
+ * it; no default stands in for it.
  */
 export function previewRenderSettings(): PackageRenderSettings {
-  if (renderCache === null) {
-    const maxBytes = parseFileMaxBytes(
-      (definitions as { reporting?: { fileMaxBytes?: unknown } }).reporting?.fileMaxBytes,
-    );
-    const missing: unknown = (brand as { missingValue?: unknown }).missingValue;
-    if (typeof missing !== 'string' || missing.trim() === '')
-      throw new Error('config/brand.json: missingValue is missing or empty');
-    const colors = parseBrandColors((brand as { colors?: unknown }).colors);
-    renderCache = { maxBytes, missing, brand: colors };
-  }
+  renderCache ??= renderSettingsOf(definitions, brand);
   return renderCache;
 }
 

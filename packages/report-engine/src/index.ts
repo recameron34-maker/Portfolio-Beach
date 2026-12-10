@@ -105,6 +105,7 @@ export {
   packageFilesRenderer,
   parseFileMaxBytes,
   plannedPackageFiles,
+  renderSettingsOf,
   reviewLockOf,
 } from './render.js';
 export type {

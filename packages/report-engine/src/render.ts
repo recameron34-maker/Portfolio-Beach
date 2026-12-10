@@ -9,7 +9,7 @@ import { CONTENT_VERSION } from './content.js';
 import type { PackageContent } from './content.js';
 import { DeckFitError, bindDeck } from './deck.js';
 import type { DeckPlace } from './deck.js';
-import { PPTX_MEDIA_TYPE } from './deck-page.js';
+import { PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page.js';
 import type { BrandColors } from './deck-page.js';
 import { DOCX_MEDIA_TYPE, DocumentFitError, bindDocument, documentPlaces } from './document.js';
 import type { QaSnapshot } from './qa.js';
@@ -109,6 +109,28 @@ export function parseFileMaxBytes(value: unknown): number {
       `config/definitions.json: ${MAX_BYTES_KEY} is missing or not a whole number above zero`,
     );
   return value;
+}
+
+/** A key of a parsed config block, or undefined when the holder is not a block. */
+const keyOf = (holder: unknown, key: string): unknown =>
+  typeof holder === 'object' && holder !== null
+    ? (holder as Record<string, unknown>)[key]
+    : undefined;
+
+/**
+ * What a renderer is made with, read from config and never from a package: the size limit
+ * (`reporting.fileMaxBytes` of definitions.json), the missing-value placeholder (`missingValue`
+ * of brand.json, the one home of that character, docs/06) and the brand's colours (`colors` of
+ * brand.json). The API, the static preview and the runbook that verifies kept files all read
+ * them here, so a file is made again with the settings it was made with. Throws naming the key,
+ * and no default stands in for one (rule 9).
+ */
+export function renderSettingsOf(definitions: unknown, brand: unknown): PackageRenderSettings {
+  const maxBytes = parseFileMaxBytes(keyOf(keyOf(definitions, 'reporting'), 'fileMaxBytes'));
+  const missing = keyOf(brand, 'missingValue');
+  if (typeof missing !== 'string' || missing.trim() === '')
+    throw new Error('config/brand.json: missingValue is missing or empty');
+  return { maxBytes, missing, brand: parseBrandColors(keyOf(brand, 'colors')) };
 }
 
 /** Content a file can be made from, or null for content stored before names and notes. */

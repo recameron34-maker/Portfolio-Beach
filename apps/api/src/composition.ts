@@ -26,9 +26,8 @@ import type { DbHandle, FieldCipher } from '@pb/db';
 import {
   lintTemplates,
   packageFilesRenderer,
-  parseBrandColors,
-  parseFileMaxBytes,
   parseWeeklyNotes,
+  renderSettingsOf,
   weeklyFileRenderer,
 } from '@pb/report-engine';
 import type {
@@ -218,27 +217,18 @@ export function loadReportTemplates(configDir: string): ReportTemplates {
 
 /**
  * The three things a renderer takes from config and never from what it renders: the size limit
- * (`reporting.fileMaxBytes` of definitions.json), the missing-value placeholder
- * (`missingValue` of brand.json, the one home of that character, docs/06) and the brand's
- * colours (`colors` of brand.json), the only colours a deck is drawn in. Any one missing stops
- * the process, naming the key.
+ * of definitions.json, and the missing-value placeholder and the colours of brand.json, read by
+ * `renderSettingsOf`, the one reading the static preview and the runbook that verifies kept
+ * files share. Any one missing stops the process, naming the key.
  */
 function loadRenderSettings(
   configDir: string,
   definitions: Record<string, unknown>,
 ): PackageRenderSettings {
-  const reporting = definitions.reporting as { fileMaxBytes?: unknown } | undefined;
-  const maxBytes = parseFileMaxBytes(reporting?.fileMaxBytes);
   const fileName = 'brand.json';
   const path = join(configDir, fileName);
   if (!existsSync(path)) throw new Error(`config file is missing: ${fileName}`);
-  const brand = JSON.parse(readFileSync(path, 'utf8')) as {
-    missingValue?: unknown;
-    colors?: unknown;
-  };
-  if (typeof brand.missingValue !== 'string' || brand.missingValue.trim() === '')
-    throw new Error(`config file is not valid (${fileName}): missingValue is missing or empty`);
-  return { maxBytes, missing: brand.missingValue, brand: parseBrandColors(brand.colors) };
+  return renderSettingsOf(definitions, JSON.parse(readFileSync(path, 'utf8')) as unknown);
 }
 
 /**
