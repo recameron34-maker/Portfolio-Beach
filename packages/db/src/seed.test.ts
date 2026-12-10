@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -540,11 +540,22 @@ describe('the seed loader and the Phase 3 controls (migration 0013)', () => {
 
   describe('the seed CLI (cli/seed.ts) hands the loader the cipher of the environment (SEC-12.2)', () => {
     const KEY_HEX = '2a'.repeat(32);
-    const scratch = mkdtempSync(join(tmpdir(), 'pb-seed-cli-'));
-    const datasetPath = join(scratch, 'dataset.json');
     const argv = process.argv;
+    // The block's scratch folder (the dataset and the database folder of each run of the script),
+    // made when the block starts and removed when it ends. Made when the file is collected, it
+    // would outlive a run that filters the block out (-t): such a run calls neither hook.
+    let scratch: string;
+    let datasetPath: string;
     beforeAll(() => {
+      scratch = mkdtempSync(join(tmpdir(), 'pb-seed-cli-'));
+      datasetPath = join(scratch, 'dataset.json');
       writeFileSync(datasetPath, JSON.stringify(controlsDataset()));
+    });
+    // Every database the block opened is closed by then: the script closes its own before its
+    // import resolves (a refusal opens none), and seededCiphertext closes the one it reads in a
+    // finally.
+    afterAll(() => {
+      rmSync(scratch, { recursive: true, force: true });
     });
     afterEach(() => {
       vi.unstubAllEnvs();

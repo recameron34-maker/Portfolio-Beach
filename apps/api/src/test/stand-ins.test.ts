@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, relative } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import request from 'supertest';
 import ts from 'typescript';
 import { ProductionGuardError } from '@pb/adapters';
@@ -411,6 +411,7 @@ describe('the made-up people, outside the default run', () => {
     overrides: RuntimeOverrides,
   ): Promise<{ status: number; body: unknown; mockUsers: readonly { externalId: string }[] }> {
     const scratch = mkdtempSync(join(tmpdir(), 'pb-stand-ins-'));
+    onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
     const db = await createTestDb();
     const runtime = await buildRuntime(
       loadConfig({
@@ -499,6 +500,7 @@ describe('the made-up people, outside the default run', () => {
 describe('production, where every stand-in is refused', () => {
   it('names each stand-in of the default set and creates no folder', async () => {
     const scratch = mkdtempSync(join(tmpdir(), 'pb-production-'));
+    onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
     const config = loadConfig({
       NODE_ENV: 'production',
       PB_MOCK_IDENTITY: 'false',
@@ -542,6 +544,7 @@ describe('when a caller gives every slot', () => {
 
   it('does for a stand-in the caller gave what that stand-in needs, and creates no folder', async () => {
     const scratch = mkdtempSync(join(tmpdir(), 'pb-given-stand-ins-'));
+    onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
     const identity = new MockIdentityProvider([
       {
         id: '10000000-0000-4000-8000-000000000003',
@@ -582,6 +585,7 @@ describe('when a caller gives every slot', () => {
 
   it('builds the set from what was given when none is a stand-in: no stand-in folder, no truth, no made-up person', async () => {
     const scratch = mkdtempSync(join(tmpdir(), 'pb-given-'));
+    onTestFinished(() => rmSync(scratch, { recursive: true, force: true }));
     const given = everySlotReal();
     const db = await createTestDb();
     try {
