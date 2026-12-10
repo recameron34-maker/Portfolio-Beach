@@ -280,13 +280,18 @@ function qaOf(sim: Pick<SimReportPackage, 'findings'>): ReportPackageRow['qa'] {
  * Why a package has no file, or null when it has one or may still get one, as the API tells it
  * (fileRefusalFor): before approval what the content and the templates tell without a render;
  * after an approval that kept none, the renderer's own answer for that approval's lock. A read
- * never fails on a render: what the templates of today cannot hold tells no reason.
+ * never fails on a render: what the templates of today cannot hold tells no reason. In Draft
+ * only the basis tells one: the content kept from before a send back is about to be built anew.
  */
 function fileRefusalFor(
-  sim: Pick<SimReportPackage, 'content' | 'files' | 'contentHash' | 'approvedAt' | 'version'>,
+  sim: Pick<
+    SimReportPackage,
+    'state' | 'content' | 'files' | 'contentHash' | 'approvedAt' | 'version'
+  >,
 ): ReportFileRefusal | null {
   if (sim.content === null || sim.files.length > 0) return null;
   const early = fileRefusalOf(sim.content, previewReportTemplates());
+  if (sim.state === 'Draft') return early === 'net_basis' ? early : null;
   if (early !== null || sim.contentHash === null || sim.approvedAt === null) return early;
   try {
     const again = previewFileRenderer()(

@@ -2219,6 +2219,54 @@ describe('reporting packages in the preview: a package sent back (decision 0031,
     d = await run(f, USERS.head.externalId, draft.id, { command: 'approve' });
     expect(d).toMatchObject({ state: 'Approved', reviewer: { id: USERS.head.userId } });
   });
+
+  it('refuses the approval of an approver who generated the package before its send back, after another person generated it again (SEC-5.6)', async () => {
+    const { f } = handSession();
+    const draft = await started(f, IR.externalId, IDS.client, Q2);
+    const generate = async (who: string): Promise<void> => {
+      const d = await run(f, who, draft.id, { command: 'generate' });
+      if (d.state === 'QAFailed')
+        await run(f, USERS.head.externalId, draft.id, { command: 'overrideQa', reason: 'Agreed' });
+    };
+    await generate(IR_HEAD.externalId);
+    await run(f, IR.externalId, draft.id, { command: 'submit' });
+    expect(detailOf(await sendBack(f, USERS.head.externalId, draft.id)).state).toBe('Draft');
+    await generate(IR_TWO.externalId);
+    await run(f, IR.externalId, draft.id, { command: 'submit' });
+    const before = await command(f, IR_HEAD.externalId, draft.id, { command: 'approve' });
+    expect(before.status).toBe(422);
+    expect(problemOf(before)).toEqual({
+      code: 'workflow-precondition',
+      detail:
+        'reporting_package: whoever ran a generation of the package cannot approve it (SEC-5.6)',
+    });
+  });
+
+  it('tells no reason in Draft for having no file that the next generation settles, as the API; a net package still says why', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await atQaPassed(f, draft.id);
+    // Content as it was stored before names and notes (version 1).
+    const sim = state.reportPackages.get(draft.id);
+    if (sim === undefined || sim.content === null) throw new Error('no content');
+    const { contentVersion: _v, names: _n, notes: _o, template: _t, ...old } = sim.content;
+    sim.content = old;
+    const read = async () => detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`));
+    expect((await read()).fileRefusal).toBe('content_before_files');
+    // Back in Draft the content is kept, but the next generation builds it anew.
+    expect(detailOf(await sendBack(f, 'ir.one', draft.id))).toMatchObject({
+      state: 'Draft',
+      fileRefusal: null,
+    });
+    expect(await atQaPassed(f, draft.id)).toMatchObject({ state: 'QAPassed', fileRefusal: null });
+    // The basis is the package's own, so a net package says why in Draft as in every state.
+    const net = await started(f, 'ir.one', clientB, period, { basis: 'net' });
+    expect((await atQaPassed(f, net.id)).fileRefusal).toBe('net_basis');
+    expect(detailOf(await sendBack(f, 'ir.one', net.id))).toMatchObject({
+      state: 'Draft',
+      fileRefusal: 'net_basis',
+    });
+  });
 });
 
 /* ---- The package the demo opens on (decision 0031, D34; docs/14 section 14) ---- */

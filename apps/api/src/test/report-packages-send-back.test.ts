@@ -343,6 +343,43 @@ describe('reporting packages: send back with a reason', () => {
     expect((await run('head.one', d.id, { command: 'approve' })).state).toBe('Approved');
   });
 
+  it('never lets an approver who generated a package before its send back approve it after another person generated it again (SEC-5.6)', async () => {
+    const d = await started('ir.one', clientB, period, 'gross');
+    await generated('both.entitled', d.id);
+    await run('ir.one', d.id, { command: 'submit' });
+    await sendBack('head.one', d.id);
+    await generated('ir.three', d.id);
+    await run('ir.one', d.id, { command: 'submit' });
+    expect(await refusal('both.entitled', d.id, { command: 'approve' }, 422)).toEqual({
+      type: `${PROBLEM}workflow-precondition`,
+      detail:
+        'reporting_package: whoever ran a generation of the package cannot approve it (SEC-5.6)',
+    });
+    expect((await read('ir.one', d.id)).state).toBe('InReview');
+  });
+
+  it('a package sent back to Draft tells no reason for having no file that its next generation settles; a net package still says why', async () => {
+    const old = await passed('ir.one', clientA, prior, 'gross');
+    // Content as it was stored before names and notes (version 1), written as the database owner.
+    await h.runtime.db.exec(
+      `update rpt.package set content = content - 'contentVersion' - 'names' - 'notes' - 'template' where id = '${old.id}'`,
+    );
+    expect((await read('ir.one', old.id)).fileRefusal).toBe('content_before_files');
+    // Back in Draft the content is kept, but the next generation builds it anew.
+    expect(await sendBack('ir.one', old.id)).toMatchObject({ state: 'Draft', fileRefusal: null });
+    expect(await generated('ir.one', old.id)).toMatchObject({
+      state: 'QAPassed',
+      fileRefusal: null,
+    });
+    // The basis is the package's own, so a net package says why in Draft as in every state.
+    const net = await passed('ir.one', clientA, prior, 'net');
+    expect(net.fileRefusal).toBe('net_basis');
+    expect(await sendBack('ir.one', net.id)).toMatchObject({
+      state: 'Draft',
+      fileRefusal: 'net_basis',
+    });
+  });
+
   it('the journey: passed, found wrong, sent back, generated again, approved', async () => {
     const d = await passed('ir.one', clientA, earlier, 'gross');
     expect(d.state).toBe('QAPassed');

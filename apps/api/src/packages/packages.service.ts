@@ -704,7 +704,9 @@ export class PackagesService {
    * the reason is what the content and the templates tell without a render. After it, with no
    * file kept, the renderer is asked again with the approval's own lock, so the size is told
    * too; the renderer is pure, so while the templates stand the answer is the approval's. A read
-   * never fails on a render: what a later template cannot hold tells no reason.
+   * never fails on a render: what a later template cannot hold tells no reason. In Draft the
+   * content kept from before a send back is about to be built anew, so only the basis, which is
+   * the package's own, tells a reason.
    */
   private fileRefusalFor(
     record: PackageRecord,
@@ -713,6 +715,7 @@ export class PackagesService {
   ): ReportFileRefusal | null {
     if (content === null || files.length > 0) return null;
     const early = fileRefusalOf(content, this.templates);
+    if (record.state === 'Draft') return early === 'net_basis' ? early : null;
     if (early !== null || record.contentHash === null || record.approvedAt === null) return early;
     try {
       const again = this.renderFiles(
