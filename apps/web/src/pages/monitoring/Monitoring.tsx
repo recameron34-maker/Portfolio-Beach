@@ -132,7 +132,7 @@ function DueCell({ row }: { row: MonitoringBoardRow }): ReactNode {
   return (
     <td className="pb-nowrap">
       {row.dueDate === null ? (
-        <span className="pb-meta">No due date yet</span>
+        <span className="pb-meta">Not set yet</span>
       ) : (
         formatDate(row.dueDate)
       )}
@@ -173,15 +173,36 @@ function RunCell({ row }: { row: MonitoringBoardRow }): ReactNode {
   );
 }
 
-/** The approval the quarter has reached, with the day beside it; an approved quarter without a recorded time shows the placeholder. */
+/** The approval the quarter has reached, with the day beside it; an approved quarter without a recorded time says so. */
 function ApprovalCell({ row }: { row: MonitoringBoardRow }): ReactNode {
   return (
     <td className="pb-nowrap">
       <Badge tone={approvalTone(row.approval)}>{approvalWord(row.approval)}</Badge>
-      {row.approval === 'approved' ? (
+      {row.approval !== 'approved' ? null : row.approvedAt === null ? (
+        <span className="pb-monitoring-day pb-meta">date not recorded</span>
+      ) : (
         <span className="pb-monitoring-day">{approvedOnText(row.approvedAt)}</span>
-      ) : null}
+      )}
     </td>
+  );
+}
+
+/**
+ * Why a row has no due date, said once above the board: the quarter's expected reports were not
+ * generated for it, and generating them on Expected documents sets the dates.
+ */
+function NotGeneratedLine({ rows }: { rows: readonly MonitoringBoardRow[] }): ReactNode {
+  const n = rows.filter((r) => r.expectedDocumentId === null).length;
+  if (n === 0) return null;
+  const which =
+    n === rows.length
+      ? 'No report is expected for this quarter yet, so no position has a due date.'
+      : `${plural(n, 'position')} ${n === 1 ? 'has' : 'have'} no expected report for this quarter yet, so no due date.`;
+  return (
+    <p className="pb-meta" data-testid="monitoring-not-generated">
+      {which} The dates are set when the quarter is generated on{' '}
+      <Link to="/documents/expected">Expected documents</Link>.
+    </p>
   );
 }
 
@@ -389,6 +410,7 @@ export function MonitoringPage(): ReactNode {
               Positions for the quarter
             </SectionHeader>
             <ActionStatus latest={log.latest} testId="monitoring-action-status" />
+            <NotGeneratedLine rows={data.rows} />
             {data.rows.length === 0 ? (
               <EmptyState
                 title="No positions on the board"

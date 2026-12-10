@@ -7,7 +7,7 @@ import type { MockRoutes } from '../../test/api-mock.js';
 import { ID, investmentFixture, investmentPageFixture } from '../../test/fixtures.js';
 import { rolePrincipal, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
-import { BOARD_CSV, BOARD_ID, boardFixture, boardRowFixture } from './fixtures.js';
+import { BOARD_CSV, BOARD_ID, boardFixture, boardRowFixture, boardRows } from './fixtures.js';
 import { MonitoringPage } from './Monitoring.js';
 
 vi.mock('@tanstack/react-router', async () =>
@@ -198,15 +198,16 @@ describe('monitoring board', () => {
     expect(within(summit).getAllByText('-')).toHaveLength(2);
     expect(within(summit).getByText('None')).toHaveClass('pb-badge-neutral');
 
-    // A late report whose seeded quarter is approved without a time: the placeholder, never an error.
+    // A late report whose seeded quarter is approved without a time: said in words, never an error.
     const ashby = rowOf('INV-0003');
     expect(within(ashby).getByText('Late')).toHaveClass('pb-badge-watch');
     // Late: how far past due is a line under the date, in the late report's ink.
     expect(within(ashby).getByText('16 days past due')).toHaveClass('pb-cell-sub', 'is-watch');
     expect(within(ashby).getByText('Approved')).toHaveClass('pb-badge-good');
+    expect(within(ashby).getByText('date not recorded')).toBeInTheDocument();
     expect(within(ashby).getByText('Cv single asset')).toBeInTheDocument();
-    // Sponsor fund, run, flags and the approval time all show the placeholder.
-    expect(within(ashby).getAllByText('-')).toHaveLength(4);
+    // Sponsor fund, run and flags show the placeholder.
+    expect(within(ashby).getAllByText('-')).toHaveLength(3);
 
     // A credit position received on its fund's statement, approved with a time.
     const credit = rowOf('INV-0004');
@@ -215,6 +216,36 @@ describe('monitoring board', () => {
     expect(screen.getByText(/A report counts as late 15 days after its due date/)).toBeVisible();
     expect(screen.getByTestId('monitoring-action-status')).toBeEmptyDOMElement();
     expect(boardRequests()).toEqual([BOARD]);
+  });
+
+  it('says why no row has a due date before the quarter is generated on Expected documents', async () => {
+    const ungenerated = boardRows().map((r) => ({
+      ...r,
+      expectedDocumentId: null,
+      documentStatus: 'expected' as const,
+      dueDate: null,
+      ageDays: null,
+    }));
+    mockApi(routes(['deal_team'], { [BOARD]: ok(boardFixture(ungenerated)) }));
+    renderWithQuery(<MonitoringPage />);
+    const line = await screen.findByTestId('monitoring-not-generated');
+    expect(line).toHaveTextContent(
+      'No report is expected for this quarter yet, so no position has a due date. The dates are set when the quarter is generated on Expected documents.',
+    );
+    expect(within(line).getByRole('link', { name: 'Expected documents' })).toHaveAttribute(
+      'href',
+      '/documents/expected',
+    );
+    const table = screen.getByRole('table', { name: 'Monitoring board' });
+    expect(within(table).getAllByText('Not set yet')).toHaveLength(ungenerated.length);
+    cleanup();
+    vi.restoreAllMocks();
+
+    // A board whose quarter is generated says nothing of it.
+    mockApi(routes());
+    renderWithQuery(<MonitoringPage />);
+    await screen.findByRole('table', { name: 'Monitoring board' });
+    expect(screen.queryByTestId('monitoring-not-generated')).toBeNull();
   });
 
   it('offers the quarters the positions span and reads the board for the one picked', async () => {

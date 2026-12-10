@@ -101,7 +101,7 @@ describe('home dashboard', () => {
     expect(rows.map((r) => within(r).getByRole('rowheader').textContent)).toEqual([
       'Orphan investments',
       'Open exceptions',
-      'Stale positions',
+      'Positions without recent financials',
     ]);
     expect(rows[2]).toHaveTextContent('1');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
