@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { clientReports, readClientReports } from './client-reports.js';
+import { clientReports, clientReportsOffRecord, readClientReports } from './client-reports.js';
 import { reportTemplates } from './report-templates.js';
 
 /*
@@ -66,6 +66,23 @@ describe('the client report specs', () => {
     );
     // A client is named by its place in the file, never by its name.
     expect(message).not.toContain(CLIENT);
+  });
+
+  it('names each client of the file the record does not hold by its place, never by its name', () => {
+    // A key that names no client would give the client it was meant for the default files unseen.
+    const spec = readClientReports(
+      changed((file) => {
+        file.clients = { 'Client Gama Insurance': file.clients[CLIENT]!, [CLIENT]: file.default };
+      }),
+      TEMPLATES,
+    );
+    const onRecord = new Set([CLIENT, 'Client Alpha Pension']);
+    const off = clientReportsOffRecord(spec, onRecord);
+    expect(off).toEqual([{ path: 'clients.0', message: 'the client is not on record' }]);
+    expect(JSON.stringify(off)).not.toContain('Gama');
+    expect(
+      clientReportsOffRecord(readClientReports(config('client_reports.json'), TEMPLATES), onRecord),
+    ).toEqual([]);
   });
 
   it('refuses a file off its contract, naming the place and never a client', () => {

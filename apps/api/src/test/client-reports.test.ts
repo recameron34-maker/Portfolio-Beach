@@ -1,8 +1,16 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { DbHandle } from '@pb/db';
+import type { Principal } from '@pb/adapters';
+import { loadSyntheticDataset } from '@pb/db';
+import type { DbHandle, SyntheticDataset } from '@pb/db';
 import { createTestDb } from '@pb/db/testing';
+import { generateDataset } from '@pb/synthetic';
+import { loadClientReports, loadDefinitions, loadReportTemplates } from '../composition.js';
+import { DbService } from '../db/db.service.js';
+import { VehiclesService } from '../vehicles/vehicles.service.js';
 import { startOverConfig } from './config-copy.js';
 
 /*
@@ -61,5 +69,63 @@ describe('the client report specs at start', () => {
     // No file is no spec: nothing in code stands in for one.
     const missing = await startOverConfig(db, (dir) => rmSync(join(dir, 'client_reports.json')));
     expect(messageOf(missing)).toBe('config file is missing: client_reports.json');
+  });
+});
+
+describe('a client report spec that names no client on record', () => {
+  // The system actor that starts the API reads no client (SEC-5.2), so the names are checked
+  // where a reader entitled to every client reads them all: the clients' read (GET /clients).
+  const CONFIG = fileURLToPath(new URL('../../../../config/', import.meta.url));
+  let db: DbHandle;
+  let dataset: SyntheticDataset;
+  beforeAll(async () => {
+    db = await createTestDb();
+    dataset = generateDataset({ profile: 'small', seed: 42 });
+    await loadSyntheticDataset(db, dataset);
+  });
+  afterAll(async () => {
+    await db.close();
+  });
+
+  const principalOf = (externalId: string): Principal => {
+    const user = dataset.users.find((u) => u.externalId === externalId)!;
+    return {
+      userId: user.id,
+      externalId: user.externalId,
+      displayName: user.displayName,
+      roles: [...user.roles],
+      clientIds: [...user.clientIds],
+    };
+  };
+
+  it('is reported once, at error level and by its place, when a reader entitled to every client reads them', async () => {
+    const lines: string[] = [];
+    const logger = pino({ level: 'info' }, { write: (line: string) => void lines.push(line) });
+    const shipped = loadClientReports(CONFIG, loadReportTemplates(CONFIG));
+    // A typo in the client's name: the client it was meant for would get the default files.
+    const typo = { ...shipped, clients: { 'Client Gama Insurance': shipped.clients[CLIENT]! } };
+    const service = new VehiclesService(new DbService(db), loadDefinitions(CONFIG), typo, logger);
+    // Investor relations read only their own clients, so their read proves nothing of the others.
+    const own = await service.clients(principalOf('ir.one'), 'req-spec-0', dataset.asOf);
+    expect(own.items.length).toBeGreaterThan(0);
+    expect(lines).toEqual([]);
+    const ops = principalOf('ops.one');
+    const first = await service.clients(ops, 'req-spec-1', dataset.asOf);
+    await service.clients(ops, 'req-spec-2', dataset.asOf);
+    expect(first.items.map((c) => c.name)).toContain(CLIENT);
+    expect(lines.map((line) => JSON.parse(line) as Record<string, unknown>)).toEqual([
+      expect.objectContaining({ level: 50, file: 'client_reports.json', path: 'clients.0' }),
+    ]);
+    expect(lines.join('\n')).not.toContain('Gama');
+    // The shipped file names only clients on record: nothing is said.
+    const quiet: string[] = [];
+    const sound = new VehiclesService(
+      new DbService(db),
+      loadDefinitions(CONFIG),
+      shipped,
+      pino({ level: 'info' }, { write: (line: string) => void quiet.push(line) }),
+    );
+    await sound.clients(ops, 'req-spec-3', dataset.asOf);
+    expect(quiet).toEqual([]);
   });
 });

@@ -86,6 +86,24 @@ function templateProblems(spec: ClientReports, templates: TemplatesServing): str
 }
 
 /**
+ * The clients of the file that the record does not hold, each by its place among the file's
+ * clients and never by its name. A key that names no client would leave the client it was meant
+ * for on the default files with nothing said, so the API reports each where a reader entitled to
+ * every client reads them, the preview's build stops on one, and a test holds the shipped file to
+ * the clients the generator makes (decision 0031, "As built: Group D close, S24 and S25").
+ */
+export function clientReportsOffRecord(
+  spec: ClientReports,
+  clientNames: ReadonlySet<string>,
+): { path: string; message: string }[] {
+  return Object.keys(spec.clients).flatMap((name, index) =>
+    clientNames.has(name)
+      ? []
+      : [{ path: `clients.${index}`, message: 'the client is not on record' }],
+  );
+}
+
+/**
  * config/client_reports.json as parsed JSON, read against its contract and against the templates
  * of config/report_templates.json: every code names a template of a package, and a version of it
  * serves the basis it is listed under. Throws naming the file and each problem by its place, so
