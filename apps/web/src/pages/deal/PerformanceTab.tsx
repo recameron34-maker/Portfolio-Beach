@@ -544,10 +544,17 @@ function OutlookCard({ id }: { id: string }): ReactNode {
                 </Badge>
               ),
             },
-            { label: 'Horizon', value: `Within ${plural(o.horizonMonths, 'month')}` },
-            { label: 'Note', value: o.note ?? MISSING },
-            { label: 'Set by', value: o.setBy ?? MISSING },
-            { label: 'Set', value: o.setAt === null ? MISSING : formatDateTime(o.setAt) },
+            // With no realization expected, a horizon means nothing; an empty field says why.
+            {
+              label: 'Horizon',
+              value:
+                o.outlook === 'none'
+                  ? 'Not applicable'
+                  : `Within ${plural(o.horizonMonths, 'month')}`,
+            },
+            { label: 'Note', value: o.note ?? 'No note' },
+            { label: 'Set by', value: o.setBy ?? 'Not set by anyone yet' },
+            { label: 'Set', value: o.setAt === null ? 'Not set yet' : formatDateTime(o.setAt) },
           ]}
         />
         {canSetOutlook(roles) ? (

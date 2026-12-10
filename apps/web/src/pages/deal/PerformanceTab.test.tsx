@@ -339,12 +339,20 @@ describe('performance tab, equity position', () => {
     expect(
       screen.queryByRole('group', { name: 'Revenue and EBITDA, LTM' }),
     ).not.toBeInTheDocument();
-    // Nobody has set an outlook: the API's default, with the placeholder where nothing is known.
+    // Nobody has set an outlook: the API's default. With no realization expected a horizon
+    // means nothing, and each empty field says why it is empty.
     const kv = await screen.findByRole('table', { name: 'Realization outlook' });
     const cells = within(kv)
       .getAllByRole('cell')
       .map((c) => c.textContent);
-    expect(cells).toEqual(['None', 'Within 18 months', MISSING, MISSING, MISSING]);
+    expect(cells).toEqual([
+      'None',
+      'Not applicable',
+      'No note',
+      'Not set by anyone yet',
+      'Not set yet',
+    ]);
+    expect(cells).not.toContain(MISSING);
   });
 
   it('names the gap when a snapshot exists but no approved quarter can be compared with it', async () => {

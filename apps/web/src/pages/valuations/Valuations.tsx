@@ -228,6 +228,12 @@ function VersionTable({
                     <span>v{row.version}</span>
                     <span>{labelOf(row.method)}</span>
                   </span>
+                  {/* A sponsor that closes its books a few days early still reports for the quarter. */}
+                  {row.periodEnd === row.quarterEnd ? null : (
+                    <span className="pb-cell-sub">
+                      In the quarter to {formatDate(row.quarterEnd)}
+                    </span>
+                  )}
                 </td>
               ),
               state: (
@@ -240,7 +246,16 @@ function VersionTable({
                   )}
                 </td>
               ),
-              prior: <NumCell key="prior">{formatMoneyM(row.priorFairValue)}</NumCell>,
+              // No Locked mark for the quarter before: the placeholder, with its reason in words.
+              prior:
+                row.priorFairValue === null ? (
+                  <td key="prior" className="num is-missing">
+                    <span aria-hidden="true">{MISSING}</span>
+                    <span className="pb-cell-sub">No earlier mark</span>
+                  </td>
+                ) : (
+                  <NumCell key="prior">{formatMoneyM(row.priorFairValue)}</NumCell>
+                ),
               fair: <NumCell key="fair">{formatMoneyM(row.fairValue)}</NumCell>,
               change: <ChangeCell key="change" changePct={row.changePct} />,
             };
@@ -481,7 +496,7 @@ function MissingMarksCard({
                         {p.companyName}
                       </Link>
                     </td>
-                    <td>{p.vehicleName}</td>
+                    <td className="pb-col-text">{p.vehicleName}</td>
                     {suggested === null ? null : (
                       <SuggestedCell suggestion={suggested.get(p.id)} companyName={p.companyName} />
                     )}
