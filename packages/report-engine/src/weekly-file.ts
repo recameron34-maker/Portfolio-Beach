@@ -110,14 +110,16 @@ export type WeeklyFileContent =
 
 /**
  * What ties a kept file to the issue it was made at: the issue's version, the hash of its
- * content, the day it was issued (UTC), and how many positions were held on record that day,
- * which the content cannot say: it holds only what its issuer read.
+ * content, the day it was issued (UTC), and, for an issue kept before the amendment of D29
+ * (decision 0031), how many positions were held on record that day, which versions 1 and 2 of
+ * the templates print. An issue made since keeps none (null): that count took in positions a
+ * reader of the file may not read (SEC-5.3), and version 3 prints no count of the book.
  */
 export interface IssueLock {
   version: number;
   contentHash: string;
   issuedOn: string;
-  positionsOnRecord: number;
+  positionsOnRecord: number | null;
 }
 
 /** The lock of an issue; the API and the static preview both make it here. */
@@ -126,13 +128,14 @@ export function issueLockOf(issue: {
   contentHash: string;
   /** The issue time as an ISO timestamp in UTC. */
   issuedAt: string;
-  positionsOnRecord: number;
+  /** The count on record an issue kept before the amendment of D29; none since. */
+  positionsOnRecord?: number | null;
 }): IssueLock {
   return {
     version: issue.version,
     contentHash: issue.contentHash,
     issuedOn: new Date(issue.issuedAt).toISOString().slice(0, 10),
-    positionsOnRecord: issue.positionsOnRecord,
+    positionsOnRecord: issue.positionsOnRecord ?? null,
   };
 }
 
@@ -225,6 +228,19 @@ export function weeklyIrrFootnotes({
   return notes;
 }
 
+/**
+ * The count on record a file of version 1 or 2 prints. An issue made since the amendment of D29
+ * keeps none, and its files are made from version 3, which prints none: a template that prints
+ * one refuses it, rather than print a number the issue never kept.
+ */
+function countOnRecord(lock: IssueLock): number {
+  if (lock.positionsOnRecord === null)
+    throw new Error(
+      'the issue keeps no count of the positions on record: its files are made from version 3 of the templates',
+    );
+  return lock.positionsOnRecord;
+}
+
 /** The stage a deal settles in when it is passed on (the deal machine's, docs/18). */
 const PASSED = 'Passed';
 
@@ -233,7 +249,7 @@ const ISSUE: Readonly<Record<WeeklyTokensOf<'issue'>, (bound: Bound) => Value>> 
   'issue.periodEnd': (b) => dateWords(b.content.report.periodEnd),
   'issue.version': (b) => String(b.lock.version),
   'issue.positionsHeld': (b) => String(positionsHeld(b.content)),
-  'issue.positionsOnRecord': (b) => String(b.lock.positionsOnRecord),
+  'issue.positionsOnRecord': (b) => String(countOnRecord(b.lock)),
   'issue.contentHash': (b) => b.lock.contentHash,
   'issue.issuedOn': (b) => dateWords(b.lock.issuedOn),
   'issue.calcVersion': (b) => b.content.report.calcVersion,

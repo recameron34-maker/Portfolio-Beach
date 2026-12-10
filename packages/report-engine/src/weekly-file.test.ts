@@ -285,18 +285,28 @@ describe('the workbook of a weekly issue', () => {
       issuedOn: '2025-07-11',
       positionsOnRecord: 9,
     });
+    // An issue made since the amendment of D29 (decision 0031) keeps no count on record.
+    for (const kept of [{}, { positionsOnRecord: null }])
+      expect(
+        issueLockOf({
+          version: 1,
+          contentHash: FIXED_ISSUE_LOCK.contentHash,
+          issuedAt: '2025-07-11T09:00:00.000Z',
+          ...kept,
+        }).positionsOnRecord,
+      ).toBeNull();
   });
 
   it('an issue is made with the highest version of each weekly template, and no template of a package', () => {
-    const next: ReportTemplate = { ...V1, version: 3 };
+    const next: ReportTemplate = { ...V1, version: 4 };
     const found = weeklyTemplatesOf({ ...TEMPLATES, templates: [next, ...TEMPLATES.templates] });
     expect(found.map((t) => [t.code, t.version])).toEqual([
-      ['weekly_pdf', 2],
-      ['weekly_workbook', 3],
+      ['weekly_pdf', 3],
+      ['weekly_workbook', 4],
     ]);
     expect(weeklyTemplatesOf(TEMPLATES).map((t) => [t.code, t.version])).toEqual([
-      ['weekly_pdf', 2],
-      ['weekly_workbook', 2],
+      ['weekly_pdf', 3],
+      ['weekly_workbook', 3],
     ]);
   });
 

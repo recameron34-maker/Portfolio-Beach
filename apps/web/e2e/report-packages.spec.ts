@@ -1121,8 +1121,9 @@ test('the packages journey: a failing package is started, overridden with a reas
     );
   });
 
-  /* ---- Version 2 of both weekly templates (decision 0031, As built: S38): the issue's page
-     shows the pipeline section and the schedule, and its workbook holds a sheet for each ---- */
+  /* ---- Version 2 of both weekly templates (decision 0031, As built: S38), and version 3 that an
+     issue keeps since the amendment of D29: the issue's page shows the pipeline section and the
+     schedule, and its workbook holds a sheet for each ---- */
   await test.step('the issued report shows the pipeline section and the schedule, and Look inside its workbook lists their sheets', async () => {
     const issueId = new URL(page.url()).pathname.split('/').pop() ?? '';
     const issued = await apiCall(
@@ -1146,8 +1147,8 @@ test('the packages journey: a failing package is started, overridden with a reas
     for (const n of numbers)
       await expect(shownSchedule.getByRole('row').filter({ hasText: n })).toHaveCount(1);
     expect(issued.files.map((f) => `${f.format} v${f.templateVersion}`).sort()).toEqual([
-      'pdf v2',
-      'xlsx v2',
+      'pdf v3',
+      'xlsx v3',
     ]);
     const workbook = issued.files.find((f) => f.format === 'xlsx');
     if (workbook === undefined) throw new Error('an issue keeps a workbook');

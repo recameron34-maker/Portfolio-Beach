@@ -214,7 +214,7 @@ describe('weekly issues', () => {
     expect(first.files).toEqual([
       {
         code: 'weekly_pdf',
-        templateVersion: 2,
+        templateVersion: 3,
         format: 'pdf',
         title: 'Weekly report',
         fileName: `weekly-report-${first.asOf}-v1.pdf`,
@@ -224,7 +224,7 @@ describe('weekly issues', () => {
       },
       {
         code: 'weekly_workbook',
-        templateVersion: 2,
+        templateVersion: 3,
         format: 'xlsx',
         title: 'Weekly report',
         fileName: `weekly-report-${first.asOf}-v1.xlsx`,
@@ -359,8 +359,10 @@ describe('weekly issues', () => {
     expect(figures('Schedule of investments', 3)).toEqual(held.map((l) => shown(l.invested)));
     expect(figures('Schedule of investments', 5)).toEqual(held.map((l) => shown(l.nav)));
     expect(figures('Schedule of investments', 6)).toEqual(held.map((l) => shown(l.grossMoic)));
-    // The first page says what the issue holds, and its hash.
+    // The first page says what the issue holds, and its hash, and no count of the positions on record.
     expect(document.pages[0]?.text).toContain(`Content hash (SHA-256) ${first.contentHash}`);
+    expect(document.pages[0]?.text).toContain(`Positions held ${first.positionsHeld}`);
+    expect(document.pages.map((page) => page.text).join(' ')).not.toContain('on record');
     expect(document.info.title).toBe('Weekly report');
   });
 
@@ -373,7 +375,8 @@ describe('weekly issues', () => {
     const { summary, byVehicle, movers, capitalActivity, staleValuations } = first.report;
     const fields = new Map(rows('Summary').map((row) => [row[0], row[1]]));
     expect(fields.get('Positions held')).toBe(String(first.positionsHeld));
-    expect(fields.get('Positions on record')).toBe(String(first.positionsOnRecord));
+    // Version 3 prints no count of the positions on record (decision 0031, D29 as amended).
+    expect(fields.has('Positions on record')).toBe(false);
     expect(fields.get('Content hash (SHA-256)')).toBe(first.contentHash);
     // An IRR that is not meaningful reads the page's word, never the placeholder of a missing one.
     const shownIrr =

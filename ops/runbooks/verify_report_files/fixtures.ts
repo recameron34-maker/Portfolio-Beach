@@ -24,8 +24,11 @@ export const FUND_ONE = 'Driftwood Co-Invest Fund I';
 export const FUND_TWO = 'Driftwood Continuation Fund II';
 export const CLIENT_NAME = 'Kestrel Harbour Pension Plan';
 export const COMPANIES = ['Alderbank Foods', 'Brackenridge Tools'] as const;
-/** The as-of date of the weekly issue of each content version: one issue a date. */
-const WEEKLY_AS_OF = { 1: '2025-07-11', 2: '2025-07-18' } as const;
+/**
+ * The as-of date of the weekly issue whose files were made from each version of the weekly
+ * templates: one issue a date.
+ */
+const WEEKLY_AS_OF = { 1: '2025-07-11', 2: '2025-07-18', 3: '2025-07-25' } as const;
 const WEEKLY_PERIOD_END = '2025-06-30';
 /** The live stages of a deal, Sourced to Closing, in pipeline order. */
 const LIVE_STAGES = [
@@ -223,8 +226,7 @@ export class KeptFilesFixture {
    * A weekly issue's content: one position held, one vehicle, no notice. Version 2 adds the
    * pipeline (one open deal, listed with its sponsor) and the schedule (the one position).
    */
-  private weeklyContent(contentVersion: 1 | 2): WeeklyIssueContent {
-    const asOf = WEEKLY_AS_OF[contentVersion];
+  private weeklyContent(contentVersion: 1 | 2, asOf: string): WeeklyIssueContent {
     const first: Extract<WeeklyIssueContent, { contentVersion: 1 }> = {
       contentVersion: 1,
       lines: [{ ref: this.refs[0], companyName: COMPANIES[0], vehicleName: FUND_ONE, held: true }],
@@ -467,24 +469,24 @@ export class KeptFilesFixture {
   /**
    * An issue of the weekly report as its system step makes it: the issue, then one file of each
    * weekly template, kept. An issue of content version 1 was made before version 2 of the
-   * templates existed, from version 1 of each; one of version 2 from the latest, as today.
+   * templates existed, from version 1 of each; one of content version 2 from version 2 before
+   * the amendment of D29 (decision 0031), and from version 3, the latest, since.
    */
-  async issueWeekly(contentVersion: 1 | 2): Promise<Kept[]> {
-    const content = this.weeklyContent(contentVersion);
+  async issueWeekly(templateVersion: 1 | 2 | 3): Promise<Kept[]> {
+    const asOf = WEEKLY_AS_OF[templateVersion];
+    const content = this.weeklyContent(templateVersion === 1 ? 1 : 2, asOf);
     const contentHash = sha256(canonicalJson(content));
-    const asOf = WEEKLY_AS_OF[contentVersion];
     const issuedAt = `${asOf}T16:00:00.000Z`;
     const latest = weeklyTemplatesOf(this.renderers.templates);
-    const templates =
-      contentVersion === 2
-        ? latest
-        : latest.map((t) => {
-            const one = this.renderers.templates.templates.find(
-              (o) => o.code === t.code && o.version === 1,
-            );
-            if (one === undefined) throw new Error(`config holds no version 1 of ${t.code}`);
-            return one;
-          });
+    expect(latest.map((t) => t.version)).toEqual([3, 3]);
+    const templates = latest.map((t) => {
+      const kept = this.renderers.templates.templates.find(
+        (o) => o.code === t.code && o.version === templateVersion,
+      );
+      if (kept === undefined)
+        throw new Error(`config holds no version ${templateVersion} of ${t.code}`);
+      return kept;
+    });
     const [issue] = await this.handle.db
       .insert(schema.weeklyIssue)
       .values({

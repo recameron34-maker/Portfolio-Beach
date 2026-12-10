@@ -85,8 +85,10 @@ describe('verify_report_files', () => {
     let current: Kept[];
     /** An issue of content version 1, its files made from version 1 of the weekly templates. */
     let weeklyOne: Kept[];
-    /** An issue of content version 2, with its pipeline and its schedule, made from the latest. */
+    /** An issue of content version 2, with its pipeline and its schedule, made from version 2. */
     let weeklyTwo: Kept[];
+    /** An issue of content version 2 made since the amendment of D29, from version 3. */
+    let weeklyThree: Kept[];
     let report: VerifyReportFilesReport;
 
     beforeAll(async () => {
@@ -120,6 +122,7 @@ describe('verify_report_files', () => {
       );
       weeklyOne = await fixture.issueWeekly(1);
       weeklyTwo = await fixture.issueWeekly(2);
+      weeklyThree = await fixture.issueWeekly(3);
       report = await verifyReportFiles(handle, renderers);
     });
 
@@ -134,9 +137,9 @@ describe('verify_report_files', () => {
           ].sort(),
         );
       }
-      for (const weekly of [weeklyOne, weeklyTwo])
+      for (const weekly of [weeklyOne, weeklyTwo, weeklyThree])
         expect(weekly.map((k) => k.code).sort()).toEqual(['weekly_pdf', 'weekly_workbook']);
-      expect(report.files).toBe(20);
+      expect(report.files).toBe(22);
       // Every file is accounted for once: made again, not reproducible, or checked by its hash alone.
       expect(
         report.rendered +
@@ -154,28 +157,30 @@ describe('verify_report_files', () => {
     });
 
     it('a file of a template version still in config renders to the same bytes', () => {
-      // Sixteen files are made again: each approval the content of which the package still
+      // Eighteen files are made again: each approval the content of which the package still
       // holds, the two of each issue, and the workbook whose hash is wrong, for its bytes are right.
-      expect(report.rendered).toBe(16);
-      expect(report.renderMatched).toBe(15);
+      expect(report.rendered).toBe(18);
+      expect(report.renderMatched).toBe(17);
       expect(report.renderMismatched).toEqual([idOf(sentBack, DECK)]);
       expect(report.notReproducible).toEqual([]);
       expect(report.notRendered).toEqual({ templateNotInConfig: 0, contentReplaced: 4 });
     });
 
-    it('the files of an issue of content version 1 and of one of version 2 are each made again from their own template version, to the same bytes', async () => {
+    it('the files of an issue of each template version, 1, 2 and 3, are each made again from their own template version, to the same bytes', async () => {
       const kept = await handle.db
         .select({ id: schema.reportFile.id, templateVersion: schema.reportFile.templateVersion })
         .from(schema.reportFile);
       const versionOf = new Map(kept.map((k) => [k.id, k.templateVersion]));
       for (const k of weeklyOne) expect(versionOf.get(k.id)).toBe(1);
       for (const k of weeklyTwo) expect(versionOf.get(k.id)).toBe(2);
+      for (const k of weeklyThree) expect(versionOf.get(k.id)).toBe(3);
       const named = new Set([
         ...report.renderMismatched,
         ...report.notReproducible,
         ...report.hashMismatched,
       ]);
-      for (const k of [...weeklyOne, ...weeklyTwo]) expect(named.has(k.id), k.code).toBe(false);
+      for (const k of [...weeklyOne, ...weeklyTwo, ...weeklyThree])
+        expect(named.has(k.id), k.code).toBe(false);
     });
 
     it('a kept file is made again with its own template version, whatever newer version stands beside it in config', async () => {
@@ -190,7 +195,7 @@ describe('verify_report_files', () => {
         },
       };
       const again = await verifyReportFiles(handle, withNewer);
-      expect(again.renderMatched).toBe(15);
+      expect(again.renderMatched).toBe(17);
       expect(again.renderMismatched).toEqual([idOf(sentBack, DECK)]);
       expect(again.notReproducible).toEqual([]);
     });
@@ -206,8 +211,8 @@ describe('verify_report_files', () => {
       const again = await verifyReportFiles(handle, withoutDeck);
       // The decks of the three approvals whose content is still held are not made again.
       expect(again.notRendered).toEqual({ templateNotInConfig: 3, contentReplaced: 4 });
-      expect(again.rendered).toBe(13);
-      expect(again.renderMatched).toBe(13);
+      expect(again.rendered).toBe(15);
+      expect(again.renderMatched).toBe(15);
       expect(again.renderMismatched).toEqual([]);
       expect(again.hashMismatched).toEqual(report.hashMismatched);
     });
@@ -232,7 +237,8 @@ describe('verify_report_files', () => {
     });
 
     it('the report holds counts and ids and no content', () => {
-      const all = [...wrongHash, ...sentBack, ...replaced, ...current, ...weeklyOne, ...weeklyTwo];
+      const weekly = [...weeklyOne, ...weeklyTwo, ...weeklyThree];
+      const all = [...wrongHash, ...sentBack, ...replaced, ...current, ...weekly];
       const ids = new Set(all.map((k) => k.id));
       for (const leaf of leavesOf(report)) {
         if (typeof leaf === 'number') expect(Number.isInteger(leaf) && leaf >= 0).toBe(true);

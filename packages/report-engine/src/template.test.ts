@@ -78,6 +78,8 @@ const ON_RECORD: Readonly<Record<string, string>> = {
   'vehicle_quarterly_document.v2':
     '7dc85a64b76e97340f35ba905bb3fced74c1556b954a13c88437c1cb06990ded',
   'client_summary_deck.v2': 'b0079d33fcca1fffa95012e50b8be8b06a6735c0c58327dbf06b6bd3655fbf7b',
+  'weekly_workbook.v3': 'f5869632e2a8f81b9b48301c00c6175e56cdf746b92ec40bbf748c59e9d86fee',
+  'weekly_pdf.v3': '550e8bf9fff6e177c5e4cb9d1e75989d9e5229298bd71dc2e75d2d1431075a5f',
 };
 
 describe('lintTemplates', () => {
