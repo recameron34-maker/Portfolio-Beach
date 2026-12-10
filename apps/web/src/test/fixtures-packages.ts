@@ -258,8 +258,10 @@ export function packageDetailFixture(
     findings: [],
     tieOutExplanations: {},
     changeLog: [],
+    sendBacks: [],
     files: [],
     fileRefusal: null,
+    reviewCopies: [],
     ...overrides,
   };
 }

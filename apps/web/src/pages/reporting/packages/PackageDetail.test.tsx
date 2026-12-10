@@ -19,8 +19,16 @@ import {
 } from '../../../test/fixtures-packages.js';
 import { activePositions, rolePrincipal } from '../../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../../test/render.js';
+import { writeStyledWorkbook } from '@pb/xlsx';
 import { PackageDetailPage } from './PackageDetail.js';
-import { NET_NOTICE, NEXT_STEP_WORDS, NO_END_MARK, NO_START_MARK } from './packages.js';
+import {
+  NET_NOTICE,
+  NEXT_STEP_WORDS,
+  NO_END_MARK,
+  NO_START_MARK,
+  REVIEW_COPIES_NOTE,
+  REVIEW_COPY_WORDS,
+} from './packages.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
 
@@ -178,7 +186,7 @@ describe('a reporting package page', () => {
     expect(document.body.textContent).not.toMatch(IDENTIFIER);
   });
 
-  it('says there is no way back once the checks have passed, by override or not', async () => {
+  it('says who may send a package back once the checks have passed, by override or not', async () => {
     const overridden = generatedDetailFixture();
     const findings = overridden.findings.map((f) =>
       f.passed
@@ -201,7 +209,11 @@ describe('a reporting package page', () => {
     });
     await screen.findByTestId('package-banner');
     expect(gate()[2]).toBe('QA passed by override: current');
-    expect(screen.getByTestId('package-next')).toHaveTextContent('There is no way back from here');
+    expect(screen.getByTestId('package-next')).toHaveTextContent(
+      'investor relations or an approver sends it back to Draft with a reason',
+    );
+    // Never sent back: the gate shows no list of send backs.
+    expect(screen.queryByRole('table', { name: 'Sent back' })).not.toBeInTheDocument();
     expect(
       within(screen.getByRole('table', { name: 'Who moved the package' })).getByRole('row', {
         name: /Checks/,
@@ -246,6 +258,111 @@ describe('a reporting package page', () => {
     expect(screen.getByTestId('package-next')).toHaveTextContent('Released packages are read only');
     // The reader's roles are not known here: nobody is offered the corrected version.
     expect(screen.queryByTestId('package-correct')).not.toBeInTheDocument();
+  });
+
+  it('shows every send back of a package in its release gate, newest first, with who, when, from which step and why', async () => {
+    open(
+      overriddenDetailFixture({
+        state: 'Draft',
+        rowVersion: 9,
+        sendBacks: [
+          {
+            at: '2025-08-16T10:00:00.000Z',
+            by: PKG_PERSON.preparer,
+            from: 'QAPassed',
+            reason: 'A position is missing its sponsor note',
+          },
+          {
+            at: '2025-08-18T15:00:00.000Z',
+            by: PKG_PERSON.approver,
+            from: 'Approved',
+            reason: 'The fee line of one vehicle is wrong',
+          },
+        ],
+      }),
+    );
+    await screen.findByTestId('package-banner');
+    const gateCard = screen.getByTestId('package-gate');
+    expect(within(gateCard).getByRole('table', { name: 'Sent back' })).toBeInTheDocument();
+    expect(cellsOf('Sent back')).toEqual([
+      [
+        'Aug 18, 2025 15:00:00 UTC',
+        PKG_PERSON.approver.name,
+        'Approved',
+        'The fee line of one vehicle is wrong',
+      ],
+      [
+        'Aug 16, 2025 10:00:00 UTC',
+        PKG_PERSON.preparer.name,
+        'QA passed',
+        'A position is missing its sponsor note',
+      ],
+    ]);
+    expect(within(gateCard).getByTestId('package-send-backs')).toHaveTextContent(
+      'Sent back to Draft. The files of an approval that was sent back are kept as records and can no longer be downloaded.',
+    );
+    // Back in Draft: no approval, no hash, no file.
+    expect(screen.getByTestId('package-next')).toHaveTextContent(
+      'Investor relations generates the package',
+    );
+    expect(screen.queryByTestId('package-hash')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(IDENTIFIER);
+  });
+
+  it('words its send backs as history once the package has moved on, and speaks of kept files only after an approval was sent back', async () => {
+    const approved = {
+      reviewer: PKG_PERSON.approver,
+      approvedAt: '2025-08-18T14:05:00.000Z',
+      contentHash: 'a1b2c3d4'.repeat(8),
+      rowVersion: 12,
+    };
+    const back = {
+      at: '2025-08-17T11:00:00.000Z',
+      by: PKG_PERSON.approver,
+      reason: 'The cover letter is to be redone first',
+    };
+    const block = async (): Promise<HTMLElement> => {
+      await screen.findByTestId('package-banner');
+      return within(screen.getByTestId('package-gate')).getByTestId('package-send-backs');
+    };
+    // Approved again after a send back from In review: no file was kept before it.
+    open(
+      overriddenDetailFixture({
+        state: 'Approved',
+        ...approved,
+        sendBacks: [{ ...back, from: 'InReview' }],
+      }),
+    );
+    expect(await block()).toHaveTextContent(
+      /^Sent back to Draft earlier, and generated again since\.When/,
+    );
+    expect(cellsOf('Sent back')).toEqual([
+      ['Aug 17, 2025 11:00:00 UTC', PKG_PERSON.approver.name, 'In review', back.reason],
+    ]);
+    cleanup();
+    vi.restoreAllMocks();
+    // Approved again after a send back from Approved: the earlier approval's files are records.
+    open(
+      overriddenDetailFixture({
+        state: 'Approved',
+        ...approved,
+        sendBacks: [{ ...back, from: 'Approved' }],
+      }),
+    );
+    expect(await block()).toHaveTextContent(
+      'Sent back to Draft earlier, and generated again since. The files of an approval that was sent back are kept as records and can no longer be downloaded.',
+    );
+    cleanup();
+    vi.restoreAllMocks();
+    // Back in Draft from QA passed: in Draft, and no approval was sent back.
+    open(
+      overriddenDetailFixture({
+        state: 'Draft',
+        rowVersion: 7,
+        sendBacks: [{ ...back, from: 'QAPassed' }],
+      }),
+    );
+    expect(await block()).toHaveTextContent(/^Sent back to Draft\.When/);
   });
 
   it('offers investor relations the corrected version of a released package, and nobody else', async () => {
@@ -865,6 +982,97 @@ describe('the files of a reporting package', () => {
       );
       expect(within(card).queryByTestId('package-file')).not.toBeInTheDocument();
       expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+      cleanup();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('at QA passed and In review lists a review copy of each file the package will have, marked not approved, and reads each from the review route', async () => {
+    const { bytes: _bytes, sha256: _sha, ...kept } = FILE;
+    const workbook = { ...kept, fileName: '2025-q2-gross-v1-review.xlsx' };
+    const deck = {
+      ...workbook,
+      code: 'client_summary_deck',
+      format: 'pptx' as const,
+      title: 'Quarterly summary',
+      fileName: '2025-q2-gross-v1-review.pptx',
+      mediaType: DECK_MEDIA_TYPE,
+    };
+    const reviewPath = (id: string, code: string): string =>
+      `${detailPath(id)}/files/${code}/review`;
+    // The review copy of the workbook, as the product's own writer makes one: its cover says so.
+    const sheet = writeStyledWorkbook({
+      sheets: [
+        {
+          name: 'Cover',
+          rows: [
+            [
+              { t: 'text', v: 'Content hash (SHA-256)', style: 'label' },
+              { t: 'text', v: REVIEW_COPY_WORDS },
+            ],
+          ],
+        },
+      ],
+    });
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: () => 'blob:review-copy',
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+    for (const state of ['QAPassed', 'InReview'] as const) {
+      const clicked: string[] = [];
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        clicked.push(this.download);
+      });
+      const detail = overriddenDetailFixture({
+        state,
+        rowVersion: 5,
+        reviewCopies: [workbook, deck],
+      });
+      open(detail, { [reviewPath(detail.id, workbook.code)]: okBytes(sheet, WORKBOOK_MEDIA_TYPE) });
+      const card = await screen.findByTestId('package-files');
+      expect(card, state).toHaveTextContent(REVIEW_COPIES_NOTE);
+      expect(card).not.toHaveTextContent('No file yet');
+      const rows = within(card).getAllByTestId('package-file');
+      expect(rows.map((row) => row.querySelector('.pb-pkg-file-title')?.textContent)).toEqual([
+        'Quarterly report',
+        'Quarterly summary',
+      ]);
+      // A review copy is never kept: it has no size and no hash on record, and says it is not approved.
+      for (const row of rows) {
+        expect(within(row).getByTestId('package-file-review')).toHaveTextContent(
+          'Review copy, not approved',
+        );
+        expect(within(row).queryByTestId('package-file-hash')).not.toBeInTheDocument();
+        expect(row).not.toHaveTextContent('bytes');
+        expect(within(row).getByRole('button', { name: 'Download' })).toBeEnabled();
+        expect(within(row).getByRole('button', { name: 'Look inside' })).toBeEnabled();
+      }
+      expect(rows[0]).toHaveTextContent('Excel workbook');
+      expect(rows[0]).toHaveTextContent('2025-q2-gross-v1-review.xlsx');
+      expect(rows[1]).toHaveTextContent('PowerPoint deck');
+      // Download hands the browser the review copy under its own name, read from the review route.
+      await userEvent.click(within(rows[0]!).getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(clicked).toEqual(['2025-q2-gross-v1-review.xlsx']));
+      expect(await screen.findByTestId('package-action-status')).toHaveTextContent(
+        'Download started: 2025-q2-gross-v1-review.xlsx',
+      );
+      const call = vi
+        .mocked(globalThis.fetch)
+        .mock.calls.find(
+          ([input]) =>
+            typeof input === 'string' && input.endsWith(reviewPath(detail.id, workbook.code)),
+        );
+      expect(new Headers(call?.[1]?.headers).get('accept')).toBe(WORKBOOK_MEDIA_TYPE);
+      // Look inside reads the review copy's own bytes.
+      await userEvent.click(within(rows[0]!).getByRole('button', { name: 'Look inside' }));
+      expect(await within(rows[0]!).findByRole('table', { name: 'Cover' })).toHaveTextContent(
+        REVIEW_COPY_WORDS,
+      );
+      // Nothing is read from the route of a kept file.
+      expect(sentTo(filePath(detail.id))).toBe(false);
       cleanup();
       vi.restoreAllMocks();
     }

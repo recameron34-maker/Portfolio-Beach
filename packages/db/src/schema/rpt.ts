@@ -53,7 +53,12 @@ export const reportingPackage = rpt.table('package', {
   correctionReason: text('correction_reason'),
   /** What changed between generations; never written into an output file. */
   changeLog: jsonb('change_log').notNull().default([]),
-  /** The snapshot the package shows (docs/08 section 7): null while Draft, an object after. */
+  /** Each send back to Draft (migration 0032): when, who, the state it left and the reason. */
+  sendBacks: jsonb('send_backs').notNull().default([]),
+  /**
+   * The snapshot the package shows (docs/08 section 7): null until its first generation, an
+   * object after, kept through a send back to Draft until the next generation replaces it.
+   */
   content: jsonb('content'),
   /** Why a begin NAV differs from the last released package, by position number. */
   tieOutExplanations: jsonb('tie_out_explanations').notNull().default({}),

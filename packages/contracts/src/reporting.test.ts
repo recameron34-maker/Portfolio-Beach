@@ -9,6 +9,7 @@ import {
   reportPackageDetail,
   reportPackageFileQuery,
   reportPackageRun,
+  reportPackageSendBack,
 } from './reporting.js';
 import { REPORTING_ROUTES } from './routes-reporting.js';
 import type { ReportPackageDetail } from './reporting.js';
@@ -43,8 +44,10 @@ const draft: ReportPackageDetail = {
   findings: [],
   tieOutExplanations: {},
   changeLog: [],
+  sendBacks: [],
   files: [],
   fileRefusal: null,
+  reviewCopies: [],
 };
 
 const run = {
@@ -108,6 +111,58 @@ describe('the reporting package detail: its change log', () => {
 });
 
 /*
+ * A send back (docs/18 section 5, decision 0031 D18) returns a package to Draft with a reason.
+ * The detail lists each one, so the page shows the reason to everyone who reads the package:
+ * the audit trail is not theirs to read.
+ */
+const APPROVER = { id: '44444444-4444-4444-8444-444444444444', name: 'Ada Two' };
+const sentBack = {
+  at: '2025-08-12T09:30:00.000Z',
+  by: APPROVER,
+  from: 'Approved',
+  reason: 'The cover letter names the wrong quarter',
+};
+
+describe('the reporting package detail: its send backs', () => {
+  it('lists each send back with when, who by name, the state it left and the reason, in order', () => {
+    expect(reportPackageDetail.parse(draft).sendBacks).toEqual([]);
+    const second = { ...sentBack, at: '2025-08-13T09:00:00.000Z', from: 'QAPassed' };
+    expect(
+      reportPackageDetail.parse({ ...draft, sendBacks: [sentBack, second] }).sendBacks,
+    ).toEqual([sentBack, second]);
+    expect(reportPackageSendBack.parse(sentBack)).toEqual(sentBack);
+  });
+
+  it('is always there, never names a person by a bare id, and leaves only QA passed, In review or Approved', () => {
+    const { sendBacks: _sent, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+    expect(reportPackageSendBack.safeParse({ ...sentBack, by: APPROVER.id }).success).toBe(false);
+    for (const from of ['QAPassed', 'InReview', 'Approved'])
+      expect(reportPackageSendBack.safeParse({ ...sentBack, from }).success, from).toBe(true);
+    for (const from of ['Draft', 'Generated', 'QAFailed', 'Released'])
+      expect(reportPackageSendBack.safeParse({ ...sentBack, from }).success, from).toBe(false);
+  });
+
+  it('is a command of the command route, and its send backs are in the OpenAPI document of the read', () => {
+    const doc = buildOpenApi('0.1.0');
+    const commands = doc.paths['/api/v1/report-packages/{id}/commands']?.post as
+      { requestBody?: unknown } | undefined;
+    expect(JSON.stringify(commands?.requestBody)).toContain('"sendBack"');
+    const read = doc.paths['/api/v1/report-packages/{id}']?.get as
+      | {
+          responses: Record<
+            string,
+            { content: Record<string, { schema: { required?: string[] } }> }
+          >;
+        }
+      | undefined;
+    expect(read?.responses['200']?.content['application/json']?.schema.required).toContain(
+      'sendBacks',
+    );
+  });
+});
+
+/*
  * What a person writes on a package (a reason for a new version, a reason for an override, an
  * explanation of a tie-out) is measured without the spaces around it and kept that way: text of
  * spaces is no reason, and the record refuses one (migration 0019), so the boundary does first.
@@ -144,6 +199,26 @@ describe('reasons and explanations on a package: measured and kept without the s
     expect(
       reportPackageCommandBody.parse({ command: 'overrideQa', reason: '  agreed with ops  ' }),
     ).toEqual({ command: 'overrideQa', reason: 'agreed with ops' });
+  });
+
+  it('refuses a send back with no reason, or one that is spaces, short or too long, and keeps a real one trimmed', () => {
+    expect(reportPackageCommandBody.safeParse({ command: 'sendBack' }).success).toBe(false);
+    for (const reason of ['     ', ' ok ', 'a'.repeat(501), 'wrong\u0000 quarter'])
+      expect(
+        reportPackageCommandBody.safeParse({ command: 'sendBack', reason }).success,
+        JSON.stringify(reason),
+      ).toBe(false);
+    expect(
+      reportPackageCommandBody.parse({ command: 'sendBack', reason: '  the wrong quarter  ' }),
+    ).toEqual({ command: 'sendBack', reason: 'the wrong quarter' });
+    // The command names no state: a send back always goes to Draft.
+    expect(
+      reportPackageCommandBody.safeParse({
+        command: 'sendBack',
+        reason: 'the wrong quarter',
+        to: 'Generated',
+      }).success,
+    ).toBe(false);
   });
 
   it('refuses an explanation that is spaces, and keeps a real one trimmed', () => {
@@ -362,6 +437,35 @@ describe('the reporting package detail: its files', () => {
     expect(route?.idempotent).toBeUndefined();
   });
 
+  it('lists each file a package in review will have, named and typed, with no size and no hash: a review copy is never kept', () => {
+    const { bytes: _bytes, sha256: _sha, ...copy } = file;
+    const review = { ...copy, fileName: '2025-q2-gross-v1-review.xlsx' };
+    expect(reportPackageDetail.parse({ ...draft, reviewCopies: [review] }).reviewCopies).toEqual([
+      review,
+    ]);
+    // What only a kept file has is not carried, and nothing a file must say is left out.
+    expect(
+      reportPackageDetail.parse({ ...draft, reviewCopies: [{ ...review, sha256: 'a'.repeat(64) }] })
+        .reviewCopies[0],
+    ).not.toHaveProperty('sha256');
+    const { vehicleRef: _ref, ...unsaid } = review;
+    expect(reportPackageDetail.safeParse({ ...draft, reviewCopies: [unsaid] }).success).toBe(false);
+    const { reviewCopies: _copies, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+  });
+
+  it('the review route is read by the roles of the file route, takes its query and answers the same media types', () => {
+    const kept = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}'));
+    const route = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}/review'));
+    expect(route?.method).toBe('GET');
+    expect(route?.path).toBe('/api/v1/report-packages/{id}/files/{code}/review');
+    expect(route?.roles).toEqual(kept?.roles);
+    expect(route?.query).toBe(reportPackageFileQuery);
+    expect(route?.response).toBe(kept?.response);
+    expect(route?.responseContentType).toEqual([file.mediaType, DOCUMENT, DECK]);
+    expect(route?.idempotent).toBeUndefined();
+  });
+
   it('OpenAPI describes the file as a raw binary body: its media type and a schema with no type', () => {
     const doc = buildOpenApi('test') as unknown as {
       paths: Record<
@@ -379,6 +483,10 @@ describe('the reporting package detail: its files', () => {
     const content =
       doc.paths['/api/v1/report-packages/{id}/files/{code}']?.get?.responses['200']?.content;
     expect(Object.keys(content ?? {})).toEqual([file.mediaType, DOCUMENT, DECK]);
+    // A review copy is the same kind of body as the kept file.
+    expect(
+      doc.paths['/api/v1/report-packages/{id}/files/{code}/review']?.get?.responses['200']?.content,
+    ).toEqual(content);
     // OpenAPI 3.1.1, section 4.4.2: raw binary has no `type`; the media type says what it is.
     for (const type of [file.mediaType, DOCUMENT, DECK]) {
       const schema = content?.[type]?.schema;

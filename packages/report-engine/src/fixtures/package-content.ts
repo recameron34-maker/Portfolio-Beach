@@ -1,4 +1,4 @@
-import type { FileLock } from '../bind.js';
+import type { KeptLock } from '../bind.js';
 import type { PackageContent, PackageNoteCode } from '../content.js';
 
 /*
@@ -125,7 +125,7 @@ export const FIXED_CONTENT: PackageContent = {
 };
 
 /** The lock of the fixed fixture's kept file: the package's version, its content hash and the day it was approved. */
-export const FIXED_LOCK: FileLock = {
+export const FIXED_LOCK: KeptLock = {
   version: 1,
   contentHash: '5b1f0c6e9a4d27f3880e1c5a7d92b64f0e3a1c8d7b6f5e4d3c2b1a0f9e8d7c6b',
   approvedOn: '2025-08-12',
@@ -230,7 +230,7 @@ export const CHANGED_CONTENT: PackageContent = {
   notes: notes('classification', 'basis_gross', 'entered_in_period'),
 };
 
-export const CHANGED_LOCK: FileLock = {
+export const CHANGED_LOCK: KeptLock = {
   version: 2,
   contentHash: 'c04e7a2196d35f8b0a1e4d7c9b2f6a3e8d5c1b0f7e4a9d6c3b2f1e0a8d7c5b4e',
   approvedOn: '2025-11-14',

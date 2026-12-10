@@ -16,8 +16,10 @@ import type {
   ReportPackageDetail,
   ReportPackageFile,
   ReportPackageList,
+  ReportPackageReviewCopy,
   ReportPackageRow,
   ReportPackageRun,
+  ReportPackageSendBack,
   ReportPackageState,
   ReportTemplates,
 } from '@pb/contracts';
@@ -29,7 +31,9 @@ import {
   fileLockOf,
   fileRefusalOf,
   parsePackageNotes,
+  plannedPackageFiles,
   qaPassed,
+  reviewLockOf,
   runReportQa,
 } from '@pb/report-engine';
 import type {
@@ -40,8 +44,10 @@ import type {
   QaFinding,
 } from '@pb/report-engine';
 import {
+  REVIEW_COPY_REFUSAL,
   attempt,
   packageCommandRecord,
+  packageHasReviewCopies,
   packageStepIsInvestorRelations,
   reportingPackageMachine,
 } from '@pb/workflows';
@@ -106,7 +112,7 @@ interface Definitions {
 
 type PackageRecord = typeof pkg.$inferSelect;
 
-/** The bytes of a kept file with what the response says about them. */
+/** The bytes of a kept file or a review copy with what the response says about them. */
 export interface KeptFile {
   fileName: string;
   mediaType: string;
@@ -127,6 +133,18 @@ const storedRun = z.object({
 });
 type StoredRun = z.infer<typeof storedRun>;
 const storedChangeLog = z.array(storedRun);
+
+/**
+ * One send back as rpt.package.send_backs holds it (migration 0032): the person is the user id,
+ * and the detail answers the name (loadDetail). Only this service writes the column.
+ */
+const storedSendBack = z.object({
+  at: z.string(),
+  by: z.string().uuid(),
+  from: z.enum(['QAPassed', 'InReview', 'Approved']),
+  reason: z.string(),
+});
+const storedSendBacks = z.array(storedSendBack);
 
 const iso = (value: Date | null): string | null => (value === null ? null : value.toISOString());
 const person = (id: string | null, name: string | null): { id: string; name: string } | null =>
@@ -217,6 +235,70 @@ export class PackagesService {
         'report file downloaded',
       );
       return { fileName: kept.fileName, mediaType: kept.mediaType, bytes: kept.bytes };
+    });
+  }
+
+  /**
+   * A review copy of a file the package will have at approval (docs/18 section 18, decision
+   * 0031 D19), by its template code and, for a file of one vehicle, by the vehicle's place:
+   * rendered on request from the stored content with the review lock, by the renderer of the
+   * kept file, and never kept. The package is read under the caller's own row-level security,
+   * so a package of another client, or one that holds a position behind a wall the caller is
+   * outside, is the kept file's 404 (SEC-5.2, SEC-5.3, SEC-5.5). Outside QA passed and In review
+   * it is a 422; a file the package will not have (a net package's, a code or a vehicle it has
+   * no file for, files over the size limit) is the same 404 as a file that is not kept.
+   */
+  async reviewCopy(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    code: string,
+    vehicleRef: string | null,
+  ): Promise<KeptFile> {
+    requireUuid(id, FILE_NOT_FOUND);
+    return this.db.run(principal, requestId, async (tx, audit) => {
+      const record = (
+        await tx
+          .select({ state: pkg.state, version: pkg.version, content: pkg.content })
+          .from(pkg)
+          .where(eq(pkg.id, id))
+      )[0];
+      if (record === undefined) throw new ProblemError(404, 'not-found', FILE_NOT_FOUND);
+      if (!packageHasReviewCopies(record.state) || record.content === null)
+        throw new ProblemError(422, 'workflow-precondition', REVIEW_COPY_REFUSAL);
+      const rendered = this.writableFiles(
+        reportPackageContent.parse(record.content),
+        reviewLockOf(record.version),
+      );
+      const copy =
+        'refused' in rendered
+          ? undefined
+          : rendered.find((made) => made.code === code && made.vehicleRef === vehicleRef);
+      if (copy === undefined) throw new ProblemError(404, 'not-found', FILE_NOT_FOUND);
+      // Which copy left the product, for whom and when: never what it holds (SEC-11.1, SEC-11.4).
+      await audit({
+        action: 'report_package.review_copy',
+        entity: ENTITY,
+        entityId: id,
+        details: {
+          code: copy.code,
+          format: copy.format,
+          sha256: createHash('sha256').update(copy.bytes).digest('hex'),
+          bytes: copy.bytes.length,
+          // The vehicle's place among the content's, never its name.
+          ...(copy.vehicleRef === null ? {} : { vehicleRef: copy.vehicleRef }),
+        },
+      });
+      this.logger.info(
+        {
+          event: 'report_file.review_copy',
+          format: copy.format,
+          code: copy.code,
+          template_version: copy.templateVersion,
+        },
+        'review copy made',
+      );
+      return { fileName: copy.fileName, mediaType: copy.mediaType, bytes: copy.bytes };
     });
   }
 
@@ -337,7 +419,9 @@ export class PackagesService {
       const result = attempt(reportingPackageMachine, from, body.command, {
         actorId: principal.userId,
         actorRoles: principal.roles,
-        ...(body.command === 'overrideQa' ? { reason: body.reason } : {}),
+        ...(body.command === 'overrideQa' || body.command === 'sendBack'
+          ? { reason: body.reason }
+          : {}),
         // Who prepared the package: whoever started it, everyone who ran a generation and
         // whoever submitted it. The machine refuses each of them where the table says (SEC-5.6).
         record: {
@@ -413,6 +497,42 @@ export class PackagesService {
           entityId: id,
           details: { state: { before: from, after: result.to }, contentHash, files },
         });
+        return this.loadDetail(tx, id);
+      }
+
+      if (body.command === 'sendBack') {
+        // Back to Draft (D18): the submitter, the reviewer, the approval time and the content
+        // hash are cleared and the history keeps the row as it stood. A file kept at the
+        // approval stays as a record that is no longer listed or served (migration 0032). The
+        // change log keeps generation runs alone, so the sender is never counted a preparer.
+        await this.claim(tx, locked, {
+          state: result.to,
+          submittedBy: null,
+          reviewerId: null,
+          approvedAt: null,
+          contentHash: null,
+          sendBacks: [
+            ...storedSendBacks.parse(locked.sendBacks),
+            {
+              at: new Date(this.adapters.clock.now()).toISOString(),
+              by: principal.userId,
+              from: storedSendBack.shape.from.parse(from),
+              reason: body.reason,
+            },
+          ],
+        });
+        await audit({
+          action: 'report_package.send_back',
+          entity: ENTITY,
+          entityId: id,
+          reason: body.reason,
+          details: {
+            state: { before: from, after: result.to },
+            contentHash: { before: locked.contentHash, after: null },
+          },
+        });
+        // A count by the state it left: no reason, no package and no person (SEC-11.4).
+        this.logger.info({ event: 'report_package.sent_back', from }, 'report package sent back');
         return this.loadDetail(tx, id);
       }
 
@@ -565,11 +685,28 @@ export class PackagesService {
   }
 
   /**
+   * The files a package will have at approval, each with a review copy, while it is QA passed
+   * or In review (decision 0031, D19): named from the stored content and the templates without a
+   * render, so a read never fails on one. None in any other state, and none for a content that
+   * can have no file, whose detail says why.
+   */
+  private reviewCopiesOf(
+    record: PackageRecord,
+    content: ReportPackageContent | null,
+  ): ReportPackageReviewCopy[] {
+    if (content === null || !packageHasReviewCopies(record.state)) return [];
+    const planned = plannedPackageFiles(content, this.templates, reviewLockOf(record.version));
+    return 'refused' in planned ? [] : planned;
+  }
+
+  /**
    * Why a package has no file, or null when it has one or may still get one. Before approval
    * the reason is what the content and the templates tell without a render. After it, with no
    * file kept, the renderer is asked again with the approval's own lock, so the size is told
    * too; the renderer is pure, so while the templates stand the answer is the approval's. A read
-   * never fails on a render: what a later template cannot hold tells no reason.
+   * never fails on a render: what a later template cannot hold tells no reason. In Draft the
+   * content kept from before a send back is about to be built anew, so only the basis, which is
+   * the package's own, tells a reason.
    */
   private fileRefusalFor(
     record: PackageRecord,
@@ -578,6 +715,7 @@ export class PackagesService {
   ): ReportFileRefusal | null {
     if (content === null || files.length > 0) return null;
     const early = fileRefusalOf(content, this.templates);
+    if (record.state === 'Draft') return early === 'net_basis' ? early : null;
     if (early !== null || record.contentHash === null || record.approvedAt === null) return early;
     try {
       const again = this.renderFiles(
@@ -921,8 +1059,10 @@ export class PackagesService {
       findings,
       tieOutExplanations: record.tieOutExplanations as Record<string, string>,
       changeLog: await this.changeLogOf(tx, record),
+      sendBacks: await this.sendBacksOf(tx, record),
       files,
       fileRefusal: this.fileRefusalFor(record, content, files),
+      reviewCopies: this.reviewCopiesOf(record, content),
     };
   }
 
@@ -932,15 +1072,33 @@ export class PackagesService {
    */
   private async changeLogOf(tx: Tx, record: PackageRecord): Promise<ReportPackageRun[]> {
     const runs = storedChangeLog.parse(record.changeLog).sort((a, b) => a.runNo - b.runNo);
-    if (runs.length === 0) return [];
-    const people = await tx
-      .select({ id: schema.appUser.id, name: schema.appUser.displayName })
-      .from(schema.appUser)
-      .where(inArray(schema.appUser.id, [...new Set(runs.map((r) => r.by))]));
-    const nameOf = new Map(people.map((p) => [p.id, p.name]));
+    const nameOf = await this.namesOf(
+      tx,
+      runs.map((r) => r.by),
+    );
     return runs.map(({ by, ...counts }) => ({
       ...counts,
       by: { id: by, name: nameOf.get(by) ?? '' },
     }));
+  }
+
+  /** The send backs of a package in the order they happened, each by a person, as the change log. */
+  private async sendBacksOf(tx: Tx, record: PackageRecord): Promise<ReportPackageSendBack[]> {
+    const sent = storedSendBacks.parse(record.sendBacks);
+    const nameOf = await this.namesOf(
+      tx,
+      sent.map((s) => s.by),
+    );
+    return sent.map(({ by, ...rest }) => ({ ...rest, by: { id: by, name: nameOf.get(by) ?? '' } }));
+  }
+
+  /** The names of the people a package's lists hold by user id, read once for every list entry. */
+  private async namesOf(tx: Tx, ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const people = await tx
+      .select({ id: schema.appUser.id, name: schema.appUser.displayName })
+      .from(schema.appUser)
+      .where(inArray(schema.appUser.id, [...new Set(ids)]));
+    return new Map(people.map((p) => [p.id, p.name]));
   }
 }

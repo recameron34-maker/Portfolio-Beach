@@ -10,6 +10,7 @@ import {
   overriddenDetailFixture,
   packageContentFixture,
   packageDetailFixture,
+  packageFileFixture,
   PKG_ID,
   PKG_PERSON,
 } from '../../../test/fixtures-packages.js';
@@ -187,9 +188,34 @@ describe('the commands of the release gate, by role and state', () => {
         ['Override QA', null],
       ],
     ],
-    ['a passed QA to investor relations', passed, ['investor_relations'], [['Submit', null]]],
-    ['a passed QA to an approver', passed, ['approver'], [['Submit', IR]]],
-    ['a package in review to an approver', inReview, ['approver'], [['Approve', null]]],
+    // The way back (D18) is shown only to whoever may take it, after the step that moves on.
+    [
+      'a passed QA to investor relations',
+      passed,
+      ['investor_relations'],
+      [
+        ['Submit', null],
+        ['Send back', null],
+      ],
+    ],
+    [
+      'a passed QA to an approver',
+      passed,
+      ['approver'],
+      [
+        ['Submit', IR],
+        ['Send back', null],
+      ],
+    ],
+    [
+      'a package in review to an approver',
+      inReview,
+      ['approver'],
+      [
+        ['Approve', null],
+        ['Send back', null],
+      ],
+    ],
     [
       'a package in review to investor relations',
       inReview,
@@ -207,7 +233,10 @@ describe('the commands of the release gate, by role and state', () => {
       'an approved package to an approver',
       approved,
       ['approver'],
-      [['Release', 'Needs investor relations or operations']],
+      [
+        ['Release', 'Needs investor relations or operations'],
+        ['Send back', null],
+      ],
     ],
     // The deal team and the auditor read a package and move nothing.
     [
@@ -429,6 +458,102 @@ describe('overriding the failed checks', () => {
   });
 });
 
+describe('sending a package back (decision 0031, D18)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const REASON = 'The fee line of one vehicle is wrong';
+  const FILE = packageFileFixture();
+  /** The approved package with its workbook, and the same package once an approver sent it back. */
+  const withFile = (): ReportPackageDetail => ({ ...approved(), files: [FILE] });
+  const sentBack = (): ReportPackageDetail => ({
+    ...approved(),
+    state: 'Draft',
+    reviewer: null,
+    approvedAt: null,
+    contentHash: null,
+    files: [],
+    rowVersion: 7,
+    sendBacks: [
+      { at: '2025-08-18T15:00:00.000Z', by: PKG_PERSON.approver, from: 'Approved', reason: REASON },
+    ],
+  });
+
+  it('asks an approver for the reason in the dialog an override uses, sends it, and shows the package back in Draft with the reason and no file', async () => {
+    const world = open(['approver'], withFile(), ok(sentBack()));
+    await waitFor(() => expect(button('Send back')).toBeEnabled());
+    const files = screen.getByTestId('package-files');
+    expect(files).toHaveTextContent(FILE.fileName);
+    await userEvent.click(button('Send back'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      'The package goes back to Draft, to be generated and checked again. The files of this approval are kept as records and can no longer be downloaded. The reason is kept on the package with your name.',
+    );
+    const send = within(dialog).getByRole('button', { name: 'Send back' });
+    // A reason of two characters is no reason: nothing leaves the page.
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'ok');
+    expect(send).toBeDisabled();
+    await userEvent.clear(within(dialog).getByRole('textbox', { name: /Reason/ }));
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), ` ${REASON} `);
+    world.detail = sentBack();
+    await userEvent.click(send);
+    await within(status()).findByText(
+      'Client Alpha Pension, Q2 2025, gross, version 1 is now Draft (audited)',
+    );
+    expect(sentCommands()).toEqual([
+      { body: { command: 'sendBack', reason: REASON }, ifMatch: '"6"', keyed: true },
+    ]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The reason is on the page, the files of that approval are gone from its card, and the
+    // approver has no step of their own in Draft: focus waits on the result. The table is looked
+    // at hidden or not, as `button` does: after the dialog closes jsdom may keep the page behind
+    // it out of the accessibility tree, for longer on a loaded machine.
+    expect(screen.getByRole('table', { name: 'Sent back', hidden: true })).toHaveTextContent(
+      REASON,
+    );
+    expect(screen.getByTestId('package-files')).not.toHaveTextContent(FILE.fileName);
+    expect(buttons()).toEqual([['Generate', IR]]);
+    await waitFor(() => expect(status()).toHaveFocus());
+  });
+
+  it('offers investor relations the send back at QA passed only: sends nothing on cancel, and gives focus back to it', async () => {
+    open(['investor_relations'], passed(), ok(passed()));
+    await waitFor(() => expect(button('Send back')).toBeEnabled());
+    button('Send back').focus();
+    await userEvent.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      'The package goes back to Draft, to be generated and checked again. The reason is kept on the package with your name.',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(button('Send back')).toHaveFocus());
+    expect(sentCommands()).toEqual([]);
+  });
+
+  it('shows the refusal of a send back in plain words and keeps the package where it was', async () => {
+    open(
+      ['approver'],
+      inReview(),
+      refusal(403, 'reporting_package: sendBack from InReview requires one of: approver'),
+    );
+    await waitFor(() => expect(button('Send back')).toBeEnabled());
+    await userEvent.click(button('Send back'));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), REASON);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send back' }));
+    expect(await within(status()).findByText(/^Send back: Your role cannot do this\./)).toHaveClass(
+      'pb-notice-bad',
+    );
+    expect(buttons()).toEqual([
+      ['Approve', null],
+      ['Send back', null],
+    ]);
+  });
+});
+
 describe('explaining a tie-out before a regeneration', () => {
   afterEach(() => {
     cleanup();
@@ -553,9 +678,12 @@ describe('a command the API refuses', () => {
     );
     expect(said).toHaveClass('pb-notice-bad');
     expect(document.body.textContent).not.toMatch(/SEC-|reporting_package/);
-    // Nothing moved: the package is still in review and the step is still offered.
+    // Nothing moved: the package is still in review and its steps are still offered.
     expect(within(screen.getByTestId('package-banner')).getByText('In review')).toBeInTheDocument();
-    expect(buttons()).toEqual([['Approve', null]]);
+    expect(buttons()).toEqual([
+      ['Approve', null],
+      ['Send back', null],
+    ]);
     const log = screen.getByRole('list', { name: 'Actions this session' });
     expect(within(log).getByRole('listitem')).toHaveTextContent(
       /^Refused.*preparer cannot approve/,

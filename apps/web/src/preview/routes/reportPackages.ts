@@ -15,6 +15,7 @@ import {
   reportPackageContent,
   reportPackageCreateBody,
   reportPackageFileQuery,
+  reportPackageSendBack,
   reportTemplates,
   seesAllClients,
 } from '@pb/contracts';
@@ -24,6 +25,7 @@ import type {
   ReportFileRefusal,
   ReportPackageDetail,
   ReportPackageList,
+  ReportPackageReviewCopy,
   ReportPackageRow,
 } from '@pb/contracts';
 import {
@@ -32,16 +34,19 @@ import {
   fileLockOf,
   fileRefusalOf,
   lintTemplates,
+  listedFileOrder,
   packageFilesRenderer,
-  parseBrandColors,
-  parseFileMaxBytes,
   parsePackageNotes,
+  plannedPackageFiles,
   qaPassed,
+  renderSettingsOf,
+  reviewLockOf,
   runReportQa,
 } from '@pb/report-engine';
 import type {
   PackageContent,
   PackageFilesRenderer,
+  PackageFilesResult,
   PackageRenderSettings,
   PackageNotes,
   PositionSource,
@@ -49,8 +54,10 @@ import type {
   ReportTemplateFile,
 } from '@pb/report-engine';
 import {
+  REVIEW_COPY_REFUSAL,
   attempt,
   packageCommandRecord,
+  packageHasReviewCopies,
   packageStepIsInvestorRelations,
   reportingPackageMachine,
 } from '@pb/workflows';
@@ -186,21 +193,13 @@ export function previewReportTemplates(): ReportTemplateFile {
 
 let renderCache: PackageRenderSettings | null = null;
 /**
- * What the API reads at start to render a file (apps/api/src/composition.ts): the size limit of
- * `reporting.fileMaxBytes`, and the missing-value placeholder and the colours of
- * config/brand.json. A missing or malformed key throws, naming it; no default stands in for it.
+ * What the API reads at start to render a file (apps/api/src/composition.ts), read by the same
+ * `renderSettingsOf`: the size limit of `reporting.fileMaxBytes`, and the missing-value
+ * placeholder and the colours of config/brand.json. A missing or malformed key throws, naming
+ * it; no default stands in for it.
  */
 export function previewRenderSettings(): PackageRenderSettings {
-  if (renderCache === null) {
-    const maxBytes = parseFileMaxBytes(
-      (definitions as { reporting?: { fileMaxBytes?: unknown } }).reporting?.fileMaxBytes,
-    );
-    const missing: unknown = (brand as { missingValue?: unknown }).missingValue;
-    if (typeof missing !== 'string' || missing.trim() === '')
-      throw new Error('config/brand.json: missingValue is missing or empty');
-    const colors = parseBrandColors((brand as { colors?: unknown }).colors);
-    renderCache = { maxBytes, missing, brand: colors };
-  }
+  renderCache ??= renderSettingsOf(definitions, brand);
   return renderCache;
 }
 
@@ -281,13 +280,18 @@ function qaOf(sim: Pick<SimReportPackage, 'findings'>): ReportPackageRow['qa'] {
  * Why a package has no file, or null when it has one or may still get one, as the API tells it
  * (fileRefusalFor): before approval what the content and the templates tell without a render;
  * after an approval that kept none, the renderer's own answer for that approval's lock. A read
- * never fails on a render: what the templates of today cannot hold tells no reason.
+ * never fails on a render: what the templates of today cannot hold tells no reason. In Draft
+ * only the basis tells one: the content kept from before a send back is about to be built anew.
  */
 function fileRefusalFor(
-  sim: Pick<SimReportPackage, 'content' | 'files' | 'contentHash' | 'approvedAt' | 'version'>,
+  sim: Pick<
+    SimReportPackage,
+    'state' | 'content' | 'files' | 'contentHash' | 'approvedAt' | 'version'
+  >,
 ): ReportFileRefusal | null {
   if (sim.content === null || sim.files.length > 0) return null;
   const early = fileRefusalOf(sim.content, previewReportTemplates());
+  if (sim.state === 'Draft') return early === 'net_basis' ? early : null;
   if (early !== null || sim.contentHash === null || sim.approvedAt === null) return early;
   try {
     const again = previewFileRenderer()(
@@ -306,15 +310,33 @@ function fileRefusalFor(
   }
 }
 
-/** The detail of the contract: the package as the session holds it, less what only the machine reads and the bytes of its files. */
+/**
+ * The files a package will have at approval, each with a review copy, at QA passed and In review
+ * alone, as the API names them (reviewCopiesOf): from the content and the templates, with no render.
+ */
+function reviewCopiesOf(
+  sim: Pick<SimReportPackage, 'state' | 'content' | 'version'>,
+): ReportPackageReviewCopy[] {
+  if (sim.content === null || !packageHasReviewCopies(sim.state)) return [];
+  const planned = plannedPackageFiles(
+    sim.content,
+    previewReportTemplates(),
+    reviewLockOf(sim.version),
+  );
+  return 'refused' in planned ? [] : planned;
+}
+
+/** The detail of the contract: the package as the session holds it, less what only the machine reads, the bytes of its files and the records of an approval sent back. */
 const detailOf = ({
   submittedBy: _submittedBy,
+  records: _records,
   ...sim
 }: SimReportPackage): ReportPackageDetail => ({
   ...sim,
   qa: qaOf(sim),
   files: sim.files.map(({ body: _body, ...file }) => file),
   fileRefusal: fileRefusalFor(sim),
+  reviewCopies: reviewCopiesOf(sim),
 });
 
 /**
@@ -337,11 +359,7 @@ async function renderFiles(
   );
   if ('refused' in rendered) return [];
   // Listed as the API lists them: by code, then by the vehicle's place, no vehicle first.
-  const place = (ref: string | null): number => (ref === null ? 0 : Number(ref));
-  const ordered = [...rendered].sort(
-    (a, b) =>
-      (a.code < b.code ? -1 : a.code > b.code ? 1 : 0) || place(a.vehicleRef) - place(b.vehicleRef),
-  );
+  const ordered = [...rendered].sort(listedFileOrder);
   return Promise.all(
     ordered.map(async (made) => ({
       code: made.code,
@@ -474,6 +492,74 @@ export const reportPackageFileRoute = defineSimRoute({
 });
 
 /**
+ * GET /api/v1/report-packages/{id}/files/{code}/review: a review copy of a file the package will
+ * have at approval (decision 0031, D19), as the API's reviewCopy: rendered on request from the
+ * stored content with the review lock by the shared renderer, and never kept. The kept file's 404
+ * for a package or a position that is not the reader's, a net package and a file the package will
+ * not have; 422 outside QA passed and In review. Each copy is one event that names the file and
+ * holds nothing of it (SEC-11.1, SEC-11.4).
+ */
+export const reportPackageReviewRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/report-packages/{id}/files/{code}/review',
+  what: 'review copy',
+  body: null,
+  query: reportPackageFileQuery,
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
+    const instance = req.url.pathname;
+    const absent = () => problem(404, 'not-found', FILE_NOT_FOUND, { instance, simulated: true });
+    const sim = ctx.state.reportPackages.get(req.params.id ?? '');
+    if (sim === undefined || !visibleTo(ctx, req, sim)) return absent();
+    if (sim.content === null || !packageHasReviewCopies(sim.state))
+      return problem(422, 'workflow-precondition', REVIEW_COPY_REFUSAL, {
+        instance,
+        simulated: true,
+      });
+    let rendered: PackageFilesResult;
+    try {
+      rendered = previewFileRenderer()(
+        sim.content,
+        previewReportTemplates(),
+        reviewLockOf(sim.version),
+      );
+    } catch (error) {
+      if (error instanceof FileNotWritableError)
+        return problem(422, error.problem, error.message, { instance, simulated: true });
+      throw error;
+    }
+    const copy =
+      'refused' in rendered
+        ? undefined
+        : rendered.find(
+            (made) =>
+              made.code === req.params.code && made.vehicleRef === (req.query.vehicle ?? null),
+          );
+    if (copy === undefined) return absent();
+    recordActivity(ctx, req.actor, {
+      action: 'report_package.review_copy',
+      entity: 'report_package',
+      entityId: sim.id,
+      reason: null,
+      from: null,
+      to: null,
+      details: {
+        code: copy.code,
+        format: copy.format,
+        sha256: await sha256Hex(copy.bytes),
+        bytes: copy.bytes.length,
+        ...(copy.vehicleRef === null ? {} : { vehicleRef: copy.vehicleRef }),
+      },
+    });
+    return bytesResponse(copy.bytes, {
+      mediaType: copy.mediaType,
+      fileName: copy.fileName,
+      simulated: true,
+    });
+  },
+});
+
+/**
  * POST /api/v1/report-packages (investor relations): a Draft for a client the caller is entitled
  * to, a quarter and a basis. One is in progress at a time for the three; once that one is
  * Released the next is a new version and needs a reason. The as-of date is the body's, else the
@@ -568,8 +654,10 @@ export const createReportPackageRoute = defineSimRoute({
       findings: [],
       tieOutExplanations: {},
       changeLog: [],
+      sendBacks: [],
       submittedBy: null,
       files: [],
+      records: [],
     };
     packages.set(sim.id, sim);
     recordActivity(ctx, req.actor, {
@@ -775,7 +863,9 @@ function generate(
  * overriding its failed checks or approving it), then the write. overrideQa stamps the reason, the approver and the time on every failed finding of the
  * latest run. approve locks the content with SHA-256 over its canonical JSON, the text the API
  * hashes, and keeps the package's file; where the browser offers no SHA-256 the answer is 503
- * and nothing changes.
+ * and nothing changes. sendBack (D18) takes the package to Draft with its reason, clears the
+ * submitter, the reviewer, the approval time and the content hash, and keeps the files of that
+ * approval as records that are no longer listed or served.
  */
 export const reportPackageCommandRoute = defineSimRoute({
   method: 'POST',
@@ -797,7 +887,9 @@ export const reportPackageCommandRoute = defineSimRoute({
     const result = attempt(reportingPackageMachine, from, body.command, {
       actorId: req.actor.userId,
       actorRoles: req.actor.roles,
-      ...(body.command === 'overrideQa' ? { reason: body.reason } : {}),
+      ...(body.command === 'overrideQa' || body.command === 'sendBack'
+        ? { reason: body.reason }
+        : {}),
       // Who prepared the package: whoever started it, everyone who ran a generation and whoever
       // submitted it. The machine refuses each of them where the table says (SEC-5.6).
       record: {
@@ -851,6 +943,25 @@ export const reportPackageCommandRoute = defineSimRoute({
     } else if (body.command === 'release') {
       sim.releasedAt = now;
       sim.releasedBy = personOf(req.actor);
+    } else if (body.command === 'sendBack') {
+      // As the API: the way back clears what the approval and the review set, keeps the content
+      // to generate from, and the files of the approval stay as records nobody is served.
+      sim.sendBacks = [
+        ...sim.sendBacks,
+        {
+          at: now,
+          by: personOf(req.actor),
+          from: reportPackageSendBack.shape.from.parse(from),
+          reason: body.reason,
+        },
+      ];
+      sim.records = [...sim.records, ...sim.files];
+      sim.files = [];
+      sim.submittedBy = null;
+      sim.reviewer = null;
+      sim.approvedAt = null;
+      sim.contentHash = null;
+      reason = body.reason;
     } else {
       // submit: who sent the package to review stays on it, and never approves it.
       sim.submittedBy = req.actor.userId;
@@ -858,7 +969,8 @@ export const reportPackageCommandRoute = defineSimRoute({
     sim.state = result.to;
     sim.rowVersion += 1;
     recordActivity(ctx, req.actor, {
-      action: `report_package.${body.command}`,
+      action:
+        body.command === 'sendBack' ? 'report_package.send_back' : `report_package.${body.command}`,
       entity: 'report_package',
       entityId: sim.id,
       reason,

@@ -23,7 +23,9 @@ import {
   parseFileMaxBytes,
   parseBrandColors,
   parsePackageNotes,
+  plannedPackageFiles,
   qaPassed,
+  reviewLockOf,
   runReportQa,
   snapshotRequestOf,
 } from '@pb/report-engine';
@@ -1993,6 +1995,280 @@ describe('reporting packages in the preview: the file of an approval', () => {
   });
 });
 
+/* ---- A package sent back (decision 0031, D18; docs/18 section 5) ---- */
+
+const REASON = 'A position is missing its sponsor note';
+const sendBack = (f: typeof fetch, who: string, id: string, reason = REASON): Promise<Answer> =>
+  command(f, who, id, { command: 'sendBack', reason });
+/** Generates a package and has an approver override a failed gate, so it rests at QA passed. */
+async function atQaPassed(f: typeof fetch, id: string): Promise<ReportPackageDetail> {
+  const d = await run(f, 'ir.one', id, { command: 'generate' });
+  return d.state === 'QAFailed'
+    ? run(f, 'head.one', id, { command: 'overrideQa', reason: 'Reviewed with operations' })
+    : d;
+}
+const named = (externalId: string): { id: string; name: string } => {
+  const user = userOf(externalId);
+  return { id: user.id, name: user.displayName };
+};
+const sendBacksOf = (state: PreviewState, id: string): PreviewState['audit'] =>
+  state.audit.filter((e) => e.action === 'report_package.send_back' && e.entityId === id);
+/** The route of a kept file: the workbook of the package, or the document of one vehicle. */
+const pathOf = (id: string, file: ReportPackageDetail['files'][number]): string =>
+  file.vehicleRef === null ? filePath(id, file.code) : documentPath(id, file.vehicleRef);
+
+describe('reporting packages in the preview: a package sent back (decision 0031, D18)', () => {
+  it('takes the journey: passed, found wrong, sent back, generated again, approved, with the reason on the page and in the audit trail', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    const passed = await atQaPassed(f, draft.id);
+    expect(passed.state).toBe('QAPassed');
+    // Investor relations of another client do not find it: nothing tells them it is there.
+    const outside = await sendBack(f, 'ir.two', draft.id);
+    expect(outside.status).toBe(404);
+    expect(problemOf(outside)).toEqual({
+      code: 'not-found',
+      detail: 'Reporting package not found',
+    });
+
+    // The preparer finds it wrong and sends it back, as the API does.
+    const back = detailOf(await sendBack(f, 'ir.one', draft.id));
+    expect(back).toMatchObject({
+      state: 'Draft',
+      reviewer: null,
+      approvedAt: null,
+      contentHash: null,
+      files: [],
+      rowVersion: passed.rowVersion + 1,
+    });
+    expect(back.sendBacks).toEqual([
+      { at: expect.any(String), by: named('ir.one'), from: 'QAPassed', reason: REASON },
+    ]);
+    // The content stays: Draft is where a person generates from.
+    expect(back.content).toEqual(passed.content);
+    expect(state.reportPackages.get(draft.id)?.submittedBy).toBeNull();
+    expect(sendBacksOf(state, draft.id)).toMatchObject([
+      { actorExternalId: 'ir.one', reason: REASON, from: 'QAPassed', to: 'Draft' },
+    ]);
+    // Every reader of the package reads the reason on its page.
+    for (const who of ['head.one', 'ops.one'])
+      expect(
+        detailOf(await send(f, who, 'GET', `${BASE}/${draft.id}`)).sendBacks.map((s) => s.reason),
+        who,
+      ).toEqual([REASON]);
+
+    // Generated again, reviewed and approved: the package keeps its send back.
+    const again = await atQaPassed(f, draft.id);
+    expect(again.changeLog.map((r) => r.by.id)).toEqual([named('ir.one').id, named('ir.one').id]);
+    await run(f, 'ir.one', draft.id, { command: 'submit' });
+    const approved = await run(f, 'head.one', draft.id, { command: 'approve' });
+    expect(approved).toMatchObject({ state: 'Approved', reviewer: named('head.one') });
+    expect(approved.sendBacks).toEqual(back.sendBacks);
+    expect(approved.files.length).toBeGreaterThan(0);
+    expect(window.__pbPreviewMisses).toEqual([]);
+  });
+
+  it('lists and serves no file of an approval sent back, and keeps files of its own at a new approval, also of the same content', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await inReview(f, draft.id);
+    const first = await run(f, 'head.one', draft.id, { command: 'approve' });
+    expect(first.files.length).toBeGreaterThan(0);
+    for (const file of first.files)
+      expect((await fileOf(f, 'ir.one', pathOf(draft.id, file))).status).toBe(200);
+
+    // An approver finds the approved package wrong and sends it back.
+    const back = detailOf(
+      await sendBack(f, 'head.one', draft.id, 'The fee line of one vehicle is wrong'),
+    );
+    expect(back).toMatchObject({
+      state: 'Draft',
+      files: [],
+      contentHash: null,
+      approvedAt: null,
+      reviewer: null,
+    });
+    expect(back.sendBacks.map((s) => [s.from, s.by.id])).toEqual([
+      ['Approved', named('head.one').id],
+    ]);
+    // Its files are listed and served to no one; the session keeps them as records only.
+    for (const who of ['ir.one', 'head.one', 'ops.one'])
+      for (const file of first.files) {
+        const refused = await send(f, who, 'GET', pathOf(draft.id, file));
+        expect(refused.status, `${who} ${file.code}`).toBe(404);
+        expect(problemOf(refused)).toEqual({ code: 'not-found', detail: FILE_NOT_FOUND });
+      }
+    expect(state.reportPackages.get(draft.id)?.records.map((r) => r.sha256)).toEqual(
+      first.files.map((file) => file.sha256),
+    );
+
+    // Generated again from the same book: the same content, a new approval, files of its own.
+    await inReview(f, draft.id);
+    const again = await run(f, 'head.one', draft.id, { command: 'approve' });
+    expect(again.contentHash).toBe(first.contentHash);
+    expect(again.approvedAt).not.toBe(first.approvedAt);
+    expect(again.files.map((file) => [file.code, file.vehicleRef])).toEqual(
+      first.files.map((file) => [file.code, file.vehicleRef]),
+    );
+    for (const file of again.files) {
+      const served = await fileOf(f, 'ir.one', pathOf(draft.id, file));
+      expect(served.status).toBe(200);
+      expect(await sha256Hex(served.bytes)).toBe(file.sha256);
+    }
+    const sim = state.reportPackages.get(draft.id);
+    if (sim === undefined) throw new Error('no package');
+    expect(sim.records).toHaveLength(first.files.length);
+    expect(sim.files).toHaveLength(first.files.length);
+    expect(sim.files.some((file) => sim.records.includes(file))).toBe(false);
+  });
+
+  it('refuses a send back in the words of the API: 403 to a role the row does not name, 400 without a reason, 409 from Draft, QA failed or Released; nothing moves', async () => {
+    const { f, state } = session();
+    // At QA passed: investor relations entitled to the client, or an approver.
+    const reviewed = await started(f, 'ir.one', clientB, period);
+    expect((await atQaPassed(f, reviewed.id)).state).toBe('QAPassed');
+    const atPassed = await sendBack(f, 'ops.one', reviewed.id);
+    expect(atPassed.status).toBe(403);
+    expect(problemOf(atPassed)).toEqual({
+      code: 'forbidden',
+      detail:
+        'reporting_package: sendBack from QAPassed requires one of: investor_relations, approver',
+    });
+    // In review and Approved: an approver only.
+    await run(f, 'ir.one', reviewed.id, { command: 'submit' });
+    const approvedOne = await started(f, 'ir.one', clientB, prior);
+    await inReview(f, approvedOne.id);
+    await run(f, 'head.one', approvedOne.id, { command: 'approve' });
+    for (const [id, from] of [
+      [reviewed.id, 'InReview'],
+      [approvedOne.id, 'Approved'],
+    ] as const)
+      for (const who of ['ir.one', 'ops.one']) {
+        const refused = await sendBack(f, who, id);
+        expect(refused.status, `${who} from ${from}`).toBe(403);
+        expect(problemOf(refused)).toEqual({
+          code: 'forbidden',
+          detail: `reporting_package: sendBack from ${from} requires one of: approver`,
+        });
+      }
+
+    // No reason, or a blank or short one: refused at the boundary, before the machine.
+    const draft = await started(f, 'ir.one', clientA, prior, { basis: 'net' });
+    for (const body of [
+      { command: 'sendBack' },
+      { command: 'sendBack', reason: '    ' },
+      { command: 'sendBack', reason: ' ok ' },
+    ]) {
+      const refused = await command(f, 'head.one', draft.id, body);
+      expect(refused.status).toBe(400);
+      expect(problemOf(refused).code).toBe('validation');
+    }
+    // From Draft, QA failed (which has regenerate) and Released (a correction is a new version).
+    const failed = await started(f, 'ir.one', clientA, period, { label: 'final' });
+    expect((await run(f, 'ir.one', failed.id, { command: 'generate' })).state).toBe('QAFailed');
+    const out = await started(f, 'ir.two', clientC, prior);
+    await released(f, { preparer: 'ir.two', approver: 'head.one', releaser: 'ops.one' }, out.id);
+    for (const [id, from] of [
+      [draft.id, 'Draft'],
+      [failed.id, 'QAFailed'],
+      [out.id, 'Released'],
+    ] as const) {
+      const refused = await sendBack(f, 'head.one', id);
+      expect(refused.status, from).toBe(409);
+      expect(problemOf(refused)).toEqual({
+        code: 'workflow-transition',
+        detail: `reporting_package: sendBack is not allowed from ${from}`,
+      });
+    }
+    // Nothing moved and nothing was written.
+    expect(
+      [reviewed.id, approvedOne.id, draft.id, failed.id, out.id].map((id) => {
+        const sim = state.reportPackages.get(id);
+        return [sim?.state, sim?.sendBacks.length, sim?.records.length];
+      }),
+    ).toEqual([
+      ['InReview', 0, 0],
+      ['Approved', 0, 0],
+      ['Draft', 0, 0],
+      ['QAFailed', 0, 0],
+      ['Released', 0, 0],
+    ]);
+    expect(state.audit.filter((e) => e.action === 'report_package.send_back')).toEqual([]);
+  });
+
+  it('refuses the approval of whoever generated the package after it was sent back, though an approver (SEC-5.6)', async () => {
+    const { f } = handSession();
+    const draft = await started(f, IR.externalId, IDS.client, Q2);
+    expect((await run(f, IR.externalId, draft.id, { command: 'generate' })).state).toBe('QAFailed');
+    await run(f, USERS.head.externalId, draft.id, { command: 'overrideQa', reason: 'Agreed' });
+    await run(f, IR.externalId, draft.id, { command: 'submit' });
+    // An approver who also works the client's reporting sends it back from review and generates it again.
+    expect(detailOf(await sendBack(f, IR_HEAD.externalId, draft.id)).state).toBe('Draft');
+    let d = await run(f, IR_HEAD.externalId, draft.id, { command: 'generate' });
+    expect(d.changeLog.map((r) => r.by.id)).toEqual([IR.userId, IR_HEAD.userId]);
+    if (d.state === 'QAFailed')
+      await run(f, USERS.head.externalId, draft.id, { command: 'overrideQa', reason: 'Agreed' });
+    await run(f, IR_TWO.externalId, draft.id, { command: 'submit' });
+    const own = await command(f, IR_HEAD.externalId, draft.id, { command: 'approve' });
+    expect(own.status).toBe(422);
+    expect(problemOf(own)).toEqual({
+      code: 'workflow-precondition',
+      detail:
+        'reporting_package: whoever ran a generation of the package cannot approve it (SEC-5.6)',
+    });
+    d = await run(f, USERS.head.externalId, draft.id, { command: 'approve' });
+    expect(d).toMatchObject({ state: 'Approved', reviewer: { id: USERS.head.userId } });
+  });
+
+  it('refuses the approval of an approver who generated the package before its send back, after another person generated it again (SEC-5.6)', async () => {
+    const { f } = handSession();
+    const draft = await started(f, IR.externalId, IDS.client, Q2);
+    const generate = async (who: string): Promise<void> => {
+      const d = await run(f, who, draft.id, { command: 'generate' });
+      if (d.state === 'QAFailed')
+        await run(f, USERS.head.externalId, draft.id, { command: 'overrideQa', reason: 'Agreed' });
+    };
+    await generate(IR_HEAD.externalId);
+    await run(f, IR.externalId, draft.id, { command: 'submit' });
+    expect(detailOf(await sendBack(f, USERS.head.externalId, draft.id)).state).toBe('Draft');
+    await generate(IR_TWO.externalId);
+    await run(f, IR.externalId, draft.id, { command: 'submit' });
+    const before = await command(f, IR_HEAD.externalId, draft.id, { command: 'approve' });
+    expect(before.status).toBe(422);
+    expect(problemOf(before)).toEqual({
+      code: 'workflow-precondition',
+      detail:
+        'reporting_package: whoever ran a generation of the package cannot approve it (SEC-5.6)',
+    });
+  });
+
+  it('tells no reason in Draft for having no file that the next generation settles, as the API; a net package still says why', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await atQaPassed(f, draft.id);
+    // Content as it was stored before names and notes (version 1).
+    const sim = state.reportPackages.get(draft.id);
+    if (sim === undefined || sim.content === null) throw new Error('no content');
+    const { contentVersion: _v, names: _n, notes: _o, template: _t, ...old } = sim.content;
+    sim.content = old;
+    const read = async () => detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`));
+    expect((await read()).fileRefusal).toBe('content_before_files');
+    // Back in Draft the content is kept, but the next generation builds it anew.
+    expect(detailOf(await sendBack(f, 'ir.one', draft.id))).toMatchObject({
+      state: 'Draft',
+      fileRefusal: null,
+    });
+    expect(await atQaPassed(f, draft.id)).toMatchObject({ state: 'QAPassed', fileRefusal: null });
+    // The basis is the package's own, so a net package says why in Draft as in every state.
+    const net = await started(f, 'ir.one', clientB, period, { basis: 'net' });
+    expect((await atQaPassed(f, net.id)).fileRefusal).toBe('net_basis');
+    expect(detailOf(await sendBack(f, 'ir.one', net.id))).toMatchObject({
+      state: 'Draft',
+      fileRefusal: 'net_basis',
+    });
+  });
+});
+
 /* ---- The package the demo opens on (decision 0031, D34; docs/14 section 14) ---- */
 
 interface Opening {
@@ -2045,6 +2321,209 @@ const stepsOf = (state: PreviewState, id: string): string[] =>
 const nextDay = {
   now: (): string => new Date(Date.UTC(2025, 6, 2, 9, 0, 0) + ++ticks * 1000).toISOString(),
 };
+
+const OUTSIDE_REVIEW = 'A review copy is made only while the package is QA passed or In review.';
+/** The route of a review copy: of the whole package's file, or of one vehicle's by its place. */
+const reviewPath = (id: string, code = WORKBOOK, vehicle: string | null = null): string =>
+  `${BASE}/${id}/files/${code}/review${vehicle === null ? '' : `?vehicle=${vehicle}`}`;
+const reviewCopiesOf = (state: PreviewState, id: string): PreviewState['audit'] =>
+  state.audit.filter((e) => e.action === 'report_package.review_copy' && e.entityId === id);
+
+describe('reporting packages in the preview: the review copy (decision 0031, D19)', () => {
+  it('answers each review copy at QA passed and In review with the bytes the API renders for the content and the review lock, keeps none, and records each', async () => {
+    const { f, state } = session();
+    const draft = await started(f, 'ir.one', clientB, prior);
+    const qa = await atQaPassed(f, draft.id);
+    const rendered = renderAsTheApi(
+      contentOf(qa),
+      previewReportTemplates(),
+      reviewLockOf(qa.version),
+    );
+    if ('refused' in rendered) throw new Error(`no file: ${rendered.refused}`);
+    const readAll = async (who: string) => {
+      for (const copy of rendered) {
+        const read = await fileOf(f, who, reviewPath(draft.id, copy.code, copy.vehicleRef));
+        expect(read.status, copy.fileName).toBe(200);
+        expect(read.headers.get('content-type')).toBe(copy.mediaType);
+        expect(read.headers.get('content-disposition')).toBe(
+          `attachment; filename="${copy.fileName}"`,
+        );
+        expect(copy.fileName).toMatch(/-review\.(xlsx|docx|pptx)$/);
+        expect(read.headers.get('cache-control')).toBe('no-store');
+        expect(read.headers.get('content-length')).toBe(String(copy.bytes.length));
+        expect(read.headers.get('x-pb-simulated')).toBe('true');
+        expect(read.bytes).toEqual(copy.bytes);
+      }
+    };
+    await readAll('ops.one');
+    await run(f, 'ir.one', draft.id, { command: 'submit' });
+    await readAll('head.one');
+    // Nothing is kept: the files are made at approval and not before.
+    expect(state.reportPackages.get(draft.id)).toMatchObject({ files: [], records: [] });
+    // Each copy is one event with the code, the format, the SHA-256 and the size: nothing of what it holds.
+    const details = await Promise.all(
+      rendered.map(async (copy) => ({
+        code: copy.code,
+        format: copy.format,
+        sha256: await sha256Hex(copy.bytes),
+        bytes: copy.bytes.length,
+        ...(copy.vehicleRef === null ? {} : { vehicleRef: copy.vehicleRef }),
+      })),
+    );
+    expect(reviewCopiesOf(state, draft.id).map((e) => e.details)).toEqual([...details, ...details]);
+  });
+
+  it('refuses a review copy outside QA passed and In review with the 422 of the API, and records nothing', async () => {
+    const { f, state } = session();
+    const refusedIn = async (who: string, id: string, at: string) => {
+      expect(detailOf(await send(f, who, 'GET', `${BASE}/${id}`)).state).toBe(at);
+      for (const path of [reviewPath(id), reviewPath(id, DECK), reviewPath(id, DOCUMENT, '1')]) {
+        const refused = await send(f, who, 'GET', path);
+        expect(refused.status, at).toBe(422);
+        expect(problemOf(refused)).toEqual({
+          code: 'workflow-precondition',
+          detail: OUTSIDE_REVIEW,
+        });
+      }
+    };
+    const draft = await started(f, 'ir.one', clientB, prior);
+    await refusedIn('ir.one', draft.id, 'Draft');
+    // Labelled final over the stale position, so the gate fails.
+    const failed = await started(f, 'ir.one', clientA, period, { label: 'final' });
+    expect((await run(f, 'ir.one', failed.id, { command: 'generate' })).state).toBe('QAFailed');
+    await refusedIn('ir.one', failed.id, 'QAFailed');
+    // Generated is a state the system leaves within the generation's own step, so no person
+    // finds a package in it; the session puts one there to prove the refusal.
+    const generatedSim = state.reportPackages.get(failed.id);
+    if (generatedSim === undefined) throw new Error('no package');
+    generatedSim.state = 'Generated';
+    await refusedIn('ir.one', failed.id, 'Generated');
+    const out = await started(f, 'ir.two', clientC, prior);
+    await released(f, { preparer: 'ir.two', approver: 'head.one', releaser: 'ops.one' }, out.id);
+    await refusedIn('ir.two', out.id, 'Released');
+    const approvedOne = await started(f, 'ir.one', clientA, prior);
+    await atQaPassed(f, approvedOne.id);
+    await run(f, 'ir.one', approvedOne.id, { command: 'submit' });
+    await run(f, 'head.one', approvedOne.id, { command: 'approve' });
+    await refusedIn('ir.one', approvedOne.id, 'Approved');
+    expect(state.audit.filter((e) => e.action === 'report_package.review_copy')).toEqual([]);
+  });
+
+  it('answers 404 to a reader outside the client or a wall, for a net package, and for a file the package will not have, as the file route does', async () => {
+    const { f, state } = session();
+    const absent = { code: 'not-found', detail: FILE_NOT_FOUND };
+    const draft = await started(f, 'ir.one', clientA, prior);
+    await atQaPassed(f, draft.id);
+    // Investor relations of another client: the package and its review copies are not there.
+    for (const path of [
+      reviewPath(draft.id),
+      reviewPath(draft.id, DECK),
+      reviewPath(draft.id, DOCUMENT, '1'),
+    ])
+      expect(problemOf(await send(f, 'ir.two', 'GET', path))).toEqual(absent);
+    // A file the package will not have: no such template, a document with no vehicle or one the
+    // content does not hold, the workbook or the deck for one vehicle, a package nobody holds.
+    for (const path of [
+      reviewPath(draft.id, 'client_quarterly_summary'),
+      reviewPath(draft.id, DOCUMENT),
+      reviewPath(draft.id, DOCUMENT, '99'),
+      reviewPath(draft.id, WORKBOOK, '1'),
+      reviewPath(draft.id, DECK, '1'),
+      reviewPath(NO_SUCH_ID),
+    ]) {
+      const refused = await send(f, 'head.one', 'GET', path);
+      expect(refused.status, path).toBe(404);
+      expect(problemOf(refused)).toEqual(absent);
+    }
+    // A net package can have no file, so it has no review copy either.
+    const net = await started(f, 'ir.one', clientB, prior, { basis: 'net' });
+    await atQaPassed(f, net.id);
+    expect(problemOf(await send(f, 'ir.one', 'GET', reviewPath(net.id)))).toEqual(absent);
+
+    // The package as a wall member would have generated it: one line more, the walled position.
+    const walled = await started(f, 'ir.two', clientC, period);
+    const made = await run(f, 'ir.two', walled.id, { command: 'generate' });
+    if (made.state === 'QAFailed')
+      await run(f, 'head.one', walled.id, {
+        command: 'overrideQa',
+        reason: 'Reviewed with operations',
+      });
+    const sim = state.reportPackages.get(walled.id);
+    const content = sim?.content ?? null;
+    const first = content?.lines[0];
+    if (sim === undefined || content === null || first === undefined || content.names === undefined)
+      throw new Error('no generated package');
+    sim.content = {
+      ...content,
+      lines: [...content.lines, { ...first, ref: WALLED }],
+      names: {
+        ...content.names,
+        lines: { ...content.names.lines, [WALLED]: content.names.lines[first.ref]! },
+      },
+    };
+    // Outside the wall every review copy is a file that is not there.
+    for (const who of ['ir.two', 'ops.one', 'audit.one'])
+      for (const path of [reviewPath(walled.id), reviewPath(walled.id, DECK)])
+        expect(problemOf(await send(f, who, 'GET', path)), who).toEqual(absent);
+    // A wall member who reads the client opens it.
+    expect((await fileOf(f, 'head.one', reviewPath(walled.id))).status).toBe(200);
+    expect(reviewCopiesOf(state, walled.id).map((e) => e.details)).toEqual([
+      expect.objectContaining({ code: WORKBOOK }),
+    ]);
+    expect(reviewCopiesOf(state, draft.id)).toEqual([]);
+    expect(reviewCopiesOf(state, net.id)).toEqual([]);
+  });
+
+  it('lists at QA passed and In review the files the package will have, as the API names them, and none in any other state', async () => {
+    const { f } = session();
+    const draft = await started(f, 'ir.one', clientA, prior);
+    expect(draft.reviewCopies).toEqual([]);
+    let d = await run(f, 'ir.one', draft.id, { command: 'generate' });
+    if (d.state === 'QAFailed') {
+      expect(d.reviewCopies).toEqual([]);
+      d = await run(f, 'head.one', draft.id, {
+        command: 'overrideQa',
+        reason: 'Reviewed with operations',
+      });
+    }
+    expect(d.state).toBe('QAPassed');
+    const planned = plannedPackageFiles(
+      contentOf(d),
+      previewReportTemplates(),
+      reviewLockOf(d.version),
+    );
+    if ('refused' in planned) throw new Error(`no file: ${planned.refused}`);
+    const made = contentOf(d);
+    const vehicles = contentVehicles({ lines: made.lines, names: made.names! });
+    expect(d.reviewCopies.map((c) => [c.code, c.vehicleRef])).toEqual([
+      [WORKBOOK, null],
+      [DECK, null],
+      ...vehicles.map((v) => [DOCUMENT, v.ref]),
+    ]);
+    expect(d.reviewCopies).toEqual(planned);
+    expect(d.files).toEqual([]);
+    expect((await run(f, 'ir.one', draft.id, { command: 'submit' })).reviewCopies).toEqual(planned);
+    // From Approved on the package lists the files it kept: those its review copies named.
+    const approved = await run(f, 'head.one', draft.id, { command: 'approve' });
+    expect(approved.reviewCopies).toEqual([]);
+    expect(
+      approved.files.map(({ bytes: _bytes, sha256: _sha, ...kept }) => ({
+        ...kept,
+        fileName: kept.fileName.replace(/\.(xlsx|docx|pptx)$/, '-review.$1'),
+      })),
+    ).toEqual(planned);
+    expect((await run(f, 'ops.one', draft.id, { command: 'release' })).reviewCopies).toEqual([]);
+    // A net package can have no file, so it has no review copy either, and says why.
+    const net = await started(f, 'ir.one', clientB, prior, { basis: 'net' });
+    let n = await run(f, 'ir.one', net.id, { command: 'generate' });
+    if (n.state === 'QAFailed')
+      n = await run(f, 'head.one', net.id, {
+        command: 'overrideQa',
+        reason: 'Reviewed with operations',
+      });
+    expect(n).toMatchObject({ state: 'QAPassed', reviewCopies: [], fileRefusal: 'net_basis' });
+  });
+});
 
 describe('reporting packages in the preview: the package the demo opens on', () => {
   it("the opening package's case passes the ten rules on the seeded book", () => {

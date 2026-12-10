@@ -20,6 +20,7 @@ import type {
   ReportPackageLine,
   ReportPackageRow,
   ReportPackageRun,
+  ReportPackageSendBack,
   ReportPackageState,
 } from '@pb/contracts';
 import {
@@ -27,6 +28,7 @@ import {
   contentVehicles,
   LABEL_WORDS,
   MARK_DATE_PLACEHOLDER,
+  REVIEW_COPY_WORDS,
   STALE_FOOTNOTE,
 } from '@pb/report-engine';
 import type { QaRule } from '@pb/report-engine';
@@ -396,6 +398,49 @@ export interface ChangeLogRow {
   failed: number;
 }
 
+/** One send back of a package as its release gate lists it. */
+export interface SendBackRow {
+  at: string;
+  by: string;
+  /** The step it was sent back from, in words. */
+  from: string;
+  reason: string;
+}
+
+/**
+ * Every send back of a package (decision 0031, D18), newest first: the time in words, the person
+ * by name, the step it was sent back from in words, and the reason as it was given.
+ */
+export function sendBackRows(sendBacks: readonly ReportPackageSendBack[]): SendBackRow[] {
+  return [...sendBacks].reverse().map((back) => ({
+    at: formatDateTime(back.at),
+    by: back.by.name,
+    from: humanizeState(back.from),
+    reason: back.reason,
+  }));
+}
+
+/** Said once an approval was sent back: its files stay, and are no longer served (D18). */
+const SENT_BACK_FILES =
+  'The files of an approval that was sent back are kept as records and can no longer be downloaded.';
+
+/**
+ * What the release gate says above a package's send backs (D18), true in every state: that it is
+ * back in Draft while it is, else that it was generated again since; and what became of kept files
+ * only when an approval was sent back, for a package keeps no file before one.
+ */
+export function sendBackNote(
+  state: ReportPackageState,
+  sendBacks: readonly Pick<ReportPackageSendBack, 'from'>[],
+): string {
+  // Only a send back returns a generated package to Draft, so a Draft that has one is there by it.
+  const where =
+    state === 'Draft'
+      ? 'Sent back to Draft.'
+      : 'Sent back to Draft earlier, and generated again since.';
+  return sendBacks.some((back) => back.from === 'Approved') ? `${where} ${SENT_BACK_FILES}` : where;
+}
+
 /** The generation runs of a package, newest first, with the time in words and the person by name. */
 export function changeLogRows(runs: readonly ReportPackageRun[]): ChangeLogRow[] {
   return [...runs]
@@ -533,6 +578,13 @@ export const FILE_REFUSAL_WORDS: Readonly<Record<ReportFileRefusal, string>> = {
 export const LOOK_INSIDE_NOTE =
   'Look inside reads the same file on this page, where a download is not possible.';
 
+/** What a review copy says of itself, on the Files card as in the file (decision 0031, D19). */
+export { REVIEW_COPY_WORDS };
+
+/** Said above the review copies of a package at QA passed and In review. */
+export const REVIEW_COPIES_NOTE =
+  'The files this package will have once approved, each as a review copy made now from its content. A review copy is not kept.';
+
 /** When a package's files are made: said until the package is approved. */
 export const FILE_MADE_AT_APPROVAL = 'The files are made when the package is approved.';
 
@@ -567,9 +619,10 @@ export function downloadStartedWords(fileName: string): string {
 }
 
 /**
- * What happens next from each state, and who does it (docs/18 section 5). The gate only moves
- * forward once the checks have passed, and the page says so where that begins to matter. Whoever
- * prepared a package does not judge it: the two steps of an approver say whom that leaves out.
+ * What happens next from each state, and who does it (docs/18 section 5). Once the checks have
+ * passed, the one way back is a send back to Draft with a reason (decision 0031, D18), and the
+ * page says who may take it; nothing moves a released package. Whoever prepared a package does
+ * not judge it: the two steps of an approver say whom that leaves out.
  */
 export const NEXT_STEP_WORDS: Readonly<Record<ReportPackageState, string>> = {
   Draft:
@@ -578,10 +631,11 @@ export const NEXT_STEP_WORDS: Readonly<Record<ReportPackageState, string>> = {
   QAFailed:
     'Investor relations regenerates the package once the record is fixed, or an approver who did not start or generate it overrides the failed checks with a reason.',
   QAPassed:
-    'Investor relations submits the package for review. There is no way back from here: a correction is a new version, started once this one is released.',
+    'Investor relations submits the package for review. If it is found wrong first, investor relations or an approver sends it back to Draft with a reason.',
   InReview:
-    'An approver who did not start, generate or submit the package approves it. There is no way back from here: a correction is a new version, started once this one is released.',
-  Approved: 'Investor relations or operations releases the package to the client.',
+    'An approver who did not start, generate or submit the package approves it, or sends it back to Draft with a reason.',
+  Approved:
+    'Investor relations or operations releases the package to the client. Until then an approver who finds it wrong sends it back to Draft with a reason, and its files can no longer be downloaded.',
   Released:
     'Released packages are read only. Investor relations starts a new version, with a reason, to correct one.',
 };
@@ -589,10 +643,15 @@ export const NEXT_STEP_WORDS: Readonly<Record<ReportPackageState, string>> = {
 /** The role the system's own steps run as; never a person at the page. */
 const SERVICE_ROLE = 'service';
 
+/** The step back of the gate (decision 0031, D18): never the package's next step. */
+const SEND_BACK: ReportingPackageCommand = 'sendBack';
+
 /**
  * The commands a person may be offered from a state: the transition table's, without the steps
  * only the system takes (the outcome of the checks) and without the service account among the
- * roles a button names. Preconditions (a reason, the preparer approving) stay the API's to judge.
+ * roles a button names. The send back is offered only to whoever may take it: it is a step back,
+ * never the step that is waiting, so it does not name the role it needs to anyone else.
+ * Preconditions (a reason, the preparer approving) stay the API's to judge.
  */
 export function personCommands(
   state: ReportPackageState,
@@ -603,7 +662,18 @@ export function personCommands(
       const people = option.roles.filter((role) => role !== SERVICE_ROLE);
       return { ...option, roles: people, allowed: people.some((role) => roles.includes(role)) };
     })
-    .filter((option) => option.roles.length > 0);
+    .filter(
+      (option) => option.roles.length > 0 && (option.allowed || option.command !== SEND_BACK),
+    );
+}
+
+/** What the send back dialog says before its reason is given (D18): where the package goes, and what stays behind. */
+export function sendBackSubject(state: ReportPackageState): string {
+  const files =
+    state === 'Approved'
+      ? ' The files of this approval are kept as records and can no longer be downloaded.'
+      : '';
+  return `The package goes back to Draft, to be generated and checked again.${files} The reason is kept on the package with your name.`;
 }
 
 /* ---- Commands ---- */
