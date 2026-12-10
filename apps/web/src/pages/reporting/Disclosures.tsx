@@ -47,7 +47,6 @@ import {
   versionOrigin,
 } from './disclosures.js';
 import type { DisclosureRights } from './disclosures.js';
-import { DisclosureText } from './DisclosureText.js';
 import { WriteVersionForm } from './WriteVersion.js';
 import './disclosures.css';
 import './reporting.css';
@@ -115,7 +114,7 @@ export function DisclosuresPage(): ReactNode {
     <>
       <PageHeader
         title="Disclosures and statistics"
-        meta="The wording each report prints, by code and version"
+        meta="The wording reports print by code, with its versions"
         actions={
           rights.write && !writing ? (
             <Button appearance="primary" icon={<Add16Regular />} onClick={() => setWriting(true)}>
@@ -194,7 +193,7 @@ function CodeCard({
   const title = codeTitle(code);
   return (
     <Card testId={`disclosure-${code}`}>
-      <SectionHeader>{title}</SectionHeader>
+      <SectionHeader aside={<span className="pb-key">{code}</span>}>{title}</SectionHeader>
       {coverageNotices(versions).map((notice) => (
         <p key={notice} className="pb-notice pb-disclosure-none">
           {notice}
@@ -242,7 +241,7 @@ function CodeCard({
                   <span className="pb-disclosure-actions">{actions}</span>
                 )}
               </div>
-              <DisclosureText text={v.text} />
+              <blockquote className="pb-disclosure-text">{v.text}</blockquote>
               <p className="pb-meta-list pb-disclosure-facts">
                 <span>{versionDays(v)}</span>
                 <span>{versionOrigin(v)}</span>

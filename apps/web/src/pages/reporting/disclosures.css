@@ -42,17 +42,6 @@
 .pb-disclosure-version.is-retired .pb-disclosure-text {
   color: var(--pb-muted);
 }
-/* A fill-in field reads as its words in a quiet dashed box, where a report puts the value. */
-.pb-disclosure-field {
-  padding: 0 var(--pb-space-1);
-  border: 1px dashed var(--pb-border-strong);
-  border-radius: var(--pb-radius-sm);
-  color: var(--pb-muted-strong);
-  white-space: nowrap;
-}
-.pb-disclosure-field-note {
-  margin: 0 0 var(--pb-space-1);
-}
 .pb-meta-list.pb-disclosure-facts {
   display: flex;
 }
