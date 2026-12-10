@@ -283,6 +283,7 @@ describe('seeding from the recordings', () => {
       sendBacks: [],
       submittedBy: null,
       files: [],
+      distributions: [],
       records: [],
     });
     resetPreviewState(state);

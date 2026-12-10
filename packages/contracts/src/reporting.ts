@@ -290,6 +290,47 @@ export const reportFileBytes = z
   .instanceof(Uint8Array)
   .meta({ contentMediaType: WORKBOOK_MEDIA_TYPE });
 
+/**
+ * A person's record that a kept file of a Released package was sent to someone on a day
+ * (rpt.distribution_log, decision 0031 D27): the file by its template code and vehicle, its
+ * format and name, the package's version and the file's SHA-256 as the record keeps them, who it
+ * was sent to as the recorder wrote it (personal data, never in an event or a log line), the day,
+ * a note, and who recorded it and when. The product sends nothing.
+ */
+export const reportPackageDistribution = z
+  .object({
+    id: s.uuid,
+    code: z.string(),
+    vehicleRef: reportFileVehicleRef.nullable(),
+    format: s.reportFile.shape.format,
+    fileName: z.string(),
+    version: z.number().int(),
+    sha256: s.reportFile.shape.sha256,
+    recipient: z.string(),
+    sentOn: s.isoDate,
+    note: z.string().nullable(),
+    recordedBy: s.person,
+    recordedAt: z.string(),
+  })
+  .strict();
+export type ReportPackageDistribution = z.infer<typeof reportPackageDistribution>;
+
+/**
+ * Recording a distribution: the file sent, named as its file route names it (the template's code
+ * and, for a file of one vehicle, the vehicle's place), who it was sent to, the day and a note.
+ * The server takes the package's version and the file's hash from the records, never from here.
+ */
+export const reportDistributionBody = z
+  .object({
+    code: s.filterText,
+    vehicle: reportFileVehicleRef.optional(),
+    recipient: s.trimmedText(120).min(1),
+    sentOn: s.isoDate,
+    note: s.trimmedText(500).min(1).optional(),
+  })
+  .strict();
+export type ReportDistributionBody = z.infer<typeof reportDistributionBody>;
+
 export const reportPackageDetail = reportPackageRow.extend({
   correctionReason: z.string().nullable(),
   /** SHA-256 of the approved content, hex. */
@@ -305,6 +346,8 @@ export const reportPackageDetail = reportPackageRow.extend({
   sendBacks: z.array(reportPackageSendBack),
   /** The files of the package's approval, by code and then by vehicle; none before it is Approved. */
   files: z.array(reportPackageFile),
+  /** Who was sent which file of a Released package and when, in the order they were sent; none before it is Released. */
+  distributions: z.array(reportPackageDistribution),
   /** Why the package has no file and can have none as it stands; null when it has or may have one. */
   fileRefusal: reportFileRefusal.nullable(),
   /** The files the package will have at approval, each with a review copy: at QA passed and In review only, by code and then by vehicle. */

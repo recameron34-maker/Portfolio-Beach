@@ -46,6 +46,7 @@ const draft: ReportPackageDetail = {
   changeLog: [],
   sendBacks: [],
   files: [],
+  distributions: [],
   fileRefusal: null,
   reviewCopies: [],
 };

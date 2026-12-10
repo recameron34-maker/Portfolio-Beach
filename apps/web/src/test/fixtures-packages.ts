@@ -260,6 +260,7 @@ export function packageDetailFixture(
     changeLog: [],
     sendBacks: [],
     files: [],
+    distributions: [],
     fileRefusal: null,
     reviewCopies: [],
     ...overrides,

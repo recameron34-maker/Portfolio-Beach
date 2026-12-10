@@ -69,6 +69,7 @@ import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditEntry } from '../db/db.service.js';
 import { confirmCitedNotes, libraryCiter, noteRefusalProblem } from '../disclosures/library.js';
+import { distributionsOf } from '../distributions/log.js';
 import { confirmCitedStatistics, registerCiter } from '../statistics/register.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 
@@ -1170,6 +1171,7 @@ export class PackagesService {
       changeLog: await this.changeLogOf(tx, record),
       sendBacks: await this.sendBacksOf(tx, record),
       files,
+      distributions: record.state === 'Released' ? await distributionsOf(tx, id) : [],
       fileRefusal: this.fileRefusalFor(record, content, files),
       reviewCopies: this.reviewCopiesOf(record, content),
     };

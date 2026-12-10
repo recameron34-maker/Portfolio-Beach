@@ -651,6 +651,7 @@ export const createReportPackageRoute = defineSimRoute({
       sendBacks: [],
       submittedBy: null,
       files: [],
+      distributions: [],
       records: [],
     };
     packages.set(sim.id, sim);

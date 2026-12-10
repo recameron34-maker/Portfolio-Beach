@@ -351,6 +351,7 @@ const packageIn = (state: ReportingPackageState, n: number): SimReportPackage =>
   sendBacks: [],
   submittedBy: null,
   files: [],
+  distributions: [],
   records: [],
 });
 

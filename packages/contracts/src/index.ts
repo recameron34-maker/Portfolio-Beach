@@ -13,6 +13,7 @@ export * from './routes-underwriting.js';
 export * from './disclosures.js';
 export * from './routes-disclosures.js';
 export * from './routes-statistics.js';
+export * from './routes-distributions.js';
 export * from './lock.js';
 export * from './row-version.js';
 export * from './idempotency.js';

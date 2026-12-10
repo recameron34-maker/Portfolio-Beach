@@ -1,6 +1,7 @@
 import { capitalNoticeControlDetail } from './controls.js';
 import { CONTROL_ROUTES } from './routes-controls.js';
 import { DISCLOSURE_ROUTES } from './routes-disclosures.js';
+import { DISTRIBUTION_ROUTES } from './routes-distributions.js';
 import { REPORTING_ROUTES } from './routes-reporting.js';
 import { STATISTIC_ROUTES } from './routes-statistics.js';
 import { UNDERWRITING_ROUTES } from './routes-underwriting.js';
@@ -714,4 +715,5 @@ export const ROUTES: readonly RouteDefinition[] = [
   ...UNDERWRITING_ROUTES,
   ...DISCLOSURE_ROUTES,
   ...STATISTIC_ROUTES,
+  ...DISTRIBUTION_ROUTES,
 ];
