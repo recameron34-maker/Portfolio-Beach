@@ -203,6 +203,73 @@ describe('reporting packages: every position or no package', () => {
     expect(exitedHeld).toBeGreaterThan(0);
   });
 
+  /**
+   * Runs `test` with a stand-in for pb.client_position_counts, written as the database owner and
+   * put back after: a PL/pgSQL function of the same name and arguments whose `body` may use
+   * `kept`, the count the migration's own rule gives.
+   */
+  const withCountStandIn = async (body: string, test: () => Promise<void>): Promise<void> => {
+    const [fn] = await h.runtime.db.query<{ definition: string; source: string }>(
+      "select pg_get_functiondef(p.oid) as definition, p.prosrc as source from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'pb' and p.proname = 'client_position_counts'",
+    );
+    if (fn === undefined) throw new Error('no pb.client_position_counts');
+    await h.runtime.db.exec(
+      `create or replace function pb.client_position_counts(client uuid, on_date date) returns integer
+       language plpgsql stable security definer set search_path = pg_catalog, public as $stand$
+       declare kept integer := (${fn.source});
+       begin ${body} end $stand$`,
+    );
+    try {
+      await test();
+    } finally {
+      await h.runtime.db.exec(fn.definition);
+    }
+  };
+
+  it('takes both counts from one snapshot: the book and the count are read at repeatable read', async () => {
+    const draft = await started('ir.walled', walledClient, '2024-12-31');
+    await withCountStandIn(
+      `if current_setting('transaction_isolation') <> 'repeatable read' then
+         raise exception 'the count was taken at %', current_setting('transaction_isolation');
+       end if;
+       return kept;`,
+      async () => {
+        const d = detailOf(
+          (await command('ir.walled', draft.id, { command: 'generate' }).expect(200)).body,
+        );
+        expect(['QAPassed', 'QAFailed']).toContain(d.state);
+      },
+    );
+  });
+
+  it('answers a change made since the snapshot as the conflict of a package that changed while the step ran, and writes nothing', async () => {
+    const draft = await started('ir.walled', walledClient, '2024-09-30');
+    await withCountStandIn(
+      `raise exception using errcode = 'serialization_failure'; return kept;`,
+      async () => {
+        const refused = problemDetails.parse(
+          (await command('ir.walled', draft.id, { command: 'generate' }).expect(409)).body,
+        );
+        expect(refused.type.endsWith('/problems/workflow-transition')).toBe(true);
+        expect(refused.detail).toBe('The package changed while this ran');
+      },
+    );
+    expect(await read('ir.walled', draft.id)).toEqual(draft);
+    expect(await generations(draft.id)).toBe(0);
+  });
+
+  it('refuses a count on record that is short of the read: a definer that reads no row never passes a preparer', async () => {
+    const draft = await started('ir.walled', walledClient, '2024-06-30');
+    await withCountStandIn('return 0;', async () => {
+      expectRefused(
+        (await command('ir.walled', draft.id, { command: 'generate' }).expect(422)).body,
+      );
+    });
+    expect(await read('ir.walled', draft.id)).toEqual(draft);
+    // With the count of the migration back, the same preparer generates the same package.
+    await command('ir.walled', draft.id, { command: 'generate' }).expect(200);
+  });
+
   // Last: it adds a position to the book.
   it('refuses regenerate likewise, and leaves the failed package as it was', async () => {
     const draft = await started('ir.walled', walledClient, prior, 'net');

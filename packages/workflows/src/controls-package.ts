@@ -20,17 +20,17 @@ export interface PackageCommandRecord {
   submittedBy: string | null;
   /**
    * Whether the person generating reads every position the client holds on the period end:
-   * false unless both counts were given and the read is not short of the count on record.
+   * false unless both counts were given and the read is exactly the count on record.
    */
   readsEveryPosition: boolean;
 }
 
 /**
- * The two counts of a generation (decision 0031 S11), taken in the transaction that reads the
- * book for the package: how many positions a package of the client holds on the period end,
- * counted as the book is (pb.client_position_counts, walled positions too), and how many of
- * them the preparer's own read returned, by the snapshot's rule (packagePositionCount in
- * @pb/report-engine).
+ * The two counts of a generation (decision 0031 S11), taken from one snapshot of the book in the
+ * transaction that reads it for the package: how many positions a package of the client holds
+ * on the period end, counted as the book is (pb.client_position_counts, walled positions too),
+ * and how many of them the preparer's own read returned, by the snapshot's rule
+ * (packagePositionCount in @pb/report-engine).
  */
 export interface PackagePositionCounts {
   /** Null when the count was not answered: the caller is not entitled to the client. */
@@ -45,9 +45,10 @@ const isCount = (value: number | null): value is number =>
  * The record of a package as the machine reads it. A package's figures are the reading of
  * whoever generated it, so every person in its generation runs is named beside whoever started
  * it and whoever submitted it; the machine refuses each of them where the table says so. For a
- * generation the caller gives the two counts: a preparer who read fewer positions than are on
- * record would leave some out, and the machine refuses the generation (so does a count that is
- * missing or is no count: the control never passes by default).
+ * generation the caller gives the two counts, and the machine refuses it unless they are equal:
+ * a preparer who read fewer positions than are on record would leave some out, and a read longer
+ * than the count means the count went wrong (a definer that reads no row answers zero), so it is
+ * refused too, as is a count that is missing or is no count: the control never passes by default.
  */
 export function packageCommandRecord(
   pkg: {
@@ -66,7 +67,7 @@ export function packageCommandRecord(
       positions !== undefined &&
       isCount(positions.onRecord) &&
       isCount(positions.read) &&
-      positions.read >= positions.onRecord,
+      positions.read === positions.onRecord,
   };
 }
 

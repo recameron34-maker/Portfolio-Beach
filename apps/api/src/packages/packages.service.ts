@@ -56,6 +56,7 @@ import {
 } from '@pb/workflows';
 import type { PackagePositionCounts } from '@pb/workflows';
 import { configDecimal, configError, configInteger } from '../common/definitions.js';
+import { isSerializationFailure } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
 import {
@@ -67,6 +68,7 @@ import {
 } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
+import type { AuditEntry } from '../db/db.service.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 
 /*
@@ -115,6 +117,10 @@ interface Definitions {
 }
 
 type PackageRecord = typeof pkg.$inferSelect;
+
+/** 409: the package changed between this step's read of it and its write. */
+const packageChanged = (): ProblemError =>
+  new ProblemError(409, 'workflow-transition', 'The package changed while this ran');
 
 /**
  * The book a generation reads, as the preparer reads it: the client's share of each vehicle it is
@@ -416,7 +422,8 @@ export class PackagesService {
     ifMatch: readonly number[] | undefined,
   ): Promise<ReportPackageDetail> {
     requireUuid(id, NOT_FOUND);
-    return this.db.run(principal, requestId, async (tx, audit) => {
+    const readsTheBook = body.command === 'generate' || body.command === 'regenerate';
+    return this.inCommandTransaction(principal, requestId, readsTheBook, async (tx, audit) => {
       const locked = (await tx.select().from(pkg).where(eq(pkg.id, id)).for('update'))[0];
       if (locked === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
       const from = locked.state;
@@ -445,8 +452,8 @@ export class PackagesService {
           : {}),
         // Who prepared the package: whoever started it, everyone who ran a generation and
         // whoever submitted it. The machine refuses each of them where the table says (SEC-5.6).
-        // A generation also gives the counts: a preparer who reads fewer positions of the
-        // client than are on record is refused (decision 0031 S11).
+        // A generation also gives the counts, and is refused unless they are equal (decision
+        // 0031 S11): a preparer outside a wall reads fewer positions than are on record.
         record: {
           ...packageCommandRecord(
             {
@@ -591,6 +598,32 @@ export class PackagesService {
       });
       return this.loadDetail(tx, id);
     });
+  }
+
+  /**
+   * The transaction of a command. A generation compares two reads of the book (decision 0031
+   * S11), so it reads one snapshot: at repeatable read a change committed after its first read
+   * cannot move one count and not the other. A write that then meets a row changed since the
+   * snapshot fails with a serialization failure, answered as the package's own conflict, and
+   * nothing of the step is written.
+   */
+  private async inCommandTransaction<T>(
+    principal: Principal,
+    requestId: string,
+    readsTheBook: boolean,
+    fn: (tx: Tx, audit: (entry: AuditEntry) => Promise<void>) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.db.run(
+        principal,
+        requestId,
+        fn,
+        readsTheBook ? { isolationLevel: 'repeatable read' } : undefined,
+      );
+    } catch (error) {
+      if (readsTheBook && isSerializationFailure(error)) throw packageChanged();
+      throw error;
+    }
   }
 
   /**
@@ -987,8 +1020,7 @@ export class PackagesService {
         ),
       )
       .returning();
-    if (updated.length === 0)
-      throw new ProblemError(409, 'workflow-transition', 'The package changed while this ran');
+    if (updated.length === 0) throw packageChanged();
   }
 
   private async latestRun(tx: Tx, packageId: string): Promise<number | null> {

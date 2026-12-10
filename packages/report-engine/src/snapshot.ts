@@ -324,7 +324,7 @@ const heldInQuarter = (
  * of the vehicles the client is committed to that it holds in its quarter, the lines
  * buildPackageSnapshot gives from snapshotRequestOf, counted without building them. The generate
  * step compares the count of the preparer's own read with pb.client_position_counts, which
- * counts the whole book by the same rule: a preparer who reads fewer is refused.
+ * counts the whole book by the same rule: unless the two are equal, the preparer is refused.
  */
 export function packagePositionCount(source: {
   periodEnd: string;

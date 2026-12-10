@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import type { DbHandle, Tx } from '@pb/db';
+import type { DbHandle, Tx, UserTransactionOptions } from '@pb/db';
 import { SYSTEM_USER_ID, withUserContext } from '@pb/db';
 import type { Principal } from '@pb/adapters';
 import { DB_HANDLE } from '../common/tokens.js';
@@ -22,10 +22,15 @@ export class DbService {
     return this.handle;
   }
 
+  /**
+   * A transaction as the caller, with the audit writer. `options` asks for repeatable read where
+   * a step compares two reads of the book and needs them to see one snapshot (withUserContext).
+   */
   run<T>(
     principal: Principal,
     requestId: string,
     fn: (tx: Tx, audit: (entry: AuditEntry) => Promise<void>) => Promise<T>,
+    options?: UserTransactionOptions,
   ): Promise<T> {
     return withUserContext(
       this.handle.db,
@@ -36,6 +41,7 @@ export class DbService {
           insert into audit.event (actor_id, actor_type, action, entity, entity_id, reason, request_id, details)
           values (${principal.userId}, 'user', ${entry.action}, ${entry.entity}, ${entry.entityId ?? null}, ${entry.reason ?? null}, ${requestId}, ${JSON.stringify(entry.details ?? {})}::jsonb)`);
         }),
+      options,
     );
   }
 

@@ -73,16 +73,18 @@ describe('packageCommandRecord: whether the preparer reads every position of the
       record: { ...recordOf(positions) },
     });
 
-  it('says so when the preparer read as many positions as are on record, or more', () => {
+  it('says so when the preparer read exactly as many positions as are on record', () => {
     expect(recordOf({ onRecord: 6, read: 6 }).readsEveryPosition).toBe(true);
     expect(recordOf({ onRecord: 0, read: 0 }).readsEveryPosition).toBe(true);
-    // A position entered between the two reads of one generation is counted by the later one.
-    expect(recordOf({ onRecord: 5, read: 6 }).readsEveryPosition).toBe(true);
   });
 
-  it('does not when the preparer read fewer, or when a count is missing or is no count', () => {
+  it('does not when the two counts differ either way, or when a count is missing or is no count', () => {
     for (const positions of [
       { onRecord: 6, read: 5 },
+      // Both counts come from one snapshot, so a read longer than the count on record is the
+      // count gone wrong (a definer that reads no row answers zero): refused, never passed.
+      { onRecord: 5, read: 6 },
+      { onRecord: 0, read: 4 },
       { onRecord: null, read: 6 },
       { onRecord: 6.5, read: 7 },
       { onRecord: -1, read: 0 },

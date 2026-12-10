@@ -951,8 +951,9 @@ export const reportPackageCommandRoute = defineSimRoute({
         : {}),
       // Who prepared the package: whoever started it, everyone who ran a generation and whoever
       // submitted it. The machine refuses each of them where the table says (SEC-5.6). A
-      // generation also gives the counts: a preparer who reads fewer positions of the client
-      // than are on record is refused (decision 0031 S11).
+      // generation also gives the counts, and is refused unless they are equal: a preparer who
+      // reads fewer positions of the client than are on record would leave some out (decision
+      // 0031 S11).
       record: {
         ...packageCommandRecord(
           {
