@@ -80,6 +80,11 @@ export const disclosureLibrary = z
   .strict();
 export type DisclosureLibrary = z.infer<typeof disclosureLibrary>;
 
+/** An em dash or an en dash, which no report prints (CLAUDE.md rule 15, docs/07). */
+const LONG_DASH = /[\u2013\u2014]/;
+const LONG_DASH_MESSAGE =
+  'Write the wording without a long dash: use a comma, colon, period or parentheses.';
+
 /**
  * A new version of a code the library holds: its words, its first day and, when they change,
  * the reports, bases and formats it may be cited for (else those of the code's latest version).
@@ -88,7 +93,10 @@ export type DisclosureLibrary = z.infer<typeof disclosureLibrary>;
 export const disclosureDraftBody = z
   .object({
     code: disclosureCode,
-    text: s.trimmedText(1000).min(3),
+    text: s
+      .trimmedText(1000)
+      .min(3)
+      .refine((text) => !LONG_DASH.test(text), LONG_DASH_MESSAGE),
     effectiveFrom: s.isoDate,
     appliesTo: disclosureScope.optional(),
   })

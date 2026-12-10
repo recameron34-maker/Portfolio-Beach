@@ -89,6 +89,26 @@ describe('the disclosure library contract (docs/18 section 20, decision 0031 D25
       expect(disclosureDraftBody.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   });
 
+  it('refuses wording with an em dash or an en dash, in words, as every report prints it (rule 15)', () => {
+    const body = { code: 'classification', effectiveFrom: '2026-01-01' };
+    for (const dash of ['\u2014', '\u2013']) {
+      const refused = disclosureDraftBody.safeParse({
+        ...body,
+        text: `Highly Confidential ${dash} prepared for the client named.`,
+      });
+      expect(refused.success, dash).toBe(false);
+      expect(refused.error?.issues.map((i) => [i.path.join('.'), i.message])).toEqual([
+        [
+          'text',
+          'Write the wording without a long dash: use a comma, colon, period or parentheses.',
+        ],
+      ]);
+    }
+    expect(
+      disclosureDraftBody.safeParse({ ...body, text: 'Gross of fees - and carry.' }).success,
+    ).toBe(true);
+  });
+
   it('approves with no field and retires with an end date', () => {
     expect(disclosureCommandBody.parse({ command: 'approve' })).toEqual({ command: 'approve' });
     expect(disclosureCommandBody.parse({ command: 'retire', effectiveTo: '2025-12-31' })).toEqual({
