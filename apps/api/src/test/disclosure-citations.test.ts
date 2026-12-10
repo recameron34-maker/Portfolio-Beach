@@ -12,6 +12,7 @@ import {
   disclosureVersion,
   problemDetails,
   reportPackageDetail,
+  weeklyIssueDetail,
 } from '@pb/contracts';
 import type { DisclosureVersion, ReportPackageDetail } from '@pb/contracts';
 import { startHarness } from './harness.js';
@@ -19,15 +20,17 @@ import type { Harness } from './harness.js';
 
 const PACKAGES = '/api/v1/report-packages';
 const LIBRARY = '/api/v1/disclosures';
+const ISSUES = '/api/v1/reports/weekly/issues';
 const WORKBOOK = 'client_quarterly_workbook';
 
 /**
  * A report cites the disclosure library (decision 0031, Group E, S28): a package's notes are the
  * Approved versions in effect at its period end, each kept in the content with its code, version
  * and text; a cited code with no version in effect refuses the generation by name, and no other
- * sentence stands in; a retirement changes no file already kept. Each test moves its own code.
+ * sentence stands in; a retirement changes no file already kept. A weekly issue reads its
+ * sentence the same way on its as-of date. Each test moves its own code.
  */
-describe('a package cites the disclosure library at its period end', () => {
+describe('a report cites the disclosure library on its day', () => {
   let h: Harness;
   let period: string;
   let prior: string;
@@ -211,5 +214,57 @@ describe('a package cites the disclosure library at its period end', () => {
     const after = detailOf((await get('ir.one', `${PACKAGES}/${d.id}`).expect(200)).body);
     expect(after.content).toEqual(d.content);
     expect(after.files).toEqual(d.files);
+  });
+
+  // The weekly classification line, once: version 1 ends twenty days before the as-of date and
+  // version 2 starts ten days before it, so the days between have no version in effect.
+  let weekly: Promise<{ first: DisclosureVersion; second: DisclosureVersion }> | undefined;
+  const weeklyLine = () =>
+    (weekly ??= (async () => {
+      const asOf = h.dataset.asOf;
+      const first = await inEffect('weekly_classification', asOf);
+      await retire(first.id, addDays(asOf, -20));
+      const second = await approved(
+        'weekly_classification',
+        'Highly Confidential: internal report, prepared for the investment team alone.',
+        addDays(asOf, -10),
+      );
+      return { first, second };
+    })());
+  const issueOn = (asOf: string) => post('ops.one', ISSUES, { asOf });
+  /** The notes an issue's content keeps, as the table holds them. */
+  const keptNotes = async (id: string): Promise<unknown> =>
+    (
+      await h.runtime.db.query<{ notes: unknown }>(
+        `select content->'notes' as notes from rpt.weekly_issue where id = $1`,
+        [id],
+      )
+    )[0]?.notes;
+
+  it('a weekly issue takes the Approved version in effect on its as-of date', async () => {
+    const { first, second } = await weeklyLine();
+    const asOf = h.dataset.asOf;
+    const now = weeklyIssueDetail.parse((await issueOn(asOf).expect(201)).body);
+    // The issue's own code, which its content keeps, with the library's words on the day.
+    expect(await keptNotes(now.id)).toEqual([{ code: 'classification', text: second.text }]);
+    const before = weeklyIssueDetail.parse((await issueOn(addDays(asOf, -25)).expect(201)).body);
+    expect(await keptNotes(before.id)).toEqual([{ code: 'classification', text: first.text }]);
+  });
+
+  it('a weekly issue with no Approved version in effect on its as-of date is refused by name', async () => {
+    await weeklyLine();
+    const asOf = addDays(h.dataset.asOf, -15);
+    const res = await issueOn(asOf).expect(422);
+    const refused = problemDetails.parse(res.body);
+    expect(refused.type).toBe('https://portfolio-beach.example/problems/workflow-precondition');
+    expect(refused.detail).toBe(
+      `No Approved version of weekly_classification is in effect on ${dateWords(asOf)}, so the weekly report cannot cite it. An approver approves one in the disclosure library first.`,
+    );
+    // Nothing is kept for the day: no issue, and no other sentence in its place.
+    const kept = await h.runtime.db.query<{ n: number }>(
+      'select count(*)::int as n from rpt.weekly_issue where as_of = $1',
+      [asOf],
+    );
+    expect(kept[0]?.n).toBe(0);
   });
 });

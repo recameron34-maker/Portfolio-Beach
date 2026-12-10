@@ -2,8 +2,8 @@ import { asc, inArray } from 'drizzle-orm';
 import { disclosureScope } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { NoteRefusedError } from '@pb/report-engine';
-import type { LibraryCiter } from '@pb/report-engine';
+import { NoteRefusedError, weeklyNotesOf } from '@pb/report-engine';
+import type { LibraryCiter, ReportTemplateFile, WeeklyNotes } from '@pb/report-engine';
 import { disclosureCiter } from '@pb/workflows';
 import { ProblemError } from '../common/problem.js';
 
@@ -44,4 +44,20 @@ export function noteRefusalProblem(error: unknown): unknown {
   return error instanceof NoteRefusedError
     ? new ProblemError(422, 'workflow-precondition', error.message)
     : error;
+}
+
+/**
+ * The sentence of each note a weekly issue's files print, as the library cites it on the issue's
+ * as-of date for the weekly report in the formats of its files; refused by name when it cannot.
+ */
+export async function weeklyIssueNotes(
+  tx: Tx,
+  asOf: string,
+  templates: ReportTemplateFile,
+): Promise<WeeklyNotes> {
+  try {
+    return weeklyNotesOf(await libraryCiter(tx), asOf, templates);
+  } catch (error) {
+    throw noteRefusalProblem(error);
+  }
 }

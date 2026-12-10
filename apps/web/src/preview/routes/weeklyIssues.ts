@@ -2,24 +2,32 @@ import { canonicalJson, commitmentList, weeklyIssueBody, weeklyReport } from '@p
 import type { WeeklyIssueDetail, WeeklyIssueList, WeeklyIssueSummary } from '@pb/contracts';
 import {
   FileNotWritableError,
+  NoteRefusedError,
   buildWeeklyIssueContent,
   issueLockOf,
-  parseWeeklyNotes,
   parseWeeklyWords,
   positionsHeld,
   weeklyFileRenderer,
+  weeklyNotesOf,
   weeklyReportOf,
   weeklyTemplatesOf,
 } from '@pb/report-engine';
-import type { WeeklyContentSettings, WeeklyFileRenderer } from '@pb/report-engine';
+import type { WeeklyFileRenderer, WeeklyNotes, WeeklyWords } from '@pb/report-engine';
 import definitions from '../../../../../config/definitions.json';
-import { attempt, weeklyIssueMachine } from '@pb/workflows';
+import { attempt, disclosureCiter, weeklyIssueMachine } from '@pb/workflows';
 import { sha256Hex, subtleCrypto } from '../hash.js';
-import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
+import {
+  PROBLEM_BASE,
+  bytesResponse,
+  jsonResponse,
+  problem,
+  workflowProblem,
+} from '../problems.js';
 import type { SimReportFile, SimWeeklyIssue } from '../state.js';
 import { actorFor, canOpen, defineSimRoute, noBook, recordActivity } from './common.js';
 import type { SimContext } from './common.js';
 import { previewRenderSettings, previewReportTemplates } from './reportPackages.js';
+import { libraryVersions } from './disclosures.js';
 
 /**
  * The weekly issue (docs/04 M12, docs/18 section 23, decision 0031 D29) simulated in the
@@ -42,23 +50,17 @@ const COMMITMENTS = '/api/v1/commitments';
 const NOT_FOUND = 'Issued report not found';
 const FILE_NOT_FOUND = 'Report file not found';
 
-let settingsCache: WeeklyContentSettings | null = null;
+let wordsCache: WeeklyWords | null = null;
 /**
- * What an issue reads beside the report, from the blocks the API reads: the sentence of each
- * note its files print (`reporting.weeklyNotes`) and the word that stands for an IRR that is
- * not meaningful (`irr.displayShortPeriodAs`). A missing or malformed key throws, naming it; no
- * default stands in for it.
+ * What an issue reads of config beside the report, from the block the API reads: the word that
+ * stands for an IRR that is not meaningful (`irr.displayShortPeriodAs`). A missing or malformed
+ * key throws, naming it; no default stands in for it. The sentence of each note its files print
+ * is the session's disclosure library's on the issue's date (the issuing route).
  */
-export function previewWeeklySettings(): WeeklyContentSettings {
-  const config = definitions as {
-    irr?: { displayShortPeriodAs?: unknown };
-    reporting?: { weeklyNotes?: unknown };
-  };
-  settingsCache ??= {
-    notes: parseWeeklyNotes(config.reporting?.weeklyNotes),
-    words: parseWeeklyWords(config.irr?.displayShortPeriodAs),
-  };
-  return settingsCache;
+export function previewWeeklyWords(): WeeklyWords {
+  const config = definitions as { irr?: { displayShortPeriodAs?: unknown } };
+  wordsCache ??= parseWeeklyWords(config.irr?.displayShortPeriodAs);
+  return wordsCache;
 }
 
 let rendererCache: WeeklyFileRenderer | null = null;
@@ -162,7 +164,15 @@ export const issueWeeklyReportRoute = defineSimRoute({
         `The preview holds the weekly report of ${report.asOf} only, so only that date can be issued here.`,
         { instance, simulated: true },
       );
-    const content = buildWeeklyIssueContent(report, previewWeeklySettings());
+    let notes: WeeklyNotes;
+    try {
+      notes = weeklyNotesOf(disclosureCiter(libraryVersions(ctx)), asOf, previewReportTemplates());
+    } catch (error) {
+      // A sentence the library cannot cite on the date refuses the issue by name, as the API does.
+      if (!(error instanceof NoteRefusedError)) throw error;
+      return problem(422, 'workflow-precondition', error.message, { instance, simulated: true });
+    }
+    const content = buildWeeklyIssueContent(report, { notes, words: previewWeeklyWords() });
     const contentHash = await sha256Hex(canonicalJson(content));
     const issues = [...ctx.state.weeklyIssues.values()].filter((i) => i.asOf === asOf);
     const issuedRow = {
@@ -331,7 +341,12 @@ async function makeOpeningIssue(ctx: SimContext): Promise<void> {
     // The route as a person's request reaches it, less the wait for this very issue.
     { ...ctx, opensOnPackage: false, env: { ...ctx.env, newId: () => OPENING_ISSUE_ID } },
   );
-  if (!answered.ok) throw new Error(`the issue answered ${answered.status}`);
+  if (answered.ok) return;
+  // A library that cannot cite the issue's sentence on the date leaves the area without an
+  // opening issue, as a person's issue of the date is refused (decision 0031, Group E).
+  const refused = (await answered.json()) as { type?: unknown };
+  if (answered.status === 422 && refused.type === `${PROBLEM_BASE}workflow-precondition`) return;
+  throw new Error(`the issue answered ${answered.status}`);
 }
 
 /**

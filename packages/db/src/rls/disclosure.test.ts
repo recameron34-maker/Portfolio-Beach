@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { createTestDb } from '../testing.js';
@@ -137,27 +136,6 @@ describe('rpt.disclosure', () => {
           effective_from: '2000-01-01',
           effective_to: null,
         })),
-      );
-    });
-
-    // Deleted with the two config blocks, once the library serves the sentences (slice S28).
-    it('is the sentences config/definitions.json holds: the package notes by their code, the weekly classification as weekly_classification', () => {
-      const config = JSON.parse(
-        readFileSync(new URL('../../../../config/definitions.json', import.meta.url), 'utf8'),
-      ) as {
-        reporting: {
-          packageNotes: Record<string, string>;
-          weeklyNotes: Record<string, string>;
-        };
-      };
-      const { _note: _p, ...packageNotes } = config.reporting.packageNotes;
-      const { _note: _w, ...weeklyNotes } = config.reporting.weeklyNotes;
-      const fromConfig = {
-        ...packageNotes,
-        ...Object.fromEntries(Object.entries(weeklyNotes).map(([c, t]) => [`weekly_${c}`, t])),
-      };
-      expect(Object.fromEntries(REFERENCE_WORDING.map((w) => [w.code, w.text]))).toEqual(
-        fromConfig,
       );
     });
 

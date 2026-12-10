@@ -35,7 +35,6 @@ import type { DbHandle, FieldCipher } from '@pb/db';
 import {
   lintTemplates,
   packageFilesRenderer,
-  parseWeeklyNotes,
   renderSettingsOf,
   weeklyFileRenderer,
 } from '@pb/report-engine';
@@ -290,14 +289,12 @@ export function loadPackageFileRenderer(
 
 /**
  * The renderer a weekly issue's files are made with (decision 0031, D29). The sentence an issue
- * copies into its content (`reporting.weeklyNotes`) is read here once too, so a missing block
- * stops the process, naming the key, before any report is issued without it.
+ * copies into its content is the disclosure library's on its as-of date, read when it is issued.
  */
 export function loadWeeklyFileRenderer(
   configDir: string,
   definitions: Record<string, unknown>,
 ): WeeklyFileRenderer {
-  parseWeeklyNotes((definitions.reporting as { weeklyNotes?: unknown } | undefined)?.weeklyNotes);
   return weeklyFileRenderer(loadRenderSettings(configDir, definitions));
 }
 
