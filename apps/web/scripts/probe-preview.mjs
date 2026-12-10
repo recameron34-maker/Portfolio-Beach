@@ -4414,7 +4414,7 @@ check(
     referenceWording !== '' &&
     (await classificationCard.innerText()).includes(referenceWording) &&
     (await classificationCard.innerText()).includes('Reference wording') &&
-    (await page.getByTestId('disclosures-to-come').getByRole('listitem').count()) === 3 &&
+    (await page.getByTestId('disclosures-to-come').getByRole('listitem').count()) === 1 &&
     (await page.getByText('Not built yet').count()) === 0 &&
     (await classificationCard.getByRole('button').count()) === 0,
   oneLine(await classificationCard.innerText()),

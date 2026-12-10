@@ -115,15 +115,15 @@ describe('the Disclosures tab', () => {
     expect(screen.getByTestId('disclosure-no_mark')).toHaveTextContent(
       'No version of this code is approved, so a report that cites it is refused until an approver approves one.',
     );
-    // What the page will hold besides the library, each in a plain sentence, and no badge.
+    // What the page will hold besides the library, in a plain sentence, and no badge: the
+    // approved statistics alone. The distribution log is a card of a Released package, and the
+    // consent workflow is held out of the prototype (decision 0013), so neither is promised here.
     expect(
       within(screen.getByTestId('disclosures-to-come'))
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual([
       'The register of approved statistics: each value with its as-of date, source, approver and expiry.',
-      'A log of every report sent.',
-      'Consents from affiliated parties, which block a closing until they are recorded.',
     ]);
     expect(screen.queryByText('Not built yet')).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Reporting' })).toBeVisible();

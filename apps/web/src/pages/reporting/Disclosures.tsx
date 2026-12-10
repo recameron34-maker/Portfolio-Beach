@@ -50,11 +50,13 @@ import { WriteVersionForm } from './WriteVersion.js';
 import './disclosures.css';
 import './reporting.css';
 
-/** What the page will hold besides the library, each still to be built. */
+/**
+ * What the page will hold besides the library, still to be built: the approved statistics (S29).
+ * The distribution log is a card of a Released package (S30), and consents are held out of the
+ * prototype (decision 0013), so neither is promised here.
+ */
 const STILL_TO_COME = [
   'The register of approved statistics: each value with its as-of date, source, approver and expiry.',
-  'A log of every report sent.',
-  'Consents from affiliated parties, which block a closing until they are recorded.',
 ];
 
 const STATUS_ID = 'disclosure-action-status';
