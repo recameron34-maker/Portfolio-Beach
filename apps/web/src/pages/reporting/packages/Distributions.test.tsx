@@ -120,6 +120,8 @@ function open(detail: ReportPackageDetail, me: Principal): void {
   renderWithQuery(<PackageDetailPage />);
 }
 
+// A flow through the form takes the 30 seconds the other form flows have: on a busy runner the
+// 5 second default can run out mid-flow.
 describe('the distribution log on a package page', () => {
   afterEach(() => {
     cleanup();
@@ -330,7 +332,7 @@ describe('the distribution log on a package page', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Record a distribution' })).toHaveFocus(),
     );
-  });
+  }, 30_000);
 
   it('reads a refused record in the sentence the API gives, and keeps the form open', async () => {
     const detail = released();
@@ -376,5 +378,5 @@ describe('the distribution log on a package page', () => {
     expect(screen.getByTestId('package-distributions')).toHaveTextContent(
       'No file recorded as sent yet',
     );
-  });
+  }, 30_000);
 });

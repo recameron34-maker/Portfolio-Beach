@@ -409,6 +409,8 @@ const stale: MockResponse = {
   },
 };
 
+// A flow through the forms and dialogs takes the 30 seconds the other form flows have: on a busy
+// runner the 5 second default ran out mid-flow.
 describe('the approved statistics on the Disclosures tab', () => {
   afterEach(() => {
     cleanup();
@@ -533,7 +535,7 @@ describe('the approved statistics on the Disclosures tab', () => {
       within(await screen.findByTestId(`statistic-${SID.proposed}`)).getByText('Proposed'),
     ).toBeVisible();
     expect(registerReads()).toBe(2);
-  });
+  }, 30_000);
 
   it('words a proposal the API would refuse before sending it, and the refusal of one it sends', async () => {
     open(as(['investor_relations']), {
@@ -567,7 +569,7 @@ describe('the approved statistics on the Disclosures tab', () => {
     );
     // The form stays open with what was chosen, to be changed or cancelled.
     expect(within(form).getByLabelText(/^Expires/)).toHaveValue('2026-06-30');
-  });
+  }, 30_000);
 
   it('approves a Proposed statistic with the row version it was shown, and shows a refusal in words', async () => {
     let answer: MockResponse = refused(
@@ -602,7 +604,7 @@ describe('the approved statistics on the Disclosures tab', () => {
       { ...sent, ifMatch: rowVersionEtag(1) },
       { ...sent, ifMatch: rowVersionEtag(1) },
     ]);
-  });
+  }, 30_000);
 
   it('withdraws a statistic with the reason the dialog asks for, and says when somebody moved it first', async () => {
     let answer: MockResponse = stale;
@@ -659,5 +661,5 @@ describe('the approved statistics on the Disclosures tab', () => {
         ifMatch: rowVersionEtag(2),
       },
     ]);
-  });
+  }, 30_000);
 });
