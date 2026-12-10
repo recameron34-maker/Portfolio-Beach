@@ -64,11 +64,14 @@ export class FileNotWritableError extends Error {
   }
 }
 
-/** A package's content as it is stored: of version 2, or of version 1 with none of the four below. */
+/**
+ * A package's content as it is stored: of version 3, of version 2 (whose notes carry no version
+ * of the library), or of version 1 with none of the four below.
+ */
 export interface StoredContent extends QaSnapshot {
   contentVersion?: number | undefined;
   names?: PackageContent['names'] | undefined;
-  notes?: readonly { code: string; text: string }[] | undefined;
+  notes?: readonly { code: string; version?: number | undefined; text: string }[] | undefined;
   template?: { code: string; version: number } | null | undefined;
 }
 
@@ -133,11 +136,19 @@ export function renderSettingsOf(definitions: unknown, brand: unknown): PackageR
   return { maxBytes, missing, brand: parseBrandColors(keyOf(brand, 'colors')) };
 }
 
+/**
+ * The versions a file is made from: this engine's, and version 2, whose notes differ only in
+ * carrying no version of the library. A file reads a note by its code and its sentence alone,
+ * so a content of either gives the same bytes.
+ */
+const RENDERED_VERSIONS: readonly number[] = [2, CONTENT_VERSION];
+
 /** Content a file can be made from, or null for content stored before names and notes. */
 function fileContentOf(content: StoredContent): FileContent | null {
   const { names, notes } = content;
-  if (content.contentVersion !== CONTENT_VERSION || names === undefined || notes === undefined)
+  if (content.contentVersion === undefined || !RENDERED_VERSIONS.includes(content.contentVersion))
     return null;
+  if (names === undefined || notes === undefined) return null;
   return { ...content, names, notes };
 }
 

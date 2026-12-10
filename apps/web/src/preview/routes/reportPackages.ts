@@ -30,13 +30,14 @@ import type {
 } from '@pb/contracts';
 import {
   FileNotWritableError,
+  NoteRefusedError,
   buildPackageContent,
   fileLockOf,
   fileRefusalOf,
   lintTemplates,
   listedFileOrder,
   packageFilesRenderer,
-  parsePackageNotes,
+  packageNoteCiter,
   plannedPackageFiles,
   qaPassed,
   renderSettingsOf,
@@ -48,7 +49,6 @@ import type {
   PackageFilesRenderer,
   PackageFilesResult,
   PackageRenderSettings,
-  PackageNotes,
   PositionSource,
   QaSettings,
   ReportTemplateFile,
@@ -56,6 +56,7 @@ import type {
 import {
   REVIEW_COPY_REFUSAL,
   attempt,
+  disclosureCiter,
   packageCommandRecord,
   packageHasReviewCopies,
   packageStepIsInvestorRelations,
@@ -79,6 +80,7 @@ import {
   staleIfMatch,
 } from './common.js';
 import type { SimContext, SimRequest } from './common.js';
+import { libraryVersions } from './disclosures.js';
 
 /*
  * Reporting packages in the static preview (docs/04 M14, docs/18 section 5, docs/08 section 7,
@@ -161,18 +163,6 @@ export function previewPeriodEndToleranceDays(): number {
       'config/definitions.json: priorYearPeriodEndToleranceDays is missing or not a whole number',
     );
   return days;
-}
-
-let notesCache: PackageNotes | null = null;
-/**
- * The sentence of each note a package may cite (`reporting.packageNotes`, the block the API
- * reads). A missing or malformed block throws, naming the key; no default stands in for it.
- */
-export function previewPackageNotes(): PackageNotes {
-  notesCache ??= parsePackageNotes(
-    (definitions as { reporting?: { packageNotes?: unknown } }).reporting?.packageNotes,
-  );
-  return notesCache;
 }
 
 let templatesCache: ReportTemplateFile | null = null;
@@ -722,8 +712,9 @@ function positionsOf(
 /**
  * The content of a package from the record as the credential reads it, by the shared rule the
  * API writes it with (buildPackageContent): the client's commitments in the credential's own
- * recorded client list, the positions it may open, the releases of this session and the
- * sentences and templates of config.
+ * recorded client list, the positions it may open, the releases of this session, the templates
+ * of config and the notes the session's disclosure library cites at the period end. Throws
+ * NoteRefusedError, as the API refuses, when the library cannot cite a note the package cites.
  */
 function contentFor(
   ctx: SimContext,
@@ -764,7 +755,14 @@ function contentFor(
       moversCount: previewQaSettings().moversCount,
       toleranceDays: previewPeriodEndToleranceDays(),
     },
-    { notes: previewPackageNotes(), templates: previewReportTemplates() },
+    {
+      notes: packageNoteCiter(
+        disclosureCiter(libraryVersions(ctx)),
+        previewReportTemplates(),
+        pkg.basis,
+      ),
+      templates: previewReportTemplates(),
+    },
   );
 }
 
@@ -790,7 +788,14 @@ function generate(
     return unavailable(instance, 'This preview carries no book to build a package from');
   const kept = { ...sim.tieOutExplanations, ...explanations };
 
-  const snapshot = contentFor(ctx, ctx.book, req.credential, client, sim, kept);
+  let snapshot: PackageContent;
+  try {
+    snapshot = contentFor(ctx, ctx.book, req.credential, client, sim, kept);
+  } catch (error) {
+    // A note the library cannot cite refuses the generation by name, as the API does.
+    if (!(error instanceof NoteRefusedError)) throw error;
+    return problem(422, 'workflow-precondition', error.message, { instance, simulated: true });
+  }
   // An explanation is for a position of this package: one for any other number is refused
   // before anything changes, in the API's words.
   const held = new Set(snapshot.lines.map((line) => line.ref));
@@ -1039,14 +1044,21 @@ function openingCase(ctx: SimContext): OpeningCase | null {
     if (client === undefined) continue;
     const vehicles = new Set(client.vehicles.map((v) => v.vehicleId));
     if (book.investments.some((i) => vehicles.has(i.vehicleId) && walled(ctx, i.id))) continue;
-    const content = contentFor(
-      ctx,
-      book,
-      preparer.externalId,
-      client,
-      { periodEnd, asOf, label: 'preliminary', basis: 'gross' },
-      {},
-    );
+    let content: PackageContent;
+    try {
+      content = contentFor(
+        ctx,
+        book,
+        preparer.externalId,
+        client,
+        { periodEnd, asOf, label: 'preliminary', basis: 'gross' },
+        {},
+      );
+    } catch (error) {
+      // A library that cannot cite the package's notes leaves the demo without an opening package.
+      if (error instanceof NoteRefusedError) continue;
+      throw error;
+    }
     if (
       content.lines.length > 0 &&
       runReportQa(content, previewQaSettings()).every((f) => f.passed) &&

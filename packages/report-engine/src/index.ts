@@ -40,7 +40,6 @@ export {
   PACKAGE_FILE_TEMPLATE,
   PACKAGE_NOTE_CODES,
   buildPackageContent,
-  parsePackageNotes,
 } from './content.js';
 export type {
   ContentSettings,
@@ -48,7 +47,6 @@ export type {
   PackageContent,
   PackageNoteCiter,
   PackageNoteCode,
-  PackageNotes,
 } from './content.js';
 export {
   WEEKLY_NOTE_LIBRARY_CODES,

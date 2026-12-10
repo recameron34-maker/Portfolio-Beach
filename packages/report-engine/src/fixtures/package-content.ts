@@ -2,7 +2,7 @@ import type { KeptLock } from '../bind.js';
 import type { PackageContent, PackageNoteCode } from '../content.js';
 
 /*
- * Two hand-built contents of version 2 for the file tests (decision 0031, D8), with fictional
+ * Two hand-built contents of version 3 for the file tests (decision 0031, D8), with fictional
  * names. Every figure is a decimal string as a package stores it, and each line rolls forward:
  * begin NAV plus contributions, less distributions, plus the gain or loss, is the end NAV.
  */
@@ -17,7 +17,7 @@ const NOTES: Readonly<Record<PackageNoteCode, string>> = {
   no_mark: 'Not calculable: no locked mark on or before the end of the quarter.',
 };
 const notes = (...codes: PackageNoteCode[]): PackageContent['notes'] =>
-  codes.map((code) => ({ code, text: NOTES[code] }));
+  codes.map((code) => ({ code, version: 1, text: NOTES[code] }));
 
 const FUND_ONE = 'Harbor Co-Invest Fund I';
 const FUND_TWO = 'Harbor Continuation Fund II';
@@ -94,7 +94,7 @@ export const FIXED_CONTENT: PackageContent = {
     { clientRef: 'CLIENT-HL', ref: 'INV-0103', ownershipPct: '0.1', nav: '515000' },
   ],
   priorRelease: null,
-  contentVersion: 2,
+  contentVersion: 3,
   names: {
     client: 'Harbor Light Pension Plan',
     lines: {

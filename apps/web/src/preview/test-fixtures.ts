@@ -51,6 +51,7 @@ import {
   VALUATIONS_PATH,
   WIRES_PATH,
 } from './state.js';
+import { DISCLOSURES_PATH } from './routes/disclosures.js';
 import {
   DUE_SOON_BUSINESS_DAYS,
   HOLD_DAYS,
@@ -371,6 +372,7 @@ export function generatedWorld(
     });
     b.add(c, '/api/v1/data-health', health);
     b.add(c, VALUATIONS_PATH, board);
+    b.add(c, DISCLOSURES_PATH, disclosureLibraryFixture());
     b.add(c, '/api/v1/flags', {
       flags: [
         { key: 'ai.classifier', enabled: true, description: 'Classifier switch' },
@@ -1631,6 +1633,7 @@ export function buildWorld(
     b.add(c, '/api/v1/flags', {
       flags: [{ key: 'ai.extraction', enabled: false, description: 'Extraction kill switch' }],
     });
+    b.add(c, DISCLOSURES_PATH, disclosureLibraryFixture());
     for (const inv of Object.values(investments)) {
       const path = `/api/v1/investments/${inv.id}`;
       if (canSee(inv.id)) b.add(c, path, inv);

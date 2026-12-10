@@ -1,10 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { addDays, addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
+import {
+  addDays,
+  addMonths,
+  containingQuarterEnd,
+  dateWords,
+  latestQuarterEndOnOrBefore,
+} from '@pb/calc';
 import {
   DECK_MEDIA_TYPE,
   DOCUMENT_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
   canonicalJson,
+  disclosureVersion,
   reportPackageDetail,
   reportPackageList,
   reportPackageRow,
@@ -20,9 +27,9 @@ import {
   contentVehicles,
   fileLockOf,
   packageFilesRenderer,
+  packageNoteCiter,
   parseFileMaxBytes,
   parseBrandColors,
-  parsePackageNotes,
   plannedPackageFiles,
   qaPassed,
   reviewLockOf,
@@ -31,6 +38,7 @@ import {
 } from '@pb/report-engine';
 import type { PackageContent, QaFinding, SnapshotSource } from '@pb/report-engine';
 import { failingPackageCase, generateDataset, previewBook } from '@pb/synthetic';
+import { disclosureCiter } from '@pb/workflows';
 import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
 import { parseBook } from '../book.js';
@@ -40,6 +48,7 @@ import { sha256Hex } from '../hash.js';
 import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
 import { VALUATIONS_PATH, createPreviewState } from '../state.js';
+import { DISCLOSURES_PATH } from './disclosures.js';
 import { previewReportTemplates } from './reportPackages.js';
 import type { PreviewState } from '../state.js';
 import {
@@ -47,6 +56,7 @@ import {
   IDS,
   USERS,
   buildWorld,
+  disclosureLibraryFixture,
   investmentFixture,
   notFoundBody,
   problemOf,
@@ -79,8 +89,14 @@ const SETTINGS = {
 };
 /** How far a mark may be dated from the quarter end it reports for: the key the API reads. */
 const TOLERANCE_DAYS = definitions.priorYearPeriodEndToleranceDays;
-/** The sentence of each note a package may cite: the block the API reads (decision 0031, D7). */
-const NOTES = parsePackageNotes(definitions.reporting.packageNotes);
+/** The disclosure library as the build records it: the reference wording the migration seeds. */
+const LIBRARY = disclosureLibraryFixture().codes.flatMap((c) => c.versions);
+/** The reference version of a code, as the library holds it before anything is written. */
+const referenceOf = (code: string) => {
+  const found = LIBRARY.find((v) => v.code === code && v.version === 1);
+  if (found === undefined) throw new Error(`no reference version of ${code}`);
+  return found;
+};
 
 /* ---- The generator's world ---- */
 
@@ -237,6 +253,7 @@ function generatedFixtures(): PreviewFixtures {
       mockIdentity: true,
     });
     b.add(c, '/api/v1/clients', clientsRead(user));
+    b.add(c, DISCLOSURES_PATH, disclosureLibraryFixture());
     // No version changes in these sessions, so the board the simulation would seed from is empty.
     b.add(c, VALUATIONS_PATH, { items: [], nextCursor: null, asOf: dataset.asOf, periods: [] });
     for (const inv of dataset.investments) {
@@ -255,7 +272,7 @@ const clientNameOf = (clientId: string): string =>
 /**
  * The content of a package built straight from the dataset, as the API builds it from its
  * tables: the positions the preparer may open, the client's commitments, the releases before
- * it, the names on record and the sentences of config.
+ * it, the names on record and the notes the seeded library cites.
  */
 function contentFromDataset(
   preparer: string,
@@ -277,7 +294,10 @@ function contentFromDataset(
       toleranceDays: TOLERANCE_DAYS,
       ...request,
     },
-    { notes: NOTES, templates: previewReportTemplates() },
+    {
+      notes: packageNoteCiter(disclosureCiter(LIBRARY), previewReportTemplates(), request.basis),
+      templates: previewReportTemplates(),
+    },
   );
 }
 
@@ -548,9 +568,9 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
       basis: 'gross',
     });
     expect(content).toEqual(fromDataset);
-    // Version 2 (decision 0031, D5 and D7): the client and every line by name, as the record
-    // names them, and the sentence of each note the package cites, as config words it.
-    expect(content.contentVersion).toBe(2);
+    // Version 3 (decision 0031, D5 and D7, and Group E): the client and every line by name, as
+    // the record names them, and each note the package cites as the library cites it.
+    expect(content.contentVersion).toBe(3);
     // The template its file is made from, chosen at generation as the API chooses it (D6).
     expect(content.template).toEqual({ code: 'client_quarterly_workbook', version: 1 });
     expect(content.names?.client).toBe(clientNameOf(clientA));
@@ -565,8 +585,8 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
       sponsor: dataset.sponsors.find((x) => x.id === first?.sponsorId)?.name,
     });
     expect((content.notes ?? []).slice(0, 2)).toEqual([
-      { code: 'classification', text: NOTES.classification },
-      { code: 'basis_gross', text: NOTES.basis_gross },
+      { code: 'classification', version: 1, text: referenceOf('classification').text },
+      { code: 'basis_gross', version: 1, text: referenceOf('basis_gross').text },
     ]);
     expect(content.lines.length).toBeGreaterThan(0);
     expect(content.clientLines.length).toBeGreaterThan(0);
@@ -1042,6 +1062,75 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
         })
       ).status,
     ).toBe(400);
+  });
+});
+
+describe('reporting packages in the preview: the notes the disclosure library cites (decision 0031, Group E)', () => {
+  const NEW_BASIS = 'Every figure in this package is gross of fees and carry.';
+  const disclosureCommand = async (f: typeof fetch, id: string, body: Record<string, unknown>) => {
+    const answer = await send(f, 'head.one', 'POST', `${DISCLOSURES_PATH}/${id}/commands`, body);
+    expect(answer.status, answer.text).toBe(200);
+    return disclosureVersion.parse(answer.json);
+  };
+  const noteOf = (d: ReportPackageDetail, code: string) =>
+    contentOf(d).notes?.find((n) => n.code === code);
+
+  it('generation takes the version an approver approved in the session, the one in effect at the period end', async () => {
+    const { f } = session();
+    // Version 1 of the basis sentence ends with the prior quarter; version 2 starts the day after.
+    await disclosureCommand(f, referenceOf('basis_gross').id, {
+      command: 'retire',
+      effectiveTo: prior,
+    });
+    const written = await send(f, 'ir.one', 'POST', DISCLOSURES_PATH, {
+      code: 'basis_gross',
+      text: NEW_BASIS,
+      effectiveFrom: addDays(prior, 1),
+    });
+    expect(written.status, written.text).toBe(201);
+    const second = await disclosureCommand(f, disclosureVersion.parse(written.json).id, {
+      command: 'approve',
+    });
+    expect(second).toMatchObject({ version: 2, state: 'Approved' });
+
+    const now = await run(f, 'ir.one', (await started(f, 'ir.one', clientA, period)).id, {
+      command: 'generate',
+    });
+    expect(noteOf(now, 'basis_gross')).toEqual({
+      code: 'basis_gross',
+      version: 2,
+      text: NEW_BASIS,
+    });
+    expect(noteOf(now, 'classification')).toEqual({
+      code: 'classification',
+      version: 1,
+      text: referenceOf('classification').text,
+    });
+    const before = await run(f, 'ir.one', (await started(f, 'ir.one', clientA, prior)).id, {
+      command: 'generate',
+    });
+    expect(noteOf(before, 'basis_gross')).toEqual({
+      code: 'basis_gross',
+      version: 1,
+      text: referenceOf('basis_gross').text,
+    });
+  });
+
+  it('a cited code with no Approved version in effect refuses generation by name, in the words of the API, and writes nothing', async () => {
+    const { f } = session();
+    await disclosureCommand(f, referenceOf('classification').id, {
+      command: 'retire',
+      effectiveTo: prior,
+    });
+    const draft = await started(f, 'ir.one', clientA, period);
+    const refused = await command(f, 'ir.one', draft.id, { command: 'generate' });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `No Approved version of classification is in effect on ${dateWords(period)}, so the package cannot cite it. An approver approves one in the disclosure library first.`,
+    });
+    const after = detailOf(await send(f, 'ir.one', 'GET', `${BASE}/${draft.id}`));
+    expect(after).toMatchObject({ state: 'Draft', content: null, rowVersion: 1, findings: [] });
   });
 });
 
