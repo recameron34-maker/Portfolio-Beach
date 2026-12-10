@@ -790,7 +790,10 @@ function LegalTermForm({
       <FluentField
         label="Source document (optional)"
         {...(sourceOk
-          ? { hint: "Copy the id from the document's page in the document hub." }
+          ? {
+              // The document page shows no id; its web address ends in it.
+              hint: "The id of the hub document the term is read from: the last part of its page's web address.",
+            }
           : {
               validationState: 'error' as const,
               validationMessage: 'That is not a document id from the document hub.',

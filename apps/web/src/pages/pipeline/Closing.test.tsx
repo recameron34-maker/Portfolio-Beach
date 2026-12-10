@@ -589,8 +589,11 @@ describe('closing page', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Add field' }));
     await userEvent.type(within(form).getByLabelText('Field name 2'), 'suspension');
     await userEvent.type(within(form).getByLabelText('Field value 2'), 'investment period');
+    // The hint says where the id really is: the document page shows none, its address ends in it.
     expect(
-      within(form).getByText("Copy the id from the document's page in the document hub."),
+      within(form).getByText(
+        "The id of the hub document the term is read from: the last part of its page's web address.",
+      ),
     ).toBeInTheDocument();
     await userEvent.type(within(form).getByLabelText(/Source document \(optional\)/), 'nope');
     expect(add).toBeDisabled();
