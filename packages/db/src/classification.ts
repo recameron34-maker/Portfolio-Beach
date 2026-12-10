@@ -282,6 +282,23 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       withdrawn_by: 'confidential_personal',
     },
   },
+  // The distribution log (migration 0038, SEC-2.1): which file of a client's Released package
+  // was sent, when, and with a note, is client data, as the package is. The recipient is a
+  // person's name, and so is who recorded it: personal. The ids, the version, the file's hash
+  // and the times say nothing of a client, as the package's own workflow columns.
+  'rpt.distribution_log': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: {
+      package_id: 'internal',
+      file_id: 'internal',
+      version: 'internal',
+      file_sha256: 'internal',
+      recipient: 'confidential_personal',
+      recorded_by: 'confidential_personal',
+      recorded_at: 'internal',
+    },
+  },
   // The kept file of an approved package (migration 0028, SEC-2.1): its bytes are the client's
   // report, and its name tells the period and the basis; how the file was made and the hashes
   // that identify it say nothing about a client, as the package's own workflow columns. The

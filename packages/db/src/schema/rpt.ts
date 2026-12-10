@@ -197,3 +197,26 @@ export const approvedStatistic = rpt.table('approved_statistic', {
   withdrawReason: text('withdraw_reason'),
   ...standardColumns,
 });
+
+/**
+ * A record that a file of a Released package was sent to someone (migration 0038, docs/18
+ * section 18, decision 0031 D27): the file the package serves, with the package's version and
+ * the file's SHA-256 as the database reads them, the recipient's name, the day it was sent and
+ * who recorded it. The product sends nothing. Never updated or deleted.
+ */
+export const distributionLog = rpt.table('distribution_log', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  packageId: uuid('package_id').notNull(),
+  fileId: uuid('file_id').notNull(),
+  /** The package's version, as the guard reads it from the package. */
+  version: integer('version').notNull(),
+  /** SHA-256 of the file sent, hex, as the guard reads it from the file. */
+  fileSha256: text('file_sha256').notNull(),
+  /** Who the file was sent to: a short name, personal data. */
+  recipient: text('recipient').notNull(),
+  sentOn: date('sent_on').notNull(),
+  note: text('note'),
+  recordedBy: uuid('recorded_by').notNull(),
+  recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
+  ...standardColumns,
+});

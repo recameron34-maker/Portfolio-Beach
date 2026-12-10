@@ -33,8 +33,10 @@ import type { AppRole } from '../roles.js';
  * package (migration 0027): the two packages each hold the open position, a third of client
  * Alpha holds the walled position too, with one finding, and a Draft has no content; the kept
  * file (migration 0028): two Approved packages of client Alpha, one holding the open position
- * and one the walled position too, each with the file kept at its approval. Loaded as the owner,
- * outside RLS.
+ * and one the walled position too, each with the file kept at its approval; the distribution log
+ * (migration 0038): two Released packages of client Alpha, one holding the open position and
+ * one the walled position too, each with its served file and one record of its sending. Loaded
+ * as the owner, outside RLS.
  */
 export const ids = {
   users: {
@@ -224,6 +226,18 @@ export const ids = {
   statisticApproved: 'f2000000-0000-4000-8000-000000000001',
   statisticProposed: 'f2000000-0000-4000-8000-000000000002',
   statisticWithdrawn: 'f2000000-0000-4000-8000-000000000003',
+  // The distribution log (migration 0038, decision 0031 D27): two Released packages of client
+  // Alpha, the first holding the open position and the second the walled position too, each
+  // with the file served for it and one record of its sending. The first was approved once
+  // before, sent back and approved again, so it also keeps the file of that first approval,
+  // which is not served.
+  packageReleasedA: 'f3000000-0000-4000-8000-000000000001',
+  packageReleasedWalledA: 'f3000000-0000-4000-8000-000000000002',
+  reportFileReleasedA: 'f3000000-0000-4000-8000-000000000003',
+  reportFileReleasedSentBackA: 'f3000000-0000-4000-8000-000000000004',
+  reportFileReleasedWalledA: 'f3000000-0000-4000-8000-000000000005',
+  distributionReleasedA: 'f3000000-0000-4000-8000-000000000006',
+  distributionReleasedWalledA: 'f3000000-0000-4000-8000-000000000007',
 } as const;
 
 /** What a package note may be cited for, as the reference wording of a package note says. */
@@ -325,6 +339,18 @@ export const FIXTURE_FILE = {
   /** The approval of the first Approved package before it was sent back (migration 0032). */
   sentBackAt: '2023-11-13T10:00:00Z',
   mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+} as const;
+
+/**
+ * The dates of the fixture's two Released packages (migration 0038): the first approval of the
+ * one that was sent back, the approval both hold, their release, and the day of that release
+ * (UTC), the first day a distribution may be sent on.
+ */
+export const FIXTURE_RELEASE = {
+  firstApprovedAt: '2023-05-10T10:00:00Z',
+  approvedAt: '2023-05-11T10:00:00Z',
+  releasedAt: '2023-05-12T15:00:00Z',
+  releasedOn: '2023-05-12',
 } as const;
 
 /** The columns of rpt.report_file after id and package_id, as SQL values, for one file name. */
@@ -690,5 +716,26 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.statisticApproved}', 'co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-03-31', '2030-03-31', 'Approved', '${u.investorRelationsA}', '2024-04-10T12:00:00Z', '${u.approver}', '2024-04-11T15:00:00Z', null, null, null),
       ('${ids.statisticProposed}', 'co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-06-30', '2030-06-30', 'Proposed', '${u.investorRelationsA}', '2024-07-10T12:00:00Z', null, null, null, null, null),
       ('${ids.statisticWithdrawn}', 'co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2023-12-31', '2024-12-31', 'Withdrawn', '${u.investorRelationsA}', '2024-01-10T12:00:00Z', null, null, '${u.approver}', '2024-01-12T09:00:00Z', 'The expiry was set a year too short.');
+  `);
+  // The distribution log (migration 0038): each package keeps its file while Approved, as the
+  // approval's system step keeps it, and is then released; the first was approved twice, so the
+  // file of its first approval stays as a record nobody is served. Investor relations recorded
+  // the sending of the first, and operations that of the second.
+  const r = FIXTURE_RELEASE;
+  await handle.exec(`
+    insert into rpt.package (id, client_id, period_end, as_of, basis, label, state, prepared_by, reviewer_id, approved_at, content_hash, content) values
+      ('${ids.packageReleasedA}', '${ids.clientA}', '2023-03-31', '2023-05-05', 'gross', 'final', 'Approved', '${u.investorRelationsA}', '${u.approver}', '${r.firstApprovedAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}]}'),
+      ('${ids.packageReleasedWalledA}', '${ids.clientA}', '2022-12-31', '2023-05-05', 'gross', 'final', 'Approved', '${u.wallMember}', '${u.approver}', '${r.approvedAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}, {"ref": "INV-0002"}]}');
+    insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
+      ('${ids.reportFileReleasedSentBackA}', '${ids.packageReleasedA}', ${fixtureFileValues('2023-q1-gross-v1.xlsx', { lockedAt: r.firstApprovedAt })});
+    update rpt.package set approved_at = '${r.approvedAt}' where id = '${ids.packageReleasedA}';
+    insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
+      ('${ids.reportFileReleasedA}', '${ids.packageReleasedA}', ${fixtureFileValues('2023-q1-gross-v1.xlsx', { lockedAt: r.approvedAt })}),
+      ('${ids.reportFileReleasedWalledA}', '${ids.packageReleasedWalledA}', ${fixtureFileValues('2022-q4-gross-v1.xlsx', { lockedAt: r.approvedAt })});
+    update rpt.package set state = 'Released', released_at = '${r.releasedAt}', released_by = '${u.investorRelationsA}'
+      where id in ('${ids.packageReleasedA}', '${ids.packageReleasedWalledA}');
+    insert into rpt.distribution_log (id, package_id, file_id, version, file_sha256, recipient, sent_on, note, recorded_by, recorded_at) values
+      ('${ids.distributionReleasedA}', '${ids.packageReleasedA}', '${ids.reportFileReleasedA}', 1, '${FIXTURE_FILE.sha256}', 'Avery Lindqvist', '2023-05-15', 'Sent with the cover letter.', '${u.investorRelationsA}', '2023-05-15T16:00:00Z'),
+      ('${ids.distributionReleasedWalledA}', '${ids.packageReleasedWalledA}', '${ids.reportFileReleasedWalledA}', 1, '${FIXTURE_FILE.sha256}', 'Rowan Castellanos', '2023-05-16', null, '${u.operations}', '2023-05-16T16:00:00Z');
   `);
 }
