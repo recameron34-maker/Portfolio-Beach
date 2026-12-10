@@ -9,6 +9,8 @@ import type {
   ClosingItem,
   DataHealth,
   DiligenceTask,
+  DisclosureLibrary,
+  DisclosureScope,
   FitMeasureKey,
   InvestmentDetail,
   InvestmentPerformance,
@@ -755,6 +757,70 @@ const legalTerm = (id: string, status: LegalTerm['status']): LegalTerm => ({
   status,
   confirmedBy: status === 'confirmed' ? personOf(USERS.deal) : null,
 });
+
+/**
+ * The disclosure library as migration 0034 seeds it and the build records it for every user
+ * (GET /api/v1/disclosures): version 1 of each code, Approved, of origin reference, with no
+ * author, in the order of the codes, with the reference wording the migration carries.
+ */
+export function disclosureLibraryFixture(): DisclosureLibrary {
+  const scope = (
+    reports: DisclosureScope['reports'],
+    bases: DisclosureScope['bases'],
+    formats: DisclosureScope['formats'],
+  ): DisclosureScope => ({ reports, bases, formats });
+  const pkg = scope(['package'], ['gross', 'net'], ['xlsx', 'docx', 'pptx']);
+  const seed: [string, string, DisclosureScope][] = [
+    [
+      'basis_gross',
+      'These figures are gross of fees and carry.',
+      scope(['package'], ['gross'], ['xlsx', 'docx', 'pptx']),
+    ],
+    [
+      'classification',
+      'Highly Confidential: client data, prepared for the client named in this package.',
+      pkg,
+    ],
+    [
+      'entered_in_period',
+      'New this quarter: the position was entered in the quarter, so it has no begin NAV.',
+      pkg,
+    ],
+    ['no_mark', 'Not calculable: no locked mark on or before the end of the quarter.', pkg],
+    [
+      'stale_valuation',
+      'Carried at the mark of {markDate}, rolled forward for cash flows since.',
+      pkg,
+    ],
+    [
+      'weekly_classification',
+      'Highly Confidential: internal report, prepared for the investment team.',
+      scope(['weekly'], ['gross'], ['xlsx', 'pdf']),
+    ],
+  ];
+  return {
+    codes: seed.map(([code, text, appliesTo], i) => ({
+      code,
+      versions: [
+        {
+          id: uuid(1001 + i),
+          code,
+          version: 1,
+          text,
+          effectiveFrom: '2000-01-01',
+          effectiveTo: null,
+          appliesTo,
+          state: 'Approved',
+          origin: 'reference',
+          writtenBy: null,
+          approvedBy: null,
+          approvedAt: null,
+          rowVersion: 1,
+        },
+      ],
+    })),
+  };
+}
 
 /** Builds fixtures in the recorder's format: bodies stored once, responses point at them. */
 export class FixtureBuilder {
