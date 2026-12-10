@@ -6,13 +6,18 @@ import {
   HttpCode,
   Param,
   Post,
+  Query,
   Req,
   Res,
   StreamableFile,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import type { Principal } from '@pb/adapters';
-import { reportPackageCommandBody, reportPackageCreateBody } from '@pb/contracts';
+import {
+  reportPackageCommandBody,
+  reportPackageCreateBody,
+  reportPackageFileQuery,
+} from '@pb/contracts';
 import type { ReportPackageDetail, ReportPackageList } from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
@@ -72,20 +77,23 @@ export class PackagesController {
   }
 
   /**
-   * The kept file of the package's approval, by its template code: the bytes as they were made,
-   * as an attachment (the contract names the media type). Every answer of the API is no-store
-   * (app.ts), so a file is never left in a cache. The roles are those of the list route; the
-   * service answers 404 for a package, a file or a position that is not the caller's.
+   * The kept file of the package's approval, by its template code and, for a file of one
+   * vehicle, by the vehicle's place in the query: the bytes as they were made, as an attachment
+   * (the contract names the media types). Every answer of the API is no-store (app.ts), so a
+   * file is never left in a cache. The roles are those of the list route; the service answers
+   * 404 for a package, a file or a position that is not the caller's.
    */
   @Get(':id/files/:code')
   @Roles(...READ_ROLES)
   async file(
     @Param('id') id: string,
     @Param('code') code: string,
+    @Query() query: unknown,
     @CurrentPrincipal() principal: Principal,
     @Req() req: RequestWithPrincipal,
   ): Promise<StreamableFile> {
-    const kept = await this.service.file(principal, req.id ?? 'unknown', id, code);
+    const { vehicle } = parseOrProblem(reportPackageFileQuery, query, 'query');
+    const kept = await this.service.file(principal, req.id ?? 'unknown', id, code, vehicle ?? null);
     return new StreamableFile(kept.bytes, {
       type: kept.mediaType,
       disposition: `attachment; filename="${kept.fileName}"`,

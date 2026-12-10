@@ -1,0 +1,26 @@
+{
+  "name": "@pb/pptx",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dependency-free PowerPoint deck writer and layout reader (docs/04 M14, report files; decision 0031, D22): slides of one size holding text boxes and rectangles at the offset and extent given, over the zip and XML layer of @pb/xlsx, so the API and the browser preview make and read a deck the same way",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@pb/xlsx": "workspace:*"
+  }
+}

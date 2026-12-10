@@ -34,6 +34,7 @@ import {
   LOGGER,
   MOCK_USERS,
   PACKAGE_FILE_RENDERER,
+  WEEKLY_FILE_RENDERER,
   REPORT_TEMPLATES,
 } from './common/tokens.js';
 import type { Runtime } from './composition.js';
@@ -143,6 +144,7 @@ export class AppModule implements NestModule {
         { provide: PACING_CONFIG, useValue: runtime.pacing },
         { provide: REPORT_TEMPLATES, useValue: runtime.reportTemplates },
         { provide: PACKAGE_FILE_RENDERER, useValue: runtime.packageFileRenderer },
+        { provide: WEEKLY_FILE_RENDERER, useValue: runtime.weeklyFileRenderer },
         { provide: EXTRACTION_SCHEMAS, useValue: runtime.extractionSchemas },
         { provide: HIGHLIGHT_STYLE, useValue: loadHighlightStyle(runtime.config.PB_CONFIG_DIR) },
         { provide: FIELD_CIPHER, useValue: runtime.fieldCipher },

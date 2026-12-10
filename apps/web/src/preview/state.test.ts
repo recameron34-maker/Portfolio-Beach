@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { buildWeeklyIssueContent } from '@pb/report-engine';
+import { weeklyReportFixture } from '../pages/assistants/test-support.js';
 import { Recordings } from './fixtures.js';
 import { getKey, isApiPath, isPublicPath } from './keys.js';
 import {
@@ -227,6 +229,31 @@ describe('seeding from the recordings', () => {
       setAt: '2025-07-01T00:00:00.000Z',
       rowVersion: 1,
     });
+    // A weekly issue exists only in the session too.
+    state.weeklyIssues.set('w', {
+      id: 'w',
+      asOf: '2025-06-30',
+      periodEnd: '2025-06-30',
+      version: 1,
+      contentHash: 'a'.repeat(64),
+      positionsHeld: 0,
+      positionsOnRecord: 0,
+      files: [],
+      issuedBy: 'Test Operator',
+      issuedAt: '2025-07-01T00:00:00.000Z',
+      content: buildWeeklyIssueContent(
+        weeklyReportFixture({
+          positions: [],
+          movers: [],
+          staleValuations: [],
+          capitalActivity: [],
+        }),
+        {
+          notes: { classification: 'Highly Confidential: a test sentence of no real report.' },
+          words: { irrNotMeaningful: 'NM' },
+        },
+      ),
+    });
     // A reporting package exists only in the session, so a reset leaves none.
     state.reportPackages.set('p', {
       id: 'p',
@@ -254,6 +281,7 @@ describe('seeding from the recordings', () => {
     });
     resetPreviewState(state);
     expect(state.reportPackages.size).toBe(0);
+    expect(state.weeklyIssues.size).toBe(0);
     expect(state.valuations).toBeNull();
     expect(state.notices).toBeNull();
     expect(state.flags.size).toBe(0);

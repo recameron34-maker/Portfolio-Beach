@@ -40,7 +40,7 @@ describe('weekly report page', () => {
       [...header.querySelectorAll('.pb-meta-list > span')].map((item) => item.textContent),
     ).toEqual(['Period Jun 30, 2025', 'As of Jun 30, 2025', 'Prepared for Viewer One']);
     expect(within(header).getByRole('button', { name: 'Print' })).toBeVisible();
-    // What output is not built yet is said once, with the footnotes, and never printed.
+    // What output is built and what is not is said once, with the footnotes, and never printed.
     expect(header).not.toHaveTextContent('PowerPoint');
 
     const tiles = screen.getByTestId('weekly-tiles');
@@ -86,9 +86,11 @@ describe('weekly report page', () => {
     );
     expect(screen.queryByText('AI draft')).toBeNull();
     expect(screen.getByTestId('footnotes').querySelectorAll('li')).toHaveLength(2);
-    expect(screen.getByText(/PowerPoint, Word and Excel output is not built yet/)).toHaveClass(
-      'pb-no-print',
-    );
+    expect(
+      screen.getByText(
+        /An issued report keeps a workbook and a PDF\. Word and PowerPoint files are made for a client package once it is approved\./,
+      ),
+    ).toHaveClass('pb-no-print');
 
     const order = [
       'By vehicle',
@@ -274,5 +276,17 @@ describe('disclosures page', () => {
       /^The disclosure library.*register of approved statistics.*A log of every report sent\.$/,
     );
     expect(screen.getByRole('navigation', { name: 'Reporting' })).toBeVisible();
+  });
+
+  it('promises only what is still to come: packages already add the stale valuation footnote', () => {
+    render(withQueries(<DisclosuresPage />));
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'The disclosure library: the approved wording that reports insert, footnotes included, with its versions.',
+      'The register of approved statistics: each value with its as-of date, source, approver and expiry.',
+      'Consents from affiliated parties, which block a closing until they are recorded.',
+      'A log of every report sent.',
+    ]);
+    // The library and the register are still to come, so the page still says it is not built.
+    expect(screen.getByText('Not built yet')).toBeVisible();
   });
 });

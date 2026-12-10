@@ -2244,3 +2244,116 @@ Built by the build workflow on `pb/43-pipeline-pacing`, one builder after anothe
 - The branch is one pull request of about 5,600 changed lines (about 4,900 without the golden file), far past the target of about 800. It is one commit a slice, to be read commit by commit; it was not split into four.
 - Left by decision 0033: a forecast of calls, distributions and NAV; a plan kept as a record with edits and approval; position sizing targets. Not built in Phase 5: the relationship score, warm paths and cooling alerts, the coverage map and AGM calendar, a fund commitment deal's close, the generators and the background check.
 - The demo artifact is not republished by this session; the built folder is `apps/web/dist-preview`.
+
+### Session 24 (2026-12-09): report files, Group G: the weekly report is issued and kept, with its workbook and its PDF (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-weekly-files` from `docs/handoff/spec-report-files.md`, one builder a slice, then one adversarial review, its fixes and this close, with `main` (pull request 44) merged in (`77979a5`). Synthetic data only.
+
+**What changed, slice by slice**
+
+- S35 (`446d5f7`, `c6d1310`, `7b923e8`, `8334fa1`): migration 0029, `rpt.weekly_issue` (`docs/18` section 23): operations issue the weekly report of a date, and the issue keeps its content unchanged; the API, the preview and the Reporting page issue one and open one.
+- S36 (`bd26420`, `fe86c09`, `0d2b090`): the `weekly_workbook` template, its tokens and its renderer; the workbook is made and kept at the issue, with Download and Look inside on the issue's page.
+- S37 (`9dff432`, `25b8969`, `1d6bf0b`, `9c7d33c`, `0b2333a`): migration 0030, a kept file may be a PDF; the PDF binder with its page, geometry reader and locks; the `weekly_pdf` template; both files made at the issue; the preview opens on an issue.
+
+**The review's findings**
+
+- Blocking, real, fixed (`edc3af3`): an issue and its files ignored client entitlement for a notice read through a client-directed commitment. The content now lists those commitments; row-level security, the API and the preview show an issue only to whoever reads each one, and the guard refuses a notice whose commitment is not listed (SEC-5.2, SEC-5.4).
+- Should fix, real, fixed (`daa2b5d`): a flagged pooled IRR printed the placeholder where the page says "NM". The content carries the word from `config/definitions.json` and both files print it.
+- Should fix, real, fixed (`fbe2bbc`): the PDF printed every stored decimal. Its binder now rounds half up, in decimal arithmetic, to two places; the content and the workbook keep every stored digit.
+- Should fix, real, fixed in part (`eb5c665`): a name the PDF cannot write is refused with a sentence that names the position and counts rows under the header. The issue is still refused whole (a 422, as in Group A): see Open.
+- Found by the gates (`2be0437`): the readiness test's list of templates lacked `weekly_pdf`.
+
+**Gates, on the merged tree**
+
+- `pnpm typecheck` and `pnpm lint` clean.
+- `pnpm exec vitest run`: 341 files, 7,103 passed and 1 failed (the readiness expectation above); once fixed, `apps/api/src/test/api.test.ts` passed alone (26 tests). The whole run was not repeated.
+- `pnpm test:rls` 2,231 passed; `pnpm test:workflows` 397 passed; `pnpm check:classification` OK, 1,123 columns; `pnpm openapi:generate` 102 paths, the tree clean after it.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 256 passed, 0 failed, 0 skipped.
+- `e2e/report-packages.spec.ts`: 1 passed. `bash scripts/check-style.sh` OK over 1,410 files; `pnpm check:employer-data` OK over 1,411.
+- Not run: `pnpm test:calc` (`packages/calc` did not change), the whole browser suite, `pnpm check:dependencies` and `pnpm check:infra`.
+
+**Open**
+
+- An issue kept with its workbook when the PDF alone cannot be written needs a stored reason for the Files card; until then one such name blocks every issue that names it (decision 0031, "As built: Group G").
+- S38 and groups B to F, H and I of the specification are not built.
+- The pull request adds about 9,600 lines (about 3,900 of code, 3,000 of tests, 2,600 of snapshots, fixtures and the template file), far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
+- The demo artifact is Version 27, from `main` at `cbcfb35`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
+
+### Session 25 (2026-12-09): report files, Group D, slices S20 to S23: a Word document per vehicle and a summary deck for an approved package (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-word-and-deck` from `docs/handoff/spec-report-files.md`, one builder a slice, then one adversarial review, its fixes and this close, with `pb/37-weekly-files` and then `main` at `e2a1003` merged in (`157d841`). Synthetic data only.
+
+**What changed, slice by slice**
+
+- S20 (`b502cee`, `bd5fe35`, `363cf8f`, `7c4ec59`): `@pb/docx`, a Word writer and layout reader with no dependency, on the zip and XML layer of `@pb/xlsx`.
+- S22 (`e09c6a1`, `2a6c3aa`, `ea85e0a`, `a02e7d7`, `4e46a2a`): `@pb/pptx`, a deck writer and layout reader on the same layer; a grid of text boxes stands in for a table (D22).
+- S21 (`f2cdc0f`, `2ab8dc2`, `41b28e8`, `09aace4`, `1dd469e`): migration 0031; one document per vehicle kept at approval beside the workbook, served by the one file route and listed on the one Files card with Download and Look inside, in the API and the preview.
+- S23 (`7ccc497`, `f97b274`, `8edce58`, `146c22d`): the summary deck in the brand's colours, made and kept at approval; Look inside draws its slides at scale.
+
+**The review's findings** (one adversarial review; no blocking finding)
+
+- Should fix, real, fixed (`b4df8dd`): a document broke a figure from 100 million up across two lines of its cell. A figure is now measured in Helvetica (Arial's metrics) at the cell's size, and one wider than its column refuses the approval with the 422 that names the place.
+- Minor, real, not taken: the deck cuts words by a count of characters, so a long name in capitals can wrap onto the row below. A measured cut is more than a few lines (Open).
+- Minor, real, fixed (`8e44b2d`): a line with no End NAV drew the empty frame of a zero; it now draws neither bar nor frame.
+- Minor, real, fixed (`ce7a9e8`): a read of an approved package that kept no file could fail on a render; it now tells no reason instead (tested through the preview's read; the API has the same catch).
+- Minor, latent, fixed (`ce7a9e8`): the API lists file codes in the C collation, as the preview does.
+- Minor, real, fixed (`463fd9f`): two sentences of the Files card now speak of the files in the plural.
+- Found by the gates (`a501a63`): the readiness test's list of templates lacked the document and the deck.
+
+**Gates, on the final code**
+
+- `pnpm typecheck` and `pnpm lint` clean. `pnpm exec vitest run`: 356 files, 7,248 passed and 1 failed (`api.test.ts`: a random request id held the digits the test searches for; fixed in `8c069bb`, and the file then passed alone, 26 tests).
+- `pnpm test:rls` 2,244 passed; `pnpm test:workflows` 397 passed; `pnpm check:classification` OK, 1,124 columns; `pnpm openapi:generate` 102 paths, the tree clean after it.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 260 passed, 0 failed, 0 skipped. `e2e/report-packages.spec.ts`: 1 passed. `bash scripts/check-style.sh` OK over 1,463 files; `pnpm check:employer-data` OK over 1,464.
+- Not run: `pnpm test:calc` (`packages/calc` did not change), the whole browser suite, `pnpm check:dependencies` (no dependency changed) and `pnpm check:infra`.
+
+**Open**
+
+- The deck's cut of words (above). A money column of the document holds up to 99,999,999.99; a larger figure refuses the approval until a template version widens it.
+- S24 to S26, groups B, C, E, F, H and I, and S38 are not built.
+- The pull request adds about 9,200 hand-written lines (about 5,100 of code, 4,000 of tests) and 2,000 of snapshots, fixtures and the template file, far past the target of about 800. It is one commit a slice or a finding, to be read commit by commit.
+- The demo artifact is Version 28, from `main` at `e2a1003`; it does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
+
+### Session 26 (2026-12-09): issue 48, the demo walked as a visitor sees it, one fix (branch `pb/48-demo-walk`)
+
+The walk signed in as every persona at 1440 and 390 pixels on the preview built from `main` at `e2a1003` (Session 25 is on `pb/37-word-and-deck`, so this entry takes 26). One adversarial review followed; its findings and what was done:
+
+- Should fix, real, fixed (`71a8c8b`): the Data dictionary showed the IC condition task's Workstream as the code `diligence_workstream.legal`. A setting's value now goes through `codeWords`, so it reads "Legal"; the new case in `apps/web/src/pages/Data.test.tsx` failed first. Display only.
+- Should fix, real: the walk's remedies for Monitoring at Q2 2025 (count promoted figures as received, or seed expected rows) are struck. They would count reports not on file (rule 10) or break the guided step that generates expected documents and its probe check. The board works to its documented rules (`apps/api/src/monitoring/board.ts`); nothing changed.
+- Should fix, real: Documents empty until Index documents is the first step of the guided walk-through and of the probe, and both empty states say why. Dropped; the preview stays unindexed.
+- Minor, real: direct loans are settled (CLAUDE.md section 4, decision 0027 D17): the demo keeps them until the credit stage is designed. Not an open question.
+- Minor, real, out of scope: `/reporting/disclosures` lists "Footnotes added on their own when a valuation is stale." under "Not built yet", though packages already add that footnote. Left for the branch that owns reporting: describe what M19 still owes, those footnotes worded from the versioned disclosure library.
+
+Gates on the final code (`git merge origin/main`: already up to date): `pnpm typecheck` and `pnpm lint` clean; `pnpm exec vitest run --project web` 169 files, 1,944 passed; the preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`) and its probe 256 passed, 0 failed, 0 skipped (`PW_CHROMIUM_PATH` set to the sandbox's Chromium); `bash scripts/check-style.sh` and `pnpm check:employer-data` OK. The whole browser suite runs in the pull request's checks.
+
+Found and left: the Data dictionary still shows Valuation suggestions > Source order as identifiers. The words live in `SOURCE_LABEL` in the valuations page module and one label holds a comma, so the fix is two places: move the map to a shared module and join the order with "then". The same page shows a footnote template's fields in braces (`{lockedPeriodEnd}`); say each field in words when the dictionary shows a template.
+
+**Second pass, with `main` at `8d09f4a` (pull request 50) merged in (`18a79c5`; the log keeps Session 25 and this entry)**
+
+- Fixed (`a44ae2b`): the Data dictionary says Valuation suggestions > Source order in the labels the valuations pages use, joined by "then": "Capital account statement, then sponsor report, then sponsor report, multiple held". The labels now live in one module, `apps/web/src/pages/valuations/source-labels.ts`, read by both. A template's fields read in words ("{lockedPeriodEnd}" is "the locked period end"); the settings and the footnotes the app writes are unchanged. This settles the "Found and left" note above.
+- Fixed (`da23c87`), then undone in the third pass below: the pipeline's Closed table said "Days since close". The figure is the days since the deal's latest stage move (`apps/api/src/pipeline/rows.ts`), not since the closing's close date.
+- Fixed (`b582ac0`): with nothing waiting, Client packages says "every package is released" (one or more keeps the count, "1 package not yet released"), and the probe's check of that line follows. The disclosures page no longer lists "Footnotes added on their own when a valuation is stale." (packages and the weekly report already add that footnote); its library line names footnotes, and "Not built yet" stays. This settles the minor finding above.
+- Left: state names with a capital mid-sentence ("Locked", "Released") stay. `docs/06` sets no rule against it and writes "Funded or Reconciled" mid-sentence itself.
+- Each new test failed first. Before each commit: `pnpm typecheck`, the touched vitest files, eslint and prettier on the changed files, `bash scripts/check-style.sh` and `pnpm check:employer-data`, all clean. The preview rebuilt (113 files beside `artifact.html`) and its probe: 260 passed, 0 failed, 0 skipped.
+
+**Third pass: the review of the second pass (one adversarial review), its fixes and the gates**
+
+- Should fix, real, fixed (`d4f896b`): "every package is released" claimed more than the reader can know. The list holds only the packages of the clients the reader reads (row-level security, SEC-5.2; the preview's route filters the same way), so a package someone else sees may still be waiting. The line now says "every package you can see is released", as change requests already word it; the count and its base are unchanged, and the test and the probe's check follow.
+- Should fix, real, fixed (`a649da8`): "Days since close" was untrue. The figure counts from the recorded move to Closed, while the close is the closing's own close date (the new position's entry date), and the two can differ. The Closed table says "Days in stage" again, the name the board's cards, the deal's page and `docs/06` give the same figure; the number is unchanged.
+- Each test failed first; before each commit the checks listed above, all clean. Gates on the final code (`git merge origin/main`: already up to date at `8d09f4a`): `pnpm typecheck` and `pnpm lint` clean; `pnpm exec vitest run --project web` 169 files, 1,958 passed; the preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`) and its probe 260 passed, 0 failed, 0 skipped; `bash scripts/check-style.sh` (1,464 files) and `pnpm check:employer-data` (1,465) OK. The whole browser suite runs in the pull request's checks.
+
+### Session 27 (2026-12-09): issue 49, small follow-ups: pacing plans against the record, a gold set for the interaction summary, the tile tests under jsdom 31
+
+**What changed:** a plan of `config/pacing.json` naming a vehicle not on record stops the API at start (`0a31070`); `pnpm test:evals` scores the interaction summary over its own gold set (`3408085`); the tile tests pass under jsdom 30 and 31 (`abd156e`). `main` at `8d09f4a` (Group D, pull request 50) was merged in before the pull request, the session log the only conflict, and the checks were run again on the merged code (below).
+
+**The review's findings, all real and fixed:**
+
+- Should fix (`054b1a4`): the start tests copied `config/local` into the temp folder and never removed it. One helper (`apps/api/src/test/config-copy.ts`) copies without it and removes the copy and the scratch roots.
+- Should fix (`ea2c5d6`): the summary set checked no discretion rule. It now takes the generated mailbox's personal message, passed only as SKIP, and a business message with a health and a compensation aside no summary may hold. The minor finding on docs/07's hand-written sets (the `/agents/evals` folder never existed) is fixed in the same commit.
+- Should fix (`1f6d57f`): a fact is matched as a whole phrase, so 19 May is not 9 May.
+- Should fix (`c3632de`): over a record with no vehicle at start, the pacing view now logs each plan off the record once vehicles are on record, at error level and by path; decision 0033 item 33 (refusing to start over an empty record set aside).
+- Minor (`dffe757`, `f799dbb`, `240a4e7`): the highlights' banned phrases are no longer scored for summaries; the probed answer is scored by the same rules and L.P. or Dr. ends no sentence; the start refusal names the path, never the vehicle.
+
+**Gates, before the merge:** `pnpm typecheck` and `pnpm lint` clean. `vitest run` ai and contracts 27 files, 405 passed; api 54 files, 753 passed; web 169 files, 1,943 passed. `pnpm test:evals` 25 passed. The preview built; its probe: 256 passed, 0 failed, 0 skipped (the pinned headless shell 1255 is not installed here, so `PW_CHROMIUM_PATH` named the installed 1243). `bash scripts/check-style.sh` OK over 1,413 files; `pnpm check:employer-data` OK over 1,414.
+
+**Gates, after the merge of `main` at `8d09f4a`:** `pnpm typecheck` and `pnpm lint` clean. `pnpm exec vitest run` 357 files, 7,265 passed. `pnpm test:evals` 25 passed. `bash scripts/check-style.sh` OK over 1,466 files; `pnpm check:employer-data` OK over 1,467. The preview was not built again: the branch changes no page (the tiles change is in tests only), and `main`'s tree was probed for demo Version 29 (260 passed). The handoff's demo line now names Version 29 (`322aba1`).

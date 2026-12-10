@@ -140,6 +140,10 @@
       "stale_valuation": "Carried at the mark of {markDate}, rolled forward for cash flows since.",
       "entered_in_period": "New this quarter: the position was entered in the quarter, so it has no begin NAV.",
       "no_mark": "Not calculable: no locked mark on or before the end of the quarter."
+    },
+    "weeklyNotes": {
+      "_note": "The sentence of each note a weekly issue's files print, by code (decision 0031, D15 and D29). An issue copies them into its content, so a kept issue never changes with this block.",
+      "classification": "Highly Confidential: internal report, prepared for the investment team."
     }
   },
   "analytics": {

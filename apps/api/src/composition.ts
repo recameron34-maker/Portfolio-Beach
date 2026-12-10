@@ -11,6 +11,7 @@ import {
   lookthroughMapping,
   opsDropTemplates,
   pacingConfig,
+  pacingPlansOffRecord,
   reportTemplates,
 } from '@pb/contracts';
 import type {
@@ -21,10 +22,29 @@ import type {
   PacingConfig,
   ReportTemplates,
 } from '@pb/contracts';
-import { APP_ROLES, createDb, dbConfigFromEnv, migrate } from '@pb/db';
+import {
+  APP_ROLES,
+  SYSTEM_USER_ID,
+  createDb,
+  dbConfigFromEnv,
+  migrate,
+  schema,
+  withUserContext,
+} from '@pb/db';
 import type { DbHandle, FieldCipher } from '@pb/db';
-import { lintTemplates, packageFileRenderer, parseFileMaxBytes } from '@pb/report-engine';
-import type { PackageFileRenderer } from '@pb/report-engine';
+import {
+  lintTemplates,
+  packageFilesRenderer,
+  parseBrandColors,
+  parseFileMaxBytes,
+  parseWeeklyNotes,
+  weeklyFileRenderer,
+} from '@pb/report-engine';
+import type {
+  PackageFilesRenderer,
+  PackageRenderSettings,
+  WeeklyFileRenderer,
+} from '@pb/report-engine';
 import { z } from 'zod';
 import type { ApiConfig } from './config.js';
 import { fieldCipherFor } from './common/fieldCipher.js';
@@ -68,12 +88,14 @@ export interface Runtime {
   closingChecklist: ClosingChecklist;
   /** config/diligence_templates.json, checked at startup: the tasks per deal type on entering Diligence (docs/04 M7). */
   diligenceTemplates: DiligenceTemplates;
-  /** config/pacing.json, checked at startup: each vehicle's plan by vintage and the exposure target ranges (docs/04 M17). */
+  /** config/pacing.json, checked at startup (each plan's vehicle against the record too): each vehicle's plan by vintage and the exposure target ranges (docs/04 M17). */
   pacing: PacingConfig;
   /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
   reportTemplates: ReportTemplates;
   /** The renderer of a package's files, with its size limit and its missing-value placeholder from config (decision 0031, D5). */
-  packageFileRenderer: PackageFileRenderer;
+  packageFileRenderer: PackageFilesRenderer;
+  /** The renderer of a weekly issue's files, with the same two settings (decision 0031, D29). */
+  weeklyFileRenderer: WeeklyFileRenderer;
   /** The recorded truths of <PB_DOCUMENT_ROOT>/truth/<contentHash>.json, the prototype extractor's fixtures (decision 0012). */
   truths: ReadonlyMap<string, Truth>;
   /** The cipher behind mon.wire_instruction.bank_details_enc (SEC-12.2): the environment's key, or the prototype key outside production. */
@@ -189,6 +211,43 @@ export function loadPacingConfig(configDir: string): PacingConfig {
 }
 
 /**
+ * config/pacing.json, with each plan's vehicle checked against the record: a plan whose vehicle is
+ * not on record stops the process, naming the plan by its path, never the vehicle
+ * (pacingPlansOffRecord). No
+ * other check at start reads the record; this one reads core.vehicle once, as the system actor
+ * since no person asks, and that holds while the process runs because no route of the API writes
+ * a vehicle (the seed or a load does). A record with no vehicle has no book loaded yet and would
+ * refuse every name, so it is not checked and a warning says so, as for no made-up people; the
+ * pacing view checks the plans once vehicles are on record (PacingService, decision 0033 item 33).
+ */
+async function loadPacingConfigOnRecord(
+  configDir: string,
+  db: DbHandle,
+  logger: Logger,
+): Promise<PacingConfig> {
+  const pacing = loadPacingConfig(configDir);
+  if (pacing.plans.length === 0) return pacing;
+  const vehicles = await withUserContext(
+    db.db,
+    { userId: SYSTEM_USER_ID, roles: ['service'] },
+    (tx) => tx.select({ name: schema.vehicle.name }).from(schema.vehicle),
+  );
+  if (vehicles.length === 0) {
+    logger.warn(
+      { plans: pacing.plans.length },
+      'no vehicle on record, so the vehicles of the pacing plans were not checked at start; the pacing view checks them once vehicles are on record',
+    );
+    return pacing;
+  }
+  const problems = pacingPlansOffRecord(pacing, new Set(vehicles.map((v) => v.name)));
+  if (problems.length > 0)
+    throw new Error(
+      `config file is not valid (pacing.json): ${problems.map((p) => `${p.path}: ${p.message}`).join('; ')}`,
+    );
+  return pacing;
+}
+
+/**
  * config/report_templates.json: the templates a reporting package's files are made from (docs/04
  * M14, decision 0031 D6). Read against its contract, then linted: a label that is a sentence, a
  * token or a style outside the closed lists or a note that is not a code stops the process, so
@@ -204,24 +263,52 @@ export function loadReportTemplates(configDir: string): ReportTemplates {
 }
 
 /**
- * The renderer a package's files are made with (decision 0031, D1 and D5), with the two things
- * it takes from config and never from a package: the size limit (`reporting.fileMaxBytes` of
- * definitions.json) and the missing-value placeholder (`missingValue` of brand.json, the one
- * home of that character, docs/06). Either one missing stops the process, naming the key.
+ * The three things a renderer takes from config and never from what it renders: the size limit
+ * (`reporting.fileMaxBytes` of definitions.json), the missing-value placeholder
+ * (`missingValue` of brand.json, the one home of that character, docs/06) and the brand's
+ * colours (`colors` of brand.json), the only colours a deck is drawn in. Any one missing stops
+ * the process, naming the key.
  */
-export function loadPackageFileRenderer(
+function loadRenderSettings(
   configDir: string,
   definitions: Record<string, unknown>,
-): PackageFileRenderer {
+): PackageRenderSettings {
   const reporting = definitions.reporting as { fileMaxBytes?: unknown } | undefined;
   const maxBytes = parseFileMaxBytes(reporting?.fileMaxBytes);
   const fileName = 'brand.json';
   const path = join(configDir, fileName);
   if (!existsSync(path)) throw new Error(`config file is missing: ${fileName}`);
-  const brand = JSON.parse(readFileSync(path, 'utf8')) as { missingValue?: unknown };
+  const brand = JSON.parse(readFileSync(path, 'utf8')) as {
+    missingValue?: unknown;
+    colors?: unknown;
+  };
   if (typeof brand.missingValue !== 'string' || brand.missingValue.trim() === '')
     throw new Error(`config file is not valid (${fileName}): missingValue is missing or empty`);
-  return packageFileRenderer({ maxBytes, missing: brand.missingValue });
+  return { maxBytes, missing: brand.missingValue, brand: parseBrandColors(brand.colors) };
+}
+
+/**
+ * The renderer a package's files are made with (decision 0031, D1 and D5): its workbook, its
+ * summary deck and, for each vehicle of its content, a document.
+ */
+export function loadPackageFileRenderer(
+  configDir: string,
+  definitions: Record<string, unknown>,
+): PackageFilesRenderer {
+  return packageFilesRenderer(loadRenderSettings(configDir, definitions));
+}
+
+/**
+ * The renderer a weekly issue's files are made with (decision 0031, D29). The sentence an issue
+ * copies into its content (`reporting.weeklyNotes`) is read here once too, so a missing block
+ * stops the process, naming the key, before any report is issued without it.
+ */
+export function loadWeeklyFileRenderer(
+  configDir: string,
+  definitions: Record<string, unknown>,
+): WeeklyFileRenderer {
+  parseWeeklyNotes((definitions.reporting as { weeklyNotes?: unknown } | undefined)?.weeklyNotes);
+  return weeklyFileRenderer(loadRenderSettings(configDir, definitions));
 }
 
 /** config/extraction_schema.json through @pb/ai's loader (docs/04 M4): a missing or unusable file stops the process. */
@@ -375,9 +462,10 @@ export async function buildRuntime(
     extractionSchemas,
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
-    pacing: loadPacingConfig(config.PB_CONFIG_DIR),
+    pacing: await loadPacingConfigOnRecord(config.PB_CONFIG_DIR, db, logger),
     reportTemplates: loadReportTemplates(config.PB_CONFIG_DIR),
     packageFileRenderer: loadPackageFileRenderer(config.PB_CONFIG_DIR, definitions),
+    weeklyFileRenderer: loadWeeklyFileRenderer(config.PB_CONFIG_DIR, definitions),
     truths,
     fieldCipher,
   };

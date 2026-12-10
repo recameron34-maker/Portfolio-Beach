@@ -35,7 +35,7 @@
   "devDependencies": {
     "@nestjs/testing": "12.6.3",
     "@pb/synthetic": "workspace:*",
-    "@swc/core": "1.16.22",
+    "@swc/core": "1.16.30",
     "@types/express": "5.0.6",
     "@types/supertest": "7.2.1",
     "supertest": "7.3.2",
