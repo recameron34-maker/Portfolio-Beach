@@ -23,6 +23,12 @@ export const MARK_WORDS: Readonly<Record<'current' | 'carried' | 'none', string>
 };
 export type MarkState = keyof typeof MARK_WORDS;
 
+/**
+ * What a review copy says in the fixed place where a kept file carries the content hash
+ * (decision 0031, D19): the file is the package as it stands, and no approval stands behind it.
+ */
+export const REVIEW_COPY_WORDS = 'Review copy, not approved';
+
 /** Whether a position a weekly issue names was held on the as-of date. */
 export const HELD_WORDS = { held: 'Yes', notHeld: 'No' } as const;
 

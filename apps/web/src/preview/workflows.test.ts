@@ -348,8 +348,10 @@ const packageIn = (state: ReportingPackageState, n: number): SimReportPackage =>
   findings: [],
   tieOutExplanations: {},
   changeLog: [],
+  sendBacks: [],
   submittedBy: null,
   files: [],
+  records: [],
 });
 
 /** The commands the contract lets a person send; qaPass and qaFail are the system's own. */
@@ -373,11 +375,13 @@ describe('reporting package commands follow docs/18 section 5 through the transi
   }
   const path = (id: string): string => `/api/v1/report-packages/${id}/commands`;
   const bodyOf = (cmd: ReportingPackageCommand): Record<string, unknown> =>
-    cmd === 'overrideQa' ? { command: cmd, reason: 'testing the table' } : { command: cmd };
+    cmd === 'overrideQa' || cmd === 'sendBack'
+      ? { command: cmd, reason: 'testing the table' }
+      : { command: cmd };
 
-  it('lets a person send the six commands of the contract, and never the QA outcome', async () => {
+  it('lets a person send the seven commands of the contract, and never the QA outcome', async () => {
     expect([...PERSON_COMMANDS].sort()).toEqual(
-      ['approve', 'generate', 'overrideQa', 'regenerate', 'release', 'submit'].sort(),
+      ['approve', 'generate', 'overrideQa', 'regenerate', 'release', 'sendBack', 'submit'].sort(),
     );
     const { f, state, idOf } = seeded();
     // qaPass and qaFail are rows of the table for the service alone: at the boundary a person,
@@ -399,8 +403,8 @@ describe('reporting package commands follow docs/18 section 5 through the transi
     const pairs = forbiddenPairs(reportingPackageMachine).filter((p) =>
       (PERSON_COMMANDS as readonly string[]).includes(p.command),
     );
-    // Six states a package rests in and Generated, six commands, eight rows a person can ask for.
-    expect(pairs).toHaveLength(7 * 6 - 6);
+    // Six states a package rests in and Generated, seven commands, nine rows a person can ask for.
+    expect(pairs).toHaveLength(7 * 7 - 9);
     for (const { from, command: cmd } of pairs) {
       const answer = await send(f, USERS.all.externalId, 'POST', path(idOf(from)), bodyOf(cmd));
       expect(answer.status, `${cmd} from ${from}`).toBe(409);
@@ -412,13 +416,18 @@ describe('reporting package commands follow docs/18 section 5 through the transi
       // A refused command changes nothing.
       expect(state.reportPackages.get(idOf(from))).toMatchObject({ state: from, rowVersion: 4 });
     }
-    // There is no way back: nothing leads from QA passed, In review, Approved or Released to an earlier state.
+    // The one way back is a send back to Draft with a reason (D18), from QA passed, In review or
+    // Approved; nothing leads back from Released, where a correction is a new version.
     const order: ReportingPackageState[] = ['QAPassed', 'InReview', 'Approved', 'Released'];
-    for (const t of reportingPackageMachine.transitions)
-      if (order.includes(t.from))
-        expect(order.indexOf(t.to), `${t.command} from ${t.from}`).toBeGreaterThan(
-          order.indexOf(t.from),
-        );
+    expect(
+      reportingPackageMachine.transitions
+        .filter((t) => order.includes(t.from) && order.indexOf(t.to) <= order.indexOf(t.from))
+        .map((t) => `${t.command} from ${t.from} to ${t.to}`),
+    ).toEqual([
+      'sendBack from QAPassed to Draft',
+      'sendBack from InReview to Draft',
+      'sendBack from Approved to Draft',
+    ]);
   });
 
   it('refuses a role the row does not name with 403, on every row a person can ask for', async () => {
@@ -426,7 +435,7 @@ describe('reporting package commands follow docs/18 section 5 through the transi
     const rows = reportingPackageMachine.transitions.filter((t) =>
       (PERSON_COMMANDS as readonly string[]).includes(t.command),
     );
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(9);
     let refused = 0;
     for (const t of rows) {
       for (const user of [USERS.ops, USERS.head, USERS.deal, USERS.viewer, USERS.admin]) {
@@ -470,6 +479,39 @@ describe('reporting package commands follow docs/18 section 5 through the transi
       rowVersion: 5,
     });
     expect(moved.headers.get('etag')).toBe('"5"');
+  });
+
+  it('requires a reason to send a package back, and the row then moves to Draft with the reason', async () => {
+    const { f, state, idOf } = seeded();
+    for (const body of [
+      { command: 'sendBack' },
+      { command: 'sendBack', reason: '  ' },
+      { command: 'sendBack', reason: ' ok ' },
+    ]) {
+      const refused = await send(f, USERS.head.externalId, 'POST', path(idOf('Approved')), body);
+      expect(refused.status).toBe(400);
+      expect(problemOf(refused).code).toBe('validation');
+    }
+    expect(state.reportPackages.get(idOf('Approved'))).toMatchObject({ state: 'Approved' });
+    const moved = await send(f, USERS.head.externalId, 'POST', path(idOf('Approved')), {
+      command: 'sendBack',
+      reason: '  testing the table ',
+    });
+    expect(reportPackageDetail.parse(moved.json)).toMatchObject({
+      state: 'Draft',
+      rowVersion: 5,
+      sendBacks: [
+        {
+          at: expect.any(String),
+          by: personOf(USERS.head),
+          from: 'Approved',
+          reason: 'testing the table',
+        },
+      ],
+    });
+    expect(state.audit.filter((e) => e.action === 'report_package.send_back')).toMatchObject([
+      { actorExternalId: USERS.head.externalId, reason: 'testing the table', from: 'Approved' },
+    ]);
   });
 });
 

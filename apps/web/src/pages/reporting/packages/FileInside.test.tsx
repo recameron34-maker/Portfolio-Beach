@@ -69,6 +69,7 @@ function open(routes: MockRoutes): void {
     <FileInside
       ownerId={PKG_ID.released}
       file={FILE}
+      bytesKey={FILE.sha256}
       read={() => fetchPackageFile(PKG_ID.released, FILE)}
     />,
   );
@@ -138,6 +139,7 @@ function openDocument(routes: MockRoutes): void {
     <FileInside
       ownerId={PKG_ID.released}
       file={DOCUMENT}
+      bytesKey={DOCUMENT.sha256}
       read={() => fetchPackageFile(PKG_ID.released, DOCUMENT)}
     />,
   );
@@ -220,6 +222,7 @@ function openDeck(routes: MockRoutes): void {
     <FileInside
       ownerId={PKG_ID.released}
       file={DECK}
+      bytesKey={DECK.sha256}
       read={() => fetchPackageFile(PKG_ID.released, DECK)}
     />,
   );

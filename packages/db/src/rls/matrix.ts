@@ -169,7 +169,9 @@ export const READ_MATRIX: Record<string, Row> = {
   // reads the first, and only the wall member and the system actor read the file of the
   // package that holds the walled position. A file of one vehicle (migration 0031) is read as
   // its package too: the column adds no reader. It has no history table: a row never changes.
-  'rpt.report_file': row(0, 1, 1, 1, 1, 0, 1, 2, 2),
+  // A person reads only the files of the package's current approval (migration 0032): the file
+  // of the first package's approval before its send back is a record only the system actor reads.
+  'rpt.report_file': row(0, 1, 1, 1, 1, 0, 1, 2, 3),
   // The weekly issue (the weekly issue migration, decision 0031 D29): the weekly report as its issuer read
   // it, read by whoever reads every position in it and by no role in particular. Two issues of
   // one date: every actor reads the open position, so every actor reads the first; the second
@@ -191,8 +193,9 @@ export const READ_MATRIX: Record<string, Row> = {
   // deal team. One image per insert: four packages and four findings. The history is no wider
   // than the table (migration 0027): the image of the package with the walled line, and of its
   // finding, stay inside the wall, and none of the three history readers is inside it.
-  // The Approved package with no walled line adds one image the three history readers read.
-  'rpt.package_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  // The Approved package with no walled line adds one image the three history readers read,
+  // and a second when it is approved again after its send back (migration 0032).
+  'rpt.package_history': row(0, 0, 5, 5, 0, 0, 5, 0, 0),
   'rpt.qa_result_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The underwritten base cases (migration 0021) follow their position: everyone reads the case
   // of the open investment and its two plan points; the two cases of the walled investment (one

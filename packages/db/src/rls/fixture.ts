@@ -143,6 +143,10 @@ export const ids = {
   packageApprovedWalledA: 'c0000000-0000-4000-8000-00000000000a',
   reportFileA: 'c0000000-0000-4000-8000-00000000000b',
   reportFileWalledA: 'c0000000-0000-4000-8000-00000000000c',
+  // A send back (migration 0032): the first Approved package was approved once before, sent
+  // back and approved again with the same content. The file of that first approval stays as a
+  // record that no person reads.
+  reportFileSentBackA: 'c0000000-0000-4000-8000-000000000010',
   // The weekly issue (the weekly issue migration): two issues of one date, the second holding the walled
   // position too.
   weeklyIssueOpen: 'c0000000-0000-4000-8000-00000000000d',
@@ -271,6 +275,8 @@ export const FIXTURE_FILE = {
   sha256: createHash('sha256').update(FIXTURE_FILE_BYTES).digest('hex'),
   contentHash: createHash('sha256').update('fixture package content').digest('hex'),
   lockedAt: '2023-11-14T10:00:00Z',
+  /** The approval of the first Approved package before it was sent back (migration 0032). */
+  sentBackAt: '2023-11-13T10:00:00Z',
   mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 } as const;
 
@@ -506,8 +512,11 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.qaResultB}', '${ids.packageB}', 1, 'QA-RDY-01', 'INV-0001', null, '80.5', true, 'The position has an end NAV.'),
       ('${ids.qaResultWalledA}', '${ids.packageWalledA}', 1, 'QA-RDY-01', 'INV-0002', null, '64.25', true, 'The position has an end NAV.');
     insert into rpt.package (id, client_id, period_end, as_of, basis, label, state, prepared_by, reviewer_id, approved_at, content_hash, content) values
-      ('${ids.packageApprovedA}', '${ids.clientA}', '2023-09-30', '2023-11-10', 'gross', 'final', 'Approved', '${u.investorRelationsA}', '${u.approver}', '${FIXTURE_FILE.lockedAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}]}'),
+      ('${ids.packageApprovedA}', '${ids.clientA}', '2023-09-30', '2023-11-10', 'gross', 'final', 'Approved', '${u.investorRelationsA}', '${u.approver}', '${FIXTURE_FILE.sentBackAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}]}'),
       ('${ids.packageApprovedWalledA}', '${ids.clientA}', '2023-06-30', '2023-08-11', 'gross', 'final', 'Approved', '${u.wallMember}', '${u.approver}', '${FIXTURE_FILE.lockedAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}, {"ref": "INV-0002"}]}');
+    insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
+      ('${ids.reportFileSentBackA}', '${ids.packageApprovedA}', ${fixtureFileValues('2023-q3-gross-v1.xlsx', { lockedAt: FIXTURE_FILE.sentBackAt })});
+    update rpt.package set approved_at = '${FIXTURE_FILE.lockedAt}' where id = '${ids.packageApprovedA}';
     insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
       ('${ids.reportFileA}', '${ids.packageApprovedA}', ${fixtureFileValues('2023-q3-gross-v1.xlsx')}),
       ('${ids.reportFileWalledA}', '${ids.packageApprovedWalledA}', ${fixtureFileValues('2023-q2-gross-v1.xlsx')});

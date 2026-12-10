@@ -4,7 +4,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import { readLayout, readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
-import type { FileLock } from './bind.js';
+import type { FileLock, KeptLock } from './bind.js';
 import { parseBrandColors } from './deck-page.js';
 import {
   CHANGED_CONTENT,
@@ -19,6 +19,7 @@ import {
   fileRefusalOf,
   packageFileRenderer,
   parseFileMaxBytes,
+  renderSettingsOf,
 } from './render.js';
 import type { PackageFileRenderer, RenderedFile, StoredContent } from './render.js';
 import type { ReportTemplateFile } from './template.js';
@@ -256,7 +257,8 @@ describe('the file of a package', () => {
     expectTypeOf<Parameters<PackageFileRenderer>>().toEqualTypeOf<
       [content: StoredContent, templates: ReportTemplateFile, lock: FileLock]
     >();
-    expectTypeOf<keyof FileLock>().toEqualTypeOf<'version' | 'contentHash' | 'approvedOn'>();
+    expectTypeOf<keyof KeptLock>().toEqualTypeOf<'version' | 'contentHash' | 'approvedOn'>();
+    expectTypeOf<ReturnType<typeof fileLockOf>>().toEqualTypeOf<KeptLock>();
     expect(render).toHaveLength(3);
   });
 
@@ -265,6 +267,25 @@ describe('the file of a package', () => {
     for (const bad of [undefined, null, '5000000', 0, -1, 1.5, Number.NaN]) {
       expect(() => parseFileMaxBytes(bad), String(bad)).toThrow(/reporting\.fileMaxBytes/);
     }
+  });
+
+  it('renderSettingsOf reads the three settings of a renderer from the two config files, and names a key that is missing', () => {
+    const definitions = config('definitions.json');
+    const brand = config('brand.json') as Record<string, unknown>;
+    expect(renderSettingsOf(definitions, brand)).toEqual({
+      maxBytes: MAX_BYTES,
+      missing: MISSING,
+      brand: BRAND,
+    });
+    expect(() => renderSettingsOf({}, brand)).toThrow(/reporting\.fileMaxBytes/);
+    for (const missingValue of [undefined, '', ' ', 7])
+      expect(() => renderSettingsOf(definitions, { ...brand, missingValue })).toThrow(
+        'config/brand.json: missingValue is missing or empty',
+      );
+    expect(() => renderSettingsOf(definitions, { ...brand, colors: undefined })).toThrow(
+      'config/brand.json: colors is missing',
+    );
+    expect(() => renderSettingsOf(definitions, null)).toThrow(/config\/brand\.json/);
   });
 });
 

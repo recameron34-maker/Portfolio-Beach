@@ -280,8 +280,10 @@ describe('seeding from the recordings', () => {
       findings: [],
       tieOutExplanations: {},
       changeLog: [],
+      sendBacks: [],
       submittedBy: null,
       files: [],
+      records: [],
     });
     resetPreviewState(state);
     expect(state.reportPackages.size).toBe(0);

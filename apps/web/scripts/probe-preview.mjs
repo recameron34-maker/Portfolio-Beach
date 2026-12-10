@@ -4169,13 +4169,84 @@ check(
   await packageStatus.innerText(),
 );
 
+// The review copies (decision 0031, D19): until the approval the Files card lists a review copy
+// of each file the package will have, made when it is asked for from the stored content with the
+// review lock, and never kept. Read back, it is the file the approval will keep with the words
+// below where the hash goes and no approval date.
+const REVIEW_WORDS = 'Review copy, not approved';
+const filesCard = page.getByTestId('package-files');
+const listedFiles = filesCard.getByTestId('package-file');
+const reviewCopies = overriddenPackage?.reviewCopies ?? [];
+const reviewWorkbook = reviewCopies[0];
+const reviewPath = `${PACKAGES}/${packageId}/files/${reviewWorkbook?.code}/review`;
+const keptPath = `${PACKAGES}/${packageId}/files/${reviewWorkbook?.code}`;
+await filesCard.getByTestId('package-file-review').first().waitFor();
+const reviewAnswer = await fileOf('head.one', reviewPath, WORKBOOK);
+const { sheets: reviewSheets, problem: reviewProblem } = await sheetsOf(reviewAnswer.bytes);
+const reviewCover = (label) => rowsOf(reviewSheets, 'Cover').find((r) => r[0] === label)?.[1];
+const keptTooEarly = await fileOf('head.one', keptPath, WORKBOOK);
+check(
+  'packages: at QA passed the Files card lists a review copy of each file the package will have, each marked as not approved, and the review route answers the workbook under a name that says review, with every figure the package stores, the review words where the hash goes and no approval date; nothing is kept',
+  overriddenPackage?.files.length === 0 &&
+    reviewCopies.length >= 3 &&
+    reviewWorkbook.format === 'xlsx' &&
+    reviewWorkbook.vehicleRef === null &&
+    reviewCopies[1].format === 'pptx' &&
+    reviewCopies.slice(2).every((c) => c.format === 'docx' && c.vehicleRef !== null) &&
+    reviewCopies.every((c) => c.fileName.endsWith(`-review.${c.format}`)) &&
+    (await listedFiles.count()) === reviewCopies.length &&
+    isDeepStrictEqual(
+      await filesCard.getByTestId('package-file-review').allInnerTexts(),
+      reviewCopies.map(() => REVIEW_WORDS),
+    ) &&
+    (await filesCard.getByTestId('package-file-hash').count()) === 0 &&
+    reviewAnswer.status === 200 &&
+    reviewAnswer.simulated &&
+    reviewAnswer.mediaType === WORKBOOK &&
+    reviewAnswer.disposition === `attachment; filename="${reviewWorkbook.fileName}"` &&
+    reviewProblem === '' &&
+    wrongFiguresOf(overriddenPackage.content, reviewSheets).length === 0 &&
+    reviewCover('Content hash (SHA-256)') === REVIEW_WORDS &&
+    reviewCover('Approved on') === missingValue &&
+    !reviewSheets.some((s) => s.rows.some((r) => r.some((cell) => /[0-9a-f]{64}/.test(cell)))) &&
+    keptTooEarly.status === 404 &&
+    (await packageOf('head.one', packageId))?.files.length === 0,
+  `${reviewCopies.map((c) => c.fileName).join(', ')}; review ${reviewAnswer.status}, kept ${keptTooEarly.status}; ${reviewProblem}`,
+);
+await listedFiles.first().getByRole('button', { name: 'Look inside' }).click();
+const reviewInside = listedFiles.first().getByTestId('file-inside');
+await reviewInside.waitFor();
+const reviewTabs = await reviewInside.getByRole('tab').allInnerTexts();
+await reviewInside.getByRole('tab', { name: 'Cover' }).click();
+const reviewCoverShown = await reviewInside.getByRole('tabpanel').innerText();
+check(
+  'packages: Look inside a review copy draws the sheets of the review route on the page, its cover with the review words and no hash',
+  isDeepStrictEqual(
+    reviewTabs,
+    reviewSheets.map((s) => s.name),
+  ) &&
+    reviewCoverShown.includes(REVIEW_WORDS) &&
+    !/[0-9a-f]{64}/.test(reviewCoverShown),
+  `${reviewTabs.join(', ')}; ${oneLine(reviewCoverShown)}`,
+);
+
 await switchTo(preparer);
 await page.goto(`${origin}/#${packageHash}`);
 await packageActions.getByRole('button', { name: 'Submit' }).click();
 await packageStatus.filter({ hasText: 'is now In review' }).waitFor();
 const preparerApproves = await packageCommand(preparer, packageId, { command: 'approve' });
+// At In review investor relations reads the same review copy: the same content, the same lock.
+const reviewInReview = await fileOf(preparer, reviewPath, WORKBOOK);
 await switchTo('head.one');
 await page.goto(`${origin}/#${packageHash}`);
+await filesCard.getByTestId('package-file-review').first().waitFor();
+check(
+  'packages: at In review the Files card still lists the review copies, and the review route answers the same bytes as at QA passed, to investor relations as to the approver',
+  reviewInReview.status === 200 &&
+    Buffer.compare(reviewInReview.bytes, reviewAnswer.bytes) === 0 &&
+    (await filesCard.getByTestId('package-file-review').count()) === reviewCopies.length,
+  `${reviewInReview.status}; ${reviewInReview.bytes.length} bytes against ${reviewAnswer.bytes.length}`,
+);
 await packageActions.getByRole('button', { name: 'Approve' }).click();
 await packageStatus.filter({ hasText: 'is now Approved' }).waitFor();
 const approvedPackage = await packageOf('head.one', packageId);
@@ -4237,7 +4308,6 @@ check(
     ? fileProblem
     : `${fileSheets.map((s) => `${s.name} ${s.rows.length}`).join(', ')}; wrong: ${oneLine(JSON.stringify(wrongFigures.slice(0, 2)))}`,
 );
-const filesCard = page.getByTestId('package-files');
 // The workbook is the first file listed; the deck and the documents of the vehicles follow it.
 await filesCard.getByRole('button', { name: 'Look inside' }).first().click();
 const fileInside = filesCard.getByTestId('file-inside');
@@ -4262,6 +4332,82 @@ check(
       sheetRows('Positions').map((row) => row.filter((cell) => cell !== '')),
     ),
   `${sheetTabs.join(', ')}; ${insideRows.length} rows`,
+);
+
+// Send back (decision 0031, D18): an approver who finds the approved package wrong sends it back
+// to Draft with a reason, in the dialog an override uses. The files of that approval stay as
+// records and are no longer listed or served; the reason stays in the package's history.
+const sendBackReason = 'probe: the cover letter is to be redone';
+const reviewWhenApproved = await fileOf('head.one', reviewPath, WORKBOOK);
+await packageActions.getByRole('button', { name: 'Send back' }).click();
+const sendBackDialog = page.getByRole('dialog');
+const sendBackSubject = await sendBackDialog.innerText();
+await sendBackDialog.getByRole('textbox', { name: /Reason/ }).fill(sendBackReason);
+await sendBackDialog.getByRole('button', { name: 'Send back' }).click();
+await packageStatus.filter({ hasText: 'is now Draft' }).waitFor();
+const sentBackPackage = await packageOf('head.one', packageId);
+const sentBackTable = page.getByRole('table', { name: 'Sent back' });
+await sentBackTable.waitFor();
+const oldFile = await fileOf('head.one', keptPath, WORKBOOK);
+const reviewWhenDraft = await fileOf('head.one', reviewPath, WORKBOOK);
+check(
+  'packages: an approver sends the approved package back to Draft with a reason; the reason is in its history with their name and the step, the files of that approval are gone from the Files card and the file route, and there is no review copy until it is QA passed again',
+  (approvedPackage?.reviewCopies?.length ?? -1) === 0 &&
+    reviewWhenApproved.status === 422 &&
+    sendBackSubject.includes(
+      'The files of this approval are kept as records and can no longer be downloaded.',
+    ) &&
+    sentBackPackage?.state === 'Draft' &&
+    sentBackPackage.contentHash === null &&
+    sentBackPackage.reviewer === null &&
+    sentBackPackage.files.length === 0 &&
+    sentBackPackage.reviewCopies.length === 0 &&
+    isDeepStrictEqual(
+      sentBackPackage.sendBacks.map((b) => [b.by.name, b.from, b.reason]),
+      [[by('head.one').displayName, 'Approved', sendBackReason]],
+    ) &&
+    (await sentBackTable.innerText()).includes(sendBackReason) &&
+    (await sentBackTable.innerText()).includes(by('head.one').displayName) &&
+    (await listedFiles.count()) === 0 &&
+    oldFile.status === 404 &&
+    reviewWhenDraft.status === 422,
+  `${sentBackPackage?.state}; old file ${oldFile.status}; review copy ${reviewWhenApproved.status} then ${reviewWhenDraft.status}`,
+);
+
+// Generated, overridden, submitted and approved again: the new approval keeps its own files.
+await switchTo(preparer);
+await page.goto(`${origin}/#${packageHash}`);
+await packageActions.getByRole('button', { name: 'Generate' }).click();
+await packageStatus.filter({ hasText: 'is now QA failed' }).waitFor();
+const overrideAgain = await packageCommand('head.one', packageId, {
+  command: 'overrideQa',
+  reason: overrideReason,
+});
+const submitAgain = await packageCommand(preparer, packageId, { command: 'submit' });
+await switchTo('head.one');
+await page.goto(`${origin}/#${packageHash}`);
+await packageActions.getByRole('button', { name: 'Approve' }).click();
+await packageStatus.filter({ hasText: 'is now Approved' }).waitFor();
+await listedFiles.first().waitFor();
+const approvedAgain = await packageOf('head.one', packageId);
+const fileAgain = await fileOf('head.one', keptPath, WORKBOOK);
+check(
+  'packages: generated, overridden, submitted and approved again, the package lists the files of the new approval, of the same content under the same hash, and the send back stays in its history',
+  overrideAgain.status === 200 &&
+    submitAgain.status === 200 &&
+    approvedAgain?.state === 'Approved' &&
+    approvedAgain.contentHash === approvedPackage.contentHash &&
+    isDeepStrictEqual(
+      approvedAgain.files.map((f) => f.fileName),
+      approvedPackage.files.map((f) => f.fileName),
+    ) &&
+    (await listedFiles.count()) === approvedAgain.files.length &&
+    (await filesCard.getByTestId('package-file-review').count()) === 0 &&
+    approvedAgain.sendBacks.length === 1 &&
+    (await sentBackTable.innerText()).includes(sendBackReason) &&
+    fileAgain.status === 200 &&
+    createHash('sha256').update(fileAgain.bytes).digest('hex') === approvedAgain.files[0].sha256,
+  `override ${overrideAgain.status}, submit ${submitAgain.status}; ${approvedAgain?.state}; file ${fileAgain.status}`,
 );
 
 await switchTo(preparer);
