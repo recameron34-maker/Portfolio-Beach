@@ -1,6 +1,7 @@
 /* The Disclosures tab (docs/04 M19): each code's versions newest first, a hairline between two,
    each wording in full under its state; the approved one ruled in the good ink, a retired one in
-   the quiet ink. The form that writes a version lays its fields out as the package form does. */
+   the quiet ink. The form that writes a version lays its fields out as the package form does, and
+   the approved statistics (the tab's second section) are listed and proposed the same way. */
 .pb-notice.pb-disclosure-none {
   margin: 0 0 var(--pb-space-3);
 }
@@ -95,4 +96,33 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--pb-space-2);
+}
+
+/* The approved statistics: each value in tabular figures beside its name, a withdrawn one in the
+   quiet ink. */
+.pb-statistics-lead {
+  max-width: 78ch;
+  margin: 0 0 var(--pb-space-3);
+}
+.pb-statistics {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-statistic + .pb-statistic {
+  margin-top: var(--pb-space-3);
+  padding-top: var(--pb-space-3);
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-statistic-value {
+  font-size: var(--pb-text-xl);
+  line-height: var(--pb-text-xl-lh);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pb-statistic.is-withdrawn .pb-statistic-value {
+  color: var(--pb-muted);
+}
+.pb-statistic .pb-disclosure-facts {
+  margin: var(--pb-space-1) 0 0;
 }

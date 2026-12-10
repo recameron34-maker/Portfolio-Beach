@@ -4502,12 +4502,12 @@ const libraryStatus = page.getByTestId('disclosure-action-status');
 await classificationCard.waitFor();
 await settle();
 check(
-  'disclosures: the library lists each code with its version, origin and wording in full, and the page names only what is still to come',
+  'disclosures: the library lists each code with its version, origin and wording in full, and the page promises nothing still to come',
   (await page.locator('[data-testid^="disclosure-"][data-testid$="-v1"]').count()) === 6 &&
     referenceWording !== '' &&
     (await classificationCard.innerText()).includes(referenceWording) &&
     (await classificationCard.innerText()).includes('Reference wording') &&
-    (await page.getByTestId('disclosures-to-come').getByRole('listitem').count()) === 1 &&
+    (await page.getByTestId('disclosures-to-come').count()) === 0 &&
     (await page.getByText('Not built yet').count()) === 0 &&
     (await classificationCard.getByRole('button').count()) === 0,
   oneLine(await classificationCard.innerText()),

@@ -21,6 +21,7 @@ import {
   sentRequests,
   USER_ID,
 } from '../../test/fixtures-valuations.js';
+import { PROPOSED, registerFixture, SID, statistic } from '../../test/fixtures-statistics.js';
 import { renderWithQuery } from '../../test/render.js';
 import { DisclosuresPage } from './Disclosures.js';
 
@@ -121,16 +122,11 @@ describe('the Disclosures tab', () => {
     expect(screen.getByTestId('disclosure-classification')).not.toHaveTextContent(
       'No version is in effect',
     );
-    // What the page will hold besides the library, in a plain sentence, and no badge: the
-    // approved statistics alone. The distribution log is a card of a Released package, and the
-    // consent workflow is held out of the prototype (decision 0013), so neither is promised here.
-    expect(
-      within(screen.getByTestId('disclosures-to-come'))
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual([
-      'The register of approved statistics: each value with its as-of date, source, approver and expiry.',
-    ]);
+    // Nothing is promised as still to come: the approved statistics are the tab's second section
+    // (for their readers alone), the distribution log is a card of a Released package, and the
+    // consent workflow is held out of the prototype (decision 0013).
+    expect(screen.queryByTestId('disclosures-to-come')).toBeNull();
+    expect(screen.queryByText('Still to come')).toBeNull();
     expect(screen.queryByText('Not built yet')).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Reporting' })).toBeVisible();
     // A reader who is neither investor relations nor an approver is offered nothing to do.
@@ -383,6 +379,285 @@ describe('the Disclosures tab', () => {
     expect(
       await screen.findByText('The disclosure library could not load', {}, TIMEOUT),
     ).toBeVisible();
-    expect(screen.getByTestId('disclosures-to-come')).toBeVisible();
+  });
+});
+
+/* ---- The approved statistics (docs/04 M19, docs/18 section 21, decision 0031 S29) ---- */
+
+const STATISTICS = '/api/v1/approved-statistics';
+const statisticCommandsOf = (id: string): string => `${STATISTICS}/${id}/commands`;
+const MAR = 'Co-investments completed as of Mar 31, 2025';
+const JUN = 'Co-investments completed as of Jun 30, 2025';
+
+const registerReads = (): number =>
+  sentRequests().filter(([url, method]) => url === STATISTICS && method === 'GET').length;
+
+/** The buttons of the statistics section, by what a screen reader names them. */
+const statisticButtons = (): (string | null)[] =>
+  within(screen.getByTestId('statistics'))
+    .queryAllByRole('button')
+    .map((b) => b.getAttribute('aria-label') ?? b.textContent);
+
+const stale: MockResponse = {
+  status: 412,
+  body: {
+    type: 'https://portfolio-beach.example/problems/precondition-failed',
+    title: 'Precondition failed',
+    status: 412,
+    detail: 'The record changed since it was read',
+    request_id: 'test',
+  },
+};
+
+describe('the approved statistics on the Disclosures tab', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('lists each statistic: name, value, as-of date, state, who proposed and approved it and when, its expiry, and Expired once the clock passed it', async () => {
+    open(as(['auditor']), { [STATISTICS]: ok(registerFixture()) });
+    await screen.findByTestId(`statistic-${SID.proposed}`, {}, TIMEOUT);
+    const section = screen.getByTestId('statistics');
+    expect(within(section).getByRole('heading', { name: 'Approved statistics' })).toBeVisible();
+    const row = (id: string): HTMLElement => within(section).getByTestId(`statistic-${id}`);
+    const proposed = row(SID.proposed);
+    expect(within(proposed).getByText('Co-investments completed')).toBeVisible();
+    expect(within(proposed).getByText('4')).toHaveClass('pb-statistic-value');
+    expect(within(proposed).getByText('Proposed')).toHaveClass('pb-badge', 'pb-badge-watch');
+    for (const words of [
+      'As of Jun 30, 2025',
+      'Expires Jun 30, 2026',
+      'Proposed by Avery Mbeki on Jul 14, 2025',
+      'Waiting for an approver who did not propose it',
+    ])
+      expect(proposed).toHaveTextContent(words);
+    const approved = row(SID.approved);
+    expect(within(approved).getByText('Approved')).toHaveClass('pb-badge-good');
+    expect(approved).toHaveTextContent('Approved by Morgan Lindqvist on Apr 3, 2025');
+    expect(approved).toHaveTextContent('Expires Jun 30, 2030');
+    expect(approved).toHaveTextContent(
+      'Counted by rule co_investments_completed_v1 from the positions on record',
+    );
+    expect(within(approved).queryByText('Expired')).toBeNull();
+    // Its expiry passed before the API clock's day: Expired in words, beside its state.
+    const expired = row(SID.expired);
+    expect(within(expired).getByText('Expired')).toHaveClass('pb-badge-bad');
+    expect(expired).toHaveTextContent('Its last day was Jun 30, 2025');
+    const withdrawn = row(SID.withdrawn);
+    expect(within(withdrawn).getByText('Withdrawn')).toHaveClass('pb-badge-neutral');
+    expect(withdrawn).toHaveTextContent(
+      'Withdrawn by Morgan Lindqvist on Nov 12, 2024: Counted before a closing was recorded.',
+    );
+    // The auditor reads the register and is offered nothing to do.
+    expect(statisticButtons()).toEqual([]);
+  });
+
+  it('shows nothing of the statistics to a role that may not read them, and never asks for them', async () => {
+    open(as(['viewer']), { [STATISTICS]: ok(registerFixture()) });
+    await screen.findByTestId('disclosure-classification', {}, TIMEOUT);
+    expect(screen.queryByTestId('statistics')).toBeNull();
+    expect(screen.queryByText('Approved statistics')).toBeNull();
+    expect(registerReads()).toBe(0);
+  });
+
+  it('offers each action only to who may take it', async () => {
+    open(as(['investor_relations']), { [STATISTICS]: ok(registerFixture()) });
+    await screen.findByTestId(`statistic-${SID.proposed}`, {}, TIMEOUT);
+    expect(statisticButtons()).toEqual(['Propose a statistic']);
+    cleanup();
+    vi.restoreAllMocks();
+    // An approver who did not propose it approves the Proposed one; an approver withdraws any
+    // statistic not yet withdrawn.
+    open(as(['approver'], USER_ID.approver), { [STATISTICS]: ok(registerFixture()) });
+    await screen.findByTestId(`statistic-${SID.proposed}`, {}, TIMEOUT);
+    expect(statisticButtons()).toEqual([
+      `Approve ${JUN}`,
+      `Withdraw ${JUN}`,
+      `Withdraw ${MAR}`,
+      'Withdraw Co-investments completed as of Dec 31, 2024',
+    ]);
+    cleanup();
+    vi.restoreAllMocks();
+    // Holding both roles, whoever proposed it withdraws it but never approves it.
+    open(as(['investor_relations', 'approver']), { [STATISTICS]: ok(registerFixture()) });
+    await screen.findByTestId(`statistic-${SID.proposed}`, {}, TIMEOUT);
+    expect(statisticButtons()).toEqual([
+      'Propose a statistic',
+      `Withdraw ${JUN}`,
+      `Withdraw ${MAR}`,
+      'Withdraw Co-investments completed as of Dec 31, 2024',
+    ]);
+  });
+
+  it('proposes a statistic as of a quarter end with the configured expiry, and shows the value the API counted', async () => {
+    const before = registerFixture().statistics.filter((s) => s.id !== SID.proposed);
+    const counted = { ...PROPOSED, expiresAt: '2026-07-15' };
+    let posted = false;
+    open(as(['investor_relations']), {
+      [STATISTICS]: (_url, method) => {
+        if (method !== 'POST') return ok(registerFixture(posted ? [counted, ...before] : before));
+        posted = true;
+        return { status: 201, body: counted };
+      },
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Propose a statistic' }, TIMEOUT),
+    );
+    const form = screen.getByTestId('statistic-propose-form');
+    // The register's statistic, the latest quarter end on or before the API clock's day, and an
+    // expiry the configured number of days after that day; no field takes a value.
+    expect(within(form).getByRole('combobox', { name: 'Statistic' })).toHaveTextContent(
+      'Co-investments completed',
+    );
+    expect(within(form).getByRole('combobox', { name: 'As of' })).toHaveTextContent('Jun 30, 2025');
+    expect(within(form).getByLabelText(/^Expires/)).toHaveValue('2026-07-15');
+    expect(within(form).queryAllByRole('textbox')).toEqual([]);
+    expect(within(form).queryAllByRole('spinbutton')).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Propose a statistic' })).toBeNull();
+    await userEvent.click(within(form).getByRole('button', { name: 'Propose' }));
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        `${JUN} was proposed with the value 4. An approver who did not propose it approves it.`,
+      ),
+    );
+    expect(sentCommands()).toEqual([
+      {
+        url: STATISTICS,
+        body: { name: 'co_investments_completed', asOf: '2025-06-30', expiresAt: '2026-07-15' },
+        ifMatch: null,
+      },
+    ]);
+    expect(screen.queryByTestId('statistic-propose-form')).toBeNull();
+    expect(
+      within(await screen.findByTestId(`statistic-${SID.proposed}`)).getByText('Proposed'),
+    ).toBeVisible();
+    expect(registerReads()).toBe(2);
+  });
+
+  it('words a proposal the API would refuse before sending it, and the refusal of one it sends', async () => {
+    open(as(['investor_relations']), {
+      [STATISTICS]: (_url, method) =>
+        method === 'POST'
+          ? refused(
+              409,
+              `${JUN} is already proposed or approved: an approver withdraws it before it is proposed again.`,
+            )
+          : ok(registerFixture()),
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Propose a statistic' }, TIMEOUT),
+    );
+    const form = screen.getByTestId('statistic-propose-form');
+    const expires = within(form).getByLabelText(/^Expires/);
+    fireEvent.change(expires, { target: { value: '2025-06-30' } });
+    await userEvent.click(within(form).getByRole('button', { name: 'Propose' }));
+    expect(within(form).getByText('The expiry is after the as-of date.')).toBeVisible();
+    await pick(form, 'As of', 'Mar 31, 2025');
+    fireEvent.change(expires, { target: { value: '2025-07-14' } });
+    expect(within(form).getByText('The expiry is today or later.')).toBeVisible();
+    expect(sentCommands()).toEqual([]);
+    await pick(form, 'As of', 'Jun 30, 2025');
+    fireEvent.change(expires, { target: { value: '2026-06-30' } });
+    await userEvent.click(within(form).getByRole('button', { name: 'Propose' }));
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        `Propose a statistic: Not allowed from the current state. ${JUN} is already proposed or approved: an approver withdraws it before it is proposed again.`,
+      ),
+    );
+    // The form stays open with what was chosen, to be changed or cancelled.
+    expect(within(form).getByLabelText(/^Expires/)).toHaveValue('2026-06-30');
+  });
+
+  it('approves a Proposed statistic with the row version it was shown, and shows a refusal in words', async () => {
+    let answer: MockResponse = refused(
+      422,
+      'approved_statistic: a statistic is not approved once its expiry date has passed: withdraw it and propose it again with a later expiry',
+    );
+    open(as(['approver'], USER_ID.approver), {
+      [STATISTICS]: ok(registerFixture()),
+      [statisticCommandsOf(SID.proposed)]: () => answer,
+    });
+    await userEvent.click(await screen.findByRole('button', { name: `Approve ${JUN}` }, TIMEOUT));
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        'Approve: Blocked by a rule. A statistic is not approved once its expiry date has passed: withdraw it and propose it again with a later expiry',
+      ),
+    );
+    answer = ok({
+      ...PROPOSED,
+      state: 'Approved',
+      approvedBy: PERSON.approver,
+      approvedAt: '2025-07-15T10:00:00.000Z',
+      rowVersion: 2,
+    });
+    await userEvent.click(await screen.findByRole('button', { name: `Approve ${JUN}` }));
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        `${JUN} was approved. Reports cite it from that quarter end, through Jun 30, 2026.`,
+      ),
+    );
+    const sent = { url: statisticCommandsOf(SID.proposed), body: { command: 'approve' } };
+    expect(sentCommands()).toEqual([
+      { ...sent, ifMatch: rowVersionEtag(1) },
+      { ...sent, ifMatch: rowVersionEtag(1) },
+    ]);
+  });
+
+  it('withdraws a statistic with the reason the dialog asks for, and says when somebody moved it first', async () => {
+    let answer: MockResponse = stale;
+    open(as(['approver'], USER_ID.approver), {
+      [STATISTICS]: ok(registerFixture()),
+      [statisticCommandsOf(SID.approved)]: () => answer,
+    });
+    const withdraw = async (reason: string): Promise<void> => {
+      await userEvent.click(
+        await screen.findByRole('button', { name: `Withdraw ${MAR}` }, TIMEOUT),
+      );
+      const dialog = await screen.findByRole('dialog', { name: 'Withdraw the statistic' });
+      expect(dialog).toHaveTextContent(
+        `${MAR}, with the value 3. No report cites a withdrawn statistic, and a withdrawal cannot be undone.`,
+      );
+      await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), reason);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Withdraw the statistic' }));
+    };
+    await withdraw('Counted before a closing was recorded.');
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        'Withdraw: Someone changed this statistic first, so nothing was done. The page now shows it as it stands.',
+      ),
+    );
+    await waitFor(() => expect(registerReads()).toBe(2));
+    answer = ok(
+      statistic({
+        id: SID.approved,
+        asOf: '2025-03-31',
+        value: '3',
+        state: 'Withdrawn',
+        withdrawnBy: PERSON.approver,
+        withdrawnAt: '2025-07-15T11:00:00.000Z',
+        withdrawReason: 'The count is checked again.',
+        rowVersion: 3,
+      }),
+    );
+    await withdraw('The count is checked again.');
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        `${MAR} was withdrawn. No report cites it from now on, and a package that already cites it is refused at approval.`,
+      ),
+    );
+    const url = statisticCommandsOf(SID.approved);
+    expect(sentCommands()).toEqual([
+      {
+        url,
+        body: { command: 'withdraw', reason: 'Counted before a closing was recorded.' },
+        ifMatch: rowVersionEtag(2),
+      },
+      {
+        url,
+        body: { command: 'withdraw', reason: 'The count is checked again.' },
+        ifMatch: rowVersionEtag(2),
+      },
+    ]);
   });
 });
