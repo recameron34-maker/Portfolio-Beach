@@ -154,6 +154,15 @@ export const ids = {
   // A third, of an earlier date: it lists the separate account commitment of Client Beta, which
   // a notice in it is read through, and holds the open position alone.
   weeklyIssueClient: 'c0000000-0000-4000-8000-00000000000f',
+  // A fourth, of content version 2 (decision 0031, As built: S38): it holds the open position
+  // alone and its pipeline names the walled opportunity, which it lists.
+  weeklyIssuePipeline: 'c0000000-0000-4000-8000-000000000010',
+  // A fifth, of content version 2: its pipeline names the open opportunity under the sponsor
+  // behind the wall, whose name its issuer read, so it lists that sponsor.
+  weeklyIssueSponsor: 'c0000000-0000-4000-8000-000000000011',
+  // A sixth, of content version 2: its pipeline names the open opportunity under the open
+  // sponsor, so it is read by the roles that read the pipeline, and by no other (SEC-5.4).
+  weeklyIssueRoles: 'c0000000-0000-4000-8000-000000000012',
   /** A second notice on the open investment with no ticket yet, so a ticket can be drafted on it. */
   capitalNoticeOpenDistribution: 'b0000000-0000-4000-8000-00000000001a',
   // The review fixes (migration 0014): a quarter-end exception about each change request (CR-QE-01),
@@ -202,7 +211,20 @@ export const ids = {
   commitmentFundWalled: 'f0000000-0000-4000-8000-000000000004',
   capitalNoticeFundWalled: 'f0000000-0000-4000-8000-000000000005',
   cashFlowFundWalled: 'f0000000-0000-4000-8000-000000000006',
+  // The disclosure library (migration 0034, decision 0031 D25). The migration seeds version 1
+  // of each code, of origin reference; the fixture retires that of basis_gross at the end of
+  // June 2024 and adds its version 2, written by investor relations and approved by the
+  // approver from the next day, and a Draft of version 2 of classification.
+  disclosureBasisGrossV2: 'f1000000-0000-4000-8000-000000000001',
+  disclosureClassificationDraft: 'f1000000-0000-4000-8000-000000000002',
 } as const;
+
+/** What a package note may be cited for, as the reference wording of a package note says. */
+export const PACKAGE_NOTE_SCOPE = JSON.stringify({
+  reports: ['package'],
+  bases: ['gross', 'net'],
+  formats: ['xlsx', 'docx', 'pptx'],
+});
 
 /** The synthetic bank details every fixture wire instruction carries, encrypted with the prototype key. */
 export const FIXTURE_BANK_DETAILS: BankDetails = {
@@ -316,6 +338,15 @@ export const FIXTURE_ISSUE = {
   /** The date and the issue time of the issue that lists a client's commitment. */
   clientAsOf: '2024-08-02',
   clientIssuedAt: '2024-08-02T16:00:00Z',
+  /** The date and the issue time of the issue whose pipeline names the walled opportunity. */
+  pipelineAsOf: '2024-07-26',
+  pipelineIssuedAt: '2024-07-26T16:00:00Z',
+  /** The date and the issue time of the issue whose pipeline names the walled sponsor. */
+  sponsorAsOf: '2024-07-19',
+  sponsorIssuedAt: '2024-07-19T16:00:00Z',
+  /** The date and the issue time of the issue whose pipeline names open records alone. */
+  rolesAsOf: '2024-07-12',
+  rolesIssuedAt: '2024-07-12T16:00:00Z',
 } as const;
 
 /**
@@ -332,6 +363,39 @@ export function fixtureIssueContent(
     lines: refs.map((ref) => ({ ref, held: true })),
     commitments,
     report: { asOf: FIXTURE_ISSUE.asOf, periodEnd: FIXTURE_ISSUE.periodEnd, ...over },
+  });
+}
+
+/**
+ * The content of a weekly issue of version 2 (decision 0031, As built: S38), as JSON text for
+ * SQL: the positions named as its lines and as the lines of its schedule, a pipeline section
+ * whose live deals are those named, each under one sponsor (the open one unless given; none for
+ * a sponsor its issuer may not read), and the opportunities and the sponsors it lists (the same
+ * deals and that sponsor unless given).
+ */
+export function fixturePipelineContent(
+  refs: readonly string[],
+  deals: readonly string[],
+  listed: readonly string[] = deals,
+  over: Partial<Record<'asOf' | 'periodEnd', string>> = {},
+  sponsor: string | null = ids.sponsor,
+): string {
+  return JSON.stringify({
+    contentVersion: 2,
+    lines: refs.map((ref) => ({ ref, held: true })),
+    commitments: [],
+    opportunities: listed,
+    sponsors: sponsor === null ? [] : [sponsor],
+    report: {
+      asOf: FIXTURE_ISSUE.asOf,
+      periodEnd: FIXTURE_ISSUE.periodEnd,
+      ...over,
+      pipeline: {
+        opportunities: deals.map((opportunityId) => ({ opportunityId, sponsorId: sponsor })),
+        moves: [],
+      },
+      schedule: [{ lines: refs.map((investmentNumber) => ({ investmentNumber })) }],
+    },
   });
 }
 
@@ -499,7 +563,10 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into rpt.weekly_issue (id, as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values
       ('${ids.weeklyIssueOpen}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.issuedAt}'),
       ('${ids.weeklyIssueWalled}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 2, '${fixtureIssueContent(['INV-0001', 'INV-0002'])}', '${FIXTURE_ISSUE.contentHash}', 2, 2, '${u.operations2}', '2024-08-09T17:00:00Z'),
-      ('${ids.weeklyIssueClient}', '${FIXTURE_ISSUE.clientAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'], { asOf: FIXTURE_ISSUE.clientAsOf }, [ids.commitmentSmaB])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.clientIssuedAt}');
+      ('${ids.weeklyIssueClient}', '${FIXTURE_ISSUE.clientAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'], { asOf: FIXTURE_ISSUE.clientAsOf }, [ids.commitmentSmaB])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.clientIssuedAt}'),
+      ('${ids.weeklyIssuePipeline}', '${FIXTURE_ISSUE.pipelineAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityWalled], undefined, { asOf: FIXTURE_ISSUE.pipelineAsOf })}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.pipelineIssuedAt}'),
+      ('${ids.weeklyIssueSponsor}', '${FIXTURE_ISSUE.sponsorAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityOpen], undefined, { asOf: FIXTURE_ISSUE.sponsorAsOf }, ids.sponsorWalled)}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.sponsorIssuedAt}'),
+      ('${ids.weeklyIssueRoles}', '${FIXTURE_ISSUE.rolesAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityOpen], undefined, { asOf: FIXTURE_ISSUE.rolesAsOf })}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.rolesIssuedAt}');
     insert into ops.data_exception (id, source, entity, entity_id, rule_id, expected, actual, severity, state) values
       ('${ids.exceptionOpenChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestOpen}', 'CR-QE-01', 'Applied by 2024-09-30', 'Submitted', 'exception_severity.medium', 'open'),
       ('${ids.exceptionWalledChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestWalled}', 'CR-QE-01', 'Applied by 2024-09-30', 'Routed', 'exception_severity.medium', 'open');
@@ -599,5 +666,14 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.interactionOpen}', '${ids.sponsor}', null, '${u.dealTeam}'),
       ('${ids.interactionWalled}', '${ids.sponsorWalled}', '${ids.contactWalled}', null),
       ('${ids.interactionWalled}', '${ids.sponsorWalled}', null, '${u.wallMember}');
+  `);
+  // The disclosure library (migration 0034): the reference version of basis_gross ends on 30
+  // June 2024 and a version 2 written by investor relations and approved by the approver takes
+  // effect the next day; investor relations have written a Draft of version 2 of classification.
+  await handle.exec(`
+    update rpt.disclosure set state = 'Retired', effective_to = '2024-06-30' where code = 'basis_gross' and version = 1;
+    insert into rpt.disclosure (id, code, version, text, effective_from, applies_to, state, written_by, approved_by, approved_at) values
+      ('${ids.disclosureBasisGrossV2}', 'basis_gross', 2, 'These figures are gross of management fees and carried interest.', '2024-07-01', '{"reports": ["package"], "bases": ["gross"], "formats": ["xlsx", "docx", "pptx"]}', 'Approved', '${u.investorRelationsA}', '${u.approver}', '2024-06-20T10:00:00Z'),
+      ('${ids.disclosureClassificationDraft}', 'classification', 2, 'Highly Confidential: client data, prepared only for the client named in this package.', '2024-07-01', '${PACKAGE_NOTE_SCOPE}', 'Draft', '${u.investorRelationsA}', null, null);
   `);
 }

@@ -390,6 +390,17 @@ describe('the recording plan', () => {
     expect(simulatedGet('/api/v1/reports/weekly')).toBe(false);
   });
 
+  it('records the disclosure library for every user: the session seeds from it and the shim answers it', () => {
+    const library = '/api/v1/disclosures';
+    expect(planned.has(keyOf(library))).toBe(true);
+    expect(simulatedGet(library)).toBe(true);
+    for (const path of [library, `${library}/${INV}/commands`])
+      expect(
+        SIM_ROUTES.some((r) => r.method === 'POST' && r.match(path) !== null),
+        path,
+      ).toBe(true);
+  });
+
   it('records every id for every family that takes one, and the audit trail first', () => {
     const paths = (name: string): string[] =>
       plan.families.find((f) => f.name === name)?.paths ?? [];

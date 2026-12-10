@@ -10,6 +10,8 @@ export * from './routes-reporting.js';
 export * from './report-templates.js';
 export * from './underwriting.js';
 export * from './routes-underwriting.js';
+export * from './disclosures.js';
+export * from './routes-disclosures.js';
 export * from './lock.js';
 export * from './row-version.js';
 export * from './idempotency.js';

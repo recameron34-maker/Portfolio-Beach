@@ -146,8 +146,78 @@ export const weeklyReportFixture = (over: Partial<WeeklyReport> = {}): WeeklyRep
     'Figures are gross, before fees and carry.',
   ],
   calcVersion: '0.1.0',
+  pipeline: {
+    activityDays: 7,
+    stages: [
+      { stage: 'Sourced', count: 0, totals: [], unrecorded: 0 },
+      { stage: 'Screening', count: 1, totals: [], unrecorded: 1 },
+      { stage: 'Prescreen', count: 0, totals: [], unrecorded: 0 },
+      { stage: 'Diligence', count: 0, totals: [], unrecorded: 0 },
+      { stage: 'IC', count: 0, totals: [], unrecorded: 0 },
+      { stage: 'Approved', count: 0, totals: [], unrecorded: 0 },
+      { stage: 'Closing', count: 0, totals: [], unrecorded: 0 },
+    ],
+    opportunities: [
+      {
+        opportunityId: uuid(41),
+        name: 'Project Kestrel',
+        companyName: 'Kestrel Marine',
+        sponsorName: 'Bayline Partners',
+        sponsorId: uuid(42),
+        dealTypeLabel: 'Co-investment',
+        stage: 'Screening',
+        targetCommitment: null,
+        currency: 'USD',
+        stageEnteredOn: '2025-06-02',
+        daysInStage: 28,
+        agingDays: 30,
+        aging: false,
+      },
+    ],
+    moves: [],
+  },
+  // Each vehicle's lines add up to its byVehicle row.
+  schedule: [
+    {
+      vehicleId: uuid(11),
+      vehicleName: 'Beach Co-Invest Fund I',
+      lines: [
+        scheduleLine(31, 'PB-0007', 'Harbor Analytics', [
+          '12000000.00',
+          '5000000.00',
+          '18000000.00',
+        ]),
+        scheduleLine(32, 'PB-0012', 'Dune Logistics', ['8000000.00', '0', '12000000.00']),
+      ],
+    },
+    {
+      vehicleId: uuid(12),
+      vehicleName: 'Beach Credit Partners',
+      lines: [scheduleLine(33, 'PB-0015', 'Tidewater Foods', ['10000000.00', null, '10000000.00'])],
+    },
+  ],
   ...over,
 });
+
+/** A schedule line with its invested, distributions and NAV; MOIC and IRR are not the point. */
+function scheduleLine(
+  n: number,
+  investmentNumber: string,
+  companyName: string,
+  [invested, distributions, nav]: [string, string | null, string],
+): WeeklyReport['schedule'][number]['lines'][number] {
+  return {
+    investmentId: uuid(n),
+    investmentNumber,
+    companyName,
+    invested,
+    distributions,
+    nav,
+    grossMoic: null,
+    grossIrr: null,
+    irrFlag: null,
+  };
+}
 
 export const clientListFixture = (over: Partial<ClientList> = {}): ClientList => ({
   asOf: AS_OF,

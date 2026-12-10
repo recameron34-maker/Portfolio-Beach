@@ -10,7 +10,7 @@ import {
   weeklyReportFixture,
   withQueries,
 } from '../assistants/test-support.js';
-import { ClientsPage, DisclosuresPage, WeeklyReportPage } from './Reporting.js';
+import { ClientsPage, WeeklyReportPage } from './Reporting.js';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: unknown; to: string }) => (
@@ -97,6 +97,8 @@ describe('weekly report page', () => {
       'Movers',
       'Stale valuations',
       'Capital activity',
+      'Pipeline',
+      'Schedule of investments',
       'Commentary',
       'Footnotes',
     ].map((name) => screen.getByRole('heading', { name: new RegExp(`^${name}`) }));
@@ -256,37 +258,5 @@ describe('clients page and client look-through', () => {
     mockApi({ '/api/v1/clients': { status: 403, title: 'Forbidden' } });
     render(withQueries(<ClientLookThrough />));
     expect(await screen.findByText('No entitled clients')).toBeVisible();
-  });
-});
-
-describe('disclosures page', () => {
-  afterEach(cleanup);
-
-  it('says the page is not built yet and what it will hold', () => {
-    render(withQueries(<DisclosuresPage />));
-    // A state: a neutral dot and its word, then the plan as a short list.
-    expect(screen.getByText('Not built yet')).toHaveClass('pb-badge', 'pb-badge-neutral');
-    expect(screen.getByText('This page will hold:')).toBeVisible();
-    expect(
-      screen
-        .getAllByRole('listitem')
-        .map((li) => li.textContent)
-        .join(' '),
-    ).toMatch(
-      /^The disclosure library.*register of approved statistics.*A log of every report sent\.$/,
-    );
-    expect(screen.getByRole('navigation', { name: 'Reporting' })).toBeVisible();
-  });
-
-  it('promises only what is still to come: packages already add the stale valuation footnote', () => {
-    render(withQueries(<DisclosuresPage />));
-    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'The disclosure library: the approved wording that reports insert, footnotes included, with its versions.',
-      'The register of approved statistics: each value with its as-of date, source, approver and expiry.',
-      'Consents from affiliated parties, which block a closing until they are recorded.',
-      'A log of every report sent.',
-    ]);
-    // The library and the register are still to come, so the page still says it is not built.
-    expect(screen.getByText('Not built yet')).toBeVisible();
   });
 });

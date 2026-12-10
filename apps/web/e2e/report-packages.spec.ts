@@ -6,11 +6,12 @@ import type { Locator, Page } from '@playwright/test';
 import {
   auditPage,
   canonicalJson,
+  disclosureLibrary,
   reportPackageDetail,
   reportPackageList,
   weeklyIssueDetail,
 } from '@pb/contracts';
-import type { QaFindingRow, ReportPackageDetail } from '@pb/contracts';
+import type { DisclosureVersion, QaFindingRow, ReportPackageDetail } from '@pb/contracts';
 import { failingPackageCase, generateDataset } from '@pb/synthetic';
 import { readPdf } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
@@ -30,13 +31,18 @@ import { apiCall, latestQuarter, loadDataset, settled, signInAs, switchTo } from
  * approver approves and the content hash shows, and with it the file of the approval (decision
  * 0031): the Files card lists it, the download is read back and holds the figures the package
  * stores, and Look inside shows the same sheets on the page. Investor relations releases and the
- * page is read only. The audit trail lists every step with who took it.
+ * page is read only. The audit trail lists every step with who took it. Before the package is
+ * started, investor relations write a new wording of its classification line on the Disclosures
+ * tab, from the first day of the quarter, and an approver approves it once the reference wording
+ * is retired the day before (decision 0031, S28): the package generated after cites the new
+ * version, and its workbook prints it.
  *
  * This is not critical journey 5 of docs/12 (fix data, regenerate with identical layout,
  * release): that one needs the template engine.
  *
  * Order: the specs share one API and one dataset. No other spec starts a package, and this one
- * changes no mark, flow or position, so it leaves what the others read as it found it. How many
+ * changes no mark, flow or position, so it leaves what the others read as it found it; the
+ * classification line it rewords is printed by packages alone, and no other spec makes one. How many
  * checks fail depends on what ran before: the valuation journey locks the stale position's mark
  * for the quarter, and the label check then passes. The journey therefore takes the counts from
  * the API's own answer, and asserts by name only the three checks the break position fails
@@ -78,6 +84,24 @@ const usdExact = (value: string): string =>
 
 /** Dollars in millions to one decimal, "$35.1M", as the positions table shows a figure. */
 const usdM = (value: string): string => `$${(Number(value) / 1_000_000).toFixed(1)}M`;
+
+/** "Apr 1, 2025": a day as the pages write it, written independently of src/lib/format.ts. */
+const shownDate = (isoDate: string): string =>
+  new Date(`${isoDate}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
+/** The journey's wording of the classification line, in effect from the first day of the quarter. */
+const CLASSIFICATION =
+  'Highly Confidential: prepared for the client named in this package, and for no one else.';
+const quarterStart = `${quarter.slice(0, 5)}${String(Number(quarter.slice(5, 7)) - 2).padStart(2, '0')}-01`;
+/** The last day of the reference wording: the day before the new one starts. */
+const dayBefore = new Date(Date.parse(`${quarterStart}T00:00:00Z`) - 86_400_000)
+  .toISOString()
+  .slice(0, 10);
 
 /** The placeholder a file and a page write where a figure is not on record (config/brand.json). */
 const MISSING = '-';
@@ -172,6 +196,82 @@ test('the packages journey: a failing package is started, overridden with a reas
       (p) => p.client.id === client.id && p.periodEnd === quarter && p.basis === 'gross',
     ),
   ).toEqual([]);
+
+  /* ---- The library (decision 0031, S28): investor relations reword the classification line,
+     and an approver retires the reference wording the day before and approves the new one ---- */
+  const cited =
+    await test.step('investor relations write a new version of the classification line, and an approver approves it', async () => {
+      const versionsOf = async (who: string): Promise<DisclosureVersion[]> =>
+        (await apiCall(page, 'GET', '/api/v1/disclosures', who, disclosureLibrary)).codes.find(
+          (c) => c.code === 'classification',
+        )?.versions ?? [];
+      const reference = await versionsOf(PREPARER);
+      expect(reference.map((v) => [v.version, v.state, v.origin])).toEqual([
+        [1, 'Approved', 'reference'],
+      ]);
+      await page.goto('/reporting/disclosures');
+      const card = page.getByTestId('disclosure-classification');
+      const said = page.getByTestId('disclosure-action-status');
+      await page.getByRole('button', { name: 'Write a new version' }).click();
+      const write = page.getByTestId('disclosure-write-form');
+      await write.getByRole('combobox', { name: 'Code' }).click();
+      await page.getByRole('option', { name: 'Classification', exact: true }).click();
+      // The form starts from the wording in effect; the new version keeps its scope.
+      const wording = write.getByRole('textbox', { name: 'Wording' });
+      await expect(wording).toHaveValue(reference[0]?.text ?? 'no reference wording');
+      await wording.fill(CLASSIFICATION);
+      await write.getByLabel('In effect from').fill(quarterStart);
+      await write.getByRole('button', { name: 'Save as a draft' }).click();
+      await expect(said).toHaveText(
+        'Version 2 of Classification was saved as a draft. An approver who did not write it approves it.',
+      );
+      const draft = card.getByTestId('disclosure-classification-v2');
+      await expect(draft).toContainText('Draft');
+      await expect(draft).toContainText(CLASSIFICATION);
+      await expect(draft).toContainText(`Written by ${userName(PREPARER)}`);
+      // Whoever wrote it approves nothing; investor relations retire nothing.
+      await expect(card.getByRole('button')).toHaveCount(0);
+
+      await switchTo(page, APPROVER, d);
+      await page.goto('/reporting/disclosures');
+      // Approved while version 1 is still in effect on its days, it is refused in words.
+      await card.getByRole('button', { name: 'Approve version 2 of Classification' }).click();
+      await expect(said).toContainText(
+        'Approve: Blocked by a rule. Version 1 of this code is in effect on a day of this version',
+      );
+      // The dialog offers the day before version 2 starts as the last day of version 1.
+      await card.getByRole('button', { name: 'Retire version 1 of Classification' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Retire version 1 of Classification' });
+      await expect(dialog.getByLabel('Last day in effect')).toHaveValue(dayBefore);
+      await expect(dialog).toContainText(
+        `Version 2 is written to start on ${shownDate(quarterStart)}: this end lets it be approved.`,
+      );
+      await dialog.getByRole('button', { name: 'Retire version' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(said).toHaveText(
+        `Version 1 of Classification was retired: its last day in effect is ${shownDate(dayBefore)}.`,
+      );
+      await card.getByRole('button', { name: 'Approve version 2 of Classification' }).click();
+      await expect(said).toHaveText(
+        `Version 2 of Classification was approved: it is in effect from ${shownDate(quarterStart)}.`,
+      );
+      await expect(draft).toContainText(`Approved by ${userName(APPROVER)}`);
+      await expect(card.getByTestId('disclosure-classification-v1')).toContainText('Retired');
+      await expectNoSeriousViolations(page);
+      expect(
+        (await versionsOf(APPROVER)).map((v) => [
+          v.version,
+          v.state,
+          v.effectiveFrom,
+          v.effectiveTo,
+        ]),
+      ).toEqual([
+        [2, 'Approved', quarterStart, null],
+        [1, 'Retired', '2000-01-01', dayBefore],
+      ]);
+      await switchTo(page, PREPARER, d);
+      return { code: 'classification', version: 2, text: CLASSIFICATION };
+    });
 
   /* ---- Investor relations starts the package from the list ---- */
   await page.goto('/reporting/packages');
@@ -273,6 +373,9 @@ test('the packages journey: a failing package is started, overridden with a reas
   // A check that passed shows its figures to the cent: the client's share of the position.
   const content = generated.content;
   if (content === null) throw new Error('a generated package has content');
+  // Generated after the library changed, it cites the version in effect at the period end, by
+  // code, version and text.
+  expect(content.notes).toContainEqual(cited);
   const line = content.lines.find((l) => l.ref === positionNumber);
   const share = content.clientLines.find((c) => c.ref === positionNumber);
   if (line === undefined || line.endNav === null || share === undefined)
@@ -558,6 +661,7 @@ test('the packages journey: a failing package is started, overridden with a reas
   );
   expect(rowsOf('Client share').slice(1)).toHaveLength(content.clientLines.length);
   expect(rowsOf('Cover')).toContainEqual(['Content hash (SHA-256)', approved.contentHash]);
+  expect(rowsOf('Cover')).toContainEqual([CLASSIFICATION]);
   // The page shows the same figures in millions: each end NAV of the file beside its position.
   const shownPositions = page.getByTestId('package-positions');
   for (const row of figures) {
@@ -826,5 +930,63 @@ test('the packages journey: a failing package is started, overridden with a reas
     await expect(pdfRow.getByRole('group', { name: `Page 1 of ${pdf.fileName}` })).toContainText(
       grouped(invested),
     );
+  });
+
+  /* ---- Version 2 of both weekly templates (decision 0031, As built: S38): the issue's page
+     shows the pipeline section and the schedule, and its workbook holds a sheet for each ---- */
+  await test.step('the issued report shows the pipeline section and the schedule, and Look inside its workbook lists their sheets', async () => {
+    const issueId = new URL(page.url()).pathname.split('/').pop() ?? '';
+    const issued = await apiCall(
+      page,
+      'GET',
+      `/api/v1/reports/weekly/issues/${issueId}`,
+      'ops.one',
+      weeklyIssueDetail,
+    );
+    const schedule = issued.report.schedule;
+    if (schedule === undefined) throw new Error('an issue of content version 2 holds a schedule');
+    const numbers = schedule.flatMap((v) => v.lines.map((l) => l.investmentNumber));
+    expect(numbers.length).toBeGreaterThan(0);
+    await expect(
+      page.getByTestId('weekly-pipeline').getByRole('heading', { level: 2 }),
+    ).toContainText('Pipeline');
+    const shownSchedule = page.getByTestId('weekly-schedule');
+    await expect(shownSchedule.getByRole('heading', { level: 2 })).toContainText(
+      'Schedule of investments',
+    );
+    for (const n of numbers)
+      await expect(shownSchedule.getByRole('row').filter({ hasText: n })).toHaveCount(1);
+    expect(issued.files.map((f) => `${f.format} v${f.templateVersion}`).sort()).toEqual([
+      'pdf v2',
+      'xlsx v2',
+    ]);
+    const workbook = issued.files.find((f) => f.format === 'xlsx');
+    if (workbook === undefined) throw new Error('an issue keeps a workbook');
+    const workbookRow = page
+      .getByTestId('weekly-issue-files')
+      .getByTestId('package-file')
+      .filter({ hasText: workbook.fileName });
+    await workbookRow.getByRole('button', { name: 'Look inside' }).click();
+    const inside = workbookRow.getByTestId('file-inside');
+    await expect(inside.getByRole('tab')).toHaveText([
+      'Summary',
+      'Totals',
+      'Vehicles',
+      'Movers',
+      'Stale valuations',
+      'Capital activity',
+      'Pipeline',
+      'Live deals',
+      'Closed or passed',
+      'Schedule of investments',
+      'Positions',
+      'Commentary',
+      'Notes',
+    ]);
+    // The schedule's sheet holds a row for each position the page lists under its vehicle.
+    await inside.getByRole('tab', { name: 'Schedule of investments' }).click();
+    const sheet = inside.getByRole('tabpanel');
+    for (const n of numbers)
+      await expect(sheet.getByRole('row').filter({ hasText: n })).toHaveCount(1);
   });
 });

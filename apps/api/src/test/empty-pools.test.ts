@@ -74,7 +74,10 @@ describe('pooled views over a set with no visible position', () => {
     );
     expect(vehicles).toBe('No vehicle holds an active position.');
     expect(r.commentary.paragraphs.join(' ')).not.toContain('$');
-    expect(r.footnotes).toContain('The portfolio gross IRR is shown as NM (too few cash flows).');
+    // No figure stands for the pooled IRR, so the note says it is not calculable, never "NM".
+    expect(r.footnotes).toContain(
+      'The portfolio gross IRR is not calculable this quarter (too few cash flows).',
+    );
   });
 
   it('gives a sponsor and a vehicle whose positions are all walled the same null figures', async () => {

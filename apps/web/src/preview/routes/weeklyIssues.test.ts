@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalJson, weeklyIssueDetail, weeklyIssueList, weeklyReport } from '@pb/contracts';
+import {
+  canonicalJson,
+  issuedWeeklyReport,
+  weeklyIssueDetail,
+  weeklyIssueList,
+} from '@pb/contracts';
 import type { CommitmentList, WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
 import { PDF_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
 import {
@@ -7,14 +12,20 @@ import {
   issueLockOf,
   parseFileMaxBytes,
   weeklyFileRenderer,
+  weeklyNotesOf,
   weeklyTemplatesOf,
 } from '@pb/report-engine';
 import { readWorkbook } from '@pb/xlsx';
+import { addDays, dateWords } from '@pb/calc';
+import type { DisclosureVersion } from '@pb/contracts';
+import type { WeeklyContentSettings } from '@pb/report-engine';
+import { disclosureCiter } from '@pb/workflows';
+import { disclosureLibraryFixture } from '../test-fixtures.js';
 import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
 import { browserInflateRaw } from '../../lib/inflate.js';
 import { previewReportTemplates } from './reportPackages.js';
-import { OPENING_ISSUE_ID, previewWeeklySettings } from './weeklyIssues.js';
+import { OPENING_ISSUE_ID, previewWeeklyWords } from './weeklyIssues.js';
 import { generateDataset, previewBook } from '@pb/synthetic';
 import { parseBook } from '../book.js';
 import type { PreviewFixtures } from '../fixtures.js';
@@ -22,7 +33,7 @@ import { sha256Hex } from '../hash.js';
 import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
 import { createPreviewState } from '../state.js';
-import type { PreviewState } from '../state.js';
+import type { PreviewState, SimWeeklyIssue } from '../state.js';
 import { USERS, generatedWorld, problemOf, send } from '../test-fixtures.js';
 import type { Answer } from '../test-fixtures.js';
 
@@ -30,8 +41,9 @@ import type { Answer } from '../test-fixtures.js';
  * The weekly issue in the static preview (docs/04 M12, docs/18 section 23, decision 0031 D29),
  * against what the API does (apps/api/src/test/weekly-issues.test.ts): the issue is the report
  * its issuer's recording holds, with the content and the hash the engine and the contracts give
- * both sides; operations alone issue; a reader who cannot open every position in an issue gets
- * 404 and still has the live page. Nothing is recorded: an issue lives in the session.
+ * both sides; operations alone issue; a reader who cannot open every position in an issue, or
+ * whose own pipeline does not name every deal in it, gets 404 and still has the live page.
+ * Nothing is recorded: an issue lives in the session.
  */
 
 const never: typeof fetch = () => Promise.reject(new Error('no network in the preview'));
@@ -52,8 +64,38 @@ const onRecord = book.investments
   .filter((i) => i.entryDate <= AS_OF && (i.exitDate === null || i.exitDate > AS_OF))
   .map((i) => i.investmentNumber)
   .sort();
+/** The positions a reader outside the wall reads. */
+const outside = onRecord.filter((ref) => ref !== WALLED);
+/** The deal behind the same wall, and a deal every reader reads. */
+const WALLED_DEAL = dataset.scenarios.walled_opportunity?.[0] ?? '';
+const OPEN_DEAL = '60000000-0000-4000-8000-0000000000d1';
+/** The open deal's sponsor as most readers read it, and a sponsor behind a wall of its own. */
+const SPONSOR = { sponsorName: 'Test Sponsor', sponsorId: 'e0000000-0000-4000-8000-0000000000d1' };
+const WALLED_SPONSOR = {
+  sponsorName: 'Walled Sponsor',
+  sponsorId: 'e0000000-0000-4000-8000-0000000000d2',
+};
+/** The name a reader who may not read a sponsor is given for it, as the API gives it. */
+const HIDDEN_SPONSOR = { sponsorName: 'Not visible', sponsorId: null };
+const idOf = (ref: string): string =>
+  book.investments.find((i) => i.investmentNumber === ref)?.id ?? '';
 
-const reportFor = (name: string, refs: readonly string[]): WeeklyReport => ({
+/**
+ * A reader's weekly report: the positions they read, a pipeline naming the open deal (a live
+ * line, under its sponsor as the reader reads it) and, for a reader of the walled deal, its
+ * pass in the window, and a schedule line per position.
+ */
+const reportFor = (
+  name: string,
+  refs: readonly string[],
+  {
+    walledDeal = false,
+    sponsor = SPONSOR,
+  }: {
+    walledDeal?: boolean;
+    sponsor?: { sponsorName: string; sponsorId: string | null };
+  } = {},
+): WeeklyReport => ({
   asOf: AS_OF,
   periodEnd: AS_OF,
   preparedFor: name,
@@ -83,6 +125,57 @@ const reportFor = (name: string, refs: readonly string[]): WeeklyReport => ({
   commentary: { paragraphs: ['A test paragraph.'], source: 'template', aiDraft: false },
   footnotes: ['Figures are gross, before fees and carry.'],
   calcVersion: '0.1.0',
+  pipeline: {
+    activityDays: 7,
+    stages: [{ stage: 'Diligence', count: 1, totals: [], unrecorded: 1 }],
+    opportunities: [
+      {
+        opportunityId: OPEN_DEAL,
+        name: 'Project Open',
+        companyName: 'Open Company',
+        ...sponsor,
+        dealTypeLabel: 'Co-investment',
+        stage: 'Diligence',
+        targetCommitment: null,
+        currency: 'USD',
+        stageEnteredOn: AS_OF,
+        daysInStage: 0,
+        agingDays: 90,
+        aging: false,
+      },
+    ],
+    moves: walledDeal
+      ? [
+          {
+            opportunityId: WALLED_DEAL,
+            name: 'Project Walled',
+            companyName: 'Walled Company',
+            ...SPONSOR,
+            fromStage: 'Diligence',
+            toStage: 'Passed',
+            movedOn: AS_OF,
+            passReason: 'Valuation too high',
+          },
+        ]
+      : [],
+  },
+  schedule: [
+    {
+      vehicleId: '30000000-0000-4000-8000-0000000000d1',
+      vehicleName: 'Test Vehicle',
+      lines: refs.map((ref) => ({
+        investmentId: idOf(ref),
+        investmentNumber: ref,
+        companyName: `Company ${ref}`,
+        invested: '100.00',
+        distributions: null,
+        nav: '120.00',
+        grossMoic: '1.2',
+        grossIrr: null,
+        irrFlag: null,
+      })),
+    },
+  ],
 });
 
 /** A separate account commitment of one client, and the notice read through it. */
@@ -141,24 +234,24 @@ const commitmentsWithAccount: CommitmentList = {
   calcVersion: '0.1.0',
 };
 
+/** Records the body a reader's GET of a path answered with 200, over what was recorded before. */
+function recordAs(world: PreviewFixtures, who: string, path: string, body: unknown): void {
+  const key = `${path}-${who}`;
+  world.bodies[key] = JSON.stringify(body);
+  world.responses[getKey(who, path)] = { status: 200, contentType: 'application/json', body: key };
+}
+
 /**
- * The world of the other preview tests, with each reader's own weekly report recorded. With
- * `account`, the second operator's report holds a notice read through a client's separate
- * account, and the list of commitments recorded for the readers of every client holds that
- * account; a viewer's and a platform admin's lists do not.
+ * The world of the other preview tests, with each reader's own weekly report recorded: the wall's
+ * members read the walled position and the walled deal, the others neither. With `account`, the
+ * second operator's report holds a notice read through a client's separate account, and the list
+ * of commitments recorded for the readers of every client holds that account; a viewer's and a
+ * platform admin's lists do not.
  */
 function fixtures(account = false): PreviewFixtures {
   const world = generatedWorld(book, walledId);
-  const outside = onRecord.filter((ref) => ref !== WALLED);
-  const record = (who: string, path: string, body: unknown): void => {
-    const key = `${path}-${who}`;
-    world.bodies[key] = JSON.stringify(body);
-    world.responses[getKey(who, path)] = {
-      status: 200,
-      contentType: 'application/json',
-      body: key,
-    };
-  };
+  const record = (who: string, path: string, body: unknown): void =>
+    recordAs(world, who, path, body);
   if (account) {
     record(USERS.ops2.externalId, LIVE, {
       ...reportFor(USERS.ops2.displayName, outside),
@@ -176,17 +269,16 @@ function fixtures(account = false): PreviewFixtures {
   for (const [user, refs] of [
     [USERS.ops, outside],
     [USERS.viewer, outside],
+    [USERS.deal, outside],
     [USERS.all, onRecord],
     [USERS.dealWall, onRecord],
-  ] as const) {
-    const key = `weekly-${user.externalId}`;
-    world.bodies[key] = JSON.stringify(reportFor(user.displayName, refs));
-    world.responses[getKey(user.externalId, LIVE)] = {
-      status: 200,
-      contentType: 'application/json',
-      body: key,
-    };
-  }
+    [USERS.head, onRecord],
+  ] as const)
+    record(
+      user.externalId,
+      LIVE,
+      reportFor(user.displayName, refs, { walledDeal: refs === onRecord }),
+    );
   return world;
 }
 
@@ -195,6 +287,9 @@ interface Session {
   state: PreviewState;
 }
 function session(account = false): Session {
+  return sessionWith(fixtures(account));
+}
+function sessionWith(world: PreviewFixtures): Session {
   const state = createPreviewState();
   let ids = 0;
   const env = {
@@ -203,7 +298,7 @@ function session(account = false): Session {
   };
   // The tests of the gate start from no issue: the one the area opens on has its own test.
   return {
-    f: createPreviewFetch(fixtures(account), never, { env, state, book, openingPackage: false }),
+    f: createPreviewFetch(world, never, { env, state, book, openingPackage: false }),
     state,
   };
 }
@@ -217,6 +312,27 @@ const listed = async (f: typeof fetch, who: string): Promise<string[]> =>
 const renderAsTheApi = weeklyFileRenderer({
   maxBytes: parseFileMaxBytes(definitions.reporting.fileMaxBytes),
   missing: brand.missingValue,
+});
+/** The library every user's sign-in records, which a session starts from: the reference wording. */
+const REFERENCE: DisclosureVersion[] = disclosureLibraryFixture().codes.flatMap((c) => c.versions);
+/** The recorded library with the weekly classification line ended the day before the book's date. */
+const lineEnded = (): Map<string, DisclosureVersion> =>
+  new Map(
+    REFERENCE.map((v) => [
+      v.id,
+      v.code === 'weekly_classification'
+        ? { ...v, state: 'Retired' as const, effectiveTo: addDays(AS_OF, -1) }
+        : v,
+    ]),
+  );
+/**
+ * What an issue of the book's date reads beside the report, as the issuing route reads it: the
+ * sentence the session's library cites on the date (here the recorded one) and the word config
+ * gives for an IRR that is not meaningful.
+ */
+const previewWeeklySettings = (): WeeklyContentSettings => ({
+  notes: weeklyNotesOf(disclosureCiter(REFERENCE), AS_OF, previewReportTemplates()),
+  words: previewWeeklyWords(),
 });
 const filePath = (id: string, format = 'xlsx'): string => `${ISSUES}/${id}/files/${format}`;
 /** One read of the file route, with the body as bytes. */
@@ -240,15 +356,16 @@ const issued = (answer: Answer): WeeklyIssueDetail => {
 };
 
 describe('weekly issues in the preview', () => {
-  it('the book holds the walled position among those on record', () => {
+  it('the book holds the walled position among those on record, and the generator a walled deal', () => {
     expect(onRecord).toContain(WALLED);
     expect(onRecord.length).toBeGreaterThan(1);
+    expect(WALLED_DEAL).not.toBe('');
   });
 
   it('an issue is the report as its issuer reads it, with the hash the API takes of the same content', async () => {
     const { f } = session();
     const ops = USERS.ops.externalId;
-    const live = weeklyReport.parse((await send(f, ops, 'GET', LIVE)).json);
+    const live = issuedWeeklyReport.parse((await send(f, ops, 'GET', LIVE)).json);
     const first = issued(await issue(f, ops));
     expect(first.report).toEqual(live);
     expect(first).toMatchObject({
@@ -258,9 +375,12 @@ describe('weekly issues in the preview', () => {
       issuedBy: USERS.ops.displayName,
       issuedAt: NOW,
     });
-    expect(first.contentHash).toBe(
-      await sha256Hex(canonicalJson(buildWeeklyIssueContent(live, previewWeeklySettings()))),
-    );
+    const content = buildWeeklyIssueContent(live, previewWeeklySettings());
+    expect(first.contentHash).toBe(await sha256Hex(canonicalJson(content)));
+    // Both sections are the recording's, and the content lists the deal its pipeline names.
+    expect(first.report.pipeline?.opportunities.map((d) => d.opportunityId)).toEqual([OPEN_DEAL]);
+    expect(first.report.schedule?.[0]?.lines.map((l) => l.investmentNumber)).toEqual(outside);
+    expect(content.opportunities).toEqual([OPEN_DEAL]);
     // It says how many positions it holds of how many on record: the walled one is not held.
     expect(first.positionsOnRecord).toBe(onRecord.length);
     expect(first.positionsHeld).toBe(onRecord.length - 1);
@@ -290,6 +410,66 @@ describe('weekly issues in the preview', () => {
       detail: `The preview holds the weekly report of ${AS_OF} only, so only that date can be issued here.`,
     });
     expect((await issue(f, USERS.ops.externalId, { asOf: 'yesterday' })).status).toBe(400);
+    expect(state.weeklyIssues.size).toBe(0);
+  });
+
+  it("an issue cites the sentence the session's library holds in effect on its date, as written and approved in the session", async () => {
+    const { f, state } = session();
+    const ops = USERS.ops.externalId;
+    const first = REFERENCE.find((v) => v.code === 'weekly_classification');
+    if (first === undefined) throw new Error('the recorded library has no weekly classification');
+    // Version 1 ends the day before the date; version 2, written and approved here, starts on it.
+    const second: DisclosureVersion = {
+      ...first,
+      id: 'f2000000-0000-4000-8000-000000000002',
+      version: 2,
+      text: 'Highly Confidential: internal report, prepared for the investment team alone.',
+      effectiveFrom: AS_OF,
+      origin: 'written',
+      writtenBy: { id: USERS.all.userId, name: USERS.all.displayName },
+      approvedBy: { id: USERS.head.userId, name: USERS.head.displayName },
+      approvedAt: NOW,
+    };
+    state.disclosures = lineEnded().set(second.id, second);
+    const live = issuedWeeklyReport.parse((await send(f, ops, 'GET', LIVE)).json);
+    const kept = issued(await issue(f, ops));
+    // The issue's own code, which its content keeps, with the library's words on the date.
+    expect(state.weeklyIssues.get(kept.id)?.content.notes).toEqual([
+      { code: 'classification', text: second.text },
+    ]);
+    const settings = { ...previewWeeklySettings(), notes: { classification: second.text } };
+    expect(kept.contentHash).toBe(
+      await sha256Hex(canonicalJson(buildWeeklyIssueContent(live, settings))),
+    );
+  });
+
+  it('an issue of a date the library has no Approved version in effect on is refused by name, and nothing is kept', async () => {
+    const { f, state } = session();
+    state.disclosures = lineEnded();
+    const refused = await issue(f, USERS.ops.externalId);
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `No Approved version of weekly_classification is in effect on ${dateWords(AS_OF)}, so the weekly report cannot cite it. An approver approves one in the disclosure library first.`,
+    });
+    expect(state.weeklyIssues.size).toBe(0);
+  });
+
+  it('the area opens on no issue when the library cites no sentence on the date, and logs no fault', async () => {
+    const state = createPreviewState();
+    state.disclosures = lineEnded();
+    const f = createPreviewFetch(fixtures(), never, { env: { now: () => NOW }, state, book });
+    const faults: unknown[] = [];
+    const log = console.error;
+    console.error = (...args: unknown[]) => {
+      faults.push(args);
+    };
+    try {
+      expect(await listed(f, USERS.ops.externalId)).toEqual([]);
+    } finally {
+      console.error = log;
+    }
+    expect(faults).toEqual([]);
     expect(state.weeklyIssues.size).toBe(0);
   });
 
@@ -338,6 +518,155 @@ describe('weekly issues in the preview', () => {
     }
   });
 
+  it('a reader whose own pipeline does not name every deal in an issue gets 404 for it and for both files', async () => {
+    const world = fixtures();
+    // An operator on a wall that holds the deal alone: every position in the issue is everyone's.
+    recordAs(
+      world,
+      USERS.ops2.externalId,
+      LIVE,
+      reportFor(USERS.ops2.displayName, outside, { walledDeal: true }),
+    );
+    const { f } = sessionWith(world);
+    const kept = issued(await issue(f, USERS.ops2.externalId));
+    expect(kept.report.positions.map((p) => p.ref)).toEqual(outside);
+    expect(kept.report.pipeline?.moves.map((m) => m.opportunityId)).toEqual([WALLED_DEAL]);
+    for (const who of [USERS.ops, USERS.viewer, USERS.deal]) {
+      const refused = await read(f, who.externalId, kept.id);
+      expect(refused.status, who.externalId).toBe(404);
+      expect(problemOf(refused)).toEqual({ code: 'not-found', detail: 'Issued report not found' });
+      expect(await listed(f, who.externalId)).toEqual([]);
+      for (const format of ['xlsx', 'pdf'])
+        expect((await fileOf(f, who.externalId, filePath(kept.id, format))).status).toBe(404);
+      expect((await send(f, who.externalId, 'GET', LIVE)).status).toBe(200);
+    }
+    for (const who of [USERS.ops2, USERS.dealWall, USERS.head, USERS.all]) {
+      expect(weeklyIssueDetail.parse((await read(f, who.externalId, kept.id)).json)).toEqual(kept);
+      expect(await listed(f, who.externalId)).toEqual([kept.id]);
+    }
+  });
+
+  it('a reader whose own pipeline does not name every sponsor in an issue gets 404 for it and for both files', async () => {
+    const world = fixtures();
+    // The open deal's sponsor is behind a wall the second operator and the approver are on: the
+    // others read the deal, and its sponsor as not visible.
+    for (const who of [USERS.ops2, USERS.head])
+      recordAs(
+        world,
+        who.externalId,
+        LIVE,
+        reportFor(who.displayName, who === USERS.head ? onRecord : outside, {
+          walledDeal: who === USERS.head,
+          sponsor: WALLED_SPONSOR,
+        }),
+      );
+    for (const who of [USERS.ops, USERS.viewer, USERS.deal])
+      recordAs(
+        world,
+        who.externalId,
+        LIVE,
+        reportFor(who.displayName, outside, { sponsor: HIDDEN_SPONSOR }),
+      );
+    const { f } = sessionWith(world);
+    const kept = issued(await issue(f, USERS.ops2.externalId));
+    expect(kept.report.pipeline?.opportunities.map((d) => d.sponsorName)).toEqual([
+      WALLED_SPONSOR.sponsorName,
+    ]);
+    for (const who of [USERS.ops, USERS.viewer, USERS.deal]) {
+      const refused = await read(f, who.externalId, kept.id);
+      expect(refused.status, who.externalId).toBe(404);
+      expect(problemOf(refused)).toEqual({ code: 'not-found', detail: 'Issued report not found' });
+      expect(await listed(f, who.externalId)).toEqual([]);
+      for (const format of ['xlsx', 'pdf'])
+        expect((await fileOf(f, who.externalId, filePath(kept.id, format))).status).toBe(404);
+    }
+    expect(weeklyIssueDetail.parse((await read(f, USERS.head.externalId, kept.id)).json)).toEqual(
+      kept,
+    );
+    expect(await listed(f, USERS.head.externalId)).toEqual([kept.id]);
+    // An issue by a reader outside the sponsor's wall names no sponsor, and they all read it.
+    const unnamed = issued(await issue(f, USERS.ops.externalId));
+    expect(unnamed.report.pipeline?.opportunities.map((d) => d.sponsorId)).toEqual([null]);
+    for (const who of [USERS.ops, USERS.viewer, USERS.deal, USERS.head])
+      expect(await listed(f, who.externalId), who.externalId).toContain(unnamed.id);
+  });
+
+  it('a platform admin, whose recorded report leaves the pipeline out, gets 404 for an issue that holds it and for both files (SEC-5.4)', async () => {
+    const world = fixtures();
+    recordAs(world, USERS.admin.externalId, LIVE, {
+      ...reportFor(USERS.admin.displayName, outside),
+      pipeline: null,
+    });
+    const { f } = sessionWith(world);
+    const kept = issued(await issue(f, USERS.ops.externalId));
+    // The admin opens every position in it: the pipeline alone keeps the issue from them.
+    for (const ref of outside)
+      expect(
+        (await send(f, USERS.admin.externalId, 'GET', `/api/v1/investments/${idOf(ref)}`)).status,
+        ref,
+      ).toBe(200);
+    const refused = await read(f, USERS.admin.externalId, kept.id);
+    expect(refused.status).toBe(404);
+    expect(problemOf(refused)).toEqual({ code: 'not-found', detail: 'Issued report not found' });
+    expect(await listed(f, USERS.admin.externalId)).toEqual([]);
+    for (const format of ['xlsx', 'pdf'])
+      expect((await fileOf(f, USERS.admin.externalId, filePath(kept.id, format))).status).toBe(404);
+    expect(await listed(f, USERS.viewer.externalId)).toEqual([kept.id]);
+  });
+
+  it('an issue kept at content version 1 reads as it was kept, with neither section', async () => {
+    const { f, state } = session();
+    const live = issuedWeeklyReport.parse((await send(f, USERS.ops.externalId, 'GET', LIVE)).json);
+    const { pipeline: _pipeline, schedule: _schedule, ...before } = live;
+    const {
+      opportunities: _deals,
+      sponsors: _sponsors,
+      ...fields
+    } = buildWeeklyIssueContent(live, previewWeeklySettings());
+    const { pipeline: _kept, schedule: _held, ...report } = fields.report;
+    const kept: SimWeeklyIssue = {
+      id: '00000000-0000-4000-8000-0000000000e1',
+      asOf: AS_OF,
+      periodEnd: AS_OF,
+      version: 1,
+      contentHash: 'ab12'.repeat(16),
+      positionsHeld: outside.length,
+      positionsOnRecord: onRecord.length,
+      issuedBy: USERS.ops.displayName,
+      issuedAt: NOW,
+      files: [],
+      content: { ...fields, contentVersion: 1, report },
+    };
+    state.weeklyIssues.set(kept.id, kept);
+    for (const who of [USERS.ops, USERS.viewer]) {
+      const got = weeklyIssueDetail.parse((await read(f, who.externalId, kept.id)).json);
+      expect(got.report).toEqual(before);
+      expect(got.report.pipeline).toBeUndefined();
+    }
+  });
+
+  it('opens on the issue of the operator whose report names the fewest positions, then the fewest deals', async () => {
+    const world = fixtures();
+    recordAs(
+      world,
+      USERS.ops.externalId,
+      LIVE,
+      reportFor(USERS.ops.displayName, outside, { walledDeal: true }),
+    );
+    recordAs(world, USERS.ops2.externalId, LIVE, reportFor(USERS.ops2.displayName, outside));
+    const f = createPreviewFetch(world, never, {
+      env: { now: () => NOW },
+      state: createPreviewState(),
+      book,
+    });
+    const items = weeklyIssueList.parse(
+      (await send(f, USERS.viewer.externalId, 'GET', ISSUES)).json,
+    ).items;
+    expect(items.map((i) => [i.id, i.issuedBy])).toEqual([
+      [OPENING_ISSUE_ID, USERS.ops2.displayName],
+    ]);
+  });
+
   it('an unknown issue is not found, and an issue is recorded in the activity with no content', async () => {
     const { f, state } = session();
     const ops = USERS.ops.externalId;
@@ -366,7 +695,10 @@ describe('weekly issues in the preview', () => {
     const { f } = session();
     const ops = USERS.ops.externalId;
     const first = issued(await issue(f, ops));
-    const content = buildWeeklyIssueContent(first.report, previewWeeklySettings());
+    const content = buildWeeklyIssueContent(
+      issuedWeeklyReport.parse(first.report),
+      previewWeeklySettings(),
+    );
     const renderedAs = (format: string) => {
       const template = weeklyTemplatesOf(previewReportTemplates()).find((t) => t.format === format);
       if (template === undefined) throw new Error(`the templates file holds no weekly ${format}`);
@@ -379,7 +711,7 @@ describe('weekly issues in the preview', () => {
     expect(first.files).toEqual([
       {
         code: 'weekly_pdf',
-        templateVersion: 1,
+        templateVersion: 2,
         format: 'pdf',
         title: 'Weekly report',
         fileName: `weekly-report-${AS_OF}-v1.pdf`,
@@ -389,7 +721,7 @@ describe('weekly issues in the preview', () => {
       },
       {
         code: 'weekly_workbook',
-        templateVersion: 1,
+        templateVersion: 2,
         format: 'xlsx',
         title: 'Weekly report',
         fileName: `weekly-report-${AS_OF}-v1.xlsx`,

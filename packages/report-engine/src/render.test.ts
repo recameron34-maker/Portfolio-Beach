@@ -18,6 +18,7 @@ import {
   fileLockOf,
   fileRefusalOf,
   packageFileRenderer,
+  packageFilesRenderer,
   parseFileMaxBytes,
   renderSettingsOf,
 } from './render.js';
@@ -85,6 +86,29 @@ describe('the file of a package', () => {
     // The period, the basis and the version, and no client name (decision 0031, D11).
     expect(once.fileName).toBe('2025-q2-gross-v1.xlsx');
     expect(once.mediaType).toBe(XLSX_MEDIA_TYPE);
+  });
+
+  it('a content of the earlier version still renders byte for byte: version 2, whose notes carry no version', () => {
+    const versionTwo: StoredContent = {
+      ...FIXED_CONTENT,
+      contentVersion: 2,
+      notes: FIXED_CONTENT.notes.map(({ code, text }) => ({ code, text })),
+    };
+    expect(FIXED_CONTENT.contentVersion).toBe(3);
+    // The file on record was made from version 2: it is made again to the byte.
+    expect(sha256(file(versionTwo).bytes)).toBe(snapshot('sha256').trim());
+    // Every file of the package, each the same bytes as the file of the same content at version 3.
+    const all = packageFilesRenderer({ maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND });
+    const listed = (content: StoredContent): [string, string][] => {
+      const files = all(content, TEMPLATES, FIXED_LOCK);
+      if ('refused' in files) throw new Error(`refused: ${files.refused}`);
+      return files.map((f) => [f.fileName, sha256(f.bytes)]);
+    };
+    const two = listed(versionTwo);
+    expect(two.length).toBeGreaterThan(1);
+    expect(two).toEqual(listed(FIXED_CONTENT));
+    // A version this engine never wrote is not read.
+    expect(refusal({ ...FIXED_CONTENT, contentVersion: 4 })).toBe('content_before_files');
   });
 
   it('geometry snapshot: the layout read back equals the snapshot of version 1', async () => {

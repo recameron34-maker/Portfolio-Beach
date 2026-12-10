@@ -5,7 +5,7 @@ import { DeckError, writeDeck } from '@pb/pptx';
 import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
 import { bindTemplate, markStateOf, packageRowRefs } from './bind.js';
 import type { FileContent, FileLock, FileWords, KeptLock, ReviewLock } from './bind.js';
-import { CONTENT_VERSION } from './content.js';
+import { CONTENT_VERSION, templateServing } from './content.js';
 import type { PackageContent } from './content.js';
 import { DeckFitError, bindDeck } from './deck.js';
 import type { DeckPlace } from './deck.js';
@@ -64,11 +64,14 @@ export class FileNotWritableError extends Error {
   }
 }
 
-/** A package's content as it is stored: of version 2, or of version 1 with none of the four below. */
+/**
+ * A package's content as it is stored: of version 3, of version 2 (whose notes carry no version
+ * of the library), or of version 1 with none of the four below.
+ */
 export interface StoredContent extends QaSnapshot {
   contentVersion?: number | undefined;
   names?: PackageContent['names'] | undefined;
-  notes?: readonly { code: string; text: string }[] | undefined;
+  notes?: readonly { code: string; version?: number | undefined; text: string }[] | undefined;
   template?: { code: string; version: number } | null | undefined;
 }
 
@@ -133,11 +136,19 @@ export function renderSettingsOf(definitions: unknown, brand: unknown): PackageR
   return { maxBytes, missing, brand: parseBrandColors(keyOf(brand, 'colors')) };
 }
 
+/**
+ * The versions a file is made from: this engine's, and version 2, whose notes differ only in
+ * carrying no version of the library. A file reads a note by its code and its sentence alone,
+ * so a content of either gives the same bytes.
+ */
+const RENDERED_VERSIONS: readonly number[] = [2, CONTENT_VERSION];
+
 /** Content a file can be made from, or null for content stored before names and notes. */
 function fileContentOf(content: StoredContent): FileContent | null {
   const { names, notes } = content;
-  if (content.contentVersion !== CONTENT_VERSION || names === undefined || notes === undefined)
+  if (content.contentVersion === undefined || !RENDERED_VERSIONS.includes(content.contentVersion))
     return null;
+  if (names === undefined || notes === undefined) return null;
   return { ...content, names, notes };
 }
 
@@ -390,6 +401,24 @@ function companionTemplates(
     if (held === undefined || template.version > held.version) latest.set(template.code, template);
   }
   return [...latest.values()];
+}
+
+/**
+ * The formats of the files a package of a basis becomes: the template generation records for it
+ * and each companion, before any content exists. None when no template serves the basis.
+ */
+export function packageFileFormats(
+  templates: ReportTemplateFile,
+  basis: FileContent['basis'],
+): ReportTemplate['format'][] {
+  const named = templateServing(templates, basis);
+  const own =
+    named === null
+      ? undefined
+      : templates.templates.find((t) => t.code === named.code && t.version === named.version);
+  if (own === undefined) return [];
+  const formats = [own, ...companionTemplates(templates, own, basis)].map((t) => t.format);
+  return [...new Set(formats)];
 }
 
 /** One file of a package before it is made: its template, and the vehicle the content is cut to. */

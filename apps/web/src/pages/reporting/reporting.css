@@ -40,6 +40,9 @@
 .pb-issue-holds {
   margin: 0;
 }
+.pb-issue-holds + .pb-issue-holds {
+  margin-top: var(--pb-space-2);
+}
 .pb-issue-hash {
   display: grid;
   justify-items: start;
@@ -59,17 +62,35 @@
   overflow-wrap: anywhere;
 }
 
-/* Disclosures: the state as a dot and a word with its sentence, then what the page will hold. */
-.pb-disclosures-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--pb-space-1) var(--pb-space-3);
-  margin: 0 0 var(--pb-space-4);
-}
+/* Disclosures: what the page will hold besides the library (the library is disclosures.css). */
 .pb-disclosures-lead {
   margin: 0 0 var(--pb-space-1);
 }
 .pb-disclosures-list {
   max-width: 72ch;
+}
+
+/* The pipeline section: a stage's total target is one line a currency, never two added together. */
+.pb-pipeline-total {
+  display: block;
+}
+
+/* The schedule of investments: each vehicle opens its positions on the panel grey, its figures the
+   report's own for it, at the weight of a total (two classes, so the phone's held first column
+   keeps the grey; its type stays in the quiet ink). */
+.pb-schedule-table .pb-group-row > * {
+  background: var(--pb-surface-2);
+  font-weight: 600;
+}
+.pb-schedule-table .pb-group-row > th {
+  padding: var(--pb-cell-py) var(--pb-space-2);
+  border-bottom: 1px solid var(--pb-hairline);
+  text-align: left;
+  vertical-align: top;
+}
+.pb-schedule-table .pb-group-row .pb-cell-sub {
+  font-weight: 400;
+}
+.pb-schedule-table tbody tr.pb-group-row:hover > * {
+  background: var(--pb-surface-2);
 }

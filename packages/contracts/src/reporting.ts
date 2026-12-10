@@ -55,8 +55,8 @@ export const reportPackageLine = z.object({
 });
 export type ReportPackageLine = z.infer<typeof reportPackageLine>;
 
-/** The snapshot a package shows (QaSnapshot of @pb/report-engine), stored on the package. */
-export const reportPackageContent = z.object({
+/** The fields of a stored content, before the rule that ties a note's version to the content's. */
+const reportPackageContentFields = z.object({
   periodEnd: s.isoDate,
   asOf: s.isoDate,
   status: reportPackageLabel.nullable(),
@@ -82,10 +82,11 @@ export const reportPackageContent = z.object({
   /**
    * From version 2 (decision 0031, D5) the content carries every word a file prints, written at
    * generation and never read from a live record after: the names below and the sentences of
-   * the notes the package cites. Content stored before that has none of the three and is
-   * version 1 (contentVersionOf); it is read as it is, never rewritten.
+   * the notes the package cites. Version 3 (Group E) adds to each note the version of the
+   * disclosure library it was cited at. Content stored before version 2 has none of the three
+   * and is version 1 (contentVersionOf); each is read as it is, never rewritten.
    */
-  contentVersion: z.literal(2).optional(),
+  contentVersion: z.union([z.literal(2), z.literal(3)]).optional(),
   names: z
     .object({
       client: z.string(),
@@ -96,8 +97,15 @@ export const reportPackageContent = z.object({
       ),
     })
     .optional(),
-  /** One sentence per code; the stale footnote's keeps its mark date placeholder. */
-  notes: z.array(z.object({ code: z.string(), text: z.string() })).optional(),
+  /**
+   * One sentence per code; the stale footnote's keeps its mark date placeholder. On version 3
+   * each names the version of the library it was cited at; on version 2 none does.
+   */
+  notes: z
+    .array(
+      z.object({ code: z.string(), version: z.number().int().min(1).optional(), text: z.string() }),
+    )
+    .optional(),
   /**
    * The template the package's file is made from, by code and version (decision 0031, D6),
    * chosen at generation: the highest version that serves the basis. Null when none does (a net
@@ -105,10 +113,24 @@ export const reportPackageContent = z.object({
    */
   template: z.object({ code: z.string(), version: z.number().int() }).nullable().optional(),
 });
+
+/** The snapshot a package shows (QaSnapshot of @pb/report-engine), stored on the package. */
+export const reportPackageContent = reportPackageContentFields.superRefine((content, ctx) => {
+  const cited = content.contentVersion === 3;
+  for (const [i, note] of (content.notes ?? []).entries())
+    if ((note.version !== undefined) !== cited)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['notes', i, 'version'],
+        message: cited
+          ? 'A note of content version 3 names the version of the library it was cited at'
+          : 'Only a note of content version 3 names a version of the library',
+      });
+});
 export type ReportPackageContent = z.infer<typeof reportPackageContent>;
 
 /** The version of a stored content: 1 when it names none (content from before names and notes). */
-export function contentVersionOf(content: Pick<ReportPackageContent, 'contentVersion'>): 1 | 2 {
+export function contentVersionOf(content: Pick<ReportPackageContent, 'contentVersion'>): 1 | 2 | 3 {
   return content.contentVersion ?? 1;
 }
 

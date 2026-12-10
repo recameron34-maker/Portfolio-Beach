@@ -17,7 +17,7 @@ import {
   toDollars,
   valueCreationRollup,
 } from '@pb/calc';
-import { canonicalJson } from '@pb/contracts';
+import { canonicalJson, readsPipeline } from '@pb/contracts';
 import { readDocumentLayout } from '@pb/docx';
 import { contentVehicles, pdfFigure, runReportQa } from '@pb/report-engine';
 import { accountingExports, failingPackageCase, generateDataset } from '@pb/synthetic';
@@ -3890,6 +3890,99 @@ check(
     ),
   `${issueRowText.replace(/\s+/g, ' ')}; ${new URL(page.url()).hash}; ${(await pdfRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}; ${(await bookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}`,
 );
+// The pipeline section and the schedule of investments (decision 0031, As built: S38): the live
+// report the build recorded for each reader carries both, under the reader's walls, but a role
+// that does not read the pipeline has no pipeline section (SEC-5.4); the opening issue holds its
+// issuer's as recorded; the issue page and the live page lay them out.
+const WEEKLY = '/api/v1/reports/weekly';
+const LIVE_STAGES = ['Sourced', 'Screening', 'Prescreen', 'Diligence', 'IC', 'Approved', 'Closing'];
+const walledDeal = d.scenarios.walled_opportunity?.[0];
+const liveOf = (externalId) => recorded(externalId, WEEKLY).json;
+const dealsIn = (report) =>
+  [...(report?.pipeline?.opportunities ?? []), ...(report?.pipeline?.moves ?? [])].map(
+    (o) => o.opportunityId,
+  );
+const linesIn = (report) => (report?.schedule ?? []).flatMap((v) => v.lines);
+/**
+ * The sections are there: a line per position under byVehicle's vehicles and, for a role that
+ * reads the pipeline, the seven live stages; for any other role, no pipeline section at all.
+ */
+const sectionsOf = (user, report) =>
+  (readsPipeline(user.roles)
+    ? isDeepStrictEqual(
+        report?.pipeline?.stages?.map((s) => s.stage),
+        LIVE_STAGES,
+      )
+    : report?.pipeline === null) &&
+  isDeepStrictEqual(
+    report?.schedule?.map((v) => v.vehicleId),
+    report?.byVehicle?.map((v) => v.vehicleId),
+  ) &&
+  linesIn(report).length === report?.summary?.activeInvestments;
+const withoutSections = d.users.filter((u) => !sectionsOf(u, liveOf(u.externalId)));
+const noPipeline = d.users.filter((u) => !readsPipeline(u.roles));
+check(
+  "weekly report: every reader's live report carries the schedule of investments (a line per position held, under the vehicles of byVehicle) and, for a role that reads the pipeline, the pipeline (the seven live stages); a platform admin's has no pipeline section; the walled deal is in a wall member's pipeline and not in an outsider's",
+  withoutSections.length === 0 &&
+    noPipeline.some((u) => u.roles.includes('platform_admin')) &&
+    walledDeal !== undefined &&
+    dealsIn(liveOf('deal.three')).includes(walledDeal) &&
+    !dealsIn(liveOf('ops.one')).includes(walledDeal) &&
+    !dealsIn(liveOf('viewer.one')).includes(walledDeal),
+  `sections not as the role reads them: ${withoutSections.map((u) => u.externalId).join(', ') || 'none'}; no pipeline for ${noPipeline.map((u) => u.externalId).join(', ') || 'nobody'}; ${dealsIn(liveOf('ops.one')).length} deals for ops.one, ${dealsIn(liveOf('deal.three')).length} for deal.three`,
+);
+const issuerLive = liveOf(d.users.find((u) => u.displayName === shownIssue?.issuedBy)?.externalId);
+check(
+  "weekly report: the opening issue holds its issuer's pipeline and schedule as the build recorded them, so it names no deal behind the wall and a viewer reads it, and a platform admin, who reads no pipeline, gets 404 for it",
+  issuerLive !== undefined &&
+    isDeepStrictEqual(shownIssue?.report?.pipeline, issuerLive.pipeline) &&
+    isDeepStrictEqual(shownIssue?.report?.schedule, issuerLive.schedule) &&
+    !dealsIn(shownIssue?.report).includes(walledDeal) &&
+    (await api('viewer.one', 'GET', `${ISSUES}/${shownIssue?.id}`)).status === 200 &&
+    (await api('admin.one', 'GET', `${ISSUES}/${shownIssue?.id}`)).status === 404,
+  `${dealsIn(shownIssue?.report).length} deals, ${linesIn(shownIssue?.report).length} schedule lines`,
+);
+/** The rows each section shows on the page against what the report holds. */
+async function sectionsShown(report) {
+  const pipeline = page.getByTestId('weekly-pipeline');
+  const schedule = page.getByTestId('weekly-schedule');
+  await schedule.waitFor();
+  const rows = (card, name) => card.getByRole('table', { name }).locator('tbody tr').count();
+  const live = report.pipeline.opportunities.length;
+  const moves = report.pipeline.moves.length;
+  const shown = {
+    stages: live === 0 ? 0 : await rows(pipeline, 'Pipeline by stage'),
+    deals: live === 0 ? 0 : await rows(pipeline, 'Live deals'),
+    liveEmpty: await pipeline.getByTestId('pipeline-live-empty').count(),
+    moves: moves === 0 ? 0 : await rows(pipeline, 'Closed or passed'),
+    movesEmpty: await pipeline.getByTestId('pipeline-moves-empty').count(),
+    vehicles: await schedule.locator('tbody tr.pb-group-row').count(),
+    lines: await schedule.locator('tbody tr:not(.pb-group-row)').count(),
+  };
+  const expected = {
+    stages: live === 0 ? 0 : LIVE_STAGES.length,
+    deals: live,
+    liveEmpty: live === 0 ? 1 : 0,
+    moves,
+    movesEmpty: moves === 0 ? 1 : 0,
+    vehicles: report.schedule.length,
+    lines: linesIn(report).length,
+  };
+  return { ok: isDeepStrictEqual(shown, expected), detail: JSON.stringify(shown) };
+}
+const issueSections = await sectionsShown(shownIssue.report);
+check(
+  'weekly report: the issue page lays out the pipeline (a row a stage, a row a live deal, the closes and passes or a line saying there were none) and the schedule (a heading row a vehicle, a row a position)',
+  issueSections.ok,
+  issueSections.detail,
+);
+await page.goto(`${origin}/#/reporting`);
+const liveSections = await sectionsShown(liveOf('ops.one'));
+check(
+  "weekly report: the live page lays out ops.one's pipeline and schedule of investments the same way",
+  liveSections.ok,
+  liveSections.detail,
+);
 await switchTo(preparer);
 await page.goto(`${origin}/#/reporting/packages`);
 await page.getByRole('table', { name: 'Client packages' }).waitFor();
@@ -4395,6 +4488,102 @@ check(
     (await page.getByTestId('package-correct').count()) === 0,
   oneLine(viewerPackage),
 );
+// ---- The disclosure library (decision 0031, S28): the page lists it, and a version is written,
+// approved and retired in the session by the same rules as the API ----
+const LIBRARY = '/api/v1/disclosures';
+const classificationOf = async (who) =>
+  ((await api(who, 'GET', LIBRARY)).json?.codes ?? []).find((c) => c.code === 'classification')
+    ?.versions ?? [];
+const referenceWording = (await classificationOf(preparer))[0]?.text ?? '';
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/disclosures`);
+const classificationCard = page.getByTestId('disclosure-classification');
+const libraryStatus = page.getByTestId('disclosure-action-status');
+await classificationCard.waitFor();
+await settle();
+check(
+  'disclosures: the library lists each code with its version, origin and wording in full, and the page names only what is still to come',
+  (await page.locator('[data-testid^="disclosure-"][data-testid$="-v1"]').count()) === 6 &&
+    referenceWording !== '' &&
+    (await classificationCard.innerText()).includes(referenceWording) &&
+    (await classificationCard.innerText()).includes('Reference wording') &&
+    (await page.getByTestId('disclosures-to-come').getByRole('listitem').count()) === 1 &&
+    (await page.getByText('Not built yet').count()) === 0 &&
+    (await classificationCard.getByRole('button').count()) === 0,
+  oneLine(await classificationCard.innerText()),
+);
+await page.getByRole('button', { name: 'Write a new version' }).click();
+const writeForm = page.getByTestId('disclosure-write-form');
+await writeForm.getByRole('combobox', { name: 'Code' }).click();
+await page.getByRole('option', { name: 'Classification', exact: true }).click();
+await writeForm
+  .getByRole('textbox', { name: 'Wording' })
+  .fill('Highly Confidential: prepared for the client named in this package, and for no one else.');
+await writeForm.getByLabel('In effect from').fill('2025-01-01');
+await writeForm.getByRole('button', { name: 'Save as a draft' }).click();
+await libraryStatus.filter({ hasText: 'saved as a draft' }).waitFor();
+await settle();
+const writtenRow = page.getByTestId('disclosure-classification-v2');
+check(
+  'disclosures: investor relations write version 2 as a Draft in the session, which a viewer does not read and its author is offered no approval of',
+  (await libraryStatus.innerText()).includes('Version 2 of Classification was saved as a draft') &&
+    (await writtenRow.innerText()).includes('Draft') &&
+    (await writtenRow.innerText()).includes(`Written by ${by(preparer).displayName}`) &&
+    (await classificationCard.getByRole('button').count()) === 0 &&
+    (await classificationOf('viewer.one')).length === 1,
+  oneLine(await writtenRow.innerText()),
+);
+await switchTo('head.one');
+await page.goto(`${origin}/#/reporting/disclosures`);
+await writtenRow.waitFor();
+await settle();
+await classificationCard
+  .getByRole('button', { name: 'Approve version 2 of Classification' })
+  .click();
+await libraryStatus.filter({ hasText: 'Approve:' }).waitFor();
+const refusedFirst = await libraryStatus.innerText();
+await classificationCard
+  .getByRole('button', { name: 'Retire version 1 of Classification' })
+  .click();
+const retireDialog = page.getByRole('dialog', { name: 'Retire version 1 of Classification' });
+const offeredEnd = await retireDialog.getByLabel('Last day in effect').inputValue();
+await retireDialog.getByRole('button', { name: 'Retire version' }).click();
+await libraryStatus.filter({ hasText: 'was retired' }).waitFor();
+const retiredSaid = await libraryStatus.innerText();
+await settle();
+await classificationCard
+  .getByRole('button', { name: 'Approve version 2 of Classification' })
+  .click();
+await libraryStatus.filter({ hasText: 'was approved' }).waitFor();
+const approvedSaid = await libraryStatus.innerText();
+await settle();
+check(
+  'disclosures: the approver is refused in words while version 1 is in effect, retires it on the day the dialog offers and approves version 2, in the session',
+  refusedFirst.includes(
+    'Approve: Blocked by a rule. Version 1 of this code is in effect on a day of this version',
+  ) &&
+    offeredEnd === '2024-12-31' &&
+    retiredSaid.includes(
+      'Version 1 of Classification was retired: its last day in effect is Dec 31, 2024.',
+    ) &&
+    approvedSaid.includes(
+      'Version 2 of Classification was approved: it is in effect from Jan 1, 2025.',
+    ) &&
+    (await writtenRow.innerText()).includes(`Approved by ${by('head.one').displayName}`) &&
+    isDeepStrictEqual(
+      (await classificationOf('head.one')).map((v) => [
+        v.version,
+        v.state,
+        v.effectiveFrom,
+        v.effectiveTo,
+      ]),
+      [
+        [2, 'Approved', '2025-01-01', null],
+        [1, 'Retired', '2000-01-01', '2024-12-31'],
+      ],
+    ),
+  `${oneLine(refusedFirst)}; ${offeredEnd}; ${oneLine(approvedSaid)}`,
+);
 await api('viewer.one', 'POST', '/api/v1/preview/reset');
 const afterReset = (await api(preparer, 'GET', PACKAGES)).json?.items ?? [];
 const openingAgain = await packageOf(preparer, openingId);
@@ -4409,6 +4598,14 @@ check(
     (openingAgain.approvedAt.slice(0, 10) !== openingPackage.approvedAt.slice(0, 10) ||
       openingAgain.files?.[0]?.sha256 === openingFile.sha256),
   `${afterReset.length} listed; ${openingAgain?.contentHash}; file ${openingAgain?.files?.[0]?.sha256}`,
+);
+check(
+  'disclosures: a reset forgets the versions of the session, and the classification line is the reference wording again',
+  isDeepStrictEqual(
+    (await classificationOf(preparer)).map((v) => [v.version, v.state, v.origin, v.text]),
+    [[1, 'Approved', 'reference', referenceWording]],
+  ),
+  JSON.stringify((await classificationOf(preparer)).map((v) => [v.version, v.state])),
 );
 
 check(

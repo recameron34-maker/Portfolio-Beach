@@ -4,10 +4,10 @@ import {
   MARK_DATE_PLACEHOLDER,
   PACKAGE_FILE_TEMPLATE,
   PACKAGE_NOTE_CODES,
+  NoteRefusedError,
   buildPackageContent,
-  parsePackageNotes,
 } from './content.js';
-import type { ContentSettings, PackageNotes } from './content.js';
+import type { ContentSettings, PackageNoteCiter, PackageNoteCode } from './content.js';
 import { STALE_FOOTNOTE } from './qa.js';
 import { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
 import type { PositionSource, SnapshotSource } from './snapshot.js';
@@ -21,7 +21,7 @@ import type { ReportTemplate, ReportTemplateFile } from './template.js';
 const PERIOD = '2025-06-30';
 const START = '2025-03-31';
 
-const NOTES: PackageNotes = {
+const NOTES: Readonly<Record<PackageNoteCode, string>> = {
   classification: 'Highly Confidential: for the client named in this package.',
   basis_gross: 'These figures are gross of fees and carry.',
   stale_valuation: 'Carried at the mark of {markDate}, rolled forward for cash flows since.',
@@ -52,7 +52,9 @@ const templates = (...list: ReportTemplate[]): ReportTemplateFile => ({
   labelMaxLength: 40,
   templates: list,
 });
-const SETTINGS: ContentSettings = { notes: NOTES, templates: templates(workbook(1)) };
+/** The library as generation reads it: version 1 of every code, in effect on every day. */
+const CITE: PackageNoteCiter = (code) => ({ code, version: 1, text: NOTES[code] });
+const SETTINGS: ContentSettings = { notes: CITE, templates: templates(workbook(1)) };
 
 const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource => ({
   ref,
@@ -102,7 +104,7 @@ const entered = stored('INV-N', {
 });
 
 describe('buildPackageContent', () => {
-  it("writes contentVersion 2, the client's name, each line's company, vehicle and sponsor, and the sentence of every note the footnotes cite", () => {
+  it("writes contentVersion 3, the client's name, each line's company, vehicle and sponsor, and the code, version and sentence of every note the package cites", () => {
     const from = source({
       positions: [stored('INV-A'), stale, entered],
       commitments: [
@@ -112,8 +114,8 @@ describe('buildPackageContent', () => {
     });
     const content = buildPackageContent(from, SETTINGS);
 
-    expect(CONTENT_VERSION).toBe(2);
-    expect(content.contentVersion).toBe(2);
+    expect(CONTENT_VERSION).toBe(3);
+    expect(content.contentVersion).toBe(3);
     expect(content.names).toEqual({
       client: 'Client Alpha Pension',
       lines: {
@@ -138,9 +140,12 @@ describe('buildPackageContent', () => {
     expect(Object.keys(content.names.lines).sort()).toEqual(content.lines.map((l) => l.ref));
 
     expect(content.footnotes).toEqual([{ ref: 'INV-S', code: STALE_FOOTNOTE }]);
-    // Every note the package cites, in the order of the codes, each as config words it. The
-    // placeholder stays: a sentence is filled for a line where it is shown.
-    expect(content.notes).toEqual(PACKAGE_NOTE_CODES.map((code) => ({ code, text: NOTES[code] })));
+    // Every note the package cites, in the order of the codes, each by its code, the version the
+    // library cites and that version's text. The placeholder stays: a sentence is filled for a
+    // line where it is shown.
+    expect(content.notes).toEqual(
+      PACKAGE_NOTE_CODES.map((code) => ({ code, version: 1, text: NOTES[code] })),
+    );
     expect(content.notes.find((n) => n.code === STALE_FOOTNOTE)?.text).toContain(
       MARK_DATE_PLACEHOLDER,
     );
@@ -156,6 +161,57 @@ describe('buildPackageContent', () => {
       ...snapshot
     } = buildPackageContent(from, SETTINGS);
     expect(snapshot).toEqual(buildPackageSnapshot(snapshotRequestOf(from)));
+  });
+
+  it('generation takes the Approved version in effect at the period end, for the codes the package cites alone', () => {
+    const asked: string[] = [];
+    // The library: version 2 of the basis sentence is in effect on the period end.
+    const cite: PackageNoteCiter = (code, day) => {
+      asked.push(`${code} on ${day}`);
+      return code === 'basis_gross'
+        ? { code, version: 2, text: 'Every figure here is gross of fees and carry.' }
+        : CITE(code, day);
+    };
+    const content = buildPackageContent(source({ positions: [stored('INV-A'), stale] }), {
+      ...SETTINGS,
+      notes: cite,
+    });
+    expect(asked).toEqual([
+      `classification on ${PERIOD}`,
+      `basis_gross on ${PERIOD}`,
+      `stale_valuation on ${PERIOD}`,
+    ]);
+    expect(content.notes).toEqual([
+      { code: 'classification', version: 1, text: NOTES.classification },
+      { code: 'basis_gross', version: 2, text: 'Every figure here is gross of fees and carry.' },
+      { code: 'stale_valuation', version: 1, text: NOTES.stale_valuation },
+    ]);
+  });
+
+  it('a cited code with no Approved version in effect refuses generation by name, and no sentence stands in for it', () => {
+    const missing = (code: string): string => `No Approved version of ${code} is in effect.`;
+    const cite: PackageNoteCiter = (code, day) =>
+      code === 'basis_gross' || code === 'stale_valuation'
+        ? { refused: missing(code) }
+        : CITE(code, day);
+    const from = source({ positions: [stored('INV-A'), stale] });
+    let thrown: unknown = null;
+    try {
+      buildPackageContent(from, { ...SETTINGS, notes: cite });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(NoteRefusedError);
+    const refused = thrown as NoteRefusedError;
+    expect(refused.sentences).toEqual([missing('basis_gross'), missing('stale_valuation')]);
+    expect(refused.message).toBe(`${missing('basis_gross')} ${missing('stale_valuation')}`);
+    // A code the package does not cite refuses nothing.
+    expect(() =>
+      buildPackageContent(source(), {
+        ...SETTINGS,
+        notes: (code, day) => (code === 'no_mark' ? { refused: missing(code) } : CITE(code, day)),
+      }),
+    ).not.toThrow();
   });
 
   it('cites a note only where the package has what the note is about', () => {
@@ -185,7 +241,7 @@ describe('buildPackageContent', () => {
     expect(JSON.stringify(content)).not.toContain('Elsewhere Holdings');
   });
 
-  it('gives a different content when a name or the sentence of a note changes, so the hash over it changes', () => {
+  it('gives a different content when a name, the sentence of a note or its version changes, so the hash over it changes', () => {
     const from = source({ positions: [stored('INV-A'), stale] });
     const text = (content: unknown): string => JSON.stringify(content);
     const base = text(buildPackageContent(from, SETTINGS));
@@ -198,16 +254,22 @@ describe('buildPackageContent', () => {
     expect(
       text(buildPackageContent({ ...from, clientName: 'Client Alpha Pension Trust' }, SETTINGS)),
     ).not.toBe(base);
-    const reworded = { ...NOTES, stale_valuation: 'Held at the mark of {markDate}.' };
+    const reworded: PackageNoteCiter = (code, day) =>
+      code === 'stale_valuation'
+        ? { code, version: 2, text: 'Held at the mark of {markDate}.' }
+        : CITE(code, day);
+    const renumbered: PackageNoteCiter = (code, day) =>
+      code === 'stale_valuation' ? { code, version: 2, text: NOTES[code] } : CITE(code, day);
     const later = { ...SETTINGS, templates: templates(workbook(1), workbook(2)) };
     expect(text(buildPackageContent(from, later))).not.toBe(base);
     expect(text(buildPackageContent(from, { ...SETTINGS, notes: reworded }))).not.toBe(base);
+    expect(text(buildPackageContent(from, { ...SETTINGS, notes: renumbered }))).not.toBe(base);
   });
 });
 
 describe('the template a package is generated with (decision 0031, D6)', () => {
   const generated = (file: ReportTemplateFile, basis: 'gross' | 'net' = 'gross') =>
-    buildPackageContent(source({ basis }), { notes: NOTES, templates: file }).template;
+    buildPackageContent(source({ basis }), { notes: CITE, templates: file }).template;
 
   it('records the highest version that serves the basis, and none for a net package', () => {
     const file = templates(workbook(2), workbook(3, ['net']), workbook(1));
@@ -219,39 +281,5 @@ describe('the template a package is generated with (decision 0031, D6)', () => {
   it('records none when the file holds no template of the code a package becomes', () => {
     expect(generated(templates(workbook(4, ['gross'], 'weekly_report')))).toBeNull();
     expect(PACKAGE_FILE_TEMPLATE).toBe('client_quarterly_workbook');
-  });
-});
-
-describe('parsePackageNotes: reporting.packageNotes of config/definitions.json', () => {
-  it('reads one sentence per code, and leaves the comment key of the file aside', () => {
-    expect(parsePackageNotes({ _note: 'What each code is for.', ...NOTES })).toEqual(NOTES);
-  });
-
-  it('refuses a missing block, a missing or empty sentence and a code outside the list, naming the key', () => {
-    expect(() => parsePackageNotes(undefined)).toThrow('reporting.packageNotes');
-    expect(() => parsePackageNotes([])).toThrow('reporting.packageNotes');
-    const { no_mark: _dropped, ...short } = NOTES;
-    expect(() => parsePackageNotes(short)).toThrow('reporting.packageNotes.no_mark');
-    expect(() => parsePackageNotes({ ...NOTES, basis_gross: '  ' })).toThrow(
-      'reporting.packageNotes.basis_gross',
-    );
-    expect(() => parsePackageNotes({ ...NOTES, classification: 7 })).toThrow(
-      'reporting.packageNotes.classification',
-    );
-    expect(() => parsePackageNotes({ ...NOTES, basis_net: 'Net of fees.' })).toThrow(
-      'reporting.packageNotes.basis_net',
-    );
-  });
-
-  it('holds the mark date placeholder to the one sentence that is filled with it', () => {
-    expect(() =>
-      parsePackageNotes({ ...NOTES, stale_valuation: 'Carried at an earlier mark.' }),
-    ).toThrow('reporting.packageNotes.stale_valuation');
-    expect(() => parsePackageNotes({ ...NOTES, no_mark: 'No mark since {markDate}.' })).toThrow(
-      'reporting.packageNotes.no_mark',
-    );
-    expect(() => parsePackageNotes({ ...NOTES, basis_gross: 'Gross of {fees}.' })).toThrow(
-      'reporting.packageNotes.basis_gross',
-    );
   });
 });

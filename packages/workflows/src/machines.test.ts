@@ -89,6 +89,12 @@ const happyRecord = {
   supersededReason: 'better_source',
   // The preparer of a package reads every position of its client (decision 0031 S11).
   readsEveryPosition: true,
+  // A disclosure version another person wrote, clashing with no other version, retired in June.
+  origin: 'written',
+  writtenBy: OPS,
+  clashingVersion: null,
+  effectiveFrom: '2025-01-01',
+  endDate: '2025-06-30',
 };
 
 interface CtxOverrides {

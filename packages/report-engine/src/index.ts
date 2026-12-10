@@ -4,26 +4,40 @@ export {
   WEEKLY_CONTENT_VERSION,
   WEEKLY_NOTE_CODES,
   buildWeeklyIssueContent,
-  parseWeeklyNotes,
+  buildWeeklyPipeline,
+  buildWeeklySchedule,
   parseWeeklyWords,
   positionsHeld,
+  stageOnDate,
   weeklyReportOf,
 } from './weekly.js';
 export type {
+  PipelineMove,
+  PipelineRecord,
+  PipelineSettings,
   WeeklyContentSettings,
   WeeklyIssueContent,
+  WeeklyIssueContentV1,
+  WeeklyIssueContentV2,
   WeeklyNoteCode,
   WeeklyNotes,
+  WeeklyPipeline,
+  WeeklyPipelineLine,
+  WeeklyPipelineMove,
+  WeeklyPipelineStage,
   WeeklyPosition,
   WeeklyReportSource,
+  WeeklyReportSourceV2,
   WeeklyWords,
 } from './weekly.js';
 export { WEEKLY_TOKENS, isWeeklyToken } from './weekly-tokens.js';
 export type { WeeklyRows, WeeklyToken, WeeklyTokensOf } from './weekly-tokens.js';
 export {
   bindWeeklyTemplate,
+  irrShownAsWord,
   issueLockOf,
   weeklyFileRenderer,
+  weeklyIrrFootnotes,
   weeklyTemplatesOf,
 } from './weekly-file.js';
 export type {
@@ -31,17 +45,33 @@ export type {
   WeeklyFileContent,
   WeeklyFileRenderer,
   WeeklyFileReport,
+  WeeklyFileReportV2,
   WeeklyRenderResult,
 } from './weekly-file.js';
 export {
   CONTENT_VERSION,
   MARK_DATE_PLACEHOLDER,
+  NoteRefusedError,
   PACKAGE_FILE_TEMPLATE,
   PACKAGE_NOTE_CODES,
   buildPackageContent,
-  parsePackageNotes,
 } from './content.js';
-export type { ContentSettings, PackageContent, PackageNoteCode, PackageNotes } from './content.js';
+export type {
+  ContentSettings,
+  NoteCitation,
+  PackageContent,
+  PackageNoteCiter,
+  PackageNoteCode,
+} from './content.js';
+export {
+  WEEKLY_NOTE_LIBRARY_CODES,
+  confirmPackageNotes,
+  packageNoteCiter,
+  packageNoteUse,
+  weeklyNoteUse,
+  weeklyNotesOf,
+} from './notes.js';
+export type { CitedNotes, LibraryCiter, NoteUse } from './notes.js';
 export { buildPackageSnapshot, packagePositionCount, snapshotRequestOf } from './snapshot.js';
 export type {
   PositionRecord,
@@ -101,6 +131,7 @@ export {
   fileLockOf,
   fileRefusalOf,
   listedFileOrder,
+  packageFileFormats,
   packageFileRenderer,
   packageFilesRenderer,
   parseFileMaxBytes,
