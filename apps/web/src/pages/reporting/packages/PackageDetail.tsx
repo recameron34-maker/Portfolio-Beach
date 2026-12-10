@@ -43,6 +43,7 @@ import { useActionLog } from '../../../lib/workflow.js';
 import type { ActionLog } from '../../../lib/workflow.js';
 import { reportPackageQuery } from './api.js';
 import { KeptFiles } from './KeptFiles.js';
+import { OverridesCard } from './OverridesCard.js';
 import { PackageActions } from './PackageActions.js';
 import {
   BASIS_WORDS,
@@ -862,6 +863,7 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
       <FilesCard detail={detail} log={log} />
       <ChecksCard detail={detail} names={names} />
       <PositionsCard detail={detail} content={content} names={names} />
+      <OverridesCard detail={detail} names={names} me={me.data} statusId={statusId} log={log} />
       <FootnotesCard content={content} names={names} />
       <ClientShareCard content={content} names={names} />
       <ExplanationsCard detail={detail} content={content} names={names} />

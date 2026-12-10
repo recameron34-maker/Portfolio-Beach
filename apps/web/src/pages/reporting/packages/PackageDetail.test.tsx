@@ -85,6 +85,7 @@ async function showPassed(count: number): Promise<void> {
 const GENERATED_CARDS = [
   'package-checks',
   'package-positions',
+  'package-overrides',
   'package-footnotes',
   'package-client-share',
   'package-explanations',

@@ -36,8 +36,14 @@ import {
   STALE_FOOTNOTE,
 } from '@pb/report-engine';
 import type { QaRule } from '@pb/report-engine';
-import { overrideElementOf, reportingPackageMachine } from '@pb/workflows';
-import type { ReportingPackageCommand } from '@pb/workflows';
+import {
+  OVERRIDE_PACKAGE_STATES,
+  overrideElementOf,
+  packageCommandRecord,
+  reportingPackageMachine,
+  reportOverrideMachine,
+} from '@pb/workflows';
+import type { ReportingPackageCommand, ReportOverrideCommand } from '@pb/workflows';
 import definitions from '../../../../../../config/definitions.json';
 import type { Step, StepStatus } from '../../../components/StepStrip.js';
 import {
@@ -470,11 +476,170 @@ export function changeLogRows(log: readonly ReportPackageLogEntry[]): ChangeLogR
 /** The kind of element a realization box is: its element names a position, "realization:INV-0001". */
 const REALIZATION = 'realization';
 
+export const realizationElement = (ref: string): string => `${REALIZATION}:${ref}`;
+
+/** The values a realization box takes, with their words, in the order the override dialog offers them. */
+export const REALIZATION_CHOICES: readonly { value: string; text: string }[] = Object.entries(
+  REALIZATION_WORDS,
+).map(([value, text]) => ({ value, text }));
+
 /** A value of an element in words: a realization as its box prints it. */
 function overrideValueWords(elementId: string, value: string): string {
   return overrideElementOf(elementId)?.kind === REALIZATION && isRealization(value)
     ? REALIZATION_WORDS[value]
     : value;
+}
+
+/** Whether a package in a state takes overrides: Draft or QA failed (docs/18 section 19). */
+export function takesOverrides(state: ReportPackageState): boolean {
+  return OVERRIDE_PACKAGE_STATES.includes(state);
+}
+
+/**
+ * Whether the reader may set or withdraw the package's overrides: a role the override table
+ * names (investor relations), acting for a client they are entitled to (SEC-5.2).
+ */
+export function mayOverride(
+  me: { roles: readonly string[]; clientIds: readonly string[] } | undefined,
+  clientId: string,
+): boolean {
+  return (
+    me?.clientIds.includes(clientId) === true &&
+    commandOptions(reportOverrideMachine, 'NotSet', me.roles).some((o) => o.allowed)
+  );
+}
+
+/** The words of the two override commands: the buttons and the titles of their dialogs. */
+export const OVERRIDE_COMMAND_WORDS: Readonly<Record<ReportOverrideCommand, string>> = {
+  set: 'Override',
+  withdraw: 'Withdraw',
+};
+
+/** What the card says of the boxes while they can be changed (S24 decisions 3 and 5). */
+export const OVERRIDES_NOTE =
+  'The realization box each position shows in the summary deck, as the latest generation wrote it: the outlook on record then, or the override in force. Investor relations of this client override a box with a reason, which shows here and never in a file.';
+export const OVERRIDES_NEXT =
+  'A change shows in the files from the next generation. Until the package is generated again, its failed checks cannot be overridden and it cannot be submitted.';
+/** Before the first generation there are no boxes yet. */
+export const OVERRIDES_FIRST =
+  'The boxes are those of the positions the generation finds, each with the outlook on record then. A box can be overridden once the package is generated.';
+/** Once the package has left QA its overrides are read only. */
+export const OVERRIDES_CARRIED =
+  'The overrides this package carried into its files, with their reasons. No file shows a reason.';
+/** Content generated before the boxes: the next generation writes them. */
+export const OVERRIDES_BEFORE_BOXES =
+  'This package was generated before the files showed a realization box. The next generation writes one for each position.';
+
+const BOX_SOURCE_WORDS: Readonly<Record<'record' | 'override', string>> = {
+  record: 'outlook on record',
+  override: 'override',
+};
+const NO_OUTLOOK = 'No outlook on record when the package was generated';
+const NOT_GENERATED_WITH = 'Not among the positions of the latest generation';
+
+/** One position's box on the Overrides card. */
+export interface OverrideRow {
+  ref: string;
+  elementId: string;
+  /** The box as the latest generation wrote it: its words, or the placeholder and why. */
+  box: FigureCell;
+  /** Where the box came from, in words; null for a box with nothing in it. */
+  from: string | null;
+  /** The override in force: its value in words, who set it and when, and why. */
+  live: { value: string; by: string; reason: string } | null;
+  /** Set or withdrawn since the latest generation: the files show it from the next one. */
+  next: boolean;
+}
+
+/**
+ * The boxes of a package: each position of its latest content with the box that generation
+ * wrote and the override in force, then any override in force on a position the generation
+ * dropped (it stays until withdrawn). What changed since the latest generation is read from the
+ * change log as the package's rules read it (packageCommandRecord).
+ */
+export function overrideRows(
+  detail: Pick<ReportPackageDetail, 'content' | 'overrides' | 'changeLog'>,
+): OverrideRow[] {
+  const lines = detail.content?.lines ?? [];
+  const since = new Set(
+    packageCommandRecord({
+      preparedBy: '',
+      submittedBy: null,
+      changeLog: detail.changeLog.map((entry) =>
+        isPackageRun(entry) ? { by: entry.by.id } : { by: entry.by.id, elementId: entry.elementId },
+      ),
+    }).overriddenSinceGeneration,
+  );
+  const live = new Map(
+    detail.overrides.filter((o) => o.withdrawn === null).map((o) => [o.elementId, o]),
+  );
+  const row = (ref: string, box: FigureCell, from: string | null): OverrideRow => {
+    const elementId = realizationElement(ref);
+    const on = live.get(elementId);
+    return {
+      ref,
+      elementId,
+      box,
+      from,
+      live:
+        on === undefined
+          ? null
+          : {
+              value: overrideValueWords(elementId, on.value),
+              by: `${on.setBy.name}, ${formatDateTime(on.setAt)}`,
+              reason: on.reason,
+            },
+      next: since.has(elementId),
+    };
+  };
+  const held = new Set(lines.map((line) => realizationElement(line.ref)));
+  return [
+    ...lines.map((line) => {
+      const shown = line.realization;
+      if (shown === undefined || shown === null) return row(line.ref, missing(NO_OUTLOOK), null);
+      return row(
+        line.ref,
+        { text: REALIZATION_WORDS[shown.value] },
+        BOX_SOURCE_WORDS[shown.source],
+      );
+    }),
+    ...[...live.keys()]
+      .filter((elementId) => !held.has(elementId))
+      .flatMap((elementId) => {
+        const ref = overrideElementOf(elementId)?.ref;
+        return ref === undefined ? [] : [row(ref, missing(NOT_GENERATED_WITH), null)];
+      }),
+  ];
+}
+
+/** What an override dialog says before its reason is given: the box now, and what the change does. */
+export function overrideDialogSubject(
+  row: OverrideRow,
+  command: ReportOverrideCommand,
+  names: PositionNames,
+): string {
+  const position = positionWords(row.ref, names);
+  if (command === 'withdraw')
+    return `${position}: the override to ${row.live?.value ?? 'a value'} is withdrawn, and the box shows the outlook on record from the next generation. The reason is kept on the package with your name, and no file shows it.`;
+  const now =
+    row.box.why === undefined
+      ? `the box shows ${row.box.text}, the ${row.from ?? 'value'} when the package was generated.`
+      : `the box shows nothing: ${lowerFirst(row.box.why)}.`;
+  return `${position}: ${now} The value you choose shows in the files from the next generation. The reason is kept on the package with your name, and no file shows it.`;
+}
+
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** The result of an override in one line, for the page's status line. */
+export function overrideResultWords(
+  ref: string,
+  move: { command: 'set'; value: string } | { command: 'withdraw' },
+  names: PositionNames,
+): string {
+  const position = positionWords(ref, names);
+  return move.command === 'set'
+    ? `${position}: the realization box shows ${overrideValueWords(realizationElement(ref), move.value)} from the next generation`
+    : `${position}: the override is withdrawn, and the realization box shows the outlook on record from the next generation`;
 }
 
 /** One override set or withdrawn, as the change log lists it. */
