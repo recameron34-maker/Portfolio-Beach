@@ -83,10 +83,12 @@ const reportPackageContentFields = z.object({
    * From version 2 (decision 0031, D5) the content carries every word a file prints, written at
    * generation and never read from a live record after: the names below and the sentences of
    * the notes the package cites. Version 3 (Group E) adds to each note the version of the
-   * disclosure library it was cited at. Content stored before version 2 has none of the three
-   * and is version 1 (contentVersionOf); each is read as it is, never rewritten.
+   * disclosure library it was cited at. Version 5 (Group E, S29) adds the approved statistics the
+   * package cites. Content stored before version 2 has none of these and is version 1
+   * (contentVersionOf); each is read as it is, never rewritten. Version 4 is the number of the
+   * report overrides (S24).
    */
-  contentVersion: z.union([z.literal(2), z.literal(3)]).optional(),
+  contentVersion: z.union([z.literal(2), z.literal(3), z.literal(5)]).optional(),
   names: z
     .object({
       client: z.string(),
@@ -112,25 +114,54 @@ const reportPackageContentFields = z.object({
    * package); absent on content generated before templates, which names none either.
    */
   template: z.object({ code: z.string(), version: z.number().int() }).nullable().optional(),
+  /**
+   * From version 5 (decision 0031, As built: Group E, decision 4): each approved statistic the
+   * package's files cite, as it was cited at generation, by id, name, value, unit, as-of date and
+   * expiry; an empty list when they cite none. Absent before version 5.
+   */
+  statistics: z
+    .array(
+      z.object({
+        id: s.uuid,
+        name: z.string(),
+        value: s.decimalString,
+        unit: z.string(),
+        asOf: s.isoDate,
+        expiresAt: s.isoDate,
+      }),
+    )
+    .optional(),
 });
 
 /** The snapshot a package shows (QaSnapshot of @pb/report-engine), stored on the package. */
 export const reportPackageContent = reportPackageContentFields.superRefine((content, ctx) => {
-  const cited = content.contentVersion === 3;
+  const version = content.contentVersion ?? 1;
+  const cited = version >= 3;
   for (const [i, note] of (content.notes ?? []).entries())
     if ((note.version !== undefined) !== cited)
       ctx.addIssue({
         code: 'custom',
         path: ['notes', i, 'version'],
         message: cited
-          ? 'A note of content version 3 names the version of the library it was cited at'
-          : 'Only a note of content version 3 names a version of the library',
+          ? 'A note of content version 3 or later names the version of the library it was cited at'
+          : 'Only a note of content version 3 or later names a version of the library',
       });
+  if ((content.statistics !== undefined) !== version >= 5)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['statistics'],
+      message:
+        version >= 5
+          ? 'Content of version 5 records the statistics it cites, if only as an empty list'
+          : 'Only content of version 5 or later records statistics',
+    });
 });
 export type ReportPackageContent = z.infer<typeof reportPackageContent>;
 
 /** The version of a stored content: 1 when it names none (content from before names and notes). */
-export function contentVersionOf(content: Pick<ReportPackageContent, 'contentVersion'>): 1 | 2 | 3 {
+export function contentVersionOf(
+  content: Pick<ReportPackageContent, 'contentVersion'>,
+): 1 | 2 | 3 | 5 {
   return content.contentVersion ?? 1;
 }
 

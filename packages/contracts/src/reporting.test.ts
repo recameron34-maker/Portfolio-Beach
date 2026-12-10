@@ -365,6 +365,49 @@ describe('the content of a package: read by version', () => {
     expect(note !== undefined && 'version' in note).toBe(false);
   });
 
+  it('content of version 5 records each statistic it cites, and an earlier version none', () => {
+    const statistic = {
+      id: '5a000000-0000-4000-8000-000000000001',
+      name: 'co_investments_completed',
+      value: '12',
+      unit: 'count',
+      asOf: '2025-03-31',
+      expiresAt: '2030-06-30',
+    };
+    const notes = [
+      { code: 'stale_valuation', version: 2, text: 'Carried at the mark of {markDate}.' },
+    ];
+    const recorded = { ...named, contentVersion: 5, notes, statistics: [statistic] };
+    const content = reportPackageContent.parse(recorded);
+    expect(content).toEqual(recorded);
+    expect(contentVersionOf(content)).toBe(5);
+    // A package that cites none still says so on version 5.
+    expect(reportPackageContent.parse({ ...recorded, statistics: [] }).statistics).toEqual([]);
+    const { statistics: _statistics, ...unrecorded } = recorded;
+    expect(reportPackageContent.safeParse(unrecorded).success).toBe(false);
+    // Version 3 has no statistics, and version 4 is not this branch's to read.
+    expect(
+      reportPackageContent.safeParse({ ...named, contentVersion: 3, notes, statistics: [] })
+        .success,
+    ).toBe(false);
+    expect(reportPackageContent.safeParse({ ...recorded, contentVersion: 4 }).success).toBe(false);
+    // Version 5 notes name their library version, as version 3's do.
+    expect(reportPackageContent.safeParse({ ...recorded, notes: named.notes }).success).toBe(false);
+    for (const bad of [
+      { ...statistic, value: 'twelve' },
+      { ...statistic, asOf: 'March 31, 2025' },
+      { ...statistic, id: 'not-an-id' },
+    ])
+      expect(reportPackageContent.safeParse({ ...recorded, statistics: [bad] }).success).toBe(
+        false,
+      );
+    // The statistic is part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    expect(text({ ...recorded, statistics: [{ ...statistic, value: '13' }] })).not.toBe(
+      text(recorded),
+    );
+  });
+
   it('the canonical text, which the content hash is taken over, changes when a name or the sentence of a note changes', () => {
     const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
     const base = text(named);

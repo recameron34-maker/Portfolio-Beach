@@ -8,6 +8,7 @@ import {
   coInvestmentsCompleted,
   registeredStatistic,
   statisticCommandBody,
+  statisticLabel,
   statisticName,
   statisticProposalBody,
 } from './statistics.js';
@@ -51,6 +52,12 @@ describe('the approved statistics register (docs/04 M19, decision 0031 S29)', ()
     expect(registeredStatistic('co_investments_completed')).toBe(
       STATISTIC_REGISTRY.co_investments_completed,
     );
+  });
+
+  it('names a statistic in words: the label of the register, or the name itself outside it', () => {
+    expect(statisticLabel('co_investments_completed')).toBe('Co-investments completed');
+    // Stored content keeps a statistic the register may later drop; it still reads by its name.
+    expect(statisticLabel('deals_closed')).toBe('deals_closed');
   });
 
   describe('co-investments completed', () => {

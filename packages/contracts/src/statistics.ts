@@ -79,6 +79,12 @@ export function registeredStatistic(name: string): RegisteredStatistic | null {
   return Object.hasOwn(STATISTIC_REGISTRY, name) ? STATISTIC_REGISTRY[name as StatisticName] : null;
 }
 
+/**
+ * A statistic's name in words: the register's label, or the name itself for one the register no
+ * longer holds (stored content keeps what it cited and reads by its name).
+ */
+export const statisticLabel = (name: string): string => registeredStatistic(name)?.label ?? name;
+
 /** Who reads the register (decision 0031, As built: Group E); anyone else gets 404 and sees no statistics. */
 export const STATISTIC_READERS = [
   'investor_relations',
