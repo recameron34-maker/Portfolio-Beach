@@ -1,5 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { D, heldMultipleMark, impliedStakeMark, toDecimalString, valueChange } from '@pb/calc';
@@ -24,10 +23,8 @@ import {
 } from '@pb/workflows';
 import { createTestDb } from '@pb/db/testing';
 import { STATEMENT_EXAMPLES } from '@pb/synthetic';
-import { createLogger } from '../common/logging.js';
-import { buildRuntime } from '../composition.js';
-import { loadConfig } from '../config.js';
 import { isSuggestionRace, suggestionBusy } from '../suggestions/derivation.service.js';
+import { startOverConfig } from './config-copy.js';
 import { CAS, PROBLEM, QF, SUGGESTIONS, startSuggestionKit } from './suggestion-kit.js';
 import type { CraftedPosition, SuggestionKit } from './suggestion-kit.js';
 
@@ -106,35 +103,19 @@ describe('the contract and the machine name the same things', () => {
   });
 
   it('refuses to start without the settings of the suggestions, naming the key and never a value', async () => {
-    const source = new URL('../../../../config/', import.meta.url).pathname;
     const startWith = async (
       change: (definitions: Record<string, unknown>, schemas: SchemaFile) => void,
     ): Promise<unknown> => {
-      const dir = mkdtempSync(join(tmpdir(), 'pb-config-'));
-      cpSync(source, dir, { recursive: true });
-      const read = (name: string): unknown => JSON.parse(readFileSync(join(dir, name), 'utf8'));
-      const definitions = read('definitions.json') as Record<string, unknown>;
-      const schemas = read('extraction_schema.json') as SchemaFile;
-      change(definitions, schemas);
-      writeFileSync(join(dir, 'definitions.json'), JSON.stringify(definitions));
-      writeFileSync(join(dir, 'extraction_schema.json'), JSON.stringify(schemas));
-      const scratch = mkdtempSync(join(tmpdir(), 'pb-api-'));
       const db = await createTestDb();
       try {
-        return await buildRuntime(
-          loadConfig({
-            NODE_ENV: 'test',
-            PB_LOG_LEVEL: 'silent',
-            PB_CONFIG_DIR: dir,
-            PB_DOCUMENT_ROOT: join(scratch, 'documents'),
-            PB_ACCOUNTING_ROOT: join(scratch, 'accounting'),
-            PB_DROP_ROOT: join(scratch, 'drops'),
-          }),
-          { db, logger: createLogger('silent'), mockUsers: [] },
-        ).then(
-          () => null,
-          (error: unknown) => error,
-        );
+        return await startOverConfig(db, (dir) => {
+          const read = (name: string): unknown => JSON.parse(readFileSync(join(dir, name), 'utf8'));
+          const definitions = read('definitions.json') as Record<string, unknown>;
+          const schemas = read('extraction_schema.json') as SchemaFile;
+          change(definitions, schemas);
+          writeFileSync(join(dir, 'definitions.json'), JSON.stringify(definitions));
+          writeFileSync(join(dir, 'extraction_schema.json'), JSON.stringify(schemas));
+        });
       } finally {
         await db.close();
       }

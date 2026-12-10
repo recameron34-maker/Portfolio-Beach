@@ -2,11 +2,18 @@ import { Inject, Injectable } from '@nestjs/common';
 import { asc, inArray } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import { CALC_VERSION, exposureAgainstRanges, pacingByVintage } from '@pb/calc';
-import { EXPOSURE_DIMENSIONS, pacingPlanFor, seesAllClients } from '@pb/contracts';
+import {
+  EXPOSURE_DIMENSIONS,
+  pacingPlanFor,
+  pacingPlansOffRecord,
+  seesAllClients,
+} from '@pb/contracts';
 import type { PacingConfig, PacingExposureLine, PacingVehicle, PacingView } from '@pb/contracts';
 import { schema } from '@pb/db';
+import type { Tx } from '@pb/db';
+import type { Logger } from '../common/logging.js';
 import { compareDecimalDesc, compareText } from '../common/order.js';
-import { PACING_CONFIG } from '../common/tokens.js';
+import { LOGGER, PACING_CONFIG } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { loadPacingCommitments } from '../portfolio/commitments.js';
 import { loadCompanyExposures } from './analytics.service.js';
@@ -18,9 +25,13 @@ import { loadCompanyExposures } from './analytics.service.js';
  */
 @Injectable()
 export class PacingService {
+  /** The paths of the plans already said to name no vehicle on record: each is said once a process. */
+  private readonly reported = new Set<string>();
+
   constructor(
     private readonly db: DbService,
     @Inject(PACING_CONFIG) private readonly config: PacingConfig,
+    @Inject(LOGGER) private readonly logger: Logger,
   ) {}
 
   /**
@@ -51,6 +62,11 @@ export class PacingService {
               .from(schema.vehicle)
               .where(inArray(schema.vehicle.name, planned))
               .orderBy(asc(schema.vehicle.name));
+      if (planned.length > 0)
+        await this.reportPlansOffRecord(
+          tx,
+          plannedVehicles.map((v) => v.vehicleName),
+        );
       const held = await loadCompanyExposures(tx, asOf);
 
       const asOfYear = Number(asOf.slice(0, 4));
@@ -138,5 +154,30 @@ export class PacingService {
         calcVersion: CALC_VERSION,
       };
     });
+  }
+
+  /**
+   * The plans whose vehicle is not on record, said once a process at error level by their path
+   * and never by the name (pacingPlansOffRecord). The start refuses such a plan when the record
+   * holds vehicles; a book loaded after the start is checked here, where the view already reads
+   * the vehicles the plans name, and the API keeps serving (decision 0033, item 33). Over a record
+   * with no vehicle at all, no book is loaded to hold the names, and nothing is said.
+   */
+  private async reportPlansOffRecord(tx: Tx, found: readonly string[]): Promise<void> {
+    const unreported = pacingPlansOffRecord(this.config, new Set(found)).filter(
+      (problem) => !this.reported.has(problem.path),
+    );
+    if (unreported.length === 0) return;
+    if (found.length === 0) {
+      const any = await tx.select({ id: schema.vehicle.id }).from(schema.vehicle).limit(1);
+      if (any.length === 0) return;
+    }
+    for (const problem of unreported) {
+      this.reported.add(problem.path);
+      this.logger.error(
+        { file: 'pacing.json', path: problem.path },
+        'a pacing plan names a vehicle that is not on record: the view shows it beside nothing, and the next start refuses the file',
+      );
+    }
   }
 }

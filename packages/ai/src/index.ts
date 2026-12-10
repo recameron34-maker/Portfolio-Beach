@@ -119,6 +119,7 @@ export {
 export {
   SKIP_SUMMARY,
   SUMMARY_MAX_CHARS,
+  SUMMARY_MAX_SENTENCES,
   fixtureSummarizer,
   interactionSummarySchema,
   messagePage,
@@ -130,13 +131,15 @@ export {
   type SummarizeFn,
   type SummaryProblem,
 } from './models/summarizer.js';
-export { type GoldCase } from './evals/types.js';
+export { type GoldCase, type SummaryGoldCase } from './evals/types.js';
 export {
   EVAL_THRESHOLDS,
   INJECTION_PROBE,
   CLASSIFIER_INJECTION_PROBE,
+  SUMMARY_INJECTION_PROBE,
   runClassifierEval,
   runExtractionEval,
+  runSummaryEval,
   checkThresholds,
   assertThresholds,
   EvalThresholdError,
@@ -146,8 +149,18 @@ export {
   type ClassifierEvalResult,
   type FieldMismatch,
   type ExtractionEvalResult,
+  type SummaryEvalResult,
+  type SummaryEvalSettings,
+  type SummaryMiss,
+  type SummaryMissProblem,
   type EvalResults,
 } from './evals/harness.js';
+export {
+  SUMMARY_GOLD_SCENARIOS,
+  summaryGoldCases,
+  type SummaryGoldMessage,
+  type SummaryGoldScenario,
+} from './evals/summary-gold.js';
 export {
   goldCasesFromSet,
   truthsOf,
