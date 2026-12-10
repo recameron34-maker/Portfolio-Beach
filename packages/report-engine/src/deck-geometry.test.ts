@@ -11,15 +11,18 @@ import {
   CHANGED_LOCK,
   FIXED_CONTENT,
   FIXED_LOCK,
+  REALIZED_CHANGED,
+  REALIZED_CONTENT,
 } from './fixtures/package-content.js';
+import type { LineRealization } from './qa.js';
 import { packageFilesRenderer, parseFileMaxBytes } from './render.js';
 import type { StoredContent } from './render.js';
 import type { ReportTemplateFile } from './template.js';
 
 /*
  * The geometry of the summary deck and its lock (decision 0031, D8; docs/04 M14: "regenerating
- * a package with unchanged data produces identical shape geometry"). The snapshot beside this
- * file is version 1 of client_summary_deck: where every shape of every slide is.
+ * a package with unchanged data produces identical shape geometry"). The snapshots beside this
+ * file are versions 1 and 2 of client_summary_deck: where every shape of every slide is.
  */
 
 const config = (name: string): unknown =>
@@ -203,5 +206,87 @@ describe('the geometry of the summary deck', () => {
     const heading = structuredClone(layout);
     named(heading.slides[BARS], 'table.band').extent!.height += 1;
     expect(deckGeometry(heading, V1, BRAND)).not.toEqual(LOCKED);
+  });
+});
+
+describe('the geometry of version 2 of the summary deck (S24)', () => {
+  const V2 = TEMPLATES.templates.find((t) => t.code === CODE && t.version === 2)!;
+  const LOCKED_V2 = JSON.parse(
+    readFileSync(
+      new URL('./__snapshots__/client_summary_deck.v2.geometry.json', import.meta.url),
+      'utf8',
+    ),
+  ) as unknown;
+  const geometryV2 = async (content: StoredContent, lock = FIXED_LOCK) =>
+    deckGeometry(await laidOut(content, lock), V2, BRAND);
+  /** The fixed content of version 4 with one line's realization given. */
+  const realized = (ref: string, realization: LineRealization | null): StoredContent => ({
+    ...REALIZED_CONTENT,
+    lines: REALIZED_CONTENT.lines.map((l) => (l.ref === ref ? { ...l, realization } : l)),
+  });
+
+  it('geometry snapshot: every shape read back is where the snapshot of version 2 says', async () => {
+    expect(await geometryV2(REALIZED_CONTENT)).toEqual(LOCKED_V2);
+    const { slides } = await geometryV2(REALIZED_CONTENT);
+    expect(slides.map((s) => [s.name, s.fixed.length, s.rows?.perSlide ?? null])).toEqual([
+      ['Summary', 23, null],
+      ['End NAV by position', 7, 15],
+      ['Position status', 9, 15],
+    ]);
+    // The box is drawn where it is planned whatever the line holds: it never moves with the data.
+    const row = slides[STATUS]!.rows!.shapes;
+    expect(row.filter((r) => r.varies !== null).map((r) => [r.name, r.varies])).toEqual([
+      ['row.1.marker', 'fill'],
+    ]);
+    expect(row.find((r) => r.name === 'row.1.box')).toMatchObject({
+      kind: 'rectangle',
+      varies: null,
+    });
+  });
+
+  it('layout lock: changed figures, an added line and a removed line give the same geometry', async () => {
+    expect(await geometryV2(REALIZED_CHANGED, CHANGED_LOCK)).toEqual(LOCKED_V2);
+    const bare = { ...REALIZED_CONTENT, lines: REALIZED_CONTENT.lines.slice(0, 1), footnotes: [] };
+    expect(await geometryV2(bare)).toEqual(LOCKED_V2);
+    const none = { ...REALIZED_CONTENT, lines: [], footnotes: [], clientLines: [], movers: [] };
+    expect(await geometryV2(none)).toEqual(LOCKED_V2);
+  });
+
+  it("changing an override changes the box's text and nothing's place", async () => {
+    const before = await laidOut(realized('INV-0102', { value: 'full', source: 'override' }));
+    const variants = [
+      realized('INV-0102', { value: 'none', source: 'override' }),
+      realized('INV-0102', { value: 'partial', source: 'record' }),
+      realized('INV-0102', null),
+    ];
+    const at = (layout: DeckLayout) =>
+      layout.slides.map((slide) =>
+        slide.shapes.map((s) => ({
+          name: s.name,
+          offset: s.offset,
+          extent: s.extent,
+          fill: s.fill,
+        })),
+      );
+    const said = (layout: DeckLayout) =>
+      layout.slides.flatMap((slide) => slide.shapes.map((s) => [s.name, s.text]));
+    for (const content of variants) {
+      const after = await laidOut(content);
+      expect(deckGeometry(after, V2, BRAND)).toEqual(deckGeometry(before, V2, BRAND));
+      // Every shape is where it was, of the same size and color; only the box's words differ.
+      expect(at(after)).toEqual(at(before));
+      const changed = said(after).filter(([, text], i) => said(before)[i]?.[1] !== text);
+      expect(changed.map(([name]) => name)).toEqual(['row.2.7']);
+    }
+    expect(named((await laidOut(variants[0])).slides[STATUS], 'row.2.7').text).toBe(
+      'None expected',
+    );
+    const box = named(before.slides[STATUS], 'row.2.box');
+    const text = named(before.slides[STATUS], 'row.2.7');
+    // The words sit inside the box: it spans the text's width, within the row's height.
+    expect(box.offset!.x).toBe(text.offset!.x);
+    expect(box.extent!.width).toBe(text.extent!.width);
+    expect(box.offset!.y).toBeGreaterThan(text.offset!.y);
+    expect(box.extent!.height).toBeLessThan(text.extent!.height);
   });
 });

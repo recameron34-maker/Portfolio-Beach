@@ -1,11 +1,20 @@
 import type { KeptLock } from '../bind.js';
 import type { PackageContent, PackageNoteCode } from '../content.js';
+import type { LineRealization, QaLine } from '../qa.js';
 
 /*
  * Two hand-built contents of version 3 for the file tests (decision 0031, D8), with fictional
- * names. Every figure is a decimal string as a package stores it, and each line rolls forward:
- * begin NAV plus contributions, less distributions, plus the gain or loss, is the end NAV.
+ * names, and the two as version 4 stores them, each line with its realization (S24) and the
+ * files the default client spec gives a gross package (S25). Every figure is a decimal string
+ * as a package stores it, and each line rolls forward: begin NAV plus contributions, less
+ * distributions, plus the gain or loss, is the end NAV.
  */
+
+/** A content of version 3: what version 4 stores, but no line carries its realization and it records no files. */
+export type StoredContentV3 = Omit<PackageContent, 'contentVersion' | 'lines' | 'files'> & {
+  contentVersion: 3;
+  lines: QaLine[];
+};
 
 const NOTES: Readonly<Record<PackageNoteCode, string>> = {
   classification:
@@ -26,7 +35,7 @@ const FUND_TWO = 'Harbor Continuation Fund II';
  * The fixed fixture: a held line marked at the quarter end, a line carried at an earlier mark,
  * a line entered in the quarter and a line with no mark to report.
  */
-export const FIXED_CONTENT: PackageContent = {
+export const FIXED_CONTENT: StoredContentV3 = {
   periodEnd: '2025-06-30',
   asOf: '2025-08-09',
   status: 'final',
@@ -135,7 +144,7 @@ export const FIXED_LOCK: KeptLock = {
  * The fixed fixture a quarter on, as a corrected version: every figure changed, the line entered
  * last quarter gone, a new line added, and no line carried at an earlier mark.
  */
-export const CHANGED_CONTENT: PackageContent = {
+export const CHANGED_CONTENT: StoredContentV3 = {
   ...FIXED_CONTENT,
   periodEnd: '2025-09-30',
   asOf: '2025-11-07',
@@ -234,4 +243,41 @@ export const CHANGED_LOCK: KeptLock = {
   version: 2,
   contentHash: 'c04e7a2196d35f8b0a1e4d7c9b2f6a3e8d5c1b0f7e4a9d6c3b2f1e0a8d7c5b4e',
   approvedOn: '2025-11-14',
+};
+
+/**
+ * The fixed fixture as version 4 stores it: a realization on record, one an override set, an
+ * outlook of none on record, and a line with none on record at all, which a file prints as missing.
+ */
+/** The files of the default spec for a gross package, as generation records them (S25). */
+const DEFAULT_FILES: PackageContent['files'] = [
+  { code: 'client_quarterly_workbook', version: 1 },
+  { code: 'vehicle_quarterly_document', version: 1 },
+  { code: 'client_summary_deck', version: 2 },
+];
+const REALIZATIONS: readonly (LineRealization | null)[] = [
+  { value: 'partial', source: 'record' },
+  { value: 'full', source: 'override' },
+  { value: 'none', source: 'record' },
+  null,
+];
+export const REALIZED_CONTENT: PackageContent = {
+  ...FIXED_CONTENT,
+  contentVersion: 4,
+  files: DEFAULT_FILES,
+  lines: FIXED_CONTENT.lines.map((line, index) => ({
+    ...line,
+    realization: REALIZATIONS[index] ?? null,
+  })),
+};
+
+/** The changed fixture as version 4 stores it: no realization on record but one override. */
+export const REALIZED_CHANGED: PackageContent = {
+  ...CHANGED_CONTENT,
+  contentVersion: 4,
+  files: DEFAULT_FILES,
+  lines: CHANGED_CONTENT.lines.map((line) => ({
+    ...line,
+    realization: line.ref === 'INV-0105' ? { value: 'partial', source: 'override' } : null,
+  })),
 };

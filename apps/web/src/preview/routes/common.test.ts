@@ -66,6 +66,7 @@ describe('staleIfMatch (docs/17 section 3)', () => {
   it('names the record kind the contract gives the route, as the API names it', async () => {
     const guarded = ROUTES.filter((r) => r.ifMatch !== undefined);
     expect(guarded.map((r) => `${r.method} ${r.path}`).sort()).toEqual([
+      'DELETE /api/v1/report-packages/{id}/overrides/{elementId}',
       'PATCH /api/v1/underwriting-cases/{id}',
       'PATCH /api/v1/valuations/{id}',
       'POST /api/v1/capital-notices/{id}/commands',
@@ -78,6 +79,7 @@ describe('staleIfMatch (docs/17 section 3)', () => {
       'POST /api/v1/valuation-suggestions/{id}/commands',
       'POST /api/v1/valuations/{id}/commands',
       'POST /api/v1/wire-instructions/{id}/commands',
+      'PUT /api/v1/report-packages/{id}/overrides/{elementId}',
     ]);
     for (const route of guarded) {
       const instance = route.path.replace('{id}', ID);

@@ -12,9 +12,11 @@ import {
   opsDropTemplates,
   pacingConfig,
   pacingPlansOffRecord,
+  readClientReports,
   reportTemplates,
 } from '@pb/contracts';
 import type {
+  ClientReports,
   ClosingChecklist,
   DiligenceTemplates,
   LookthroughMapping,
@@ -90,6 +92,8 @@ export interface Runtime {
   pacing: PacingConfig;
   /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
   reportTemplates: ReportTemplates;
+  /** config/client_reports.json, checked against the templates at startup: which files a client's package becomes (decision 0031 D24). */
+  clientReports: ClientReports;
   /** The renderer of a package's files, with its size limit and its missing-value placeholder from config (decision 0031, D5). */
   packageFileRenderer: PackageFilesRenderer;
   /** The renderer of a weekly issue's files, with the same two settings (decision 0031, D29). */
@@ -258,6 +262,20 @@ export function loadReportTemplates(configDir: string): ReportTemplates {
   if (problems.length > 0)
     throw new Error(`config file is not valid (${fileName}): ${problems.join('; ')}`);
   return file;
+}
+
+/**
+ * config/client_reports.json: which files a client's package becomes, by default and by client
+ * (docs/04 M14, decision 0031 D24), read by `readClientReports`, the one reading the static
+ * preview's build runs too: a code that names no template of a package, or that no version
+ * serving the basis it is listed under has, stops the process naming the code and its place,
+ * and so does a missing file. No default in code stands in for one (rule 9).
+ */
+export function loadClientReports(configDir: string, templates: ReportTemplates): ClientReports {
+  const fileName = 'client_reports.json';
+  const path = join(configDir, fileName);
+  if (!existsSync(path)) throw new Error(`config file is missing: ${fileName}`);
+  return readClientReports(JSON.parse(readFileSync(path, 'utf8')), templates);
 }
 
 /**
@@ -435,6 +453,7 @@ export async function buildRuntime(
   icConditionTaskConfigOf(definitions);
   const extractionSchemas = loadExtractionSchemaConfig(config.PB_CONFIG_DIR);
   suggestionSchemasOf(extractionSchemas);
+  const templates = loadReportTemplates(config.PB_CONFIG_DIR);
   return {
     config,
     db,
@@ -450,7 +469,8 @@ export async function buildRuntime(
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
     pacing: await loadPacingConfigOnRecord(config.PB_CONFIG_DIR, db, logger),
-    reportTemplates: loadReportTemplates(config.PB_CONFIG_DIR),
+    reportTemplates: templates,
+    clientReports: loadClientReports(config.PB_CONFIG_DIR, templates),
     packageFileRenderer: loadPackageFileRenderer(config.PB_CONFIG_DIR, definitions),
     weeklyFileRenderer: loadWeeklyFileRenderer(config.PB_CONFIG_DIR, definitions),
     truths,

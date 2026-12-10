@@ -1,7 +1,8 @@
 import { dateWords } from '@pb/calc';
 import { NoteRefusedError } from './content.js';
-import type { NoteCitation, PackageNoteCiter } from './content.js';
+import type { ContentFile, NoteCitation, PackageNoteCiter } from './content.js';
 import { packageFileFormats } from './render.js';
+import type { ContentFiles } from './render.js';
 import type { ReportTemplateFile } from './template.js';
 import type { WeeklyNoteCode, WeeklyNotes } from './weekly.js';
 import { weeklyTemplatesOf } from './weekly-file.js';
@@ -24,21 +25,26 @@ export interface NoteUse {
 export type LibraryCiter = (code: string, day: string, use: NoteUse) => NoteCitation;
 
 /**
- * A package's use: a client package of its basis, in the formats of every file it becomes. A
- * package's content cites a note once for all its files (decision 0031, Group E, decision 2).
+ * A package's use: a client package of its basis, in the formats of every file it becomes: the
+ * files its client's spec gives it, as generation records them (S25 decision 7), or, for a
+ * content stored before version 4, those it names. A package's content cites a note once for
+ * all its files (decision 0031, Group E, decision 2).
  */
 export function packageNoteUse(
   templates: ReportTemplateFile,
   basis: 'gross' | 'net' | null,
+  files: ContentFiles,
 ): NoteUse {
-  return { report: 'package', basis, formats: packageFileFormats(templates, basis) };
+  return { report: 'package', basis, formats: packageFileFormats(templates, files, basis) };
 }
 
 /**
- * The notes of a stored content as an approval reads them: on content version 3 each with the
- * version of the library it was cited at; on version 2 with its sentence alone; none on version 1.
+ * The notes of a stored content as an approval reads them: on content version 3 and later each
+ * with the version of the library it was cited at; on version 2 with its sentence alone; none
+ * on version 1. With them, what names the files the content becomes, whose formats the notes
+ * were cited for: none for a package with no content.
  */
-export interface CitedNotes {
+export interface CitedNotes extends ContentFiles {
   periodEnd: string;
   notes?: readonly { code: string; version?: number | undefined; text: string }[] | undefined;
 }
@@ -57,7 +63,7 @@ export function confirmPackageNotes(
   templates: ReportTemplateFile,
   basis: 'gross' | 'net' | null,
 ): void {
-  const use = packageNoteUse(templates, basis);
+  const use = packageNoteUse(templates, basis, content);
   const day = dateWords(content.periodEnd);
   const again = 'Send the package back and generate it again to cite it.';
   const refused: string[] = [];
@@ -76,13 +82,17 @@ export function confirmPackageNotes(
   if (refused.length > 0) throw new NoteRefusedError(refused);
 }
 
-/** The library as a package's generation reads it (ContentSettings.notes). */
+/**
+ * The library as a package's generation reads it (ContentSettings.notes): for the use of the
+ * files the package becomes (`packageFilesFor`), which the content records beside its notes.
+ */
 export function packageNoteCiter(
   cite: LibraryCiter,
   templates: ReportTemplateFile,
   basis: 'gross' | 'net' | null,
+  files: readonly ContentFile[],
 ): PackageNoteCiter {
-  const use = packageNoteUse(templates, basis);
+  const use = packageNoteUse(templates, basis, { files });
   return (code, day) => cite(code, day, use);
 }
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { reportPackageBasis } from './reporting.js';
+import { realizationOutlookCode } from './schemas.js';
 
 /*
  * config/report_templates.json (docs/04 M12 and M14, decision 0031 D6 and D29): the templates
@@ -101,6 +102,20 @@ export const reportTemplate = z
     title: label,
     bases: z.array(reportPackageBasis).min(1),
     sheets: z.array(reportTemplateSheet).min(1),
+    /**
+     * The elements of a package a person may override in this template's file, by kind, each
+     * with the closed list of values it takes (decision 0031 D23): the realization of a
+     * position, one of the outlooks, each once. A template that marks none has no key.
+     */
+    overrides: z
+      .object({
+        realization: z
+          .array(realizationOutlookCode)
+          .min(1)
+          .refine((values) => new Set(values).size === values.length, 'each value once'),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type ReportTemplate = z.infer<typeof reportTemplate>;

@@ -15,12 +15,14 @@ import {
   PKG_PERIOD,
 } from '../../../test/fixtures-packages.js';
 import {
+  describeOverrideError,
   describePackageError,
   PACKAGE_KEYS,
   PACKAGE_READS,
   reportPackageQuery,
   reportPackagesQuery,
   usePackageCommand,
+  usePackageOverride,
   useStartPackage,
 } from './api.js';
 
@@ -192,6 +194,49 @@ describe('reporting package writes', () => {
   });
 });
 
+describe('the override of a box of a package (decision 0031, S24)', () => {
+  beforeEach(() => setCredential('ir.one'));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearCredential();
+  });
+
+  it('sets with PUT and withdraws with DELETE at the element, under the row version shown, and keeps the answer', async () => {
+    const answer = generatedDetailFixture();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() => Promise.resolve(json(200, answer)));
+    const { result, client, keys } = harness(() => usePackageOverride());
+    const at = { id: PKG_ID.failed, elementId: 'realization:INV-0001' };
+    result.current.mutate({
+      ...at,
+      rowVersion: 3,
+      move: { command: 'set', value: 'full', reason: 'Sale agreed' },
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    result.current.mutate({
+      ...at,
+      rowVersion: 4,
+      move: { command: 'withdraw', reason: 'Fell through' },
+    });
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    const sent = fetchSpy.mock.calls.map(([url, init]) => [
+      url,
+      init?.method,
+      init?.body,
+      new Headers(init?.headers).get('if-match'),
+    ]);
+    const path = `/api/v1/report-packages/${PKG_ID.failed}/overrides/realization%3AINV-0001`;
+    expect(sent).toEqual([
+      [path, 'PUT', JSON.stringify({ value: 'full', reason: 'Sale agreed' }), '"3"'],
+      [path, 'DELETE', JSON.stringify({ reason: 'Fell through' }), '"4"'],
+    ]);
+    expect(client.getQueryData(['report-package', PKG_ID.failed])).toEqual(answer);
+    for (const key of ['report-packages', 'report-package', 'audit'])
+      expect(keys()).toContain(JSON.stringify([key]));
+  });
+});
+
 describe('a refused package command in words', () => {
   const refusal = (status: number, detail: string, code = 'workflow-precondition'): ApiError =>
     new ApiError({
@@ -234,5 +279,34 @@ describe('a refused package command in words', () => {
       ),
     ).toBe('Not allowed from the current state. Submit is not allowed from Released');
     expect(describePackageError(new Error('Failed to fetch'))).toBe('Failed to fetch');
+  });
+
+  it('says of a refused override whether the box already had one or had none, and words the rest as a command', () => {
+    const conflict = (detail: string): ApiError => refusal(409, detail, 'workflow-transition');
+    expect(
+      describeOverrideError(conflict('report_override: set is not allowed from Set'), 'set'),
+    ).toBe(
+      'This box already has an override in force, so nothing was done. Withdraw it first to set another.',
+    );
+    expect(
+      describeOverrideError(
+        conflict('report_override: withdraw is not allowed from NotSet'),
+        'withdraw',
+      ),
+    ).toBe('This box has no override in force, so nothing was withdrawn.');
+    expect(
+      describeOverrideError(
+        refusal(
+          422,
+          'report_override: an override is set or withdrawn only while the package is Draft or QA failed',
+        ),
+        'set',
+      ),
+    ).toBe(
+      'Blocked by a rule. An override is set or withdrawn only while the package is Draft or QA failed',
+    );
+    expect(describeOverrideError(new ApiError(STALE), 'withdraw')).toBe(
+      describePackageError(new ApiError(STALE)),
+    );
   });
 });

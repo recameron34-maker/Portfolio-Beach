@@ -5,6 +5,7 @@ import {
   canonicalJson,
   disclosureLibrary,
   investmentPage,
+  isPackageRun,
   problemDetails,
   reportPackageDetail,
   reportPackageList,
@@ -232,11 +233,18 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     expect(content.clientLines.length).toBeGreaterThan(0);
     expect(content.clientLines.every((c) => c.clientRef === clientA)).toBe(true);
 
-    // The content is version 3 (decision 0031, D5 and D7, and Group E): it names its client and
-    // every line as the record names them today, and carries the code, version and sentence of
-    // each note it cites as the disclosure library holds it, so a file reads nothing live.
-    expect(content.contentVersion).toBe(3);
-    // The template its file is made from, chosen at generation (D6): the gross workbook.
+    // The content is version 4 (decision 0031, D5 and D7, Group E and S24): it names its client and
+    // every line as the record names them today, carries the code, version and sentence of each
+    // note it cites as the disclosure library holds it, and records each line's realization as
+    // generation found it, so a file reads nothing live.
+    expect(content.contentVersion).toBe(4);
+    // The files it becomes, chosen at generation by its client's spec (S25): the default's for a
+    // gross package, each at the version that serves it, the first named as its template (D6).
+    expect(content.files).toEqual([
+      { code: 'client_quarterly_workbook', version: 1 },
+      { code: 'vehicle_quarterly_document', version: 1 },
+      { code: 'client_summary_deck', version: 2 },
+    ]);
     expect(content.template).toEqual({ code: 'client_quarterly_workbook', version: 1 });
     expect(content.names?.client).toBe(h.dataset.clients.find((c) => c.id === clientA)?.name);
     expect(Object.keys(content.names?.lines ?? {}).sort()).toEqual(
@@ -380,7 +388,7 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     expect(d.releasedBy?.id).toBe(h.dataset.users.find((u) => u.externalId === 'ops.one')?.id);
     // The override, the submission, the approval and the release are in the audit trail: the
     // change log lists generation runs only, and this package was generated once.
-    expect(d.changeLog.map((run) => run.runNo)).toEqual([1]);
+    expect(d.changeLog.filter(isPackageRun).map((run) => run.runNo)).toEqual([1]);
 
     // Released is the end: nothing moves it, and the database refuses a change outright.
     for (const body of [{ command: 'regenerate' }, { command: 'submit' }, { command: 'release' }])
@@ -534,7 +542,7 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     const preparer = externalIdOf(again.preparedBy.id);
     const runNo = again.qa.runNo ?? 0;
     const before = again.changeLog;
-    expect(before.map((run) => run.runNo)).toEqual([runNo]);
+    expect(before.filter(isPackageRun).map((run) => run.runNo)).toEqual([runNo]);
     again = await stepped(preparer, again, { command: 'regenerate' }, 2);
     expect(again.qa.runNo).toBe(runNo + 1);
     expect(again.state).toBe('QAFailed');

@@ -322,7 +322,7 @@ describe('moving a package through the gate', () => {
     await userEvent.click(button('Generate'));
     expect(
       await within(status()).findByText(
-        'Client Alpha Pension, Q2 2025, gross, version 1 is now QA failed: 1 of 26 checks failed in run 1 (audited)',
+        'Client Alpha Pension, Q2 2025, gross, version 1 is now QA failed: 1 of 27 checks failed in run 1 (audited)',
       ),
     ).toHaveClass('pb-notice-good');
     expect(sentCommands()).toEqual([
@@ -617,7 +617,7 @@ describe('explaining a tie-out before a regeneration', () => {
       await waitFor(() => expect(send).toBeEnabled());
       world.detail = explained;
       await userEvent.click(send);
-      await within(status()).findByText(/is now QA failed: 1 of 28 checks failed in run 1/);
+      await within(status()).findByText(/is now QA failed: 1 of 29 checks failed in run 1/);
       expect(sentCommands()).toEqual([
         {
           body: {

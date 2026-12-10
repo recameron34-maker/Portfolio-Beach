@@ -8,7 +8,10 @@ import type { AdapterSet, Principal } from '@pb/adapters';
 import { isQuarterEnd } from '@pb/calc';
 import { canonicalJson, reportPackageContent, reportPackageFile } from '@pb/contracts';
 import type {
+  ClientReports,
   QaFindingRow,
+  ReportOverrideSetBody,
+  ReportOverrideWithdrawBody,
   ReportPackageCommandBody,
   ReportFileRefusal,
   ReportPackageContent,
@@ -16,9 +19,11 @@ import type {
   ReportPackageDetail,
   ReportPackageFile,
   ReportPackageList,
+  ReportPackageLogEntry,
+  ReportPackageOverride,
+  ReportPackagePlannedFile,
   ReportPackageReviewCopy,
   ReportPackageRow,
-  ReportPackageRun,
   ReportPackageSendBack,
   ReportPackageState,
   ReportTemplates,
@@ -30,9 +35,13 @@ import {
   buildPackageContent,
   fileLockOf,
   fileRefusalOf,
+  overrideMarksOf,
+  packageFilesAhead,
+  packageFilesFor,
   packageNoteCiter,
   packagePositionCount,
   plannedPackageFiles,
+  qaOverridesOf,
   qaPassed,
   reviewLockOf,
   runReportQa,
@@ -47,10 +56,14 @@ import type {
 import {
   REVIEW_COPY_REFUSAL,
   attempt,
+  overrideCommandRecord,
+  overrideElementOf,
   packageCommandRecord,
   packageHasReviewCopies,
+  packagePlansFiles,
   packagePositionsRefusal,
   packageStepIsInvestorRelations,
+  reportOverrideMachine,
   reportingPackageMachine,
 } from '@pb/workflows';
 import type { PackagePositionCounts } from '@pb/workflows';
@@ -60,6 +73,7 @@ import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
 import {
   ADAPTERS,
+  CLIENT_REPORTS,
   DEFINITIONS,
   LOGGER,
   PACKAGE_FILE_RENDERER,
@@ -69,6 +83,7 @@ import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditEntry } from '../db/db.service.js';
 import { confirmCitedNotes, libraryCiter, noteRefusalProblem } from '../disclosures/library.js';
+import { outlookCodeOf } from '../monitoring/settings.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 
 /*
@@ -97,6 +112,7 @@ import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 const pkg = schema.reportingPackage;
 const finding = schema.qaResult;
 const file = schema.reportFile;
+const override = schema.reportOverride;
 const preparer = alias(schema.appUser, 'pkg_preparer');
 const reviewer = alias(schema.appUser, 'pkg_reviewer');
 const releaser = alias(schema.appUser, 'pkg_releaser');
@@ -153,7 +169,23 @@ const storedRun = z.object({
   failed: z.number().int(),
 });
 type StoredRun = z.infer<typeof storedRun>;
-const storedChangeLog = z.array(storedRun);
+/**
+ * An override set or withdrawn as the change log holds it beside the runs (docs/18 section 19):
+ * the person by user id, the element and the value. Its reason is on rpt.override.
+ */
+const storedOverrideEntry = z.object({
+  at: z.string(),
+  by: z.string().uuid(),
+  override: z.enum(['set', 'withdraw']),
+  elementId: z.string(),
+  value: z.string(),
+});
+const storedChangeLog = z.array(z.union([storedRun, storedOverrideEntry]));
+
+/** A move on the override of one element of a package: set with a value, or withdrawn; each with a reason. */
+export type OverrideMove =
+  | ({ command: 'set' } & ReportOverrideSetBody)
+  | ({ command: 'withdraw' } & ReportOverrideWithdrawBody);
 
 /**
  * One send back as rpt.package.send_backs holds it (migration 0032): the person is the user id,
@@ -178,6 +210,7 @@ export class PackagesService {
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
     @Inject(REPORT_TEMPLATES) private readonly templates: ReportTemplates,
+    @Inject(CLIENT_REPORTS) private readonly clientReports: ClientReports,
     @Inject(PACKAGE_FILE_RENDERER) private readonly renderFiles: PackageFilesRenderer,
     @Inject(LOGGER) private readonly logger: Logger,
   ) {}
@@ -450,15 +483,16 @@ export class PackagesService {
         ...(body.command === 'overrideQa' || body.command === 'sendBack'
           ? { reason: body.reason }
           : {}),
-        // Who prepared the package: whoever started it, everyone who ran a generation and
-        // whoever submitted it. The machine refuses each of them where the table says (SEC-5.6).
+        // Who prepared the package: whoever started it, everyone who ran a generation or set or
+        // withdrew an override, and whoever submitted it. The machine refuses each of them where
+        // the table says (SEC-5.6), and an override newer than the latest run where it says.
         // A generation also gives the counts, and is refused unless they are equal (decision
         // 0031 S11): a preparer outside a wall reads fewer positions than are on record.
         record: {
           ...packageCommandRecord(
             {
               preparedBy: locked.preparedBy,
-              runs: storedChangeLog.parse(locked.changeLog),
+              changeLog: storedChangeLog.parse(locked.changeLog),
               submittedBy: locked.submittedBy,
             },
             generation?.book.counts,
@@ -557,7 +591,8 @@ export class PackagesService {
         // Back to Draft (D18): the submitter, the reviewer, the approval time and the content
         // hash are cleared and the history keeps the row as it stood. A file kept at the
         // approval stays as a record that is no longer listed or served (migration 0032). The
-        // change log keeps generation runs alone, so the sender is never counted a preparer.
+        // change log keeps runs and overrides, never a send back, so the sender is never counted
+        // a preparer.
         await this.claim(tx, locked, {
           state: result.to,
           submittedBy: null,
@@ -605,6 +640,113 @@ export class PackagesService {
         entityId: id,
         details: { state: { before: from, after: result.to } },
       });
+      return this.loadDetail(tx, id);
+    });
+  }
+
+  /**
+   * Sets or withdraws the override of one element of a package (docs/18 section 19, decision
+   * 0031 D23): investor relations entitled to the client, with a reason, while the package is
+   * Draft or QA failed. A setting names a position of the package's latest content, a kind a
+   * template of its files marks and a value of that kind's closed list, each refused at once in
+   * words (422). One live override per element: another is 409, as is a withdrawal where none is
+   * live, and a new override after a withdrawal is a new row. The change log names the person,
+   * the element and the value: that person prepared the package (SEC-5.6), and the latest
+   * generation is out of date until the next (section 5). Audited with the reason; the telemetry
+   * counts it by kind alone.
+   */
+  async override(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    elementId: string,
+    move: OverrideMove,
+    ifMatch: readonly number[] | undefined,
+  ): Promise<ReportPackageDetail> {
+    requireUuid(id, NOT_FOUND);
+    return this.db.run(principal, requestId, async (tx, audit) => {
+      const locked = (await tx.select().from(pkg).where(eq(pkg.id, id)).for('update'))[0];
+      // Every move is investor relations' own, so a package of a client the caller is not
+      // entitled to is not found, whatever other role reads it (SEC-5.2).
+      if (locked === undefined || !principal.clientIds.includes(locked.clientId))
+        throw new ProblemError(404, 'not-found', NOT_FOUND);
+      requireFreshRow(ifMatch, locked.rowVersion, 'reporting_package');
+      const live = (
+        await tx
+          .select()
+          .from(override)
+          .where(
+            and(
+              eq(override.packageId, id),
+              eq(override.elementId, elementId),
+              isNull(override.withdrawnAt),
+            ),
+          )
+      )[0];
+      const content = locked.content === null ? null : reportPackageContent.parse(locked.content);
+      const result = attempt(
+        reportOverrideMachine,
+        live === undefined ? 'NotSet' : 'Set',
+        move.command,
+        {
+          actorId: principal.userId,
+          actorRoles: principal.roles,
+          reason: move.reason,
+          record: {
+            ...overrideCommandRecord({
+              packageState: locked.state,
+              elementId,
+              positions: content?.lines.map((line) => line.ref) ?? null,
+              marks: content === null ? {} : overrideMarksOf(content, this.templates),
+              value: move.command === 'set' ? move.value : null,
+            }),
+          },
+        },
+      );
+      if (!result.ok) throw workflowProblem(result);
+      const value = move.command === 'set' ? move.value : live?.value;
+      if (value === undefined) throw new Error('a withdrawal passed the machine with none live');
+
+      const now = new Date(this.adapters.clock.now());
+      if (live === undefined)
+        await tx.insert(override).values({
+          packageId: id,
+          elementId,
+          value,
+          reason: move.reason,
+          setBy: principal.userId,
+          setAt: now,
+        });
+      else
+        await tx
+          .update(override)
+          .set({ withdrawnBy: principal.userId, withdrawnAt: now, withdrawReason: move.reason })
+          .where(eq(override.id, live.id));
+      await this.claim(tx, locked, {
+        changeLog: [
+          ...storedChangeLog.parse(locked.changeLog),
+          { at: now.toISOString(), by: principal.userId, override: move.command, elementId, value },
+        ],
+      });
+      await audit({
+        action: `report_package.override_${move.command}`,
+        entity: ENTITY,
+        entityId: id,
+        reason: move.reason,
+        details: {
+          elementId,
+          value:
+            live === undefined ? { before: null, after: value } : { before: value, after: null },
+        },
+      });
+      // A count by kind: no package, no position, no value and no reason (SEC-11.4).
+      this.logger.info(
+        {
+          event: `report_package.override_${move.command}`,
+          kind: overrideElementOf(elementId)?.kind,
+        },
+        'report override',
+      );
       return this.loadDetail(tx, id);
     });
   }
@@ -779,6 +921,20 @@ export class PackagesService {
   }
 
   /**
+   * The files a package will become at its approval, named from its latest content while it is
+   * generated and not yet approved (S25 decision 8), as the static preview names them: none in
+   * Draft, none from Approved on, and none for a content that can have no file, whose detail
+   * says why.
+   */
+  private plannedFilesOf(
+    record: PackageRecord,
+    content: ReportPackageContent | null,
+  ): ReportPackagePlannedFile[] {
+    if (content === null || !packagePlansFiles(record.state)) return [];
+    return packageFilesAhead(content, this.templates);
+  }
+
+  /**
    * Why a package has no file, or null when it has one or may still get one. Before approval
    * the reason is what the content and the templates tell without a render. After it, with no
    * file kept, the renderer is asked again with the approval's own lock, so the size is told
@@ -815,7 +971,8 @@ export class PackagesService {
 
   /**
    * The book of a generation as the preparer reads it: the client's share of each vehicle it is
-   * committed to and the positions of those vehicles, under the preparer's row-level security,
+   * committed to and the positions of those vehicles, each with its realization outlook on
+   * record (decision 0031, S24), under the preparer's row-level security,
    * so a position behind a wall the preparer is not on is not read. Beside it, in the same
    * transaction, the count on record (pb.client_position_counts, which counts every position by
    * the snapshot's rule and answers nothing but the number) and the count of this read by the
@@ -839,6 +996,25 @@ export class PackagesService {
             locked.asOf,
             inArray(schema.investment.vehicleId, vehicleIds),
           );
+    // The outlook on record of each position, read under the preparer's rights as the rest of
+    // the record is (none on record is none): it shows in the position's line unless an override
+    // is in force (decision 0031, S24 decisions 1 and 3).
+    const outlook = schema.realizationOutlook;
+    const outlooks = new Map(
+      loaded.length === 0
+        ? []
+        : (
+            await tx
+              .select({ investmentId: outlook.investmentId, outlook: outlook.outlook })
+              .from(outlook)
+              .where(
+                inArray(
+                  outlook.investmentId,
+                  loaded.map((p) => p.row.id),
+                ),
+              )
+          ).map((r) => [r.investmentId, outlookCodeOf(r.outlook)] as const),
+    );
     const book = {
       periodEnd: locked.periodEnd,
       commitments: commitments.map((c) => ({
@@ -855,6 +1031,7 @@ export class PackagesService {
         exitDate: p.row.exitDate,
         valuations: p.valuations,
         flows: p.flows.map((f) => ({ date: f.flowDate, flowType: f.flowType, amount: f.amount })),
+        outlook: outlooks.get(p.row.id) ?? null,
       })),
     };
     const onRecord = await tx.execute<{ n: number | null }>(
@@ -893,8 +1070,6 @@ export class PackagesService {
       this.definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',
     );
-    // The disclosure library, cited at the period end for this package's basis and files.
-    const notes = packageNoteCiter(await libraryCiter(tx), this.templates, locked.basis);
     const kept = { ...(locked.tieOutExplanations as Record<string, string>), ...explanations };
 
     // The client's name as the record holds it today: the content keeps it from here on.
@@ -905,6 +1080,20 @@ export class PackagesService {
         .where(eq(schema.client.id, locked.clientId))
     )[0];
     if (client === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+    // The files the package becomes, by its client's spec at its name (decision 0031 D24, S25
+    // decision 7), each at the version that serves the basis now; the content records them and
+    // the approval makes exactly those. The disclosure library is cited at the period end for
+    // the package's basis and those files' formats.
+    const files = packageFilesFor(this.clientReports, this.templates, client.name, locked.basis);
+    const notes = packageNoteCiter(await libraryCiter(tx), this.templates, locked.basis, files);
+
+    // The overrides in force on the package: each shows in its line from this generation on
+    // (decision 0031, S24 decision 3).
+    const live = await tx
+      .select({ elementId: override.elementId, value: override.value })
+      .from(override)
+      .where(and(eq(override.packageId, locked.id), isNull(override.withdrawnAt)))
+      .orderBy(asc(override.setAt));
 
     // Every package released to this client on this basis: the tie-out reads the last one before
     // this quarter, and snapshotRequestOf picks it.
@@ -945,7 +1134,7 @@ export class PackagesService {
         moversCount,
         toleranceDays,
       },
-      { notes, templates: this.templates },
+      { notes, files, overrides: live },
     );
     // An explanation is for a position of this package. One for any other number is refused
     // before anything is written, so nothing is kept for a position the package does not hold.
@@ -954,7 +1143,12 @@ export class PackagesService {
       throw new ProblemError(400, 'validation', 'Invalid body', [
         { path: 'explanations', message: EXPLANATION_NOT_HELD },
       ]);
-    const findings = runReportQa(snapshot, { toleranceUsd: tolerance, moversCount });
+    const before = reportPackageContent.safeParse(locked.content);
+    const findings = runReportQa(
+      snapshot,
+      { toleranceUsd: tolerance, moversCount },
+      qaOverridesOf(live, snapshot, this.templates, before.success ? before.data : null),
+    );
     const passed = qaPassed(findings);
     const failed = findings.filter((f) => !f.passed).length;
     const runNo = ((await this.latestRun(tx, locked.id)) ?? 0) + 1;
@@ -1160,25 +1354,56 @@ export class PackagesService {
       tieOutExplanations: record.tieOutExplanations as Record<string, string>,
       changeLog: await this.changeLogOf(tx, record),
       sendBacks: await this.sendBacksOf(tx, record),
+      overrides: await this.overridesOf(tx, record.id),
       files,
       fileRefusal: this.fileRefusalFor(record, content, files),
       reviewCopies: this.reviewCopiesOf(record, content),
+      plannedFiles: this.plannedFilesOf(record, content),
     };
   }
 
   /**
-   * The generation runs of a package in run order, each by a person: the column holds user ids
-   * and a page shows names, so the names are read here, once for every run.
+   * The change log of a package in the order it was written (its runs in run order, and each
+   * override set or withdrawn between them), each by a person: the column holds user ids and a
+   * page shows names, so the names are read here, once for every entry.
    */
-  private async changeLogOf(tx: Tx, record: PackageRecord): Promise<ReportPackageRun[]> {
-    const runs = storedChangeLog.parse(record.changeLog).sort((a, b) => a.runNo - b.runNo);
+  private async changeLogOf(tx: Tx, record: PackageRecord): Promise<ReportPackageLogEntry[]> {
+    const log = storedChangeLog.parse(record.changeLog);
     const nameOf = await this.namesOf(
       tx,
-      runs.map((r) => r.by),
+      log.map((entry) => entry.by),
     );
-    return runs.map(({ by, ...counts }) => ({
-      ...counts,
-      by: { id: by, name: nameOf.get(by) ?? '' },
+    return log.map((entry) => ({
+      ...entry,
+      by: { id: entry.by, name: nameOf.get(entry.by) ?? '' },
+    }));
+  }
+
+  /**
+   * The overrides of a package, live and withdrawn, in the order they were set, each person by
+   * name. The reasons are for everyone who reads the package, as a send back's.
+   */
+  private async overridesOf(tx: Tx, packageId: string): Promise<ReportPackageOverride[]> {
+    const rows = await tx
+      .select()
+      .from(override)
+      .where(eq(override.packageId, packageId))
+      .orderBy(asc(override.setAt), asc(override.createdAt), asc(override.id));
+    const nameOf = await this.namesOf(
+      tx,
+      rows.flatMap((r) => [r.setBy, ...(r.withdrawnBy === null ? [] : [r.withdrawnBy])]),
+    );
+    const named = (id: string) => ({ id, name: nameOf.get(id) ?? '' });
+    return rows.map((r) => ({
+      elementId: r.elementId,
+      value: r.value,
+      reason: r.reason,
+      setBy: named(r.setBy),
+      setAt: r.setAt.toISOString(),
+      withdrawn:
+        r.withdrawnBy === null || r.withdrawnAt === null || r.withdrawReason === null
+          ? null
+          : { by: named(r.withdrawnBy), at: r.withdrawnAt.toISOString(), reason: r.withdrawReason },
     }));
   }
 

@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { TEMPLATE_STYLES, TEMPLATE_TOKENS, lintTemplates, templateKey } from './template.js';
+import {
+  TEMPLATE_STYLES,
+  TEMPLATE_TOKENS,
+  lintTemplates,
+  templateContentVersion,
+  templateKey,
+} from './template.js';
 import type { ReportTemplate, ReportTemplateFile, TemplateBlock } from './template.js';
 
 /*
@@ -67,6 +73,7 @@ const ON_RECORD: Readonly<Record<string, string>> = {
   'client_summary_deck.v1': '1de5eec78be305f567e88d184c5c9df808d8f6c0ce31eaf219a1e3ad8059b1ad',
   'weekly_workbook.v2': 'fbd357bd1f9c4e4eb36e18c146f0927d6a67a6248234e4395534f358b5dbc3fc',
   'weekly_pdf.v2': 'd9be72f382524c7a453d74b4d26f64ffcb5a721b32970b3ad699ce88d4a4d4a4',
+  'client_summary_deck.v2': 'b0079d33fcca1fffa95012e50b8be8b06a6735c0c58327dbf06b6bd3655fbf7b',
 };
 
 describe('lintTemplates', () => {
@@ -507,6 +514,62 @@ describe('lintTemplates, a deck', () => {
     expect(deck([{ ...BARS, bar: { label: 'The share. Of what', token: 'line.endNav' } }])).toEqual(
       ['sample_workbook v1, sheet Cover, block 1, bar: the label holds the end of a sentence'],
     );
+  });
+});
+
+describe('lintTemplates, the realization of a line (S24)', () => {
+  const BOXED: TemplateBlock = {
+    kind: 'table',
+    columns: [
+      { label: 'Investment number', token: 'line.ref', style: 'text' },
+      { label: 'Realization', token: 'line.realization', style: 'text' },
+    ],
+  };
+  const MARKS = { overrides: { realization: ['none', 'partial', 'full'] } } as const;
+  const shippedDeck = (version: number): ReportTemplate =>
+    shipped().templates.find((t) => t.code === 'client_summary_deck' && t.version === version)!;
+  const slideOf = (columnWidths: number[], over: Partial<ReportTemplate> = {}) => {
+    const deck = shippedDeck(1);
+    return lint([], {
+      format: 'pptx',
+      slide: deck.slide,
+      font: deck.font,
+      colors: deck.colors,
+      sheets: [{ name: 'Cover', columnWidths, blocks: [BOXED] }],
+      ...over,
+    });
+  };
+
+  it('holds the box of a deck to the longest of its words, so a realization is never cut', () => {
+    // A box of 14 characters holds the 13 of "None expected" between its insets; of 13, only 11.
+    expect(slideOf([17, 14])).toEqual([]);
+    expect(slideOf([17, 13])).toEqual([
+      'sample_workbook v1, sheet Cover, block 1, column 2: the box is narrower than the longest of its words',
+    ]);
+    // A workbook prints the words in a cell of its own, and draws no box.
+    expect(lint([BOXED])).toEqual([]);
+  });
+
+  it('a template that marks an element prints it: an override changes what its file shows', () => {
+    expect(slideOf([17, 14], MARKS)).toEqual([]);
+    expect(lint([BOXED], MARKS)).toEqual([]);
+    expect(lint([TABLE], MARKS)).toEqual([
+      'sample_workbook v1: it marks the realization, which none of its tables prints',
+    ]);
+  });
+
+  it('a template that prints the realization is made of content of version 4 or later, and one that does not of any', () => {
+    expect(templateContentVersion(shippedDeck(1))).toBe(1);
+    expect(templateContentVersion(shippedDeck(2))).toBe(4);
+    expect(templateContentVersion(template([BOXED]))).toBe(4);
+    expect(templateContentVersion(template([TABLE]))).toBe(1);
+    // Only the deck of version 2 marks the realization, from its closed list.
+    expect(
+      shipped()
+        .templates.filter((t) => t.overrides !== undefined)
+        .map(templateKey),
+    ).toEqual(['client_summary_deck.v2']);
+    expect(shippedDeck(2).overrides).toEqual(MARKS.overrides);
   });
 });
 

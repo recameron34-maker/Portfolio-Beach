@@ -36,6 +36,7 @@ import {
   PACKAGE_FILE_RENDERER,
   WEEKLY_FILE_RENDERER,
   REPORT_TEMPLATES,
+  CLIENT_REPORTS,
 } from './common/tokens.js';
 import type { Runtime } from './composition.js';
 import { DataController } from './data/data.controller.js';
@@ -146,6 +147,7 @@ export class AppModule implements NestModule {
         { provide: DILIGENCE_TEMPLATES, useValue: runtime.diligenceTemplates },
         { provide: PACING_CONFIG, useValue: runtime.pacing },
         { provide: REPORT_TEMPLATES, useValue: runtime.reportTemplates },
+        { provide: CLIENT_REPORTS, useValue: runtime.clientReports },
         { provide: PACKAGE_FILE_RENDERER, useValue: runtime.packageFileRenderer },
         { provide: WEEKLY_FILE_RENDERER, useValue: runtime.weeklyFileRenderer },
         { provide: EXTRACTION_SCHEMAS, useValue: runtime.extractionSchemas },

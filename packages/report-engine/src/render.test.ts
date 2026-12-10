@@ -5,22 +5,30 @@ import { readLayout, readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
 import type { FileLock, KeptLock } from './bind.js';
+import type { ClientReportSpecs } from './content.js';
 import { parseBrandColors } from './deck-page.js';
 import {
   CHANGED_CONTENT,
   CHANGED_LOCK,
   FIXED_CONTENT,
   FIXED_LOCK,
+  REALIZED_CONTENT,
 } from './fixtures/package-content.js';
 import { workbookGeometry } from './geometry.js';
 import {
   XLSX_MEDIA_TYPE,
   fileLockOf,
   fileRefusalOf,
+  overrideMarksOf,
   packageFileRenderer,
+  packageFilesAhead,
+  packageFilesFor,
   packageFilesRenderer,
   parseFileMaxBytes,
+  plannedPackageFiles,
+  qaOverridesOf,
   renderSettingsOf,
+  reviewLockOf,
 } from './render.js';
 import type { PackageFileRenderer, RenderedFile, StoredContent } from './render.js';
 import type { ReportTemplateFile } from './template.js';
@@ -108,7 +116,7 @@ describe('the file of a package', () => {
     expect(two.length).toBeGreaterThan(1);
     expect(two).toEqual(listed(FIXED_CONTENT));
     // A version this engine never wrote is not read.
-    expect(refusal({ ...FIXED_CONTENT, contentVersion: 4 })).toBe('content_before_files');
+    expect(refusal({ ...FIXED_CONTENT, contentVersion: 5 })).toBe('content_before_files');
   });
 
   it('geometry snapshot: the layout read back equals the snapshot of version 1', async () => {
@@ -335,5 +343,267 @@ describe('workbookGeometry', () => {
     };
     const layout = await readLayout(file().bytes, read);
     expect(() => workbookGeometry(layout, offStyle)).toThrow(/Client share!D2/);
+  });
+});
+
+describe('content stored before version 4 (decision 0031, S24 decision 6)', () => {
+  /** A content of version 3 as version 2 stored it: no note names the version of its library. */
+  const versionTwo = (content: StoredContent): StoredContent => ({
+    ...content,
+    contentVersion: 2,
+    notes: (content.notes ?? []).map(({ code, text }) => ({ code, text })),
+  });
+  const renderAll = packageFilesRenderer({ maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND });
+  const made = (content: StoredContent, lock: FileLock) => {
+    const files = renderAll(content, TEMPLATES, lock);
+    if ('refused' in files) throw new Error(`refused: ${files.refused}`);
+    return files.map((f) => [f.code, f.templateVersion, f.vehicleRef, f.fileName, sha256(f.bytes)]);
+  };
+  /** Each file these contents became before version 4: its template and version, its vehicle, its name and its hash. */
+  const BEFORE = {
+    fixed: [
+      [
+        'client_quarterly_workbook',
+        1,
+        null,
+        '2025-q2-gross-v1.xlsx',
+        'd53c92cb8b8e1e9f2ec01b4107340375470db200c5410ba711a976ac0d06e35a',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '1',
+        '2025-q2-gross-v1-vehicle-1.docx',
+        'f77f79b6dfe95f4f033f60f89adcb10cfa3a75f17e379727f96e8471a6b747d0',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '2',
+        '2025-q2-gross-v1-vehicle-2.docx',
+        '4c543931d30176cbcd1336bfdcec25ac62d12930d2685fa828282cf77006f979',
+      ],
+      [
+        'client_summary_deck',
+        1,
+        null,
+        '2025-q2-gross-v1.pptx',
+        '514827fbff2ea9f3045d68740dae9a0412d0597844ff5205f5df6af8ad9f811a',
+      ],
+    ],
+    review: [
+      [
+        'client_quarterly_workbook',
+        1,
+        null,
+        '2025-q2-gross-v3-review.xlsx',
+        '3ac7ca482fdb9f607d1e06f6113e9ae40d91e709ca94e30e885ca2756d518598',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '1',
+        '2025-q2-gross-v3-vehicle-1-review.docx',
+        '383d69e5248e80a8058298d47e2f59468bcc0c8bb60e9ae4f392d8a1cc1d1d1d',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '2',
+        '2025-q2-gross-v3-vehicle-2-review.docx',
+        'ac76c9b127c676d56b03fc17327c24b7cfcf8fb4b4939c9c9ba237ff9fc7339a',
+      ],
+      [
+        'client_summary_deck',
+        1,
+        null,
+        '2025-q2-gross-v3-review.pptx',
+        'eac5da9601338cc2b65f7a8f52ff5c087af15272995e1fbe74bd5cfe9e3e937a',
+      ],
+    ],
+    changed: [
+      [
+        'client_quarterly_workbook',
+        1,
+        null,
+        '2025-q3-gross-v2.xlsx',
+        '658396fee57316aaa6351a5977e389d9a3c4a4ba512a880653e7c71e73cdf193',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '1',
+        '2025-q3-gross-v2-vehicle-1.docx',
+        'b1d67004dc370ca1752fbcfb8bd96ed8ce39ec4f054daf6641a92f6a93d66b17',
+      ],
+      [
+        'vehicle_quarterly_document',
+        1,
+        '2',
+        '2025-q3-gross-v2-vehicle-2.docx',
+        'e12d9af905402f819e26bac078f0f83ed8eb0f9c3ed7b0f20983abe89ac56ca8',
+      ],
+      [
+        'client_summary_deck',
+        1,
+        null,
+        '2025-q3-gross-v2.pptx',
+        'b0cf4d82500c315bdb77ea31cb14872ae189821e28fb5556746bd3bdd5840db0',
+      ],
+    ],
+  };
+
+  it('a content of version 2 or 3 still becomes exactly the files and bytes it became before', () => {
+    // The templates hold a later deck, which prints what only a content of version 4 holds.
+    const decks = TEMPLATES.templates.filter((t) => t.code === 'client_summary_deck');
+    expect(decks.map((t) => t.version)).toEqual([1, 2]);
+    for (const content of [FIXED_CONTENT, versionTwo(FIXED_CONTENT)]) {
+      expect(made(content, FIXED_LOCK)).toEqual(BEFORE.fixed);
+      expect(made(content, reviewLockOf(3))).toEqual(BEFORE.review);
+      // Nothing of an older content may be overridden: no file it becomes marks an element.
+      expect(overrideMarksOf(content, TEMPLATES)).toEqual({});
+    }
+    for (const content of [CHANGED_CONTENT, versionTwo(CHANGED_CONTENT)])
+      expect(made(content, CHANGED_LOCK)).toEqual(BEFORE.changed);
+  });
+});
+
+describe("the files a client's package becomes (decision 0031 D24, S25 decisions 6 and 7)", () => {
+  const SPEC = config('client_reports.json') as ClientReportSpecs;
+  const GAMMA = 'Client Gamma Insurance';
+  const ALPHA = 'Client Alpha Pension';
+  const WORKBOOK = { code: 'client_quarterly_workbook', version: 1 };
+  const DOCUMENT = { code: 'vehicle_quarterly_document', version: 1 };
+  const DECK = { code: 'client_summary_deck', version: 2 };
+  const renderAll = packageFilesRenderer({ maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND });
+  /** Each file an approval makes of a content: its template, version and vehicle, and its hash. */
+  const made = (content: StoredContent, templates: ReportTemplateFile = TEMPLATES) => {
+    const files = renderAll(content, templates, FIXED_LOCK);
+    if ('refused' in files) throw new Error(`refused: ${files.refused}`);
+    return files.map((f) => [f.code, f.templateVersion, f.vehicleRef, sha256(f.bytes)]);
+  };
+  /** The fixture of version 4 as generation records it for a client's gross package. */
+  const generated = (client: string, templates: ReportTemplateFile = TEMPLATES): StoredContent => {
+    const files = packageFilesFor(SPEC, templates, client, 'gross');
+    return { ...REALIZED_CONTENT, files, template: files[0] ?? null };
+  };
+
+  it("a client's package becomes the files its spec lists for its basis", () => {
+    // One seeded client lists the workbook and the deck; a client the spec does not name takes
+    // the default.
+    expect(packageFilesFor(SPEC, TEMPLATES, GAMMA, 'gross')).toEqual([WORKBOOK, DECK]);
+    expect(packageFilesFor(SPEC, TEMPLATES, ALPHA, 'gross')).toEqual([WORKBOOK, DOCUMENT, DECK]);
+    const every = made(generated(ALPHA));
+    expect(every.map(([code, version, vehicle]) => [code, version, vehicle])).toEqual([
+      [WORKBOOK.code, 1, null],
+      [DOCUMENT.code, 1, '1'],
+      [DOCUMENT.code, 1, '2'],
+      [DECK.code, 2, null],
+    ]);
+    // The smaller set is the same files, byte for byte, and only those.
+    expect(made(generated(GAMMA))).toEqual(every.filter(([code]) => code !== DOCUMENT.code));
+    // Before approval the package lists exactly those, and the deck still offers its overrides.
+    const planned = plannedPackageFiles(generated(GAMMA), TEMPLATES, reviewLockOf(3));
+    expect('refused' in planned ? planned : planned.map((f) => f.code)).toEqual([
+      WORKBOOK.code,
+      DECK.code,
+    ]);
+    expect(overrideMarksOf(generated(GAMMA), TEMPLATES)).toEqual({
+      realization: ['none', 'partial', 'full'],
+    });
+  });
+
+  it('a net basis still gets no file', () => {
+    for (const client of [GAMMA, ALPHA])
+      expect(packageFilesFor(SPEC, TEMPLATES, client, 'net')).toEqual([]);
+    expect(packageFilesFor(SPEC, TEMPLATES, ALPHA, null)).toEqual([]);
+    const net: StoredContent = { ...REALIZED_CONTENT, basis: 'net', files: [], template: null };
+    expect(fileRefusalOf(net, TEMPLATES)).toBe('net_basis');
+    expect(renderAll(net, TEMPLATES, FIXED_LOCK)).toEqual({ refused: 'net_basis' });
+    expect(plannedPackageFiles(net, TEMPLATES, reviewLockOf(1))).toEqual({ refused: 'net_basis' });
+    expect(overrideMarksOf(net, TEMPLATES)).toEqual({});
+    // A gross package whose spec lists no file has none either: no template is on record for it.
+    const none: StoredContent = { ...REALIZED_CONTENT, files: [], template: null };
+    expect(fileRefusalOf(none, TEMPLATES)).toBe('template_missing');
+  });
+
+  it('a template version added after generation does not change the files of a generated package', () => {
+    const content = generated(GAMMA);
+    const deck = TEMPLATES.templates.find((t) => t.code === DECK.code && t.version === 2);
+    if (deck === undefined) throw new Error('the shipped templates hold version 2 of the deck');
+    const later: ReportTemplateFile = {
+      ...TEMPLATES,
+      templates: [...TEMPLATES.templates, { ...deck, version: 3 }],
+    };
+    // A generation from here on records the new version...
+    expect(packageFilesFor(SPEC, later, GAMMA, 'gross')).toEqual([
+      WORKBOOK,
+      { ...DECK, version: 3 },
+    ]);
+    // ...and the package generated before it still becomes what it recorded, byte for byte.
+    expect(made(content, later)).toEqual(made(content));
+    // A version it recorded that has left the file is missing: no other version stands in.
+    const without = { ...TEMPLATES, templates: TEMPLATES.templates.filter((t) => t !== deck) };
+    expect(fileRefusalOf(content, without)).toBe('template_missing');
+  });
+
+  it('names before the approval the files a content becomes, as its review copies list them less their names, and none for a content that can have none (S25 decision 8)', () => {
+    expect(packageFilesAhead(generated(GAMMA), TEMPLATES)).toEqual([
+      {
+        code: WORKBOOK.code,
+        templateVersion: 1,
+        format: 'xlsx',
+        title: 'Quarterly report',
+        vehicleRef: null,
+      },
+      {
+        code: DECK.code,
+        templateVersion: 2,
+        format: 'pptx',
+        title: 'Quarterly summary',
+        vehicleRef: null,
+      },
+    ]);
+    const planned = plannedPackageFiles(generated(ALPHA), TEMPLATES, reviewLockOf(3));
+    if ('refused' in planned) throw new Error(`refused: ${planned.refused}`);
+    expect(packageFilesAhead(generated(ALPHA), TEMPLATES)).toEqual(
+      planned.map(({ fileName: _name, mediaType: _type, ...file }) => file),
+    );
+    expect(planned.map((f) => f.vehicleRef)).toEqual([null, null, '1', '2']);
+    const net: StoredContent = { ...REALIZED_CONTENT, basis: 'net', files: [], template: null };
+    expect(packageFilesAhead(net, TEMPLATES)).toEqual([]);
+    const none: StoredContent = { ...REALIZED_CONTENT, files: [], template: null };
+    expect(packageFilesAhead(none, TEMPLATES)).toEqual([]);
+  });
+
+  it('a code no version of which serves the basis is refused by name, never left out', () => {
+    const spec: ClientReportSpecs = {
+      default: { gross: [DECK.code], net: [DECK.code] },
+      clients: {},
+    };
+    expect(() => packageFilesFor(spec, TEMPLATES, GAMMA, 'net')).toThrow(
+      'no version of "client_summary_deck" serves a net package',
+    );
+  });
+});
+
+describe('qaOverridesOf, what QA-OVR-01 reads of a generation (S24, decision 2)', () => {
+  it("takes the marks of the new content's files and names a position the generation dropped by the company the content before it gave", () => {
+    const live = [{ elementId: 'realization:INV-0101', value: 'full' }];
+    const { 'INV-0101': dropped, ...kept } = REALIZED_CONTENT.names.lines;
+    const after: StoredContent = {
+      ...REALIZED_CONTENT,
+      lines: REALIZED_CONTENT.lines.slice(1),
+      names: { ...REALIZED_CONTENT.names, lines: kept },
+    };
+    const read = qaOverridesOf(live, after, TEMPLATES, REALIZED_CONTENT);
+    expect(read.live).toEqual(live);
+    expect(read.marks).toEqual({ realization: ['none', 'partial', 'full'] });
+    expect(read.companies['INV-0101']).toBe(dropped?.company);
+    expect(read.companies['INV-0104']).toBe('Pinecrest Diagnostics');
+    // Before the first generation there is no content before it: the new one names its own.
+    expect(qaOverridesOf(live, after, TEMPLATES, null).companies).not.toHaveProperty('INV-0101');
+    // Content of version 3 takes deck v1, which marks nothing.
+    expect(qaOverridesOf(live, FIXED_CONTENT, TEMPLATES, null).marks).toEqual({});
   });
 });

@@ -10,19 +10,35 @@ import { PACKAGE_POSITIONS_UNREAD, reportingPackageMachine } from './machines.js
  * (SEC-5.2).
  */
 
-/** The record keys the package machine reads for generate, regenerate, overrideQa and approve. */
+/**
+ * The record keys the package machine reads for generate, regenerate, overrideQa, submit and
+ * approve.
+ */
 export interface PackageCommandRecord {
   /** Whoever started the package. */
   preparedBy: string;
   /** Everyone who ran one of its generations, each once. */
   generatedBy: string[];
+  /** Everyone who set or withdrew one of its overrides, each once (decision 0031 D23). */
+  overriddenBy: string[];
   /** Whoever submitted it for review; null until it is submitted. */
   submittedBy: string | null;
+  /** The elements whose override was set or withdrawn after its latest generation, each once. */
+  overriddenSinceGeneration: string[];
   /**
    * Whether the person generating reads every position the client holds on the period end:
    * false unless both counts were given and the read is exactly the count on record.
    */
   readsEveryPosition: boolean;
+}
+
+/**
+ * One entry of a package's change log as the rules read it: a generation run, or an override
+ * set or withdrawn, which names its element.
+ */
+export interface PackageLogEntry {
+  by: string;
+  elementId?: string | undefined;
 }
 
 /**
@@ -38,31 +54,47 @@ export interface PackagePositionCounts {
   read: number;
 }
 
+const unique = (values: readonly string[]): string[] => [...new Set(values)].sort();
+
 const isCount = (value: number | null): value is number =>
   value !== null && Number.isInteger(value) && value >= 0;
 
 /**
- * The record of a package as the machine reads it. A package's figures are the reading of
- * whoever generated it, so every person in its generation runs is named beside whoever started
- * it and whoever submitted it; the machine refuses each of them where the table says so. For a
- * generation the caller gives the two counts, and the machine refuses it unless they are equal:
- * a preparer who read fewer positions than are on record would leave some out, and a read longer
- * than the count means the count went wrong (a definer that reads no row answers zero), so it is
- * refused too, as is a count that is missing or is no count: the control never passes by default.
+ * The record of a package as the machine reads it, from its change log in the order it was
+ * written. A package's figures are the reading of whoever generated it and of whoever set or
+ * withdrew an override of it, so each of those people is named beside whoever started it and
+ * whoever submitted it; the machine refuses each of them where the table says so. An override
+ * written after the latest run takes effect only at the next one, so the elements it is on are
+ * named too. The order of the log, not the clock, tells which came last.
+ * For a generation the caller gives the two counts, and the machine refuses it unless they are
+ * equal: a preparer who read fewer positions than are on record would leave some out, and a read
+ * longer than the count means the count went wrong (a definer that reads no row answers zero),
+ * so it is refused too, as is a count that is missing or is no count: the control never passes
+ * by default.
  */
 export function packageCommandRecord(
   pkg: {
     preparedBy: string;
-    /** The generation runs of the package (its change log), in any order. */
-    runs: readonly { by: string }[];
+    changeLog: readonly PackageLogEntry[];
     submittedBy: string | null;
   },
   positions?: PackagePositionCounts,
 ): PackageCommandRecord {
+  const runs = pkg.changeLog.filter((entry) => entry.elementId === undefined);
+  const lastRun = pkg.changeLog.reduce(
+    (last, entry, i) => (entry.elementId === undefined ? i : last),
+    -1,
+  );
+  const overrides = (entries: readonly PackageLogEntry[]) =>
+    entries.flatMap((entry) => (entry.elementId === undefined ? [] : [entry]));
   return {
     preparedBy: pkg.preparedBy,
-    generatedBy: [...new Set(pkg.runs.map((run) => run.by))].sort(),
+    generatedBy: unique(runs.map((run) => run.by)),
+    overriddenBy: unique(overrides(pkg.changeLog).map((entry) => entry.by)),
     submittedBy: pkg.submittedBy,
+    overriddenSinceGeneration: unique(
+      overrides(pkg.changeLog.slice(lastRun + 1)).map((entry) => entry.elementId ?? ''),
+    ),
     readsEveryPosition:
       positions !== undefined &&
       isCount(positions.onRecord) &&
@@ -97,6 +129,18 @@ export function packagePositionsRefusal(
  */
 export function packageHasReviewCopies(state: ReportingPackageState): boolean {
   return state === 'QAPassed' || state === 'InReview';
+}
+
+/**
+ * Whether a package's page names the files it will become (decision 0031, S25 decision 8): its
+ * content is generated and not yet approved, so an approval would make the files that content
+ * records. In Draft a content kept from before a send back is about to be built anew; from
+ * Approved on the package has the files themselves.
+ */
+export function packagePlansFiles(state: ReportingPackageState): boolean {
+  return (
+    state === 'Generated' || state === 'QAFailed' || state === 'QAPassed' || state === 'InReview'
+  );
 }
 
 /** The sentence of the 422 workflow-precondition a review copy answers in any other state. */

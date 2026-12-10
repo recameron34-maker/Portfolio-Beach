@@ -1,5 +1,6 @@
 import type { Check, Machine, TransitionContext } from './machine.js';
 import { all, flag, notAmong, notSameAs, requireReason } from './machine.js';
+import { joinWords, OVERRIDE_PACKAGE_STATES, overrideElementWords } from './controls-override.js';
 
 // ---- 1. Valuation (docs/18 section 1) --------------------------------------------------------
 export type ValuationState = 'Draft' | 'OpsPrepared' | 'DealTeamApproved' | 'Locked' | 'Reopened';
@@ -362,6 +363,10 @@ export type ReportingPackageCommand =
  * approve it either, so the hand-over to review is always between two people. The record names
  * them: preparedBy, generatedBy (everyone who ran a generation) and submittedBy
  * (packageCommandRecord in controls-package.ts builds it for the API and the static preview).
+ * Setting or withdrawing an override of the package prepares it as well (overriddenBy, decision
+ * 0031 D23), and an override takes effect at the next generation, so while one is newer than the
+ * latest generation (overriddenSinceGeneration, the elements by id) the failed checks are not
+ * overridden and the package is not submitted: it is generated again first.
  */
 const notPackageStarter = (action: string): Check =>
   notSameAs('preparedBy', `the package preparer cannot ${action} (SEC-5.6)`);
@@ -371,6 +376,25 @@ const notPackageSubmitter = notSameAs(
   'submittedBy',
   'whoever submitted the package for review cannot approve it (SEC-5.6)',
 );
+const notPackageOverrider = (action: string): Check =>
+  notAmong(
+    'overriddenBy',
+    `whoever set or withdrew an override of the package cannot ${action} (SEC-5.6)`,
+  );
+/** No override is newer than the latest generation; a record that names no list holds none. */
+const noOverrideSinceGeneration =
+  (action: string): Check =>
+  (ctx) => {
+    const listed = ctx.record.overriddenSinceGeneration;
+    if (listed === undefined || listed === null) return null;
+    if (!Array.isArray(listed))
+      return "the record's overriddenSinceGeneration must be a list of elements";
+    if (listed.length === 0) return null;
+    const words = joinWords(listed.map((element) => overrideElementWords(String(element))));
+    const which =
+      listed.length === 1 ? `the override of ${words} was` : `the overrides of ${words} were`;
+    return `${which} set or withdrawn after the latest generation: generate the package again before you ${action}`;
+  };
 
 /**
  * Every position or no package (decision 0031 S11). A generation builds the content from what
@@ -426,11 +450,19 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       precondition: all(
         notPackageStarter('override its failed checks'),
         notPackageGenerator('override its failed checks'),
+        notPackageOverrider('override its failed checks'),
+        noOverrideSinceGeneration('override its failed checks'),
         requireReason,
       ),
       note: 'Audited override of a failed QA check, never by someone who prepared the package.',
     },
-    { from: 'QAPassed', to: 'InReview', command: 'submit', roles: ['investor_relations'] },
+    {
+      from: 'QAPassed',
+      to: 'InReview',
+      command: 'submit',
+      roles: ['investor_relations'],
+      precondition: noOverrideSinceGeneration('submit it'),
+    },
     {
       from: 'InReview',
       to: 'Approved',
@@ -439,6 +471,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       precondition: all(
         notPackageStarter('approve it'),
         notPackageGenerator('approve it'),
+        notPackageOverrider('approve it'),
         notPackageSubmitter,
       ),
     },
@@ -934,6 +967,83 @@ export const valuationSuggestionMachine: Machine<
   ],
 };
 
+// ---- 19. Report override (docs/18 section 19, decision 0031 D23) ---------------------
+export type ReportOverrideState = 'NotSet' | 'Set' | 'Withdrawn';
+export type ReportOverrideCommand = 'set' | 'withdraw';
+
+/** The package is Draft or QA failed: an override is set or withdrawn then, and at no other time. */
+const packageTakesOverrides: Check = (ctx) => {
+  const state = ctx.record.packageState;
+  return typeof state === 'string' && OVERRIDE_PACKAGE_STATES.includes(state)
+    ? null
+    : 'an override is set or withdrawn only while the package is Draft or QA failed';
+};
+
+const elementWords = (ctx: TransitionContext): string =>
+  typeof ctx.record.elementWords === 'string' ? ctx.record.elementWords : 'the element';
+
+const positionHeld: Check = (ctx) =>
+  ctx.record.positionHeld === true
+    ? null
+    : `${elementWords(ctx)} names a position the package's latest content does not hold`;
+
+/** A template of the package's files marks the element's kind with a closed list. */
+const elementMarked: Check = (ctx) =>
+  Array.isArray(ctx.record.allowedValues)
+    ? null
+    : `the templates of this package do not let ${elementWords(ctx)} be overridden`;
+
+const valueInList: Check = (ctx) => {
+  const allowed: unknown = ctx.record.allowedValues;
+  if (!Array.isArray(allowed)) return elementMarked(ctx);
+  const value = ctx.record.overrideValue;
+  if (typeof value === 'string' && allowed.includes(value)) return null;
+  return `${String(value)} is not a value of ${elementWords(ctx)}, which takes ${joinWords(allowed.map(String), 'or')}`;
+};
+
+/**
+ * rpt.override: a person's decision on one element of a package its template lets be overridden.
+ * Investor relations entitled to the client set it while the package is Draft or QA failed, with
+ * a reason, naming a position the package's latest content holds, an element kind a template of
+ * its files marks (packageState, positionHeld, allowedValues) and a value of that kind's closed
+ * list (overrideValue). NotSet is the element before its row exists (the table's "(none)"). The
+ * same people withdraw it while the package is Draft or QA failed, with a reason; the row stays,
+ * withdrawn, and nothing leaves Withdrawn. One element has one live override: a second is
+ * refused, and a new override after a withdrawal is a new row. It takes effect at the next
+ * generation (section 5).
+ */
+export const reportOverrideMachine: Machine<ReportOverrideState, ReportOverrideCommand> = {
+  name: 'report_override',
+  states: ['NotSet', 'Set', 'Withdrawn'],
+  commands: ['set', 'withdraw'],
+  initial: 'NotSet',
+  terminal: ['Withdrawn'],
+  transitions: [
+    {
+      from: 'NotSet',
+      to: 'Set',
+      command: 'set',
+      roles: ['investor_relations'],
+      precondition: all(
+        packageTakesOverrides,
+        positionHeld,
+        elementMarked,
+        valueInList,
+        requireReason,
+      ),
+      note: "In the setter's own name; it takes effect at the next generation.",
+    },
+    {
+      from: 'Set',
+      to: 'Withdrawn',
+      command: 'withdraw',
+      roles: ['investor_relations'],
+      precondition: all(packageTakesOverrides, requireReason),
+      note: 'The row stays, withdrawn; a new override is a new row.',
+    },
+  ],
+};
+
 // ---- 20. Disclosure (docs/18 section 20, decision 0031 D25) -----------------------------------
 export type DisclosureState = 'NotWritten' | 'Draft' | 'Approved' | 'Retired';
 export type DisclosureCommand = 'write' | 'approve' | 'retire' | 'edit';
@@ -1043,6 +1153,7 @@ export const MACHINES = {
   capitalNotice: capitalNoticeMachine,
   dealStage: dealStageMachine,
   reportingPackage: reportingPackageMachine,
+  reportOverride: reportOverrideMachine,
   documentClassification: documentClassificationMachine,
   extractionRun: extractionRunMachine,
   dealChangeRequest: dealChangeRequestMachine,

@@ -7,6 +7,7 @@ import {
   REVIEW_COPY_REFUSAL,
   packageCommandRecord,
   packageHasReviewCopies,
+  packagePlansFiles,
   packagePositionsRefusal,
   packageStepIsInvestorRelations,
 } from './controls-package.js';
@@ -16,34 +17,77 @@ const STARTER = '10000000-0000-4000-8000-000000000001';
 const SECOND = '10000000-0000-4000-8000-000000000002';
 const THIRD = '10000000-0000-4000-8000-000000000003';
 const APPROVER = '10000000-0000-4000-8000-000000000004';
+const FOURTH = '10000000-0000-4000-8000-000000000006';
 
 describe('packageCommandRecord: who prepared a package, as the machine reads it', () => {
   it('names whoever started it, everyone who ran a generation once each, and whoever submitted it', () => {
     expect(
       packageCommandRecord({
         preparedBy: STARTER,
-        runs: [{ by: THIRD }, { by: SECOND }, { by: THIRD }],
+        changeLog: [{ by: THIRD }, { by: SECOND }, { by: THIRD }],
         submittedBy: SECOND,
       }),
     ).toEqual({
       preparedBy: STARTER,
       generatedBy: [SECOND, THIRD],
+      overriddenBy: [],
       submittedBy: SECOND,
+      overriddenSinceGeneration: [],
       readsEveryPosition: false,
     });
     // A Draft: nobody generated it and nobody submitted it.
-    expect(packageCommandRecord({ preparedBy: STARTER, runs: [], submittedBy: null })).toEqual({
+    expect(packageCommandRecord({ preparedBy: STARTER, changeLog: [], submittedBy: null })).toEqual(
+      {
+        preparedBy: STARTER,
+        generatedBy: [],
+        overriddenBy: [],
+        submittedBy: null,
+        overriddenSinceGeneration: [],
+        readsEveryPosition: false,
+      },
+    );
+  });
+
+  it('names everyone who set or withdrew an override, and the elements overridden after the latest generation, by the order of the change log', () => {
+    const one = 'realization:INV-0001';
+    const two = 'realization:INV-0002';
+    const changeLog = [
+      { by: SECOND },
+      { by: THIRD, elementId: one },
+      { by: SECOND },
+      { by: APPROVER, elementId: two },
+      { by: THIRD, elementId: two },
+    ];
+    expect(packageCommandRecord({ preparedBy: STARTER, changeLog, submittedBy: null })).toEqual({
       preparedBy: STARTER,
-      generatedBy: [],
+      generatedBy: [SECOND],
+      overriddenBy: [THIRD, APPROVER].sort(),
       submittedBy: null,
+      overriddenSinceGeneration: [two],
       readsEveryPosition: false,
     });
+    // Generated again, nothing is newer; before any generation, every override is.
+    expect(
+      packageCommandRecord({
+        preparedBy: STARTER,
+        changeLog: [...changeLog, { by: SECOND }],
+        submittedBy: null,
+      }).overriddenSinceGeneration,
+    ).toEqual([]);
+    expect(
+      packageCommandRecord({
+        preparedBy: STARTER,
+        changeLog: changeLog.slice(1, 2),
+        submittedBy: null,
+      }).overriddenSinceGeneration,
+    ).toEqual([one]);
   });
 
   it('gives the machine a record it refuses each of those people on, and nobody else', () => {
+    // FOURTH set an override and the package was generated again since (decision 0031 D23).
     const record = packageCommandRecord({
       preparedBy: STARTER,
-      runs: [{ by: SECOND }],
+      changeLog: [{ by: FOURTH, elementId: 'realization:INV-0001' }, { by: SECOND }],
       submittedBy: THIRD,
     });
     const ok = (state: ReportingPackageState, command: ReportingPackageCommand, actorId: string) =>
@@ -53,19 +97,28 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
         reason: 'Agreed with the client',
         record: { ...record },
       }).ok;
-    expect([STARTER, SECOND, THIRD, APPROVER].map((who) => ok('InReview', 'approve', who))).toEqual(
-      [false, false, false, true],
-    );
+    const people = [STARTER, SECOND, THIRD, FOURTH, APPROVER];
+    expect(people.map((who) => ok('InReview', 'approve', who))).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
     // Nobody has submitted a package whose checks failed: the submitter rule is approve's alone.
-    expect(
-      [STARTER, SECOND, THIRD, APPROVER].map((who) => ok('QAFailed', 'overrideQa', who)),
-    ).toEqual([false, false, true, true]);
+    expect(people.map((who) => ok('QAFailed', 'overrideQa', who))).toEqual([
+      false,
+      false,
+      true,
+      false,
+      true,
+    ]);
   });
 });
 
 describe('packageCommandRecord: whether the preparer reads every position of the client (decision 0031 S11)', () => {
   const recordOf = (positions?: PackagePositionCounts) =>
-    packageCommandRecord({ preparedBy: STARTER, runs: [], submittedBy: null }, positions);
+    packageCommandRecord({ preparedBy: STARTER, changeLog: [], submittedBy: null }, positions);
   const generation = (positions?: PackagePositionCounts, roles = ['investor_relations']) =>
     attempt(reportingPackageMachine, 'Draft', 'generate', {
       actorId: STARTER,
@@ -212,5 +265,37 @@ describe('packageHasReviewCopies: the states a package has review copies in (doc
     expect(REVIEW_COPY_REFUSAL).toBe(
       'A review copy is made only while the package is QA passed or In review.',
     );
+  });
+});
+
+describe('packagePlansFiles: the states whose page names the files the package will become (decision 0031, S25 decision 8)', () => {
+  it('is every state from Generated to In review: its content is generated and not yet approved', () => {
+    expect(reportingPackageMachine.states.filter(packagePlansFiles)).toEqual([
+      'Generated',
+      'QAFailed',
+      'QAPassed',
+      'InReview',
+    ]);
+  });
+
+  it('is the state a generation lands in and every state reached from it before the approval, and holds every state with review copies', () => {
+    const reached = new Set<ReportingPackageState>(
+      reportingPackageMachine.transitions.filter((t) => t.command === 'generate').map((t) => t.to),
+    );
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const t of reportingPackageMachine.transitions)
+        if (reached.has(t.from) && t.to !== 'Draft' && t.to !== 'Approved' && !reached.has(t.to)) {
+          reached.add(t.to);
+          grew = true;
+        }
+    }
+    expect(new Set(reportingPackageMachine.states.filter(packagePlansFiles))).toEqual(reached);
+    for (const state of reportingPackageMachine.states.filter(packageHasReviewCopies))
+      expect(packagePlansFiles(state), state).toBe(true);
+    // In Draft a content kept from before a send back is about to be built anew; from Approved on
+    // the package has the files themselves.
+    for (const state of ['Draft', 'Approved', 'Released'] as const)
+      expect(packagePlansFiles(state), state).toBe(false);
   });
 });

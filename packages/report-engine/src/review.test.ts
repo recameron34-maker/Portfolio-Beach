@@ -19,6 +19,7 @@ import {
 import { workbookGeometry } from './geometry.js';
 import {
   fileRefusalOf,
+  overrideMarksOf,
   packageFilesRenderer,
   parseFileMaxBytes,
   plannedPackageFiles,
@@ -290,5 +291,36 @@ describe('the files a package will have, before any bytes', () => {
       });
       expect(render(content, TEMPLATES, reviewLockOf(1))).toEqual({ refused: refusal });
     }
+  });
+});
+
+describe('the elements a person may override in a package (decision 0031 D23)', () => {
+  const marking = (lists: Readonly<Record<string, string[]>>): ReportTemplateFile => ({
+    ...TEMPLATES,
+    templates: TEMPLATES.templates.map((t) => {
+      const realization = lists[t.code];
+      return realization === undefined ? t : { ...t, overrides: { realization } };
+    }),
+  });
+
+  it('are the kinds the templates of its files mark, with the values each of them takes; none for a content with no file', () => {
+    expect(overrideMarksOf(FIXED_CONTENT, TEMPLATES)).toEqual({});
+    const deck = marking({ client_summary_deck: ['none', 'partial', 'full'] });
+    expect(overrideMarksOf(FIXED_CONTENT, deck)).toEqual({
+      realization: ['none', 'partial', 'full'],
+    });
+    // The deck and every document show the element, so a value one of them cannot show is not
+    // offered (in the order of the first file to mark it), and lists that share none mark nothing.
+    const both = { client_summary_deck: ['none', 'partial', 'full'] };
+    expect(
+      overrideMarksOf(
+        FIXED_CONTENT,
+        marking({ ...both, vehicle_quarterly_document: ['full', 'none'] }),
+      ),
+    ).toEqual({ realization: ['full', 'none'] });
+    expect(
+      overrideMarksOf(FIXED_CONTENT, marking({ ...both, vehicle_quarterly_document: [] })),
+    ).toEqual({});
+    expect(overrideMarksOf({ ...FIXED_CONTENT, basis: 'net', template: null }, deck)).toEqual({});
   });
 });

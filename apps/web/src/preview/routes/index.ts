@@ -83,6 +83,8 @@ import {
   reportPackageReviewRoute,
   reportPackageRoute,
   reportPackagesRoute,
+  setOverrideRoute,
+  withdrawOverrideRoute,
 } from './reportPackages.js';
 import { resetRoute } from './reset.js';
 import { tradeTicketRoute, tradeTicketsRoute } from './tickets.js';
@@ -220,6 +222,8 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   reportPackageFileRoute,
   reportPackageReviewRoute,
   reportPackageCommandRoute,
+  setOverrideRoute,
+  withdrawOverrideRoute,
   issueWeeklyReportRoute,
   weeklyIssuesRoute,
   weeklyIssueRoute,

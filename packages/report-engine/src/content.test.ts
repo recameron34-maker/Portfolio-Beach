@@ -2,13 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTENT_VERSION,
   MARK_DATE_PLACEHOLDER,
-  PACKAGE_FILE_TEMPLATE,
   PACKAGE_NOTE_CODES,
   NoteRefusedError,
   buildPackageContent,
 } from './content.js';
-import type { ContentSettings, PackageNoteCiter, PackageNoteCode } from './content.js';
+import type {
+  ClientReportSpecs,
+  ContentSettings,
+  PackageNoteCiter,
+  PackageNoteCode,
+} from './content.js';
 import { STALE_FOOTNOTE } from './qa.js';
+import { packageFilesFor } from './render.js';
 import { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
 import type { PositionSource, SnapshotSource } from './snapshot.js';
 import type { ReportTemplate, ReportTemplateFile } from './template.js';
@@ -54,7 +59,9 @@ const templates = (...list: ReportTemplate[]): ReportTemplateFile => ({
 });
 /** The library as generation reads it: version 1 of every code, in effect on every day. */
 const CITE: PackageNoteCiter = (code) => ({ code, version: 1, text: NOTES[code] });
-const SETTINGS: ContentSettings = { notes: CITE, templates: templates(workbook(1)) };
+/** The file a package becomes, as generation gives it (`packageFilesFor`). */
+const WORKBOOK_ONE = { code: 'client_quarterly_workbook', version: 1 };
+const SETTINGS: ContentSettings = { notes: CITE, files: [WORKBOOK_ONE] };
 
 const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource => ({
   ref,
@@ -104,7 +111,7 @@ const entered = stored('INV-N', {
 });
 
 describe('buildPackageContent', () => {
-  it("writes contentVersion 3, the client's name, each line's company, vehicle and sponsor, and the code, version and sentence of every note the package cites", () => {
+  it("writes contentVersion 4, the client's name, each line's company, vehicle and sponsor, and the code, version and sentence of every note the package cites", () => {
     const from = source({
       positions: [stored('INV-A'), stale, entered],
       commitments: [
@@ -114,8 +121,8 @@ describe('buildPackageContent', () => {
     });
     const content = buildPackageContent(from, SETTINGS);
 
-    expect(CONTENT_VERSION).toBe(3);
-    expect(content.contentVersion).toBe(3);
+    expect(CONTENT_VERSION).toBe(4);
+    expect(content.contentVersion).toBe(4);
     expect(content.names).toEqual({
       client: 'Client Alpha Pension',
       lines: {
@@ -158,9 +165,47 @@ describe('buildPackageContent', () => {
       names: _names,
       notes: _notes,
       template: _template,
+      files: _files,
+      lines,
       ...snapshot
     } = buildPackageContent(from, SETTINGS);
-    expect(snapshot).toEqual(buildPackageSnapshot(snapshotRequestOf(from)));
+    // Each line gains its realization (version 4), and nothing else of it changes.
+    const bare = lines.map(({ realization: _realization, ...line }) => line);
+    expect({ ...snapshot, lines: bare }).toEqual(buildPackageSnapshot(snapshotRequestOf(from)));
+  });
+
+  it("records each line's realization: the override in force on its element, else the outlook on record at generation, else none, and never an override's reason", () => {
+    const REASON = 'MARKER-OVERRIDE-REASON-4R';
+    const from = source({
+      positions: [stored('INV-A', { outlook: 'partial' }), { ...stale, outlook: 'none' }, entered],
+      commitments: [
+        { vehicleRef: 'VEH-1', ownershipPct: '0.25' },
+        { vehicleRef: 'VEH-2', ownershipPct: '0.1' },
+      ],
+    });
+    // As the record holds an override, reason and all; generation reads its element and value.
+    const overrides = [
+      { elementId: 'realization:INV-S', value: 'full', reason: REASON, setBy: 'MARKER-PERSON' },
+      // A position this generation does not hold: no line takes it (QA-OVR-01 fails it).
+      { elementId: 'realization:INV-GONE', value: 'partial', reason: REASON },
+    ];
+    const content = buildPackageContent(from, { ...SETTINGS, overrides });
+    expect(content.lines.map((line) => [line.ref, line.realization])).toEqual([
+      ['INV-A', { value: 'partial', source: 'record' }],
+      // Entered in the quarter with no outlook on record: none, which a file prints as missing.
+      ['INV-N', null],
+      ['INV-S', { value: 'full', source: 'override' }],
+    ]);
+    const stored_ = JSON.stringify(content);
+    expect(stored_).not.toContain(REASON);
+    expect(stored_).not.toContain('MARKER-PERSON');
+    expect(stored_).not.toContain('INV-GONE');
+    // With no override in force the outlook on record stands, an outlook of none included.
+    expect(buildPackageContent(from, SETTINGS).lines.map((line) => line.realization)).toEqual([
+      { value: 'partial', source: 'record' },
+      null,
+      { value: 'none', source: 'record' },
+    ]);
   });
 
   it('generation takes the Approved version in effect at the period end, for the codes the package cites alone', () => {
@@ -260,26 +305,67 @@ describe('buildPackageContent', () => {
         : CITE(code, day);
     const renumbered: PackageNoteCiter = (code, day) =>
       code === 'stale_valuation' ? { code, version: 2, text: NOTES[code] } : CITE(code, day);
-    const later = { ...SETTINGS, templates: templates(workbook(1), workbook(2)) };
+    const later = { ...SETTINGS, files: [{ ...WORKBOOK_ONE, version: 2 }] };
     expect(text(buildPackageContent(from, later))).not.toBe(base);
     expect(text(buildPackageContent(from, { ...SETTINGS, notes: reworded }))).not.toBe(base);
     expect(text(buildPackageContent(from, { ...SETTINGS, notes: renumbered }))).not.toBe(base);
   });
 });
 
-describe('the template a package is generated with (decision 0031, D6)', () => {
-  const generated = (file: ReportTemplateFile, basis: 'gross' | 'net' = 'gross') =>
-    buildPackageContent(source({ basis }), { notes: CITE, templates: file }).template;
-
-  it('records the highest version that serves the basis, and none for a net package', () => {
-    const file = templates(workbook(2), workbook(3, ['net']), workbook(1));
-    expect(generated(file)).toEqual({ code: 'client_quarterly_workbook', version: 2 });
-    expect(generated(templates(workbook(1), workbook(2)), 'net')).toBeNull();
-    expect(generated(file, 'net')).toEqual({ code: 'client_quarterly_workbook', version: 3 });
+describe('the files a package records at generation (decision 0031 D6 and D24, S25 decision 7)', () => {
+  it('records the files it is given, in their order, and the first as its template', () => {
+    const files = [
+      { ...WORKBOOK_ONE, version: 2 },
+      { code: 'client_quarterly_deck', version: 1 },
+    ];
+    const content = buildPackageContent(source(), { notes: CITE, files });
+    expect(content.files).toEqual(files);
+    expect(content.template).toEqual({ ...WORKBOOK_ONE, version: 2 });
+    // A package that becomes no file records none, and names no template.
+    const none = buildPackageContent(source({ basis: 'net' }), { notes: CITE, files: [] });
+    expect(none.files).toEqual([]);
+    expect(none.template).toBeNull();
   });
 
-  it('records none when the file holds no template of the code a package becomes', () => {
-    expect(generated(templates(workbook(4, ['gross'], 'weekly_report')))).toBeNull();
-    expect(PACKAGE_FILE_TEMPLATE).toBe('client_quarterly_workbook');
+  it("takes the client's list, else the default, each code at the highest version that serves the basis", () => {
+    const spec: ClientReportSpecs = {
+      default: { gross: ['client_quarterly_workbook'], net: [] },
+      clients: {
+        'Client Beta Endowment': {
+          gross: ['client_quarterly_workbook', 'client_quarterly_deck'],
+          net: ['client_quarterly_workbook'],
+        },
+      },
+    };
+    const file = templates(
+      workbook(2),
+      workbook(3, ['net']),
+      workbook(1),
+      workbook(1, ['gross'], 'client_quarterly_deck'),
+      { ...workbook(4, ['gross', 'net'], 'weekly_report'), content: 'weekly_issue' },
+    );
+    expect(packageFilesFor(spec, file, 'Client Alpha Pension', 'gross')).toEqual([
+      { ...WORKBOOK_ONE, version: 2 },
+    ]);
+    expect(packageFilesFor(spec, file, 'Client Alpha Pension', 'net')).toEqual([]);
+    expect(packageFilesFor(spec, file, 'Client Beta Endowment', 'gross')).toEqual([
+      { ...WORKBOOK_ONE, version: 2 },
+      { code: 'client_quarterly_deck', version: 1 },
+    ]);
+    expect(packageFilesFor(spec, file, 'Client Beta Endowment', 'net')).toEqual([
+      { ...WORKBOOK_ONE, version: 3 },
+    ]);
+    // A client is its name exactly as the record holds it, and no name reaches past the list.
+    for (const other of ['client beta endowment', 'toString', '__proto__'])
+      expect(packageFilesFor(spec, file, other, 'gross')).toEqual([
+        { ...WORKBOOK_ONE, version: 2 },
+      ]);
+    // A package with no basis becomes no file.
+    expect(packageFilesFor(spec, file, 'Client Beta Endowment', null)).toEqual([]);
+    // A weekly issue's template is never a file of a package, whatever the spec says.
+    const weekly: ClientReportSpecs = { ...spec, default: { gross: ['weekly_report'], net: [] } };
+    expect(() => packageFilesFor(weekly, file, 'Client Alpha Pension', 'gross')).toThrow(
+      'no version of "weekly_report" serves a gross package',
+    );
   });
 });

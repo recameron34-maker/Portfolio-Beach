@@ -45,6 +45,13 @@ const FILE: ReportTemplateFile = {
   ],
 };
 
+/** The files a package of FILE becomes by its client's spec: the workbook, the letter and the deck. */
+const FILES = [
+  { code: 'client_quarterly_workbook', version: 1 },
+  { code: 'client_quarterly_letter', version: 1 },
+  { code: 'client_quarterly_deck', version: 2 },
+];
+
 /** A library that records what it is asked and cites version 4 of every code. */
 function recording(): { cite: LibraryCiter; asked: { code: string; day: string; use: NoteUse }[] } {
   const asked: { code: string; day: string; use: NoteUse }[] = [];
@@ -57,28 +64,47 @@ function recording(): { cite: LibraryCiter; asked: { code: string; day: string; 
 
 describe('the use a package cites a note for', () => {
   it('is a client package of its basis, in the formats of every file it becomes', () => {
-    expect(packageNoteUse(FILE, 'gross')).toEqual({
+    expect(packageNoteUse(FILE, 'gross', { files: FILES })).toEqual({
       report: 'package',
       basis: 'gross',
       formats: ['xlsx', 'docx', 'pptx'],
     });
+    // A client whose spec lists fewer files cites for their formats alone (S25 decision 7).
+    const fewer = { files: [FILES[0]!, FILES[2]!] };
+    expect(packageNoteUse(FILE, 'gross', fewer).formats).toEqual(['xlsx', 'pptx']);
+    // A content stored before version 4 records no files: those it becomes, as before (S25
+    // decision 6).
+    const before = { contentVersion: 3, template: FILES[0]! };
+    expect(packageNoteUse(FILE, 'gross', before).formats).toEqual(['xlsx', 'docx', 'pptx']);
   });
 
   it('has no format when no template serves the basis, as a net package has no file', () => {
-    expect(packageNoteUse(FILE, 'net')).toEqual({ report: 'package', basis: 'net', formats: [] });
-    expect(packageNoteUse(FILE, null)).toEqual({ report: 'package', basis: null, formats: [] });
+    expect(packageNoteUse(FILE, 'net', { files: [] })).toEqual({
+      report: 'package',
+      basis: 'net',
+      formats: [],
+    });
+    expect(packageNoteUse(FILE, null, { files: [] })).toEqual({
+      report: 'package',
+      basis: null,
+      formats: [],
+    });
   });
 
   it('asks the library for each code on the day given, for that use', () => {
     const { cite, asked } = recording();
-    const citer = packageNoteCiter(cite, FILE, 'gross');
+    const citer = packageNoteCiter(cite, FILE, 'gross', FILES);
     expect(citer('basis_gross', '2025-06-30')).toEqual({
       code: 'basis_gross',
       version: 4,
       text: 'The sentence of basis_gross.',
     });
     expect(asked).toEqual([
-      { code: 'basis_gross', day: '2025-06-30', use: packageNoteUse(FILE, 'gross') },
+      {
+        code: 'basis_gross',
+        day: '2025-06-30',
+        use: packageNoteUse(FILE, 'gross', { files: FILES }),
+      },
     ]);
   });
 });
@@ -96,6 +122,7 @@ describe("a package's notes judged again at its approval", () => {
   const content = (notes: { code: string; version?: number; text: string }[]) => ({
     periodEnd: '2025-06-30',
     notes,
+    files: FILES,
   });
   const refusalOf = (judge: () => void): readonly string[] => {
     try {
@@ -116,8 +143,17 @@ describe("a package's notes judged again at its approval", () => {
       refusalOf(() => confirmPackageNotes({ periodEnd: '2025-06-30' }, cite, FILE, 'gross')),
     ).toEqual([]);
     expect(asked).toEqual([
-      { code: 'classification', day: '2025-06-30', use: packageNoteUse(FILE, 'gross') },
+      {
+        code: 'classification',
+        day: '2025-06-30',
+        use: packageNoteUse(FILE, 'gross', { files: FILES }),
+      },
     ]);
+    // A content of version 4 is judged for the files it recorded at generation, and no others.
+    const { cite: again, asked: askedAgain } = recording();
+    const fewer = { ...cited, files: [FILES[0]!] };
+    expect(refusalOf(() => confirmPackageNotes(fewer, again, FILE, 'gross'))).toEqual([]);
+    expect(askedAgain.map((a) => a.use.formats)).toEqual([['xlsx']]);
   });
 
   it('refuses by name a note whose version is no longer the one in effect, and one the library cannot cite', () => {

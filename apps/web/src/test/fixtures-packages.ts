@@ -5,7 +5,9 @@ import type {
   ReportPackageContent,
   ReportPackageDetail,
   ReportPackageFile,
+  ReportPackageLine,
   ReportPackageList,
+  ReportPackageOverride,
   ReportPackageRow,
 } from '@pb/contracts';
 import { WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
@@ -259,9 +261,11 @@ export function packageDetailFixture(
     tieOutExplanations: {},
     changeLog: [],
     sendBacks: [],
+    overrides: [],
     files: [],
     fileRefusal: null,
     reviewCopies: [],
+    plannedFiles: [],
     ...overrides,
   };
 }
@@ -328,6 +332,84 @@ export function overriddenDetailFixture(
     findings,
     qa: qaOf(findings),
     rowVersion: generated.rowVersion + 1,
+    ...overrides,
+  };
+}
+
+/** Why investor relations overrode a realization box: synthetic, and never in a file. */
+export const OVERRIDE_REASON = 'A signed sale agreement was announced after the quarter end.';
+
+/**
+ * The three lines as content of version 4 writes them (decision 0031, S24): each with the
+ * realization its box shows, and the names a file prints. INV-0001 shows the outlook on record,
+ * INV-0002 an override, and INV-0003 had no outlook on record when it was generated. It records
+ * the files the default client spec gives a gross package (S25).
+ */
+export function realizedContentFixture(): ReportPackageContent {
+  const content = packageContentFixture();
+  const shown = new Map<string, ReportPackageLine['realization']>([
+    ['INV-0001', { value: 'partial', source: 'record' }],
+    ['INV-0002', { value: 'full', source: 'override' }],
+  ]);
+  const line = (company: string) => ({
+    company,
+    vehicle: 'Beach Co-Invest Fund I',
+    sponsor: 'Northgate Capital',
+  });
+  return {
+    ...content,
+    contentVersion: 4,
+    names: {
+      client: CLIENT.alpha.name,
+      lines: {
+        'INV-0001': line('Meridian Data Partners'),
+        'INV-0002': line('Harbor Point Logistics'),
+        'INV-0003': line('Tidewater Analytics'),
+      },
+    },
+    lines: content.lines.map((l) => ({ ...l, realization: shown.get(l.ref) ?? null })),
+    files: [
+      { code: 'client_quarterly_workbook', version: 1 },
+      { code: 'vehicle_quarterly_document', version: 1 },
+      { code: 'client_summary_deck', version: 2 },
+    ],
+    template: { code: 'client_quarterly_workbook', version: 1 },
+  };
+}
+
+/** The override of INV-0002's box, set by investor relations before the run, as the detail lists it. */
+export function packageOverrideFixture(
+  overrides: Partial<ReportPackageOverride> = {},
+): ReportPackageOverride {
+  return {
+    elementId: 'realization:INV-0002',
+    value: 'full',
+    reason: OVERRIDE_REASON,
+    setBy: PKG_PERSON.preparer,
+    setAt: '2025-08-15T09:30:00.000Z',
+    withdrawn: null,
+    ...overrides,
+  };
+}
+
+/**
+ * The QA failed package of realizedContentFixture: its override of INV-0002 was set before its
+ * run, so the change log lists the override and then the run, and the box shows it. Row version
+ * 4: created, the override, then the two writes of a generation.
+ */
+export function realizedDetailFixture(
+  overrides: Partial<ReportPackageDetail> = {},
+): ReportPackageDetail {
+  const generated = generatedDetailFixture({}, realizedContentFixture());
+  const set = packageOverrideFixture();
+  return {
+    ...generated,
+    rowVersion: 4,
+    overrides: [set],
+    changeLog: [
+      { at: set.setAt, by: set.setBy, override: 'set', elementId: set.elementId, value: set.value },
+      ...generated.changeLog,
+    ],
     ...overrides,
   };
 }
