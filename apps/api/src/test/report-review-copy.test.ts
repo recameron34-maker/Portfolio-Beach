@@ -114,7 +114,7 @@ describe('reporting packages: the review copy', () => {
   };
 
   beforeAll(async () => {
-    h = await startHarness({ wallMembers: ['ir.two'] });
+    h = await startHarness();
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     earlier = containingQuarterEnd(addMonths(prior, -3));

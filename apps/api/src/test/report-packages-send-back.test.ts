@@ -53,7 +53,7 @@ describe('reporting packages: send back with a reason', () => {
   let clientC: string;
 
   beforeAll(async () => {
-    h = await startHarness({ extraUsers, wallMembers: ['ir.two'] });
+    h = await startHarness({ extraUsers });
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     earlier = containingQuarterEnd(addMonths(prior, -3));

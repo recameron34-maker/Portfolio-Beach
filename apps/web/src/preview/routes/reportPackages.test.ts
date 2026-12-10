@@ -89,24 +89,24 @@ const NOTES = parsePackageNotes(definitions.reporting.packageNotes);
 
 const dataset = generateDataset({ profile: 'small', seed: 42 });
 /**
- * Investor relations entitled to ir.two's client and on every wall of the seed, as the API's
- * tests add one (wallMembers): a package is generated only by someone who reads every position
- * of its client (decision 0031 S11), and ir.two stays outside the wall on a position of its
- * client. Added before anything is built from the dataset, so the book and the recordings know them.
+ * The seed seats ir.two on the wall of the walled deal its client holds (docs/14 section 3), so
+ * ir.two reads every position of that client and prepares its package (decision 0031 S11). The
+ * tests add, as the API's do, investor relations entitled to the same client and on no wall: the
+ * preparer outside the wall. Added before anything is built from the dataset, so the book and
+ * the recordings know them.
  */
-const WALL_MEMBER = 'ir.walled';
+const WALL_MEMBER = 'ir.two';
+const OUTSIDER = 'ir.outside';
 {
-  const two = dataset.users.find((u) => u.externalId === 'ir.two');
-  if (two === undefined) throw new Error('no user ir.two');
-  const member = {
+  const two = dataset.users.find((u) => u.externalId === WALL_MEMBER);
+  if (two === undefined) throw new Error(`no user ${WALL_MEMBER}`);
+  dataset.users.push({
     ...two,
     id: '5f000000-0000-4000-8000-000000000001',
-    externalId: WALL_MEMBER,
-    displayName: 'Test ir walled',
-    email: `${WALL_MEMBER}@portfolio-beach.example`,
-  };
-  dataset.users.push(member);
-  for (const wall of dataset.walls) wall.memberUserIds.push(member.id);
+    externalId: OUTSIDER,
+    displayName: 'Test ir outside',
+    email: `${OUTSIDER}@portfolio-beach.example`,
+  });
 }
 const book = parseBook(JSON.parse(JSON.stringify(previewBook(dataset))));
 const period = latestQuarterEndOnOrBefore(dataset.asOf);
@@ -629,11 +629,9 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
   it('catches the reporting scenarios of the synthetic book', async () => {
     const { f } = session();
     let seen = 0;
-    // ir.two's client by the wall member entitled to it, who reads every position of it: a
-    // package is generated only by such a person (decision 0031 S11).
     for (const [who, clients] of [
       ['ir.one', userOf('ir.one').clientIds],
-      [WALL_MEMBER, userOf(WALL_MEMBER).clientIds],
+      ['ir.two', userOf('ir.two').clientIds],
     ] as const) {
       for (const clientId of clients) {
         const draft = await started(f, who, clientId, period, { basis: 'net', label: 'final' });
@@ -796,7 +794,7 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
         (l) => l.clientId === clientC && l.vehicleId === walled?.vehicleId,
       ),
     ).toBe(true);
-    expect(opens(userOf('ir.two'), walled?.id ?? '')).toBe(false);
+    expect(opens(userOf(OUTSIDER), walled?.id ?? '')).toBe(false);
     expect(opens(userOf(WALL_MEMBER), walled?.id ?? '')).toBe(true);
     const asMember = buildPackageSnapshot(
       snapshotRequestOf({
@@ -818,10 +816,10 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     );
     expect(asMember.lines.map((l) => l.ref)).toContain(WALLED);
 
-    // ir.two starts the package and is refused its generation: the sentence says who must
+    // The outsider starts the package and is refused its generation: the sentence says who must
     // prepare it, and names no position, company, deal or wall, and no count.
-    const draft = await started(f, 'ir.two', clientC, period);
-    const refused = await command(f, 'ir.two', draft.id, { command: 'generate' });
+    const draft = await started(f, OUTSIDER, clientC, period);
+    const refused = await command(f, OUTSIDER, draft.id, { command: 'generate' });
     expect(refused.status).toBe(422);
     expect(problemOf(refused)).toEqual({
       code: PACKAGE_POSITIONS_PROBLEM,
@@ -832,7 +830,7 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
       expect(JSON.stringify(refused.json)).not.toContain(name);
     expect(problemOf(refused).detail).not.toMatch(/\d/);
     // Nothing changed and nothing is on the activity.
-    expect(detailOf(await send(f, 'ir.two', 'GET', `${BASE}/${draft.id}`))).toEqual(draft);
+    expect(detailOf(await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`))).toEqual(draft);
     expect(state.audit.filter((e) => e.entityId === draft.id).map((e) => e.action)).not.toContain(
       'report_package.generate',
     );
@@ -2015,7 +2013,7 @@ describe('reporting packages in the preview: the file of an approval', () => {
     // Its preparer is on the wall, so the package holds the walled position (decision 0031 S11).
     expect(contentOf(made).lines.map((l) => l.ref)).toContain(WALLED);
     // Outside the wall the package is not there at all, whatever the client entitlement says.
-    for (const who of ['ir.two', 'ops.one', 'audit.one']) {
+    for (const who of [OUTSIDER, 'ops.one', 'audit.one']) {
       const refused = await send(f, who, 'GET', `${BASE}/${draft.id}`);
       expect(refused.status, who).toBe(404);
       expect(problemOf(refused).detail).toBe('Reporting package not found');
@@ -2023,7 +2021,7 @@ describe('reporting packages in the preview: the file of an approval', () => {
       expect((await send(f, who, 'GET', filePath(draft.id))).status, who).toBe(404);
     }
     // Nor does anyone outside the wall move it.
-    for (const who of ['ir.two', 'ops.one'])
+    for (const who of [OUTSIDER, 'ops.one'])
       expect((await command(f, who, draft.id, { command: 'regenerate' })).status, who).toBe(404);
     // A wall member who reads the client reads it.
     const read = detailOf(await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`));
@@ -2033,8 +2031,8 @@ describe('reporting packages in the preview: the file of an approval', () => {
     ).toHaveLength(1);
 
     // The walled position as a key of the prior release only, no longer a line: still hidden.
-    // The content is the package as ir.two reads the book, which holds no line of it.
-    const outside = contentFromDataset('ir.two', {
+    // The content is the package as the outsider reads the book, which holds no line of it.
+    const outside = contentFromDataset(OUTSIDER, {
       clientRef: clientC,
       periodEnd: period,
       label: 'preliminary',
@@ -2045,7 +2043,7 @@ describe('reporting packages in the preview: the file of an approval', () => {
       ...outside,
       priorRelease: { endNav: { [WALLED]: '1' }, explanations: {} },
     });
-    expect((await send(f, 'ir.two', 'GET', `${BASE}/${draft.id}`)).status).toBe(404);
+    expect((await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`)).status).toBe(404);
     expect((await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`)).status).toBe(200);
   });
 });
@@ -2513,7 +2511,7 @@ describe('reporting packages in the preview: the review copy (decision 0031, D19
         reason: 'Reviewed with operations',
       });
     // Outside the wall every review copy is a file that is not there.
-    for (const who of ['ir.two', 'ops.one', 'audit.one'])
+    for (const who of [OUTSIDER, 'ops.one', 'audit.one'])
       for (const path of [reviewPath(walled.id), reviewPath(walled.id, DECK)])
         expect(problemOf(await send(f, who, 'GET', path)), who).toEqual(absent);
     // A wall member who reads the client opens it.

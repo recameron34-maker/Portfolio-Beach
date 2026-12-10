@@ -30,6 +30,34 @@ export interface FailingPackageCase {
 }
 
 /**
+ * The investor relations users who may prepare a package of the client (decision 0031 S11):
+ * entitled to it, and reading every position of every vehicle it is committed to, so whatever
+ * the quarter the package holds every position of the client. A person reads a position that
+ * no wall covers, or one covered by a wall they are on. In the dataset's order of users.
+ */
+export function packagePreparers(
+  dataset: Pick<SyntheticDataset, 'users' | 'investments' | 'lpCommitments' | 'walls'>,
+  clientId: string,
+): SyntheticDataset['users'] {
+  const vehicles = new Set(
+    dataset.lpCommitments.filter((l) => l.clientId === clientId).map((l) => l.vehicleId),
+  );
+  const held = dataset.investments.filter((i) => vehicles.has(i.vehicleId));
+  const reads = (userId: string, investmentId: string): boolean => {
+    const walls = dataset.walls.filter((w) =>
+      w.records.some((r) => r.entity === 'investment' && r.entityId === investmentId),
+    );
+    return walls.length === 0 || walls.some((w) => w.memberUserIds.includes(userId));
+  };
+  return dataset.users.filter(
+    (u) =>
+      u.roles.includes('investor_relations') &&
+      u.clientIds.includes(clientId) &&
+      held.every((i) => reads(u.id, i.id)),
+  );
+}
+
+/**
  * A reporting package that fails its checks, for tests and journeys to start: who prepares it,
  * for which client, and the position that fails. A final package this user generates for this
  * client and the as-of quarter carries the position's line and a failed check about it.
@@ -42,13 +70,6 @@ export interface FailingPackageCase {
  * them would be refused the package. Null when neither scenario gives one.
  */
 export function failingPackageCase(dataset: PackageBook): FailingPackageCase | null {
-  /** Whether a person reads a position: no wall covers it, or they are on one that does. */
-  const reads = (userId: string, investmentId: string): boolean => {
-    const walls = dataset.walls.filter((w) =>
-      w.records.some((r) => r.entity === 'investment' && r.entityId === investmentId),
-    );
-    return walls.length === 0 || walls.some((w) => w.memberUserIds.includes(userId));
-  };
   for (const scenario of FAILING_PACKAGE_SCENARIOS) {
     const position = dataset.investments.find((i) => i.id === dataset.scenarios[scenario]?.[0]);
     if (position === undefined) continue;
@@ -58,16 +79,7 @@ export function failingPackageCase(dataset: PackageBook): FailingPackageCase | n
           l.clientId === client.id && l.vehicleId === position.vehicleId && l.ownershipPct !== null,
       );
       if (!shares) continue;
-      const vehicles = new Set(
-        dataset.lpCommitments.filter((l) => l.clientId === client.id).map((l) => l.vehicleId),
-      );
-      const held = dataset.investments.filter((i) => vehicles.has(i.vehicleId));
-      const user = dataset.users.find(
-        (u) =>
-          u.roles.includes('investor_relations') &&
-          u.clientIds.includes(client.id) &&
-          held.every((i) => reads(u.id, i.id)),
-      );
+      const user = packagePreparers(dataset, client.id)[0];
       if (user !== undefined)
         return { user, client, positionNumber: position.investmentNumber, scenario };
     }

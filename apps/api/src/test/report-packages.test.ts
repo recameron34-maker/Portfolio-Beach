@@ -37,7 +37,7 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
   const settings = { toleranceUsd: '1', moversCount: 5 };
 
   beforeAll(async () => {
-    h = await startHarness({ wallMembers: ['ir.two'] });
+    h = await startHarness();
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     const entitled = (externalId: string): string => {

@@ -5,6 +5,7 @@ import { problemDetails, reportPackageDetail } from '@pb/contracts';
 import type { ReportPackageDetail } from '@pb/contracts';
 import { withUserContext } from '@pb/db';
 import type { SyntheticDataset } from '@pb/db';
+import { packagePreparers } from '@pb/synthetic';
 import { PACKAGE_POSITIONS_PROBLEM, PACKAGE_POSITIONS_UNREAD } from '@pb/workflows';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
@@ -14,29 +15,21 @@ const BASE = '/api/v1/report-packages';
 type User = SyntheticDataset['users'][number];
 
 /**
- * Two people the seed does not hold, both investor relations: one entitled to ir.two's client
- * and one entitled to every client. Both join every wall of the seed (wallMembers below), so
- * each reads every position of the clients they are entitled to; ir.two, entitled to the same
- * client, stays outside the wall on one of its positions.
+ * A person the seed does not hold: investor relations entitled to ir.two's client and on no
+ * wall, so outside the wall on one of its positions. The seed seats ir.two on that wall
+ * (docs/14 section 3), so ir.two reads every position of the client.
  */
 function extraUsers(dataset: SyntheticDataset): User[] {
-  const user = (n: number, externalId: string, clientIds: string[]): User => ({
-    id: `5f000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
-    externalId,
-    displayName: `Test ${externalId.replace(/\./g, ' ')}`,
-    email: `${externalId}@portfolio-beach.example`,
-    roles: ['investor_relations'],
-    clientIds,
-  });
-  const clientsOf = (externalId: string): string[] =>
-    dataset.users.find((u) => u.externalId === externalId)?.clientIds ?? [];
+  const clients = dataset.users.find((u) => u.externalId === 'ir.two')?.clientIds ?? [];
   return [
-    user(1, 'ir.walled', clientsOf('ir.two')),
-    user(
-      2,
-      'ir.every',
-      dataset.clients.map((c) => c.id),
-    ),
+    {
+      id: '5f000000-0000-4000-8000-000000000001',
+      externalId: 'ir.outside',
+      displayName: 'Test ir outside',
+      email: 'ir.outside@portfolio-beach.example',
+      roles: ['investor_relations'],
+      clientIds: clients,
+    },
   ];
 }
 
@@ -56,7 +49,7 @@ describe('reporting packages: every position or no package', () => {
   let walled: { number: string; company: string; sponsor: string; wall: string };
 
   beforeAll(async () => {
-    h = await startHarness({ extraUsers, wallMembers: ['ir.walled', 'ir.every'] });
+    h = await startHarness({ extraUsers });
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     const wall = h.dataset.walls[0];
@@ -155,27 +148,29 @@ describe('reporting packages: every position or no package', () => {
   };
 
   it('refuses generate, 422, when the preparer reads fewer positions of the client than are on record, and the sentence says who must prepare it and names nothing', async () => {
-    const draft = await started('ir.two', walledClient, prior);
-    // ir.two reads every position of the client but the walled one, and is told the count of
+    const draft = await started('ir.outside', walledClient, prior);
+    // ir.outside reads every position of the client but the walled one, and is told the count of
     // the book only as the refusal: the function answers it, and the package says nothing more.
-    expect(await countFor('ir.two', walledClient, prior)).toBe(
-      await countFor('ir.walled', walledClient, prior),
+    expect(await countFor('ir.outside', walledClient, prior)).toBe(
+      await countFor('ir.two', walledClient, prior),
     );
-    expectRefused((await command('ir.two', draft.id, { command: 'generate' }).expect(422)).body);
+    expectRefused(
+      (await command('ir.outside', draft.id, { command: 'generate' }).expect(422)).body,
+    );
     // Nothing was written: the package is the Draft it was, with no content and no run.
-    expect(await read('ir.two', draft.id)).toEqual(draft);
+    expect(await read('ir.outside', draft.id)).toEqual(draft);
     expect(await generations(draft.id)).toBe(0);
   });
 
   it('a preparer who reads every position generates as before: the package holds every position of the client, the walled one too', async () => {
-    const draft = await started('ir.walled', walledClient, period);
+    const draft = await started('ir.two', walledClient, period);
     const d = detailOf(
-      (await command('ir.walled', draft.id, { command: 'generate' }).expect(200)).body,
+      (await command('ir.two', draft.id, { command: 'generate' }).expect(200)).body,
     );
     expect(['QAPassed', 'QAFailed']).toContain(d.state);
     const refs = (d.content?.lines ?? []).map((l) => l.ref);
     expect(refs).toContain(walled.number);
-    expect(refs).toHaveLength((await countFor('ir.walled', walledClient, period)) ?? -1);
+    expect(refs).toHaveLength((await countFor('ir.two', walledClient, period)) ?? -1);
     expect(await generations(draft.id)).toBe(1);
   });
 
@@ -186,12 +181,14 @@ describe('reporting packages: every position or no package', () => {
     let exitedHeld = 0;
     for (const client of h.dataset.clients)
       for (const periodEnd of quarters) {
-        const draft = await started('ir.every', client.id, periodEnd, 'net');
+        // The seed gives every client a preparer who reads every position (docs/14 section 3).
+        const preparer = packagePreparers(h.dataset, client.id)[0]?.externalId ?? 'none';
+        const draft = await started(preparer, client.id, periodEnd, 'net');
         const d = detailOf(
-          (await command('ir.every', draft.id, { command: 'generate' }).expect(200)).body,
+          (await command(preparer, draft.id, { command: 'generate' }).expect(200)).body,
         );
         const lines = d.content?.lines ?? [];
-        const counted = await countFor('ir.every', client.id, periodEnd);
+        const counted = await countFor(preparer, client.id, periodEnd);
         expect(lines.length, `${client.name} ${periodEnd}`).toBe(counted);
         exitedHeld += lines.filter(
           (l) =>
@@ -227,7 +224,7 @@ describe('reporting packages: every position or no package', () => {
   };
 
   it('takes both counts from one snapshot: the book and the count are read at repeatable read', async () => {
-    const draft = await started('ir.walled', walledClient, '2024-12-31');
+    const draft = await started('ir.two', walledClient, '2024-12-31');
     await withCountStandIn(
       `if current_setting('transaction_isolation') <> 'repeatable read' then
          raise exception 'the count was taken at %', current_setting('transaction_isolation');
@@ -235,7 +232,7 @@ describe('reporting packages: every position or no package', () => {
        return kept;`,
       async () => {
         const d = detailOf(
-          (await command('ir.walled', draft.id, { command: 'generate' }).expect(200)).body,
+          (await command('ir.two', draft.id, { command: 'generate' }).expect(200)).body,
         );
         expect(['QAPassed', 'QAFailed']).toContain(d.state);
       },
@@ -243,41 +240,39 @@ describe('reporting packages: every position or no package', () => {
   });
 
   it('answers a change made since the snapshot as the conflict of a package that changed while the step ran, and writes nothing', async () => {
-    const draft = await started('ir.walled', walledClient, '2024-09-30');
+    const draft = await started('ir.two', walledClient, '2024-09-30');
     await withCountStandIn(
       `raise exception using errcode = 'serialization_failure'; return kept;`,
       async () => {
         const refused = problemDetails.parse(
-          (await command('ir.walled', draft.id, { command: 'generate' }).expect(409)).body,
+          (await command('ir.two', draft.id, { command: 'generate' }).expect(409)).body,
         );
         expect(refused.type.endsWith('/problems/workflow-transition')).toBe(true);
         expect(refused.detail).toBe('The package changed while this ran');
       },
     );
-    expect(await read('ir.walled', draft.id)).toEqual(draft);
+    expect(await read('ir.two', draft.id)).toEqual(draft);
     expect(await generations(draft.id)).toBe(0);
   });
 
   it('refuses a count on record that is short of the read: a definer that reads no row never passes a preparer', async () => {
-    const draft = await started('ir.walled', walledClient, '2024-06-30');
+    const draft = await started('ir.two', walledClient, '2024-06-30');
     await withCountStandIn('return 0;', async () => {
-      expectRefused(
-        (await command('ir.walled', draft.id, { command: 'generate' }).expect(422)).body,
-      );
+      expectRefused((await command('ir.two', draft.id, { command: 'generate' }).expect(422)).body);
     });
-    expect(await read('ir.walled', draft.id)).toEqual(draft);
+    expect(await read('ir.two', draft.id)).toEqual(draft);
     // With the count of the migration back, the same preparer generates the same package.
-    await command('ir.walled', draft.id, { command: 'generate' }).expect(200);
+    await command('ir.two', draft.id, { command: 'generate' }).expect(200);
   });
 
   // Last: it adds a position to the book.
   it('refuses regenerate likewise, and leaves the failed package as it was', async () => {
-    const draft = await started('ir.walled', walledClient, prior, 'net');
-    await command('ir.walled', draft.id, { command: 'generate' }).expect(200);
+    const draft = await started('ir.two', walledClient, prior, 'net');
+    await command('ir.two', draft.id, { command: 'generate' }).expect(200);
     // Whatever the checks of the quarter found, the package is put at QA failed, as the owner can.
     await h.runtime.db.query("update rpt.package set state = 'QAFailed' where id = $1", [draft.id]);
     // A position of the client's walled vehicle enters the book behind a second wall nobody is
-    // on: ir.walled still reads the package, whose lines it read, and not that position.
+    // on: ir.two still reads the package, whose lines it read, and not that position.
     await h.runtime.db.query(
       `with added as (
          insert into core.investment (investment_number, vehicle_id, portfolio_company_id, sponsor_fund_id, sponsor_id, deal_type, entry_date)
@@ -291,12 +286,10 @@ describe('reporting packages: every position or no package', () => {
        select wall.id, 'investment', added.id from wall, added`,
       [walled.number],
     );
-    const failed = await read('ir.walled', draft.id);
+    const failed = await read('ir.two', draft.id);
     expect(failed.state).toBe('QAFailed');
-    expectRefused(
-      (await command('ir.walled', draft.id, { command: 'regenerate' }).expect(422)).body,
-    );
-    expect(await read('ir.walled', draft.id)).toEqual(failed);
+    expectRefused((await command('ir.two', draft.id, { command: 'regenerate' }).expect(422)).body);
+    expect(await read('ir.two', draft.id)).toEqual(failed);
     expect(await generations(draft.id)).toBe(1);
   });
 });
