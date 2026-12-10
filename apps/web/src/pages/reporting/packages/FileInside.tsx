@@ -53,16 +53,18 @@ type Inside =
   | { kind: 'deck'; layout: DeckLayout };
 
 /**
- * The file's sheets, read from the bytes the file route answers. A kept file never changes, and
- * its hash is in the key, so one read serves the page for as long as it is open.
+ * The file's sheets, read from the bytes the file route answers. What tells the bytes apart is in
+ * the key: a kept file's hash, which never changes, or a review copy's package version and name,
+ * which change with its content, so one read serves the page for as long as the bytes stand.
  */
 function fileInsideQuery(
   ownerId: string,
-  file: Pick<ReportFile, 'code' | 'sha256' | 'format'>,
+  file: Pick<ReportFile, 'code' | 'format'>,
+  bytesKey: string,
   read: () => Promise<Uint8Array>,
 ) {
   return queryOptions({
-    queryKey: ['report-file', ownerId, file.code, file.sha256],
+    queryKey: ['report-file', ownerId, file.code, bytesKey],
     queryFn: async (): Promise<Inside> => {
       const bytes = await read();
       const zip = { inflateRaw: browserInflateRaw };
@@ -550,13 +552,16 @@ function InsideParts({ inside, fileName }: { inside: Inside; fileName: string })
 export function FileInside({
   ownerId,
   file,
+  bytesKey,
   read,
 }: {
   ownerId: string;
-  file: Pick<ReportFile, 'code' | 'sha256' | 'fileName' | 'format'>;
+  file: Pick<ReportFile, 'code' | 'fileName' | 'format'>;
+  /** What tells the file's bytes apart: a kept file's SHA-256, or a review copy's version and name. */
+  bytesKey: string;
   read: () => Promise<Uint8Array>;
 }): ReactNode {
-  const q = useQuery(fileInsideQuery(ownerId, file, read));
+  const q = useQuery(fileInsideQuery(ownerId, file, bytesKey, read));
   if (q.isPending)
     return (
       <p className="pb-meta" role="status" data-testid="file-inside-reading">

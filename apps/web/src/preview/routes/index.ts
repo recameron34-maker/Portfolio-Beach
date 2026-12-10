@@ -75,6 +75,7 @@ import {
   createReportPackageRoute,
   reportPackageCommandRoute,
   reportPackageFileRoute,
+  reportPackageReviewRoute,
   reportPackageRoute,
   reportPackagesRoute,
 } from './reportPackages.js';
@@ -211,6 +212,7 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   createReportPackageRoute,
   reportPackageRoute,
   reportPackageFileRoute,
+  reportPackageReviewRoute,
   reportPackageCommandRoute,
   issueWeeklyReportRoute,
   weeklyIssuesRoute,

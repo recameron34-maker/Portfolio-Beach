@@ -345,7 +345,15 @@ export const dealStageMachine: Machine<DealStage, DealCommand> = {
 export type ReportingPackageState =
   'Draft' | 'Generated' | 'QAFailed' | 'QAPassed' | 'InReview' | 'Approved' | 'Released';
 export type ReportingPackageCommand =
-  'generate' | 'qaFail' | 'qaPass' | 'regenerate' | 'overrideQa' | 'submit' | 'approve' | 'release';
+  | 'generate'
+  | 'qaFail'
+  | 'qaPass'
+  | 'regenerate'
+  | 'overrideQa'
+  | 'submit'
+  | 'approve'
+  | 'release'
+  | 'sendBack';
 
 /*
  * Segregation of duties on a package (SEC-5.6). Its figures are the reading of whoever generated
@@ -376,6 +384,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
     'submit',
     'approve',
     'release',
+    'sendBack',
   ],
   initial: 'Draft',
   terminal: ['Released'],
@@ -424,6 +433,32 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       command: 'release',
       roles: ['investor_relations', 'operations'],
       note: 'Released is immutable; corrections create a new version.',
+    },
+    // The way back (D18): a package found wrong returns to Draft with a reason. The submitter,
+    // the reviewer, the approval time and the content hash are cleared; a kept file stays as a
+    // record and is no longer listed or served. Who started or generated it still never
+    // approves it, so sending back takes no second person.
+    {
+      from: 'QAPassed',
+      to: 'Draft',
+      command: 'sendBack',
+      roles: ['investor_relations', 'approver'],
+      precondition: requireReason,
+    },
+    {
+      from: 'InReview',
+      to: 'Draft',
+      command: 'sendBack',
+      roles: ['approver'],
+      precondition: requireReason,
+    },
+    {
+      from: 'Approved',
+      to: 'Draft',
+      command: 'sendBack',
+      roles: ['approver'],
+      precondition: requireReason,
+      note: 'The kept files stay as records and are no longer listed or served.',
     },
   ],
 };

@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { attempt } from './machine.js';
 import { reportingPackageMachine } from './machines.js';
 import type { ReportingPackageCommand, ReportingPackageState } from './machines.js';
-import { packageCommandRecord, packageStepIsInvestorRelations } from './controls-package.js';
+import {
+  REVIEW_COPY_REFUSAL,
+  packageCommandRecord,
+  packageHasReviewCopies,
+  packageStepIsInvestorRelations,
+} from './controls-package.js';
 
 const STARTER = '10000000-0000-4000-8000-000000000001';
 const SECOND = '10000000-0000-4000-8000-000000000002';
@@ -77,10 +82,39 @@ describe('packageStepIsInvestorRelations: the steps a person takes as investor r
     expect(is('Approved', 'release', ['investor_relations'])).toBe(true);
   });
 
+  it('is a send back from QA passed by investor relations alone, never one an approver takes (D18)', () => {
+    expect(is('QAPassed', 'sendBack', ['investor_relations'])).toBe(true);
+    expect(is('QAPassed', 'sendBack', ['investor_relations', 'operations'])).toBe(true);
+    expect(is('QAPassed', 'sendBack', ['investor_relations', 'approver'])).toBe(false);
+    expect(is('QAPassed', 'sendBack', ['approver'])).toBe(false);
+    // In review and Approved are an approver's alone, so the machine answers investor relations.
+    expect(is('InReview', 'sendBack', ['investor_relations'])).toBe(false);
+    expect(is('Approved', 'sendBack', ['investor_relations', 'approver'])).toBe(false);
+  });
+
   it('leaves to the machine a command the table refuses and a person who holds none of its roles', () => {
     expect(is('Released', 'generate', ['investor_relations'])).toBe(false);
     expect(is('Draft', 'submit', ['investor_relations', 'approver'])).toBe(false);
     expect(is('Draft', 'generate', ['approver', 'operations'])).toBe(false);
     expect(is('Generated', 'qaPass', ['investor_relations'])).toBe(false);
+  });
+});
+
+describe('packageHasReviewCopies: the states a package has review copies in (docs/18 section 18)', () => {
+  it('is QA passed and In review, and no other state of the machine', () => {
+    expect(reportingPackageMachine.states.filter(packageHasReviewCopies)).toEqual([
+      'QAPassed',
+      'InReview',
+    ]);
+  });
+
+  it('is every state a package is submitted or approved from: its content is the one an approval would lock', () => {
+    const towardApproval = reportingPackageMachine.transitions
+      .filter((t) => t.command === 'submit' || t.command === 'approve')
+      .map((t) => t.from);
+    expect(reportingPackageMachine.states.filter(packageHasReviewCopies)).toEqual(towardApproval);
+    expect(REVIEW_COPY_REFUSAL).toBe(
+      'A review copy is made only while the package is QA passed or In review.',
+    );
   });
 });

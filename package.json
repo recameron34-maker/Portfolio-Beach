@@ -41,6 +41,7 @@
     "check:licenses": "node tools/dependency-check/src/cli.mjs --deny GPL-2.0,GPL-3.0,AGPL-3.0",
     "check:dependencies": "pnpm check:licenses && pnpm check:audit && pnpm check:audit:py",
     "check:all": "pnpm check:employer-data && pnpm check:style && pnpm typecheck && pnpm lint && pnpm test && pnpm check:classification",
+    "runbook:verify-report-files": "tsc -b ops/runbooks && node ops/runbooks/dist/verify_report_files/command.js",
     "openapi:generate": "pnpm --filter @pb/api openapi:generate"
   },
   "devDependencies": {

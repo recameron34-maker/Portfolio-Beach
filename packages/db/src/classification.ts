@@ -227,11 +227,13 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'rel.interaction_attendee': { default: 'confidential_personal', retention: 'operational_2y' },
   // A reporting package is client data (migration 0019): which client, which period and what the
   // QA engine found on its positions. Who prepared, submitted (migration 0024), reviewed and
-  // released it is personal; the workflow columns say nothing about a client.
+  // released it is personal; the workflow columns say nothing about a client. Its send backs
+  // (migration 0032) carry the reasons a client's report was found wrong: client data too.
   'rpt.package': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',
     columns: {
+      send_backs: 'restricted_mnpi',
       prepared_by: 'confidential_personal',
       submitted_by: 'confidential_personal',
       reviewer_id: 'confidential_personal',

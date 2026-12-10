@@ -2357,3 +2357,37 @@ Found and left: the Data dictionary still shows Valuation suggestions > Source o
 **Gates, before the merge:** `pnpm typecheck` and `pnpm lint` clean. `vitest run` ai and contracts 27 files, 405 passed; api 54 files, 753 passed; web 169 files, 1,943 passed. `pnpm test:evals` 25 passed. The preview built; its probe: 256 passed, 0 failed, 0 skipped (the pinned headless shell 1255 is not installed here, so `PW_CHROMIUM_PATH` named the installed 1243). `bash scripts/check-style.sh` OK over 1,413 files; `pnpm check:employer-data` OK over 1,414.
 
 **Gates, after the merge of `main` at `8d09f4a`:** `pnpm typecheck` and `pnpm lint` clean. `pnpm exec vitest run` 357 files, 7,265 passed. `pnpm test:evals` 25 passed. `bash scripts/check-style.sh` OK over 1,466 files; `pnpm check:employer-data` OK over 1,467. The preview was not built again: the branch changes no page (the tiles change is in tests only), and `main`'s tree was probed for demo Version 29 (260 passed). The handoff's demo line now names Version 29 (`322aba1`).
+
+### Session 28 (2026-12-10): report files, Group B, slices S12 to S14: send back with a reason, the review copy, the runbook that verifies kept files (decision 0031, issue 37)
+
+Built by the build workflow on `pb/37-gate-around-a-file` from `docs/handoff/spec-report-files.md`, one builder a slice, then one adversarial review, its fixes and this close, with `main` at `3c8e9be` merged in (`55158ff`, no conflict, no migration renumbered). Synthetic data only. S11, the first slice of Group B, was not in this run.
+
+**What changed, slice by slice**
+
+- S12 (`fa6a720`, `71c646d`): a package found wrong at QA passed, In review or Approved goes back to Draft with a reason (`sendBack`, `docs/18` section 5), kept on the package (`rpt.package.send_backs`, migration 0032, Restricted) and in its audit event, and shown on its page. The files of an approval sent back stay as records that only the system actor reads (`pb.package_file_current`; the access-matrix case of `rpt.report_file`).
+- S13 (`7357b9a`, `8f26fa8`, `801162e`, `ed223ce`): at QA passed and In review each file the package will have is a review copy to download (`GET /api/v1/report-packages/{id}/files/{code}/review`), made by the one renderer with the review lock ("Review copy, not approved"), kept nowhere and audited, listed on the Files card, in the API and the preview.
+- S14 (`2925905`, `78f5b34`, `85458bd`): the runbook `verify_report_files` (`ops/runbooks`, `pnpm runbook:verify-report-files`): read-only, as the system actor, it checks every kept file's hash and makes each file again from the template versions its approval kept. One line of counts and ids; exit 0, 1 or 2.
+
+**The review's findings** (one adversarial review; no blocking finding)
+
+- Should fix, real, fixed (`aaced03`): the page said "Sent back to Draft." and spoke of kept files in every state. It now says so only in Draft, words an older send back as history, and speaks of the files of an approval only when an approval was sent back.
+- Minor, real, fixed (`4320939`): the runbook's command made a database in an empty folder. It now needs `PG_VERSION` there, and otherwise stops with exit 2 and the folder untouched.
+- Minor, real, not taken: a review copy refused for size answers 404 while the detail lists it. A 422 with the size sentence needs a seam to lower the limit in the API's tests, the preview and the contract text, more than a few lines; the limit is 5,000,000 bytes, far above any file of the demo (Open).
+- Minor, real, fixed (`a29c263`): a Draft after a send back told a reason from its old content (`content_before_files`, `template_missing`). In Draft only `net_basis` is told now, in the API and the preview; the schema comment and `docs/03` say the content is kept until the next generation.
+- Minor, test gap, filled (`a29c263`): an approver who generated before a send back cannot approve after another person generated again (SEC-5.6), tested in the API and the preview; each test failed when a send back was made to clear the change log.
+
+**Gates, on the final code**
+
+- `pnpm typecheck` and `pnpm lint` clean. `pnpm exec vitest run`: 362 files, 7,356 passed.
+- `pnpm test:rls` 2,255 passed; `pnpm test:workflows` 408 passed; `pnpm check:classification` OK, 1,125 columns; `pnpm openapi:generate` 103 paths, the tree clean after it; `pnpm test:evals` 25 passed.
+- The runbook's command, outside vitest, on a scratch database seeded with its fixture (three approvals, one of them sent back, and a weekly issue): 14 files, 10 made again and matched, 4 checked by their hash alone (`contentReplaced`), `"ok":true`, exit 0; on an empty folder, exit 2 and the folder left empty.
+- The preview built (`apps/web/dist-preview`, 113 files beside `artifact.html`); its probe: 265 passed, 0 failed, 0 skipped (`PW_CHROMIUM_PATH` named the installed Chromium 1243). `e2e/report-packages.spec.ts`: 1 passed.
+- `bash scripts/check-style.sh` OK over 1,480 files; `pnpm check:employer-data` OK over 1,481.
+- Not run: `pnpm test:calc` (`packages/calc` did not change) and the whole browser suite.
+
+**Open**
+
+- S11 is not built: a preparer who does not read every position of the client is not stopped from generating (decision 0031, "As built: Group B, S12 to S14").
+- The size refusal of a review copy on its route (above). S24 to S26, groups C, E, F, H and I, and S38 are not built.
+- The pull request adds about 4,580 hand-written lines (about 1,500 of code, 2,950 of tests and checks, 140 of records) and about 430 of fixtures and the lockfile, past the target of about 800. It was not split, since S13 and S14 stand on S12's read rule of a kept file (migration 0032) and the group was built in one run; it is one commit a seam or a finding, to be read commit by commit.
+- The demo artifact is published from `main` and does not hold this branch. This branch's built preview is `apps/web/dist-preview`.
