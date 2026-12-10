@@ -204,7 +204,7 @@ describe('weekly issues', () => {
     expect(first.files).toEqual([
       {
         code: 'weekly_pdf',
-        templateVersion: 1,
+        templateVersion: 2,
         format: 'pdf',
         title: 'Weekly report',
         fileName: `weekly-report-${first.asOf}-v1.pdf`,
@@ -313,16 +313,17 @@ describe('weekly issues', () => {
     await h.http().get(`${ISSUES}/${first.id}/files/xlsx`).expect(401);
   });
 
-  it("every figure of the PDF's vehicle table equals the issue's content, rounded as the workbook shows it", async () => {
+  it("every figure of the PDF's vehicles, live deals and schedule equals the issue's content, rounded as the workbook shows it", async () => {
     const bytes = (await download('ops.one', first.id, 'pdf').expect(200)).body as Buffer;
     const document = await readPdf(new Uint8Array(bytes), { inflate: nodeInflate });
     const template = weeklyTemplatesOf(h.runtime.reportTemplates).find((t) => t.format === 'pdf')!;
-    const vehicles = pdfSections(document, template).find((s) => s.name === 'Vehicles')!;
+    const sections = pdfSections(document, template);
     /** The figures that end where a column's header ends, as the page shows them. */
-    const figures = (column: number): string[] => {
-      const header = vehicles.header[column]!;
+    const figures = (name: string, column: number): string[] => {
+      const section = sections.find((s) => s.name === name)!;
+      const header = section.header[column]!;
       const right = header.x + header.width;
-      return vehicles.body
+      return section.body
         .filter((run) => Math.abs(run.x + run.width - right) < 0.01)
         .map((run) => run.text);
     };
@@ -331,13 +332,24 @@ describe('weekly issues', () => {
       value === null ? missing() : pdfFigure(value, 'money');
     const { byVehicle } = first.report;
     expect(byVehicle.length).toBeGreaterThan(0);
-    expect(figures(1)).toEqual(byVehicle.map((v) => String(v.count)));
-    expect(figures(2)).toEqual(byVehicle.map((v) => shown(v.invested)));
-    expect(figures(4)).toEqual(byVehicle.map((v) => shown(v.nav)));
-    expect(figures(5)).toEqual(byVehicle.map((v) => shown(v.grossMoic)));
+    expect(figures('Vehicles', 1)).toEqual(byVehicle.map((v) => String(v.count)));
+    expect(figures('Vehicles', 2)).toEqual(byVehicle.map((v) => shown(v.invested)));
+    expect(figures('Vehicles', 4)).toEqual(byVehicle.map((v) => shown(v.nav)));
+    expect(figures('Vehicles', 5)).toEqual(byVehicle.map((v) => shown(v.grossMoic)));
     // A multiple reads to two places, as the page and the workbook show it.
-    for (const multiple of figures(5).filter((text) => text !== missing()))
+    for (const multiple of figures('Vehicles', 5).filter((text) => text !== missing()))
       expect(multiple).toMatch(/^-?[\d,]+\.\d{2}$/);
+    // The live deals' targets and the schedule of investments of version 2, figure for figure.
+    const { pipeline, schedule } = first.report;
+    if (pipeline === undefined || schedule === undefined) throw new Error('a version 1 report');
+    const held = schedule.flatMap((v) => v.lines);
+    expect(held.length).toBeGreaterThan(0);
+    expect(figures('Live deals', 5)).toEqual(
+      pipeline.opportunities.map((d) => shown(d.targetCommitment)),
+    );
+    expect(figures('Schedule of investments', 3)).toEqual(held.map((l) => shown(l.invested)));
+    expect(figures('Schedule of investments', 5)).toEqual(held.map((l) => shown(l.nav)));
+    expect(figures('Schedule of investments', 6)).toEqual(held.map((l) => shown(l.grossMoic)));
     // The first page says what the issue holds, and its hash.
     expect(document.pages[0]?.text).toContain(`Content hash (SHA-256) ${first.contentHash}`);
     expect(document.info.title).toBe('Weekly report');

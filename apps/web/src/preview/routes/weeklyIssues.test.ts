@@ -536,7 +536,7 @@ describe('weekly issues in the preview', () => {
     expect(first.files).toEqual([
       {
         code: 'weekly_pdf',
-        templateVersion: 1,
+        templateVersion: 2,
         format: 'pdf',
         title: 'Weekly report',
         fileName: `weekly-report-${AS_OF}-v1.pdf`,
