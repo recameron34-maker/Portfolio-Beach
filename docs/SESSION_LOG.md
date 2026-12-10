@@ -2330,7 +2330,7 @@ Built by the build workflow on `pb/37-word-and-deck` from `docs/handoff/spec-rep
 
 **Gates, after the merge of `main` at `8d09f4a`:** `pnpm typecheck` and `pnpm lint` clean. `pnpm exec vitest run` 357 files, 7,265 passed. `pnpm test:evals` 25 passed. `bash scripts/check-style.sh` OK over 1,466 files; `pnpm check:employer-data` OK over 1,467. The preview was not built again: the branch changes no page (the tiles change is in tests only), and `main`'s tree was probed for demo Version 29 (260 passed). The handoff's demo line now names Version 29 (`322aba1`).
 
-### A maintenance session (2026-12-05): tests remove the scratch folders they make (issue 31)
+### A maintenance session (2026-12-05, merged with main 2026-12-10): tests remove the scratch folders they make (issue 31)
 
 Issue 31: test runs left their scratch folders under the system temp folder. The seed CLI block of `packages/db/src/seed.test.ts` alone left about 120 MB a run, and on a long-lived sandbox 95 of its folders (about 10 GB) nearly filled the disk and broke a Playwright run until they were removed by hand on 2026-12-05. Branch `pb/31-test-temp-folders`.
 
@@ -2338,9 +2338,10 @@ Issue 31: test runs left their scratch folders under the system temp folder. The
 
 - `packages/db/src/seed.test.ts`, the block "the seed CLI (cli/seed.ts) hands the loader the cipher of the environment (SEC-12.2)": a new `afterAll` removes its folder (`rmSync(scratch, { recursive: true, force: true })`), and the folder is made in its `beforeAll` rather than when the file is collected. Vitest 5.1.0 runs a block's body when it collects the file but calls neither hook of a block a `-t` filter skips, so a folder made at collection would outlive such a run.
 - `apps/api/src/test/harness.ts`: `close()` removes the harness's `pb-api-` folder after it closes the app and the database.
-- A folder made inside a test is removed by `onTestFinished`, which runs when the test ends, passed or failed: in `apps/api/src/test`, the closing, composition (`usersFile`), intake-config (a new `emptyConfigDir`, which `configDirWith` uses), pipeline, stand-ins (four) and suggestions (two for each call of `startWith`) tests; and the six in `packages/adapters/src/adapters.test.ts`.
+- A folder made inside a test is removed by `onTestFinished`, which runs when the test ends, passed or failed: in `apps/api/src/test`, the closing, composition (`usersFile`), intake-config (a new `emptyConfigDir`, which `configDirWith` uses), pipeline, report-templates (its own `emptyConfigDir`, since the merge below) and stand-ins (four) tests; and the six in `packages/adapters/src/adapters.test.ts`.
 - `apps/web/playwright.config.ts`: each process that reads the config (the runner, and every worker it starts) removes the folder it made when it exits. A folder named by `PB_E2E_DIR` is the caller's and is kept.
 - No assertion changed, and no test was added or removed. `packages/db/src/cli/seed.ts` is unchanged (open items).
+- On 2026-12-10 the branch took in `main` at `a7d5696`, 162 commits on. Two conflicts. `apps/api/src/test/suggestions.test.ts` takes `main`'s version: issue 49 moved its start test onto `apps/api/src/test/config-copy.ts`, whose `startOverConfig` removes its one `pb-start-` folder in a `finally`, so the two removals this branch had added there were dropped. This log keeps `main`'s entries, with this one at the foot, as `main`'s own log asked. New on `main`, `apps/api/src/test/report-templates.test.ts` made a `pb-templates-` folder in five places and removed none; it is fixed the way the intake-config tests are.
 
 **What was verified**
 
@@ -2349,6 +2350,7 @@ Issue 31: test runs left their scratch folders under the system temp folder. The
 - Every database the seed CLI block opens is closed before its folder is removed, shown by temporary probes (taken out before the commit) on PGlite's `postmaster.pid`, which exists only while a database is open: absent in `keyed/` and `dev/` once the script's import had resolved, present while `seededCiphertext` held its handle, and absent in both just before the `rmSync`; the two refusals made no folder.
 - How Playwright 1.65.0 reads its config, by a throwaway project outside the repository: the runner and each worker evaluate it (a worker that replaces a failed one too), each made its own folder, a journey's `metadata` is the runner's, and when the runner's exit handler runs, the web server is already a zombie, so nothing writes into the folder after it is removed.
 - `pnpm lint`, `pnpm typecheck`, `pnpm check:style` (1306 files) and `pnpm check:employer-data` (1307 files) pass.
+- After the merge, on `e4d563d` (after `pnpm install` and `pnpm typecheck`): `report-templates.test.ts` passed its 3 tests and left 5 `pb-templates-*` folders with `main`'s version, none with the fix. The whole suite passed 7265 tests in 357 files, the count session 27 recorded for `main` (the branch declares no test of its own), and the temp folder held no `pb-*` folder before the run or after it. `pnpm lint`, `pnpm typecheck`, `pnpm check:style` (1466 files) and `pnpm check:employer-data` (1467 files) pass.
 
 **Open items**
 
@@ -2356,3 +2358,4 @@ Issue 31: test runs left their scratch folders under the system temp folder. The
 - `apps/site/scripts/record-demos.mjs` removes its `pb-site-videos-*` folder at the end of the script only: a take that throws (as with the missing ffmpeg build in session 19) ends the script first and leaves the recordings there. It is not a test, and not changed here.
 - `tools/synthetic/src/documents.test.ts` makes its folder when the file is collected and removes it in `afterAll`, so a `-t` run that skips that block leaves one empty folder. Not changed here.
 - Checked, and already removed, so unchanged: the infra tests (`afterEach`), `infra/scripts/check.mjs` and `apps/site/scripts/lib/narration.mjs` (`finally`), `scripts/check-python-audit.sh` and `scripts/install-bicep.sh` (`trap ... EXIT`). `apps/site/scripts/shoot-site.mjs` writes to a fixed `pb-site-shots` folder on purpose, for looking at, and reuses it.
+- Once this is merged, the open item "The test scratch folders" of session 19, continued (a long-lived sandbox removing old `pb-seed-cli-*` folders by hand before the browser suite) is no longer needed.
