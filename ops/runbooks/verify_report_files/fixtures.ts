@@ -100,8 +100,13 @@ export class KeptFilesFixture {
 
   /** Loads the seeded dataset of the tests into a migrated database. */
   static async seed(handle: DbHandle, renderers: ReportFileRenderers): Promise<KeptFilesFixture> {
+    await loadSyntheticDataset(handle, generateDataset({ profile: 'small', seed: 42 }));
+    return KeptFilesFixture.of(handle, renderers);
+  }
+
+  /** The fixture on a database the seeded dataset of the tests was loaded into before. */
+  static of(handle: DbHandle, renderers: ReportFileRenderers): KeptFilesFixture {
     const dataset = generateDataset({ profile: 'small', seed: 42 });
-    await loadSyntheticDataset(handle, dataset);
     const first = (role: string): string => {
       const user = dataset.users.find((u) => (u.roles as readonly string[]).includes(role));
       if (user === undefined) throw new Error(`the seed has no ${role}`);
