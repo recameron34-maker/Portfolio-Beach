@@ -3,13 +3,19 @@ import { attempt, forbiddenPairs } from './machine.js';
 import type { TransitionContext } from './machine.js';
 import { MACHINES, disclosureMachine } from './machines.js';
 import {
+  citeDisclosure,
+  disclosureCiter,
   disclosureClash,
   disclosureCommandRecord,
   disclosureInEffect,
   disclosurePlaceholders,
   nextDisclosureVersion,
 } from './controls-disclosure.js';
-import type { DisclosureVersionDates } from './controls-disclosure.js';
+import type {
+  DisclosureLibraryVersion,
+  DisclosureUse,
+  DisclosureVersionDates,
+} from './controls-disclosure.js';
 
 const IR = '10000000-0000-4000-8000-000000000005';
 const HEAD = '10000000-0000-4000-8000-000000000004';
@@ -240,5 +246,132 @@ describe('the rules of the library, written once for the API and the static prev
       endDate: null,
     });
     expect(disclosureCommandRecord(draft, others, '2024-12-31').endDate).toBe('2024-12-31');
+  });
+});
+
+describe('the version a report cites (decision 0031 D25, As built: Group E)', () => {
+  const PACKAGE_SCOPE = {
+    reports: ['package'],
+    bases: ['gross', 'net'],
+    formats: ['xlsx', 'docx', 'pptx'],
+  };
+  const cited = (
+    n: number,
+    state: DisclosureVersionDates['state'],
+    effectiveFrom: string,
+    effectiveTo: string | null = null,
+    appliesTo: DisclosureLibraryVersion['appliesTo'] = PACKAGE_SCOPE,
+  ): DisclosureLibraryVersion => ({
+    id: `c${n}`,
+    code: 'classification',
+    version: n,
+    text: `Wording ${n}.`,
+    state,
+    effectiveFrom,
+    effectiveTo,
+    appliesTo,
+  });
+  const grossPackage: DisclosureUse = {
+    report: 'package',
+    basis: 'gross',
+    formats: ['xlsx', 'docx', 'pptx'],
+  };
+  /** Version 1 retired on the last day of June, version 2 in effect from the first of July, a Draft after. */
+  const library = [
+    cited(1, 'Retired', '2000-01-01', '2025-06-30'),
+    cited(2, 'Approved', '2025-07-01'),
+    cited(3, 'Draft', '2025-08-01'),
+    { ...cited(1, 'Approved', '2000-01-01'), id: 'b1', code: 'basis_gross', text: 'Gross.' },
+  ];
+
+  it('cites the Approved or Retired version in effect on the day, with its number and words, and never a Draft', () => {
+    expect(citeDisclosure(library, 'classification', '2025-06-30', grossPackage)).toEqual({
+      code: 'classification',
+      version: 1,
+      text: 'Wording 1.',
+    });
+    expect(citeDisclosure(library, 'classification', '2025-07-01', grossPackage)).toEqual({
+      code: 'classification',
+      version: 2,
+      text: 'Wording 2.',
+    });
+    expect(citeDisclosure(library, 'classification', '2025-09-30', grossPackage)).toEqual({
+      code: 'classification',
+      version: 2,
+      text: 'Wording 2.',
+    });
+    // Each code is read on its own: another code's version is never cited for it.
+    expect(citeDisclosure(library, 'basis_gross', '2025-09-30', grossPackage)).toEqual({
+      code: 'basis_gross',
+      version: 1,
+      text: 'Gross.',
+    });
+    expect(disclosureCiter(library)('classification', '2025-07-01', grossPackage)).toEqual(
+      citeDisclosure(library, 'classification', '2025-07-01', grossPackage),
+    );
+  });
+
+  it('refuses by name a code with no Approved version in effect on the day, and offers no other wording', () => {
+    expect(citeDisclosure(library, 'classification', '1999-12-31', grossPackage)).toEqual({
+      refused:
+        'No Approved version of classification is in effect on Dec 31, 1999, so the package cannot cite it. An approver approves one in the disclosure library first.',
+    });
+    // A Draft is in effect on no day, and a code the library does not hold has no version.
+    const drafts = [cited(1, 'Draft', '2000-01-01')];
+    expect(citeDisclosure(drafts, 'classification', '2025-06-30', grossPackage)).toHaveProperty(
+      'refused',
+    );
+    expect(
+      citeDisclosure(library, 'no_mark', '2025-06-30', { ...grossPackage, report: 'weekly' }),
+    ).toEqual({
+      refused:
+        'No Approved version of no_mark is in effect on Jun 30, 2025, so the weekly report cannot cite it. An approver approves one in the disclosure library first.',
+    });
+  });
+
+  it('refuses a version in effect that is not written for the report, its basis or a format of its files, naming what', () => {
+    const only = (appliesTo: DisclosureLibraryVersion['appliesTo']) => [
+      cited(1, 'Approved', '2000-01-01', null, appliesTo),
+    ];
+    const tail =
+      'so the package cannot cite it. An approver approves a version written for it first.';
+    expect(
+      citeDisclosure(
+        only({ reports: ['weekly'], bases: ['gross'], formats: ['xlsx', 'pdf'] }),
+        'classification',
+        '2025-06-30',
+        grossPackage,
+      ),
+    ).toEqual({
+      refused: `Version 1 of classification, in effect on Jun 30, 2025, is not written for a client package, ${tail}`,
+    });
+    expect(
+      citeDisclosure(only({ ...PACKAGE_SCOPE, bases: ['gross'] }), 'classification', '2025-06-30', {
+        ...grossPackage,
+        basis: 'net',
+        formats: [],
+      }),
+    ).toEqual({
+      refused: `Version 1 of classification, in effect on Jun 30, 2025, is not written for a net package, ${tail}`,
+    });
+    expect(
+      citeDisclosure(
+        only({ ...PACKAGE_SCOPE, formats: ['xlsx'] }),
+        'classification',
+        '2025-06-30',
+        grossPackage,
+      ),
+    ).toEqual({
+      refused: `Version 1 of classification, in effect on Jun 30, 2025, is not written for Word and PowerPoint files, ${tail}`,
+    });
+    // A package that becomes no file asks no format of a version, and one with no basis no basis.
+    expect(
+      citeDisclosure(
+        only({ ...PACKAGE_SCOPE, bases: ['net'], formats: ['pdf'] }),
+        'classification',
+        '2025-06-30',
+        { report: 'package', basis: null, formats: [] },
+      ),
+    ).toEqual({ code: 'classification', version: 1, text: 'Wording 1.' });
   });
 });
