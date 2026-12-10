@@ -919,6 +919,81 @@ export const valuationSuggestionMachine: Machine<
   ],
 };
 
+// ---- 20. Disclosure (docs/18 section 20, decision 0031 D25) -----------------------------------
+export type DisclosureState = 'NotWritten' | 'Draft' | 'Approved' | 'Retired';
+export type DisclosureCommand = 'write' | 'approve' | 'retire' | 'edit';
+
+/** No other Approved or Retired version of the code is in effect on a day of this one. */
+const noOtherVersionInEffect: Check = (ctx) => {
+  const clash = ctx.record.clashingVersion;
+  if (clash === null) return null;
+  if (typeof clash !== 'number') return "the record's clashingVersion must be a version or null";
+  return `version ${clash} of this code is in effect on a day of this version, and two Approved versions of a code are never in effect on one day: retire it with an end before this version starts`;
+};
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The end date of a retirement is a date on or after the version's first day; ISO dates order as text. */
+const endOnOrAfterStart: Check = (ctx) => {
+  const end = ctx.record.endDate;
+  const start = ctx.record.effectiveFrom;
+  const dates = typeof end === 'string' && typeof start === 'string';
+  return dates && ISO_DATE.test(end) && ISO_DATE.test(start) && end >= start
+    ? null
+    : 'a version is retired with an end date on or after its first day';
+};
+
+/**
+ * rpt.disclosure.state: one version of a sentence a report prints by code. Investor relations
+ * write it as a Draft (NotWritten is the version before its row exists, the table's "(none)"),
+ * of origin written: the reference wording is seeded by the migration, and no command writes that
+ * origin (record key origin). An approver who did not write it (writtenBy) approves it, unless
+ * another Approved or Retired version of its code is in effect on one of its days
+ * (clashingVersion: the first such version, or null). An approver retires an Approved version
+ * with an end date on or after its first day (endDate, effectiveFrom); it stays in effect to that
+ * day. Nothing leaves Retired, and no version is edited in any state: a change of wording is a new
+ * version, and edit is named so the table refuses it.
+ */
+export const disclosureMachine: Machine<DisclosureState, DisclosureCommand> = {
+  name: 'disclosure',
+  states: ['NotWritten', 'Draft', 'Approved', 'Retired'],
+  commands: ['write', 'approve', 'retire', 'edit'],
+  initial: 'NotWritten',
+  terminal: ['Retired'],
+  transitions: [
+    {
+      from: 'NotWritten',
+      to: 'Draft',
+      command: 'write',
+      roles: ['investor_relations'],
+      precondition: (ctx) =>
+        ctx.record.origin === 'written'
+          ? null
+          : 'no command writes a version of origin reference: the reference wording is seeded by the migration',
+      note: "In the writer's own name, with the next version number of its code.",
+    },
+    {
+      from: 'Draft',
+      to: 'Approved',
+      command: 'approve',
+      roles: ['approver'],
+      precondition: all(
+        notSameAs('writtenBy', 'whoever wrote a version does not approve it (SEC-5.6)'),
+        noOtherVersionInEffect,
+      ),
+      note: 'Its text never changes from here: a change of wording is a new version.',
+    },
+    {
+      from: 'Approved',
+      to: 'Retired',
+      command: 'retire',
+      roles: ['approver'],
+      precondition: endOnOrAfterStart,
+      note: 'It stays in effect to its end date, both days included.',
+    },
+  ],
+};
+
 // ---- 23. Weekly issue (docs/18 section 23, decision 0031 D29) --------------------------------
 export type WeeklyIssueState = 'NotIssued' | 'Issued';
 export type WeeklyIssueCommand = 'issue';
@@ -961,5 +1036,6 @@ export const MACHINES = {
   closing: closingMachine,
   underwritingCase: underwritingCaseMachine,
   valuationSuggestion: valuationSuggestionMachine,
+  disclosure: disclosureMachine,
   weeklyIssue: weeklyIssueMachine,
 } as const;

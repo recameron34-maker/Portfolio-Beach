@@ -1,0 +1,244 @@
+import { describe, expect, it } from 'vitest';
+import { attempt, forbiddenPairs } from './machine.js';
+import type { TransitionContext } from './machine.js';
+import { MACHINES, disclosureMachine } from './machines.js';
+import {
+  disclosureClash,
+  disclosureCommandRecord,
+  disclosureInEffect,
+  disclosurePlaceholders,
+  nextDisclosureVersion,
+} from './controls-disclosure.js';
+import type { DisclosureVersionDates } from './controls-disclosure.js';
+
+const IR = '10000000-0000-4000-8000-000000000005';
+const HEAD = '10000000-0000-4000-8000-000000000004';
+const EVERY_ROLE = [
+  'viewer',
+  'deal_team',
+  'operations',
+  'approver',
+  'investor_relations',
+  'platform_admin',
+  'auditor',
+  'service',
+];
+
+/** A Draft written by investor relations, clashing with nothing, from 1 January 2025. */
+const RECORD = {
+  origin: 'written',
+  writtenBy: IR,
+  clashingVersion: null,
+  effectiveFrom: '2025-01-01',
+  endDate: '2025-06-30',
+};
+const ctx = (
+  roles: string[],
+  over: Record<string, unknown> = {},
+  actorId = HEAD,
+): TransitionContext => ({ actorId, actorRoles: roles, record: { ...RECORD, ...over } });
+
+describe('disclosure (docs/18 section 20)', () => {
+  it('is registered with its states, its commands and Retired as the end', () => {
+    expect(MACHINES.disclosure).toBe(disclosureMachine);
+    expect(disclosureMachine.name).toBe('disclosure');
+    expect(disclosureMachine.states).toEqual(['NotWritten', 'Draft', 'Approved', 'Retired']);
+    expect(disclosureMachine.commands).toEqual(['write', 'approve', 'retire', 'edit']);
+    expect(disclosureMachine.initial).toBe('NotWritten');
+    expect(disclosureMachine.terminal).toEqual(['Retired']);
+  });
+
+  it('lists three moves: investor relations write, an approver approves and retires', () => {
+    expect(
+      disclosureMachine.transitions.map(
+        (t) => `${t.from} ${t.command} ${t.to}: ${t.roles.join(', ')}`,
+      ),
+    ).toEqual([
+      'NotWritten write Draft: investor_relations',
+      'Draft approve Approved: approver',
+      'Approved retire Retired: approver',
+    ]);
+  });
+
+  it('writes a Draft of origin written as investor relations, and never one of origin reference', () => {
+    expect(
+      attempt(disclosureMachine, 'NotWritten', 'write', ctx(['investor_relations'], {}, IR)),
+    ).toEqual({ ok: true, to: 'Draft' });
+    expect(
+      attempt(
+        disclosureMachine,
+        'NotWritten',
+        'write',
+        ctx(['investor_relations'], { origin: 'reference' }, IR),
+      ),
+    ).toEqual({
+      ok: false,
+      code: 'precondition',
+      message:
+        'disclosure: no command writes a version of origin reference: the reference wording is seeded by the migration',
+    });
+    for (const role of EVERY_ROLE.filter((r) => r !== 'investor_relations'))
+      expect(attempt(disclosureMachine, 'NotWritten', 'write', ctx([role])).ok, role).toBe(false);
+  });
+
+  it('is approved by an approver who did not write it, even one who holds both roles', () => {
+    expect(attempt(disclosureMachine, 'Draft', 'approve', ctx(['approver']))).toEqual({
+      ok: true,
+      to: 'Approved',
+    });
+    expect(
+      attempt(
+        disclosureMachine,
+        'Draft',
+        'approve',
+        ctx(['investor_relations', 'approver'], {}, IR),
+      ),
+    ).toEqual({
+      ok: false,
+      code: 'precondition',
+      message: 'disclosure: whoever wrote a version does not approve it (SEC-5.6)',
+    });
+    for (const role of EVERY_ROLE.filter((r) => r !== 'approver'))
+      expect(attempt(disclosureMachine, 'Draft', 'approve', ctx([role])).ok, role).toBe(false);
+  });
+
+  it('is not approved while another version of its code is in effect on one of its days', () => {
+    expect(
+      attempt(disclosureMachine, 'Draft', 'approve', ctx(['approver'], { clashingVersion: 1 })),
+    ).toEqual({
+      ok: false,
+      code: 'precondition',
+      message:
+        'disclosure: version 1 of this code is in effect on a day of this version, and two Approved versions of a code are never in effect on one day: retire it with an end before this version starts',
+    });
+    // A record that does not say whether the version clashes never passes.
+    expect(
+      attempt(
+        disclosureMachine,
+        'Draft',
+        'approve',
+        ctx(['approver'], { clashingVersion: undefined }),
+      ).ok,
+    ).toBe(false);
+  });
+
+  it('is retired by an approver with an end date on or after its first day', () => {
+    expect(attempt(disclosureMachine, 'Approved', 'retire', ctx(['approver']))).toEqual({
+      ok: true,
+      to: 'Retired',
+    });
+    // Its first day is its last: still in effect for one day.
+    expect(
+      attempt(disclosureMachine, 'Approved', 'retire', ctx(['approver'], { endDate: '2025-01-01' }))
+        .ok,
+    ).toBe(true);
+    const refusal = {
+      ok: false,
+      code: 'precondition',
+      message: 'disclosure: a version is retired with an end date on or after its first day',
+    };
+    for (const endDate of ['2024-12-31', undefined, null, '31 March 2025'])
+      expect(
+        attempt(disclosureMachine, 'Approved', 'retire', ctx(['approver'], { endDate })),
+        String(endDate),
+      ).toEqual(refusal);
+    for (const role of EVERY_ROLE.filter((r) => r !== 'approver'))
+      expect(attempt(disclosureMachine, 'Approved', 'retire', ctx([role])).ok, role).toBe(false);
+  });
+
+  it('is never edited, nothing leaves Retired and no version is written twice', () => {
+    expect(forbiddenPairs(disclosureMachine)).toEqual([
+      { from: 'NotWritten', command: 'approve' },
+      { from: 'NotWritten', command: 'retire' },
+      { from: 'NotWritten', command: 'edit' },
+      { from: 'Draft', command: 'write' },
+      { from: 'Draft', command: 'retire' },
+      { from: 'Draft', command: 'edit' },
+      { from: 'Approved', command: 'write' },
+      { from: 'Approved', command: 'approve' },
+      { from: 'Approved', command: 'edit' },
+      { from: 'Retired', command: 'write' },
+      { from: 'Retired', command: 'approve' },
+      { from: 'Retired', command: 'retire' },
+      { from: 'Retired', command: 'edit' },
+    ]);
+    for (const { from, command } of forbiddenPairs(disclosureMachine))
+      expect(attempt(disclosureMachine, from, command, ctx(EVERY_ROLE))).toEqual({
+        ok: false,
+        code: 'forbidden',
+        message: `disclosure: ${command} is not allowed from ${from}`,
+      });
+  });
+});
+
+describe('the rules of the library, written once for the API and the static preview', () => {
+  const version = (
+    n: number,
+    state: DisclosureVersionDates['state'],
+    effectiveFrom: string,
+    effectiveTo: string | null = null,
+  ): DisclosureVersionDates => ({ id: `v${n}`, version: n, state, effectiveFrom, effectiveTo });
+
+  it('gives a new version the number after the highest of its code, and 1 to a code with none', () => {
+    expect(nextDisclosureVersion([])).toBe(1);
+    expect(nextDisclosureVersion([{ version: 1 }, { version: 3 }, { version: 2 }])).toBe(4);
+  });
+
+  it('finds the first other Approved or Retired version in effect on a day of a version, both ends included', () => {
+    const draft = { id: 'v9', effectiveFrom: '2024-07-01', effectiveTo: null };
+    expect(disclosureClash(draft, [version(1, 'Approved', '2000-01-01')])).toBe(1);
+    expect(disclosureClash(draft, [version(1, 'Retired', '2000-01-01', '2024-06-30')])).toBeNull();
+    expect(disclosureClash(draft, [version(1, 'Retired', '2000-01-01', '2024-07-01')])).toBe(1);
+    // A Draft is in effect on no day, and a version never clashes with itself.
+    expect(disclosureClash(draft, [version(2, 'Draft', '2024-01-01')])).toBeNull();
+    expect(
+      disclosureClash(draft, [{ ...version(9, 'Approved', '2024-07-01'), id: 'v9' }]),
+    ).toBeNull();
+    // A later version that starts after this one has ended shares no day with it.
+    expect(
+      disclosureClash({ id: 'v9', effectiveFrom: '2024-01-01', effectiveTo: '2024-03-31' }, [
+        version(3, 'Approved', '2024-04-01'),
+        version(2, 'Retired', '2023-01-01', '2024-01-01'),
+      ]),
+    ).toBe(2);
+  });
+
+  it('says which version is in effect on a day: Approved or Retired, with the day within its dates', () => {
+    const versions = [
+      version(1, 'Retired', '2000-01-01', '2024-06-30'),
+      version(2, 'Approved', '2024-07-01'),
+      version(3, 'Draft', '2025-01-01'),
+    ];
+    expect(disclosureInEffect(versions, '1999-12-31')).toBeNull();
+    expect(disclosureInEffect(versions, '2024-06-30')?.version).toBe(1);
+    expect(disclosureInEffect(versions, '2024-07-01')?.version).toBe(2);
+    expect(disclosureInEffect(versions, '2026-03-31')?.version).toBe(2);
+  });
+
+  it('reads the placeholders a text holds, as often as it holds them', () => {
+    expect(
+      disclosurePlaceholders(
+        'Carried at the mark of {markDate}, rolled forward for cash flows since.',
+      ),
+    ).toEqual(['markDate']);
+    expect(disclosurePlaceholders('These figures are gross of fees and carry.')).toEqual([]);
+    expect(disclosurePlaceholders('{b} and {a}, then {a}')).toEqual(['a', 'a', 'b']);
+  });
+
+  it('builds the record the machine reads for a command on a version', () => {
+    const draft = {
+      ...version(2, 'Draft', '2024-07-01'),
+      origin: 'written',
+      writtenBy: IR,
+    };
+    const others = [version(1, 'Approved', '2000-01-01'), draft];
+    expect(disclosureCommandRecord(draft, others)).toEqual({
+      origin: 'written',
+      writtenBy: IR,
+      clashingVersion: 1,
+      effectiveFrom: '2024-07-01',
+      endDate: null,
+    });
+    expect(disclosureCommandRecord(draft, others, '2024-12-31').endDate).toBe('2024-12-31');
+  });
+});
