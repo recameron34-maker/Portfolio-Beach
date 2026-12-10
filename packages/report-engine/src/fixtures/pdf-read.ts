@@ -4,7 +4,7 @@ import { nodeInflate } from '@pb/pdf/node';
 import { pdfSections } from '../pdf-geometry.js';
 import type { ReportTemplate } from '../template.js';
 import { FIXED_ISSUE } from './weekly-content.js';
-import type { FixtureContent } from './weekly-content.js';
+import type { FixtureContentV1 } from './weekly-content.js';
 
 /*
  * What the PDF tests read back from a produced file: its pages, and what stands in one column
@@ -32,7 +32,7 @@ export async function columnOf(
 }
 
 /** A content with enough positions and movers to pass the foot of a page. */
-export function longIssue(rows: number): FixtureContent {
+export function longIssue(rows: number): FixtureContentV1 {
   const [line] = FIXED_ISSUE.lines;
   const [mover] = FIXED_ISSUE.report.movers;
   if (line === undefined || mover === undefined) throw new Error('the fixture has no row');

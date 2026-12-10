@@ -214,7 +214,7 @@ describe('weekly issues', () => {
       },
       {
         code: 'weekly_workbook',
-        templateVersion: 1,
+        templateVersion: 2,
         format: 'xlsx',
         title: 'Weekly report',
         fileName: `weekly-report-${first.asOf}-v1.xlsx`,
@@ -401,6 +401,51 @@ describe('weekly issues', () => {
     );
     expect(under('Positions').map((row) => row[0])).toEqual(
       first.report.positions.map((p) => p.ref),
+    );
+    // The pipeline section and the schedule of version 2, row for row: a stage's counts once,
+    // a row for each currency of its targets, and a flagged IRR the page's word.
+    const { pipeline, schedule } = first.report;
+    if (pipeline === undefined || schedule === undefined) throw new Error('a version 1 report');
+    expect(pipeline.opportunities.length).toBeGreaterThan(0);
+    expect(schedule.length).toBeGreaterThan(0);
+    expect(under('Pipeline')).toEqual(
+      pipeline.stages.flatMap((s) =>
+        s.totals.length === 0
+          ? [[s.stage, String(s.count), String(s.unrecorded), '', missing()]]
+          : s.totals.map((t, i) =>
+              i === 0
+                ? [s.stage, String(s.count), String(s.unrecorded), t.currency, t.total]
+                : [s.stage, '', '', t.currency, t.total],
+            ),
+      ),
+    );
+    expect(under('Live deals').map((row) => [row[0], ...row.slice(5, 9)])).toEqual(
+      pipeline.opportunities.map((d) => [
+        d.name,
+        figure(d.targetCommitment),
+        d.currency,
+        String(d.daysInStage),
+        String(d.agingDays),
+      ]),
+    );
+    const moves = rows('Closed or passed');
+    expect(moves[0]).toEqual(['Days to the as-of date', String(pipeline.activityDays)]);
+    expect(moves.slice(3).map((row) => row[0])).toEqual(pipeline.moves.map((m) => m.name));
+    expect(under('Schedule of investments')).toEqual(
+      schedule.flatMap((v) =>
+        v.lines.map((l) => [
+          v.vehicleName,
+          l.investmentNumber,
+          l.companyName,
+          figure(l.invested),
+          figure(l.distributions),
+          figure(l.nav),
+          figure(l.grossMoic),
+          l.irrFlag === 'short_period' || l.irrFlag === 'multiple_irr'
+            ? irrWord()
+            : figure(l.grossIrr),
+        ]),
+      ),
     );
     // No person is in the file: not the issuer, who is the one the page was prepared for.
     expect(JSON.stringify(sheets)).not.toContain(first.report.preparedFor);

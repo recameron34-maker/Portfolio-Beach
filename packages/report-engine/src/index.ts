@@ -44,6 +44,7 @@ export type {
   WeeklyFileContent,
   WeeklyFileRenderer,
   WeeklyFileReport,
+  WeeklyFileReportV2,
   WeeklyRenderResult,
 } from './weekly-file.js';
 export {

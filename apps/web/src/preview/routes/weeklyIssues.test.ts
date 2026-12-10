@@ -546,7 +546,7 @@ describe('weekly issues in the preview', () => {
       },
       {
         code: 'weekly_workbook',
-        templateVersion: 1,
+        templateVersion: 2,
         format: 'xlsx',
         title: 'Weekly report',
         fileName: `weekly-report-${AS_OF}-v1.xlsx`,

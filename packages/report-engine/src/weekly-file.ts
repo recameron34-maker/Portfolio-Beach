@@ -1,7 +1,7 @@
 import { dateWords } from '@pb/calc';
 import { writePdf } from '@pb/pdf';
 import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
-import type { StyledWorkbookInput } from '@pb/xlsx';
+import type { StyledCell, StyledWorkbookInput } from '@pb/xlsx';
 import { bindBlocks, cellOf } from './bind.js';
 import type { FileWords, Value } from './bind.js';
 import { bindPdf } from './pdf.js';
@@ -11,10 +11,16 @@ import type { RenderSettings, RenderedFile } from './render.js';
 import { templateContentOf, templateKey } from './template.js';
 import type { ReportTemplate, ReportTemplateFile } from './template.js';
 import { positionsHeld } from './weekly.js';
-import type { WeeklyIssueContent, WeeklyPosition, WeeklyReportSource } from './weekly.js';
+import type {
+  WeeklyIssueContentV1,
+  WeeklyIssueContentV2,
+  WeeklyPipeline,
+  WeeklyPosition,
+  WeeklyReportSource,
+} from './weekly.js';
 import { WEEKLY_TOKENS, isWeeklyToken } from './weekly-tokens.js';
 import type { WeeklyRows, WeeklyTokensOf } from './weekly-tokens.js';
-import { HELD_WORDS, listCodeWords } from './words.js';
+import { AGING_WORDS, HELD_WORDS, listCodeWords } from './words.js';
 
 /*
  * The files of a weekly issue (decision 0031, D29): each a pure function of the issue's stored
@@ -78,7 +84,29 @@ export interface WeeklyFileReport extends WeeklyReportSource {
   commentary: { paragraphs: readonly string[] };
   footnotes: readonly string[];
 }
-export type WeeklyFileContent = WeeklyIssueContent<WeeklyFileReport>;
+
+/**
+ * What a file prints of the report an issue of content version 2 froze: the pipeline section
+ * and the schedule of investments beside what version 1 holds. A report of the contract fits it.
+ */
+export interface WeeklyFileReportV2 extends WeeklyFileReport {
+  pipeline: WeeklyPipeline;
+  schedule: readonly {
+    vehicleName: string;
+    lines: readonly {
+      investmentNumber: string;
+      companyName: string;
+      invested: string | null;
+      distributions: string | null;
+      nav: string | null;
+      grossMoic: string | null;
+      grossIrr: string | null;
+      irrFlag: string | null;
+    }[];
+  }[];
+}
+export type WeeklyFileContent =
+  WeeklyIssueContentV1<WeeklyFileReport> | WeeklyIssueContentV2<WeeklyFileReportV2>;
 
 /**
  * What ties a kept file to the issue it was made at: the issue's version, the hash of its
@@ -127,11 +155,28 @@ interface Bound {
   lock: IssueLock;
 }
 type Report = WeeklyFileContent['report'];
+type ReportV2 = Extract<WeeklyFileContent, { contentVersion: 2 }>['report'];
+
+/**
+ * The pipeline section and the schedule of an issue. Content version 1 holds neither, and its
+ * files are made from version 1 of the templates, which prints neither: a template that prints
+ * them refuses it, rather than print an empty section as if the pipeline had held no deal.
+ */
+function sectionsOf(content: WeeklyFileContent): ReportV2 {
+  if (content.contentVersion === 1)
+    throw new Error(
+      'an issue of content version 1 holds no pipeline and no schedule: its files are made from version 1 of the templates',
+    );
+  return content.report;
+}
 
 const dateOf = (iso: string | null): Value => (iso === null ? null : dateWords(iso));
 
-/** The flags under which a pooled IRR is not a figure to show (docs/06, docs/08). */
+/** The flags under which an IRR is not a figure to show (docs/06, docs/08). */
 const IRR_NOT_MEANINGFUL: readonly string[] = ['short_period', 'multiple_irr'];
+
+/** The stage a deal settles in when it is passed on (the deal machine's, docs/18). */
+const PASSED = 'Passed';
 
 const ISSUE: Readonly<Record<WeeklyTokensOf<'issue'>, (bound: Bound) => Value>> = {
   'issue.asOf': (b) => dateWords(b.content.report.asOf),
@@ -142,6 +187,7 @@ const ISSUE: Readonly<Record<WeeklyTokensOf<'issue'>, (bound: Bound) => Value>> 
   'issue.contentHash': (b) => b.lock.contentHash,
   'issue.issuedOn': (b) => dateWords(b.lock.issuedOn),
   'issue.calcVersion': (b) => b.content.report.calcVersion,
+  'pipeline.activityDays': (b) => String(sectionsOf(b.content).pipeline.activityDays),
 };
 
 /** Words that stand in a cell in place of its figure: text, whatever the token's kind. */
@@ -149,6 +195,46 @@ interface Said {
   said: string;
 }
 type Cell<Row> = (row: Row, content: WeeklyFileContent) => Value | Said;
+/** Nothing in a cell, whatever the token's kind. */
+const NOTHING: Said = { said: '' };
+const EMPTY: StyledCell = { t: 'empty' };
+
+/**
+ * An IRR as the files print it. One that is not meaningful is never printed as a figure, and is
+ * not a missing one: the word the page shows stands, the one the report's own footnote names.
+ */
+const irrOf = (
+  row: { grossIrr: string | null; irrFlag: string | null },
+  content: WeeklyFileContent,
+): Value | Said =>
+  row.irrFlag !== null && IRR_NOT_MEANINGFUL.includes(row.irrFlag)
+    ? { said: content.words.irrNotMeaningful }
+    : row.grossIrr;
+
+/**
+ * A row of the table of stages: one for each currency of a stage's recorded targets, two
+ * currencies never added, or one with no total where none is recorded.
+ */
+interface StageRow {
+  stage: WeeklyPipeline['stages'][number];
+  /** The stage's first row, which alone carries its counts. */
+  first: boolean;
+  total: { currency: string; total: string } | null;
+}
+const stageRows = (pipeline: WeeklyPipeline): StageRow[] =>
+  pipeline.stages.flatMap((stage) =>
+    (stage.totals.length === 0 ? [null] : stage.totals).map((total, i) => ({
+      stage,
+      first: i === 0,
+      total,
+    })),
+  );
+
+/** A row of the schedule of investments: a position's line under its vehicle. */
+interface ScheduleRow {
+  vehicleName: string;
+  line: ReportV2['schedule'][number]['lines'][number];
+}
 
 /** The rows of one table and what each of its tokens gives of a row. */
 interface Table<Row, Token extends string> {
@@ -176,12 +262,7 @@ const TABLES = {
     'summary.rvpi': (s) => s.rvpi,
     'summary.tvpi': (s) => s.tvpi,
     'summary.grossMoic': (s) => s.grossMoic,
-    // An IRR that is not meaningful is never printed as a figure, and is not a missing one:
-    // the word the page shows stands, the one the report's own footnote names.
-    'summary.grossIrr': (s, c) =>
-      s.irrFlag !== null && IRR_NOT_MEANINGFUL.includes(s.irrFlag)
-        ? { said: c.words.irrNotMeaningful }
-        : s.grossIrr,
+    'summary.grossIrr': irrOf,
   }),
   vehicles: table<Report['byVehicle'][number], WeeklyTokensOf<'vehicles'>>(
     (c) => c.report.byVehicle,
@@ -249,6 +330,61 @@ const TABLES = {
   reportNotes: table<string, WeeklyTokensOf<'reportNotes'>>((c) => c.report.footnotes, {
     'reportNote.sentence': (sentence) => sentence,
   }),
+  stages: table<StageRow, WeeklyTokensOf<'stages'>>((c) => stageRows(sectionsOf(c).pipeline), {
+    'stage.name': (r) => r.stage.stage,
+    // A stage's counts stand once, so a column of them adds up to the deals.
+    'stage.deals': (r) => (r.first ? String(r.stage.count) : NOTHING),
+    'stage.unrecorded': (r) => (r.first ? String(r.stage.unrecorded) : NOTHING),
+    'stage.currency': (r) => r.total?.currency ?? '',
+    // No deal, or no target recorded: no total, which the placeholder says, as on the page.
+    'stage.total': (r) => r.total?.total ?? null,
+  }),
+  // A deal's row is told by its number in its table: a refusal never names the deal.
+  deals: table<WeeklyPipeline['opportunities'][number], WeeklyTokensOf<'deals'>>(
+    (c) => sectionsOf(c).pipeline.opportunities,
+    {
+      'deal.name': (d) => d.name,
+      'deal.company': (d) => d.companyName,
+      'deal.sponsor': (d) => d.sponsorName,
+      'deal.type': (d) => d.dealTypeLabel,
+      'deal.stage': (d) => d.stage,
+      'deal.target': (d) => d.targetCommitment,
+      'deal.currency': (d) => d.currency,
+      'deal.daysInStage': (d) => String(d.daysInStage),
+      'deal.agingDays': (d) => String(d.agingDays),
+      'deal.aging': (d) => (d.aging ? AGING_WORDS.aging : AGING_WORDS.withinGuide),
+    },
+  ),
+  moves: table<WeeklyPipeline['moves'][number], WeeklyTokensOf<'moves'>>(
+    (c) => sectionsOf(c).pipeline.moves,
+    {
+      'move.deal': (m) => m.name,
+      'move.company': (m) => m.companyName,
+      'move.sponsor': (m) => m.sponsorName,
+      'move.from': (m) => m.fromStage ?? '',
+      'move.to': (m) => m.toStage,
+      'move.date': (m) => dateWords(m.movedOn),
+      // A close has no pass reason; a pass whose reason the record no longer holds says so.
+      'move.passReason': (m) => (m.toStage === PASSED ? m.passReason : ''),
+    },
+  ),
+  schedule: table<ScheduleRow, WeeklyTokensOf<'schedule'>>(
+    (c) =>
+      sectionsOf(c).schedule.flatMap((v) =>
+        v.lines.map((line) => ({ vehicleName: v.vehicleName, line })),
+      ),
+    {
+      'schedule.vehicle': (r) => r.vehicleName,
+      'schedule.ref': (r) => r.line.investmentNumber,
+      'schedule.company': (r) => r.line.companyName,
+      'schedule.invested': (r) => r.line.invested,
+      'schedule.distributions': (r) => r.line.distributions,
+      'schedule.nav': (r) => r.line.nav,
+      'schedule.grossMoic': (r) => r.line.grossMoic,
+      'schedule.grossIrr': (r, c) => irrOf(r.line, c),
+    },
+    (r) => r.line.investmentNumber,
+  ),
 } as const satisfies {
   // Every kind of row has its table, and the table every token of that kind.
   [R in TableRows]: { cells: Readonly<Record<WeeklyTokensOf<R>, unknown>> };
@@ -297,10 +433,11 @@ export function bindWeeklyTemplate(
           const cell = cells[token];
           if (cell === undefined) throw new Error(`"${token}" has nothing to give`);
           const value = cell(row, content);
+          if (typeof value !== 'object' || value === null)
+            return cellOf(value, WEEKLY_TOKENS[token].kind, column.style, words);
           // Words in place of a figure are set as the placeholder is: text, in the body style.
-          return typeof value === 'object' && value !== null
-            ? { t: 'text', v: value.said, style: 'text' }
-            : cellOf(value, WEEKLY_TOKENS[token].kind, column.style, words);
+          // No words leave the cell empty.
+          return value.said === '' ? EMPTY : { t: 'text', v: value.said, style: 'text' };
         }),
       );
     },

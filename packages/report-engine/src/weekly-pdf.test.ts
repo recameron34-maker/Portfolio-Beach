@@ -82,7 +82,7 @@ describe('the PDF of a weekly issue', () => {
     expect(lintTemplates(TEMPLATES)).toEqual([]);
     expect(weeklyTemplatesOf(TEMPLATES).map((t) => [t.code, t.version, t.format])).toEqual([
       ['weekly_pdf', 1, 'pdf'],
-      ['weekly_workbook', 1, 'xlsx'],
+      ['weekly_workbook', 2, 'xlsx'],
     ]);
   });
 
