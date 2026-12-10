@@ -8,8 +8,10 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
+  Dropdown,
   Field as FluentField,
   Input,
+  Option,
 } from '@fluentui/react-components';
 import { dialogSurfaceMotion, useReducedMotion } from './motion.js';
 import { Badge, Card, SectionHeader } from './ui.js';
@@ -123,21 +125,37 @@ export function CommandButtons<S extends string, C extends string>({
   );
 }
 
-/** Asks for the reason a send back or reopen needs before the command is sent (docs/18). */
+/** A closed list a step takes a value from beside its reason: an override's value (decision 0031, S24). */
+export interface ReasonChoice {
+  /** The field's label, a noun: "Realization". */
+  label: string;
+  /** Each value of the list with its words, in the order offered. */
+  options: readonly { value: string; text: string }[];
+}
+
+/**
+ * Asks for the reason a send back or reopen needs before the command is sent (docs/18). A step
+ * that also takes a value from a closed list (`choice`) asks for it first, from the list alone,
+ * and sends it beside the reason.
+ */
 export function ReasonDialog({
   title,
   subject,
+  choice,
   onCancel,
   onSubmit,
 }: {
   title: string;
   subject: string;
+  choice?: ReasonChoice | undefined;
   onCancel: () => void;
-  onSubmit: (reason: string) => void;
+  onSubmit: (reason: string, chosen?: string) => void;
 }): ReactNode {
   const [reason, setReason] = useState('');
+  const [chosen, setChosen] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
-  const valid = isReason(reason);
+  const unchosen = choice !== undefined && chosen === null;
+  const valid = isReason(reason) && !unchosen;
   const motion = dialogSurfaceMotion(useReducedMotion());
   return (
     <Dialog
@@ -151,14 +169,40 @@ export function ReasonDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (valid) onSubmit(reason.trim());
-            else setTouched(true);
+            if (!valid) setTouched(true);
+            else if (chosen === null) onSubmit(reason.trim());
+            else onSubmit(reason.trim(), chosen);
           }}
         >
           <DialogBody>
             <DialogTitle>{title}</DialogTitle>
             <DialogContent className="pb-dialog-content">
               <p className="pb-meta">{subject}</p>
+              {choice === undefined ? null : (
+                <FluentField
+                  label={choice.label}
+                  required
+                  {...(touched && unchosen
+                    ? {
+                        validationState: 'error' as const,
+                        validationMessage: 'Choose a value from the list.',
+                      }
+                    : {})}
+                >
+                  <Dropdown
+                    placeholder="Choose a value"
+                    value={choice.options.find((o) => o.value === chosen)?.text ?? ''}
+                    selectedOptions={chosen === null ? [] : [chosen]}
+                    onOptionSelect={(_e, d) => setChosen(d.optionValue ?? null)}
+                  >
+                    {choice.options.map((o) => (
+                      <Option key={o.value} value={o.value}>
+                        {o.text}
+                      </Option>
+                    ))}
+                  </Dropdown>
+                </FluentField>
+              )}
               <FluentField
                 label="Reason"
                 required

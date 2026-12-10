@@ -36,7 +36,7 @@ import {
   STALE_FOOTNOTE,
 } from '@pb/report-engine';
 import type { QaRule } from '@pb/report-engine';
-import { reportingPackageMachine } from '@pb/workflows';
+import { overrideElementOf, reportingPackageMachine } from '@pb/workflows';
 import type { ReportingPackageCommand } from '@pb/workflows';
 import definitions from '../../../../../../config/definitions.json';
 import type { Step, StepStatus } from '../../../components/StepStrip.js';
@@ -463,6 +463,65 @@ export function changeLogRows(log: readonly ReportPackageLogEntry[]): ChangeLogR
       checks: run.findings,
       failed: run.failed,
     }));
+}
+
+/* ---- Overrides (decision 0031, S24) ---- */
+
+/** The kind of element a realization box is: its element names a position, "realization:INV-0001". */
+const REALIZATION = 'realization';
+
+/** A value of an element in words: a realization as its box prints it. */
+function overrideValueWords(elementId: string, value: string): string {
+  return overrideElementOf(elementId)?.kind === REALIZATION && isRealization(value)
+    ? REALIZATION_WORDS[value]
+    : value;
+}
+
+/** One override set or withdrawn, as the change log lists it. */
+export interface OverrideLogRow {
+  at: string;
+  by: string;
+  /** The position the override is on, by number. */
+  ref: string;
+  /** What changed, in words: "Set to Full", "Withdrew Full". */
+  change: string;
+  /** The reason given for that change. */
+  reason: string;
+}
+
+/**
+ * Every override set or withdrawn, newest first, each with the reason given for it. The log
+ * names no reason: a setting's is its override's, and a withdrawal's its withdrawal's, matched in
+ * the order they happened (one element has one override in force at a time).
+ */
+export function overrideLogRows(
+  detail: Pick<ReportPackageDetail, 'changeLog' | 'overrides'>,
+): OverrideLogRow[] {
+  const counted = new Map<string, number>();
+  const nth = (key: string): number => {
+    const n = counted.get(key) ?? 0;
+    counted.set(key, n + 1);
+    return n;
+  };
+  return detail.changeLog
+    .flatMap((entry) => (isPackageRun(entry) ? [] : [entry]))
+    .map((entry) => {
+      const ofElement = detail.overrides.filter((o) => o.elementId === entry.elementId);
+      const n = nth(`${entry.override} ${entry.elementId}`);
+      const reason =
+        entry.override === 'set'
+          ? ofElement[n]?.reason
+          : ofElement.flatMap((o) => (o.withdrawn === null ? [] : [o.withdrawn]))[n]?.reason;
+      const words = overrideValueWords(entry.elementId, entry.value);
+      return {
+        at: formatDateTime(entry.at),
+        by: entry.by.name,
+        ref: overrideElementOf(entry.elementId)?.ref ?? '',
+        change: entry.override === 'set' ? `Set to ${words}` : `Withdrew ${words}`,
+        reason: reason ?? '',
+      };
+    })
+    .reverse();
 }
 
 /* ---- Footnotes ---- */

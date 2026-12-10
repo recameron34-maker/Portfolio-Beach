@@ -12,6 +12,9 @@ const ELEMENT = /^([a-z][a-z_]*):([^\s/]{1,64})$/;
 /** Each kind a template may mark, as a sentence names it. */
 const KIND_WORDS: Readonly<Record<string, string>> = { realization: 'the realization' };
 
+/** The states of a package in which an override of it is set or withdrawn (docs/18 section 19). */
+export const OVERRIDE_PACKAGE_STATES: readonly string[] = ['Draft', 'QAFailed'];
+
 /** The kind and the position number of an element, or null for a text that names none. */
 export function overrideElementOf(elementId: string): { kind: string; ref: string } | null {
   const [, kind, ref] = ELEMENT.exec(elementId) ?? [];

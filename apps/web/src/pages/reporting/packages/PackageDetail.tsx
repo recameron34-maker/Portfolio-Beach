@@ -65,6 +65,7 @@ import {
   NET_NOTICE,
   NEXT_STEP_WORDS,
   noFileWords,
+  overrideLogRows,
   overridesOf,
   packagePositionNames,
   positionNames,
@@ -96,20 +97,30 @@ function byAt(person: { name: string } | null, at: string | null, notYet: string
 /**
  * The row header of a position: its number, written as the app writes an identifier everywhere
  * and never broken across lines, then the company when the reader's own positions list has it.
+ * In a row headed by something else (a time) it is a plain cell.
  */
 function PositionTh({
   positionRef,
   names,
+  header = true,
 }: {
   positionRef: string;
   names: PositionNames;
+  header?: boolean;
 }): ReactNode {
   const name = names.get(positionRef);
-  return (
-    <th scope="row" className="pb-col-text">
+  const words = (
+    <>
       <span className="pb-key pb-nowrap">{positionRef}</span>
       {name === undefined ? null : ` ${name}`}
+    </>
+  );
+  return header ? (
+    <th scope="row" className="pb-col-text">
+      {words}
     </th>
+  ) : (
+    <td className="pb-col-text">{words}</td>
   );
 }
 
@@ -702,8 +713,19 @@ function ExplanationsCard({
   );
 }
 
-function ChangeLogCard({ detail }: { detail: ReportPackageDetail }): ReactNode {
+/**
+ * The generation runs of a package, and the overrides set or withdrawn (decision 0031, S24),
+ * each with the reason given for it, newest first.
+ */
+function ChangeLogCard({
+  detail,
+  names,
+}: {
+  detail: ReportPackageDetail;
+  names: PositionNames;
+}): ReactNode {
   const rows = changeLogRows(detail.changeLog);
+  const overrides = overrideLogRows(detail);
   return (
     <Card testId="package-change-log">
       <SectionHeader aside={rows.length > 1 ? 'Newest first' : undefined}>Change log</SectionHeader>
@@ -712,7 +734,9 @@ function ChangeLogCard({ detail }: { detail: ReportPackageDetail }): ReactNode {
       ) : (
         <>
           <p className="pb-meta pb-pkg-note">
-            Generation runs. Every other step is in the audit trail.
+            {overrides.length === 0
+              ? 'Generation runs. Every other step is in the audit trail.'
+              : 'Generation runs and the overrides set or withdrawn. Every other step is in the audit trail.'}
           </p>
           <TableWrap label="Change log">
             <table className="pb-table" aria-label="Change log">
@@ -742,6 +766,35 @@ function ChangeLogCard({ detail }: { detail: ReportPackageDetail }): ReactNode {
               </tbody>
             </table>
           </TableWrap>
+          {overrides.length === 0 ? null : (
+            <TableWrap label="Overrides set or withdrawn">
+              <table className="pb-table" aria-label="Overrides set or withdrawn">
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>By</th>
+                    <th>Position</th>
+                    <th>Change</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {overrides.map((row, i) => (
+                    // Two changes may share a second: the row's place keeps each its own key.
+                    <tr key={`${row.at} ${i}`}>
+                      <th scope="row" className="pb-nowrap">
+                        {row.at}
+                      </th>
+                      <td>{row.by}</td>
+                      <PositionTh positionRef={row.ref} names={names} header={false} />
+                      <td className="pb-nowrap">{row.change}</td>
+                      <td className="pb-pkg-detail">{row.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          )}
         </>
       )}
     </Card>
@@ -812,7 +865,7 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
       <FootnotesCard content={content} names={names} />
       <ClientShareCard content={content} names={names} />
       <ExplanationsCard detail={detail} content={content} names={names} />
-      <ChangeLogCard detail={detail} />
+      <ChangeLogCard detail={detail} names={names} />
       <ActionLogCard entries={log.entries} />
     </div>
   );

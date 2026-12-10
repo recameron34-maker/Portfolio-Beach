@@ -1,6 +1,6 @@
 import type { Check, Machine, TransitionContext } from './machine.js';
 import { all, flag, notAmong, notSameAs, requireReason } from './machine.js';
-import { joinWords, overrideElementWords } from './controls-override.js';
+import { joinWords, OVERRIDE_PACKAGE_STATES, overrideElementWords } from './controls-override.js';
 
 // ---- 1. Valuation (docs/18 section 1) --------------------------------------------------------
 export type ValuationState = 'Draft' | 'OpsPrepared' | 'DealTeamApproved' | 'Locked' | 'Reopened';
@@ -957,10 +957,12 @@ export type ReportOverrideState = 'NotSet' | 'Set' | 'Withdrawn';
 export type ReportOverrideCommand = 'set' | 'withdraw';
 
 /** The package is Draft or QA failed: an override is set or withdrawn then, and at no other time. */
-const packageTakesOverrides: Check = (ctx) =>
-  ctx.record.packageState === 'Draft' || ctx.record.packageState === 'QAFailed'
+const packageTakesOverrides: Check = (ctx) => {
+  const state = ctx.record.packageState;
+  return typeof state === 'string' && OVERRIDE_PACKAGE_STATES.includes(state)
     ? null
     : 'an override is set or withdrawn only while the package is Draft or QA failed';
+};
 
 const elementWords = (ctx: TransitionContext): string =>
   typeof ctx.record.elementWords === 'string' ? ctx.record.elementWords : 'the element';

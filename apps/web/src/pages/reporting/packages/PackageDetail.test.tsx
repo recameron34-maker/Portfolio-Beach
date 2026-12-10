@@ -9,6 +9,7 @@ import { investmentPageFixture } from '../../../test/fixtures.js';
 import {
   CLIENT_ID,
   generatedDetailFixture,
+  OVERRIDE_REASON,
   overriddenDetailFixture,
   packageContentFixture,
   packageDetailFixture,
@@ -16,6 +17,7 @@ import {
   PKG_ID,
   PKG_PERIOD,
   PKG_PERSON,
+  realizedDetailFixture,
 } from '../../../test/fixtures-packages.js';
 import { activePositions, rolePrincipal } from '../../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../../test/render.js';
@@ -918,6 +920,53 @@ describe('the cards of a reporting package', () => {
       'Built from the positions Avery Mbeki could read',
     );
     expect(PKG_PERIOD).toBe(detail.periodEnd);
+  });
+
+  it('lists the overrides set or withdrawn beside the runs, newest first, each with its own reason (decision 0031, S24)', async () => {
+    const detail = realizedDetailFixture();
+    const at = '2025-08-15T11:00:00.000Z';
+    const reason = 'The sale agreement was terminated before signing.';
+    const withdrawn = {
+      ...detail.overrides[0]!,
+      withdrawn: { by: PKG_PERSON.preparer, at, reason },
+    };
+    open({
+      ...detail,
+      overrides: [withdrawn],
+      changeLog: [
+        ...detail.changeLog,
+        {
+          at,
+          by: PKG_PERSON.preparer,
+          override: 'withdraw',
+          elementId: withdrawn.elementId,
+          value: 'full',
+        },
+      ],
+    });
+    const log = await screen.findByTestId('package-change-log');
+    expect(log).toHaveTextContent(
+      'Generation runs and the overrides set or withdrawn. Every other step is in the audit trail.',
+    );
+    expect(cellsOf('Change log')).toHaveLength(1);
+    expect(cellsOf('Overrides set or withdrawn')).toEqual([
+      [
+        'Aug 15, 2025 11:00:00 UTC',
+        'Imogen Tavares',
+        'INV-0002 Harbor Point Logistics',
+        'Withdrew Full',
+        reason,
+      ],
+      [
+        'Aug 15, 2025 09:30:00 UTC',
+        'Imogen Tavares',
+        'INV-0002 Harbor Point Logistics',
+        'Set to Full',
+        OVERRIDE_REASON,
+      ],
+    ]);
+    // The element is said by its position: no identifier reaches the page.
+    expect(log.textContent).not.toMatch(/realization:/);
   });
 });
 
