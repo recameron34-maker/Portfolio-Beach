@@ -115,10 +115,11 @@ describe('the package that fails its checks (docs/14 section 3, docs/08 section 
     const broken = tagged(changed, 'roll_forward_break');
     const wall = changed.walls[0];
     if (wall === undefined) throw new Error('the dataset has no wall');
-    // The break position goes behind the wall, which no investor relations user is on.
+    // The break position goes behind the wall, which no investor relations user is on. Every
+    // client that holds a failing position now holds one no investor relations user reads, so
+    // none of them can have a package (decision 0031 S11).
     wall.records.push({ entity: 'investment', entityId: broken.id });
-    const found = failingPackageCase(changed);
-    expect(found?.scenario).toBe('stale_valuation');
+    expect(failingPackageCase(changed)).toBeNull();
     // Once an entitled investor relations user is on the wall, the break is the case again.
     const ir = changed.users.find((u) => u.externalId === 'ir.one');
     if (ir === undefined) throw new Error('no ir.one');
@@ -128,6 +129,29 @@ describe('the package that fails its checks (docs/14 section 3, docs/08 section 
       positionNumber: broken.investmentNumber,
       user: { externalId: 'ir.one' },
     });
+  });
+
+  it('never names a user who does not read every position of the client (decision 0031 S11)', () => {
+    const changed = copyOf(small);
+    const first = failingPackageCase(changed);
+    if (first === null) throw new Error('no case to start from');
+    const wall = changed.walls[0];
+    if (wall === undefined) throw new Error('the dataset has no wall');
+    // Another position of a vehicle the client is committed to goes behind the wall, which no
+    // investor relations user is on: the user would be refused the package, so the client is
+    // passed over, though the failing position itself is open.
+    const vehicles = new Set(
+      changed.lpCommitments.filter((l) => l.clientId === first.client.id).map((l) => l.vehicleId),
+    );
+    const other = changed.investments.find(
+      (i) => vehicles.has(i.vehicleId) && i.investmentNumber !== first.positionNumber,
+    );
+    if (other === undefined) throw new Error('the client holds one position only');
+    wall.records.push({ entity: 'investment', entityId: other.id });
+    expect(failingPackageCase(changed)?.client.id).not.toBe(first.client.id);
+    // Once the user is on the wall, the client is the case again.
+    wall.memberUserIds.push(first.user.id);
+    expect(failingPackageCase(changed)).toEqual(first);
   });
 
   it('answers null when the book has no such position, no share or no preparer', () => {
@@ -153,12 +177,18 @@ describe('the package that fails its checks (docs/14 section 3, docs/08 section 
     expect(failingPackageCase(dangling)).toBeNull();
   });
 
-  it('exists in other seeds of the small profile, always the break position', () => {
+  it('exists in other seeds of the small profile, always the break position, unless no investor relations user reads every position of its clients', () => {
     for (const seed of [1, 7, 2026]) {
       const dataset = generateDataset({ profile: 'small', seed });
       const found = failingPackageCase(dataset);
-      expect(found?.scenario, `seed ${seed}`).toBe('roll_forward_break');
-      expect(found?.positionNumber, `seed ${seed}`).toBe(
+      if (found === null) {
+        // Seed 7 walls a position of the vehicles both clients of the failing positions hold,
+        // and no investor relations user is on the wall: neither can have a package (S11).
+        expect(seed).toBe(7);
+        continue;
+      }
+      expect(found.scenario, `seed ${seed}`).toBe('roll_forward_break');
+      expect(found.positionNumber, `seed ${seed}`).toBe(
         tagged(dataset, 'roll_forward_break').investmentNumber,
       );
     }

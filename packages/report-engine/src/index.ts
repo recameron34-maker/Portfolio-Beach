@@ -42,7 +42,7 @@ export {
   parsePackageNotes,
 } from './content.js';
 export type { ContentSettings, PackageContent, PackageNoteCode, PackageNotes } from './content.js';
-export { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
+export { buildPackageSnapshot, packagePositionCount, snapshotRequestOf } from './snapshot.js';
 export type {
   PositionRecord,
   PositionSource,

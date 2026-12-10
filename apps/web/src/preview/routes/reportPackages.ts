@@ -36,6 +36,7 @@ import {
   lintTemplates,
   listedFileOrder,
   packageFilesRenderer,
+  packagePositionCount,
   parsePackageNotes,
   plannedPackageFiles,
   qaPassed,
@@ -58,16 +59,16 @@ import {
   attempt,
   packageCommandRecord,
   packageHasReviewCopies,
+  packagePositionsRefusal,
   packageStepIsInvestorRelations,
   reportingPackageMachine,
 } from '@pb/workflows';
-import type { ReportingPackageCommand } from '@pb/workflows';
+import type { PackagePositionCounts, ReportingPackageCommand } from '@pb/workflows';
 import { sha256Hex, subtleCrypto } from '../hash.js';
 import { versionsNow } from '../overlay.js';
 import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
 import { ensureValuations } from '../state.js';
 import type { SimActor, SimPackageFile, SimReportPackage } from '../state.js';
-import type { PreviewBook } from '../book.js';
 import {
   SYSTEM_ACTOR,
   actorFor,
@@ -722,13 +723,12 @@ function positionsOf(
 /**
  * The content of a package from the record as the credential reads it, by the shared rule the
  * API writes it with (buildPackageContent): the client's commitments in the credential's own
- * recorded client list, the positions it may open, the releases of this session and the
- * sentences and templates of config.
+ * recorded client list, the positions it may open (positionsOf), the releases of this session
+ * and the sentences and templates of config.
  */
 function contentFor(
   ctx: SimContext,
-  book: PreviewBook,
-  credential: string,
+  positions: readonly PositionSource[],
   client: ClientList['items'][number],
   pkg: Pick<SimReportPackage, 'periodEnd' | 'asOf' | 'label' | 'basis'>,
   explanations: Readonly<Record<string, string>>,
@@ -746,11 +746,7 @@ function contentFor(
         vehicleRef: v.vehicleId,
         ownershipPct: v.ownershipPct,
       })),
-      positions: positionsOf(
-        ctx,
-        credential,
-        book.investments.map((i) => i.id),
-      ),
+      positions,
       // The packages released in this session to the client on the basis: nothing is recorded,
       // so a release made here is the prior release of the next one until a reload or a reset.
       released: [...ctx.state.reportPackages.values()]
@@ -768,6 +764,68 @@ function contentFor(
   );
 }
 
+/** A generation: its command and explanations, and the book as the credential reads it. */
+interface Generation {
+  command: 'generate' | 'regenerate';
+  explanations: Readonly<Record<string, string>>;
+  client: ClientList['items'][number];
+  positions: PositionSource[];
+  counts: PackagePositionCounts;
+}
+
+/**
+ * The book of a generation as the credential reads it, and the two counts of every position or
+ * no package (decision 0031 S11) by the rule the API counts with (packagePositionCount): every
+ * position of the client's vehicles the book and this session hold, walled or not (what
+ * pb.client_position_counts counts in the API), and the ones the credential opens. Without the
+ * client's record or the book there is nothing to count or build from, and the preview says so.
+ */
+function readBook(
+  ctx: SimContext,
+  req: SimRequest<unknown>,
+  sim: SimReportPackage,
+  command: Generation['command'],
+  explanations: Generation['explanations'],
+): Generation | Response {
+  const instance = req.url.pathname;
+  const client = ctx.recordings
+    .read(req.credential, CLIENTS_PATH, clientList)
+    ?.items.find((c) => c.id === sim.client.id);
+  if (client === undefined)
+    return unavailable(instance, "This preview carries no record of the client's commitments");
+  if (ctx.book === null)
+    return unavailable(instance, 'This preview carries no book to build a package from');
+  const commitments = client.vehicles.map((v) => ({ vehicleRef: v.vehicleId }));
+  const positions = positionsOf(
+    ctx,
+    req.credential,
+    ctx.book.investments.map((i) => i.id),
+  );
+  const onRecord = [
+    ...ctx.book.investments,
+    ...[...ctx.state.investments.values()].map(({ detail }) => detail),
+  ].map((i) => ({
+    ref: i.investmentNumber,
+    vehicleRef: i.vehicleId,
+    entryDate: i.entryDate,
+    exitDate: i.exitDate,
+  }));
+  return {
+    command,
+    explanations,
+    client,
+    positions,
+    counts: {
+      onRecord: packagePositionCount({
+        periodEnd: sim.periodEnd,
+        commitments,
+        positions: onRecord,
+      }),
+      read: packagePositionCount({ periodEnd: sim.periodEnd, commitments, positions }),
+    },
+  };
+}
+
 /**
  * generate and regenerate: the content from the record as the caller reads it, the QA rules
  * over it, and the outcome stated by the system step. Two writes in the API (the snapshot as
@@ -777,20 +835,13 @@ function generate(
   ctx: SimContext,
   req: SimRequest<unknown>,
   sim: SimReportPackage,
-  command: 'generate' | 'regenerate',
-  explanations: Readonly<Record<string, string>>,
+  generation: Generation,
 ): Response {
   const instance = req.url.pathname;
-  const client = ctx.recordings
-    .read(req.credential, CLIENTS_PATH, clientList)
-    ?.items.find((c) => c.id === sim.client.id);
-  if (client === undefined)
-    return unavailable(instance, "This preview carries no record of the client's commitments");
-  if (ctx.book === null)
-    return unavailable(instance, 'This preview carries no book to build a package from');
+  const { command, explanations } = generation;
   const kept = { ...sim.tieOutExplanations, ...explanations };
 
-  const snapshot = contentFor(ctx, ctx.book, req.credential, client, sim, kept);
+  const snapshot = contentFor(ctx, generation.positions, generation.client, sim, kept);
   // An explanation is for a position of this package: one for any other number is refused
   // before anything changes, in the API's words.
   const held = new Set(snapshot.lines.map((line) => line.ref));
@@ -884,6 +935,14 @@ export const reportPackageCommandRoute = defineSimRoute({
     if (stale !== null) return stale;
 
     const from = sim.state;
+    // A generation reads the book first, so the machine is told whether the preparer reads
+    // every position of the client (decision 0031 S11), as the API does. Where the preview
+    // carries nothing to read (a Response), there is no count, and after the machine's own
+    // refusals the answer is that the preview cannot build the package.
+    const generation =
+      body.command === 'generate' || body.command === 'regenerate'
+        ? readBook(ctx, req, sim, body.command, body.explanations ?? {})
+        : undefined;
     const result = attempt(reportingPackageMachine, from, body.command, {
       actorId: req.actor.userId,
       actorRoles: req.actor.roles,
@@ -891,19 +950,31 @@ export const reportPackageCommandRoute = defineSimRoute({
         ? { reason: body.reason }
         : {}),
       // Who prepared the package: whoever started it, everyone who ran a generation and whoever
-      // submitted it. The machine refuses each of them where the table says (SEC-5.6).
+      // submitted it. The machine refuses each of them where the table says (SEC-5.6). A
+      // generation also gives the counts: a preparer who reads fewer positions of the client
+      // than are on record is refused (decision 0031 S11).
       record: {
-        ...packageCommandRecord({
-          preparedBy: sim.preparedBy.id,
-          runs: sim.changeLog.map((r) => ({ by: r.by.id })),
-          submittedBy: sim.submittedBy,
-        }),
+        ...packageCommandRecord(
+          {
+            preparedBy: sim.preparedBy.id,
+            runs: sim.changeLog.map((r) => ({ by: r.by.id })),
+            submittedBy: sim.submittedBy,
+          },
+          generation instanceof Response ? undefined : generation?.counts,
+        ),
       },
     });
-    if (!result.ok) return workflowProblem(result, { instance, simulated: true });
+    if (!result.ok) {
+      const refusal = packagePositionsRefusal(result);
+      if (refusal === null) return workflowProblem(result, { instance, simulated: true });
+      return generation instanceof Response
+        ? generation
+        : problem(refusal.status, refusal.code, refusal.detail, { instance, simulated: true });
+    }
 
-    if (body.command === 'generate' || body.command === 'regenerate')
-      return generate(ctx, req, sim, body.command, body.explanations ?? {});
+    // Never a Response here: with nothing to count, the machine refused the generation above.
+    if (generation !== undefined)
+      return generation instanceof Response ? generation : generate(ctx, req, sim, generation);
 
     const now = ctx.env.now();
     let reason: string | null = null;
@@ -1041,8 +1112,11 @@ function openingCase(ctx: SimContext): OpeningCase | null {
     if (book.investments.some((i) => vehicles.has(i.vehicleId) && walled(ctx, i.id))) continue;
     const content = contentFor(
       ctx,
-      book,
-      preparer.externalId,
+      positionsOf(
+        ctx,
+        preparer.externalId,
+        book.investments.map((i) => i.id),
+      ),
       client,
       { periodEnd, asOf, label: 'preliminary', basis: 'gross' },
       {},

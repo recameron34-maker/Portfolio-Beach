@@ -372,6 +372,14 @@ const notPackageSubmitter = notSameAs(
   'whoever submitted the package for review cannot approve it (SEC-5.6)',
 );
 
+/**
+ * The sentence of every position or no package (decision 0031 S11): who must prepare a package
+ * whose preparer does not read every position of its client. It names no position, company,
+ * deal or wall, and gives no count.
+ */
+export const PACKAGE_POSITIONS_UNREAD =
+  "Some of this client's positions are behind a deal wall you are not on. The package must be prepared by someone who can read every one of them (a member of each wall on them).";
+
 export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPackageCommand> = {
   name: 'reporting_package',
   states: ['Draft', 'Generated', 'QAFailed', 'QAPassed', 'InReview', 'Approved', 'Released'],
