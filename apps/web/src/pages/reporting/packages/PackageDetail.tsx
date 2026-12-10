@@ -6,7 +6,13 @@ import { Button } from '@fluentui/react-components';
 import { ChevronRight16Regular } from '@fluentui/react-icons';
 import type { QaFindingRow, ReportPackageContent, ReportPackageDetail } from '@pb/contracts';
 import { ApiError } from '../../../api/client.js';
-import { fetchPackageFile, investmentsQuery, LIST_LIMIT, meQuery } from '../../../app/queries.js';
+import {
+  fetchPackageFile,
+  fetchPackageReviewCopy,
+  investmentsQuery,
+  LIST_LIMIT,
+  meQuery,
+} from '../../../app/queries.js';
 import { LockedSeal } from '../../../components/marks/Seal.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
 import { StepStrip } from '../../../components/StepStrip.js';
@@ -63,6 +69,7 @@ import {
   packagePositionNames,
   positionNames,
   RESULT_WORDS,
+  REVIEW_COPIES_NOTE,
   ruleWords,
   sendBackRows,
   splitFindings,
@@ -219,25 +226,42 @@ function ReleaseGateCard({
 
 /**
  * The files of the package's approval (decision 0031, D10): made once, when it is approved, and
- * never changed: its workbook, and a Word document for each vehicle, named by the vehicle as the
- * package's own content names it. Before that the card says when the file is made; for a package
- * that can have none it says why.
+ * never changed: its workbook, its summary deck and a Word document for each vehicle, named by
+ * the vehicle as the package's own content names it. At QA passed and In review the card lists
+ * the files it will have, each as a review copy made on request from its content (D19); in any
+ * other state it says when the files are made, or for a package that can have none, why.
  */
 function FilesCard({ detail, log }: { detail: ReportPackageDetail; log: ActionLog }): ReactNode {
   const none = noFileWords(detail);
+  const about = (file: { vehicleRef: string | null }): string | null =>
+    fileVehicleName(detail.content, file.vehicleRef);
   return (
     <Card testId="package-files">
       <SectionHeader>Files</SectionHeader>
-      {detail.files.length === 0 ? (
-        <EmptyLine title={none.title} detail={none.detail} />
-      ) : (
+      {detail.files.length > 0 ? (
         <KeptFiles
           ownerId={detail.id}
           files={detail.files}
-          about={(file) => fileVehicleName(detail.content, file.vehicleRef)}
+          about={about}
           read={(file) => fetchPackageFile(detail.id, file)}
           log={log}
         />
+      ) : detail.reviewCopies.length > 0 ? (
+        <>
+          <p className="pb-meta" data-testid="package-review-note">
+            {REVIEW_COPIES_NOTE}
+          </p>
+          <KeptFiles
+            ownerId={detail.id}
+            files={detail.reviewCopies}
+            about={about}
+            reviewStamp={String(detail.rowVersion)}
+            read={(file) => fetchPackageReviewCopy(detail.id, file)}
+            log={log}
+          />
+        </>
+      ) : (
+        <EmptyLine title={none.title} detail={none.detail} />
       )}
     </Card>
   );

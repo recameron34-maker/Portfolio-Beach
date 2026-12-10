@@ -19,8 +19,16 @@ import {
 } from '../../../test/fixtures-packages.js';
 import { activePositions, rolePrincipal } from '../../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../../test/render.js';
+import { writeStyledWorkbook } from '@pb/xlsx';
 import { PackageDetailPage } from './PackageDetail.js';
-import { NET_NOTICE, NEXT_STEP_WORDS, NO_END_MARK, NO_START_MARK } from './packages.js';
+import {
+  NET_NOTICE,
+  NEXT_STEP_WORDS,
+  NO_END_MARK,
+  NO_START_MARK,
+  REVIEW_COPIES_NOTE,
+  REVIEW_COPY_WORDS,
+} from './packages.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
 
@@ -918,6 +926,97 @@ describe('the files of a reporting package', () => {
       );
       expect(within(card).queryByTestId('package-file')).not.toBeInTheDocument();
       expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+      cleanup();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('at QA passed and In review lists a review copy of each file the package will have, marked not approved, and reads each from the review route', async () => {
+    const { bytes: _bytes, sha256: _sha, ...kept } = FILE;
+    const workbook = { ...kept, fileName: '2025-q2-gross-v1-review.xlsx' };
+    const deck = {
+      ...workbook,
+      code: 'client_summary_deck',
+      format: 'pptx' as const,
+      title: 'Quarterly summary',
+      fileName: '2025-q2-gross-v1-review.pptx',
+      mediaType: DECK_MEDIA_TYPE,
+    };
+    const reviewPath = (id: string, code: string): string =>
+      `${detailPath(id)}/files/${code}/review`;
+    // The review copy of the workbook, as the product's own writer makes one: its cover says so.
+    const sheet = writeStyledWorkbook({
+      sheets: [
+        {
+          name: 'Cover',
+          rows: [
+            [
+              { t: 'text', v: 'Content hash (SHA-256)', style: 'label' },
+              { t: 'text', v: REVIEW_COPY_WORDS },
+            ],
+          ],
+        },
+      ],
+    });
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: () => 'blob:review-copy',
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+    for (const state of ['QAPassed', 'InReview'] as const) {
+      const clicked: string[] = [];
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        clicked.push(this.download);
+      });
+      const detail = overriddenDetailFixture({
+        state,
+        rowVersion: 5,
+        reviewCopies: [workbook, deck],
+      });
+      open(detail, { [reviewPath(detail.id, workbook.code)]: okBytes(sheet, WORKBOOK_MEDIA_TYPE) });
+      const card = await screen.findByTestId('package-files');
+      expect(card, state).toHaveTextContent(REVIEW_COPIES_NOTE);
+      expect(card).not.toHaveTextContent('No file yet');
+      const rows = within(card).getAllByTestId('package-file');
+      expect(rows.map((row) => row.querySelector('.pb-pkg-file-title')?.textContent)).toEqual([
+        'Quarterly report',
+        'Quarterly summary',
+      ]);
+      // A review copy is never kept: it has no size and no hash on record, and says it is not approved.
+      for (const row of rows) {
+        expect(within(row).getByTestId('package-file-review')).toHaveTextContent(
+          'Review copy, not approved',
+        );
+        expect(within(row).queryByTestId('package-file-hash')).not.toBeInTheDocument();
+        expect(row).not.toHaveTextContent('bytes');
+        expect(within(row).getByRole('button', { name: 'Download' })).toBeEnabled();
+        expect(within(row).getByRole('button', { name: 'Look inside' })).toBeEnabled();
+      }
+      expect(rows[0]).toHaveTextContent('Excel workbook');
+      expect(rows[0]).toHaveTextContent('2025-q2-gross-v1-review.xlsx');
+      expect(rows[1]).toHaveTextContent('PowerPoint deck');
+      // Download hands the browser the review copy under its own name, read from the review route.
+      await userEvent.click(within(rows[0]!).getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(clicked).toEqual(['2025-q2-gross-v1-review.xlsx']));
+      expect(await screen.findByTestId('package-action-status')).toHaveTextContent(
+        'Download started: 2025-q2-gross-v1-review.xlsx',
+      );
+      const call = vi
+        .mocked(globalThis.fetch)
+        .mock.calls.find(
+          ([input]) =>
+            typeof input === 'string' && input.endsWith(reviewPath(detail.id, workbook.code)),
+        );
+      expect(new Headers(call?.[1]?.headers).get('accept')).toBe(WORKBOOK_MEDIA_TYPE);
+      // Look inside reads the review copy's own bytes.
+      await userEvent.click(within(rows[0]!).getByRole('button', { name: 'Look inside' }));
+      expect(await within(rows[0]!).findByRole('table', { name: 'Cover' })).toHaveTextContent(
+        REVIEW_COPY_WORDS,
+      );
+      // Nothing is read from the route of a kept file.
+      expect(sentTo(filePath(detail.id))).toBe(false);
       cleanup();
       vi.restoreAllMocks();
     }

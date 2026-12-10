@@ -28,6 +28,7 @@ import {
   contentVehicles,
   LABEL_WORDS,
   MARK_DATE_PLACEHOLDER,
+  REVIEW_COPY_WORDS,
   STALE_FOOTNOTE,
 } from '@pb/report-engine';
 import type { QaRule } from '@pb/report-engine';
@@ -555,6 +556,13 @@ export const FILE_REFUSAL_WORDS: Readonly<Record<ReportFileRefusal, string>> = {
 /** Said under the files: the page cannot see whether the browser kept a download (decision 0031, D13). */
 export const LOOK_INSIDE_NOTE =
   'Look inside reads the same file on this page, where a download is not possible.';
+
+/** What a review copy says of itself, on the Files card as in the file (decision 0031, D19). */
+export { REVIEW_COPY_WORDS };
+
+/** Said above the review copies of a package at QA passed and In review. */
+export const REVIEW_COPIES_NOTE =
+  'The files this package will have once approved, each as a review copy made now from its content. A review copy is not kept.';
 
 /** When a package's files are made: said until the package is approved. */
 export const FILE_MADE_AT_APPROVAL = 'The files are made when the package is approved.';

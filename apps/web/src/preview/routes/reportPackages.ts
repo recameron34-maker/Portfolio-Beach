@@ -47,6 +47,7 @@ import {
 import type {
   PackageContent,
   PackageFilesRenderer,
+  PackageFilesResult,
   PackageRenderSettings,
   PackageNotes,
   PositionSource,
@@ -54,6 +55,7 @@ import type {
   ReportTemplateFile,
 } from '@pb/report-engine';
 import {
+  REVIEW_COPY_REFUSAL,
   attempt,
   packageCommandRecord,
   packageHasReviewCopies,
@@ -488,6 +490,74 @@ export const reportPackageFileRoute = defineSimRoute({
     return bytesResponse(file.body, {
       mediaType: file.mediaType,
       fileName: file.fileName,
+      simulated: true,
+    });
+  },
+});
+
+/**
+ * GET /api/v1/report-packages/{id}/files/{code}/review: a review copy of a file the package will
+ * have at approval (decision 0031, D19), as the API's reviewCopy: rendered on request from the
+ * stored content with the review lock by the shared renderer, and never kept. The kept file's 404
+ * for a package or a position that is not the reader's, a net package and a file the package will
+ * not have; 422 outside QA passed and In review. Each copy is one event that names the file and
+ * holds nothing of it (SEC-11.1, SEC-11.4).
+ */
+export const reportPackageReviewRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/report-packages/{id}/files/{code}/review',
+  what: 'review copy',
+  body: null,
+  query: reportPackageFileQuery,
+  handle: async (req, ctx) => {
+    await openReporting(ctx);
+    const instance = req.url.pathname;
+    const absent = () => problem(404, 'not-found', FILE_NOT_FOUND, { instance, simulated: true });
+    const sim = ctx.state.reportPackages.get(req.params.id ?? '');
+    if (sim === undefined || !visibleTo(ctx, req, sim)) return absent();
+    if (sim.content === null || !packageHasReviewCopies(sim.state))
+      return problem(422, 'workflow-precondition', REVIEW_COPY_REFUSAL, {
+        instance,
+        simulated: true,
+      });
+    let rendered: PackageFilesResult;
+    try {
+      rendered = previewFileRenderer()(
+        sim.content,
+        previewReportTemplates(),
+        reviewLockOf(sim.version),
+      );
+    } catch (error) {
+      if (error instanceof FileNotWritableError)
+        return problem(422, error.problem, error.message, { instance, simulated: true });
+      throw error;
+    }
+    const copy =
+      'refused' in rendered
+        ? undefined
+        : rendered.find(
+            (made) =>
+              made.code === req.params.code && made.vehicleRef === (req.query.vehicle ?? null),
+          );
+    if (copy === undefined) return absent();
+    recordActivity(ctx, req.actor, {
+      action: 'report_package.review_copy',
+      entity: 'report_package',
+      entityId: sim.id,
+      reason: null,
+      from: null,
+      to: null,
+      details: {
+        code: copy.code,
+        format: copy.format,
+        sha256: await sha256Hex(copy.bytes),
+        bytes: copy.bytes.length,
+        ...(copy.vehicleRef === null ? {} : { vehicleRef: copy.vehicleRef }),
+      },
+    });
+    return bytesResponse(copy.bytes, {
+      mediaType: copy.mediaType,
+      fileName: copy.fileName,
       simulated: true,
     });
   },
