@@ -3,6 +3,9 @@ import { canonicalJson } from './lock.js';
 import { buildOpenApi } from './openapi.js';
 import {
   contentVersionOf,
+  isPackageRun,
+  reportOverrideSetBody,
+  reportOverrideWithdrawBody,
   reportPackageCommandBody,
   reportPackageContent,
   reportPackageCreateBody,
@@ -45,6 +48,7 @@ const draft: ReportPackageDetail = {
   tieOutExplanations: {},
   changeLog: [],
   sendBacks: [],
+  overrides: [],
   files: [],
   fileRefusal: null,
   reviewCopies: [],
@@ -78,6 +82,45 @@ describe('the reporting package detail: its change log', () => {
       expect(reportPackageRun.safeParse({ ...run, [key]: 1.5 }).success, key).toBe(false);
   });
 
+  it('names each override set or withdrawn beside the runs, and lists the overrides with their reasons (decision 0031 D23)', () => {
+    const element = 'realization:INV-0001';
+    const entry = { at: run.at, by: PREPARER, override: 'set', elementId: element, value: 'full' };
+    const override = {
+      elementId: element,
+      value: 'full',
+      reason: 'The sale is signed',
+      setBy: PREPARER,
+      setAt: run.at,
+      withdrawn: { by: PREPARER, at: run.at, reason: 'The sale fell through' },
+    };
+    const parsed = reportPackageDetail.parse({
+      ...draft,
+      changeLog: [run, entry],
+      overrides: [override],
+    });
+    expect(parsed.changeLog.map(isPackageRun)).toEqual([true, false]);
+    expect(parsed.overrides).toEqual([override]);
+    // An element names its kind and a position; the list is always there.
+    for (const elementId of ['INV-0001', 'Realization:INV-0001', 'realization:INV/1'])
+      expect(
+        reportPackageDetail.safeParse({ ...draft, changeLog: [{ ...entry, elementId }] }).success,
+        elementId,
+      ).toBe(false);
+    const { overrides: _overrides, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+    // Setting takes a value of one word and a reason; withdrawing, a reason; nothing else.
+    expect(reportOverrideSetBody.safeParse({ value: 'full', reason: 'Signed' }).success).toBe(true);
+    for (const body of [
+      { value: 'full' },
+      { value: 'Full', reason: 'Signed' },
+      { value: 'full', reason: '  ' },
+      { value: 'full', reason: 'Signed', elementId: element },
+    ])
+      expect(reportOverrideSetBody.safeParse(body).success, JSON.stringify(body)).toBe(false);
+    expect(reportOverrideWithdrawBody.safeParse({ reason: 'Fell through' }).success).toBe(true);
+    expect(reportOverrideWithdrawBody.safeParse({}).success).toBe(false);
+  });
+
   it('is in the OpenAPI document of the read, the start and the command', () => {
     const doc = buildOpenApi('0.1.0');
     const answers = [
@@ -101,10 +144,17 @@ describe('the reporting package detail: its change log', () => {
     for (const [i, operation] of answers.entries()) {
       const status = i === 1 ? '201' : '200';
       const schema = operation?.responses[status]?.content['application/json']?.schema;
-      expect(schema?.required, String(i)).toContain('changeLog');
+      expect(schema?.required, String(i)).toEqual(
+        expect.arrayContaining(['changeLog', 'overrides']),
+      );
       expect(schema?.properties?.changeLog, String(i)).toMatchObject({
         type: 'array',
-        items: { required: ['at', 'by', 'runNo', 'lines', 'findings', 'failed'] },
+        items: {
+          anyOf: [
+            { required: ['at', 'by', 'runNo', 'lines', 'findings', 'failed'] },
+            { required: ['at', 'by', 'override', 'elementId', 'value'] },
+          ],
+        },
       });
     }
   });

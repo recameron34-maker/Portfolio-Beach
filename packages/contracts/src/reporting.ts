@@ -177,8 +177,8 @@ export type ReportPackageList = z.infer<typeof reportPackageList>;
 
 /**
  * One generation run of a package, as its change log lists it (rpt.package.change_log): when it
- * ran, who ran it and what it counted. A generate and every regenerate is a run; the override,
- * the submission, the approval and the release are in the audit trail, not here.
+ * ran, who ran it and what it counted. A generate and every regenerate is a run; the override of
+ * failed checks, the submission, the approval and the release are in the audit trail, not here.
  */
 export const reportPackageRun = z.object({
   at: z.string(),
@@ -191,6 +191,55 @@ export const reportPackageRun = z.object({
   failed: z.number().int(),
 });
 export type ReportPackageRun = z.infer<typeof reportPackageRun>;
+
+/**
+ * An element of a package a person may override (decision 0031 D23): the kind a template of the
+ * package's files marks and the position it names by number, as the content keys its lines
+ * ("realization:INV-0001"). The same shape as rpt.override.element_id.
+ */
+export const reportOverrideElement = z.string().regex(/^[a-z][a-z_]*:[^\s/]{1,64}$/);
+
+/** A value of an element's closed list as config names it: a word, such as an outlook. */
+export const reportOverrideValue = z.string().regex(/^[a-z][a-z_]{0,31}$/);
+
+/**
+ * An override set or withdrawn, as the package's change log lists it beside its runs (docs/18
+ * section 19, decision 0031 D23): when, who by name, the element and the value. Whoever set or
+ * withdrew one prepared the package (SEC-5.6), and one newer than the latest run takes effect
+ * at the next. Its reason is on the override itself.
+ */
+export const reportPackageOverrideEntry = z.object({
+  at: z.string(),
+  by: s.person,
+  override: z.enum(['set', 'withdraw']),
+  elementId: reportOverrideElement,
+  value: reportOverrideValue,
+});
+export type ReportPackageOverrideEntry = z.infer<typeof reportPackageOverrideEntry>;
+
+/** One entry of a package's change log: a generation run, or an override set or withdrawn. */
+export const reportPackageLogEntry = z.union([reportPackageRun, reportPackageOverrideEntry]);
+export type ReportPackageLogEntry = z.infer<typeof reportPackageLogEntry>;
+
+/** Whether an entry of a package's change log is a generation run. */
+export function isPackageRun(entry: ReportPackageLogEntry): entry is ReportPackageRun {
+  return 'runNo' in entry;
+}
+
+/**
+ * An override of one element of a package (rpt.override, docs/18 section 19): its value and its
+ * reason, who set it and when, and its withdrawal with a reason of its own. Everyone who reads
+ * the package reads the reasons, as a send back's; no file ever shows one.
+ */
+export const reportPackageOverride = z.object({
+  elementId: reportOverrideElement,
+  value: reportOverrideValue,
+  reason: z.string(),
+  setBy: s.person,
+  setAt: z.string(),
+  withdrawn: z.object({ by: s.person, at: z.string(), reason: z.string() }).nullable(),
+});
+export type ReportPackageOverride = z.infer<typeof reportPackageOverride>;
 
 /**
  * One send back of a package to Draft (docs/18 section 5, decision 0031 D18), as its detail
@@ -268,10 +317,12 @@ export const reportPackageDetail = reportPackageRow.extend({
   /** The findings of the latest run, failed first. */
   findings: z.array(qaFindingRow),
   tieOutExplanations: z.record(z.string(), z.string()),
-  /** The generation runs, in run order. */
-  changeLog: z.array(reportPackageRun),
+  /** The generation runs and the overrides set or withdrawn, in the order they happened. */
+  changeLog: z.array(reportPackageLogEntry),
   /** The send backs to Draft, in the order they happened. */
   sendBacks: z.array(reportPackageSendBack),
+  /** The overrides of the package's elements, live and withdrawn, in the order they were set. */
+  overrides: z.array(reportPackageOverride),
   /** The files of the package's approval, by code and then by vehicle; none before it is Approved. */
   files: z.array(reportPackageFile),
   /** Why the package has no file and can have none as it stands; null when it has or may have one. */
@@ -315,3 +366,15 @@ export const reportPackageCommandBody = z.discriminatedUnion('command', [
   z.object({ command: z.literal('sendBack'), reason }).strict(),
 ]);
 export type ReportPackageCommandBody = z.infer<typeof reportPackageCommandBody>;
+
+/**
+ * Setting an override of an element of a package (docs/18 section 19): a value of the closed
+ * list a template of the package's files gives the element's kind, and the reason. It shows in
+ * the files from the next generation on.
+ */
+export const reportOverrideSetBody = z.object({ value: reportOverrideValue, reason }).strict();
+export type ReportOverrideSetBody = z.infer<typeof reportOverrideSetBody>;
+
+/** Withdrawing the live override of an element: the reason. */
+export const reportOverrideWithdrawBody = z.object({ reason }).strict();
+export type ReportOverrideWithdrawBody = z.infer<typeof reportOverrideWithdrawBody>;

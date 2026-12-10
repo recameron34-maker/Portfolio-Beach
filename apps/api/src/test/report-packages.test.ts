@@ -5,6 +5,7 @@ import {
   canonicalJson,
   disclosureLibrary,
   investmentPage,
+  isPackageRun,
   problemDetails,
   reportPackageDetail,
   reportPackageList,
@@ -380,7 +381,7 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     expect(d.releasedBy?.id).toBe(h.dataset.users.find((u) => u.externalId === 'ops.one')?.id);
     // The override, the submission, the approval and the release are in the audit trail: the
     // change log lists generation runs only, and this package was generated once.
-    expect(d.changeLog.map((run) => run.runNo)).toEqual([1]);
+    expect(d.changeLog.filter(isPackageRun).map((run) => run.runNo)).toEqual([1]);
 
     // Released is the end: nothing moves it, and the database refuses a change outright.
     for (const body of [{ command: 'regenerate' }, { command: 'submit' }, { command: 'release' }])
@@ -534,7 +535,7 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     const preparer = externalIdOf(again.preparedBy.id);
     const runNo = again.qa.runNo ?? 0;
     const before = again.changeLog;
-    expect(before.map((run) => run.runNo)).toEqual([runNo]);
+    expect(before.filter(isPackageRun).map((run) => run.runNo)).toEqual([runNo]);
     again = await stepped(preparer, again, { command: 'regenerate' }, 2);
     expect(again.qa.runNo).toBe(runNo + 1);
     expect(again.state).toBe('QAFailed');

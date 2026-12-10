@@ -259,6 +259,7 @@ export function packageDetailFixture(
     tieOutExplanations: {},
     changeLog: [],
     sendBacks: [],
+    overrides: [],
     files: [],
     fileRefusal: null,
     reviewCopies: [],

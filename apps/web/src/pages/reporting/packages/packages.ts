@@ -2,6 +2,7 @@ import { isCalendarDate, latestQuarterEndOnOrBefore, previousQuarterEnd } from '
 import {
   API_PREFIX,
   REPORT_PACKAGE_STATES,
+  isPackageRun,
   reportPackageBasis,
   reportPackageCommandBody,
   reportPackageCreateBody,
@@ -18,6 +19,7 @@ import type {
   ReportPackageDetail,
   ReportPackageFile,
   ReportPackageLine,
+  ReportPackageLogEntry,
   ReportPackageRow,
   ReportPackageRun,
   ReportPackageSendBack,
@@ -353,10 +355,12 @@ export function markCell(line: ReportPackageLine, periodEnd: string): FigureCell
  * nothing has been generated.
  */
 export function generatedBy(detail: Pick<ReportPackageDetail, 'preparedBy' | 'changeLog'>): string {
-  const latest = detail.changeLog.reduce<ReportPackageRun | null>(
-    (best, run) => (best === null || run.runNo > best.runNo ? run : best),
-    null,
-  );
+  const latest = detail.changeLog
+    .filter(isPackageRun)
+    .reduce<ReportPackageRun | null>(
+      (best, run) => (best === null || run.runNo > best.runNo ? run : best),
+      null,
+    );
   return (latest?.by ?? detail.preparedBy).name;
 }
 
@@ -441,9 +445,10 @@ export function sendBackNote(
   return sendBacks.some((back) => back.from === 'Approved') ? `${where} ${SENT_BACK_FILES}` : where;
 }
 
-/** The generation runs of a package, newest first, with the time in words and the person by name. */
-export function changeLogRows(runs: readonly ReportPackageRun[]): ChangeLogRow[] {
-  return [...runs]
+/** The generation runs of a package's change log, newest first, with the time in words and the person by name. */
+export function changeLogRows(log: readonly ReportPackageLogEntry[]): ChangeLogRow[] {
+  return log
+    .filter(isPackageRun)
     .sort((a, b) => b.runNo - a.runNo)
     .map((run) => ({
       runNo: run.runNo,

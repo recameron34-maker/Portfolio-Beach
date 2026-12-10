@@ -12,6 +12,7 @@ import {
   WORKBOOK_MEDIA_TYPE,
   canonicalJson,
   disclosureVersion,
+  isPackageRun,
   reportPackageDetail,
   reportPackageList,
   reportPackageRow,
@@ -1047,7 +1048,7 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     });
     // The findings shown are those of the latest run, and the log lists both runs.
     expect(d.findings.every((x) => x.runNo === 2)).toBe(true);
-    expect(d.changeLog.map((r) => r.runNo)).toEqual([1, 2]);
+    expect(d.changeLog.filter(isPackageRun).map((r) => r.runNo)).toEqual([1, 2]);
     // An explanation stays on the package: a later run without one keeps it.
     d = await run(f, 'ir.one', next.id, { command: 'regenerate' });
     expect(d.qa.runNo).toBe(3);

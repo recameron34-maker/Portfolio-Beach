@@ -11,6 +11,7 @@ import {
   canonicalJson,
   clientList,
   investmentDetail,
+  isPackageRun,
   reportPackageCommandBody,
   reportPackageContent,
   reportPackageCreateBody,
@@ -646,6 +647,7 @@ export const createReportPackageRoute = defineSimRoute({
       tieOutExplanations: {},
       changeLog: [],
       sendBacks: [],
+      overrides: [],
       submittedBy: null,
       files: [],
       records: [],
@@ -896,12 +898,15 @@ export const reportPackageCommandRoute = defineSimRoute({
       ...(body.command === 'overrideQa' || body.command === 'sendBack'
         ? { reason: body.reason }
         : {}),
-      // Who prepared the package: whoever started it, everyone who ran a generation and whoever
-      // submitted it. The machine refuses each of them where the table says (SEC-5.6).
+      // Who prepared the package: whoever started it, everyone who ran a generation or set or
+      // withdrew an override, and whoever submitted it. The machine refuses each of them where
+      // the table says (SEC-5.6), and an override newer than the latest run where it says.
       record: {
         ...packageCommandRecord({
           preparedBy: sim.preparedBy.id,
-          changeLog: sim.changeLog.map((r) => ({ by: r.by.id })),
+          changeLog: sim.changeLog.map((e) =>
+            isPackageRun(e) ? { by: e.by.id } : { by: e.by.id, elementId: e.elementId },
+          ),
           submittedBy: sim.submittedBy,
         }),
       },
