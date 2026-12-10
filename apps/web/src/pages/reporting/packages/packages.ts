@@ -349,8 +349,8 @@ export function markCell(line: ReportPackageLine, periodEnd: string): FigureCell
 
 /**
  * Whose reading of the record a package's figures are: the person who ran its latest generation
- * (the snapshot is built from the positions that person could read), or the preparer while
- * nothing has been generated.
+ * (the snapshot is built from what that person read, every position of the client, decision 0031
+ * S11), or the preparer while nothing has been generated.
  */
 export function generatedBy(detail: Pick<ReportPackageDetail, 'preparedBy' | 'changeLog'>): string {
   const latest = detail.changeLog.reduce<ReportPackageRun | null>(

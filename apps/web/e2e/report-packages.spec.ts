@@ -295,7 +295,7 @@ test('the packages journey: a failing package is started, overridden with a reas
   // The position's line: no begin NAV and no gain, each saying why, beside the end NAV on record.
   const positions = page.getByTestId('package-positions');
   await expect(positions).toContainText(
-    `Built from the positions ${userName(PREPARER)} could read when it was generated.`,
+    `Every position the client held in the quarter, as the record stood when ${userName(PREPARER)} generated it.`,
   );
   const lineRow = positions.getByRole('row').filter({ hasText: positionNumber });
   await expect(lineRow.getByRole('rowheader')).toHaveText(about);
