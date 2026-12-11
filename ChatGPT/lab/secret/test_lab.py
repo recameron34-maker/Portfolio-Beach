@@ -256,6 +256,39 @@ class PilotTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 map_extract(raw | change)
 
+    def test_team_boundaries_and_reporting_download(self):
+        bonds = self.sign_in("team-bonds")
+        pe = self.sign_in("team-pe")
+        credit = self.sign_in("team-private-credit")
+        preparer = self.sign_in("reporting")
+        cfo = self.sign_in("cfo")
+        sponsor = self.sign_in("sponsor")
+        for route in ("/teams", "/teams/cre", "/surveillance?case=PC-08", "/reports", "/reports/positions.csv"):
+            self.assertEqual(self.call("/secret" + route)[0], 401)
+        self.assertNotIn("Collateral operations", self.call("/secret/teams", cookie=bonds)[2])
+        self.assertEqual(self.call("/secret/teams/cre", cookie=bonds)[0], 403)
+        self.assertEqual(self.call("/secret/pe-portal", cookie=bonds)[0], 403)
+        self.assertEqual(self.call("/secret/pe-portal", cookie=pe)[0], 200)
+        self.assertEqual(self.call("/secret/surveillance?case=PC-08", cookie=credit)[0], 200)
+        self.assertEqual(self.call("/secret/surveillance?case=CL-02", cookie=credit)[0], 403)
+        self.assertEqual(self.call("/secret/positions", cookie=preparer)[0], 403)
+        self.assertEqual(self.call("/secret/reports/positions.csv", cookie=bonds)[0], 403)
+        self.assertEqual(self.call("/secret/reports/positions.csv", cookie=cfo)[0], 404)
+        self.assertEqual(self.call("/secret/reports", {"action": "submit"}, cfo)[0], 403)
+        path = "/secret/teams/bonds"
+        fields = dict(action="stage", revision="0", csv="holding_id,cost_usd,fair_value_usd\nFI-11,10000000,9850000\nFI-14,3000000,3090000",
+                      note="Synthetic source remark.", cost_control="13000000", value_control="12940000")
+        self.assertEqual(self.call(path, fields, cfo)[0], 403)
+        self.assertEqual(self.call(path, dict(fields, value_control="0"), bonds)[0], 400)
+        self.assertEqual(self.call(path, fields, bonds)[0], 303)
+        self.assertNotIn(fields["note"], self.call(path, cookie=cfo)[2])
+        self.assertNotIn("Staged feed", self.call(path, cookie=cfo)[2])
+        decision = dict(action="approve", revision="1", note="Checked both notes.")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: self.call(path, decision, sponsor)[0], range(2)))
+        self.assertEqual(sorted(results), [303, 409])
+        self.assertIn("Team position feed #1", self.call(path, cookie=cfo)[2])
+
     def test_expiry(self):
         with closing(lab.database(self.path)) as db, db:
             expired = lab.issue(db, "Synthetic reviewer", "operations")

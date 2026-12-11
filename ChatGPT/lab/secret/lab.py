@@ -10,11 +10,17 @@ from contextlib import closing
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
 import dashboard
 import finance_views
 import portal
+import feeds
+import quarter
+import quarter_views
+import team_views
+import surveillance
 from theme import FONTS
 import onboarding
 import runs
@@ -59,7 +65,7 @@ def initialize(path):
               (id INTEGER PRIMARY KEY, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                event TEXT NOT NULL, reviewer TEXT, role TEXT);
         """)
-        db.executescript(portal.SCHEMA)
+        db.executescript(portal.SCHEMA + surveillance.SCHEMA + quarter.SCHEMA + feeds.SCHEMA)
 
 
 def access_event(db, event, reviewer=None, role=None):
@@ -148,7 +154,9 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         access_event(db, "Rejected invitation")
                 if invite:
-                    return self.redirect("/positions" if invite["role"] == "cfo" else "/", (token, SESSION_AGE))
+                    if invite["role"].startswith("team-"):
+                        return self.redirect("/teams/" + invite["role"].removeprefix("team-"), (token, SESSION_AGE))
+                    return self.redirect({"cfo": "/positions", "reporting": "/reports"}.get(invite["role"], "/"), (token, SESSION_AGE))
                 return self.reply(401, views.login("The invitation is invalid or expired."))
             identity = self.session_digest()
             user = db.execute("SELECT * FROM sessions WHERE digest=? AND expires>?", (identity, now)).fetchone()
@@ -157,6 +165,22 @@ class Handler(BaseHTTPRequestHandler):
                     access_event(db, "Denied anonymous request")
                 return self.reply(401, views.login())
             role = user["role"]
+            if path == "/secret/teams" or path.startswith("/secret/teams/"):
+                return self.team_workflow(db, user, path, fields, post)
+            if role.startswith("team-"):
+                team = role.removeprefix("team-")
+                if not post and path in {"/secret", "/secret/"}:
+                    return self.redirect("/teams/" + team)
+                own_case = fields.get("case") if post else parse_qs(url.query).get("case", [""])[0]
+                allowed_case = path == "/secret/surveillance" and own_case in surveillance.CASES and role == surveillance.team_role(own_case)
+                if not (allowed_case or team == "pe" and path == "/secret/pe-portal" or path == "/secret/logout" or path.startswith("/secret/fonts/")):
+                    return self.deny_role(db, user)
+            if path in {"/secret/surveillance", "/secret/reports", "/secret/reports/positions.csv"}:
+                return self.quarter_workflow(db, user, path, url.query, fields, post)
+            if role == "reporting" and path not in {"/secret", "/secret/", "/secret/logout"} and not path.startswith("/secret/fonts/"):
+                return self.deny_role(db, user)
+            if not post and role == "reporting" and path in {"/secret", "/secret/"}:
+                return self.redirect("/reports")
             if post:
                 if path == "/secret/logout":
                     with db:
@@ -164,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
                         access_event(db, "Signed out", user["reviewer"], role)
                     return self.redirect("/", ("", 0))
                 if path == "/secret/pe-portal":
-                    if role not in {"operations", "sponsor"}:
+                    if role not in {"operations", "sponsor", "team-pe"}:
                         return self.deny_role(db, user)
                     try:
                         portal.act(db, user, fields)
@@ -208,6 +232,7 @@ class Handler(BaseHTTPRequestHandler):
                 if role not in {"cfo", "sponsor"}:
                     return self.deny_role(db, user)
                 query = parse_qs(url.query)
+                db.execute("BEGIN")
                 try:
                     result = finance_views.cfo_page(db, role, query.get("class", [""])[0], query.get("holding", [""])[0])
                 except KeyError:
@@ -216,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
             if role == "cfo":
                 return self.deny_role(db, user)
             if path == "/secret/pe-portal":
-                if role not in {"operations", "sponsor"}:
+                if role not in {"operations", "sponsor", "team-pe"}:
                     return self.deny_role(db, user)
                 return self.reply(200, finance_views.pe_page(db, role))
             if path in {"/secret", "/secret/", "/secret/onboarding"}:
@@ -237,6 +262,63 @@ class Handler(BaseHTTPRequestHandler):
                      "/secret/trades": views.trades, "/secret/audit": views.history}
             render = pages.get(path)
             return self.reply(200, render(role, records, pilot_runs)) if render else self.reply(404)
+
+    def team_workflow(self, db, user, path, fields, post):
+        role = user["role"]
+        key = path.removeprefix("/secret/teams").strip("/")
+        if key and key not in feeds.TEAMS:
+            return self.reply(404)
+        if not any(team_views.visible(role, k) for k in ([key] if key else feeds.TEAMS)):
+            return self.deny_role(db, user)
+        if not post:
+            db.execute("BEGIN")
+            return self.reply(200, team_views.workspace(db, role, key) if key else team_views.directory(db, role))
+        if not key:
+            return self.reply(405, headers=[("Allow", "GET")])
+        try:
+            feeds.act(db, key, user, fields)
+        except runs.ReviewError as error:
+            if error.status == 403:
+                return self.deny_role(db, user)
+            return self.reply(error.status, team_views.workspace(db, role, key, error.message, fields))
+        return self.redirect("/teams/" + key)
+
+    def quarter_workflow(self, db, user, path, query, fields, post):
+        role = user["role"]
+        monitoring = path == "/secret/surveillance"
+        allowed = {"credit", "operations", "sponsor"} if monitoring else {"reporting", "sponsor", "cfo"}
+        if monitoring and role.startswith("team-"):
+            allowed.add(role)  # The dispatcher has checked this case belongs to the team.
+        if role not in allowed or post and role == "cfo":
+            return self.deny_role(db, user)
+        if path.endswith(".csv"):
+            if post:
+                return self.reply(405, headers=[("Allow", "GET")])
+            row = quarter.report(db, "cfo")
+            if not row:
+                return self.reply(404)
+            return self.reply(200, quarter.positions_csv(row), mime="text/csv; charset=utf-8",
+                              headers=[("Content-Disposition", f'attachment; filename="lab-{quarter.AS_OF}-v{row["id"]}-positions.csv"')])
+        key = fields.get("case", "") if post else parse_qs(query).get("case", [""])[0]
+        try:
+            if not post:
+                db.execute("BEGIN")
+                html = quarter_views.monitoring(db, role, key) if monitoring else quarter_views.reporting(db, role)
+                return self.reply(200, html)
+            if monitoring:
+                surveillance.record(db, user, fields)
+                return self.redirect("/surveillance?case=" + key)
+            quarter.act(db, user, fields)
+            return self.redirect("/reports")
+        except KeyError:
+            return self.reply(404)
+        except runs.ReviewError as error:
+            if error.status == 403:
+                return self.deny_role(db, user)
+            if error.status == 404:
+                return self.reply(404)
+            html = quarter_views.monitoring(db, role, key, error.message) if monitoring else quarter_views.reporting(db, role, error.message)
+            return self.reply(error.status, html)
 
     def deny_role(self, db, user):
         with db:
@@ -268,11 +350,26 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = route
 
 
+def serve(path, port, demo=False):
+    initialize(path)
+    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+        server.db_path = path
+        print(f"Lab listening on 127.0.0.1:{server.server_port}", flush=True)
+        if demo:
+            print(f"Open http://127.0.0.1:{server.server_port}/secret and enter a role's single-use code.")
+            with closing(database(path)) as db:
+                for role, label in views.ROLES.items():
+                    print(f"{label}: {issue(db, 'Demo ' + label, role)}")
+            print(f"To re-enter a role, issue a fresh code with lab.py --db {path} invite ROLE 'Demo reviewer'.", flush=True)
+        server.serve_forever()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve").add_argument("--port", type=int, default=4175)
+    commands.add_parser("demo", help="Start a disposable Lab and issue one invitation per role").add_argument("--port", type=int, default=0)
     invite = commands.add_parser("invite")
     invite.add_argument("role", choices=views.ROLES)
     invite.add_argument("reviewer", help="Synthetic reviewer name")
@@ -280,13 +377,13 @@ def main():
     commands.add_parser("access-log", help="List local access events in chronological order")
     args = parser.parse_args()
     os.umask(0o077)
-    initialize(args.db)
-    if args.command == "serve":
-        with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-            server.db_path = args.db
-            print(f"Lab listening on 127.0.0.1:{server.server_port}", flush=True)
-            server.serve_forever()
+    if args.command == "demo":
+        with TemporaryDirectory(prefix="portfolio-beach-demo-") as tmp:
+            serve(Path(tmp) / "lab.sqlite", args.port, demo=True)
+    elif args.command == "serve":
+        serve(args.db, args.port)
     else:
+        initialize(args.db)
         with closing(database(args.db)) as db:
             if args.command == "invite":
                 print(issue(db, args.reviewer, args.role))

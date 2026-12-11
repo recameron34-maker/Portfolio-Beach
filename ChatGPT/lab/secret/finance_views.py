@@ -1,6 +1,7 @@
 import json
 from urllib.parse import quote
 
+import feeds
 import portal
 from portfolio import AS_OF, CLASSES, FIELD_MAP, holdings
 from views import BASE, h, page, table
@@ -50,7 +51,7 @@ def pe_page(db, role, message=""):
                          else "Discover the review tool and rehearse a handoff to the model-driven app’s agent feed.") + '</p>'
         if row["enabled"]:
             body += f'<p>Last check · {h(row["detail"])}</p>'
-        if role == "operations":
+        if role in {"operations", "team-pe"}:
             toggle = "disable" if row["enabled"] else "enable"
             body += '<div class="filters">' + form(version, toggle, ("Turn off " if row["enabled"] else "Turn on ") + label, key)
             if row["enabled"]:
@@ -62,23 +63,28 @@ def pe_page(db, role, message=""):
     body += '</section><section class="band"><h2>September PE extract</h2><p>Close controls · 3 positions · $26,000,000 cost · $28,800,000 fair value. Retesting or switching off Dataverse withdraws any unapproved extract.</p>'
     batch = portal.pending(db)
     approved = db.execute("SELECT * FROM pe_batches WHERE approved_by IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+    feedback = db.execute("SELECT * FROM pe_returns ORDER BY batch_id DESC LIMIT 1").fetchone()
+    if feedback and not approved:
+        body += f'<blockquote><b>Sponsor feedback on extract #{feedback["batch_id"]}</b><br>{h(feedback["note"])} · {h(feedback["actor"])}</blockquote>'
     if batch or approved:
         shown = batch or approved
         rows = json.loads(shown["positions"])
         body += table(("Holding", "Vehicle", "Cost (USD)", "Fair value (USD)"), [(p["name"], p["vehicle"], f'{p["cost"]:,}', f'{p["fair_value"]:,}') for p in rows])
         body += f'<p>Staged by {h(shown["staged_by"])} · {h(shown["staged_at"])} UTC</p>'
         if shown["handoff"]:
-            body += '<p>Power Apps rehearsal · Task sent to Needs Attention.</p>'
+            body += '<p>Power Apps rehearsal · ' + ('Task sent to Needs Attention.' if batch else 'Review completed locally.') + '</p>'
     if batch:
-        if role == "operations" and connections["powerapps"]["ready"] and not batch["handoff"]:
+        if role in {"operations", "team-pe"} and connections["powerapps"]["ready"] and not batch["handoff"]:
             body += form(version,"handoff","Send simulated review task")
         if role == "sponsor":
             body += form(version,"approve","Approve for CFO view")
+            body += '<details><summary>Return extract for changes</summary>' + form(version, "return", "Return extract",
+                    inside='<label>Reason for return<textarea name="note" rows="2" required maxlength="1000"></textarea></label>') + '</details>'
         else:
             body += '<p>Awaiting sponsor approval.</p>'
     elif approved:
         body += f'<p>Approved by {h(approved["approved_by"])} · {h(approved["approved_at"])} UTC</p>'
-    elif role == "operations" and connections["dataverse"]["ready"]:
+    elif role in {"operations", "team-pe"} and connections["dataverse"]["ready"]:
         body += form(version,"stage","Stage PE holdings")
     else:
         body += '<p>Awaiting a tested Dataverse connection and a staged extract.</p>'
@@ -117,7 +123,10 @@ def cfo_page(db, role, category="", ident=""):
     for key, label in CLASSES.items():
         rows = [p for p in book if p.asset_class == key]
         value = sum(p.fair_value for p in rows)
-        source = "Approved portal extract" if key == "pe" and rows else "Synthetic close pack" if rows else "Awaiting approved PE extract"
+        origin = feeds.provenance(db, key)
+        source = "Awaiting approved PE extract" if origin is None else origin["source"]
+        if origin and origin["batch"]:
+            source += f' #{origin["batch"]}'
         weight = f"{100 * value / total:.1f}%" if rows and total else "-"
         body += f'<tr><td><a href="?class={key}#holdings">{label}</a></td><td>{source}</td><td class="numcell">{len(rows)}</td><td class="numcell">{dollars(value) if rows else "-"}</td><td class="numcell">{weight}</td></tr>'
     body += f'</tbody><tfoot><tr><th>Reported total</th><td></td><td class="numcell">{len(book)}</td><td class="numcell">{dollars(total)}</td><td class="numcell">100%</td></tr></tfoot></table></div>'
@@ -140,12 +149,19 @@ def position_page(db, role, p):
     body = f'<p><a href="{BASE}/positions">CFO positions</a> / <a href="?class={p.asset_class}#holdings">{CLASSES[p.asset_class]}</a></p><h1>{h(p.name)}</h1><p>{h(p.id)} · {h(p.vehicle)} · {AS_OF}</p>'
     body += figures([("Cost",dollars(p.cost)), ("Fair value",dollars(p.fair_value)), ("Value less cost",dollars(p.fair_value-p.cost))])
     body += f'<h2>Valuation source</h2><p>{h(p.source)} · USD</p>'
+    origin = feeds.provenance(db, p.asset_class)
+    body += f'<p>Team workspace · <a href="{BASE}/teams/{p.asset_class}">{h(origin["team"])}</a></p>'
+    if origin["reviewer"]:
+        body += f'<p>{h(origin["source"])} #{origin["batch"]} approved by {h(origin["reviewer"])} · {h(origin["at"])} UTC</p>'
     if p.asset_class == "pe":
         batch = db.execute("SELECT * FROM pe_batches WHERE approved_by IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
         raw = json.loads(batch["raw_data"])
         record = next(r for r in raw["records"] if r[FIELD_MAP["id"]] == p.id)
         body += table(("Portal column","Source value"), record.items())
         body += f'<p>Approved by {h(batch["approved_by"])} · {h(batch["approved_at"])} UTC</p>'
+    elif origin["batch"]:
+        body += table(("Approved feed record","Vehicle","Accepted cost (USD)","Accepted fair value (USD)"),
+                      [(p.id,p.vehicle,f"{p.cost:,}",f"{p.fair_value:,}")])
     else:
         body += table(("Close pack line","Vehicle","Recorded cost (USD)","Recorded fair value (USD)"),[(p.id,p.vehicle,f"{p.cost:,}",f"{p.fair_value:,}")])
     return page(p.name,body,role,"positions")

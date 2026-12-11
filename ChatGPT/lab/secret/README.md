@@ -2,6 +2,32 @@
 
 A local, invitation-only prototype of the workspace proposed for the site's `/secret` path. It runs independently of the public site, using Python 3.11+ with SQLite 3.35+ and no third-party dependencies.
 
+## Try the company portal
+
+From the repository root run `python3 ChatGPT/lab/secret/lab.py demo`. Open the printed loopback address and paste the invitation for the seat you want to exercise. Use separate browser profiles or sign out between roles. The demo uses a fresh temporary database each time. For a persistent database, use the serve and invite commands below.
+
+**Team portals** is the entry point for six illustrative investment teams. The first five contribute baseline positions from the synthetic close pack. PE contributes after its first approved connector intake. A team invitation opens just that team's workspace. The sponsor can review all six. The CFO sees their approved contributions and can navigate from a holding to its team.
+
+| Team seat for `invite` | Workspace and input |
+| --- | --- |
+| `team-bonds` | Public credit research, two bond pricing lines |
+| `team-private-credit` | Private credit surveillance, a term loan and its amended covenant |
+| `team-abl` | Collateral operations, a facility and its receivables tape |
+| `team-clo` | CLO portfolio management, a tranche and its collateral report |
+| `team-cre` | Real estate surveillance, a mortgage and two rent rolls |
+| `team-pe` | Private equity, the Dataverse intake and optional Power Apps handoff |
+
+The shared feed contract is one full team roster for one reporting date and currency. The five CSV workspaces accept the seeded holding IDs and whole USD cost and fair value. Replace the editable position rows, enter the source totals and stage. The sponsor sees changes against the last approved roster and can return the batch with a note or approve it. Approval replaces that team's contribution atomically. Other teams' feeds retain their versions. **CFO positions** reads the latest accepted team version. **Quarter-end report** reads a frozen release. The PE portal uses the same approval pattern with its own source adapter.
+
+This version models one direct owner per holding and one synthetic reporting period. Future team portals can specialize the upstream workflow while keeping the published holding ID, period, currency, class and approval provenance. The six classes and team names are design assumptions for the prototype.
+
+## Surveillance and quarter-end release
+
+1. Under **Holding surveillance**, credit or the assigned team checks borrower leverage, CLO concentration and rent-roll occupancy. Operations or the collateral team checks borrowing-base availability. Each case provides its source lines and governing terms. Calculate the requested value, record a note and confirm, or open a query and resolve it later. The signed check retains its evidence.
+2. The `reporting` invitation opens **Quarter-end report**. The six-class synthetic close schedule, approved PE intake and four signed checks must reconcile. Any staged positions feed blocks submission. When ready, the preparer reviews the generated commentary and records a preparation note.
+3. A separately named sponsor can return the package for revision or release it. Resubmission creates a new version. Changed source records require another review.
+4. The CFO can open the released package, inspect each finding and team source, and download its nine positions as CSV. A later team feed updates the working CFO book while the released report and its export retain their original figures.
+
 ## Run locally
 
 From the repository root:
@@ -18,7 +44,7 @@ python3 ChatGPT/lab/secret/lab.py invite operations "Operations reviewer B"
 python3 ChatGPT/lab/secret/lab.py invite sponsor "Pilot sponsor C"
 ```
 
-Open `http://127.0.0.1:4175/secret` on the same machine and enter the corresponding code. Each invitation is single-use and valid for one hour. A session lasts eight hours. All three roles can inspect synthetic evidence and history. Credit reviewers decide on claims and operations reviewers decide on trade breaks. Signing out ends the session. To invalidate a reviewer's outstanding invitations and sessions, run `python3 ChatGPT/lab/secret/lab.py revoke "Research reviewer A"`.
+Open `http://127.0.0.1:4175/secret` on the same machine and enter the corresponding code. Each invitation is single-use and valid for one hour. A session lasts eight hours. The three pilot roles can inspect synthetic evidence and history. Credit reviewers decide on claims and operations reviewers decide on trade breaks. Signing out ends the session. To invalidate a reviewer's outstanding invitations and sessions, run `python3 ChatGPT/lab/secret/lab.py revoke "Research reviewer A"`.
 
 The default SQLite database is under `~/.local/state/portfolio-beach-lab/`. Use the same `--db PATH` before each subcommand to select another local database. It stores token digests and reviewer decisions. An item accepts one final pilot decision, with a required note, reviewer and UTC timestamp. To repeat a pilot with a clean review queue, select a new database.
 

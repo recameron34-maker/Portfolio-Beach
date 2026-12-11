@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS pe_batches (
  id INTEGER PRIMARY KEY, raw_data TEXT NOT NULL, positions TEXT NOT NULL, staged_by TEXT NOT NULL,
  staged_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, approved_by TEXT, approved_at TEXT,
  handoff TEXT, cancelled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS pe_returns (
+ batch_id INTEGER PRIMARY KEY, actor TEXT NOT NULL, note TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS pe_events (
  id INTEGER PRIMARY KEY, actor TEXT NOT NULL, detail TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 """
@@ -32,9 +34,9 @@ def pending(db):
 
 def act(db, user, fields):
     action, key = fields.get("action"), fields.get("service", "dataverse")
-    if action not in {"enable", "disable", "test", "stage", "handoff", "approve"} or key not in SERVICES:
+    if action not in {"enable", "disable", "test", "stage", "handoff", "approve", "return"} or key not in SERVICES:
         raise ReviewError(400, "Unknown connector action.")
-    if user["role"] != ("sponsor" if action == "approve" else "operations"):
+    if user["role"] not in ({"sponsor"} if action in {"approve", "return"} else {"operations", "team-pe"}):
         raise ReviewError(403, "Your role can view this step. The assigned reviewer performs it.")
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -43,7 +45,7 @@ def act(db, user, fields):
         if action in {"enable", "disable", "test"}:
             detail = configure(db, key, action, fields.get("scenario", "ok"))
         else:
-            detail = process_batch(db, user, action)
+            detail = process_batch(db, user, action, fields.get("note", "").strip())
         db.execute("INSERT INTO pe_events(actor,detail) VALUES(?,?)", (user["reviewer"], detail))
 
 
@@ -74,7 +76,7 @@ def configure(db, key, action, scenario):
     return f"{service} · {detail}"
 
 
-def process_batch(db, user, action):
+def process_batch(db, user, action, note):
     batch = pending(db)
     if action == "stage":
         connection = db.execute("SELECT * FROM pe_connections WHERE service='dataverse'").fetchone()
@@ -103,8 +105,15 @@ def process_batch(db, user, action):
             raise ReviewError(409, str(error)) from error
         db.execute("UPDATE pe_batches SET handoff=? WHERE id=?", (result["feed"], batch["id"]))
         return "Simulated Power Apps handoff to Needs Attention."
-    if user["reviewer"] == batch["staged_by"]:
-        raise ReviewError(403, "A different reviewer must approve this extract.")
+    if user["reviewer"].strip().casefold() == batch["staged_by"].strip().casefold():
+        raise ReviewError(403, "A different reviewer must decide this extract.")
+    if action == "return":
+        if not 1 <= len(note) <= 1000:
+            raise ReviewError(400, "Give operations a reason for returning the extract (up to 1,000 characters).")
+        db.execute("INSERT INTO pe_returns(batch_id,actor,note) VALUES(?,?,?)", (batch["id"], user["reviewer"], note))
+        db.execute("UPDATE pe_batches SET cancelled=1 WHERE id=?", (batch["id"],))
+        db.execute("UPDATE pe_connections SET ready=0,detail='Retest requested by sponsor' WHERE service='dataverse'")
+        return f"Returned PE extract #{batch['id']} for a new test: {note}"
     db.execute("UPDATE pe_batches SET approved_by=?,approved_at=CURRENT_TIMESTAMP WHERE id=?",
                (user["reviewer"], batch["id"]))
     return "Approved the September PE extract for the CFO book."

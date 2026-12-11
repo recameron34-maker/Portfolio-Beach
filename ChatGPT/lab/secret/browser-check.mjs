@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -156,6 +156,26 @@ try {
     await page.getByRole('button', { name: 'Enter workspace' }).click();
     return page;
   }
+  async function captureBook(page, state) {
+    if (!process.env.LAB_CAPTURE_DIR) return;
+    async function main(path) {
+      const response = await page.request.get(base + path);
+      assert.equal(response.status(), 200);
+      return (await response.text()).split('<main>')[1].split('</main>')[0];
+    }
+    const book = await main('/positions');
+    const result = { [state]: book, [state + '-teams']: await main('/teams') };
+    for (const [, key] of book.matchAll(/href="\?class=([^"#]+)#holdings"/g)) {
+      result[state + '-class-' + key] = await main('/positions?class=' + key);
+      result[state + '-team-' + key] = await main('/teams/' + key);
+    }
+    for (const [, key] of book.matchAll(/href="\?holding=([^"]+)"/g)) {
+      result[state + '-holding-' + key] = await main('/positions?holding=' + key);
+    }
+    await writeFile(join(process.env.LAB_CAPTURE_DIR, state + '.json'), JSON.stringify(result));
+  }
+  const cfo = await session('cfo');
+  await captureBook(cfo, 'before');
   const ops = await session('operations');
   await ops.getByRole('link', { name: 'PE portal', exact: true }).click();
   await ops.getByRole('button', { name: 'Turn on Dataverse' }).click();
@@ -174,8 +194,20 @@ try {
   await capture(ops, 'pe', 'rehearsal');
   const sponsor = await session('sponsor');
   await sponsor.getByRole('link', { name: 'PE portal', exact: true }).click();
+  await sponsor.getByText('Return extract for changes', { exact: true }).click();
+  await sponsor.getByLabel('Reason for return').fill('Retest the valuation source before staging.');
+  await sponsor.getByRole('button', { name: 'Return extract', exact: true }).click();
+  await ops.reload();
+  await ops
+    .getByText(/Retest the valuation source/)
+    .first()
+    .waitFor();
+  await ops.getByRole('button', { name: 'Test Dataverse' }).click();
+  await ops.getByRole('button', { name: 'Stage PE holdings' }).click();
+  await ops.getByRole('button', { name: 'Send simulated review task' }).click();
+  await sponsor.reload();
   await sponsor.getByRole('button', { name: 'Approve for CFO view' }).click();
-  const cfo = await session('cfo');
+  await cfo.reload();
   await cfo.getByRole('heading', { name: 'Positions across asset classes' }).waitFor();
   assert.equal(await cfo.locator('.num').first().textContent(), '$65,800,000');
   assert.ok(
@@ -197,6 +229,95 @@ try {
   await capture(cfo, 'cfo', 'source');
   process.stdout.write(
     'PE onboarding, optional handoff, sponsor approval, CFO rollup and source drill-down passed.\n',
+  );
+
+  const bond = await session('team-bonds', 390);
+  await bond.getByRole('heading', { name: 'Public credit research' }).waitFor();
+  assert.ok(
+    await bond.evaluate(
+      () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+    ),
+  );
+  assert.equal((await bond.request.get(base + '/teams/cre')).status(), 403);
+  await bond.getByLabel('Source note').fill('Matched both notes to the September pricing sheet.');
+  await bond.getByRole('button', { name: 'Stage team feed' }).click();
+  await bond.getByRole('heading', { name: /Staged feed/ }).waitFor();
+  await sponsor.getByRole('link', { name: 'Team portals', exact: true }).click();
+  await sponsor.getByRole('link', { name: 'Public credit research', exact: true }).click();
+  await capture(sponsor, 'team', 'review');
+  await sponsor.getByLabel('Feed decision note').fill('Both source lines and controls reconcile.');
+  await sponsor.getByRole('button', { name: 'Approve team feed' }).click();
+  await sponsor.getByText(/Team position feed #1/).waitFor();
+
+  await cfo.setViewportSize({ width: 1280, height: 900 });
+  await captureBook(cfo, 'after');
+  await cfo.getByRole('link', { name: 'CFO positions', exact: true }).first().click();
+  await capture(cfo, 'cfo', 'book');
+  await cfo.getByRole('link', { name: 'Team portals', exact: true }).click();
+  await capture(cfo, 'company', 'portals');
+
+  const reporting = await session('reporting');
+  await reporting.getByText('Outstanding close controls').waitFor();
+  const credit = await session('credit');
+  for (const [reviewer, title, answer] of [
+    [credit, 'Cedar Ridge term loan', '4.20'],
+    [ops, 'Alder receivables facility', '-500000'],
+    [credit, 'Harbor pool class B', '8'],
+    [credit, 'Dune logistics mortgage', '-6'],
+  ]) {
+    await reviewer.getByRole('link', { name: 'Holding surveillance', exact: true }).click();
+    await reviewer.getByRole('link', { name: title, exact: true }).click();
+    if (title === 'Cedar Ridge term loan') {
+      await reviewer.getByLabel('Review note').fill('Check the signed amendment.');
+      await reviewer.getByRole('button', { name: 'Raise data query' }).click();
+      await reviewer.getByText('Query open', { exact: true }).first().waitFor();
+    }
+    await reviewer.locator('input[name=answer]').fill(answer);
+    await reviewer
+      .getByLabel('Review note')
+      .fill('Recomputed against the cited September sources.');
+    await reviewer.getByRole('button', { name: 'Confirm calculation' }).click();
+    await reviewer.getByRole('heading', { name: 'Verified calculation' }).waitFor();
+  }
+  await reporting.reload();
+  await reporting.getByLabel('Preparation note').fill('Reviewed all six reporting classes.');
+  await reporting.getByRole('button', { name: 'Submit report to sponsor' }).click();
+  await sponsor.getByRole('link', { name: 'Quarter-end report', exact: true }).click();
+  await sponsor.getByLabel('Sponsor decision note').fill('Explain the missing CLO rating.');
+  await sponsor.getByRole('button', { name: 'Return for revision' }).click();
+  await cfo.getByRole('link', { name: 'Quarter-end report', exact: true }).click();
+  assert.equal(await cfo.getByRole('link', { name: /Download released/ }).count(), 0);
+  await reporting.reload();
+  await reporting
+    .getByLabel('Preparation note')
+    .fill('The CLO test uses known CCC par. The unrated balance remains disclosed separately.');
+  await reporting.getByRole('button', { name: 'Submit report to sponsor' }).click();
+  await sponsor.reload();
+  await sponsor
+    .getByLabel('Sponsor decision note')
+    .fill('Approved the September reconciliation and surveillance notes.');
+  await sponsor.getByRole('button', { name: 'Release report to CFO' }).click();
+  await cfo.setViewportSize({ width: 390, height: 844 });
+  await cfo.reload();
+  await cfo.getByText('Released', { exact: true }).waitFor();
+  assert.ok(
+    await cfo.evaluate(
+      () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+    ),
+  );
+  const link = cfo.getByRole('link', { name: 'Download released positions (CSV)' });
+  const csv = await cfo.request.get(new URL(await link.getAttribute('href'), cfo.url()).href);
+  assert.equal(csv.status(), 200);
+  assert.equal((await csv.text()).trim().split('\n').length, 10);
+  if (process.env.LAB_CAPTURE_DIR) {
+    await writeFile(
+      join(process.env.LAB_CAPTURE_DIR, 'released-report.html'),
+      await cfo.locator('main').innerHTML(),
+    );
+    await writeFile(join(process.env.LAB_CAPTURE_DIR, 'released-positions.csv'), await csv.body());
+  }
+  process.stdout.write(
+    'Scoped team feed, four surveillance checks, returned report, CFO release and CSV passed.\n',
   );
 } finally {
   await browser?.close();

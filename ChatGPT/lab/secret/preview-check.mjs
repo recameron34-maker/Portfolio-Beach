@@ -39,6 +39,36 @@ try {
     await context.setOffline(true);
   }
   await open('Finance');
+  await page.getByRole('heading', { name: 'Team portals', exact: true }).waitFor();
+  await page.getByRole('link', { name: 'Public credit research', exact: true }).click();
+  await page.getByRole('heading', { name: 'Current contribution' }).waitFor();
+  assert.ok(
+    (await page.locator('#after-team-bonds').innerText()).includes('Team position feed #1'),
+  );
+  await page.getByRole('link', { name: 'View in CFO book' }).click();
+  await page.locator('#after-class-bonds .holdings tbody a').first().click();
+  await page.getByRole('heading', { name: 'Valuation source' }).waitFor();
+  await page.getByRole('link', { name: 'Released report', exact: true }).click();
+  await page.getByRole('heading', { name: 'Quarter-end report' }).waitFor();
+  const download = await page
+    .getByRole('link', { name: 'Download released positions (CSV)' })
+    .getAttribute('href');
+  const lines = Buffer.from(download.split(',')[1], 'base64').toString('utf8').trim().split('\n');
+  assert.equal(lines.length, 10);
+  assert.ok(lines[0].includes('Contributing team'));
+  const deadLinks = await page.locator('a[href]').evaluateAll((links) =>
+    links
+      .filter((link) => {
+        const href = link.getAttribute('href');
+        return (
+          href.startsWith('/') ||
+          href.startsWith('?') ||
+          (href.startsWith('#') && !globalThis.document.getElementById(href.slice(1)))
+        );
+      })
+      .map((link) => link.getAttribute('href')),
+  );
+  assert.deepEqual(deadLinks, []);
   assert.ok((await page.locator('#after').innerText()).includes('$65,800,000'));
   await page.getByRole('link', { name: 'CFO before intake' }).click();
   assert.ok((await page.locator('#before').innerText()).includes('$37,000,000'));

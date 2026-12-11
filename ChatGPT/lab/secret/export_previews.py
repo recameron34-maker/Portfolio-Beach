@@ -4,14 +4,9 @@ import base64
 import json
 import re
 import shutil
-from contextlib import closing
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import finance_views
-import lab
-import portal
-import portfolio
 import theme
 
 HERE = Path(__file__).resolve().parent
@@ -34,14 +29,14 @@ def shell(title):
 <header><div class="shell mast"><b>Portfolio Beach / Lab</b><span>Synthetic walkthrough</span></div></header>'''
 
 
-def cfo_sections(db, state):
-    pages = [(state, "", "")]
-    pages.extend((f"{state}-class-{key}", key, "") for key in portfolio.CLASSES)
-    pages.extend((f"{state}-holding-{p.id}", "", p.id) for p in portfolio.holdings(db))
-    for slug, category, ident in pages:
-        body = finance_views.cfo_page(db, "cfo", category, ident).split("<main>", 1)[1].split("</main>", 1)[0]
-        body = re.sub(r'href="\?class=([^"]+)#holdings"', rf'href="#{state}-class-\1"', body)
+def book_sections(captures, state):
+    # All sections were read through the CFO's authenticated session against the same demo database.
+    sections = json.loads((captures / (state + ".json")).read_text())
+    for slug, body in sections.items():
+        body = re.sub(r'href="(?:/secret/positions)?\?class=([^"]+)#holdings"', rf'href="#{state}-class-\1"', body)
         body = re.sub(r'href="\?holding=([^"]+)"', rf'href="#{state}-holding-\1"', body)
+        body = re.sub(r'href="/secret/teams/([a-z-]+)"', rf'href="#{state}-team-\1"', body)
+        body = body.replace('href="/secret/teams"', f'href="#{state}-teams"')
         body = body.replace('href="/secret/positions"', f'href="#{state}"').replace('href="?"', f'href="#{state}"')
         body = body.replace('id="holdings" class="band"', 'class="holdings band"')
         yield slug, body
@@ -54,36 +49,29 @@ def export(captures, output):
     guide = finance_views.routing_guide().replace("<h2>After approval · Microsoft setup</h2>", "").replace("<details>", "<details open>")
     guide = '<h1>Microsoft MCP setup after approval</h1><p>Start in an approved test environment with a known synthetic record.</p>' + guide
     sections = {"guide": guide}
-    with TemporaryDirectory() as tmp:
-        database = Path(tmp) / "preview.sqlite"
-        lab.initialize(database)
-        with closing(lab.database(database)) as db:
-            def act(action, service="dataverse", role="operations"):
-                fields = dict(action=action, service=service, revision=str(portal.revision(db)))
-                portal.act(db, dict(role=role, reviewer=role), fields)
-
-            for action in ("enable", "test", "stage"):
-                act(action)
-            for action in ("enable", "test", "handoff"):
-                act(action, "powerapps")
-            sections.update(cfo_sections(db, "before"))
-            act("approve", role="sponsor")
-            sections.update(cfo_sections(db, "after"))
-
+    for state in ("before", "after"):
+        sections.update(book_sections(captures, state))
+    csv = data_url(captures / "released-positions.csv", "text/csv;charset=utf-8")
+    sections["report"] = (captures / "released-report.html").read_text().replace('href="/secret/reports/positions.csv"',
+        f'download="lab-2026-09-30-released-positions.csv" href="{csv}"')
+    review = data_url(captures / "team-review.png", "image/png")
+    sections["review"] = (f'<h1>Team feed review</h1><p>The sponsor compares the staged bond roster with the last approved book and the team’s source controls.</p>'
+                          f'<img alt="Sponsor review of the public credit team submission" style="max-width:100%;height:auto" src="{review}">')
     picture = data_url(captures / "pe-rehearsal.png", "image/png")
     sections["portal"] = ('<h1>PE portal rehearsal</h1><p>The extract passed the close controls. '
                           'The sponsor can review the staged holdings.</p>'
                           f'<img alt="PE portal rehearsal with staged holdings" style="width:100%;height:auto" src="{picture}">')
     pages = "".join(f'<section id="{slug}" hidden>{body}</section>' for slug, body in sections.items())
-    finance = shell("PE onboarding and CFO positions | Lab preview") + '''<div class="shell"><nav>
-<a href="#guide">After approval guide</a><a href="#portal">PE rehearsal</a>
-<a href="#before">CFO before intake</a><a href="#after">CFO after approval</a></nav><main>''' + pages + '''</main></div><script>
+    finance = shell("Company portals and CFO positions | Lab preview") + '''<div class="shell"><nav>
+<a href="#after-teams">Team portals</a><a href="#review">Team feed review</a><a href="#portal">PE rehearsal</a>
+<a href="#before">CFO before intake</a><a href="#after">CFO after approval</a><a href="#report">Released report</a><a href="#guide">Microsoft setup</a></nav><main>''' + pages + '''</main></div><script>
 function show() {
   const pages = Array.from(document.querySelectorAll('main > section'));
-  const current = pages.find(section => section.id === location.hash.slice(1)) || document.getElementById('after');
+  const current = pages.find(section => section.id === location.hash.slice(1)) || document.getElementById('after-teams');
   for (const page of pages) page.hidden = page !== current;
+  const parent = /-teams?$|-team-/.test(current.id) ? 'after-teams' : current.id.split('-')[0];
   for (const link of document.querySelectorAll('nav a')) {
-    if (link.hash.slice(1) === current.id.split('-')[0]) link.setAttribute('aria-current','page');
+    if (link.hash.slice(1) === parent) link.setAttribute('aria-current','page');
     else link.removeAttribute('aria-current');
   }
   if (current.id.includes('-class-')) current.querySelector('.holdings').scrollIntoView();
@@ -96,6 +84,7 @@ show();
     (output / "Finance.html").write_text(finance)
     (output / "Microsoft-setup.html").write_text(shell("Microsoft MCP setup | Lab preview") + '<main class="shell">' + guide + "</main></html>")
     (output / "Onboarding.html").write_text(onboarding)
+    shutil.copyfile(captures / "company-portals.png", output / "Company-portals.png")
     shutil.copyfile(captures / "cfo-book.png", output / "CFO.png")
 
 

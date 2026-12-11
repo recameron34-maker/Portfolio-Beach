@@ -2,11 +2,15 @@ import json
 from datetime import datetime, timezone
 from html import escape
 
+from feeds import TEAMS
 from theme import BASE_CSS, CSS
 from pilots import BOOK, CUSTODY, DEVELOPMENTS, DISCLOSURES, PERIODS, PILOTS, credit_claims, pilot_items, trade_breaks, trade_explanation
 
 BASE = "/secret"
-ROLES = {"credit": "Credit research", "operations": "Investment operations", "sponsor": "Pilot sponsor", "cfo": "CFO"}
+ROLES = {"credit": "Credit research", "operations": "Investment operations", "sponsor": "Pilot sponsor", "cfo": "CFO", "reporting": "Fund reporting"}
+
+
+ROLES.update({"team-" + key: name for key, name in TEAMS.items()})
 
 
 def h(value):
@@ -20,10 +24,18 @@ def page(title, body, role=None, active="credit"):
         links = [("onboarding", "Onboarding"), ("credit", "Credit brief"), ("trades", "Trade reconciliation"), ("audit", "Review history")]
         if role in {"operations", "sponsor"}:
             links.insert(1, ("pe-portal", "PE portal"))
-        if role == "cfo":
+        if role in {"credit", "operations", "sponsor"}:
+            links.append(("surveillance", "Holding surveillance"))
+        if role in {"cfo", "reporting"}:
             links = []
         if role in {"cfo", "sponsor"}:
             links.append(("positions", "CFO positions"))
+        if role in {"reporting", "sponsor", "cfo"}:
+            links.append(("reports", "Quarter-end report"))
+        if role.startswith("team-"):
+            links = []
+        if role in {"sponsor", "operations", "cfo"} or role.startswith("team-"):
+            links.insert(0, ("teams", "Team portals"))
         nav = '<nav aria-label="Pilots">' + "".join(
             f'<a href="{BASE}/{path}"' + (' aria-current="page"' if path == active else '')
             + f'>{label}</a>' for path, label in links) + "</nav>"

@@ -58,7 +58,21 @@ def map_extract(data):
     return [asdict(p) for p in rows]
 
 
+def latest_team_batch(db, key, approved=False):
+    query = "SELECT * FROM team_batches WHERE asset_class=? AND period=?"
+    if approved:
+        query += " AND state='Approved'"
+    return db.execute(query + " ORDER BY id DESC LIMIT 1", (key, AS_OF)).fetchone()
+
+
+def approved_rows(db, key):
+    batch = latest_team_batch(db, key, approved=True)
+    if batch:
+        return [Position(**p) for p in json.loads(batch["positions"])]
+    return [p for p in BASE_BOOK if p.asset_class == key]
+
+
 def holdings(db):
     closed = db.execute("SELECT positions FROM pe_batches WHERE approved_by IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
     extra = [Position(**row) for row in json.loads(closed["positions"])] if closed else []
-    return BASE_BOOK + extra
+    return [p for key in CLASSES if key != "pe" for p in approved_rows(db, key)] + extra
