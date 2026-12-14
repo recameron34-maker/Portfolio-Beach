@@ -167,13 +167,32 @@ async function check(configured) {
     await page.getByRole('button', { name: 'Open Lab' }).click();
     if (!configured) {
       await page.locator('#after-teams').waitFor({ state: 'visible' });
+      if (process.env.LAB_CAPTURE_DIR)
+        await page.screenshot({ path: join(process.env.LAB_CAPTURE_DIR, 'Team-index.png') });
+      await page.setViewportSize({ width: 390, height: 844 });
+      const firstColumn = page.locator('#after-teams tbody td:first-child').first();
+      assert.ok((await firstColumn.boundingBox()).width >= 110);
+      assert.equal(
+        await page.evaluate(
+          () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+        ),
+        true,
+      );
+      if (process.env.LAB_CAPTURE_DIR)
+        await page.screenshot({ path: join(process.env.LAB_CAPTURE_DIR, 'Team-mobile.png') });
+      await page.getByRole('link', { name: 'Private equity', exact: true }).click();
+      await page
+        .locator('#after-team-pe a[href="/secret/pe-portal"]')
+        .waitFor({ state: 'visible' });
+      await page.setViewportSize({ width: 1280, height: 900 });
       await page.getByRole('link', { name: 'CFO after approval' }).click();
       await page.locator('#after').waitFor({ state: 'visible' });
       await page.getByRole('link', { name: 'Onboarding', exact: true }).click();
       await page.locator('#next').click();
       assert.equal(await page.locator('#stage').inputValue(), '2');
       await page.getByRole('link', { name: 'Private Lab' }).click();
-      await page.locator('nav a[href="/secret/pe-portal"]').click();
+      await page.getByRole('link', { name: 'Private equity', exact: true }).click();
+      await page.locator('#after-team-pe a[href="/secret/pe-portal"]').click();
     }
     await page.locator('#demo').click();
     await page.locator('#results tbody tr').nth(2).waitFor({ state: 'visible' });
