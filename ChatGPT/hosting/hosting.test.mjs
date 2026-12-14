@@ -19,6 +19,13 @@ const files = {
   protocol,
   verifier,
   fixture,
+  series: JSON.parse(await file('../../config/brand.json')).colors.chartSeries[0],
+  styles: await file('ledger.txt'),
+  lake: await file('lake.txt'),
+  stamp: await file('stamp.txt'),
+  close: JSON.parse(await file('close.json')),
+  workflow: await file('workflow.txt'),
+  workspaceScript: await file('workspace.txt'),
   book: await file('../previews/Finance.html'),
   onboarding: await file('../previews/Onboarding.html'),
   client: await file('client.txt'),
@@ -59,6 +66,10 @@ test('public routing and locked endpoints', async () => {
     pe + '/config',
     pe + '/client.js',
     '/secret/onboarding',
+    '/secret/close.json',
+    '/secret/workflow.js',
+    '/secret/workspace.js',
+    '/secret/walkthrough',
   ]) {
     const r = await get(p);
     assert.equal(r.status, 401);

@@ -1,0 +1,254 @@
+// Generated from LakeScene.tsx by export-lake.mjs
+function paint(tag,attrs,...children){
+  const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [name,value] of Object.entries(attrs??{})){
+    if(name==='key')continue;
+    const attr=name==='className'?'class':name==='viewBox'?name:name.replace(/[A-Z]/g,letter=>'-'+letter.toLowerCase());
+    node.setAttribute(attr,value);
+  }
+  node.append(...children.flat().filter(Boolean));
+  return node;
+}
+(() => {
+  // lab:react
+  var useId = () => "-gate";
+
+  // src/components/marks/geometry.ts
+  var f = (v) => (Math.round(v * 100) / 100).toString();
+  function wavePath(x0, x1, y, amp, wavelength, phase = 0, stepsPerWave = 16) {
+    const n = Math.max(8, Math.round((x1 - x0) / wavelength * stepsPerWave));
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + (x1 - x0) * i / n;
+      pts.push(`${f(x)} ${f(y + amp * Math.sin(2 * Math.PI * (x - x0) / wavelength + phase))}`);
+    }
+    return `M${pts.join("L")}`;
+  }
+  var DAY = 864e5;
+  function sunPosition(at, latitude, longitude) {
+    const rad = Math.PI / 180;
+    const jd = at.getTime() / DAY + 24405875e-1;
+    const T = (jd - 2451545) / 36525;
+    const L0 = ((280.46646 + T * (36000.76983 + T * 3032e-7)) % 360 + 360) % 360;
+    const M = 357.52911 + T * (35999.05029 - 1537e-7 * T);
+    const e = 0.016708634 - T * (42037e-9 + 1267e-10 * T);
+    const C = Math.sin(M * rad) * (1.914602 - T * (4817e-6 + 14e-6 * T)) + Math.sin(2 * M * rad) * (0.019993 - 101e-6 * T) + Math.sin(3 * M * rad) * 289e-6;
+    const omega = 125.04 - 1934.136 * T;
+    const lambda = L0 + C - 569e-5 - 478e-5 * Math.sin(omega * rad);
+    const eps = 23 + (26 + (21.448 - T * (46.815 + T * (59e-5 - T * 1813e-6))) / 60) / 60 + 256e-5 * Math.cos(omega * rad);
+    const decl = Math.asin(Math.sin(eps * rad) * Math.sin(lambda * rad));
+    const y = Math.tan(eps * rad / 2) ** 2;
+    const eqTime = 4 / rad * (y * Math.sin(2 * L0 * rad) - 2 * e * Math.sin(M * rad) + 4 * e * y * Math.sin(M * rad) * Math.cos(2 * L0 * rad) - 0.5 * y * y * Math.sin(4 * L0 * rad) - 1.25 * e * e * Math.sin(2 * M * rad));
+    const minutes = at.getUTCHours() * 60 + at.getUTCMinutes() + at.getUTCSeconds() / 60;
+    const solarMinutes = ((minutes + eqTime + 4 * longitude) % 1440 + 1440) % 1440;
+    const hourAngle = solarMinutes / 4 - 180;
+    const cosZen = Math.sin(latitude * rad) * Math.sin(decl) + Math.cos(latitude * rad) * Math.cos(decl) * Math.cos(hourAngle * rad);
+    const zen = Math.acos(Math.max(-1, Math.min(1, cosZen)));
+    const cosAz = (Math.sin(latitude * rad) * Math.cos(zen) - Math.sin(decl)) / (Math.cos(latitude * rad) * Math.sin(zen));
+    let az = Math.acos(Math.max(-1, Math.min(1, cosAz))) / rad;
+    az = hourAngle > 0 ? (az + 180) % 360 : (540 - az) % 360;
+    return { elevation: 90 - zen / rad, azimuth: az };
+  }
+  function viewerLongitude(at) {
+    const y = at.getFullYear();
+    const standard = Math.max(
+      new Date(y, 0, 1).getTimezoneOffset(),
+      new Date(y, 6, 1).getTimezoneOffset()
+    );
+    return -(standard / 60) * 15;
+  }
+  function mixHex(a, b, t) {
+    const ca = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
+    const cb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
+    return `#${ca.map(
+      (v, i) => Math.round(v + ((cb[i] ?? v) - v) * t).toString(16).padStart(2, "0")
+    ).join("")}`;
+  }
+  function lakeLight(elevation, stops) {
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    if (first === void 0 || last === void 0) throw new Error("no sky stops");
+    const strip = ({ elevation: _e, ...rest }) => rest;
+    if (elevation <= first.elevation) return strip(first);
+    for (let i = 1; i < stops.length; i++) {
+      const lo = stops[i - 1];
+      const hi = stops[i];
+      if (lo === void 0 || hi === void 0) continue;
+      if (elevation <= hi.elevation) {
+        const t = (elevation - lo.elevation) / (hi.elevation - lo.elevation);
+        return {
+          skyTop: mixHex(lo.skyTop, hi.skyTop, t),
+          skyLow: mixHex(lo.skyLow, hi.skyLow, t),
+          skyLine: mixHex(lo.skyLine, hi.skyLine, t),
+          sea: mixHex(lo.sea, hi.sea, t),
+          seaLine: mixHex(lo.seaLine, hi.seaLine, t)
+        };
+      }
+    }
+    return strip(last);
+  }
+  function lakePhase(elevation, azimuth) {
+    const morning = azimuth < 180;
+    if (elevation < -6) return "Night";
+    if (elevation < -0.83) return "Twilight";
+    if (elevation < 6) return morning ? "Sunrise light" : "Sunset light";
+    if (elevation < 20) return morning ? "Morning light" : "Afternoon light";
+    return "Daylight";
+  }
+
+  // ../../config/brand.json
+  var marks = {
+    ink: "#1A2C42",
+    inkLift: "#2B4262",
+    paper: "#F3EFE7",
+    brass: "#B39159",
+    brassLight: "#D9BE86",
+    lakeLight: "#A9C3D6",
+    pictures: {
+      "sand-dollar": "#1A2C42",
+      quiver: "#3D6383",
+      spyglass: "#765A2F",
+      cairn: "#5F6E4D",
+      sunset: "#8E4F39",
+      plain: "#4E5663"
+    },
+    sky: [
+      [-14, "#0F1A29", "#1A2C42", "#22374F", "#101B2A", "#3D5A78"],
+      [-6, "#142235", "#2B4262", "#3D6383", "#15243A", "#6F93B3"],
+      [-4, "#1A2C42", "#4B6A88", "#7EA2BE", "#1A2C42", "#9DBBD3"],
+      [-2.5, "#22374F", "#C08A5A", "#D9BE86", "#1A2C42", "#D9BE86"],
+      [1, "#8FA8BF", "#E7CC98", "#D9BE86", "#1A2C42", "#F3EFE7"],
+      [8, "#F3EFE7", "#EAD7AE", "#D9BE86", "#1A2C42", "#F3EFE7"],
+      [30, "#F3EFE7", "#F3EFE7", "#BCCDDC", "#2B4262", "#F3EFE7"]
+    ],
+    sunLatitude: 40
+  };
+
+  // src/components/marks/palette.ts
+  var MARK = {
+    ink: marks.ink,
+    inkLift: marks.inkLift,
+    paper: marks.paper,
+    brass: marks.brass,
+    brassLight: marks.brassLight,
+    lakeLight: marks.lakeLight
+  };
+  var PICTURE_PAPER = marks.pictures;
+  function toStop(row) {
+    const [elevation, skyTop, skyLow, skyLine, sea, seaLine] = row;
+    if (typeof elevation !== "number" || typeof skyTop !== "string" || typeof skyLow !== "string" || typeof skyLine !== "string" || typeof sea !== "string" || typeof seaLine !== "string") {
+      throw new Error("The light over the water: each stop is [elevation, five colours]");
+    }
+    return { elevation, skyTop, skyLow, skyLine, sea, seaLine };
+  }
+  var SKY = marks.sky.map(toStop);
+  var SUN_LATITUDE = marks.sunLatitude;
+
+  // src/components/marks/LakeScene.tsx
+  var W = 320;
+  var H = 200;
+  var HZ = 120;
+  var r2 = (v) => Math.round(v * 100) / 100;
+  function LakeScene({
+    at,
+    latitude = SUN_LATITUDE,
+    longitude = viewerLongitude(at)
+  }) {
+    const id = `pb-lake${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+    const { elevation: el, azimuth: az } = sunPosition(at, latitude, longitude);
+    const light = lakeLight(el, SKY);
+    const phase = lakePhase(el, az);
+    const dx = (az - 90) / 72;
+    const sx = W / 2 + dx * 150;
+    const sy = HZ - Math.max(-30, Math.min(el, 45)) / 45 * 96;
+    const inView = Math.abs(dx) <= 1.15 && el > -3;
+    const glow = Math.max(0, 1 - Math.abs(el + 1) / 4) * 0.8;
+    const rayStrength = Math.min(1, (el + 1.5) / 6);
+    const skyLines = Array.from(
+      { length: Math.floor((HZ - 1.6) / 2.4) + 1 },
+      (_, i) => `M0 ${r2(1.6 + i * 2.4)}H${W}`
+    ).join("");
+    const rays = Array.from({ length: 27 }, (_, i) => {
+      const a = (192 + i * 6) * Math.PI / 180;
+      return `M${r2(sx + 26 * Math.cos(a))} ${r2(sy + 26 * Math.sin(a))}L${r2(sx + 140 * Math.cos(a))} ${r2(sy + 140 * Math.sin(a))}`;
+    }).join("");
+    const rows = Array.from({ length: 8 }, (_, i) => {
+      const t = (i + 1) / 8;
+      return { i, t, y: HZ + 3 + (H - HZ - 8) * t ** 1.35 };
+    });
+    return /* @__PURE__ */ paint(
+      "svg",
+      {
+        className: "pb-mark pb-lake",
+        viewBox: `0 0 ${W} ${H}`,
+        role: "img",
+        "aria-label": `${phase} over the water`,
+        focusable: "false"
+      },
+      /* @__PURE__ */ paint("defs", null, /* @__PURE__ */ paint("clipPath", { id: `${id}-sky` }, /* @__PURE__ */ paint("rect", { width: W, height: HZ })), /* @__PURE__ */ paint("linearGradient", { id: `${id}-grad`, x1: "0", y1: "0", x2: "0", y2: "1" }, /* @__PURE__ */ paint("stop", { offset: "0", stopColor: light.skyTop }), /* @__PURE__ */ paint("stop", { offset: "1", stopColor: light.skyLow }))),
+      /* @__PURE__ */ paint("rect", { width: W, height: HZ, fill: `url(#${id}-grad)` }),
+      /* @__PURE__ */ paint("path", { d: skyLines, stroke: light.skyLine, strokeWidth: 0.5, strokeOpacity: 0.55 }),
+      glow > 0 ? Array.from({ length: 20 }, (_, j) => /* @__PURE__ */ paint(
+        "path",
+        {
+          key: j,
+          d: `M0 ${r2(HZ - 1.2 - j * 2.4)}H${W}`,
+          stroke: MARK.brassLight,
+          strokeWidth: 0.6,
+          strokeOpacity: r2(glow * (1 - j / 20))
+        }
+      )) : null,
+      inView ? /* @__PURE__ */ paint("g", { clipPath: `url(#${id}-sky)` }, el > -1.5 ? /* @__PURE__ */ paint(
+        "path",
+        {
+          d: rays,
+          stroke: MARK.brass,
+          strokeWidth: 0.55,
+          strokeOpacity: r2(0.5 * rayStrength)
+        }
+      ) : null, /* @__PURE__ */ paint("circle", { cx: r2(sx), cy: r2(sy), r: 19, fill: MARK.brass }), [5, 9, 13, 17].map((r) => /* @__PURE__ */ paint(
+        "circle",
+        {
+          key: r,
+          cx: r2(sx),
+          cy: r2(sy),
+          r,
+          fill: "none",
+          stroke: light.skyTop,
+          strokeWidth: 0.6
+        }
+      ))) : null,
+      /* @__PURE__ */ paint("rect", { y: HZ, width: W, height: H - HZ, fill: light.sea }),
+      /* @__PURE__ */ paint("path", { d: `M0 ${HZ}H${W}`, stroke: MARK.brass, strokeWidth: 0.8 }),
+      rows.map(({ i, t, y }) => /* @__PURE__ */ paint(
+        "path",
+        {
+          key: i,
+          d: wavePath(-6, W + 6, y, 0.4 + 1.6 * t, 18 + 24 * t, i * 0.9),
+          fill: "none",
+          stroke: light.seaLine,
+          strokeWidth: r2(0.5 + 1.3 * t),
+          strokeLinecap: "round",
+          strokeOpacity: el < -6 ? 0.55 : 0.95
+        }
+      )),
+      inView && el > -2 ? rows.map(({ i, t, y }) => {
+        const half = 34 * (1 - t * 0.5) / 2;
+        return /* @__PURE__ */ paint(
+          "path",
+          {
+            key: `g${i}`,
+            d: `M${r2(sx - half)} ${r2(y + 1.4 + 0.8 * t)}H${r2(sx + half)}`,
+            stroke: MARK.brass,
+            strokeWidth: r2(0.7 + 0.9 * t),
+            strokeLinecap: "round",
+            strokeDasharray: `${r2(2.5 + 3 * t)} ${r2(2 + 2 * t)}`
+          }
+        );
+      }) : null
+    );
+  }
+
+  // <stdin>
+  document.getElementById("postcard").replaceChildren(LakeScene({ at: /* @__PURE__ */ new Date() }));
+})();

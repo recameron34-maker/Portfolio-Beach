@@ -1,0 +1,291 @@
+// A tab holds rehearsal decisions, never company rows. Replay derives the book from the fixed close pack.
+export const roles = {
+  team: ['Taylor Reed', 'Team analyst'],
+  sponsor: ['Ellis Petrova', 'Finance sponsor'],
+  reporting: ['Sam Wei', 'Reporting'],
+  cfo: ['Maya Bell', 'CFO'],
+};
+export const commands = {
+  stage: ['team', 'Staged a position feed'],
+  approve: ['sponsor', 'Approved a position feed'],
+  return: ['sponsor', 'Returned a position feed'],
+  confirm: ['team', 'Confirmed a finding'],
+  query: ['team', 'Requested evidence'],
+  submit: ['reporting', 'Submitted a report'],
+  revise: ['sponsor', 'Returned a report'],
+  release: ['sponsor', 'Released a report'],
+};
+export const reasons = [
+  'Check the source',
+  'Reconcile fair value',
+  'Confirm reporting date',
+  'Review supporting evidence',
+];
+export const money = (value) =>
+  value == null
+    ? '-'
+    : new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }).format(value / 1000000) + 'M';
+export const exact = (value) =>
+  value == null
+    ? '-'
+    : new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+        maximumFractionDigits: 2,
+        minimumFractionDigits: 2,
+      }).format(value);
+export const dayLabel = (iso) =>
+  new Date(iso).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+export function totals(rows) {
+  return [
+    rows.length,
+    rows.reduce((n, p) => n + p.cost, 0),
+    rows.reduce((n, p) => n + p.fair_value, 0),
+  ];
+}
+export function validateExtract(fixture, rows) {
+  const reference = fixture.positions.filter((row) => row.asset_class === 'pe');
+  if (
+    rows.length !== reference.length ||
+    !reference.every((p) =>
+      rows.some(
+        (row) =>
+          row.id === p.id &&
+          row.name === p.name &&
+          row.vehicle === p.vehicle &&
+          row.asOf === fixture.period &&
+          row.currency === 'USD' &&
+          row.cost === p.cost &&
+          row.fairValue === p.fair_value,
+      ),
+    )
+  )
+    throw Error('The sample does not reconcile to the September PE schedule.');
+}
+export function createClose(fixture, history = []) {
+  const teams = fixture.teams.map((t) => ({
+    ...t,
+    roster: fixture.positions.filter((p) => p.asset_class === t.key),
+    batches: [],
+  }));
+  const checks = fixture.checks.map((c) => ({ ...c, state: 'Awaiting review' }));
+  const events = [],
+    reports = [];
+  const approved = (t) => t.batches.findLast((b) => b.state === 'Approved');
+  const pending = (t) => t.batches.find((b) => b.state === 'Staged');
+  const contributed = (t) => approved(t)?.rows ?? (t.key === 'pe' ? [] : t.roster);
+  const positions = () => teams.flatMap(contributed);
+  // Replace just this team's slice. A second pending submission must not move the preview.
+  function preview(t) {
+    const batch = pending(t);
+    if (!batch) throw Error('Choose a staged submission.');
+    return totals(teams.flatMap((team) => (team === t ? batch.rows : contributed(team))));
+  }
+  const controlOK = (t) => t.control.every((v, i) => totals(contributed(t))[i] === v);
+  function blockers() {
+    const open = [];
+    for (const t of teams) {
+      if (pending(t))
+        open.push({
+          key: t.key,
+          label: t.team,
+          detail: 'Awaiting sponsor review',
+          target: 'reviews',
+        });
+      else if (!controlOK(t))
+        open.push({
+          key: t.key,
+          label: t.team,
+          detail:
+            t.key === 'pe' ? 'Read and stage PE holdings' : 'Reconcile the controller schedule',
+          target: 'team-' + t.key,
+        });
+    }
+    for (const c of checks)
+      if (c.state !== 'Confirmed')
+        open.push({ key: c.id, label: c.title, detail: c.state, target: 'check-' + c.id });
+    return open;
+  }
+  function stage(t, event) {
+    if (pending(t)) throw Error('A submission already awaits review.');
+    const values = event.values ?? t.roster.map((p) => p.fair_value);
+    if (
+      !Array.isArray(values) ||
+      values.length !== t.roster.length ||
+      values.some(
+        (v, i) =>
+          !Number.isSafeInteger(v) ||
+          v < 0 ||
+          v >= 1e12 ||
+          (t.key === 'pe' && v !== t.roster[i].fair_value),
+      )
+    )
+      throw Error('Enter a complete roster with nonnegative whole USD amounts of up to 12 digits.');
+    if (approved(t)?.rows.every((p, i) => p.fair_value === values[i]))
+      throw Error('These holdings are already approved.');
+    t.batches.push({
+      version: t.batches.length + 1,
+      rows: t.roster.map((p, i) => ({ ...p, fair_value: values[i] })),
+      state: 'Staged',
+      submitted: event,
+    });
+  }
+  function record(event) {
+    const { action, role, key, reason } = event;
+    if (!Object.hasOwn(commands, action) || commands[action][0] !== role)
+      throw Error('Choose the assigned review role.');
+    const report = reports.at(-1);
+    if (report?.state === 'Released') throw Error('This report has been released.');
+    if (['return', 'revise', 'query'].includes(action) && !reasons.includes(reason))
+      throw Error('Select a reason.');
+    const t = teams.find((team) => team.key === key);
+    const c = checks.find((item) => item.id === key);
+    if (['stage', 'approve', 'return'].includes(action)) {
+      if (!t) throw Error('Unknown investment team.');
+      if (action === 'stage') stage(t, event);
+      else {
+        const batch = pending(t);
+        if (!batch) throw Error('This submission has already been decided.');
+        batch.state = action === 'approve' ? 'Approved' : 'Returned';
+        batch.decision = event;
+      }
+    } else if (action === 'confirm' || action === 'query') {
+      if (!c || c.state === 'Confirmed') throw Error('This check is unavailable.');
+      if (action === 'confirm' && event.answer !== Number(c.value))
+        throw Error('The result does not reconcile. Check the source and units.');
+      c.state = action === 'confirm' ? 'Confirmed' : 'Query open';
+      c.decision = event;
+    } else if (action === 'submit') {
+      if (report?.state === 'Submitted' || blockers().length)
+        throw Error('Resolve outstanding checks before submitting.');
+      reports.push({
+        version: reports.length + 1,
+        state: 'Submitted',
+        submitted: event,
+        revision: events.length + 1,
+        rows: positions(),
+      });
+    } else {
+      if (report?.state !== 'Submitted') throw Error('Submit the report for review first.');
+      if (action === 'release' && (report.revision !== events.length || blockers().length))
+        throw Error('Sources changed. Return the report for reconciliation.');
+      report.state = action === 'release' ? 'Released' : 'Returned';
+      report.decision = event;
+    }
+    events.push(event);
+  }
+  for (const event of history) record(event);
+  return {
+    period: fixture.period,
+    teams,
+    checks,
+    events,
+    reports,
+    get report() {
+      return reports.at(-1);
+    },
+    approved,
+    pending,
+    contributed,
+    positions,
+    preview,
+    totals: () => totals(positions()),
+    controlOK,
+    blockers,
+    record,
+  };
+}
+export function csv(ledger) {
+  if (ledger.report?.state !== 'Released') throw Error('Release the report before exporting.');
+  const rows = [
+    [
+      'Report version',
+      'Reporting date',
+      'Currency',
+      'Holding ID',
+      'Holding',
+      'Vehicle',
+      'Asset class',
+      'Cost (USD)',
+      'Fair value (USD)',
+      'Valuation source',
+      'Contributing team',
+      'Feed',
+      'Feed version',
+    ],
+  ];
+  for (const p of ledger.report.rows) {
+    const team = ledger.teams.find((t) => t.key === p.asset_class),
+      batch = ledger.approved(team);
+    rows.push([
+      ledger.report.version,
+      ledger.period,
+      'USD',
+      p.id,
+      p.name,
+      p.vehicle,
+      team.label,
+      p.cost,
+      p.fair_value,
+      p.source,
+      team.team,
+      team.key === 'pe'
+        ? 'Dataverse PE extract'
+        : batch
+          ? 'Team position feed'
+          : 'Synthetic close pack',
+      batch?.version ?? 'Baseline',
+    ]);
+  }
+  return (
+    rows
+      .map((row) => row.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(','))
+      .join('\r\n') + '\r\n'
+  );
+}
+const storageKey = 'pb-lab-september-v1';
+export async function openDesk() {
+  const response = await fetch('/secret/close.json', { cache: 'no-store' });
+  if (!response.ok) throw Error('Unlock the Lab again.');
+  const fixture = await response.json();
+  let stored = {};
+  try {
+    stored = JSON.parse(sessionStorage.getItem(storageKey) ?? '{}');
+  } catch {
+    throw Error('Browser session storage is unavailable. Open the Lab in a new tab.');
+  }
+  const role = Object.hasOwn(roles, stored.role) ? stored.role : 'team';
+  const ledger = createClose(fixture, stored.events);
+  function save(as, events) {
+    sessionStorage.setItem(storageKey, JSON.stringify({ role: as, events }));
+  }
+  return {
+    fixture,
+    role,
+    ledger,
+    switchRole(as) {
+      save(as, ledger.events);
+      this.role = as;
+    },
+    apply(action, key, fields = {}) {
+      const event = { ...fields, action, key, role: this.role, at: new Date().toISOString() };
+      const next = createClose(fixture, ledger.events);
+      next.record(event);
+      save(this.role, next.events);
+      ledger.record(event);
+    },
+    reset() {
+      sessionStorage.removeItem(storageKey);
+    },
+  };
+}
