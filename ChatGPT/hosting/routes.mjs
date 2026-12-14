@@ -228,12 +228,33 @@ export function createHandler(publicFetch, files) {
     const link = '<a href="/secret/pe-portal">PE data connection</a>';
     const book = files.book
       .replace(
-        '</nav>',
-        link +
-          '<a href="/secret/onboarding">Onboarding</a><form method="post" action="/secret/logout"><button>Lock Lab</button></form></nav>',
+        '<span>Synthetic walkthrough</span>',
+        '<div class="account"><span>Synthetic walkthrough</span><form method="post" action="/secret/logout"><button>Lock Lab</button></form></div>',
       )
+      .replace(
+        '</style>',
+        `
+        @media (max-width:759px) {
+          .mast {gap:8px;padding-block:8px}
+          .mast .account {gap:8px}
+          .scroll table {min-width:620px}
+          .scroll td {overflow-wrap:normal}
+          .scroll tr > :first-child {max-width:36vw;min-width:110px}
+          .scroll tr > :first-child a {overflow-wrap:break-word}
+          .cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+          .cards .card:nth-child(even) {border-right:0}
+          nav {row-gap:0}
+        }
+        @media (max-width:440px) {
+          .mast {position:relative;display:block}
+          .mast form {position:absolute;right:16px;top:11px}
+          .mast span {font-size:12px}
+        }
+        </style>`,
+      )
+      .replace('</nav>', link + '<a href="/secret/onboarding">Onboarding</a></nav>')
       .replace('<h1>PE portal rehearsal</h1>', '<h1>PE portal rehearsal</h1><p>' + link + '</p>')
-      .replace('<h1>Private equity</h1>', '<h1>Private equity</h1><p>' + link + '</p>')
+      .replaceAll('<h1>Private equity</h1>', '<h1>Private equity</h1><p>' + link + '</p>')
       .replace('<script>', `<script nonce="${nonce}">`);
     return reply(book);
   };
