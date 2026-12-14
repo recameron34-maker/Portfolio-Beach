@@ -81,9 +81,10 @@ onhashchange = show;
 show();
 </script></html>'''
     output.mkdir(parents=True, exist_ok=True)
-    (output / "Finance.html").write_text(finance)
+    generated = "<!-- @noprettier -->\n"
+    (output / "Finance.html").write_text(generated + finance)
     (output / "Microsoft-setup.html").write_text(shell("Microsoft MCP setup | Lab preview") + '<main class="shell">' + guide + "</main></html>")
-    (output / "Onboarding.html").write_text(onboarding)
+    (output / "Onboarding.html").write_text(generated + onboarding)
     shutil.copyfile(captures / "company-portals.png", output / "Company-portals.png")
     shutil.copyfile(captures / "cfo-book.png", output / "CFO.png")
 

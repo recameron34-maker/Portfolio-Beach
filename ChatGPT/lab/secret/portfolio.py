@@ -35,11 +35,15 @@ FIELD_MAP = json.loads(Path(__file__).with_name("portal_fixture.json").read_text
 
 
 def map_extract(data):
+    if not isinstance(data, dict) or not isinstance(data.get("records"), list):
+        raise ValueError("Expected a list of holdings in the PE extract.")
     if (data.get("table"), data.get("as_of"), data.get("currency")) != ("lab_peholding", AS_OF, "USD"):
         raise ValueError("Expected the September PE holdings table in USD.")
     rows = []
     seen = {p.id for p in BASE_BOOK}
     for index, raw in enumerate(data["records"], start=1):
+        if not isinstance(raw, dict):
+            raise ValueError(f"Record {index} must be a holding.")
         missing = [name for name in FIELD_MAP.values() if raw.get(name) is None]
         if missing:
             raise ValueError(f"Record {index} is missing {', '.join(missing)}.")
