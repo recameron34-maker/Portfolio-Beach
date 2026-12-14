@@ -1,6 +1,12 @@
 # Portfolio Beach Lab
 
-The Lab models a company-wide portal in which investment teams own their workspaces and contribute approved positions to one CFO book. Team names, reporting classes and September 2026 balances are illustrative. Its invitation-only routes start at `/secret`. The repository branch contains the prototype and three walkthroughs you can open directly in a browser.
+The Lab models a company-wide portal in which investment teams own their workspaces and contribute approved positions to one CFO book. Team names, reporting classes and September 2026 balances are illustrative. Open the [hosted Lab](https://cameroncastle.com/secret) with your owner code. You can switch between the analyst, sponsor, reporting and CFO roles in a single tab. For separate participant sessions, use the local Lab’s invitation flow below.
+
+Start in [PE data connection](https://cameroncastle.com/secret/pe-portal). Run a sample read, stage the three holdings, then switch to Finance sponsor to see the impact on the CFO totals before approving. The [hosted guide](hosting/README.md) covers the full quarter end and the prerequisites for read-only access to Dataverse.
+
+![Interactive CFO book after the PE schedule is approved](previews/CFO-book.png)
+
+[Sign in](previews/Sign-in.png) · [Opening book](previews/Team-index.png) · [Mobile view](previews/Team-mobile.png) · [PE connection](previews/PE-data.png) · [Sponsor review](previews/Sponsor-review.png) · [Released report](previews/Quarter-end.png)
 
 | Open | What you can do |
 | --- | --- |
@@ -10,8 +16,6 @@ The Lab models a company-wide portal in which investment teams own their workspa
 | [Run the Lab](lab/secret/README.md) | Issue invitations, rehearse the two local MCP servers, stage the PE batch and approve it as a separate sponsor. |
 | [Local coding agent for Mac](local-ai/README.md) | Install Ollama and Aider, make a disposable offline test edit, then open a coding session. |
 | [Cloud setup](cloud/START.md) | Install dependencies with [the setup script](cloud/install.sh) and run the main project's synthetic development environment. |
-
-![The six team portals and their contributions to the CFO book](previews/Company-portals.png)
 
 The six reporting classes are a proposed hierarchy for the Lab. The September 2026 example grows from six holdings worth $37.0 million to nine worth $65.8 million when the sponsor approves three PE holdings. A production rollout needs the approved reporting hierarchy, data sources and access controls.
 

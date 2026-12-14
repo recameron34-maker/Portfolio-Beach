@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- plain JavaScript shared by Workers and Node tests, with JSDoc contracts */
 import { configuration, sample } from './config.mjs';
 import { authorized, unlock, clearCookie } from './session.mjs';
-import { gate, connector } from './pages.mjs';
+import { gate, connector, workspace } from './pages.mjs';
 const start = '/secret',
   pe = start + '/pe-portal',
+  guide = start + '/walkthrough',
   onboard = start + '/onboarding';
 const origin = 'https://cameroncastle.com';
-const allowedReturn = (path) => ([pe, onboard].includes(path) ? path : start);
+const allowedReturn = (path) => ([pe, onboard, guide].includes(path) ? path : start);
 async function smallBody(req, limit) {
   let length = 0,
     body = '';
@@ -115,13 +116,21 @@ function fixtureReply(input, fixture, mode) {
 }
 /**
  * @param {(request: Request, env: object, ctx?: object) => Promise<Response>} publicFetch
- * @param {{book: string, onboarding: string, client: string, protocol: string, verifier: string, fixture: object}} files
+ * @param {{book: string, onboarding: string, client: string, protocol: string, verifier: string, fixture: object, close: object, workflow: string, workspaceScript: string, styles: string, lake: string, stamp: string, series: string}} files
  */
 export function createHandler(publicFetch, files) {
   const theme = files.book.match(/<style>([\s\S]*?:root\{[^}]+\})/)?.[1] ?? '';
   const fontLicense =
     files.book.match(/<script type="text\/plain" id="font-license">[\s\S]*?<\/script>/)?.[0] ?? '';
-  const brand = '<style>' + theme + '</style>' + fontLicense;
+  const brand =
+    '<style>' +
+    theme +
+    ':root{--series:' +
+    files.series +
+    '}' +
+    files.styles +
+    '</style>' +
+    fontLicense;
   return async function handle(req, env, ctx) {
     const u = new URL(req.url),
       p = u.pathname;
@@ -148,7 +157,13 @@ export function createHandler(publicFetch, files) {
         type.startsWith('text/html') &&
         body.includes('<!--portfolio-theme-->')
       )
-        body = body.replace('<!--portfolio-theme-->', () => brand);
+        body = body
+          .replace('<!--portfolio-theme-->', () => brand)
+          .replaceAll('<!--portfolio-stamp-->', () => files.stamp.trim())
+          .replace(
+            '<!--portfolio-lake-->',
+            () => '<script nonce="' + nonce + '">' + files.lake + '</script>',
+          );
       return new Response(req.method === 'HEAD' ? null : body, { status, headers });
     }
     const json = (value, status = 200) => reply(JSON.stringify(value), status, 'application/json');
@@ -182,7 +197,7 @@ export function createHandler(publicFetch, files) {
         'set-cookie': clearCookie,
       });
     if (!(await authorized(req.headers.get('cookie'), verifier))) {
-      return [start, start + '/', pe, onboard].includes(p) && req.method !== 'POST'
+      return [start, start + '/', pe, onboard, guide].includes(p) && req.method !== 'POST'
         ? reply(gate(allowedReturn(p), false), 401)
         : text('Unlock the Lab first.', 401);
     }
@@ -216,6 +231,13 @@ export function createHandler(publicFetch, files) {
         200,
         'text/javascript; charset=utf-8',
       );
+    if (p === start + '/close.json') return json(files.close);
+    if (p === start + '/workflow.js' || p === start + '/workspace.js')
+      return reply(
+        p.endsWith('/workflow.js') ? files.workflow : files.workspaceScript,
+        200,
+        'text/javascript; charset=utf-8',
+      );
     if (p === pe + '/config') return json({ sample, company });
     if (p === pe) return reply(connector(company ? true : misconfigured ? false : null));
     if (p === onboard)
@@ -224,7 +246,8 @@ export function createHandler(publicFetch, files) {
           .replace('<header>', '<header><a href="/secret">Private Lab</a>')
           .replace('<script>', `<script nonce="${nonce}">`),
       );
-    if (p !== start && p !== start + '/') return text('Lab page not found.', 404);
+    if (p === start || p === start + '/') return reply(workspace());
+    if (p !== guide) return text('Lab page not found.', 404);
     const link = '<a href="/secret/pe-portal">PE data connection</a>';
     const book = files.book
       .replace(
@@ -252,7 +275,10 @@ export function createHandler(publicFetch, files) {
         }
         </style>`,
       )
-      .replace('</nav>', link + '<a href="/secret/onboarding">Onboarding</a></nav>')
+      .replace(
+        '</nav>',
+        link + '<a href="/secret">CFO book</a><a href="/secret/onboarding">Onboarding</a></nav>',
+      )
       .replace('<h1>PE portal rehearsal</h1>', '<h1>PE portal rehearsal</h1><p>' + link + '</p>')
       .replaceAll('<h1>Private equity</h1>', '<h1>Private equity</h1><p>' + link + '</p>')
       .replace('<script>', `<script nonce="${nonce}">`);

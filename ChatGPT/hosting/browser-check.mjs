@@ -1,6 +1,6 @@
 // Run against a Wrangler dry-run directory. Every browser request is handled locally.
 import { createRequire } from 'node:module';
-import { realpathSync, readdirSync } from 'node:fs';
+import { realpathSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { generateKeyPairSync, createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -162,37 +162,69 @@ async function check(configured) {
       errors.push('Unexpected external request');
       await route.abort();
     });
-    await page.goto(origin + (configured ? path : '/secret'));
-    await page.locator('#code').fill(code);
-    await page.getByRole('button', { name: 'Open Lab' }).click();
-    if (!configured) {
-      await page.locator('#after-teams').waitFor({ state: 'visible' });
-      if (process.env.LAB_CAPTURE_DIR)
-        await page.screenshot({ path: join(process.env.LAB_CAPTURE_DIR, 'Team-index.png') });
-      await page.setViewportSize({ width: 390, height: 844 });
-      const firstColumn = page.locator('#after-teams tbody td:first-child').first();
-      assert.ok((await firstColumn.boundingBox()).width >= 110);
-      assert.equal(
+    const capture = async (name) => {
+      if (!process.env.LAB_CAPTURE_DIR) return;
+      await page.evaluate(() => globalThis.document.fonts.ready);
+      await page.screenshot({
+        path: join(process.env.LAB_CAPTURE_DIR, name + '.png'),
+        animations: 'disabled',
+        fullPage: true,
+      });
+    };
+    const link = (name) => page.getByRole('link', { name, exact: true }).first().click();
+    const button = (name) => page.getByRole('button', { name, exact: true }).first().click();
+    const title = (name) => page.getByRole('heading', { level: 1, name, exact: true }).waitFor();
+    const screenFits = async () =>
+      assert.ok(
         await page.evaluate(
           () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
         ),
-        true,
       );
-      if (process.env.LAB_CAPTURE_DIR)
-        await page.screenshot({ path: join(process.env.LAB_CAPTURE_DIR, 'Team-mobile.png') });
-      await page.getByRole('link', { name: 'Private equity', exact: true }).click();
-      await page
-        .locator('#after-team-pe a[href="/secret/pe-portal"]')
-        .waitFor({ state: 'visible' });
-      await page.setViewportSize({ width: 1280, height: 900 });
-      await page.getByRole('link', { name: 'CFO after approval' }).click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.setFixedTime(new Date('2026-09-30T06:08:00Z'));
+    await page.goto(origin + (configured ? path : '/secret'));
+    await page.locator('#postcard svg').waitFor();
+    if (!configured) await capture('Sign-in');
+    await page.clock.setFixedTime(new Date());
+    await page.locator('#code').fill(code);
+    await button('Open Lab');
+    if (!configured) {
+      await title('CFO book');
+      await capture('Team-index');
+      await button('Vehicle');
+      await button('Show table');
+      await link('Harbor income');
+      await title('Positions');
+      await button('Clear');
+      await page.getByRole('searchbox').fill('FI-11');
+      assert.equal(await page.locator('tbody tr').count(), 1);
+      await link('North Inlet senior notes');
+      await title('North Inlet senior notes');
+      await link('Team portals');
+      await title('Team portals');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await screenFits();
+      await link('Private equity');
+      await title('Private equity');
+      await screenFits();
+      await button('Open navigation');
+      await link('CFO book');
+      await title('CFO book');
+      await screenFits();
+      await capture('Team-mobile');
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await link('Finance guide');
+      await page.locator('#after-teams').waitFor({ state: 'visible' });
+      await link('CFO after approval');
       await page.locator('#after').waitFor({ state: 'visible' });
-      await page.getByRole('link', { name: 'Onboarding', exact: true }).click();
+      await link('Onboarding');
       await page.locator('#next').click();
       assert.equal(await page.locator('#stage').inputValue(), '2');
-      await page.getByRole('link', { name: 'Private Lab' }).click();
-      await page.getByRole('link', { name: 'Private equity', exact: true }).click();
-      await page.locator('#after-team-pe a[href="/secret/pe-portal"]').click();
+      await link('Private Lab');
+      await title('CFO book');
+      await link('Private equity');
+      await title('Private equity');
+      await link('PE data connection');
     }
     await page.locator('#demo').click();
     await page.locator('#results tbody tr').nth(2).waitFor({ state: 'visible' });
@@ -204,6 +236,13 @@ async function check(configured) {
       await page.locator('#read').click();
       await page.getByText('Mock holding').waitFor();
       assert.equal(requests, 4);
+      assert.ok(await page.locator('#stage-pe').isHidden());
+      assert.equal(
+        await page.evaluate(() =>
+          JSON.stringify(globalThis.sessionStorage).includes('Mock holding'),
+        ),
+        false,
+      );
       assert.equal(page.url(), origin + path);
       await page.locator('#disconnect').click();
       assert.equal(await page.locator('tbody tr').count(), 0);
@@ -232,6 +271,78 @@ async function check(configured) {
       await page.locator('#demo').click();
       await page.getByText(/Access was denied/).waitFor();
       assert.equal(requests, 0);
+      await page.locator('#scenario').selectOption('ok');
+      await page.locator('#demo').click();
+      await button('Stage PE holdings');
+      await title('Submissions');
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await button('Switch to Finance sponsor');
+      await page.locator('summary').filter({ hasText: 'Return submission' }).click();
+      await button('Return submission');
+      await page.getByText('Returned', { exact: true }).waitFor();
+      await link('PE data connection');
+      await button('Run sample read');
+      await button('Switch to Team analyst');
+      await button('Stage PE holdings');
+      await button('Switch to Finance sponsor');
+      await capture('Sponsor-review');
+      await button('Approve submission');
+      await title('CFO book');
+      await page.reload();
+      await page.locator('dd').filter({ hasText: '$65.8M' }).first().waitFor();
+      await page.locator('.wide .role').selectOption('cfo');
+      await capture('CFO-book');
+      await link('Surveillance');
+      for (const [label, answer] of [
+        ['Borrower leverage', '4.2'],
+        ['Borrowing base', '-500000'],
+        ['CLO concentration', '8'],
+        ['Rent roll variance', '-6'],
+      ]) {
+        await link(label);
+        await title(label);
+        if (label === 'Borrower leverage') {
+          await button('Switch to Team analyst');
+          await page.locator('#answer').fill('4.5');
+          await button('Confirm finding');
+          await page.getByText(/does not reconcile/).waitFor();
+        }
+        await page.locator('#answer').fill(answer);
+        await button('Confirm finding');
+        await title('Surveillance');
+      }
+      await link('Reporting');
+      await button('Switch to Reporting');
+      await button('Submit report');
+      await link('Team portals');
+      await link('Public credit research');
+      await button('Switch to Team analyst');
+      await button('Stage for review');
+      await button('Switch to Finance sponsor');
+      await button('Approve submission');
+      await link('Reporting');
+      await page.getByText(/Sources changed/).waitFor();
+      assert.ok(await page.getByRole('button', { name: 'Release report' }).isDisabled());
+      await page.locator('summary').filter({ hasText: 'Return report' }).click();
+      await button('Return report');
+      await button('Switch to Reporting');
+      await button('Submit report');
+      await button('Switch to Finance sponsor');
+      await button('Release report');
+      await page.getByText('Version 2 · Released').waitFor();
+      await capture('Quarter-end');
+      const download = page.waitForEvent('download');
+      await button('Download positions CSV');
+      const downloaded = await download;
+      assert.match(downloaded.suggestedFilename(), /v2.csv$/);
+      assert.equal(
+        readFileSync(await downloaded.path(), 'utf8')
+          .trim()
+          .split('\n').length,
+        10,
+      );
+      await link('Activity');
+      await page.getByText('Released a report', { exact: true }).waitFor();
     }
     await page.getByRole('button', { name: 'Lock Lab' }).click();
     await page.locator('#code').waitFor();
@@ -241,7 +352,7 @@ async function check(configured) {
       JSON.stringify({
         pathname: new URL(page.url()).pathname,
         errors,
-        visible: (await page.locator('body').innerText()).slice(0, 400),
+        visible: (await page.locator('body').innerText()).slice(0, 1400),
       }) + '\n',
     );
     throw error;

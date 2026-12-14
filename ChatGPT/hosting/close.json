@@ -1,0 +1,210 @@
+{
+  "period": "2026-09-30",
+  "positions": [
+    {
+      "id": "FI-11",
+      "name": "North Inlet senior notes",
+      "vehicle": "Harbor income",
+      "asset_class": "bonds",
+      "cost": 10000000,
+      "fair_value": 9850000,
+      "source": "Bond pricing sheet · line 11"
+    },
+    {
+      "id": "FI-14",
+      "name": "Windward utility notes",
+      "vehicle": "Harbor income",
+      "asset_class": "bonds",
+      "cost": 3000000,
+      "fair_value": 3090000,
+      "source": "Bond pricing sheet · line 14"
+    },
+    {
+      "id": "PC-08",
+      "name": "Cedar Ridge term loan",
+      "vehicle": "Inlet alternatives",
+      "asset_class": "private-credit",
+      "cost": 8000000,
+      "fair_value": 7840000,
+      "source": "Private credit marks · line 8"
+    },
+    {
+      "id": "AB-03",
+      "name": "Alder receivables facility",
+      "vehicle": "Harbor income",
+      "asset_class": "abl",
+      "cost": 4500000,
+      "fair_value": 4455000,
+      "source": "Collateral ledger · line 3"
+    },
+    {
+      "id": "CL-02",
+      "name": "Harbor pool class B",
+      "vehicle": "Harbor income",
+      "asset_class": "clo",
+      "cost": 5000000,
+      "fair_value": 4900000,
+      "source": "Tranche marks · line 2"
+    },
+    {
+      "id": "RE-07",
+      "name": "Dune logistics mortgage",
+      "vehicle": "Inlet alternatives",
+      "asset_class": "cre",
+      "cost": 7000000,
+      "fair_value": 6865000,
+      "source": "Mortgage marks · line 7"
+    },
+    {
+      "id": "PE-101",
+      "name": "Slate Harbor Components",
+      "vehicle": "Harbor co-investments",
+      "asset_class": "pe",
+      "cost": 8000000,
+      "fair_value": 9600000,
+      "source": "Dataverse fixture · lab_peholding / PE-101"
+    },
+    {
+      "id": "PE-102",
+      "name": "Juniper Field Services",
+      "vehicle": "Harbor co-investments",
+      "asset_class": "pe",
+      "cost": 6000000,
+      "fair_value": 5500000,
+      "source": "Dataverse fixture · lab_peholding / PE-102"
+    },
+    {
+      "id": "PE-103",
+      "name": "Tidal Grove Partners II",
+      "vehicle": "Inlet alternatives",
+      "asset_class": "pe",
+      "cost": 12000000,
+      "fair_value": 13700000,
+      "source": "Dataverse fixture · lab_peholding / PE-103"
+    }
+  ],
+  "teams": [
+    {
+      "key": "bonds",
+      "team": "Public credit research",
+      "label": "Public fixed income",
+      "control": [2, 13000000, 12940000]
+    },
+    {
+      "key": "private-credit",
+      "team": "Private credit surveillance",
+      "label": "Private and structured credit",
+      "control": [1, 8000000, 7840000]
+    },
+    {
+      "key": "abl",
+      "team": "Collateral operations",
+      "label": "Asset-based lending",
+      "control": [1, 4500000, 4455000]
+    },
+    {
+      "key": "clo",
+      "team": "CLO portfolio management",
+      "label": "CLOs",
+      "control": [1, 5000000, 4900000]
+    },
+    {
+      "key": "cre",
+      "team": "Real estate surveillance",
+      "label": "Commercial real estate debt",
+      "control": [1, 7000000, 6865000]
+    },
+    {
+      "key": "pe",
+      "team": "Private equity",
+      "label": "Private equity",
+      "control": [3, 26000000, 28800000]
+    }
+  ],
+  "checks": [
+    {
+      "id": "PC-08",
+      "title": "Borrower leverage",
+      "role": "credit",
+      "question": "Net leverage (times)",
+      "rule": "Original credit agreement §7.2 capped net debt / LTM EBITDA at 4.50x. Signed amendment A1 §2 lowers the maximum to 4.00x for September. Net debt deducts unrestricted cash only.",
+      "source": "Cedar Ridge · September compliance certificate §3",
+      "columns": ["Total debt (USD)", "Unrestricted cash (USD)", "LTM EBITDA (USD)"],
+      "rows": [[92000000, 8000000, 20000000]],
+      "limit": "4.00",
+      "value": "4.20",
+      "unit": "x",
+      "finding": "Amended limit exceeded",
+      "detail": "Net debt is $84,000,000. Divide by $20,000,000 LTM EBITDA and compare with the amended 4.00x ceiling."
+    },
+    {
+      "id": "AB-03",
+      "title": "Borrowing base",
+      "role": "operations",
+      "question": "Availability after drawn balance (USD)",
+      "rule": "Facility schedule B §4 advances 80% on undisputed receivables aged 90 days or less. Exclude each ineligible line once. The September draw notice records $4,500,000 outstanding.",
+      "source": "Alder · September servicing tape",
+      "columns": ["Pool", "Receivables (USD)", "Days old", "Disputed"],
+      "rows": [
+        ["Current pool", 5000000, 45, "No"],
+        ["Late pool", 1000000, 98, "No"],
+        ["Disputed pool", 500000, 60, "Yes"]
+      ],
+      "days": 90,
+      "advance_percent": 80,
+      "drawn": 4500000,
+      "value": "-500000",
+      "unit": " USD",
+      "finding": "Borrowing base shortfall",
+      "detail": "Eligible $5,000,000 × 80% gives $4,000,000 collateral availability before the $4,500,000 draw."
+    },
+    {
+      "id": "CL-02",
+      "title": "CLO concentration",
+      "role": "credit",
+      "question": "Known CCC share of total par (%)",
+      "rule": "Indenture schedule 5 §2 caps CCC-rated loans at 7.50% of total pool par. Use total par as the denominator. Report unrated exposure separately until the rating is supplied.",
+      "source": "Harbor pool · September trustee collateral report",
+      "columns": ["Loan pool", "Par (USD)", "Rating"],
+      "rows": [
+        ["Pool A", 90000000, "B"],
+        ["Pool B", 5000000, "CCC"],
+        ["Pool C", 3000000, "CCC"],
+        ["Pool D", 2000000, "Unrated"]
+      ],
+      "limit": "7.50",
+      "value": "8",
+      "unit": "%",
+      "finding": "Known CCC exposure exceeds limit",
+      "detail": "$8,000,000 known CCC / $100,000,000 total par. A further $2,000,000 is unrated."
+    },
+    {
+      "id": "RE-07",
+      "title": "Rent roll variance",
+      "role": "credit",
+      "question": "Occupancy change (percentage points)",
+      "rule": "Loan surveillance schedule §3 uses occupied area / total rentable area. Compare June and September, including vacant suites. Flag occupancy declines of at least 5 percentage points and leases expiring in the next quarter.",
+      "source": "Dune logistics · June and September rent rolls and lease abstract",
+      "columns": [
+        "Suite",
+        "Area (sq ft)",
+        "June occupancy",
+        "Sept occupancy",
+        "June monthly rent (USD)",
+        "Sept monthly rent (USD)",
+        "Active lease expiry"
+      ],
+      "rows": [
+        ["A", 60000, "Leased", "Leased", 90000, 90000, "2029-03-31"],
+        ["B", 24000, "Leased", "Leased", 36000, 36000, "2026-12-15"],
+        ["C", 6000, "Leased", "Vacant", 9000, 0, "Vacated"],
+        ["D", 10000, "Vacant", "Vacant", 0, 0, "Vacant"]
+      ],
+      "limit": 5,
+      "value": "-6",
+      "unit": " pp",
+      "finding": "Occupancy trigger reached",
+      "detail": "Occupied area moved from 90,000 to 84,000 of 100,000 sq ft. Monthly rent change: -9,000 USD. Next-quarter expiries: Suite B (2026-12-15)."
+    }
+  ]
+}

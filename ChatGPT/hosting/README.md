@@ -1,6 +1,16 @@
 # Private Lab on cameroncastle.com
 
-Open [the Lab](https://cameroncastle.com/secret) with the private owner code. The finance book and onboarding walkthrough contain synthetic snapshots. The private equity portal links to [PE data connection](https://cameroncastle.com/secret/pe-portal), where **Run sample read** exercises MCP discovery, tool selection, a dated SELECT and row validation. Select a denied read or missing fair value to check the failure path. After a complete sample read, **Test Power Apps** discovers the assistance tool. **Simulate review request** rehearses a separate sample handoff. **Lock Lab** removes the browser session cookie.
+Open [the Lab](https://cameroncastle.com/secret) with the owner code. The interactive CFO book starts with six synthetic holdings worth $37.0M across five teams as of Sep 30, 2026. It supports a rehearsal in a single browser tab. The four selectable roles simulate a handoff. They provide no separation of duties or access control between individuals. The source and fixtures in this repository are public.
+
+## Rehearse a quarter end
+
+1. Open **Team portals**. Compare each team’s expected schedule with the values in the CFO book. Select a team or holding to see its source, mark and submission history.
+2. Open **PE data connection** and choose **Run sample read**. The sample server exercises MCP discovery, a dated query and validation. Try a denied read or a missing fair value. A complete extract also lets you test a simulated Power Apps request.
+3. Select **Stage PE holdings**, then switch to **Finance sponsor** in Submissions. Compare the schedule, proposed values and effect on the book. Return a submission with a reason or approve it. Approval adds three holdings worth $28.8M. The book now has nine positions worth $65.8M. An updated team schedule replaces its prior contribution.
+4. As **Team analyst**, open **Surveillance**. Check the four findings against their evidence. Confirming a calculation retains the finding in the report. Under **Reporting**, switch to **Reporting** and submit. As **Finance sponsor**, review the positions and release the report. A change after submission requires returning and resubmitting the report. A released quarter is locked. Use the CSV download or print view to keep the result.
+5. **Activity** shows the decisions and offers **Restart rehearsal**. Only the mock role and synthetic decisions are stored in session storage. Closing the tab or using **Lock Lab** in the workspace ends that rehearsal. Signing out invalidates the cookie in this browser. The previous finance and onboarding walkthroughs remain available in the rail.
+
+The Worker serves the signed-in shell and synthetic schedules under `/secret`. Company results are read-only, held separately in memory and never eligible to stage, export or release. Live Power Apps writes are unavailable. Do not enter company information into the rehearsal.
 
 ## Connect an approved Dataverse environment
 
@@ -36,6 +46,12 @@ The owner code is an Ed25519 signing seed. Only its public key is deployed in `o
 node -e "const p = require('node:crypto').generateKeyPairSync('ed25519'); require('node:fs').writeFileSync('lab-access.txt', p.privateKey.export({format:'jwk'}).d,{mode:0o600,flag:'wx'}); console.log(p.publicKey.export({format:'jwk'}).x)"
 ```
 
-Run `node --test ChatGPT/hosting/hosting.test.mjs` and the Lab Python tests. The root Wrangler entry bundles this folder privately. The original site Worker receives other paths. Cloudflare Workers Builds publishes from main.
+Run `node --test ChatGPT/hosting/*.test.mjs` and the Lab Python tests. The root Wrangler entry bundles this folder privately. The original site Worker receives other paths. Cloudflare Workers Builds publishes from main.
 
 For the browser journey, run `apps/site/node_modules/.bin/wrangler deploy --dry-run --outdir /tmp/pb-worker` from the mounted branch, then `node ChatGPT/hosting/browser-check.mjs /tmp/pb-worker`. Set `PW_CHROMIUM_PATH` to an installed Chromium executable if needed. The check uses a disposable key and intercepts simulated Microsoft responses locally.
+
+## Refresh the sample and artwork
+
+Run `node ChatGPT/hosting/export-lake.mjs` from the repo with site dependencies installed. It extracts the stamp from the web app and bundles the existing LakeScene component and geometry for inline SVG drawing at the reader’s local time. The browser module and stylesheet sources use the Worker’s built-in text loader. The Worker supplies the app palette and embedded IBM Plex Sans fonts.
+
+The development branch includes the Python scenario generator. On that branch, run `python3 ChatGPT/lab/secret/export_close.py` and format `ChatGPT/hosting/close.json` with the repository's Prettier. The export verifies every synthetic team's totals against the controller schedule. Keep the generated schedule and the PE sample together when promoting the hosting folder.
