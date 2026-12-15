@@ -1,13 +1,24 @@
 # Private Lab on cameroncastle.com
 
-Open [the Lab](https://cameroncastle.com/secret) with the owner code. The interactive CFO book starts with six synthetic holdings worth $37.0M across five teams as of Sep 30, 2026. It supports a rehearsal in a single browser tab. The four selectable roles simulate a handoff. They provide no separation of duties or access control between individuals. The source and fixtures in this repository are public.
+Open [the Lab](https://cameroncastle.com/secret) with the owner code. The interactive CFO book starts with six synthetic holdings worth $37.0M across five teams as of Sep 30, 2026. It supports a rehearsal in a single browser tab. Switch between Team analyst, Operations analyst, Finance sponsor, Reporting and CFO to rehearse a handoff. They provide no separation of duties or access control between individuals. The source and fixtures in this repository are public.
+
+## Explore the team portals
+
+The [team directory](https://cameroncastle.com/secret#teams) links six investment teams and five operating teams. Each investment team can inspect holdings, review source records and reconcile a schedule before sending it to Finance. A staged or returned version stays visible in the team portal. The CFO book keeps the last approved contribution until the sponsor approves a replacement.
+
+- Open [Private equity](https://cameroncastle.com/secret#team-pe) and compare the two sponsor updates. Submit a finding as Team analyst. To stage the holdings themselves, use **Read PE holdings**.
+- Open [Investment operations](https://cameroncastle.com/secret#team-operations) and compare the trade book with custody. Select **LB-1042** and identify the break as Operations analyst. The Sources tab also shows the matched trade.
+- Open the [review queue](https://cameroncastle.com/secret#findings) and filter by **Awaiting sponsor**. Switch to Finance sponsor to accept a finding or return it with a reason. Activity preserves the sequence of decisions.
+- Follow the operating team links to investigate risk exceptions, trace report figures, check a draft for a release reference or assess the PE source mapping.
+
+The eight sample evidence reviews are tracked separately from financial approvals. They do not add positions, change a report version or block release. The four surveillance calculations and the controller reconciliation still gate the financial report.
 
 ## Rehearse a quarter end
 
 1. Open **Team portals**. Compare each team’s expected schedule with the values in the CFO book. Select a team or holding to see its source, mark and submission history.
 2. Open **PE data connection** and choose **Run sample read**. The sample server exercises MCP discovery, a dated query and validation. Try a denied read or a missing fair value. A complete extract also lets you test a simulated Power Apps request.
 3. Select **Stage PE holdings**, then switch to **Finance sponsor** in Submissions. Compare the schedule, proposed values and effect on the book. Return a submission with a reason or approve it. Approval adds three holdings worth $28.8M. The book now has nine positions worth $65.8M. An updated team schedule replaces its prior contribution.
-4. As **Team analyst**, open **Surveillance**. Check the four findings against their evidence. Confirming a calculation retains the finding in the report. Under **Reporting**, switch to **Reporting** and submit. As **Finance sponsor**, review the positions and release the report. A change after submission requires returning and resubmitting the report. A released quarter is locked. Use the CSV download or print view to keep the result.
+4. As **Team analyst**, open **Surveillance**. Check the four findings against their evidence. Confirming a calculation retains the finding in the report. Under **Reporting**, switch to **Reporting** and submit. As **Finance sponsor**, review the positions and release the report. A financial change after submission requires returning and resubmitting the report. Release locks the financial book. Use the CSV download or print view to keep the result.
 5. **Activity** shows the decisions and offers **Restart rehearsal**. Only the mock role and synthetic decisions are stored in session storage. Closing the tab or using **Lock Lab** in the workspace ends that rehearsal. Signing out invalidates the cookie in this browser. The previous finance and onboarding walkthroughs remain available in the rail.
 
 The Worker serves the signed-in shell and synthetic schedules under `/secret`. Company results are read-only, held separately in memory and never eligible to stage, export or release. Live Power Apps writes are unavailable. Do not enter company information into the rehearsal.
@@ -48,7 +59,7 @@ node -e "const p = require('node:crypto').generateKeyPairSync('ed25519'); requir
 
 Run `node --test ChatGPT/hosting/*.test.mjs` and the Lab Python tests. The root Wrangler entry bundles this folder privately. The original site Worker receives other paths. Cloudflare Workers Builds publishes from main.
 
-For the browser journey, run `apps/site/node_modules/.bin/wrangler deploy --dry-run --outdir /tmp/pb-worker` from the mounted branch, then `node ChatGPT/hosting/browser-check.mjs /tmp/pb-worker`. Set `PW_CHROMIUM_PATH` to an installed Chromium executable if needed. The check uses a disposable key and intercepts simulated Microsoft responses locally.
+For the browser journey, run `apps/site/node_modules/.bin/wrangler deploy --dry-run --outdir /tmp/pb-worker` from the mounted branch, then `node ChatGPT/hosting/browser-check.mjs /tmp/pb-worker`. Set `PW_CHROMIUM_PATH` to an installed Chromium executable if needed. The check opens a direct portal link through sign-in, visits all 50 team sections at five viewport widths and follows a submission through release. It uses a disposable key and intercepts simulated Microsoft responses locally.
 
 ## Refresh the sample and artwork
 

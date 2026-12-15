@@ -9,6 +9,7 @@ const icons = {
   home: 'M3 10l9-8 9 8v11h-6v-7H9v7H3Z',
   positions: 'M3 7h18v14H3z M8 7V3h8v4 M3 12h18M10 11v3h4v-3',
   teams: 'M2 4h8v6H2z M14 4h8v6h-8z M2 14h8v6H2z M14 14h8v6h-8z',
+  findings: 'M2 5h20v14H2z M2 5l10 8L22 5',
   reviews: 'M4 5h16v16H4z M9 3h6v4H9z M8 14l3 3 5-6',
   checks: 'M12 3L2 21h20Z M12 10v4 M12 17v.5',
   reporting: 'M5 2h10l4 4v16H5z M14 2v6h5 M8 18v-4h2v4 M14 18v-7h2v7',
@@ -26,9 +27,9 @@ const roles = '<select aria-label="Rehearsal role" class="role" hidden></select>
 const shell = `<aside class="rail" id="rail">${brand}
 <div class="phone"><p class="hint">${rule}</p><div class="username"></div>${roles}</div>
 <nav aria-label="Private Lab">
-<div class="navgroup">Portfolio</div>
-${nav('home', 'CFO book')}${nav('positions', 'Positions')}${nav('teams', 'Team portals')}
-<div class="navgroup">Quarter end</div>
+<div class="navgroup">Company</div>
+${nav('home', 'CFO book')}${nav('positions', 'Positions')}${nav('teams', 'Team portals')}${nav('findings', 'Review queue')}
+<div id="portal-navigation"></div><div class="navgroup">Quarter end</div>
 ${nav('reviews', 'Submissions')}${nav('checks', 'Surveillance')}${nav('reporting', 'Reporting')}${nav('history', 'Activity')}
 <div class="navgroup">Data</div>
 ${nav('pe', 'PE data connection', pe)}
@@ -48,7 +49,7 @@ ${signedIn ? shell : `<header class="bar signin">${brand}<span class="muted">Pri
 <main id="main" tabindex="-1">${body}</main>
 ${signedIn ? '</div><script type="module" src="/secret/workspace.js"></script>' : ''}</body></html>`;
 }
-export function gate(next, denied) {
+export function gate(next, denied, nonce) {
   return page(
     'Sign in',
     `<div class="gate">
@@ -57,7 +58,16 @@ export function gate(next, denied) {
  ${denied ? '<p role="alert">The access code was not recognized.</p>' : ''}
  <form method="post" action="/secret/unlock"><input type="hidden" name="next" value="${next}">
  <label for="code">Access code</label><div class="actions"><input id="code" name="code" type="password" required maxlength="64" autocomplete="current-password">
- <button>Open Lab</button></div></form></div>`,
+ <button>Open Lab</button></div></form>
+ <script nonce="${nonce}">
+   // Preserve same-page links through the sign-in redirect without sending fragments to the server.
+   const form = document.querySelector('.gate form');
+   form.addEventListener('submit', () => {
+     const target = new URL(form.action);
+     target.hash = location.hash;
+     form.action = target.href;
+   });
+ </script></div>`,
     false,
   );
 }

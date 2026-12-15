@@ -206,5 +206,58 @@
       "finding": "Occupancy trigger reached",
       "detail": "Occupied area moved from 90,000 to 84,000 of 100,000 sq ft. Monthly rent change: -9,000 USD. Next-quarter expiries: Suite B (2026-12-15)."
     }
-  ]
+  ],
+  "pilots": {
+    "credit": [
+      {
+        "id": "revenue",
+        "label": "Revenue",
+        "old": "84",
+        "new": "90",
+        "unit": "$m",
+        "summary": "Revenue rose by 6.0 million USD.",
+        "method": "Quarterly revenue in USD millions."
+      },
+      {
+        "id": "debt",
+        "label": "Gross debt",
+        "old": "98",
+        "new": "105",
+        "unit": "$m",
+        "summary": "Gross debt rose by 7.0 million USD.",
+        "method": "Reported balance in USD millions."
+      },
+      {
+        "id": "margin",
+        "label": "EBITDA margin",
+        "old": "16.7",
+        "new": "13.3",
+        "unit": "%",
+        "summary": "EBITDA margin fell by 3.3 percentage points.",
+        "method": "EBITDA divided by revenue, multiplied by 100."
+      }
+    ],
+    "disclosures": {
+      "q2": "At 30 June the revolving facility was scheduled to mature in June 2027.",
+      "q3": "On 18 September the issuer signed an amendment extending the revolving facility maturity from June 2027 to June 2029."
+    },
+    "trades": {
+      "LB-1041": ["Alder", 2500, 9810],
+      "LB-1042": ["Birch", 1800, 10020],
+      "LB-1043": ["Cedar", 4000, 9950],
+      "LB-1044": ["Dune", 900, 10100]
+    },
+    "custody": {
+      "LB-1041": ["Alder", 2500, 9810],
+      "LB-1042": ["Birch", 1600, 10020],
+      "LB-1043": ["Cedar", 4000, 9925],
+      "LB-1045": ["Elm", 1200, 9700]
+    },
+    "breaks": {
+      "LB-1042": ["Quantity mismatch"],
+      "LB-1043": ["Price mismatch"],
+      "LB-1044": ["Missing from custody"],
+      "LB-1045": ["Missing from book"]
+    }
+  }
 }

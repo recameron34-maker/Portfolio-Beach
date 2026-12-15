@@ -116,7 +116,7 @@ function fixtureReply(input, fixture, mode) {
 }
 /**
  * @param {(request: Request, env: object, ctx?: object) => Promise<Response>} publicFetch
- * @param {{book: string, onboarding: string, client: string, protocol: string, verifier: string, fixture: object, close: object, workflow: string, workspaceScript: string, styles: string, lake: string, stamp: string, series: string}} files
+ * @param {{book: string, onboarding: string, client: string, protocol: string, verifier: string, fixture: object, close: object, workflow: string, workspaceScript: string, styles: string, lake: string, stamp: string, series: string, portals: string, comparison: string}} files
  */
 export function createHandler(publicFetch, files) {
   const theme = files.book.match(/<style>([\s\S]*?:root\{[^}]+\})/)?.[1] ?? '';
@@ -127,6 +127,8 @@ export function createHandler(publicFetch, files) {
     theme +
     ':root{--series:' +
     files.series +
+    ';--comparison:' +
+    files.comparison +
     '}' +
     files.styles +
     '</style>' +
@@ -185,7 +187,7 @@ export function createHandler(publicFetch, files) {
       const key = values.get('code'),
         next = allowedReturn(values.get('next'));
       const session = await unlock(key, verifier);
-      if (!session) return reply(gate(next, true), 401);
+      if (!session) return reply(gate(next, true, nonce), 401);
       return reply(null, 303, 'text/plain', {
         location: next,
         'set-cookie': session,
@@ -198,7 +200,7 @@ export function createHandler(publicFetch, files) {
       });
     if (!(await authorized(req.headers.get('cookie'), verifier))) {
       return [start, start + '/', pe, onboard, guide].includes(p) && req.method !== 'POST'
-        ? reply(gate(allowedReturn(p), false), 401)
+        ? reply(gate(allowedReturn(p), false, nonce), 401)
         : text('Unlock the Lab first.', 401);
     }
     if (p === pe || p === pe + '/config') {
@@ -232,6 +234,8 @@ export function createHandler(publicFetch, files) {
         'text/javascript; charset=utf-8',
       );
     if (p === start + '/close.json') return json(files.close);
+    if (p === start + '/portals.js')
+      return reply(files.portals, 200, 'text/javascript; charset=utf-8');
     if (p === start + '/workflow.js' || p === start + '/workspace.js')
       return reply(
         p.endsWith('/workflow.js') ? files.workflow : files.workspaceScript,

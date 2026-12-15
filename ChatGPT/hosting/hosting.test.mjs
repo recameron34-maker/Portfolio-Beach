@@ -20,7 +20,9 @@ const files = {
   verifier,
   fixture,
   series: JSON.parse(await file('../../config/brand.json')).colors.chartSeries[0],
-  styles: await file('ledger.txt'),
+  styles: (await file('ledger.txt')) + (await file('portal-styles.txt')),
+  comparison: JSON.parse(await file('../../config/brand.json')).colors.chartSeries[1],
+  portals: await file('portals.txt'),
   lake: await file('lake.txt'),
   stamp: await file('stamp.txt'),
   close: JSON.parse(await file('close.json')),
@@ -69,6 +71,7 @@ test('public routing and locked endpoints', async () => {
     '/secret/close.json',
     '/secret/workflow.js',
     '/secret/workspace.js',
+    '/secret/portals.js',
     '/secret/walkthrough',
   ]) {
     const r = await get(p);
