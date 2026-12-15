@@ -45,7 +45,7 @@ async function check(configured) {
       serviceBindings: { ASSETS: () => new Response('public page') },
     }),
   );
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const context = await browser.newContext({ serviceWorkers: 'block', offline: true });
   const page = await context.newPage();
   page.setDefaultTimeout(6500);
   const cors = {
@@ -165,6 +165,7 @@ async function check(configured) {
     const capture = async (name) => {
       if (!process.env.LAB_CAPTURE_DIR) return;
       await page.evaluate(() => globalThis.document.fonts.ready);
+      if (name.startsWith('CFO-')) await page.mouse.move(0, 0);
       await page.screenshot({
         path: join(process.env.LAB_CAPTURE_DIR, name + '.png'),
         animations: 'disabled',
@@ -202,18 +203,18 @@ async function check(configured) {
             d = w.document;
           const visited = new Set(),
             warnings = [];
-          async function go(anchor) {
+          async function go(anchor, active = anchor.hash) {
             if (w.location.hash !== anchor.hash)
               await new Promise((resolve) => {
                 w.addEventListener('hashchange', resolve, { once: true });
                 w.location.hash = anchor.hash;
               });
-            const main = d.querySelector('main.portal');
+            const main = d.querySelector('main.portal,main.finance');
             visited.add(anchor.hash);
             if (
               d.documentElement.scrollWidth > w.innerWidth ||
               !main?.querySelector('h1') ||
-              main.querySelector('.tabs a[aria-current]')?.hash !== anchor.hash ||
+              main.querySelector('.tabs a[aria-current]')?.hash !== active ||
               /undefined|\[object /.test(main.innerText)
             )
               warnings.push(anchor.hash);
@@ -222,11 +223,29 @@ async function check(configured) {
             await go(a);
             for (const t of [...d.querySelectorAll('.tabs a')].slice(1)) await go(t);
           }
+          for (const name of [
+            'home',
+            'aum',
+            'scenarios',
+            'close',
+            'assumptions',
+            'aum-bonds',
+            'aum-private-credit',
+            'aum-abl',
+            'aum-pe',
+            'aum-clo',
+            'aum-cre',
+          ]) {
+            await go(
+              { hash: '#' + name },
+              name === 'assumptions' || name.startsWith('aum-') ? '#aum' : '#' + name,
+            );
+          }
           return { count: visited.size, warnings };
         });
         assert.deepEqual(
           report,
-          { count: 50, warnings: [] },
+          { count: 66, warnings: [] },
           'Portal sections at ' + width + 'px ' + JSON.stringify(report),
         );
       }
@@ -237,8 +256,94 @@ async function check(configured) {
         await page.locator('.portal .tabs').waitFor();
       };
       const chooseRole = (role) => page.locator('.wide .role').selectOption(role);
+      await mainLink('Firm AUM');
+      await title('Firm AUM');
+      const firstMetric = () => page.locator('main .figures dd').first().innerText();
+      const initial = await firstMetric();
+      assert.equal(initial, '$101.8B');
+      await capture('CFO-AUM');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await screenFits();
+      await capture('CFO-AUM-phone');
+      await mainLink('Scenarios');
+      await title('AUM scenarios');
+      await screenFits();
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await capture('CFO-scenarios');
+      await button('No change');
+      const shock = page.getByRole('spinbutton', { name: 'CLOs change in percent' });
+      await shock.fill('-101');
+      const getScenario = page.getByRole('button', { name: 'Download scenario CSV' });
+      assert.ok(await getScenario.isDisabled());
+      await shock.fill('-2.5');
+      await page.reload();
+      await title('AUM scenarios');
+      assert.equal(await shock.inputValue(), '-2.5');
+      const scenarioDownload = page.waitForEvent('download');
+      await getScenario.click();
+      const scenarioFile = await scenarioDownload;
+      assert.equal(scenarioFile.suggestedFilename(), 'illustrative-aum-scenario.csv');
+      const scenarioRows = readFileSync(await scenarioFile.path(), 'utf8')
+        .trim()
+        .split('\r\n');
+      assert.equal(scenarioRows.length, 8);
+      assert.ok(scenarioRows.some((line) => line.startsWith('CLOs,') && line.includes(',-2.50,')));
+      await button('Credit stress');
+      await mainLink('Firm AUM');
+      await mainLink('Edit assumptions');
+      await button('Switch to CFO');
+      await capture('CFO-assumptions');
+      await page.locator('#credit-basis').selectOption('combined');
+      await page.locator('#fixed-private-credit').fill('9.2');
+      await page.locator('#fixed-abl').fill('10');
+      assert.ok(await page.getByRole('button', { name: 'Apply assumptions' }).isDisabled());
+      await page.locator('#fixed-abl').fill('1');
+      assert.ok(await page.getByRole('button', { name: 'Apply assumptions' }).isEnabled());
+      await button('Restore starting mix');
+      await page.locator('#firm-target').fill('90');
+      await page.locator('#fixed-bonds').fill('91');
+      assert.ok(await page.getByRole('button', { name: 'Apply assumptions' }).isDisabled());
+      await page.locator('#fixed-bonds').fill('55');
+      await button('Apply assumptions');
+      await title('Firm AUM');
+      assert.equal(await firstMetric(), '$90.0B');
+      await chooseRole('team');
+      await portalLink('bonds');
+      await mainLink('AUM outlook');
+      await page.locator('#new-estimate').fill('56');
+      await button('Submit estimate');
+      await button('Switch to CFO');
+      await page.locator('summary').filter({ hasText: 'Return for revision' }).click();
+      await button('Return estimate');
+      await button('Switch to Team analyst');
+      assert.equal(await page.locator('#new-estimate').inputValue(), '56');
+      await page.locator('#new-estimate').fill('57');
+      await button('Submit estimate');
+      await mainLink('Firm AUM');
+      await title('Firm AUM');
+      assert.equal(await firstMetric(), '$90.0B');
+      await mainLink('Review next estimate');
+      await button('Switch to CFO');
+      await capture('CFO-decision');
+      await button('Accept estimate');
+      await mainLink('Firm AUM');
+      await page.reload();
+      await title('Firm AUM');
+      assert.equal(await firstMetric(), '$92.0B');
+      await mainLink('Edit assumptions');
+      await button('Restore starting mix');
+      await button('Apply assumptions');
+      await title('Firm AUM');
+      assert.equal(await firstMetric(), initial);
+      await mainLink('Close status');
+      await title('Close status');
+      await capture('CFO-close');
+      assert.equal(await firstMetric(), '$37.0M');
+      await chooseRole('team');
       await portalLink('pe');
       await title('Private equity');
+      assert.equal(await page.locator('.tabs a').count(), 5);
+      assert.equal(await page.locator('.tabs a[href$="outlook"]').count(), 0);
       await capture('Team-PE');
       await mainLink('Sponsor updates');
       await page
@@ -465,6 +570,10 @@ async function check(configured) {
     }
     await page.getByRole('button', { name: 'Lock Lab' }).click();
     await page.locator('#code').waitFor();
+    assert.equal(
+      await page.evaluate(() => globalThis.sessionStorage.getItem('pb-lab-outlook-v1')),
+      null,
+    );
     assert.deepEqual(errors, []);
   } catch (error) {
     process.stderr.write(

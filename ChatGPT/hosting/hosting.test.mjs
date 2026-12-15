@@ -23,6 +23,9 @@ const files = {
   styles: (await file('ledger.txt')) + (await file('portal-styles.txt')),
   comparison: JSON.parse(await file('../../config/brand.json')).colors.chartSeries[1],
   portals: await file('portals.txt'),
+  finance: await file('finance.txt'),
+  outlook: await file('outlook.txt'),
+  financeStyles: await file('finance-styles.txt'),
   lake: await file('lake.txt'),
   stamp: await file('stamp.txt'),
   close: JSON.parse(await file('close.json')),
@@ -72,6 +75,8 @@ test('public routing and locked endpoints', async () => {
     '/secret/workflow.js',
     '/secret/workspace.js',
     '/secret/portals.js',
+    '/secret/finance.js',
+    '/secret/outlook.js',
     '/secret/walkthrough',
   ]) {
     const r = await get(p);

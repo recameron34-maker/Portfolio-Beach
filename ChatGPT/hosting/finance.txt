@@ -1,0 +1,786 @@
+import {
+  classes,
+  referenceDate,
+  keys,
+  base,
+  opening,
+  allocate,
+  createOutlook,
+  project,
+  presets,
+  bridge,
+  planningCsv,
+  reasons,
+  feedback,
+} from '/secret/outlook.js';
+import { money, exact, dayLabel, roles } from '/secret/workflow.js';
+
+const name = (k) => classes[k][0];
+const bn = (n) =>
+  '$' +
+  (n / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 3 }) +
+  'B';
+const usd = (n) => (Math.abs(n) >= 1e9 ? bn(n / 1e6) : Math.abs(n) >= 1e6 ? money(n) : exact(n));
+const signed = (n) => (n === 0 ? '$0' : (n > 0 ? '+' : '−') + usd(Math.abs(n)));
+const weight = (n, total) => (total ? ((n * 100) / total).toFixed(1) + '%' : '-');
+const sum = (values) => values.reduce((n, a) => n + a, 0);
+const total = (mix) => sum(Object.values(mix));
+const path = (k) => 'team-' + k + '/outlook';
+const detail = (k) => 'aum-' + k;
+const options = (items) => items.map((v) => [v, v]);
+const keyForPlan = 'pb-lab-outlook-v1';
+const example =
+  'Illustrative planning mix · ' +
+  dayLabel(referenceDate) +
+  ' · USD · Separate from position totals';
+
+export function financeDesk(desk, ui) {
+  const {
+    el: h,
+    div,
+    link,
+    h2,
+    row,
+    section,
+    trail,
+    heading,
+    actions,
+    status,
+    hint,
+    figures,
+    info,
+    grid,
+    button,
+    as,
+    choice,
+    field,
+    teamState,
+    stamp,
+    fitTables,
+    render,
+    problem,
+  } = ui;
+  const book = desk.ledger;
+  let plan, rates;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(keyForPlan) ?? '{}');
+    plan = createOutlook(saved.events);
+    rates = saved.rates ?? presets['Credit stress'];
+    project(plan.amounts, rates);
+  } catch {
+    plan = createOutlook();
+    rates = presets['Credit stress'];
+  }
+  const save = (events, changes) =>
+    sessionStorage.setItem(keyForPlan, JSON.stringify({ events, rates: changes }));
+  const submit = (type, data, next) => {
+    try {
+      const event = { type, ...data, role: desk.role, at: new Date().toISOString() };
+      const changed = createOutlook([...plan.events, event]);
+      save(changed.events, rates);
+      plan = changed;
+      if (next && location.hash !== '#' + next) location.hash = next;
+      else render();
+    } catch (e) {
+      problem(e);
+    }
+  };
+  const teamFor = (k) => book.teams.find((t) => t.key === k);
+  const amountInput = (id, label, value) =>
+    h('input', {
+      id,
+      'aria-label': label,
+      type: 'number',
+      min: 0,
+      max: 1000,
+      step: '0.001',
+      value,
+      inputmode: 'decimal',
+    });
+  const readAmount = (input) =>
+    input.value !== '' && input.validity.valid ? Math.round(input.valueAsNumber * 1000) : NaN;
+  const tabs = (active) =>
+    h(
+      'nav',
+      { class: 'tabs', 'aria-label': 'CFO views' },
+      [
+        ['home', 'Overview'],
+        ['aum', 'Firm AUM'],
+        ['scenarios', 'Scenarios'],
+        ['close', 'Close status'],
+      ].map(([key, label]) => {
+        const anchor = link(key, label);
+        if (active === key) anchor.setAttribute('aria-current', 'page');
+        return anchor;
+      }),
+    );
+  const head = (title, tab, meta, extra) => [
+    trail(link('home', 'CFO book'), ' / ', title),
+    ...heading(title, meta, extra),
+    tabs(tab),
+  ];
+  const chart = (amounts) => {
+    const t = total(amounts);
+    return div(
+      'bars',
+      keys
+        .toSorted((a, b) => amounts[b] - amounts[a])
+        .map((k) =>
+          div(
+            'barline',
+            link(detail(k), name(k)),
+            div('measure', h('i', { style: 'width:' + weight(amounts[k], t) })),
+            h('span', { class: 'num' }, weight(amounts[k], t)),
+          ),
+        ),
+      div(
+        'axis',
+        [0, 25, 50, 75, 100].map((n) =>
+          h('span', { class: n === 25 || n === 75 ? 'wide' : '' }, n + '%'),
+        ),
+      ),
+    );
+  };
+  function outlookStatus(k) {
+    const latest = plan.last(k);
+    if (plan.pending[k]) return status('CFO review', 'watch');
+    if (latest?.type === 'return') return status('Returned', 'bad');
+    if (latest?.type === 'accept') return status('Accepted', 'good');
+    if (plan.combined && k === 'private-credit') return 'Less ABL';
+    if (Object.hasOwn(plan.fixed, k)) return 'Fixed input';
+    if (plan.target !== opening || Object.keys(plan.fixed).length) return 'Allocated';
+    return k === 'abl' || k === 'private-credit' ? 'Assumed split' : 'Chart estimate';
+  }
+  function activity(key) {
+    const rows = plan.events.filter((e) => !key || e.key === key || e.type === 'set').toReversed();
+    if (!rows.length) return null;
+    return section(
+      'Planning history',
+      grid(
+        ['Decision', 'Scope', 'Amount', 'Reason', 'Reviewer', 'Local time'],
+        rows.map((e) => [
+          {
+            set: 'Revised assumptions',
+            submit: 'Submitted',
+            accept: 'Accepted',
+            return: 'Returned',
+          }[e.type],
+          e.key ? link(detail(e.key), name(e.key)) : 'Firm assumptions',
+          bn(e.type === 'set' ? e.target : e.amount),
+          e.reason ?? '-',
+          roles[e.role][0],
+          stamp(e),
+        ]),
+        [2],
+      ),
+    );
+  }
+  function aum() {
+    const mix = plan.amounts,
+      t = total(mix),
+      proposed = plan.proposed(),
+      count = Object.keys(plan.pending).length;
+    const ordered = keys.toSorted((a, b) => mix[b] - mix[a]),
+      largest = ordered[0];
+    return [
+      ...head('Firm AUM', 'aum', example, link('assumptions', 'Edit assumptions')),
+      figures([
+        ['Estimated AUM', bn(t), 'Six asset classes'],
+        ['Largest allocation', weight(mix[largest], t), name(largest)],
+        ['Pending estimates', count, 'For CFO review'],
+        [
+          'If all accepted',
+          bn(total(proposed)),
+          signed((total(proposed) - t) * 1e6) + ' vs. current',
+        ],
+      ]),
+      div(
+        'split',
+        section(row(h2('Share of assets'), link('scenarios', 'Model a change')), chart(mix)),
+        section(
+          row(h2('Team estimates'), link('assumptions', 'Allocation method')),
+          grid(
+            ['Asset class', 'Current', 'Proposed', 'Basis or status'],
+            ordered.map((k) => [
+              link(detail(k), name(k)),
+              bn(mix[k]),
+              plan.pending[k] ? bn(proposed[k]) : '-',
+              outlookStatus(k),
+            ]),
+            [1, 2],
+            ['Total', bn(t), count ? bn(total(proposed)) : '-', ''],
+            'short',
+          ),
+          count
+            ? actions(link(detail(Object.keys(plan.pending)[0]), 'Review next estimate'))
+            : null,
+        ),
+      ),
+      section(
+        'How the estimates fit together',
+        hint(
+          'The starting mix uses approximate shares from a public firmwide AUM chart. The individual strategy pages add up to more than the firm total.',
+        ),
+        hint(
+          'The model splits the original $9.2B private and structured credit estimate into $8.2B of credit and $1B of asset-based lending. The split is illustrative.',
+        ),
+        grid(
+          ['Asset class', 'Scope in this model', 'Team portal'],
+          ordered.map((k) => [
+            link(detail(k), name(k)),
+            classes[k][2],
+            link('team-' + k, teamFor(k).team),
+          ]),
+        ),
+      ),
+      activity(),
+    ];
+  }
+  function assumptions() {
+    const target = amountInput('firm-target', 'Firm total in billions', plan.target / 1000);
+    target.required = true;
+    target.min = 0.001;
+    const inputs = Object.fromEntries(
+      keys.map((k) => [
+        k,
+        amountInput(
+          'fixed-' + k,
+          name(k) + ' in billions',
+          Object.hasOwn(plan.fixed, k) ? plan.fixed[k] / 1000 : '',
+        ),
+      ]),
+    );
+    const creditBasis = choice(
+      'credit-basis',
+      'Private and structured credit input',
+      [
+        ['separate', 'Excludes asset-based lending'],
+        ['combined', 'Includes asset-based lending'],
+      ],
+      plan.combined ? 'combined' : 'separate',
+    );
+    const preview = Object.fromEntries(keys.map((k) => [k, h('span')]));
+    const alert = h('p', { role: 'status', class: 'intro' });
+    const apply = h('button', { type: 'submit' }, 'Apply assumptions');
+    const values = () => {
+      const fixed = {};
+      for (const [k, input] of Object.entries(inputs)) {
+        if (input.value !== '' || input.validity.badInput) fixed[k] = readAmount(input);
+      }
+      return { target: readAmount(target), fixed, combined: creditBasis.value === 'combined' };
+    };
+    const update = () => {
+      try {
+        const amounts = values(),
+          mix = allocate(amounts.target, amounts.fixed, amounts.combined);
+        for (const k of keys) preview[k].textContent = bn(mix[k]);
+        alert.textContent =
+          'Allocated ' +
+          bn(total(mix)) +
+          ' across six asset classes. Change from the current plan · ' +
+          signed((total(mix) - total(plan.amounts)) * 1e6);
+        apply.disabled = false;
+      } catch (e) {
+        for (const k of keys) preview[k].textContent = '-';
+        alert.textContent = e.message;
+        apply.disabled = true;
+      }
+    };
+    const form = h(
+      'form',
+      {
+        oninput: update,
+        onsubmit: (e) => {
+          e.preventDefault();
+          submit('set', values(), 'aum');
+        },
+      },
+      actions(
+        field('Firm total in USD billions', target),
+        field('Private and structured credit input', creditBasis),
+      ),
+      grid(
+        ['Asset class', 'Starting weight', 'Current', 'Fixed amount ($B)', 'Revised estimate'],
+        keys.map((k) => [
+          name(k),
+          weight(base[k], opening),
+          bn(plan.amounts[k]),
+          inputs[k],
+          preview[k],
+        ]),
+        [1, 2, 3, 4],
+      ),
+      alert,
+      actions(
+        apply,
+        button('Use current amounts', () => {
+          creditBasis.value = 'separate';
+          target.value = total(plan.amounts) / 1000;
+          for (const k of keys) inputs[k].value = plan.amounts[k] / 1000;
+          update();
+        }),
+        button('Restore starting mix', () => {
+          creditBasis.value = 'separate';
+          target.value = opening / 1000;
+          for (const k of keys) inputs[k].value = '';
+          update();
+        }),
+        link('aum', 'Cancel'),
+      ),
+    );
+    update();
+    return [
+      ...head(
+        'AUM assumptions',
+        'aum',
+        'Planning only · USD billions · This tab',
+        link('aum', 'Back to firm AUM'),
+      ),
+      section(
+        'Allocation method',
+        hint(
+          'The ' +
+            dayLabel(referenceDate) +
+            ' chart suggests roughly 69% public fixed income, 10% real estate debt, 9% private and structured credit, 8% private equity and 4% CLOs. Starting amounts are rounded to $100M.',
+        ),
+        hint(
+          'Enter a total and any amounts you know for the same date. Leave an amount blank to divide the remaining assets in proportion to the starting weights. Enter zero to exclude a category.',
+        ),
+        hint(
+          'For a combined credit input, the model subtracts asset-based lending once. Leave the asset-based amount blank to use its original share of the credit total. Use only public or synthetic inputs.',
+        ),
+        hint(
+          'Applying a new mix replaces the current plan, including accepted revisions. Planning history stays available.',
+        ),
+      ),
+      section(
+        'Set the starting amounts',
+        Object.keys(plan.pending).length
+          ? actions(
+              hint('Decide all pending team estimates before changing the starting amounts.'),
+              link('aum', 'Review estimates'),
+            )
+          : as('cfo', form),
+      ),
+    ];
+  }
+  function decision(k) {
+    const p = plan.pending[k],
+      latest = plan.last(k);
+    if (p) {
+      const reason = choice(
+        'plan-reason',
+        'Reason for returning estimate',
+        options(feedback),
+        feedback[0],
+      );
+      return section(
+        'CFO review',
+        info(
+          ['Proposed by', roles[p.role][0] + ' · ' + stamp(p)],
+          ['Reason', p.reason],
+          ['New estimate', bn(p.amount)],
+          ['Impact on firm AUM', signed((p.amount - plan.amounts[k]) * 1e6)],
+        ),
+        as(
+          'cfo',
+          div(
+            '',
+            actions(
+              button('Accept estimate', () => submit('accept', { key: k }), ''),
+              h(
+                'details',
+                {},
+                h('summary', {}, 'Return for revision'),
+                actions(
+                  reason,
+                  button('Return estimate', () =>
+                    submit('return', { key: k, reason: reason.value }),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (k === 'pe')
+      return section(
+        'Planning scope',
+        hint(
+          'The private equity estimate is managed in firm assumptions. The PE portal continues to use its own position schedule.',
+        ),
+        actions(link('assumptions', 'Edit assumptions')),
+      );
+    const amount = amountInput(
+      'new-estimate',
+      'Proposed AUM in USD billions',
+      (latest?.type === 'return' ? latest.amount : plan.amounts[k]) / 1000,
+    );
+    amount.required = true;
+    const reason = choice('revision-driver', 'Reason for change', options(reasons), reasons[0]);
+    const effect = h('p', { role: 'status', class: 'intro' });
+    const update = () => {
+      const n = readAmount(amount);
+      effect.textContent = Number.isFinite(n)
+        ? 'Firm AUM if accepted · ' + bn(total(plan.amounts) + n - plan.amounts[k])
+        : 'Enter an amount with up to three decimal places.';
+    };
+    update();
+    return section(
+      'Revise the estimate',
+      latest?.type === 'return' ? hint('Returned by the CFO · ' + latest.reason) : null,
+      hint('Send the full replacement amount. Accepted changes update the planning estimate only.'),
+      as(
+        'team',
+        h(
+          'form',
+          {
+            oninput: update,
+            onsubmit: (e) => {
+              e.preventDefault();
+              submit('submit', { key: k, amount: readAmount(amount), reason: reason.value });
+            },
+          },
+          actions(
+            field('Proposed AUM in USD billions', amount),
+            field('Reason for change', reason),
+          ),
+          effect,
+          actions(h('button', {}, 'Submit estimate')),
+        ),
+      ),
+    );
+  }
+  function asset(k, teamPage = false) {
+    const current = plan.amounts[k],
+      t = total(plan.amounts);
+    const result = project(plan.amounts, rates).rows.find((r) => r.key === k);
+    return [
+      ...(teamPage ? [] : head(name(k) + ' AUM', 'aum', example, outlookStatus(k))),
+      figures([
+        ['Current estimate', bn(current), 'Planning amount'],
+        ['Firm weight', weight(current, t), 'Of ' + bn(t)],
+        [
+          'Proposed',
+          plan.pending[k] ? bn(plan.pending[k].amount) : '-',
+          plan.pending[k] ? 'Awaiting CFO' : 'No open request',
+        ],
+        ['Scenario change', signed(result.delta), (result.rate / 100).toFixed(2) + '% assumption'],
+      ]),
+      div(
+        'split',
+        decision(k),
+        section(
+          'Allocation scope',
+          hint(classes[k][2]),
+          hint('These estimates do not affect holdings or report release.'),
+          actions(
+            link('aum', 'Firm AUM'),
+            link('scenarios', 'Open scenarios'),
+            !teamPage && link(k === 'pe' ? 'team-pe' : path(k), 'Team portal'),
+          ),
+        ),
+      ),
+      activity(k),
+    ];
+  }
+  function scenarios() {
+    const inputs = {},
+      deltas = {},
+      ends = {};
+    const strip = div('scenario-summary'),
+      chartArea = div('scenario-chart');
+    const delta = h('span'),
+      end = h('span'),
+      message = h('p', { role: 'status', class: 'intro' });
+    const download = button('Download scenario CSV', () => {
+      const url = URL.createObjectURL(
+        new Blob([planningCsv(project(plan.amounts, rates))], { type: 'text/csv;charset=utf-8' }),
+      );
+      h('a', { download: 'illustrative-aum-scenario.csv', href: url }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    });
+    const presetBar = div('switch');
+    for (const k of keys) {
+      inputs[k] = h('input', {
+        type: 'number',
+        required: true,
+        'aria-label': name(k) + ' change in percent',
+        min: -100,
+        max: 100,
+        step: 0.01,
+        value: rates[k] / 100,
+      });
+      deltas[k] = h('span');
+      ends[k] = h('span');
+    }
+    const table = grid(
+      ['Asset class', 'Base AUM', 'Change (%)', 'Impact', 'Scenario AUM'],
+      keys.map((k) => [
+        link(detail(k), name(k)),
+        bn(plan.amounts[k]),
+        inputs[k],
+        deltas[k],
+        ends[k],
+      ]),
+      [1, 2, 3, 4],
+      ['Total', bn(total(plan.amounts)), '', delta, end],
+    );
+    function update() {
+      for (const b of presetBar.children) b.setAttribute('aria-pressed', 'false');
+      try {
+        const changed = Object.fromEntries(
+          keys.map((k) => [
+            k,
+            inputs[k].validity.valid ? Math.round(inputs[k].valueAsNumber * 100) : NaN,
+          ]),
+        );
+        const result = project(plan.amounts, changed);
+        save(plan.events, changed);
+        rates = changed;
+        strip.classList.remove('incomplete');
+        chartArea.classList.remove('incomplete');
+        download.disabled = false;
+        for (const b of presetBar.children)
+          b.setAttribute(
+            'aria-pressed',
+            String(keys.every((k) => presets[b.textContent][k] === rates[k])),
+          );
+        const sorted = result.rows.toSorted((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+        const lead = sorted[0],
+          max = Math.abs(lead.delta);
+        const pct = result.start ? ((result.delta / result.start) * 100).toFixed(2) + '%' : '-';
+        strip.replaceChildren(
+          figures([
+            ['Starting AUM', usd(result.start), 'Planning estimate'],
+            ['Scenario AUM', usd(result.end), 'After changes'],
+            ['Total change', signed(result.delta), pct + ' of starting AUM'],
+            [
+              'Largest impact',
+              max ? name(lead.key) : '-',
+              max ? signed(lead.delta) : 'No movement',
+            ],
+          ]),
+        );
+        for (const r of result.rows) {
+          deltas[r.key].textContent = signed(r.delta);
+          ends[r.key].textContent = usd(r.end);
+        }
+        delta.textContent = signed(result.delta);
+        end.textContent = usd(result.end);
+        message.textContent =
+          'Estimated change · ' + signed(result.delta) + ' across six asset classes.';
+        chartArea.replaceChildren(
+          ...sorted.map((r) =>
+            div(
+              'impact-row',
+              link(detail(r.key), name(r.key)),
+              div(
+                'impact-axis',
+                h('i', {
+                  'aria-hidden': true,
+                  class: r.delta < 0 ? 'loss' : 'gain',
+                  style: 'width:' + (max ? (Math.abs(r.delta) * 50) / max : 0) + '%',
+                }),
+              ),
+              h('span', { class: 'num' }, signed(r.delta)),
+            ),
+          ),
+        );
+        if (max)
+          chartArea.append(
+            div(
+              'impact-row impact-scale',
+              div(''),
+              div(
+                'scale-labels',
+                h('span', {}, signed(-max)),
+                h('span', {}, '$0'),
+                h('span', {}, signed(max)),
+              ),
+            ),
+          );
+      } catch (e) {
+        download.disabled = true;
+        // Keep the input table in place while a partial number is being typed.
+        strip.classList.add('incomplete');
+        chartArea.classList.add('incomplete');
+        for (const el of [...Object.values(deltas), ...Object.values(ends), delta, end])
+          el.textContent = '-';
+        message.textContent = e.message;
+      }
+      fitTables();
+    }
+    for (const input of Object.values(inputs)) input.oninput = update;
+    for (const [label, values] of Object.entries(presets))
+      presetBar.append(
+        button(
+          label,
+          () => {
+            for (const k of keys) inputs[k].value = values[k] / 100;
+            update();
+          },
+          'quiet compact',
+        ),
+      );
+    update();
+    return [
+      ...head(
+        'AUM scenarios',
+        'scenarios',
+        'Illustrative changes to current estimates. No flows or changes to the position book.',
+        download,
+      ),
+      strip,
+      section(row(h2('Impact by asset class'), presetBar), chartArea),
+      section(
+        'Assumptions',
+        hint(
+          'Choose an example or enter percentage changes below. Each impact equals the class estimate times its assumed change.',
+        ),
+        table,
+        message,
+        actions(link('aum', 'Review starting amounts'), link('team-risk', 'Trading and risk')),
+      ),
+    ];
+  }
+  function close() {
+    const b = bridge(book),
+      open = book.blockers(),
+      report = book.report;
+    const stale = report?.state === 'Submitted' && report.revision !== book.revision;
+    const staleMessage = stale
+      ? hint('The financial book changed after submission. Return the report for reconciliation.')
+      : null;
+    const confirmed = book.checks.filter((c) => c.state === 'Confirmed').length;
+    const next =
+      report?.state === 'Released'
+        ? 'Open released report'
+        : report?.state === 'Submitted'
+          ? 'Sponsor review'
+          : 'Prepare report';
+    return [
+      ...head(
+        'Close status',
+        'close',
+        dayLabel(book.period) + ' · Synthetic positions · USD',
+        link('reporting', next),
+      ),
+      figures([
+        ['Current book', money(b.current), 'Approved contributions', exact(b.current)],
+        ['After review', money(b.projected), 'If all pending feeds pass', exact(b.projected)],
+        [
+          'Change',
+          signed(b.projected - b.current),
+          b.pending + (b.pending === 1 ? ' pending schedule' : ' pending schedules'),
+        ],
+        ['Target', money(b.target), 'Controller schedule'],
+        ['Projected gap', signed(b.projected - b.target), 'After review less target'],
+        ['Checks confirmed', confirmed + ' of ' + book.checks.length, 'Surveillance'],
+      ]),
+      section(
+        row(h2('Submission impact'), link('reviews', 'Review submissions')),
+        hint(
+          'The projection replaces each team’s current contribution with its pending schedule. Returned schedules and planning estimates are excluded.',
+        ),
+        grid(
+          ['Team', 'Current', 'Change', 'Projected', 'Target', 'Projected gap', 'Latest status'],
+          b.rows.map((r) => [
+            link('team-' + r.team.key + '/handoff', name(r.team.key)),
+            exact(r.current),
+            exact(r.change),
+            exact(r.projected),
+            exact(r.target),
+            exact(r.projected - r.target),
+            teamState(r.team),
+          ]),
+          [1, 2, 3, 4, 5],
+          [
+            'Total',
+            exact(b.current),
+            exact(b.projected - b.current),
+            exact(b.projected),
+            exact(b.target),
+            exact(b.projected - b.target),
+            '',
+          ],
+        ),
+      ),
+      div(
+        'split',
+        section(
+          'Outstanding items',
+          open.length
+            ? grid(
+                ['Review', 'Next step'],
+                open.map((o) => [link(o.target, o.label), o.detail]),
+                [],
+                null,
+                'short',
+              )
+            : hint('All six contributions reconcile and surveillance is complete.'),
+        ),
+        section(
+          'Report progress',
+          staleMessage,
+          info(
+            [
+              'Report',
+              report ? 'Version ' + report.version + ' · ' + report.state : 'In preparation',
+            ],
+            [
+              'Next review',
+              stale
+                ? 'Finance sponsor'
+                : open.length
+                  ? 'Investment teams and Finance'
+                  : report?.state === 'Released'
+                    ? 'Complete'
+                    : report?.state === 'Submitted'
+                      ? 'Finance sponsor'
+                      : 'Reporting',
+            ],
+            [
+              'Schedules reconciled',
+              book.teams.filter((t) => book.controlOK(t)).length + ' of ' + book.teams.length,
+            ],
+            [
+              'Open evidence reviews',
+              link(
+                'findings',
+                book.cases.filter((c) => c.state !== 'Accepted').length + ' independent items',
+              ),
+            ],
+          ),
+          actions(link('reporting', next), link('team-reporting', 'Fund reporting')),
+        ),
+      ),
+    ];
+  }
+  function view(key) {
+    if (key === 'aum') return aum();
+    if (key === 'scenarios') return scenarios();
+    if (key === 'assumptions') return assumptions();
+    if (key === 'close') return close();
+    if (key.startsWith('aum-') && keys.includes(key.slice(4))) return asset(key.slice(4));
+  }
+  return {
+    view,
+    tabs,
+    asset,
+    activity,
+    headline: () => link('aum', 'Planning estimate · ' + bn(total(plan.amounts)) + ' AUM'),
+    summary: () =>
+      section(
+        row(h2('Firm planning'), link('aum', 'Open firm AUM')),
+        hint(
+          'Illustrative firm AUM of ' +
+            bn(total(plan.amounts)) +
+            ' across six asset classes. The positions above belong to the separate close rehearsal.',
+        ),
+        actions(link('scenarios', 'Model a change'), link('close', 'Review submission impact')),
+      ),
+    reset: () => sessionStorage.removeItem(keyForPlan),
+  };
+}

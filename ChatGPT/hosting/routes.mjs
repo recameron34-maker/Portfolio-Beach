@@ -234,6 +234,12 @@ export function createHandler(publicFetch, files) {
         'text/javascript; charset=utf-8',
       );
     if (p === start + '/close.json') return json(files.close);
+    if (p === start + '/finance.js' || p === start + '/outlook.js')
+      return reply(
+        p.endsWith('/finance.js') ? files.finance : files.outlook,
+        200,
+        'text/javascript; charset=utf-8',
+      );
     if (p === start + '/portals.js')
       return reply(files.portals, 200, 'text/javascript; charset=utf-8');
     if (p === start + '/workflow.js' || p === start + '/workspace.js')
@@ -250,7 +256,10 @@ export function createHandler(publicFetch, files) {
           .replace('<header>', '<header><a href="/secret">Private Lab</a>')
           .replace('<script>', `<script nonce="${nonce}">`),
       );
-    if (p === start || p === start + '/') return reply(workspace());
+    if (p === start || p === start + '/')
+      return reply(
+        workspace().replace('</head>', () => '<style>' + files.financeStyles + '</style></head>'),
+      );
     if (p !== guide) return text('Lab page not found.', 404);
     const link = '<a href="/secret/pe-portal">PE data connection</a>';
     const book = files.book
