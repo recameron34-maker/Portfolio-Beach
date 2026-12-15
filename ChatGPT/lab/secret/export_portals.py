@@ -3,7 +3,6 @@ import base64
 import json
 from pathlib import Path
 
-import pilots
 import theme
 
 HERE = Path(__file__).resolve().parent
@@ -25,11 +24,9 @@ def export():
     css += (HOST / "ledger.txt").read_text() + (APP / "portal.css").read_text()
     license_file = next(iter(theme.FONTS.values())).with_name("LICENSE.txt")
     license_text = "\n".join(line.rstrip() for line in license_file.read_text().splitlines())
-    fixture = dict(
-        schedule=json.loads((HOST / "close.json").read_text()),
-        credit=pilots.credit_claims(), disclosures=pilots.DISCLOSURES,
-        trades=pilots.BOOK, custody=pilots.CUSTODY, breaks=pilots.trade_breaks(),
-    )
+    schedule = json.loads((HOST / "close.json").read_text())
+    pilots = schedule.pop("pilots")
+    fixture = dict(schedule=schedule, **pilots)
     data = json.dumps(fixture, ensure_ascii=False).replace("<", "\\u003c")
     script = (APP / "portal.txt").read_text().replace(
         "./workflow.js", inline(HOST / "workflow.txt", "text/javascript")

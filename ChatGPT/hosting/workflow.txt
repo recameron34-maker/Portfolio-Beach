@@ -1,11 +1,16 @@
 // A tab holds rehearsal decisions, never company rows. Replay derives the book from the fixed close pack.
 export const roles = {
   team: ['Taylor Reed', 'Team analyst'],
+  operations: ['Jordan Lin', 'Operations analyst'],
   sponsor: ['Ellis Petrova', 'Finance sponsor'],
   reporting: ['Sam Wei', 'Reporting'],
   cfo: ['Maya Bell', 'CFO'],
 };
 export const commands = {
+  propose: ['team', 'Submitted a team finding'],
+  investigate: ['operations', 'Submitted an operating finding'],
+  endorse: ['sponsor', 'Accepted a finding'],
+  sendback: ['sponsor', 'Returned a finding'],
   stage: ['team', 'Staged a position feed'],
   approve: ['sponsor', 'Approved a position feed'],
   return: ['sponsor', 'Returned a position feed'],
@@ -72,12 +77,89 @@ export function validateExtract(fixture, rows) {
   )
     throw Error('The sample does not reconcile to the September PE schedule.');
 }
+// Independent evidence reviews reference the sample, never a position feed.
+// The allowed answers and the source of each question are fixed by the rehearsal.
+function evidenceCases(pilots) {
+  if (!pilots) return [];
+  const tradeOptions = [
+    'Quantity mismatch',
+    'Price mismatch',
+    'Missing from book',
+    'Missing from custody',
+  ];
+  const reviews = Object.entries(pilots.breaks).map(([key, [expected]]) => ({
+    key,
+    portal: 'operations',
+    title: 'Trade ' + key,
+    question: 'Which break do the two records show?',
+    options: tradeOptions,
+    expected,
+  }));
+  reviews.push(
+    {
+      key: 'sponsor-letter',
+      portal: 'pe',
+      title: 'Juniper sponsor update',
+      role: 'team',
+      question: 'What changed in September?',
+      options: ['Financing terms only', 'Renewal timing and capital spending', 'No change'],
+      expected: 'Renewal timing and capital spending',
+    },
+    {
+      key: 'issuer-brief',
+      portal: 'bonds',
+      title: 'Issuer disclosure',
+      role: 'team',
+      question: 'Which material development is missing from the figures?',
+      options: ['A new buyback', 'An extended facility maturity', 'No additional development'],
+      expected: 'An extended facility maturity',
+    },
+    {
+      key: 'publication',
+      portal: 'legal',
+      title: 'Publication check',
+      question: 'How should the sample draft be handled?',
+      options: ['Approve distribution', 'Return for a release reference'],
+      expected: 'Return for a release reference',
+    },
+    {
+      key: 'mapping',
+      portal: 'data',
+      title: 'PE source mapping',
+      question: 'What can this sample validate?',
+      options: ['Live company access', 'Sample field mapping only'],
+      expected: 'Sample field mapping only',
+    },
+  );
+  return reviews.map((item) => ({ state: 'Open', role: 'operations', ...item }));
+}
+function recordEvidence(item, event) {
+  if (!item) throw Error('Unknown review record.');
+  if (['propose', 'investigate'].includes(event.action)) {
+    if (item.role !== event.role || !['Open', 'Returned'].includes(item.state))
+      throw Error('This review is unavailable.');
+    if (event.answer !== item.expected)
+      throw Error('This finding does not match the evidence. Review the source records.');
+    item.proposal = event;
+    item.state = 'Awaiting sponsor';
+    item.decision = null;
+  } else {
+    if (item.state !== 'Awaiting sponsor') throw Error('Submit a finding before deciding.');
+    if (event.action === 'sendback' && !reasons.includes(event.reason))
+      throw Error('Select a reason.');
+    item.decision = event;
+    item.state = event.action === 'endorse' ? 'Accepted' : 'Returned';
+  }
+}
+
 export function createClose(fixture, history = []) {
   const teams = fixture.teams.map((t) => ({
     ...t,
     roster: fixture.positions.filter((p) => p.asset_class === t.key),
     batches: [],
   }));
+  const cases = evidenceCases(fixture.pilots);
+  let revision = 0;
   const checks = fixture.checks.map((c) => ({ ...c, state: 'Awaiting review' }));
   const events = [],
     reports = [];
@@ -144,6 +226,14 @@ export function createClose(fixture, history = []) {
     const { action, role, key, reason } = event;
     if (!Object.hasOwn(commands, action) || commands[action][0] !== role)
       throw Error('Choose the assigned review role.');
+    if (['propose', 'investigate', 'endorse', 'sendback'].includes(action)) {
+      recordEvidence(
+        cases.find((item) => item.key === key),
+        event,
+      );
+      events.push(event);
+      return;
+    }
     const report = reports.at(-1);
     if (report?.state === 'Released') throw Error('This report has been released.');
     if (['return', 'revise', 'query'].includes(action) && !reasons.includes(reason))
@@ -172,16 +262,17 @@ export function createClose(fixture, history = []) {
         version: reports.length + 1,
         state: 'Submitted',
         submitted: event,
-        revision: events.length + 1,
+        revision: revision + 1,
         rows: positions(),
       });
     } else {
       if (report?.state !== 'Submitted') throw Error('Submit the report for review first.');
-      if (action === 'release' && (report.revision !== events.length || blockers().length))
+      if (action === 'release' && (report.revision !== revision || blockers().length))
         throw Error('Sources changed. Return the report for reconciliation.');
       report.state = action === 'release' ? 'Released' : 'Returned';
       report.decision = event;
     }
+    revision++;
     events.push(event);
   }
   for (const event of history) record(event);
@@ -189,6 +280,10 @@ export function createClose(fixture, history = []) {
     period: fixture.period,
     teams,
     checks,
+    cases,
+    get revision() {
+      return revision;
+    },
     events,
     reports,
     get report() {

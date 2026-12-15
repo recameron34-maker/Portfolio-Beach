@@ -90,3 +90,59 @@ test('the PE bridge requires the exact close schedule and period', () => {
     );
   }
 });
+
+test('trade evidence needs a correct finding and a separate sponsor decision', () => {
+  const book = createClose(fixture);
+  const propose = {
+    action: 'investigate',
+    role: 'operations',
+    key: 'LB-1042',
+    answer: 'Quantity mismatch',
+  };
+  const accept = { action: 'endorse', role: 'sponsor', key: propose.key };
+  for (const bad of [
+    accept,
+    { ...propose, role: 'cfo' },
+    { ...propose, role: 'team' },
+    { ...propose, key: 'LB-1041' },
+    { ...propose, answer: 'Price mismatch' },
+  ])
+    assert.throws(() => book.record(bad));
+  assert.equal(book.events.length, 0);
+  book.record(propose);
+  assert.throws(() => book.record(propose));
+  assert.throws(() => book.record({ ...accept, role: 'operations' }));
+  book.record({ ...accept, action: 'sendback', reason: 'Check the source' });
+  assert.throws(() => book.record(accept));
+  book.record(propose);
+  book.record(accept);
+  assert.throws(() => book.record(accept));
+  const replay = createClose(fixture, book.events);
+  assert.equal(replay.cases.find((c) => c.key === propose.key).state, 'Accepted');
+  assert.deepEqual(replay.totals(), [6, 37500000, 37000000]);
+  assert.deepEqual(replay.blockers(), createClose(fixture).blockers());
+});
+test('evidence decisions remain separate from financial releases and submitted versions', () => {
+  const book = createClose(fixture);
+  stage(book);
+  approve(book);
+  for (const check of fixture.checks)
+    book.record({ action: 'confirm', key: check.id, role: 'team', answer: Number(check.value) });
+  book.record({ action: 'submit', role: 'reporting' });
+  for (const item of book.cases) {
+    const proposal = {
+      action: item.role === 'team' ? 'propose' : 'investigate',
+      role: item.role,
+      key: item.key,
+      answer: item.expected,
+    };
+    assert.throws(() => book.record({ ...proposal, answer: 'unverified' }));
+    book.record(proposal);
+    book.record({ action: 'endorse', key: item.key, role: 'sponsor' });
+  }
+  assert.equal(book.cases.length, 8);
+  book.record({ action: 'release', role: 'sponsor' });
+  assert.deepEqual(book.totals(), [9, 63500000, 65800000]);
+  assert.equal(csv(book).trim().split('\n').length, 10);
+  assert.equal(createClose(fixture, book.events).report.state, 'Released');
+});

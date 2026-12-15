@@ -1,3 +1,4 @@
+import { teamPortals } from '/secret/portals.js';
 import {
   openDesk,
   roles,
@@ -102,6 +103,11 @@ function grid(cols, rows, numeric = [], footer, cls = '') {
   );
 }
 function fit(box) {
+  if (box.classList.contains('tabs')) {
+    box.classList.toggle('left', box.scrollLeft > 1);
+    box.classList.toggle('right', box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+    return;
+  }
   const wide = box.scrollWidth > box.clientWidth + 1;
   box.classList.toggle('overflow', wide);
   box.classList.toggle('more', wide && box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
@@ -111,7 +117,7 @@ function fit(box) {
 const observer = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target)));
 function fitTables() {
   observer.disconnect();
-  for (const box of all('.scroll')) {
+  for (const box of all('.scroll,.tabs')) {
     observer.observe(box);
     box.onscroll = () => fit(box);
     fit(box);
@@ -122,7 +128,7 @@ function drawer(open) {
   $('#menu').setAttribute('aria-expanded', open);
   $('.shade').hidden = !open;
   $('.app').inert = open;
-  if (open) $('.rail a').focus();
+  if (open) ($('.rail a[aria-current]') ?? $('.rail a')).focus();
   else $('#menu').focus({ preventScroll: true });
 }
 $('#menu').onclick = () => drawer(true);
@@ -133,13 +139,16 @@ $('.rail').onclick = (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('.shade').hidden) drawer(false);
 });
-matchMedia('(max-width:759px)').addEventListener('change', () => drawer(false));
+matchMedia('(max-width:759px)').addEventListener('change', () => {
+  if (!$('.shade').hidden) drawer(false);
+});
 $('.skip').onclick = (e) => {
   e.preventDefault();
   main.focus();
 };
 const connector = location.pathname === '/secret/pe-portal';
-let desk,
+let portals,
+  desk,
   book,
   day,
   refreshStage,
@@ -249,7 +258,8 @@ const version = (t) =>
   book.approved(t) ? 'Version ' + book.approved(t).version : included(t) ? 'Close pack' : '-';
 function teamState(t) {
   if (book.pending(t)) return status('In review', 'watch');
-  if (!included(t)) return status(t.batches.length ? 'Returned' : 'Awaiting data', 'watch');
+  if (t.batches.at(-1)?.state === 'Returned') return status('Returned', 'watch');
+  if (!included(t)) return status('Awaiting data', 'watch');
   if (!book.controlOK(t)) return status('Variance', 'bad');
   return status(book.approved(t) ? 'Approved' : 'Reconciled', 'good');
 }
@@ -403,6 +413,7 @@ function home() {
     summary(),
     div('split', breakdown(), attention()),
     section(row(h2('Team contributions'), link('teams', 'Open team portals')), teamGrid()),
+    portals.companyReviews(),
     risks.length > 0 &&
       section(row(h2('Confirmed findings'), link('checks', 'Open surveillance')), caseGrid(risks)),
   ];
@@ -422,7 +433,7 @@ function teams() {
       : !included(t)
         ? a('/secret/pe-portal', 'Read PE holdings')
         : !book.controlOK(t)
-          ? link('team-' + t.key, 'Resolve variance')
+          ? link('team-' + t.key + '/handoff', 'Resolve variance')
           : cases.length
             ? link('check-' + cases[0].id, cases[0].title)
             : status('Complete', 'good');
@@ -460,6 +471,7 @@ function teams() {
         ['Total', '', exact(plan), exact(current), exact(current - plan), ''],
       ),
     ),
+    portals.directory(),
     section(
       'Onboarding',
       hint(
@@ -660,7 +672,7 @@ function intake(t) {
   if (book.pending(t))
     return section(
       'Submission',
-      hint('A replacement is awaiting a sponsor decision.'),
+      hint('The submission is awaiting a sponsor decision.'),
       actions(link('reviews', 'Review submission')),
     );
   const last = t.batches.at(-1);
@@ -729,27 +741,6 @@ function intake(t) {
     ),
     as('team', form),
   );
-}
-function portal(t) {
-  const rows = book.contributed(t),
-    [count, cost, value] = totals(rows);
-  const cases = book.checks.filter((c) => t.roster.some((p) => p.id === c.id));
-  return [
-    trail(link('teams', 'Team portals')),
-    ...heading(t.team, t.label + ' · ' + day, teamState(t)),
-    figures([
-      ['Positions', count || '-', 'In the book'],
-      ['Cost', count ? money(cost) : '-', 'In the book'],
-      ['Fair value', count ? money(value) : '-', 'In the book'],
-      ['Expected fair value', money(t.control[2]), 'Controller schedule'],
-    ]),
-    !count && intake(t),
-    count > 0 && section('Contributed positions', holdings(rows, true)),
-    cases.length > 0 && section('Surveillance', caseGrid(cases)),
-    count > 0 && intake(t),
-    section('Controller reconciliation', reconcile(t, rows)),
-    t.batches.length > 0 && section('Submissions', pastBatches([t])),
-  ];
 }
 function pastBatches(teams) {
   const rows = teams
@@ -876,6 +867,14 @@ function checks() {
 }
 function checkDetail(c) {
   const p = book.positions().find((p) => p.id === c.id);
+  return [
+    trail(link('checks', 'Surveillance'), ' / ', teamLink(owner(p))),
+    ...heading(c.title, p.name + ' · ' + day, checkState(c)),
+    ...checkSections(c, true),
+  ];
+}
+function checkSections(c, standalone = false) {
+  const p = book.positions().find((row) => row.id === c.id);
   const answer = el('input', { type: 'number', id: 'answer', required: true, step: 'any' });
   const form = el(
     'form',
@@ -890,9 +889,7 @@ function checkDetail(c) {
   );
   const numeric = c.columns.flatMap((_, i) => (typeof c.rows[0][i] === 'number' ? [i] : []));
   return [
-    trail(link('checks', 'Surveillance'), ' / ', teamLink(owner(p))),
-    ...heading(c.title, p.name + ' · ' + day, checkState(c)),
-    section('Review rule', hint(c.rule)),
+    section(standalone ? 'Review rule' : row(h2(c.title), checkState(c)), hint(c.rule)),
     section(
       'Evidence',
       hint(c.source),
@@ -962,7 +959,7 @@ function reporting() {
       ),
     );
   } else if (report?.state === 'Submitted') {
-    const stale = report.revision !== book.events.length;
+    const stale = report.revision !== book.revision;
     controls = section(
       'Sponsor decision',
       hint(
@@ -1050,8 +1047,13 @@ function activity() {
                 commands[e.action][1],
                 stamp(e),
                 roles[e.role][0],
-                getTeam(e.key)?.team ?? getCheck(e.key)?.title ?? 'Quarter-end report',
-                e.reason ?? (e.action === 'confirm' ? answerText(getCheck(e.key)) : '-'),
+                portals.eventSubject(e.key) ??
+                  getTeam(e.key)?.team ??
+                  getCheck(e.key)?.title ??
+                  'Quarter-end report',
+                e.reason ??
+                  (typeof e.answer === 'string' ? e.answer : null) ??
+                  (e.action === 'confirm' ? answerText(getCheck(e.key)) : '-'),
               ]),
           )
         : hint('No decisions recorded yet. Start with the PE data connection.'),
@@ -1081,11 +1083,21 @@ function render() {
     location.replace('/secret/walkthrough' + location.hash);
     return;
   }
-  const pages = { home, teams, positions, reviews, checks, reporting, history: activity };
+  const pages = {
+    home,
+    teams,
+    findings: portals.queue,
+    positions,
+    reviews,
+    checks,
+    reporting,
+    history: activity,
+  };
   if (Object.hasOwn(pages, active)) view = pages[active](new URLSearchParams(params));
-  else if (key.startsWith('team-') && getTeam(key.slice(5))) {
-    active = 'teams';
-    view = portal(getTeam(key.slice(5)));
+  else if (key.startsWith('team-')) {
+    const [id, tab, record] = key.slice(5).split('/');
+    active = 'team-' + id;
+    view = portals.view(id, tab, record);
   } else if (key.startsWith('holding-')) {
     const p = book.positions().find((p) => p.id === key.slice(8));
     if (p) {
@@ -1101,10 +1113,15 @@ function render() {
     view = home();
   }
   highlight(active);
-  main.replaceChildren(...view.filter((x) => x !== false && x != null));
+  main.classList.toggle('portal', active.startsWith('team-'));
+  main.replaceChildren(...view.flat(Infinity).filter((x) => x !== false && x != null));
   main.classList.add('arrive');
   setTimeout(() => main.classList.remove('arrive'), 550);
   notice = '';
+  const tab = $('.tabs a[aria-current]');
+  if (tab)
+    tab.parentElement.scrollLeft =
+      tab.offsetLeft - (tab.parentElement.clientWidth - tab.clientWidth) / 2;
   fitTables();
   window.scrollTo(0, 0);
   main.focus({ preventScroll: true });
@@ -1113,6 +1130,40 @@ try {
   desk = await openDesk();
   book = desk.ledger;
   day = dayLabel(book.period);
+  portals = teamPortals(desk, {
+    el,
+    div,
+    link,
+    a,
+    h2,
+    row,
+    section,
+    small,
+    trail,
+    heading,
+    actions,
+    status,
+    hint,
+    figures,
+    info,
+    grid,
+    button,
+    as,
+    change,
+    reasonForm,
+    choice,
+    field,
+    teamState,
+    checkState,
+    checkSections,
+    answerText,
+    fitTables,
+    intake,
+    reconcile,
+    pastBatches,
+    stamp,
+    sourceName,
+  });
   identity();
   $('.bar form').onsubmit = () => {
     desk.reset();

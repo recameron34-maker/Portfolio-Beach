@@ -32,11 +32,11 @@ Investment teams open on **Overview**, then **Positions**, a specialist tab, **S
 | Compliance and legal | Policy checks | Publication owner |
 | Engineering and data | Feed checks | Data owner and source team |
 
-## What to carry into the hosted Lab
+## Hosted workflow
 
-Use the existing quarter-end workflow for position ownership and approval. Preserve the period, vehicle, position ID, source reference and approved version on every drill-down. A replacement schedule supersedes the previous version for that team and period. An operating review references that version. It contributes no additional fair value.
+Open [the protected team directory](https://cameroncastle.com/secret#teams) to run the working handoffs. The hosted Lab tracks the most recent team schedule separately from the approved value in the CFO book. Follow a position to its valuation, vehicle and source. Review sponsor updates, issuer disclosures or trade breaks in the [review queue](https://cameroncastle.com/secret#findings). The [hosted guide](../../../hosting/README.md) explains how to use the five mock roles.
 
-Start with the PE handoff, issuer brief and trade reconciliation. These cover a schedule, a source comparison and a review that crosses teams. Confirm the actual reporting hierarchy, record permissions and release responsibilities before connecting employer systems. The six asset classes and five operating teams are a proposed grouping.
+The six asset classes and five operating groups are illustrative. The hosted Lab uses one simulated Finance sponsor for evidence decisions. The table above shows potential specialist reviewers. Confirm the actual reporting hierarchy, record permissions and release responsibilities before connecting employer systems.
 
 ## Rebuild
 

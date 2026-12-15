@@ -10,6 +10,8 @@ import protocol from './protocol.txt';
 import close from './close.json';
 import workspaceScript from './workspace.txt';
 import workflow from './workflow.txt';
+import portals from './portals.txt';
+import portalStyles from './portal-styles.txt';
 import styles from './ledger.txt';
 import stamp from './stamp.txt';
 import lake from './lake.txt';
@@ -21,7 +23,9 @@ export default {
     close,
     workflow,
     workspaceScript,
-    styles,
+    styles: styles + portalStyles,
+    portals,
+    comparison: brand.colors.chartSeries[1],
     lake,
     stamp,
     series: brand.colors.chartSeries[0],

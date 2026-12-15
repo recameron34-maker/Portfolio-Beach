@@ -4,6 +4,7 @@ import unittest
 from decimal import Decimal
 
 from export_close import HERE, close_fixture
+from pilots import EXPECTED_BREAKS
 
 
 class HostedSampleTest(unittest.TestCase):
@@ -17,3 +18,10 @@ class HostedSampleTest(unittest.TestCase):
         self.assertTrue(all(check["id"] in ids for check in snapshot["checks"]))
         for check in snapshot["checks"]:
             self.assertTrue(Decimal(check["value"]).is_finite())
+
+    def test_hosted_trade_findings_match_the_independent_key(self):
+        pilots = close_fixture()["pilots"]
+        self.assertEqual(pilots["breaks"], EXPECTED_BREAKS)
+        all_trades = pilots["trades"].keys() | pilots["custody"].keys()
+        self.assertEqual(all_trades - pilots["breaks"].keys(), {"LB-1041"})
+        self.assertEqual(pilots["trades"]["LB-1041"], pilots["custody"]["LB-1041"])

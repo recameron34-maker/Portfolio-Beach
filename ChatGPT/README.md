@@ -1,8 +1,14 @@
 # Portfolio Beach Lab
 
-The Lab models a company-wide portal in which investment teams own their workspaces and contribute approved positions to one CFO book. Team names, reporting classes and September 2026 balances are illustrative. Open the [hosted Lab](https://cameroncastle.com/secret) with your owner code. You can switch between the analyst, sponsor, reporting and CFO roles in a single tab. For separate participant sessions, use the local Lab’s invitation flow below.
+The Lab models a company-wide portal in which investment teams own their workspaces and contribute approved positions to one CFO book. Team names, reporting classes and September 2026 balances are illustrative. Open the [hosted Lab](https://cameroncastle.com/secret) with your owner code. You can switch between Team analyst, Operations analyst, Finance sponsor, Reporting and CFO in a single tab. For separate participant sessions, use the local Lab’s invitation flow below.
 
-**Team portal design preview** · [Interactive layout](previews/Team-portals.html) · [Portal directory](previews/Portal-directory.png) · [Design notes](lab/secret/portals/README.md)
+**Hosted team portals** · [All teams](https://cameroncastle.com/secret#teams) · [Private equity](https://cameroncastle.com/secret#team-pe) · [Investment operations](https://cameroncastle.com/secret#team-operations) · [Review queue](https://cameroncastle.com/secret#findings)
+
+The six investment portals share a handoff to Finance. Each approved schedule replaces that team’s previous contribution. Five operating portals track evidence and exceptions. Compare a custody file with the trade book, submit a finding and switch to Finance sponsor to review it. These decisions leave the position totals unchanged.
+
+[Private equity](previews/Team-PE.png) · [Private equity on mobile](previews/Team-PE-phone.png) · [Private credit](previews/Team-credit.png) · [Investment operations](previews/Team-operations.png) · [Sponsor queue](previews/Team-queue.png)
+
+**Offline design preview** · [Interactive layout](previews/Team-portals.html) · [Portal directory](previews/Portal-directory.png) · [Design notes](lab/secret/portals/README.md)
 
 Download the interactive layout and open it in a browser to explore six investment teams, five operating teams and their shared CFO book. The layout is an offline proposal. Use the PE scenario selector to see how a sponsor decision affects the book.
 

@@ -172,6 +172,8 @@ async function check(configured) {
       });
     };
     const link = (name) => page.getByRole('link', { name, exact: true }).first().click();
+    const mainLink = (name) =>
+      page.locator('main').getByRole('link', { name, exact: true }).first().click();
     const button = (name) => page.getByRole('button', { name, exact: true }).first().click();
     const title = (name) => page.getByRole('heading', { level: 1, name, exact: true }).waitFor();
     const screenFits = async () =>
@@ -182,15 +184,120 @@ async function check(configured) {
       );
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.clock.setFixedTime(new Date('2026-09-30T06:08:00Z'));
-    await page.goto(origin + (configured ? path : '/secret'));
+    await page.goto(origin + (configured ? path : '/secret#team-pe'));
     await page.locator('#postcard svg').waitFor();
     if (!configured) await capture('Sign-in');
     await page.clock.setFixedTime(new Date());
     await page.locator('#code').fill(code);
     await button('Open Lab');
     if (!configured) {
+      await title('Private equity');
+      await link('CFO book');
       await title('CFO book');
       await capture('Team-index');
+      for (const width of [320, 390, 768, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        const report = await page.evaluate(async () => {
+          const w = globalThis,
+            d = w.document;
+          const visited = new Set(),
+            warnings = [];
+          async function go(anchor) {
+            if (w.location.hash !== anchor.hash)
+              await new Promise((resolve) => {
+                w.addEventListener('hashchange', resolve, { once: true });
+                w.location.hash = anchor.hash;
+              });
+            const main = d.querySelector('main.portal');
+            visited.add(anchor.hash);
+            if (
+              d.documentElement.scrollWidth > w.innerWidth ||
+              !main?.querySelector('h1') ||
+              main.querySelector('.tabs a[aria-current]')?.hash !== anchor.hash ||
+              /undefined|\[object /.test(main.innerText)
+            )
+              warnings.push(anchor.hash);
+          }
+          for (const a of d.querySelectorAll('#portal-navigation a')) {
+            await go(a);
+            for (const t of [...d.querySelectorAll('.tabs a')].slice(1)) await go(t);
+          }
+          return { count: visited.size, warnings };
+        });
+        assert.deepEqual(
+          report,
+          { count: 50, warnings: [] },
+          'Portal sections at ' + width + 'px ' + JSON.stringify(report),
+        );
+      }
+      await link('CFO book');
+      await title('CFO book');
+      const portalLink = async (id) => {
+        await page.locator('.rail [data-route="team-' + id + '"]').click();
+        await page.locator('.portal .tabs').waitFor();
+      };
+      const chooseRole = (role) => page.locator('.wide .role').selectOption(role);
+      await portalLink('pe');
+      await title('Private equity');
+      await capture('Team-PE');
+      await mainLink('Sponsor updates');
+      await page
+        .locator('#finding-sponsor-letter')
+        .selectOption('Renewal timing and capital spending');
+      await button('Submit finding');
+      await page.getByText('Awaiting sponsor', { exact: true }).waitFor();
+      await portalLink('bonds');
+      await title('Public credit');
+      await mainLink('Issuer brief');
+      await page.locator('#finding-issuer-brief').selectOption('An extended facility maturity');
+      await button('Submit finding');
+      await portalLink('operations');
+      await title('Investment operations');
+      await capture('Team-operations');
+      await mainLink('LB-1042');
+      await button('Switch to Operations analyst');
+      await page.locator('#finding-LB-1042').selectOption('Price mismatch');
+      await button('Submit finding');
+      await page.getByText(/does not match the evidence/).waitFor();
+      await page.locator('#finding-LB-1042').selectOption('Quantity mismatch');
+      await button('Submit finding');
+      await button('Switch to Finance sponsor');
+      await page.locator('summary').filter({ hasText: 'Return finding' }).click();
+      await button('Return finding');
+      await button('Switch to Operations analyst');
+      await page.locator('#finding-LB-1042').selectOption('Quantity mismatch');
+      await button('Submit finding');
+      await link('Review queue');
+      await title('Review queue');
+      await page.locator('#queue-filter').selectOption('Awaiting sponsor');
+      assert.equal(await page.locator('main tbody tr').count(), 3);
+      await capture('Team-queue');
+      await mainLink('Trade LB-1042');
+      await button('Switch to Finance sponsor');
+      await button('Accept finding');
+      await page.reload();
+      await page.getByText('Accepted', { exact: true }).first().waitFor();
+      await link('CFO book');
+      await title('CFO book');
+      assert.equal(await page.locator('main .figures dd').filter({ hasText: '$37.0M' }).count(), 1);
+      await chooseRole('team');
+      await portalLink('private-credit');
+      await title('Private credit');
+      await capture('Team-credit');
+      await mainLink('Covenants');
+      await page.locator('#answer').waitFor();
+      await portalLink('data');
+      await mainLink('Feed checks');
+      await button('Switch to Operations analyst');
+      await page.locator('#finding-mapping').selectOption('Sample field mapping only');
+      await button('Submit finding');
+      await portalLink('legal');
+      await mainLink('Policy checks');
+      await page.locator('#finding-publication').selectOption('Return for a release reference');
+      await button('Submit finding');
+      await chooseRole('team');
+      await link('CFO book');
+      await title('CFO book');
       await button('Vehicle');
       await button('Show table');
       await link('Harbor income');
@@ -204,9 +311,15 @@ async function check(configured) {
       await title('Team portals');
       await page.setViewportSize({ width: 390, height: 844 });
       await screenFits();
-      await link('Private equity');
+      await page
+        .locator('main')
+        .getByRole('link', { name: 'Private equity', exact: true })
+        .first()
+        .evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await mainLink('Private equity');
       await title('Private equity');
       await screenFits();
+      await capture('Team-PE-phone');
       await button('Open navigation');
       await link('CFO book');
       await title('CFO book');
@@ -222,7 +335,12 @@ async function check(configured) {
       assert.equal(await page.locator('#stage').inputValue(), '2');
       await link('Private Lab');
       await title('CFO book');
-      await link('Private equity');
+      await page
+        .locator('main')
+        .getByRole('link', { name: 'Private equity', exact: true })
+        .first()
+        .evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await mainLink('Private equity');
       await title('Private equity');
       await link('PE data connection');
     }
@@ -316,6 +434,7 @@ async function check(configured) {
       await button('Submit report');
       await link('Team portals');
       await link('Public credit research');
+      await mainLink('Finance handoff');
       await button('Switch to Team analyst');
       await button('Stage for review');
       await button('Switch to Finance sponsor');

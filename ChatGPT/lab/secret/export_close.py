@@ -3,6 +3,7 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
+import pilots
 from feeds import TEAMS
 from portfolio import AS_OF, BASE_BOOK, CLASSES, map_extract
 from quarter import CONTROL
@@ -22,7 +23,11 @@ def close_fixture():
             raise ValueError(f"Check the controller schedule for {key}.")
         teams.append(dict(key=key, team=name, label=CLASSES[key], control=CONTROL[key]))
     checks = [dict(id=key, **case, **asdict(calculate(key))) for key, case in CASES.items()]
-    return dict(period=AS_OF, positions=positions, teams=teams, checks=checks)
+    samples = dict(
+        credit=pilots.credit_claims(), disclosures=pilots.DISCLOSURES,
+        trades=pilots.BOOK, custody=pilots.CUSTODY, breaks=pilots.trade_breaks(),
+    )
+    return dict(period=AS_OF, positions=positions, teams=teams, checks=checks, pilots=samples)
 
 
 if __name__ == "__main__":
