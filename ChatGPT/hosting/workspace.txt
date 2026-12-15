@@ -148,6 +148,7 @@ $('.skip').onclick = (e) => {
 };
 const connector = location.pathname === '/secret/pe-portal';
 let portals,
+  finance,
   desk,
   book,
   day,
@@ -408,11 +409,13 @@ function home() {
     ...heading(
       'CFO book',
       'As of ' + day + '. Figures cover the positions contributed by each team, in USD.',
-      link('reporting', 'Quarter-end report'),
+      actions(finance.headline(), link('reporting', 'Quarter-end report')),
     ),
+    finance.tabs('home'),
     summary(),
     div('split', breakdown(), attention()),
     section(row(h2('Team contributions'), link('teams', 'Open team portals')), teamGrid()),
+    finance.summary(),
     portals.companyReviews(),
     risks.length > 0 &&
       section(row(h2('Confirmed findings'), link('checks', 'Open surveillance')), caseGrid(risks)),
@@ -1058,15 +1061,17 @@ function activity() {
           )
         : hint('No decisions recorded yet. Start with the PE data connection.'),
     ),
+    finance.activity(),
     el(
       'details',
       {},
       el('summary', {}, 'Restart rehearsal'),
       hint(
-        'Clear this tab’s submissions, decisions and reports and restore the original September schedule.',
+        'Clear this tab’s planning estimates, submissions, decisions and reports and restore the original September schedule.',
       ),
       actions(
         button('Clear and restart', () => {
+          finance.reset();
           desk.reset();
           history.replaceState(null, '', '/secret');
           location.reload();
@@ -1109,11 +1114,16 @@ function render() {
     view = checkDetail(getCheck(key.slice(6)));
   }
   if (!view) {
+    view = finance.view(key);
+    if (view) active = 'home';
+  }
+  if (!view) {
     active = 'home';
     view = home();
   }
   highlight(active);
   main.classList.toggle('portal', active.startsWith('team-'));
+  main.classList.toggle('finance', active === 'home' || key.endsWith('/outlook'));
   main.replaceChildren(...view.flat(Infinity).filter((x) => x !== false && x != null));
   main.classList.add('arrive');
   setTimeout(() => main.classList.remove('arrive'), 550);
@@ -1130,7 +1140,9 @@ try {
   desk = await openDesk();
   book = desk.ledger;
   day = dayLabel(book.period);
-  portals = teamPortals(desk, {
+  const ui = {
+    render,
+    problem,
     el,
     div,
     link,
@@ -1163,10 +1175,17 @@ try {
     pastBatches,
     stamp,
     sourceName,
-  });
+  };
+  if (!connector) {
+    const { financeDesk } = await import('/secret/finance.js');
+    finance = financeDesk(desk, ui);
+    ui.finance = finance;
+  }
+  portals = teamPortals(desk, ui);
   identity();
   $('.bar form').onsubmit = () => {
     desk.reset();
+    sessionStorage.removeItem('pb-lab-outlook-v1');
     sessionStorage.removeItem('pb-pe-pkce-v1');
   };
   window.addEventListener('pageshow', (e) => {

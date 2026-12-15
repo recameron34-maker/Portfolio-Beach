@@ -10,6 +10,9 @@ import protocol from './protocol.txt';
 import close from './close.json';
 import workspaceScript from './workspace.txt';
 import workflow from './workflow.txt';
+import finance from './finance.txt';
+import outlook from './outlook.txt';
+import financeStyles from './finance-styles.txt';
 import portals from './portals.txt';
 import portalStyles from './portal-styles.txt';
 import styles from './ledger.txt';
@@ -25,6 +28,9 @@ export default {
     workspaceScript,
     styles: styles + portalStyles,
     portals,
+    finance,
+    outlook,
+    financeStyles,
     comparison: brand.colors.chartSeries[1],
     lake,
     stamp,

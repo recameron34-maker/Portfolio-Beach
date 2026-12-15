@@ -142,7 +142,10 @@ export function teamPortals(desk, ui) {
   function header(id, tab, options, extra) {
     const investment = Object.hasOwn(units, id),
       [name, owner] = investment ? units[id] : services[id];
-    const meta = div('context', investment && [phase(team(id)), ' · '], date, ' · ', owner);
+    const meta =
+      tab === 'outlook'
+        ? div('context', 'Illustrative AUM · ', date, ' · ', owner)
+        : div('context', investment && [phase(team(id)), ' · '], date, ' · ', owner);
     return [
       trail(
         globalLink('teams', 'Team portals'),
@@ -690,6 +693,7 @@ export function teamPortals(desk, ui) {
       ['focus', units[id][2]],
       ['sources', 'Sources'],
       ['handoff', 'Finance handoff'],
+      ...(id === 'pe' ? [] : [['outlook', 'AUM outlook']]),
     ];
     if (!options.some(([k]) => k === tab)) tab = 'summary';
     const primary =
@@ -701,7 +705,8 @@ export function teamPortals(desk, ui) {
           );
     const top = header(id, tab, options, tab === 'summary' && primary);
     let body;
-    if (tab === 'positions') body = positions(t, key);
+    if (tab === 'outlook') body = ui.finance.asset(id, true);
+    else if (tab === 'positions') body = positions(t, key);
     else if (tab === 'sources') body = sourcePage(t, key);
     else if (tab === 'handoff') {
       const next = book.pending(t) ? book.preview(t) : null;
@@ -997,7 +1002,13 @@ export function teamPortals(desk, ui) {
           ],
           ['Open breaks', pending.length, 'Pending acceptance'],
         ]),
-      section(row(heading(task), cases.length === 1 && caseTag(cases[0])), paragraph(desc), body),
+      section(
+        row(heading(task), cases.length === 1 && caseTag(cases[0])),
+        paragraph(desc),
+        body,
+        risk && actions(globalLink('scenarios', 'Model AUM changes')),
+        reporting && actions(globalLink('close', 'Review submission impact')),
+      ),
       split(
         section(
           'Review route',

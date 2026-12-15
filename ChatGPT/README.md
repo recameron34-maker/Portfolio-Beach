@@ -2,6 +2,12 @@
 
 The Lab models a company-wide portal in which investment teams own their workspaces and contribute approved positions to one CFO book. Team names, reporting classes and September 2026 balances are illustrative. Open the [hosted Lab](https://cameroncastle.com/secret) with your owner code. You can switch between Team analyst, Operations analyst, Finance sponsor, Reporting and CFO in a single tab. For separate participant sessions, use the local Lab’s invitation flow below.
 
+**CFO workspace** · [Firm AUM](https://cameroncastle.com/secret#aum) · [Edit assumptions](https://cameroncastle.com/secret#assumptions) · [Scenarios](https://cameroncastle.com/secret#scenarios) · [Close status](https://cameroncastle.com/secret#close)
+
+Explore a $101.8B illustrative planning mix across six asset classes. The model uses rounded public chart estimates and an assumed $1B asset-based lending allocation within private and structured credit. Submit an estimate from [Public credit](https://cameroncastle.com/secret#team-bonds/outlook), switch to CFO and review the effect on the firm total. Scenario changes and planning approvals stay separate from the quarter-end book.
+
+[Desktop](previews/CFO-AUM.png) · [Phone](previews/CFO-AUM-phone.png) · [Allocation method](previews/CFO-assumptions.png) · [CFO review](previews/CFO-decision.png) · [Scenario example](previews/CFO-scenarios.png) · [Close status](previews/CFO-close.png)
+
 **Hosted team portals** · [All teams](https://cameroncastle.com/secret#teams) · [Private equity](https://cameroncastle.com/secret#team-pe) · [Investment operations](https://cameroncastle.com/secret#team-operations) · [Review queue](https://cameroncastle.com/secret#findings)
 
 The six investment portals share a handoff to Finance. Each approved schedule replaces that team’s previous contribution. Five operating portals track evidence and exceptions. Compare a custody file with the trade book, submit a finding and switch to Finance sponsor to review it. These decisions leave the position totals unchanged.
