@@ -2,6 +2,10 @@
 
 The Lab models a company-wide portal in which investment teams own their workspaces and contribute approved positions to one CFO book. Team names, reporting classes and September 2026 balances are illustrative. Open the [hosted Lab](https://cameroncastle.com/secret) with your owner code. You can switch between the analyst, sponsor, reporting and CFO roles in a single tab. For separate participant sessions, use the local Lab’s invitation flow below.
 
+**Team portal design preview** · [Interactive layout](previews/Team-portals.html) · [Portal directory](previews/Portal-directory.png) · [Design notes](lab/secret/portals/README.md)
+
+Download the interactive layout and open it in a browser to explore six investment teams, five operating teams and their shared CFO book. The layout is an offline proposal. Use the PE scenario selector to see how a sponsor decision affects the book.
+
 Start in [PE data connection](https://cameroncastle.com/secret/pe-portal). Run a sample read, stage the three holdings, then switch to Finance sponsor to see the impact on the CFO totals before approving. The [hosted guide](hosting/README.md) covers the full quarter end and the prerequisites for read-only access to Dataverse.
 
 ![Interactive CFO book after the PE schedule is approved](previews/CFO-book.png)
