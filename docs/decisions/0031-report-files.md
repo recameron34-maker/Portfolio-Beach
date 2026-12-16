@@ -307,6 +307,12 @@ The review of merged work (issue 67) found places where the wall around a packag
 - Set aside: an "out of date" mark on the register's list (the brief's suggestion). The refusals cover every place the figure could reach a client; the mark needs a new field in the contract and is left for a later run (noted in the session log). Set aside as well: a database check that the as-of date is before the current date. The database's own clock is not the product's clock (the tests and the static preview run on a fixed clock in 2025), so the check would refuse every proposal of the fixed clock; the API and the preview hold it.
 - The static preview: counts the rule again over the book of the session in the same four places, and refuses a release as the API does. The hand-built test register's statistic now holds the figure the rule gives over the hand-built book (5, not 2), as its own comment says it is recorded.
 
+## Amended: D14 and the figure fit of a document, what the template lint holds a package's file and a document to (2026-12-16)
+
+- What was found (findings 9 and 22 of the review of merged work, issue 67): nothing required a template of a package to print `lock.contentHash` and `lock.approvedOn`, the only cells in which a kept file and its review copy differ, so a template without them would make a review copy with the kept file's hash; and the figure-fit rule of a document (Helvetica at 9 points, Arial's metrics) holds only for a font no wider than Arial, while the lint took any font.
+- Decided: `lintTemplates` refuses a template of a package that prints either lock token other than exactly once, and a document whose font is not one of Calibri, Arial and Helvetica, naming the template. The list widens only together with a measure for the new font. Every template version in config passes; a test holds each package template version to its lock.
+- Set aside: looping `review.test.ts` over every template version (the brief's second step for finding 9). The lint now refuses at load any version that drops a lock cell, which is what that loop would catch; left for review.
+
 ## SEC IDs affected
 
 SEC-2.1, SEC-2.2, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.5, SEC-5.6, SEC-8.3, SEC-8.6, SEC-9.1, SEC-9.3, SEC-9.5, SEC-9.6, SEC-10.3, SEC-10.5, SEC-11.1, SEC-11.4, SEC-16.2. The specification's section 4.11 says how each is met.
