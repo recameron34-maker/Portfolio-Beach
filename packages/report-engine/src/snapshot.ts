@@ -130,6 +130,32 @@ const text = (value: Decimal): string => toDecimalString(value) ?? '0';
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
+ * The release a package of a quarter ties to (docs/08 section 7, QA-TIE-01), among the packages
+ * released to its client on its basis, in any order: the latest earlier quarter, its highest
+ * version; null with no earlier release. snapshotRequestOf ties to this one and to no other.
+ * The generate step picks it twice, among the releases on record and among those its preparer
+ * reads, and the machine refuses the generation unless both are the same release (decision 0031,
+ * "Amended: S11, the prior release"): a release behind a wall the preparer is outside is never
+ * passed over for an older one, nor for none.
+ */
+export function packagePriorRelease<R extends { periodEnd: string; version: number }>(
+  released: readonly R[],
+  periodEnd: string,
+): R | null {
+  return released
+    .filter((r) => r.periodEnd < periodEnd)
+    .reduce<R | null>(
+      (best, r) =>
+        best === null ||
+        r.periodEnd > best.periodEnd ||
+        (r.periodEnd === best.periodEnd && r.version > best.version)
+          ? r
+          : best,
+      null,
+    );
+}
+
+/**
  * The snapshot request of a package, read from the record. Nothing is computed here: the rules
  * that decide what a package may read are applied, and buildPackageSnapshot does the arithmetic.
  *
@@ -141,8 +167,10 @@ const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  *  - The client's share of a vehicle is its ownership on record, in vehicle order; a commitment
  *    with no share on record gives no client line (never a share of zero).
  *  - The prior release is the latest package released for an earlier quarter, its highest
- *    version; the package ties to the end NAV of each line that release showed. A release that
- *    cannot be read is no prior release: an older one is never read in its place.
+ *    version (packagePriorRelease); the package ties to the end NAV of each line that release
+ *    showed. A release whose stored lines cannot be read is no prior release: an older one is
+ *    never read in its place. A release its preparer cannot read at all never reaches here: the
+ *    generate step refuses first (packagePriorRelease).
  */
 export function snapshotRequestOf(source: SnapshotSource): SnapshotRequest {
   const vehicles = new Set(source.commitments.map((c) => c.vehicleRef));
@@ -176,17 +204,7 @@ export function snapshotRequestOf(source: SnapshotSource): SnapshotRequest {
           ],
     );
 
-  const prior = source.released
-    .filter((r) => r.periodEnd < source.periodEnd)
-    .reduce<SnapshotSource['released'][number] | null>(
-      (best, r) =>
-        best === null ||
-        r.periodEnd > best.periodEnd ||
-        (r.periodEnd === best.periodEnd && r.version > best.version)
-          ? r
-          : best,
-      null,
-    );
+  const prior = packagePriorRelease(source.released, source.periodEnd);
   // Null with no earlier release, and for one whose stored lines cannot be read.
   const priorLines = prior?.lines ?? null;
   const priorRelease =

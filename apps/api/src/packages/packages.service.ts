@@ -40,6 +40,7 @@ import {
   packageFilesFor,
   packageNoteCiter,
   packagePositionCount,
+  packagePriorRelease,
   plannedPackageFiles,
   qaOverridesOf,
   qaPassed,
@@ -59,14 +60,14 @@ import {
   overrideCommandRecord,
   overrideElementOf,
   packageCommandRecord,
+  packageGenerationRefusal,
   packageHasReviewCopies,
   packagePlansFiles,
-  packagePositionsRefusal,
   packageStepIsInvestorRelations,
   reportOverrideMachine,
   reportingPackageMachine,
 } from '@pb/workflows';
-import type { PackagePositionCounts } from '@pb/workflows';
+import type { PackagePositionCounts, PackagePriorRelease } from '@pb/workflows';
 import { configDecimal, configInteger } from '../common/definitions.js';
 import { isSerializationFailure } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
@@ -143,12 +144,16 @@ const packageChanged = (): ProblemError =>
 /**
  * The book a generation reads, as the preparer reads it: the client's share of each vehicle it is
  * committed to, the positions of those vehicles, and the two counts of every position or no
- * package (decision 0031 S11).
+ * package (decision 0031 S11); and the packages released to the client on the basis as the
+ * preparer reads them, with the two picks of the release the package ties to (the amendment of
+ * S11: the true last release or no package).
  */
 interface PackageBook {
   commitments: { vehicleRef: string; ownershipPct: string | null }[];
   positions: PositionSource[];
   counts: PackagePositionCounts;
+  released: { periodEnd: string; version: number; content: unknown }[];
+  priorRelease: PackagePriorRelease;
 }
 
 /** The bytes of a kept file or a review copy with what the response says about them. */
@@ -485,7 +490,8 @@ export class PackagesService {
       requireFreshRow(ifMatch, locked.rowVersion, 'reporting_package');
 
       // A generation reads the book first, so the machine is told whether the preparer reads
-      // every position of the client (decision 0031 S11) by counts taken in this transaction.
+      // every position of the client (decision 0031 S11) and the release the package ties to
+      // (its amendment), by counts and picks taken in this transaction.
       const generation =
         body.command === 'generate' || body.command === 'regenerate'
           ? { book: await this.readBook(tx, locked), explanations: body.explanations ?? {} }
@@ -500,7 +506,9 @@ export class PackagesService {
         // withdrew an override, and whoever submitted it. The machine refuses each of them where
         // the table says (SEC-5.6), and an override newer than the latest run where it says.
         // A generation also gives the counts, and is refused unless they are equal (decision
-        // 0031 S11): a preparer outside a wall reads fewer positions than are on record.
+        // 0031 S11): a preparer outside a wall reads fewer positions than are on record. And it
+        // gives the two picks of the last release, and is refused unless they are one release:
+        // a preparer who cannot read it would tie the package to an older one, or to none.
         record: {
           ...packageCommandRecord(
             {
@@ -511,11 +519,12 @@ export class PackagesService {
               positionNames: contentCompanies(locked.content),
             },
             generation?.book.counts,
+            generation?.book.priorRelease,
           ),
         },
       });
       if (!result.ok) {
-        const refusal = packagePositionsRefusal(result);
+        const refusal = packageGenerationRefusal(result);
         throw refusal === null
           ? workflowProblem(result)
           : new ProblemError(refusal.status, refusal.code, refusal.detail);
@@ -993,6 +1002,13 @@ export class PackagesService {
    * what the count on record is, namely the count of the read; a no, or no answer, leaves it
    * unknown, and the machine refuses the generation: every position or no package (decision
    * 0031 S11).
+   * And the packages released to the client on the basis, read twice in the same transaction
+   * (decision 0031, "Amended: S11, the prior release"): as the preparer reads them, with their
+   * content, which is what the tie-out reads; and as the system actor reads them, walled ones
+   * too, of which only the quarter and the version are kept. The release the package ties to is
+   * picked in each by the snapshot's own rule (packagePriorRelease), and the machine refuses the
+   * generation unless both picks are one release: a release behind a wall the preparer is
+   * outside is never passed over for an older one, nor for none.
    */
   private async readBook(tx: Tx, locked: PackageRecord): Promise<PackageBook> {
     const commitments = await tx
@@ -1054,10 +1070,32 @@ export class PackagesService {
     const onRecord = await tx.execute<{ answer: boolean | null }>(
       sql`select pb.client_position_counts(${locked.clientId}::uuid, ${locked.periodEnd}::date, ${read}::integer) as answer`,
     );
+    // Every package released to this client on this basis: the tie-out reads the last one before
+    // this quarter. The preparer's read gives the content; the system actor's, past the walls,
+    // says which release that is, by its quarter and version alone.
+    const releasedTo = and(
+      eq(pkg.clientId, locked.clientId),
+      eq(pkg.basis, locked.basis),
+      eq(pkg.state, 'Released'),
+    );
+    const released = await tx
+      .select({ periodEnd: pkg.periodEnd, version: pkg.version, content: pkg.content })
+      .from(pkg)
+      .where(releasedTo);
+    const releasedOnRecord = await asSystemActor(tx, (stx) =>
+      stx.select({ periodEnd: pkg.periodEnd, version: pkg.version }).from(pkg).where(releasedTo),
+    );
+    const refOf = (release: { periodEnd: string; version: number } | null) =>
+      release === null ? null : { periodEnd: release.periodEnd, version: release.version };
     return {
       commitments: book.commitments,
       positions: book.positions,
       counts: { onRecord: onRecord.rows[0]?.answer === true ? read : null, read },
+      released,
+      priorRelease: {
+        onRecord: refOf(packagePriorRelease(releasedOnRecord, locked.periodEnd)),
+        read: refOf(packagePriorRelease(released, locked.periodEnd)),
+      },
     };
   }
 
@@ -1121,19 +1159,6 @@ export class PackagesService {
       .where(and(eq(override.packageId, locked.id), isNull(override.withdrawnAt)))
       .orderBy(asc(override.setAt));
 
-    // Every package released to this client on this basis: the tie-out reads the last one before
-    // this quarter, and snapshotRequestOf picks it.
-    const released = await tx
-      .select({ periodEnd: pkg.periodEnd, version: pkg.version, content: pkg.content })
-      .from(pkg)
-      .where(
-        and(
-          eq(pkg.clientId, locked.clientId),
-          eq(pkg.basis, locked.basis),
-          eq(pkg.state, 'Released'),
-        ),
-      );
-
     // What the record says becomes the content by the one rule the static preview also runs
     // (@pb/report-engine): Locked marks only, each for the quarter it reports for, flows to the
     // as-of date, the shares on record, the names as they read now and each note as the library
@@ -1148,7 +1173,9 @@ export class PackagesService {
         basis: locked.basis,
         commitments: book.commitments,
         positions: book.positions,
-        released: released.map((r) => {
+        // The releases as the preparer reads them: snapshotRequestOf picks the last one before
+        // this quarter, which the machine has held to be the last one on record (readBook).
+        released: book.released.map((r) => {
           const content = reportPackageContent.safeParse(r.content);
           return {
             periodEnd: r.periodEnd,

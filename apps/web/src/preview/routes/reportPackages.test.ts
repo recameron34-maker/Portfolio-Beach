@@ -56,6 +56,8 @@ import { failingPackageCase, generateDataset, previewBook } from '@pb/synthetic'
 import {
   PACKAGE_POSITIONS_PROBLEM,
   PACKAGE_POSITIONS_UNREAD,
+  PACKAGE_PRIOR_RELEASE_PROBLEM,
+  PACKAGE_PRIOR_RELEASE_UNREAD,
   disclosureCiter,
   releaseDay,
   statisticCiter,
@@ -1448,6 +1450,110 @@ describe('reporting packages in the preview: which release a package ties to', (
     expect(
       corrected.findings.find((x) => x.rule === 'QA-TIE-01' && x.entityRef === 'package'),
     ).toMatchObject({ passed: true });
+  });
+});
+
+/**
+ * The generator's world after the walled position was sold on a day: the book and every
+ * recording built again from the record with that exit, as a build made after the sale would
+ * record them. The preview has no route that records an exit.
+ */
+function worldAfterSale(day: string): { fixtures: PreviewFixtures; book: PreviewBook } {
+  const sold = dataset.investments.find((i) => i.investmentNumber === WALLED);
+  if (sold === undefined) throw new Error('the book has no walled position');
+  const before = { exitDate: sold.exitDate, isActive: sold.isActive };
+  Object.assign(sold, { exitDate: day, isActive: false });
+  try {
+    return {
+      fixtures: generatedFixtures(),
+      book: parseBook(JSON.parse(JSON.stringify(previewBook(dataset)))),
+    };
+  } finally {
+    Object.assign(sold, before);
+  }
+}
+
+describe('reporting packages in the preview: the true last release or no package (decision 0031, Amended: S11)', () => {
+  const WALL_TEAM = { preparer: WALL_MEMBER, approver: 'head.one', releaser: WALL_MEMBER };
+  const net = { basis: 'net' };
+  // A quarter before the walled position was entered: its package holds no walled position.
+  const OLDER = '2022-12-31';
+  const endNavOf = (d: ReportPackageDetail): Record<string, string> =>
+    Object.fromEntries(
+      contentOf(d).lines.flatMap((l) => (l.endNav === null ? [] : [[l.ref, l.endNav]])),
+    );
+  const expectRefused = (refused: Answer): void => {
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: PACKAGE_PRIOR_RELEASE_PROBLEM,
+      detail: PACKAGE_PRIOR_RELEASE_UNREAD,
+    });
+    // The sentence names no position, company or wall, and no quarter, version or count.
+    const walled = dataset.investments.find((i) => i.investmentNumber === WALLED);
+    const company = dataset.portfolioCompanies.find((c) => c.id === walled?.portfolioCompanyId);
+    for (const name of [WALLED, company?.name ?? WALLED, ...dataset.walls.map((w) => w.name)])
+      expect(JSON.stringify(refused.json)).not.toContain(name);
+    expect(problemOf(refused).detail).not.toMatch(/\d/);
+  };
+
+  it("refuses generate and regenerate, 422, to a preparer who cannot read the last release though they read every position the client still holds, in the API's words; the package never ties to an older release or to none", async () => {
+    // The walled position is sold in the quarter before the latest: a package of that quarter
+    // holds it, and a package of the latest quarter does not.
+    const walled = dataset.investments.find((i) => i.investmentNumber === WALLED);
+    expect((walled?.entryDate ?? '') > OLDER).toBe(true);
+    const world = worldAfterSale(addDays(prior, -30));
+    const { f, state } = session(world.fixtures, world.book);
+
+    // The wall members release the quarter of the sale. Theirs ties to nothing: none was
+    // released before it.
+    const last = await released(
+      f,
+      WALL_TEAM,
+      (await started(f, WALL_MEMBER, clientC, prior, net)).id,
+    );
+    expect(contentOf(last).lines.map((l) => l.ref)).toContain(WALLED);
+    expect(contentOf(last).priorRelease).toBeNull();
+    expect((await send(f, OUTSIDER, 'GET', `${BASE}/${last.id}`)).status).toBe(404);
+
+    // The outsider reads every position of the latest quarter, so "every position or no
+    // package" lets them through, and the last release decides.
+    const draft = await started(f, OUTSIDER, clientC, period, net);
+    expectRefused(await command(f, OUTSIDER, draft.id, { command: 'generate' }));
+    expect(detailOf(await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`))).toEqual(draft);
+
+    // An older release the outsider does read changes nothing: it is never tied to in place of
+    // the last one.
+    const older = await released(
+      f,
+      WALL_TEAM,
+      (await started(f, WALL_MEMBER, clientC, OLDER, net)).id,
+    );
+    expect(contentOf(older).lines.map((l) => l.ref)).not.toContain(WALLED);
+    expect((await send(f, OUTSIDER, 'GET', `${BASE}/${older.id}`)).status).toBe(200);
+    expectRefused(await command(f, OUTSIDER, draft.id, { command: 'generate' }));
+    expect(detailOf(await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`))).toEqual(draft);
+    expect(state.audit.filter((e) => e.entityId === draft.id).map((e) => e.action)).toEqual([
+      'report_package.create',
+    ]);
+
+    // regenerate is held to the same rule: the draft is put at QA failed with the content of
+    // the older release, whose positions the outsider reads.
+    const sim = state.reportPackages.get(draft.id);
+    if (sim === undefined) throw new Error('no package in the session');
+    Object.assign(sim, { state: 'QAFailed', content: contentOf(older) });
+    const failed = detailOf(await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`));
+    expectRefused(await command(f, OUTSIDER, draft.id, { command: 'regenerate' }));
+    expect(detailOf(await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`))).toEqual(failed);
+
+    // A member of the wall generates it: every begin NAV ties to the release of the quarter
+    // before, not to the older one and not to nothing.
+    const d = await run(f, WALL_MEMBER, draft.id, { command: 'regenerate' });
+    expect(contentOf(d).priorRelease?.endNav).toEqual(endNavOf(last));
+    expect(Object.keys(endNavOf(last)).length).toBeGreaterThan(0);
+    const ties = d.findings.filter((x) => x.rule === 'QA-TIE-01');
+    expect(ties.length).toBeGreaterThan(0);
+    expect(ties.filter((x) => !x.passed)).toEqual([]);
+    expect(ties.map((x) => x.entityRef)).not.toContain('package');
   });
 });
 

@@ -51,6 +51,7 @@ import {
   packageNoteCiter,
   overrideMarksOf,
   packagePositionCount,
+  packagePriorRelease,
   plannedPackageFiles,
   qaOverridesOf,
   qaPassed,
@@ -76,14 +77,18 @@ import {
   overrideCommandRecord,
   overrideElementOf,
   packageCommandRecord,
+  packageGenerationRefusal,
   packageHasReviewCopies,
   packagePlansFiles,
-  packagePositionsRefusal,
   packageStepIsInvestorRelations,
   reportOverrideMachine,
   reportingPackageMachine,
 } from '@pb/workflows';
-import type { PackagePositionCounts, ReportingPackageCommand } from '@pb/workflows';
+import type {
+  PackagePositionCounts,
+  PackagePriorRelease,
+  ReportingPackageCommand,
+} from '@pb/workflows';
 import { sha256Hex, subtleCrypto } from '../hash.js';
 import { versionsNow } from '../overlay.js';
 import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
@@ -796,13 +801,27 @@ function positionsOf(
 }
 
 /**
+ * The packages released in this session to a client on a basis, whoever reads them: what the
+ * API's system actor reads of rpt.package past the walls. Nothing is recorded, so a release made
+ * here is the prior release of the next one until a reload or a reset.
+ */
+const releasedTo = (
+  ctx: SimContext,
+  clientId: string,
+  basis: SimReportPackage['basis'],
+): SimReportPackage[] =>
+  [...ctx.state.reportPackages.values()].filter(
+    (p) => p.client.id === clientId && p.basis === basis && p.state === 'Released',
+  );
+
+/**
  * The content of a package from the record as the credential reads it, by the shared rule the
  * API writes it with (buildPackageContent): the client's commitments in the credential's own
- * recorded client list, the positions it may open (positionsOf), the releases of this session,
- * the files its client's spec gives it (S25), the notes the session's disclosure library cites
- * at the period end for them and the statistics the session's register cites for them. Throws
- * NoteRefusedError, as the API refuses, when the library cannot cite a note or the register a
- * statistic the package cites.
+ * recorded client list, the positions it may open (positionsOf), the releases of this session
+ * it reads (`released`), the files its client's spec gives it (S25), the notes the session's
+ * disclosure library cites at the period end for them and the statistics the session's register
+ * cites for them. Throws NoteRefusedError, as the API refuses, when the library cannot cite a
+ * note or the register a statistic the package cites.
  */
 function contentFor(
   ctx: SimContext,
@@ -810,6 +829,7 @@ function contentFor(
   client: ClientList['items'][number],
   pkg: Pick<SimReportPackage, 'periodEnd' | 'asOf' | 'label' | 'basis' | 'overrides'>,
   explanations: Readonly<Record<string, string>>,
+  released: readonly SimReportPackage[],
 ): PackageContent {
   // The files the package becomes by its client's spec at the name the record holds, as the API
   // records them, each at the version that serves the basis now.
@@ -829,15 +849,14 @@ function contentFor(
         ownershipPct: v.ownershipPct,
       })),
       positions,
-      // The packages released in this session to the client on the basis: nothing is recorded,
-      // so a release made here is the prior release of the next one until a reload or a reset.
-      released: [...ctx.state.reportPackages.values()]
-        .filter((p) => p.client.id === client.id && p.basis === pkg.basis && p.state === 'Released')
-        .map((p) => ({
-          periodEnd: p.periodEnd,
-          version: p.version,
-          lines: p.content?.lines ?? null,
-        })),
+      // The releases to the client on the basis as the credential reads them: the tie-out reads
+      // the last one before this quarter, which the machine has held to be the last one of the
+      // session (readBook).
+      released: released.map((p) => ({
+        periodEnd: p.periodEnd,
+        version: p.version,
+        lines: p.content?.lines ?? null,
+      })),
       explanations,
       moversCount: previewQaSettings().moversCount,
       toleranceDays: previewPeriodEndToleranceDays(),
@@ -851,21 +870,30 @@ function contentFor(
   );
 }
 
-/** A generation: its command and explanations, and the book as the credential reads it. */
+/**
+ * A generation: its command and explanations, the book as the credential reads it with the two
+ * counts, and the releases it reads with the two picks of the release the package ties to.
+ */
 interface Generation {
   command: 'generate' | 'regenerate';
   explanations: Readonly<Record<string, string>>;
   client: ClientList['items'][number];
   positions: PositionSource[];
   counts: PackagePositionCounts;
+  released: SimReportPackage[];
+  priorRelease: PackagePriorRelease;
 }
 
 /**
  * The book of a generation as the credential reads it, and the two counts of every position or
  * no package (decision 0031 S11) by the rule the API counts with (packagePositionCount): every
  * position of the client's vehicles the book and this session hold, walled or not (what
- * pb.client_position_counts counts in the API), and the ones the credential opens. Without the
- * client's record or the book there is nothing to count or build from, and the preview says so.
+ * pb.client_position_counts counts in the API), and the ones the credential opens. Beside it,
+ * the releases to the client on the basis, and the two picks of the release the package ties to
+ * (decision 0031, "Amended: S11, the prior release") by the snapshot's own rule
+ * (packagePriorRelease): among every release of the session (what the API's system actor reads)
+ * and among those the caller reads. Without the client's record or the book there is nothing to
+ * count or build from, and the preview says so.
  */
 function readBook(
   ctx: SimContext,
@@ -897,6 +925,10 @@ function readBook(
     entryDate: i.entryDate,
     exitDate: i.exitDate,
   }));
+  const releasedOnRecord = releasedTo(ctx, sim.client.id, sim.basis);
+  const released = releasedOnRecord.filter((p) => visibleTo(ctx, req, p));
+  const refOf = (release: SimReportPackage | null) =>
+    release === null ? null : { periodEnd: release.periodEnd, version: release.version };
   return {
     command,
     explanations,
@@ -909,6 +941,11 @@ function readBook(
         positions: onRecord,
       }),
       read: packagePositionCount({ periodEnd: sim.periodEnd, commitments, positions }),
+    },
+    released,
+    priorRelease: {
+      onRecord: refOf(packagePriorRelease(releasedOnRecord, sim.periodEnd)),
+      read: refOf(packagePriorRelease(released, sim.periodEnd)),
     },
   };
 }
@@ -930,7 +967,14 @@ function generate(
 
   let snapshot: PackageContent;
   try {
-    snapshot = contentFor(ctx, generation.positions, generation.client, sim, kept);
+    snapshot = contentFor(
+      ctx,
+      generation.positions,
+      generation.client,
+      sim,
+      kept,
+      generation.released,
+    );
   } catch (error) {
     // A note the library cannot cite refuses the generation by name, as the API does.
     if (!(error instanceof NoteRefusedError)) throw error;
@@ -1034,9 +1078,10 @@ export const reportPackageCommandRoute = defineSimRoute({
 
     const from = sim.state;
     // A generation reads the book first, so the machine is told whether the preparer reads
-    // every position of the client (decision 0031 S11), as the API does. Where the preview
-    // carries nothing to read (a Response), there is no count, and after the machine's own
-    // refusals the answer is that the preview cannot build the package.
+    // every position of the client (decision 0031 S11) and the release the package ties to
+    // (its amendment), as the API does. Where the preview carries nothing to read (a Response),
+    // there is no count and no pick, and after the machine's own refusals the answer is that
+    // the preview cannot build the package.
     const generation =
       body.command === 'generate' || body.command === 'regenerate'
         ? readBook(ctx, req, sim, body.command, body.explanations ?? {})
@@ -1052,7 +1097,9 @@ export const reportPackageCommandRoute = defineSimRoute({
       // the table says (SEC-5.6), and an override newer than the latest run where it says. A
       // generation also gives the counts, and is refused unless they are equal: a preparer who
       // reads fewer positions of the client than are on record would leave some out (decision
-      // 0031 S11).
+      // 0031 S11). And it gives the two picks of the last release, and is refused unless they
+      // are one release: a preparer who cannot read it would tie the package to an older one,
+      // or to none.
       record: {
         ...packageCommandRecord(
           {
@@ -1070,11 +1117,12 @@ export const reportPackageCommandRoute = defineSimRoute({
             ),
           },
           generation instanceof Response ? undefined : generation?.counts,
+          generation instanceof Response ? undefined : generation?.priorRelease,
         ),
       },
     });
     if (!result.ok) {
-      const refusal = packagePositionsRefusal(result);
+      const refusal = packageGenerationRefusal(result);
       if (refusal === null) return workflowProblem(result, { instance, simulated: true });
       return generation instanceof Response
         ? generation
@@ -1338,6 +1386,8 @@ function openingCase(ctx: SimContext): OpeningCase | null {
         client,
         { periodEnd, asOf, label: 'preliminary', basis: 'gross', overrides: [] },
         {},
+        // The releases the preparer reads, as the generation below will read them.
+        releasedTo(ctx, id, 'gross').filter((p) => linesVisible(ctx, preparer.externalId, p)),
       );
     } catch (error) {
       // A library that cannot cite the package's notes leaves the demo without an opening package.

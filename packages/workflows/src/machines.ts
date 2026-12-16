@@ -431,6 +431,24 @@ export const PACKAGE_POSITIONS_UNREAD =
   "Some of this client's positions are behind a deal wall you are not on. The package must be prepared by someone who can read every one of them (a member of each wall on them).";
 const readsEveryPosition = flag('readsEveryPosition', true, PACKAGE_POSITIONS_UNREAD);
 
+/**
+ * The true last release or no package (decision 0031, "Amended: S11, the prior release"). A
+ * package ties each begin NAV to the last package released to its client on its basis for an
+ * earlier quarter (docs/08 section 7, QA-TIE-01), and it reads the releases as its preparer
+ * does. A preparer outside the wall of a position that release holds does not read it, so the
+ * package would tie to an older release, or state that none was released, and nobody would
+ * know: the walled position may have left the book since, so every position can be read and the
+ * release still not. The record says whether the last release on record is the last release the
+ * preparer reads (readsPriorRelease, which packageCommandRecord in controls-package.ts works out
+ * from the two picks); a record that does not say so is refused, so the control never passes by
+ * default. The sentence names no position, company, deal, wall, quarter or version.
+ */
+export const PACKAGE_PRIOR_RELEASE_UNREAD =
+  'The package last released to this client on this basis, for an earlier quarter, holds a position behind a deal wall you are not on. This package ties to that release, so it must be prepared by someone who can read it (a member of each wall on its positions).';
+const readsPriorRelease = flag('readsPriorRelease', true, PACKAGE_PRIOR_RELEASE_UNREAD);
+/** What a generation asks of its preparer's read: every position first, then the last release. */
+const readsTheWholeRecord = all(readsEveryPosition, readsPriorRelease);
+
 export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPackageCommand> = {
   name: 'reporting_package',
   states: ['Draft', 'Generated', 'QAFailed', 'QAPassed', 'InReview', 'Approved', 'Released'],
@@ -453,7 +471,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       to: 'Generated',
       command: 'generate',
       roles: ['investor_relations', 'service'],
-      precondition: readsEveryPosition,
+      precondition: readsTheWholeRecord,
     },
     { from: 'Generated', to: 'QAFailed', command: 'qaFail', roles: ['service'] },
     { from: 'Generated', to: 'QAPassed', command: 'qaPass', roles: ['service'] },
@@ -462,7 +480,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       to: 'Generated',
       command: 'regenerate',
       roles: ['investor_relations', 'service'],
-      precondition: readsEveryPosition,
+      precondition: readsTheWholeRecord,
     },
     {
       from: 'QAFailed',
