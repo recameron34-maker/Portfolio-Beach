@@ -91,6 +91,8 @@ import type {
   PikShareInput,
   SecurityEvent,
 } from '../securities.js';
+import { allocateWaterfall, waterfallOnDate } from '../waterfall.js';
+import type { WaterfallClass, WaterfallStackInput, WaterfallTerms } from '../waterfall.js';
 import type { PerformanceScope, RecallablesBasis } from '../terms.js';
 import type { CashFlow, FlowKind, IndexPoint } from '../index.js';
 
@@ -1617,6 +1619,320 @@ function run(seed: number, perKind: number): Case[] {
           ...proposed,
           words: proposed.ratio === null ? null : conversionRatioWords(proposed.ratio),
         }),
+      },
+    });
+  }
+
+  // The waterfall at one company value (docs/08 rule 15.7), last again. A prepared stack of up to
+  // five claims of every kind of participation, some keeping more than their whole claim when they
+  // convert, under common shares and classes over a threshold, at three values; and a company's
+  // record whose classes convert at ratios no decimal holds, read at a value where a class sits
+  // exactly at its threshold, a cent above it and a cent below it. Now and then the record lacks a
+  // term, holds a class or a right no rule models, or has no complete table.
+  const NO_PARTICIPATION = 'participation.none';
+  const CAPPED = 'participation.capped';
+  const participations = [NO_PARTICIPATION, 'participation.full', CAPPED];
+  const capBases = ['cap_basis.total', 'cap_basis.participation_only'];
+  const unstated: Omit<WaterfallClass, 'classId' | 'role' | 'units' | 'ours'> = {
+    securityType: null,
+    rank: null,
+    claim: null,
+    participation: null,
+    capBasis: null,
+    cap: null,
+    ratio: null,
+    convertible: false,
+    kept: null,
+    strike: null,
+  };
+  /** Our units of a class: a part of its units, or none. */
+  const oursOf = (units: string): string =>
+    rnd() < 0.4 ? '0' : D(units).times(int(1, 1000)).div(1000).toFixed();
+  const noTerms = (effectiveFrom: string): WaterfallTerms => ({
+    effectiveFrom,
+    dividendRate: null,
+    dividendForm: null,
+    dividendElectionDefault: null,
+    dividendCumulative: null,
+    compounding: null,
+    dayCount: null,
+    accrualStartDate: null,
+    firstCompoundingDate: null,
+    originalIssuePrice: null,
+    preferenceBase: null,
+    preferenceStatedAmount: null,
+    preferenceMultiple: null,
+    accruedInPreference: null,
+    minimumMultiple: null,
+    minimumReturnRate: null,
+    conversionPrice: null,
+    conversionRatioStated: null,
+    conversionNumerator: null,
+    accruedOnConversion: null,
+    convertible: null,
+    underlyingClassId: null,
+    saleConversionPrice: null,
+    seniorityRank: null,
+    participation: null,
+    participationCapMultiple: null,
+    participationCapBasis: null,
+    exercisePrice: null,
+    participationThreshold: null,
+    saleRepaymentMultiple: null,
+    rights: [],
+  });
+  for (let i = 0; i < perKind; i++) {
+    const prepared: WaterfallClass[] = [];
+    const claims = int(0, 5);
+    for (let n = 0; n < claims; n++) {
+      const units = String(int(1, 800_000));
+      const participation = pick(participations);
+      const convertible = rnd() < 0.7;
+      prepared.push({
+        ...unstated,
+        classId: `claim-${n}`,
+        role: 'claim',
+        units,
+        ours: oursOf(units),
+        rank: int(1, 3),
+        claim: amount(0, 40),
+        participation,
+        capBasis: participation === CAPPED ? pick(capBases) : null,
+        cap: participation === CAPPED ? amount(0, 90) : null,
+        ratio:
+          convertible || participation !== NO_PARTICIPATION
+            ? pick(['1', '1', '2', '0.5', '1.5', '0.25', '3', '1.3333333333'])
+            : null,
+        convertible,
+        kept: !convertible ? null : rnd() < 0.6 ? '0' : amount(0, 60),
+      });
+    }
+    const shares = String(int(1, 3_000_000));
+    prepared.push({
+      ...unstated,
+      classId: 'common',
+      role: 'residual',
+      units: shares,
+      ours: oursOf(shares),
+    });
+    const over = int(0, 2);
+    for (let n = 0; n < over; n++) {
+      const units = String(int(1, 400_000));
+      prepared.push({
+        ...unstated,
+        classId: `over-${n}`,
+        role: 'threshold',
+        units,
+        ours: oursOf(units),
+        strike: amount(0, 50),
+      });
+    }
+    const claimed = prepared.reduce(
+      (sum, cls) => sum.plus(D(cls.units).times(cls.claim ?? '0')),
+      D('0'),
+    );
+    const allocations = [
+      amount(0, 90_000_000),
+      claimed.times(int(0, 4000)).div(1000).toFixed(),
+      rnd() < 0.5 ? '0' : claimed.toFixed(),
+    ].map((value) => ({ rule: 'allocation', value, classes: prepared }));
+
+    // The record: common shares, one to three classes of preferred at 10.00 or 20.00 a share whose
+    // units are multiples of 2,100, so each class converts into a whole number of common shares at
+    // a ratio such as 10 / 7 or 20 / 21; options; loan notes.
+    const asOf = '2026-09-30';
+    const common = 1000 * int(100, 5000);
+    const lines: Record<string, string> = { common: String(common) };
+    const classes: WaterfallStackInput['classes'][number][] = [
+      { id: 'common', securityType: 'security_type.common', versions: [noTerms('2020-01-31')] },
+    ];
+    interface Rung {
+      id: string;
+      rank: number;
+      units: number;
+      owed: Decimal;
+      threshold: Decimal;
+      asCommon: Decimal;
+    }
+    const rungs: Rung[] = [];
+    let clean = true;
+    const series = int(1, 3);
+    for (let n = 1; n <= series; n++) {
+      const id = `series-${n}`;
+      const units = 2100 * int(1, 300);
+      const issuePrice = pick(['10.00', '20.00']);
+      const multiple = pick(['1.0', '1.0', '1.5', '2.0']);
+      const conversionPrice = pick(['3.00', '6.00', '7.00', '7.50', '12.00', '15.00', '21.00']);
+      const participation = rnd() < 0.75 ? NO_PARTICIPATION : pick(participations);
+      const convertible = rnd() < 0.9;
+      const rank = int(1, 2);
+      if (participation !== NO_PARTICIPATION || !convertible) clean = false;
+      lines[id] = String(units);
+      classes.push({
+        id,
+        securityType: 'security_type.preferred',
+        versions: [
+          {
+            ...noTerms('2024-01-31'),
+            originalIssuePrice: issuePrice,
+            preferenceBase: 'preference_base.issue_price',
+            preferenceMultiple: multiple,
+            dividendRate: '0',
+            conversionPrice,
+            conversionNumerator: 'conversion_numerator.issue_price',
+            conversionRatioStated: convertible ? null : '1',
+            convertible,
+            underlyingClassId: 'common',
+            seniorityRank: rank,
+            participation,
+            participationCapMultiple: participation === CAPPED ? pick(['2.0', '3.0']) : null,
+            participationCapBasis: participation === CAPPED ? pick(capBases) : null,
+          },
+        ],
+      });
+      rungs.push({
+        id,
+        rank,
+        units,
+        owed: D(multiple).times(issuePrice),
+        threshold: D(multiple).times(conversionPrice),
+        asCommon: D(String(units)).times(issuePrice).div(conversionPrice),
+      });
+    }
+    let optionUnits = 0;
+    let strike = D('0');
+    if (rnd() < 0.6) {
+      optionUnits = 100 * int(1, 3000);
+      const exercisePrice = amount(0, 30);
+      strike = D(exercisePrice);
+      lines.options = String(optionUnits);
+      classes.push({
+        id: 'options',
+        securityType: 'security_type.option',
+        versions: [{ ...noTerms('2024-01-31'), underlyingClassId: 'common', exercisePrice }],
+      });
+    }
+    let notesOwed = D('0');
+    if (rnd() < 0.4) {
+      const units = 1000 * int(100, 9000);
+      const saleRepaymentMultiple = pick(['1.0', '1.1']);
+      notesOwed = D(String(units)).times(saleRepaymentMultiple);
+      lines.notes = String(units);
+      classes.push({
+        id: 'notes',
+        securityType: 'security_type.shareholder_loan_note',
+        versions: [
+          { ...noTerms('2024-01-31'), dividendRate: '0', seniorityRank: 1, saleRepaymentMultiple },
+        ],
+      });
+    }
+    // Now and then, something that gives no waterfall.
+    let isComplete = true;
+    const gap = rnd() < 0.3 ? int(1, 8) : 0;
+    const first = classes[1];
+    const termless = (
+      term: 'seniorityRank' | 'participation' | 'convertible' | 'conversionPrice',
+    ): void => {
+      const version = first?.versions[0];
+      if (first !== undefined && version !== undefined) {
+        classes[1] = { ...first, versions: [{ ...version, [term]: null }] };
+      }
+    };
+    if (gap === 1) termless('seniorityRank');
+    if (gap === 2) termless('participation');
+    if (gap === 3) termless('convertible');
+    if (gap === 4) termless('conversionPrice');
+    if (gap === 5) {
+      lines.tracking = String(int(1, 5000));
+      classes.push({
+        id: 'tracking',
+        securityType: 'security_type.other',
+        versions: [noTerms('2024-01-31')],
+      });
+    }
+    if (gap === 6) {
+      const [shared] = classes;
+      if (shared !== undefined) {
+        classes[0] = {
+          ...shared,
+          versions: [
+            {
+              ...noTerms('2020-01-31'),
+              rights: [{ affectsWaterfall: false }, { affectsWaterfall: true }],
+            },
+          ],
+        };
+      }
+    }
+    if (gap === 7) isComplete = false;
+    if (gap === 8) lines.common = '0';
+    if (gap !== 0) clean = false;
+
+    const viaVehicle = rnd() < 0.25;
+    const movements = Object.entries(lines)
+      .filter(() => rnd() < 0.5)
+      .map(([classId, units], n) => ({
+        key: `buy-${n}`,
+        classId,
+        movementDate: '2026-01-31',
+        movementKind: 'movement_kind.purchase',
+        heldVia: viaVehicle && n === 0 ? 'held_via.vehicle' : 'held_via.direct',
+        // At least one share, so a class with no units shows a holding above it.
+        shares: String(int(1, Math.max(1, Number(units)))),
+        cost: '0',
+      }));
+    const record: WaterfallStackInput = {
+      asOf,
+      classes,
+      tables: [
+        {
+          asOfDate: '2025-12-31',
+          isComplete,
+          reservedUnissuedOptions: '0',
+          lines: Object.entries(lines).map(([classId, outstanding]) => ({ classId, outstanding })),
+        },
+      ],
+      events: [],
+      movements,
+      vehicleInterests:
+        viaVehicle && rnd() < 0.7 ? [{ asOfDate: '2025-12-31', shareOfVehicle: '0.125' }] : [],
+    };
+    // The value at which one class sits exactly at its threshold: the classes with a lower one
+    // have converted, every other claim is whole, and the price per common share is the threshold.
+    const rung = pick(rungs);
+    const converted = rungs.filter((other) => other.threshold.lt(rung.threshold));
+    const sharing = converted.reduce((sum, other) => sum.plus(other.asCommon), D(String(common)));
+    const above = rung.threshold.minus(strike);
+    const tie = rungs
+      .filter((other) => !converted.includes(other))
+      .reduce((sum, other) => sum.plus(other.owed.times(other.units)), notesOwed)
+      .plus(sharing.times(rung.threshold))
+      .plus(above.gt(0) ? above.times(optionUnits) : D('0'));
+    const values = [
+      tie.toFixed(),
+      tie.plus('0.01').toFixed(),
+      tie.minus('0.01').toFixed(),
+      amount(0, 400_000_000),
+      '0',
+    ];
+    const onDate = values.map((value) => waterfallOnDate({ ...record, value }));
+    if (clean) {
+      // The generator's own arithmetic and the rule's agree on where the tie is.
+      const [at, over] = onDate;
+      if (at?.converted.includes(rung.id) !== false || over?.converted.includes(rung.id) !== true) {
+        throw new Error(`a class is not read at its threshold: ${rung.id} at ${tie.toFixed()}`);
+      }
+    }
+    cases.push({
+      id: id++,
+      kind: 'waterfall',
+      tolerance: '0',
+      input: { allocations, onDate: { rule: 'waterfall', ...record, values } },
+      result: {
+        allocations: allocations.map((allocation) =>
+          figuresAsTheyTravel(allocateWaterfall(allocation)),
+        ),
+        onDate: onDate.map((answer) => figuresAsTheyTravel(answer)),
       },
     });
   }

@@ -2127,3 +2127,290 @@ def test_a_split_and_its_inverse_give_the_terms_back(
         Fraction("12.5") * by,
         3,
     ]
+
+
+# ---- The waterfall at one company value (docs/08 rule 15.7) ----
+
+_NO_PART, _FULL_PART, _CAPPED_PART = (
+    securities.NO_PARTICIPATION,
+    securities.FULL_PARTICIPATION,
+    securities.CAPPED_PARTICIPATION,
+)
+_CENTS = st.integers(0, 9_000).map(lambda n: Fraction(n, 100))
+# Ratios no decimal holds among them: the twin shares by the exact fraction.
+_RATIOS = st.sampled_from(
+    [Fraction(1), Fraction(2), Fraction(1, 2), Fraction(3, 2), Fraction(4, 3), Fraction(10, 7)]
+)
+
+
+def _prepared(class_id: str, role: str, units: int, ours: int, **more: Any) -> dict[str, Any]:
+    return {
+        "classId": class_id,
+        "securityType": None,
+        "role": role,
+        "units": Fraction(units),
+        "ours": Fraction(units * ours, 1000),
+        "rank": None,
+        "claim": None,
+        "participation": None,
+        "capBasis": None,
+        "cap": None,
+        "ratio": None,
+        "convertible": False,
+        "kept": None,
+        "strike": None,
+        **more,
+    }
+
+
+@st.composite
+def _waterfalls(draw: st.DrawFn) -> list[dict[str, Any]]:
+    """Common shares, up to five claims of every kind and up to two classes over a threshold."""
+    part = st.integers(0, 1000)
+    classes = [
+        _prepared("common", securities.RESIDUAL, draw(st.integers(1, 3_000_000)), draw(part))
+    ]
+    for n in range(draw(st.integers(0, 5))):
+        participation = draw(st.sampled_from([_NO_PART, _FULL_PART, _CAPPED_PART]))
+        capped = participation == _CAPPED_PART
+        convertible = draw(st.booleans())
+        # Most classes keep nothing when they convert; some keep more than their whole claim.
+        kept = draw(st.one_of(st.just(Fraction(0)), st.just(Fraction(0)), _CENTS))
+        classes.append(
+            _prepared(
+                f"p{n}",
+                securities.CLAIM,
+                draw(st.integers(1, 800_000)),
+                draw(part),
+                rank=draw(st.integers(1, 3)),
+                claim=draw(_CENTS.map(lambda owed: owed / 2)),
+                participation=participation,
+                capBasis=draw(st.sampled_from(securities._CAP_BASES)) if capped else None,
+                cap=draw(_CENTS) if capped else None,
+                ratio=draw(_RATIOS) if convertible or participation != _NO_PART else None,
+                convertible=convertible,
+                kept=kept if convertible else None,
+            )
+        )
+    for n in range(draw(st.integers(0, 2))):
+        classes.append(
+            _prepared(
+                f"o{n}",
+                securities.THRESHOLD,
+                draw(st.integers(1, 400_000)),
+                draw(part),
+                strike=draw(_CENTS.map(lambda strike: strike / 2)),
+            )
+        )
+    return classes
+
+
+def _owed(classes: list[dict[str, Any]]) -> Fraction:
+    """What a stack claims when nothing has converted."""
+    return sum((cls["units"] * (cls["claim"] or 0) for cls in classes), Fraction(0))
+
+
+@st.composite
+def _valued(draw: st.DrawFn) -> tuple[list[dict[str, Any]], Fraction]:
+    """A stack and a company value: any amount, or a part or a multiple of what it claims."""
+    classes = draw(_waterfalls())
+    value = draw(
+        st.one_of(
+            st.integers(0, 9_000_000_000).map(lambda n: Fraction(n, 100)),
+            st.integers(0, 4000).map(lambda n: _owed(classes) * n / 1000),
+        )
+    )
+    return classes, value
+
+
+def _fall(classes: list[dict[str, Any]], value: Fraction) -> dict[str, Any]:
+    return securities.allocate_waterfall({"value": value, "classes": classes})
+
+
+def _paid(answer: dict[str, Any]) -> dict[str, Fraction]:
+    return {row["classId"]: row["payout"] for row in answer["classes"]}
+
+
+def _decided(classes: list[dict[str, Any]], chosen: set[str]) -> list[dict[str, Any]]:
+    """The stack with every conversion decided: a class in the set is the claim it keeps sharing
+    in full, which is what a converted class is to an allocation, and no class may convert."""
+    decided = []
+    for cls in classes:
+        if cls["role"] != securities.CLAIM:
+            decided.append(cls)
+        elif cls["classId"] in chosen:
+            converted = {"claim": cls["kept"] or Fraction(0), "participation": _FULL_PART}
+            decided.append(
+                {**cls, **converted, "capBasis": None, "cap": None, "convertible": False}
+            )
+        else:
+            decided.append({**cls, "convertible": False, "kept": None})
+    return decided
+
+
+def _stable(classes: list[dict[str, Any]], value: Fraction, chosen: set[str]) -> bool:
+    """Whether no class that can convert is paid more by switching alone."""
+    base = _paid(_fall(_decided(classes, chosen), value))
+    return all(
+        _paid(_fall(_decided(classes, chosen ^ {cls["classId"]}), value))[cls["classId"]]
+        <= base[cls["classId"]]
+        for cls in classes
+        if cls["convertible"]
+    )
+
+
+@settings(max_examples=200, deadline=None)
+@given(_valued(), st.integers(0, 5_000_000_000))
+def test_a_waterfall_pays_every_dollar_and_no_class_less_at_a_higher_value(
+    stack: tuple[list[dict[str, Any]], Fraction], more: int
+) -> None:
+    classes, value = stack
+    answer = _fall(classes, value)
+    rows = answer["classes"]
+    # (1) Every dollar of the value is paid out, and ours is our part of each class.
+    assert answer["reason"] is None
+    assert sum(_paid(answer).values()) == value
+    assert sum(row["claimPaid"] for row in rows) + answer["residual"] == value
+    assert answer["ourPayout"] == sum(row["payout"] * row["ours"] / row["units"] for row in rows)
+    # (2) No class is paid less at a higher value, and the price never falls.
+    higher = _fall(classes, value + Fraction(more, 100))
+    before = _paid(answer)
+    assert all(payout >= before[class_id] for class_id, payout in _paid(higher).items())
+    assert higher["price"] >= answer["price"]
+    # (8) A unit over a threshold takes the price above it, and a common share the price.
+    for row in rows:
+        if row["role"] == securities.RESIDUAL:
+            assert row["perUnit"] == answer["price"]
+        if row["role"] == securities.THRESHOLD:
+            assert row["perUnit"] == max(answer["price"] - row["strike"], 0)
+            assert row["claimPaid"] == 0
+    # (9) A value of nothing pays nothing, and converts only what is converted at every value.
+    nothing = _fall(classes, Fraction(0))
+    assert nothing["price"] == 0 and nothing["ourPayout"] == 0
+    assert all(row["payout"] == 0 for row in nothing["classes"])
+    assert sorted(nothing["converted"]) == sorted(
+        cls["classId"] for cls in classes if cls["convertible"] and cls["kept"] > cls["claim"]
+    )
+
+
+@settings(max_examples=200, deadline=None)
+@given(_valued())
+def test_no_class_gains_by_switching_alone_and_every_equilibrium_pays_what_the_rule_pays(
+    stack: tuple[list[dict[str, Any]], Fraction],
+) -> None:
+    classes, value = stack
+    answer = _fall(classes, value)
+    rule = _paid(answer)
+    chosen = set(answer["converted"])
+    # (3) The conversions the rule finds are an allocation nobody leaves alone.
+    assert _paid(_fall(_decided(classes, chosen), value)) == rule
+    assert all(row["converted"] == (row["classId"] in chosen) for row in answer["classes"])
+    assert _stable(classes, value, chosen)
+    # (4) Every equilibrium found by trying all choices pays exactly what the rule pays.
+    choosers = [cls["classId"] for cls in classes if cls["convertible"]]
+    assert len(choosers) <= 5
+    for choice in range(2 ** len(choosers)):
+        other = {class_id for n, class_id in enumerate(choosers) if choice >> n & 1}
+        if _stable(classes, value, other):
+            assert _paid(_fall(_decided(classes, other), value)) == rule
+
+
+@settings(max_examples=200, deadline=None)
+@given(_valued())
+def test_caps_hold_and_a_rank_is_paid_in_proportion_once_every_senior_rank_is_whole(
+    stack: tuple[list[dict[str, Any]], Fraction],
+) -> None:
+    classes, value = stack
+    answer = _fall(classes, value)
+    by_id = {cls["classId"]: cls for cls in classes}
+    claims = []
+    for row in answer["classes"]:
+        cls = by_id[row["classId"]]
+        if row["role"] != securities.CLAIM:
+            continue
+        # (5) A capped class that has not converted is never paid above its cap.
+        if cls["participation"] == _CAPPED_PART and not row["converted"]:
+            if cls["capBasis"] == securities.CAP_ON_TOTAL:
+                # A cap below the claim leaves the claim: the class takes no part of the residual.
+                assert row["perUnit"] <= max(cls["cap"], cls["claim"])
+            else:
+                assert row["shared"] <= cls["cap"] * row["units"]
+        owed = row["units"] * (cls["kept"] if row["converted"] else cls["claim"])
+        claims.append((row["rank"], row["claimPaid"], owed))
+    for rank, paid, owed in claims:
+        assert paid <= owed
+        for other_rank, other_paid, other_owed in claims:
+            if other_rank == rank:
+                # (6) Side by side: each is paid the same part of what it claims.
+                assert paid * other_owed == other_paid * owed
+            elif other_rank < rank and paid > 0:
+                # (7) No rank is paid before every senior rank is whole.
+                assert other_paid == other_owed
+    # The residual is shared only once every claim is whole.
+    if answer["residual"] > 0:
+        assert all(paid == owed for _, paid, owed in claims)
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    st.integers(1, 3_000_000),
+    st.lists(
+        st.tuples(
+            st.integers(1, 800_000),
+            _CENTS.filter(lambda owed: owed > 0),
+            _RATIOS,
+            st.integers(1, 2),
+        ),
+        min_size=1,
+        max_size=4,
+    ),
+    st.integers(0, 400_000),
+    _CENTS,
+    st.integers(0, 3),
+)
+def test_a_class_exactly_at_its_threshold_does_not_convert_and_nobody_is_paid_differently(
+    shares: int,
+    series: list[tuple[int, Fraction, Fraction, int]],
+    options: int,
+    strike: Fraction,
+    at: int,
+) -> None:
+    classes = [_prepared("common", securities.RESIDUAL, shares, 0)]
+    for n, (units, owed, ratio, rank) in enumerate(series):
+        classes.append(
+            _prepared(
+                f"p{n}",
+                securities.CLAIM,
+                units,
+                0,
+                rank=rank,
+                claim=owed,
+                participation=_NO_PART,
+                ratio=ratio,
+                convertible=True,
+                kept=Fraction(0),
+            )
+        )
+    if options:
+        classes.append(_prepared("options", securities.THRESHOLD, options, 0, strike=strike))
+    rung = classes[1 + at % len(series)]
+    threshold = rung["claim"] / rung["ratio"]
+    # The value at which the price is exactly the threshold: the classes with a lower one have
+    # converted and every other claim is whole.
+    lower = [c for c in classes[1 : 1 + len(series)] if c["claim"] / c["ratio"] < threshold]
+    whole = [c for c in classes[1 : 1 + len(series)] if c["claim"] / c["ratio"] >= threshold]
+    tie = (
+        sum((c["units"] * c["claim"] for c in whole), Fraction(0))
+        + (shares + sum((c["units"] * c["ratio"] for c in lower), Fraction(0))) * threshold
+        + options * max(threshold - strike, 0)
+    )
+    answer = _fall(classes, tie)
+    assert answer["price"] == threshold
+    assert sorted(answer["converted"]) == sorted(c["classId"] for c in lower)
+    # Converting at the threshold changes nobody's payout.
+    switched = _fall(_decided(classes, set(answer["converted"]) | {rung["classId"]}), tie)
+    assert _paid(switched) == _paid(answer)
+    # A cent above it the class converts, and every class with the same threshold beside it.
+    above = _fall(classes, tie + Fraction(1, 100))
+    assert rung["classId"] in above["converted"]
+    assert above["price"] > threshold

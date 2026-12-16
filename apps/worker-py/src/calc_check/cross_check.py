@@ -212,6 +212,12 @@ def check_case(case: dict[str, Any]) -> list[str]:
         for name in ("conversion", "antiDilution"):
             converted = securities.conversion_case(inp[name])
             problems.extend(uw.differences(converted, ts[name], name))
+    elif kind == "waterfall":
+        for at, allocation in enumerate(inp["allocations"]):
+            answered = securities.waterfall_case(allocation)
+            problems.extend(uw.differences(answered, ts["allocations"][at], f"allocations[{at}]"))
+        on_date = securities.waterfall_case(inp["onDate"])
+        problems.extend(uw.differences(on_date, ts["onDate"], "onDate"))
     else:
         problems.append(f"unknown kind {kind}")
     return problems
