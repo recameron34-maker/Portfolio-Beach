@@ -1039,6 +1039,15 @@ describe("the brand's colours (decision 0036)", () => {
     ]);
   });
 
+  it("draws a focused video's ring on its frame, which clips the video's own", () => {
+    // The frame cuts its video to the rounded corners, and with it the ring the video draws for
+    // itself. The frame stands on the page, where the accent is 3 to 1 in both themes.
+    expect(declarations('.video-frame')).toMatch(/overflow:\s*hidden/);
+    const ring = declarations('.video-frame:has(video:focus-visible)');
+    expect(ring).toMatch(/outline:\s*2px solid var\(--pb-accent\)/);
+    expect(ring).toMatch(/outline-offset:\s*2px/);
+  });
+
   it('sets the panel band, the footer and a notice on the sand, and what stands apart on the card', () => {
     expect(declarations('.band-surface')).toMatch(/--band-bg:\s*var\(--pb-surface\)/);
     expect(declarations('.site-footer')).toMatch(/--band-bg:\s*var\(--pb-surface\)/);
