@@ -1,0 +1,6262 @@
+{
+  "id": "40_ownership",
+  "function": "ownership",
+  "note": "The as-converted and fully diluted totals of a company's stack on a date and our two ownership fractions, by hand (docs/08 section 15, rule 15.6). Every answer is compared as it travels, to the letter; a term a version does not state is not recorded. Each case states the record: the classes with their versions, the tables, the events, our movements and our shares of a vehicle. Worked example 9, the growth stack of docs/14 section 15 on 2026-09-30: common 1,000,000, Series A 700,000 at 1:1, Series B 400,000 at 2:1 and Series C 200,000 at 1:1 make 2,700,000 as converted; with 150,000 options at 2.00, 100,000 at 40.00 and an unissued pool of 50,000, 3,000,000 fully diluted. Our 80,000 Series C and 20,000 common are 100,000 units: 0.0333333333 fully diluted and 0.037037037 as converted. On 2026-06-30, after the grant of 2026-03-01, the 100,000 granted options are counted once and the answer is the same. Each measure carries its own reason: a pool that is not known stops the fully diluted total and leaves the as-converted one. The reasons come in one order: stack_incomplete, term_missing, instrument_not_modeled, no_residual_holder, and for our fractions alone no_vehicle_share. The file names its records once (input.records); a case that names one states only what differs from it: a list it states takes the place of the record's, \"moreEvents\" and \"moreMovements\" follow the record's own, and a class under \"changedClasses\" takes the place of the record's class of the same id, or is added. Every class and event here is synthetic.",
+  "tolerance": "0",
+  "input": {
+    "records": {
+      "growth": {
+        "classes": [
+          {
+            "id": "common",
+            "securityType": "security_type.common",
+            "versions": [
+              {
+                "effectiveFrom": "2020-01-31"
+              }
+            ]
+          },
+          {
+            "id": "seed",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2021-03-31"
+              }
+            ]
+          },
+          {
+            "id": "series-a",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2022-09-30",
+                "originalIssuePrice": "10.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.annual",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2022-09-30",
+                "firstCompoundingDate": "2023-09-30",
+                "conversionPrice": "10.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "accruedOnConversion": "accrued_on_conversion.forfeited",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "series-b",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2024-12-31",
+                "originalIssuePrice": "15.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "15.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "series-c",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2026-02-15",
+                "originalIssuePrice": "25.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "25.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "options-2",
+            "securityType": "security_type.option",
+            "versions": [
+              {
+                "effectiveFrom": "2023-06-30",
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "options-40",
+            "securityType": "security_type.option",
+            "versions": [
+              {
+                "effectiveFrom": "2026-03-01",
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ],
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-b",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          },
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "transfer-common",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.transfer",
+            "classId": "common",
+            "shares": "20000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ],
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000.00"
+          }
+        ],
+        "vehicleInterests": []
+      },
+      "vehicle": {
+        "classes": [
+          {
+            "id": "common",
+            "securityType": "security_type.common",
+            "versions": [
+              {
+                "effectiveFrom": "2024-06-30"
+              }
+            ]
+          },
+          {
+            "id": "structured",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2024-06-30",
+                "convertible": false
+              }
+            ]
+          }
+        ],
+        "tables": [
+          {
+            "asOfDate": "2024-06-30",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "10000000"
+              },
+              {
+                "classId": "structured",
+                "outstanding": "250000"
+              }
+            ]
+          }
+        ],
+        "events": [],
+        "movements": [
+          {
+            "key": "vehicle-buy",
+            "classId": "common",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.vehicle",
+            "shares": "9000000",
+            "cost": "45000000.00"
+          }
+        ],
+        "vehicleInterests": []
+      },
+      "early": {
+        "classes": [
+          {
+            "id": "common",
+            "securityType": "security_type.common",
+            "versions": [
+              {
+                "effectiveFrom": "2024-01-31"
+              }
+            ]
+          },
+          {
+            "id": "note",
+            "securityType": "security_type.convertible_note",
+            "versions": [
+              {
+                "effectiveFrom": "2025-09-30",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.none",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2025-09-30",
+                "convertible": true,
+                "underlyingClassId": "common",
+                "saleConversionPrice": "5.40"
+              }
+            ]
+          },
+          {
+            "id": "safe",
+            "securityType": "security_type.safe",
+            "versions": [
+              {
+                "effectiveFrom": "2025-09-30",
+                "dividendRate": "0",
+                "convertible": true,
+                "underlyingClassId": "common",
+                "saleConversionPrice": "4.00"
+              }
+            ]
+          },
+          {
+            "id": "loan-notes",
+            "securityType": "security_type.shareholder_loan_note",
+            "versions": [
+              {
+                "effectiveFrom": "2024-01-31"
+              }
+            ]
+          },
+          {
+            "id": "warrants",
+            "securityType": "security_type.warrant",
+            "versions": [
+              {
+                "effectiveFrom": "2025-01-31",
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "incentive-units",
+            "securityType": "security_type.profits_interest",
+            "versions": [
+              {
+                "effectiveFrom": "2025-01-31",
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ],
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "125000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "4000000"
+              },
+              {
+                "classId": "note",
+                "outstanding": "2000000"
+              },
+              {
+                "classId": "safe",
+                "outstanding": "500000"
+              },
+              {
+                "classId": "loan-notes",
+                "outstanding": "3000000"
+              },
+              {
+                "classId": "warrants",
+                "outstanding": "100000"
+              },
+              {
+                "classId": "incentive-units",
+                "outstanding": "250000"
+              }
+            ]
+          }
+        ],
+        "events": [],
+        "movements": [
+          {
+            "key": "buy-note",
+            "classId": "note",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "540000",
+            "cost": "540000.00"
+          },
+          {
+            "key": "buy-warrants",
+            "classId": "warrants",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "0"
+          },
+          {
+            "key": "buy-loan",
+            "classId": "loan-notes",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "300000",
+            "cost": "300000.00"
+          }
+        ],
+        "vehicleInterests": []
+      }
+    },
+    "cases": [
+      {
+        "name": "example 9: the growth stack on 2026-09-30",
+        "record": "growth",
+        "asOf": "2026-09-30"
+      },
+      {
+        "name": "example 9: the same stack on 2026-06-30, the granted options counted once",
+        "record": "growth",
+        "asOf": "2026-06-30"
+      },
+      {
+        "name": "the whole record from the table of 2024-12-31: the Seed converted and left out",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2024-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "seed",
+                "outstanding": "150000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          },
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "convert-seed",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.conversion",
+            "classId": "seed",
+            "shares": "-150000",
+            "counterClassId": "common",
+            "counterShares": "150000"
+          },
+          {
+            "key": "issue-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "140000"
+          },
+          {
+            "key": "adjust-b",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          },
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "transfer-common",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.transfer",
+            "classId": "common",
+            "shares": "20000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "rolled from the table of 2024-12-31 alone: the Seed at zero needs no terms",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2024-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "seed",
+                "outstanding": "150000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "convert-seed",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.conversion",
+            "classId": "seed",
+            "shares": "-150000",
+            "counterClassId": "common",
+            "counterShares": "150000"
+          },
+          {
+            "key": "issue-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "140000"
+          },
+          {
+            "key": "adjust-b",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          },
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "transfer-common",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.transfer",
+            "classId": "common",
+            "shares": "20000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "the day before Series C: nothing of ours yet",
+        "record": "growth",
+        "asOf": "2026-02-14"
+      },
+      {
+        "name": "2026-02-28, before the grant: the pool still holds what is granted next",
+        "record": "growth",
+        "asOf": "2026-02-28"
+      },
+      {
+        "name": "2026-03-01, the grant's day: fully diluted is unchanged",
+        "record": "growth",
+        "asOf": "2026-03-01"
+      },
+      {
+        "name": "Series B the day before its price moved: 1:1",
+        "record": "growth",
+        "asOf": "2025-06-29",
+        "tables": [
+          {
+            "asOfDate": "2024-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "seed",
+                "outstanding": "150000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "convert-seed",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.conversion",
+            "classId": "seed",
+            "shares": "-150000",
+            "counterClassId": "common",
+            "counterShares": "150000"
+          },
+          {
+            "key": "issue-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "140000"
+          },
+          {
+            "key": "adjust-b",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "movements": []
+      },
+      {
+        "name": "a notice adds 200,000 to the pool: our fully diluted fraction falls and the other stands",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "moreEvents": [
+          {
+            "key": "pool-1",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.pool_change",
+            "classId": null,
+            "poolAfter": "250000"
+          }
+        ]
+      },
+      {
+        "name": "after a 2-for-1 split of common, of the options over it and of the pool",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "moreEvents": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-options-2",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-2",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-options-40",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-40",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "pool-split",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.pool_change",
+            "classId": null,
+            "poolAfter": "100000"
+          }
+        ],
+        "moreMovements": [
+          {
+            "key": "split-ours",
+            "classId": "common",
+            "movementDate": "2026-07-31",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "0"
+          }
+        ]
+      },
+      {
+        "name": "after a 2-for-1 split of Series C: 0.5 common share each",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "moreEvents": [
+          {
+            "key": "split-series-c",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ],
+        "moreMovements": [
+          {
+            "key": "split-ours",
+            "classId": "series-c",
+            "movementDate": "2026-07-31",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "0"
+          }
+        ]
+      },
+      {
+        "name": "a later version of Series C in post-split figures is not restated again",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-c",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2026-02-15",
+                "originalIssuePrice": "25.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "25.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true,
+                "underlyingClassId": "common"
+              },
+              {
+                "effectiveFrom": "2026-07-31",
+                "originalIssuePrice": "12.50",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "25.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ],
+        "moreEvents": [
+          {
+            "key": "split-series-c",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ],
+        "moreMovements": [
+          {
+            "key": "split-ours",
+            "classId": "series-c",
+            "movementDate": "2026-07-31",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "0"
+          }
+        ]
+      },
+      {
+        "name": "the day before the split of common",
+        "record": "growth",
+        "asOf": "2026-07-30",
+        "moreEvents": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-options-2",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-2",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-options-40",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-40",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "pool-split",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.pool_change",
+            "classId": null,
+            "poolAfter": "100000"
+          }
+        ]
+      },
+      {
+        "name": "held through a vehicle: 1,125,000 of 10,000,000 common, a class that does not convert counting none",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "vehicleInterests": [
+          {
+            "asOfDate": "2024-06-30",
+            "shareOfVehicle": "0.125"
+          }
+        ]
+      },
+      {
+        "name": "no vehicle share: the totals answer and our fractions do not",
+        "record": "vehicle",
+        "asOf": "2026-09-30"
+      },
+      {
+        "name": "a class held through the vehicle that counts for nothing needs no share of it",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "vehicle-buy",
+            "classId": "structured",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.vehicle",
+            "shares": "50000",
+            "cost": "5000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000000",
+            "cost": "5000000.00"
+          }
+        ]
+      },
+      {
+        "name": "a note at 8.00% for a year on a sale conversion price of 5.40, a SAFE at 4.00, a loan note, warrants and incentive units",
+        "record": "early",
+        "asOf": "2026-09-30"
+      },
+      {
+        "name": "the note after 92 days: a unit and its accrued over its price",
+        "record": "early",
+        "asOf": "2025-12-31"
+      },
+      {
+        "name": "after a 2-for-1 split of common: the note's and the SAFE's prices halve",
+        "record": "early",
+        "asOf": "2026-09-30",
+        "moreEvents": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-warrants",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "warrants",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-units",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "incentive-units",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "pool-split",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.pool_change",
+            "classId": null,
+            "poolAfter": "250000"
+          }
+        ],
+        "moreMovements": [
+          {
+            "key": "split-warrants",
+            "classId": "warrants",
+            "movementDate": "2026-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "0"
+          }
+        ]
+      },
+      {
+        "name": "a note that does not convert counts none and needs no price",
+        "record": "early",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "note",
+            "securityType": "security_type.convertible_note",
+            "versions": [
+              {
+                "effectiveFrom": "2025-09-30",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.none",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2025-09-30",
+                "convertible": false,
+                "underlyingClassId": "common",
+                "saleConversionPrice": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a stated ratio of 1.5",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-c",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2026-02-15",
+                "conversionRatioStated": "1.5",
+                "dividendRate": "0",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "accrued that converts raises the ratio: 10.00 and 3.6048896 on 10.00",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-a",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2022-09-30",
+                "originalIssuePrice": "10.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.annual",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2022-09-30",
+                "firstCompoundingDate": "2023-09-30",
+                "conversionPrice": "10.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "accruedOnConversion": "accrued_on_conversion.converts",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a preferred class that does not convert counts none and needs no price",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-b",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2024-12-31",
+                "convertible": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "our options count in the fully diluted fraction alone",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "moreMovements": [
+          {
+            "key": "buy-options",
+            "classId": "options-40",
+            "movementDate": "2026-03-01",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "30000",
+            "cost": "0"
+          }
+        ]
+      },
+      {
+        "name": "a holding above the class outstanding is a finding beside the answer",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "200001",
+            "cost": "5000025.00"
+          }
+        ]
+      },
+      {
+        "name": "stack incomplete: no table on or before the date",
+        "record": "growth",
+        "asOf": "2025-12-30"
+      },
+      {
+        "name": "stack incomplete: no table at all",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "tables": []
+      },
+      {
+        "name": "stack incomplete: a partial table",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": false,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-c",
+                "outstanding": "0"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "stack incomplete: a class rolled below zero",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "moreEvents": [
+          {
+            "key": "cancel-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.cancellation",
+            "classId": "options-2",
+            "shares": "-150001"
+          }
+        ]
+      },
+      {
+        "name": "term missing: a convertible class with no price and no ratio",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-b",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2024-12-31",
+                "originalIssuePrice": "15.00",
+                "dividendRate": "0",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "transfer-common",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.transfer",
+            "classId": "common",
+            "shares": "20000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "term missing: a preferred class that does not say whether it converts",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-b",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2024-12-31",
+                "originalIssuePrice": "15.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "15.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "term missing: a class with units and no version in effect",
+        "record": "growth",
+        "asOf": "2026-02-14",
+        "changedClasses": [
+          {
+            "id": "series-b",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2026-03-31",
+                "originalIssuePrice": "15.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "15.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "transfer-common",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.transfer",
+            "classId": "common",
+            "shares": "20000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "term missing: a convertible class that names no class to convert into",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-c",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2026-02-15",
+                "originalIssuePrice": "25.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "25.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "term missing: an adjustment that states no price",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "adjust-b",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b"
+          },
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "transfer-common",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.transfer",
+            "classId": "common",
+            "shares": "20000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "term missing: an event of the roll records no shares",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "adjust-b",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          },
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "term missing: a split before the table that states no factors",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "moreEvents": [
+          {
+            "key": "split-old",
+            "eventDate": "2025-09-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common"
+          }
+        ]
+      },
+      {
+        "name": "term missing: a note that does not say whether it converts",
+        "record": "early",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "note",
+            "securityType": "security_type.convertible_note",
+            "versions": [
+              {
+                "effectiveFrom": "2025-09-30",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.none",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2025-09-30",
+                "underlyingClassId": "common",
+                "saleConversionPrice": "5.40"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "term missing: a converting note that names no class to convert into",
+        "record": "early",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "note",
+            "securityType": "security_type.convertible_note",
+            "versions": [
+              {
+                "effectiveFrom": "2025-09-30",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.none",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2025-09-30",
+                "convertible": true,
+                "saleConversionPrice": "5.40"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "term missing: a note with a rate and no day count",
+        "record": "early",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "note",
+            "securityType": "security_type.convertible_note",
+            "versions": [
+              {
+                "effectiveFrom": "2025-09-30",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.none",
+                "accrualStartDate": "2025-09-30",
+                "convertible": true,
+                "underlyingClassId": "common",
+                "saleConversionPrice": "5.40"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "term missing: every class and event that lacks a term, by record",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-a",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2022-09-30",
+                "originalIssuePrice": "10.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.annual",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2022-09-30",
+                "firstCompoundingDate": "2023-09-30",
+                "conversionPrice": "10.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "accruedOnConversion": "accrued_on_conversion.forfeited",
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "series-b",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2024-12-31",
+                "convertible": true,
+                "underlyingClassId": "common",
+                "dividendRate": "0"
+              }
+            ]
+          },
+          {
+            "id": "options-2",
+            "securityType": "security_type.option",
+            "versions": [
+              {
+                "effectiveFrom": "2023-06-30"
+              }
+            ]
+          }
+        ],
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": null,
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "transfer-common",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.transfer",
+            "classId": "common",
+            "shares": "20000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "fully diluted alone: a table that records no pool",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": null,
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "fully diluted alone: a forfeiture without the pool after it",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "moreEvents": [
+          {
+            "key": "forfeit-1",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.option_forfeiture",
+            "classId": "options-40",
+            "shares": "-25000"
+          }
+        ]
+      },
+      {
+        "name": "fully diluted alone: a pool rolled below zero",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "adjust-b",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          },
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "175000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "fully diluted alone: an option class that names no class",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "options-40",
+            "securityType": "security_type.option",
+            "versions": [
+              {
+                "effectiveFrom": "2026-03-01"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "fully diluted alone: an option class with no version in effect",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "options-40",
+            "securityType": "security_type.option",
+            "versions": [
+              {
+                "effectiveFrom": "2026-10-01",
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "fully diluted alone, not modeled: a warrant over a class that is not the residual",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "warrants",
+            "securityType": "security_type.warrant",
+            "versions": [
+              {
+                "effectiveFrom": "2025-01-31",
+                "underlyingClassId": "series-b"
+              }
+            ]
+          }
+        ],
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              },
+              {
+                "classId": "warrants",
+                "outstanding": "40000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "not modeled: a class of another kind with units outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "tracking",
+            "securityType": "security_type.other",
+            "versions": [
+              {
+                "effectiveFrom": "2025-01-31"
+              }
+            ]
+          }
+        ],
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              },
+              {
+                "classId": "tracking",
+                "outstanding": "1000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a class of another kind with no units is left out",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "tracking",
+            "securityType": "security_type.other",
+            "versions": [
+              {
+                "effectiveFrom": "2025-01-31"
+              }
+            ]
+          }
+        ],
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              },
+              {
+                "classId": "tracking",
+                "outstanding": "0"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "not modeled: a class that converts into a class that is not the residual",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-c",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2026-02-15",
+                "originalIssuePrice": "25.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "25.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true,
+                "underlyingClassId": "series-b"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "not modeled: a note with no sale conversion price",
+        "record": "early",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "note",
+            "securityType": "security_type.convertible_note",
+            "versions": [
+              {
+                "effectiveFrom": "2025-09-30",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.none",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2025-09-30",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "not modeled: a note that converts into a class that is not the residual",
+        "record": "early",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "note",
+            "securityType": "security_type.convertible_note",
+            "versions": [
+              {
+                "effectiveFrom": "2025-09-30",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.none",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2025-09-30",
+                "convertible": true,
+                "underlyingClassId": "safe",
+                "saleConversionPrice": "5.40"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "no residual holder: no common share outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-b",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "movements": []
+      },
+      {
+        "name": "a partial table comes before a missing term",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-a",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2022-09-30",
+                "originalIssuePrice": "10.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.annual",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2022-09-30",
+                "firstCompoundingDate": "2023-09-30",
+                "conversionPrice": "10.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "accruedOnConversion": "accrued_on_conversion.forfeited",
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ],
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": false,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a missing term comes before a kind that is not modeled",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-a",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2022-09-30",
+                "originalIssuePrice": "10.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.annual",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2022-09-30",
+                "firstCompoundingDate": "2023-09-30",
+                "conversionPrice": "10.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "accruedOnConversion": "accrued_on_conversion.forfeited",
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "tracking",
+            "securityType": "security_type.other",
+            "versions": [
+              {
+                "effectiveFrom": "2025-01-31"
+              }
+            ]
+          }
+        ],
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              },
+              {
+                "classId": "tracking",
+                "outstanding": "1000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a kind that is not modeled comes before no common share",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "tracking",
+            "securityType": "security_type.other",
+            "versions": [
+              {
+                "effectiveFrom": "2025-01-31"
+              }
+            ]
+          }
+        ],
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "tracking",
+                "outstanding": "1000"
+              }
+            ]
+          }
+        ],
+        "events": [],
+        "movements": []
+      },
+      {
+        "name": "no common share comes before no vehicle share",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2024-06-30",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "structured",
+                "outstanding": "250000"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "refused": [
+      {
+        "name": "a share of the vehicle above one",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "vehicleInterests": [
+          {
+            "asOfDate": "2024-06-30",
+            "shareOfVehicle": "1.5"
+          }
+        ]
+      },
+      {
+        "name": "a sale conversion price of zero",
+        "record": "early",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "note",
+            "securityType": "security_type.convertible_note",
+            "versions": [
+              {
+                "effectiveFrom": "2025-09-30",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.none",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2025-09-30",
+                "convertible": true,
+                "underlyingClassId": "common",
+                "saleConversionPrice": "0"
+              }
+            ]
+          }
+        ],
+        "movements": []
+      },
+      {
+        "name": "both a conversion price and a stated ratio",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-c",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2026-02-15",
+                "originalIssuePrice": "25.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "25.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true,
+                "underlyingClassId": "common",
+                "conversionRatioStated": "1"
+              }
+            ]
+          }
+        ],
+        "movements": []
+      },
+      {
+        "name": "two versions of a class effective on one date",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "series-c",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2026-02-15",
+                "originalIssuePrice": "25.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "25.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true,
+                "underlyingClassId": "common"
+              },
+              {
+                "effectiveFrom": "2026-02-15",
+                "originalIssuePrice": "20.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "20.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ],
+        "movements": []
+      },
+      {
+        "name": "a class on record twice",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "movements": [],
+        "classes": [
+          {
+            "id": "common",
+            "securityType": "security_type.common",
+            "versions": [
+              {
+                "effectiveFrom": "2020-01-31"
+              }
+            ]
+          },
+          {
+            "id": "seed",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2021-03-31"
+              }
+            ]
+          },
+          {
+            "id": "series-a",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2022-09-30",
+                "originalIssuePrice": "10.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0.08",
+                "dividendForm": "dividend_form.pik_accrete",
+                "compounding": "compounding.annual",
+                "dayCount": "day_count.actual_365",
+                "accrualStartDate": "2022-09-30",
+                "firstCompoundingDate": "2023-09-30",
+                "conversionPrice": "10.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "accruedOnConversion": "accrued_on_conversion.forfeited",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "series-b",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2024-12-31",
+                "originalIssuePrice": "15.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "15.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "series-c",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2026-02-15",
+                "originalIssuePrice": "25.00",
+                "preferenceBase": "preference_base.issue_price",
+                "dividendRate": "0",
+                "conversionPrice": "25.00",
+                "conversionNumerator": "conversion_numerator.issue_price",
+                "convertible": true,
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "options-2",
+            "securityType": "security_type.option",
+            "versions": [
+              {
+                "effectiveFrom": "2023-06-30",
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "options-40",
+            "securityType": "security_type.option",
+            "versions": [
+              {
+                "effectiveFrom": "2026-03-01",
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "common",
+            "securityType": "security_type.common",
+            "versions": [
+              {
+                "effectiveFrom": "2020-01-31"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a security type outside its domain",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "units",
+            "securityType": "security_type.unit",
+            "versions": [
+              {
+                "effectiveFrom": "2025-01-31"
+              }
+            ]
+          }
+        ],
+        "movements": []
+      },
+      {
+        "name": "a version names a class that is not on record",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "changedClasses": [
+          {
+            "id": "options-40",
+            "securityType": "security_type.option",
+            "versions": [
+              {
+                "effectiveFrom": "2026-03-01",
+                "underlyingClassId": "series-z"
+              }
+            ]
+          }
+        ],
+        "movements": []
+      },
+      {
+        "name": "a movement names a class that is not on record",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "buy-z",
+            "classId": "series-z",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1",
+            "cost": "1.00"
+          }
+        ]
+      },
+      {
+        "name": "an event names a class received that is not on record",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "convert-a",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.conversion",
+            "classId": "series-a",
+            "shares": "-1",
+            "counterClassId": "series-z",
+            "counterShares": "1"
+          }
+        ],
+        "movements": []
+      },
+      {
+        "name": "an event names a class that is not on record",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "issue-z",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-z",
+            "shares": "1"
+          }
+        ],
+        "movements": []
+      },
+      {
+        "name": "a table names a class that is not on record",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-z",
+                "outstanding": "1"
+              }
+            ]
+          }
+        ],
+        "events": [],
+        "movements": []
+      }
+    ]
+  },
+  "expected": {
+    "results": [
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "100000",
+          "ownership": "0.0333333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "100000",
+          "ownership": "0.0333333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "100000",
+          "ownership": "0.0333333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2024-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "seed",
+            "securityType": "security_type.preferred",
+            "outstanding": "0",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "100000",
+          "ownership": "0.0333333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "990000",
+            "ratio": null,
+            "asConverted": "990000",
+            "fullyDiluted": "990000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "160000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "160000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          }
+        ],
+        "pool": "150000",
+        "asConverted": {
+          "total": "2490000",
+          "ours": "0",
+          "ownership": "0",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "2800000",
+          "ours": "0",
+          "ownership": "0",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "990000",
+            "ratio": null,
+            "asConverted": "990000",
+            "fullyDiluted": "990000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "160000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "160000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "150000",
+        "asConverted": {
+          "total": "2690000",
+          "ours": "100000",
+          "ownership": "0.0371747212",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "100000",
+          "ownership": "0.0333333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "990000",
+            "ratio": null,
+            "asConverted": "990000",
+            "fullyDiluted": "990000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "160000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "160000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2690000",
+          "ours": "100000",
+          "ownership": "0.0371747212",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "100000",
+          "ownership": "0.0333333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2024-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "850000",
+            "ratio": null,
+            "asConverted": "850000",
+            "fullyDiluted": "850000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "160000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "160000",
+            "ours": "0"
+          },
+          {
+            "classId": "seed",
+            "securityType": "security_type.preferred",
+            "outstanding": "0",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "1",
+            "asConverted": "400000",
+            "fullyDiluted": "400000",
+            "ours": "0"
+          }
+        ],
+        "pool": "150000",
+        "asConverted": {
+          "total": "1950000",
+          "ours": "0",
+          "ownership": "0",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "2260000",
+          "ours": "0",
+          "ownership": "0",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "250000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3200000",
+          "ours": "100000",
+          "ownership": "0.03125",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "2000000",
+            "ratio": null,
+            "asConverted": "2000000",
+            "fullyDiluted": "2000000",
+            "ours": "40000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "300000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "300000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "200000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "200000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "2",
+            "asConverted": "1400000",
+            "fullyDiluted": "1400000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "4",
+            "asConverted": "1600000",
+            "fullyDiluted": "1600000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "2",
+            "asConverted": "400000",
+            "fullyDiluted": "400000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "100000",
+        "asConverted": {
+          "total": "5400000",
+          "ours": "200000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "6000000",
+          "ours": "200000",
+          "ownership": "0.0333333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "0.5",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "160000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "100000",
+          "ownership": "0.0333333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "0.5",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "160000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "100000",
+          "ownership": "0.0333333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "100000",
+          "ownership": "0.0333333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2024-06-30",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "10000000",
+            "ratio": null,
+            "asConverted": "10000000",
+            "fullyDiluted": "10000000",
+            "ours": "1125000"
+          },
+          {
+            "classId": "structured",
+            "securityType": "security_type.preferred",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "0"
+          }
+        ],
+        "pool": "0",
+        "asConverted": {
+          "total": "10000000",
+          "ours": "1125000",
+          "ownership": "0.1125",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "10000000",
+          "ours": "1125000",
+          "ownership": "0.1125",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2024-06-30",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "10000000",
+            "ratio": null,
+            "asConverted": "10000000",
+            "fullyDiluted": "10000000",
+            "ours": null
+          },
+          {
+            "classId": "structured",
+            "securityType": "security_type.preferred",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "0"
+          }
+        ],
+        "pool": "0",
+        "asConverted": {
+          "total": "10000000",
+          "ours": null,
+          "ownership": null,
+          "reason": "no_vehicle_share"
+        },
+        "fullyDiluted": {
+          "total": "10000000",
+          "ours": null,
+          "ownership": null,
+          "reason": "no_vehicle_share"
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2024-06-30",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "10000000",
+            "ratio": null,
+            "asConverted": "10000000",
+            "fullyDiluted": "10000000",
+            "ours": "1000000"
+          },
+          {
+            "classId": "structured",
+            "securityType": "security_type.preferred",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": null
+          }
+        ],
+        "pool": "0",
+        "asConverted": {
+          "total": "10000000",
+          "ours": "1000000",
+          "ownership": "0.1",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "10000000",
+          "ours": "1000000",
+          "ownership": "0.1",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "4000000",
+            "ratio": null,
+            "asConverted": "4000000",
+            "fullyDiluted": "4000000",
+            "ours": "0"
+          },
+          {
+            "classId": "incentive-units",
+            "securityType": "security_type.profits_interest",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "250000",
+            "ours": "0"
+          },
+          {
+            "classId": "loan-notes",
+            "securityType": "security_type.shareholder_loan_note",
+            "outstanding": "3000000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "300000"
+          },
+          {
+            "classId": "note",
+            "securityType": "security_type.convertible_note",
+            "outstanding": "2000000",
+            "ratio": "0.2",
+            "asConverted": "400000",
+            "fullyDiluted": "400000",
+            "ours": "540000"
+          },
+          {
+            "classId": "safe",
+            "securityType": "security_type.safe",
+            "outstanding": "500000",
+            "ratio": "0.25",
+            "asConverted": "125000",
+            "fullyDiluted": "125000",
+            "ours": "0"
+          },
+          {
+            "classId": "warrants",
+            "securityType": "security_type.warrant",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "20000"
+          }
+        ],
+        "pool": "125000",
+        "asConverted": {
+          "total": "4525000",
+          "ours": "108000",
+          "ownership": "0.0238674033",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "5000000",
+          "ours": "128000",
+          "ownership": "0.0256",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "4000000",
+            "ratio": null,
+            "asConverted": "4000000",
+            "fullyDiluted": "4000000",
+            "ours": "0"
+          },
+          {
+            "classId": "incentive-units",
+            "securityType": "security_type.profits_interest",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "250000",
+            "ours": "0"
+          },
+          {
+            "classId": "loan-notes",
+            "securityType": "security_type.shareholder_loan_note",
+            "outstanding": "3000000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "300000"
+          },
+          {
+            "classId": "note",
+            "securityType": "security_type.convertible_note",
+            "outstanding": "2000000",
+            "ratio": "0.1889193303",
+            "asConverted": "377838.6605783866",
+            "fullyDiluted": "377838.6605783866",
+            "ours": "540000"
+          },
+          {
+            "classId": "safe",
+            "securityType": "security_type.safe",
+            "outstanding": "500000",
+            "ratio": "0.25",
+            "asConverted": "125000",
+            "fullyDiluted": "125000",
+            "ours": "0"
+          },
+          {
+            "classId": "warrants",
+            "securityType": "security_type.warrant",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "20000"
+          }
+        ],
+        "pool": "125000",
+        "asConverted": {
+          "total": "4502838.6605783866",
+          "ours": "102016.4383561644",
+          "ownership": "0.0226560279",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "4977838.6605783866",
+          "ours": "122016.4383561644",
+          "ownership": "0.0245119311",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "8000000",
+            "ratio": null,
+            "asConverted": "8000000",
+            "fullyDiluted": "8000000",
+            "ours": "0"
+          },
+          {
+            "classId": "incentive-units",
+            "securityType": "security_type.profits_interest",
+            "outstanding": "500000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "500000",
+            "ours": "0"
+          },
+          {
+            "classId": "loan-notes",
+            "securityType": "security_type.shareholder_loan_note",
+            "outstanding": "3000000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "300000"
+          },
+          {
+            "classId": "note",
+            "securityType": "security_type.convertible_note",
+            "outstanding": "2000000",
+            "ratio": "0.4",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "540000"
+          },
+          {
+            "classId": "safe",
+            "securityType": "security_type.safe",
+            "outstanding": "500000",
+            "ratio": "0.5",
+            "asConverted": "250000",
+            "fullyDiluted": "250000",
+            "ours": "0"
+          },
+          {
+            "classId": "warrants",
+            "securityType": "security_type.warrant",
+            "outstanding": "200000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "200000",
+            "ours": "40000"
+          }
+        ],
+        "pool": "250000",
+        "asConverted": {
+          "total": "9050000",
+          "ours": "216000",
+          "ownership": "0.0238674033",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "10000000",
+          "ours": "256000",
+          "ownership": "0.0256",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "4000000",
+            "ratio": null,
+            "asConverted": "4000000",
+            "fullyDiluted": "4000000",
+            "ours": "0"
+          },
+          {
+            "classId": "incentive-units",
+            "securityType": "security_type.profits_interest",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "250000",
+            "ours": "0"
+          },
+          {
+            "classId": "loan-notes",
+            "securityType": "security_type.shareholder_loan_note",
+            "outstanding": "3000000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "300000"
+          },
+          {
+            "classId": "note",
+            "securityType": "security_type.convertible_note",
+            "outstanding": "2000000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "540000"
+          },
+          {
+            "classId": "safe",
+            "securityType": "security_type.safe",
+            "outstanding": "500000",
+            "ratio": "0.25",
+            "asConverted": "125000",
+            "fullyDiluted": "125000",
+            "ours": "0"
+          },
+          {
+            "classId": "warrants",
+            "securityType": "security_type.warrant",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "20000"
+          }
+        ],
+        "pool": "125000",
+        "asConverted": {
+          "total": "4125000",
+          "ours": "0",
+          "ownership": "0",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "4600000",
+          "ours": "20000",
+          "ownership": "0.0043478261",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1.5",
+            "asConverted": "300000",
+            "fullyDiluted": "300000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2800000",
+          "ours": "140000",
+          "ownership": "0.05",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3100000",
+          "ours": "140000",
+          "ownership": "0.0451612903",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1.36048896",
+            "asConverted": "952342.272",
+            "fullyDiluted": "952342.272",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2952342.272",
+          "ours": "100000",
+          "ownership": "0.0338714115",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3252342.272",
+          "ours": "100000",
+          "ownership": "0.0307470714",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "1900000",
+          "ours": "100000",
+          "ownership": "0.0526315789",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "2200000",
+          "ours": "100000",
+          "ownership": "0.0454545455",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "30000"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "130000",
+          "ownership": "0.0433333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "200001"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "200001",
+          "ownership": "0.0740744444",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "200001",
+          "ownership": "0.066667",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": [
+          {
+            "code": "holding_above_outstanding",
+            "classId": "series-c",
+            "eventKey": null,
+            "shares": "200001"
+          }
+        ]
+      },
+      {
+        "tableDate": null,
+        "classes": [],
+        "pool": null,
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "stack_incomplete"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "stack_incomplete"
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": null,
+        "classes": [],
+        "pool": null,
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "stack_incomplete"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "stack_incomplete"
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "stack_incomplete"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "stack_incomplete"
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "-1",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "stack_incomplete"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "stack_incomplete"
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": [
+          {
+            "code": "class_below_zero",
+            "classId": "options-2",
+            "eventKey": null,
+            "shares": "-1"
+          }
+        ]
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "series-b",
+            "terms": ["conversionPrice"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "series-b",
+            "terms": ["convertible"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "990000",
+            "ratio": null,
+            "asConverted": "990000",
+            "fullyDiluted": "990000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "160000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "160000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          }
+        ],
+        "pool": "150000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "series-b",
+            "terms": ["terms"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "series-c",
+            "terms": ["underlyingClassId"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "series-b",
+            "terms": ["newConversionPrice"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [],
+        "pool": null,
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "event",
+            "key": "issue-c",
+            "terms": ["shares"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "event",
+            "key": "split-old",
+            "terms": ["splitFrom", "splitTo"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "4000000",
+            "ratio": null,
+            "asConverted": "4000000",
+            "fullyDiluted": "4000000",
+            "ours": "0"
+          },
+          {
+            "classId": "incentive-units",
+            "securityType": "security_type.profits_interest",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "250000",
+            "ours": "0"
+          },
+          {
+            "classId": "loan-notes",
+            "securityType": "security_type.shareholder_loan_note",
+            "outstanding": "3000000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "300000"
+          },
+          {
+            "classId": "note",
+            "securityType": "security_type.convertible_note",
+            "outstanding": "2000000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "540000"
+          },
+          {
+            "classId": "safe",
+            "securityType": "security_type.safe",
+            "outstanding": "500000",
+            "ratio": "0.25",
+            "asConverted": "125000",
+            "fullyDiluted": "125000",
+            "ours": "0"
+          },
+          {
+            "classId": "warrants",
+            "securityType": "security_type.warrant",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "20000"
+          }
+        ],
+        "pool": "125000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "note",
+            "terms": ["convertible"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "4000000",
+            "ratio": null,
+            "asConverted": "4000000",
+            "fullyDiluted": "4000000",
+            "ours": "0"
+          },
+          {
+            "classId": "incentive-units",
+            "securityType": "security_type.profits_interest",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "250000",
+            "ours": "0"
+          },
+          {
+            "classId": "loan-notes",
+            "securityType": "security_type.shareholder_loan_note",
+            "outstanding": "3000000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "300000"
+          },
+          {
+            "classId": "note",
+            "securityType": "security_type.convertible_note",
+            "outstanding": "2000000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "540000"
+          },
+          {
+            "classId": "safe",
+            "securityType": "security_type.safe",
+            "outstanding": "500000",
+            "ratio": "0.25",
+            "asConverted": "125000",
+            "fullyDiluted": "125000",
+            "ours": "0"
+          },
+          {
+            "classId": "warrants",
+            "securityType": "security_type.warrant",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "20000"
+          }
+        ],
+        "pool": "125000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "note",
+            "terms": ["underlyingClassId"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "4000000",
+            "ratio": null,
+            "asConverted": "4000000",
+            "fullyDiluted": "4000000",
+            "ours": "0"
+          },
+          {
+            "classId": "incentive-units",
+            "securityType": "security_type.profits_interest",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "250000",
+            "ours": "0"
+          },
+          {
+            "classId": "loan-notes",
+            "securityType": "security_type.shareholder_loan_note",
+            "outstanding": "3000000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "300000"
+          },
+          {
+            "classId": "note",
+            "securityType": "security_type.convertible_note",
+            "outstanding": "2000000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "540000"
+          },
+          {
+            "classId": "safe",
+            "securityType": "security_type.safe",
+            "outstanding": "500000",
+            "ratio": "0.25",
+            "asConverted": "125000",
+            "fullyDiluted": "125000",
+            "ours": "0"
+          },
+          {
+            "classId": "warrants",
+            "securityType": "security_type.warrant",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "20000"
+          }
+        ],
+        "pool": "125000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "note",
+            "terms": ["dayCount"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": null,
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": null,
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "table",
+            "key": "2025-12-31",
+            "terms": ["reservedUnissuedOptions"]
+          },
+          {
+            "record": "class",
+            "key": "options-2",
+            "terms": ["underlyingClassId"]
+          },
+          {
+            "record": "class",
+            "key": "series-a",
+            "terms": ["convertible"]
+          },
+          {
+            "record": "class",
+            "key": "series-b",
+            "terms": ["conversionPrice"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": null,
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "table",
+            "key": "2025-12-31",
+            "terms": ["reservedUnissuedOptions"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "75000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "75000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": null,
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "event",
+            "key": "forfeit-1",
+            "terms": ["poolAfter"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "175000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "175000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "-25000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "table",
+            "key": "2025-12-31",
+            "terms": ["poolAfter"]
+          }
+        ],
+        "notModeled": [],
+        "findings": [
+          {
+            "code": "pool_below_zero",
+            "classId": null,
+            "eventKey": null,
+            "shares": "-25000"
+          }
+        ]
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": null,
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "options-40",
+            "terms": ["underlyingClassId"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": null,
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "options-40",
+            "terms": ["terms"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          },
+          {
+            "classId": "warrants",
+            "securityType": "security_type.warrant",
+            "outstanding": "40000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": null,
+            "ours": "0"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "instrument_not_modeled"
+        },
+        "missing": [],
+        "notModeled": ["warrants"],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          },
+          {
+            "classId": "tracking",
+            "securityType": "security_type.other",
+            "outstanding": "1000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "instrument_not_modeled"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "instrument_not_modeled"
+        },
+        "missing": [],
+        "notModeled": ["tracking"],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          },
+          {
+            "classId": "tracking",
+            "securityType": "security_type.other",
+            "outstanding": "0",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "0"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": "2700000",
+          "ours": "100000",
+          "ownership": "0.037037037",
+          "reason": null
+        },
+        "fullyDiluted": {
+          "total": "3000000",
+          "ours": "100000",
+          "ownership": "0.0333333333",
+          "reason": null
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "80000"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "instrument_not_modeled"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "instrument_not_modeled"
+        },
+        "missing": [],
+        "notModeled": ["series-c"],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "4000000",
+            "ratio": null,
+            "asConverted": "4000000",
+            "fullyDiluted": "4000000",
+            "ours": "0"
+          },
+          {
+            "classId": "incentive-units",
+            "securityType": "security_type.profits_interest",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "250000",
+            "ours": "0"
+          },
+          {
+            "classId": "loan-notes",
+            "securityType": "security_type.shareholder_loan_note",
+            "outstanding": "3000000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "300000"
+          },
+          {
+            "classId": "note",
+            "securityType": "security_type.convertible_note",
+            "outstanding": "2000000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "540000"
+          },
+          {
+            "classId": "safe",
+            "securityType": "security_type.safe",
+            "outstanding": "500000",
+            "ratio": "0.25",
+            "asConverted": "125000",
+            "fullyDiluted": "125000",
+            "ours": "0"
+          },
+          {
+            "classId": "warrants",
+            "securityType": "security_type.warrant",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "20000"
+          }
+        ],
+        "pool": "125000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "instrument_not_modeled"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "instrument_not_modeled"
+        },
+        "missing": [],
+        "notModeled": ["note"],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "4000000",
+            "ratio": null,
+            "asConverted": "4000000",
+            "fullyDiluted": "4000000",
+            "ours": "0"
+          },
+          {
+            "classId": "incentive-units",
+            "securityType": "security_type.profits_interest",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "250000",
+            "ours": "0"
+          },
+          {
+            "classId": "loan-notes",
+            "securityType": "security_type.shareholder_loan_note",
+            "outstanding": "3000000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "300000"
+          },
+          {
+            "classId": "note",
+            "securityType": "security_type.convertible_note",
+            "outstanding": "2000000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "540000"
+          },
+          {
+            "classId": "safe",
+            "securityType": "security_type.safe",
+            "outstanding": "500000",
+            "ratio": "0.25",
+            "asConverted": "125000",
+            "fullyDiluted": "125000",
+            "ours": "0"
+          },
+          {
+            "classId": "warrants",
+            "securityType": "security_type.warrant",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "20000"
+          }
+        ],
+        "pool": "125000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "instrument_not_modeled"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "instrument_not_modeled"
+        },
+        "missing": [],
+        "notModeled": ["note"],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          }
+        ],
+        "pool": "0",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "no_residual_holder"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "no_residual_holder"
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "stack_incomplete"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "stack_incomplete"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "series-a",
+            "terms": ["convertible"]
+          }
+        ],
+        "notModeled": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "common",
+            "securityType": "security_type.common",
+            "outstanding": "1000000",
+            "ratio": null,
+            "asConverted": "1000000",
+            "fullyDiluted": "1000000",
+            "ours": "20000"
+          },
+          {
+            "classId": "options-2",
+            "securityType": "security_type.option",
+            "outstanding": "150000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "150000",
+            "ours": "0"
+          },
+          {
+            "classId": "options-40",
+            "securityType": "security_type.option",
+            "outstanding": "100000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "100000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          },
+          {
+            "classId": "series-b",
+            "securityType": "security_type.preferred",
+            "outstanding": "400000",
+            "ratio": "2",
+            "asConverted": "800000",
+            "fullyDiluted": "800000",
+            "ours": "0"
+          },
+          {
+            "classId": "series-c",
+            "securityType": "security_type.preferred",
+            "outstanding": "200000",
+            "ratio": "1",
+            "asConverted": "200000",
+            "fullyDiluted": "200000",
+            "ours": "80000"
+          },
+          {
+            "classId": "tracking",
+            "securityType": "security_type.other",
+            "outstanding": "1000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          }
+        ],
+        "pool": "50000",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "term_missing"
+        },
+        "missing": [
+          {
+            "record": "class",
+            "key": "series-a",
+            "terms": ["convertible"]
+          }
+        ],
+        "notModeled": ["tracking"],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "classes": [
+          {
+            "classId": "series-a",
+            "securityType": "security_type.preferred",
+            "outstanding": "700000",
+            "ratio": "1",
+            "asConverted": "700000",
+            "fullyDiluted": "700000",
+            "ours": "0"
+          },
+          {
+            "classId": "tracking",
+            "securityType": "security_type.other",
+            "outstanding": "1000",
+            "ratio": null,
+            "asConverted": null,
+            "fullyDiluted": null,
+            "ours": "0"
+          }
+        ],
+        "pool": "0",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "instrument_not_modeled"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "instrument_not_modeled"
+        },
+        "missing": [],
+        "notModeled": ["tracking"],
+        "findings": []
+      },
+      {
+        "tableDate": "2024-06-30",
+        "classes": [
+          {
+            "classId": "structured",
+            "securityType": "security_type.preferred",
+            "outstanding": "250000",
+            "ratio": null,
+            "asConverted": "0",
+            "fullyDiluted": "0",
+            "ours": "0"
+          }
+        ],
+        "pool": "0",
+        "asConverted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "no_residual_holder"
+        },
+        "fullyDiluted": {
+          "total": null,
+          "ours": null,
+          "ownership": null,
+          "reason": "no_residual_holder"
+        },
+        "missing": [],
+        "notModeled": [],
+        "findings": [
+          {
+            "code": "holding_above_outstanding",
+            "classId": "common",
+            "eventKey": null,
+            "shares": "9000000"
+          }
+        ]
+      }
+    ],
+    "refused": [
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input"
+    ]
+  }
+}

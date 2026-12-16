@@ -1,13 +1,25 @@
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from fractions import Fraction
+from itertools import pairwise
 from typing import Any, cast
 
 import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from calc_check import attribution, bridge, credit, fund, marks, multiples, pacing, rollup
+from calc_check import (
+    CTX,
+    attribution,
+    bridge,
+    credit,
+    fund,
+    marks,
+    multiples,
+    pacing,
+    rollup,
+    securities,
+)
 from calc_check import suggestion as sg
 from calc_check import underwriting as uw
 from calc_check.irr import Flow, npv, xirr
@@ -1433,3 +1445,1145 @@ def test_shares_of_one_base_sum_to_one_whatever_the_order(
         assert line["status"] == ("below" if below else "above" if above else "within")
         outside += below or above
     assert answer["outOfRange"] == outside
+
+
+# ---- Securities held in a company and their rights (docs/08 section 15) ----
+
+_QUARTER_ENDS = ("03-31", "06-30", "09-30", "12-31")
+_RATES = st.integers(0, 2500).map(lambda points: Fraction(points, 10_000))
+
+
+def _quarter_end(quarters: int) -> str:
+    """The quarter end a number of quarters after 2019-12-31."""
+    year, quarter = divmod(quarters - 1, 4)
+    return "2019-12-31" if quarters == 0 else f"{2020 + year}-{_QUARTER_ENDS[quarter]}"
+
+
+def _accreting(base: Decimal, rate: Fraction, as_of: str, cut: str | None = None) -> dict[str, Any]:
+    """A class that accretes each quarter from 2019-12-31, restated on a date when one is given."""
+    terms = {
+        "base": str(base),
+        "dividendRate": str(Decimal(rate.numerator) / Decimal(rate.denominator)),
+        "dividendForm": securities.ACCRETE,
+        "compounding": "compounding.quarterly",
+        "dayCount": "day_count.actual_365",
+        "accrualStartDate": "2019-12-31",
+        "firstCompoundingDate": "2020-03-31",
+    }
+    starts = ["2019-12-31"] if cut is None else ["2019-12-31", cut]
+    return {
+        "asOf": as_of,
+        "versions": [
+            securities.recorded({"effectiveFrom": start, **terms}, securities.ACCRUAL_KEYS)
+            for start in starts
+        ],
+        "events": [],
+    }
+
+
+@settings(max_examples=150, deadline=None)
+@given(cents(1, 5_000), _RATES, st.integers(0, 28))
+def test_whole_periods_accrete_as_the_roll_of_capitalized_interest_does(
+    base: Decimal, rate: Fraction, quarters: int
+) -> None:
+    answer = securities.security_accrual(_accreting(base, rate, _quarter_end(quarters)))
+    # The loan rule's own roll, one call a quarter, in the context every Decimal twin works in.
+    with localcontext(CTX):
+        rolled = base
+        for _ in range(quarters):
+            rolled = credit.capitalize_pik(
+                rolled, Decimal(rate.numerator) / Decimal(rate.denominator), "quarterly"
+            )
+    assert sg.travels(answer["accreted"]) == sg.travels(Fraction(rolled))
+    assert answer["accrued"] == answer["accreted"] - Fraction(base)
+    assert answer["accreted"] == Fraction(base) * (1 + rate / 4) ** quarters
+    assert (answer["unpaid"], answer["unissued"], answer["reason"]) == (0, 0, None)
+
+
+@settings(max_examples=150, deadline=None)
+@given(cents(1, 5_000), _RATES, st.integers(0, 2600), st.integers(0, 400))
+def test_an_accreted_amount_starts_at_its_base_and_never_falls(
+    base: Decimal, rate: Fraction, days: int, more: int
+) -> None:
+    start = date(2019, 12, 31)
+    first = securities.security_accrual(
+        _accreting(base, rate, (start + timedelta(days=days)).isoformat())
+    )
+    later = securities.security_accrual(
+        _accreting(base, rate, (start + timedelta(days=days + more)).isoformat())
+    )
+    assert Fraction(base) <= first["accreted"] <= later["accreted"]
+    if rate == 0:
+        assert later["accreted"] == Fraction(base)
+        assert later["accrued"] == 0
+
+
+@settings(max_examples=150, deadline=None)
+@given(cents(1, 5_000), _RATES, st.integers(1, 2600), st.integers(1, 2600))
+def test_a_version_that_changes_no_term_moves_no_figure(
+    base: Decimal, rate: Fraction, days: int, cut: int
+) -> None:
+    start = date(2019, 12, 31)
+    as_of = (start + timedelta(days=days)).isoformat()
+    restated = _accreting(base, rate, as_of, (start + timedelta(days=cut)).isoformat())
+    assert securities.security_accrual(restated) == securities.security_accrual(
+        _accreting(base, rate, as_of)
+    )
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    st.integers(1, 9_000_000),
+    cents(1, 5_000),
+    _RATES,
+    st.integers(1, 12),
+    cents(1, 5_000),
+    st.sampled_from(
+        [securities.ROUND_DOWN_CASH, securities.ROUND_HALF_UP, securities.KEEP_FRACTIONS]
+    ),
+    st.integers(0, 8),
+)
+def test_shares_paid_as_a_dividend_follow_the_rule_for_a_part_of_a_share(
+    held: int, base: Decimal, rate: Fraction, months: int, price: Decimal, rule: str, places: int
+) -> None:
+    answer = securities.pik_share_dividend(
+        {
+            "held": str(held),
+            "base": str(base),
+            "dividendRate": str(Decimal(rate.numerator) / Decimal(rate.denominator)),
+            "fraction": {"numerator": str(months), "denominator": "12"},
+            "pikIssuePrice": str(price),
+            "fractionalShareRule": rule,
+            "fractionalPlaces": places,
+        }
+    )
+    exact, issued, cash = answer["exact"], answer["issued"], answer["cashInLieu"]
+    assert answer["amount"] == held * Fraction(base) * rate * months / 12
+    assert exact * Fraction(price) == answer["amount"]
+    unit = Fraction(1, 10**places)
+    if rule == securities.KEEP_FRACTIONS:
+        assert (issued, cash) == (exact, 0)
+    elif rule == securities.ROUND_HALF_UP:
+        assert abs(issued - exact) <= unit / 2 and cash == 0
+    else:
+        # Nothing is issued beyond what was earned, and the cash is what was left, to the cent.
+        assert 0 <= exact - issued < unit
+        assert abs(issued * Fraction(price) + cash - answer["amount"]) <= Fraction(1, 200)
+    if rate == 0:
+        assert (answer["amount"], issued, cash) == (0, 0, 0)
+
+
+@settings(max_examples=200, deadline=None)
+@given(cents(1, 500), cents(1, 500), st.integers(0, 9_000_000))
+def test_a_conversion_ratio_is_its_numerator_over_its_price(
+    issue_price: Decimal, conversion_price: Decimal, shares: int
+) -> None:
+    answer = securities.conversion_ratio(
+        {
+            "asOf": "2026-09-30",
+            "versions": [
+                securities.recorded(
+                    {
+                        "effectiveFrom": "2024-12-31",
+                        "originalIssuePrice": str(issue_price),
+                        "preferenceBase": securities.ISSUE_PRICE,
+                        "dividendRate": "0",
+                        "conversionPrice": str(conversion_price),
+                        "conversionNumerator": securities.NUMERATOR_ISSUE_PRICE,
+                    },
+                    securities.CONVERSION_KEYS,
+                )
+            ],
+            "events": [],
+            "targetSecurityType": securities.COMMON,
+        }
+    )
+    assert answer["reason"] is None
+    assert answer["ratio"] * Fraction(conversion_price) == Fraction(issue_price)
+    converted = securities.as_converted_shares(str(shares), answer["ratio"])
+    assert converted * Fraction(conversion_price) == shares * Fraction(issue_price)
+    if issue_price == conversion_price:
+        assert securities.conversion_ratio_words(answer["ratio"]) == "1:1"
+
+
+@settings(max_examples=250, deadline=None)
+@given(
+    cents(1, 500),
+    cents(0, 600),
+    st.integers(0, 5_000_000),
+    st.integers(1, 9_000_000),
+    st.integers(0, 2_000_000),
+    st.booleans(),
+    st.one_of(st.none(), st.integers(2, 10)),
+)
+def test_a_proposed_conversion_price_never_rises_and_a_ratchet_is_the_lowest(
+    before: Decimal,
+    issue_price: Decimal,
+    issued: int,
+    common: int,
+    options: int,
+    counts_options: bool,
+    places: int | None,
+) -> None:
+    def proposed(kind: str) -> dict[str, Any]:
+        return securities.anti_dilution_adjustment(
+            {
+                "conversionPrice": str(before),
+                "numerator": str(before),
+                "issue": {"shares": str(issued), "price": str(issue_price)},
+                "antiDilution": kind,
+                "antiDilutionCountsPreferred": False,
+                "antiDilutionCountsOptions": counts_options,
+                "antiDilutionCountsPool": False,
+                "antiDilutionCountsWarrants": False,
+                "commonOutstanding": str(common),
+                "preferredAsConverted": None,
+                "optionsOutstanding": str(options),
+                "unissuedPool": None,
+                "warrantsOutstanding": None,
+                "conversionPricePlaces": places,
+            }
+        )
+
+    none = proposed(securities.NO_PROTECTION)
+    assert (none["priceAfter"], none["adjusted"]) == (Fraction(before), False)
+    average, ratchet = proposed(securities.WEIGHTED_AVERAGE), proposed(securities.FULL_RATCHET)
+    if issued == 0 or issue_price >= before:
+        for answer in (average, ratchet):
+            assert (answer["priceAfter"], answer["adjusted"]) == (Fraction(before), False)
+        return
+    if issue_price == 0:
+        assert ratchet["reason"] == securities.NOT_MODELED and ratchet["priceAfter"] is None
+    else:
+        assert ratchet["priceAfter"] == Fraction(issue_price) and ratchet["adjusted"] is True
+    if average["reason"] is not None:
+        # A price that rounds to nothing at its place prices nothing.
+        assert average["reason"] == securities.NOT_MODELED
+        return
+    half_a_unit = Fraction(5, 10 ** ((10 if places is None else places) + 1))
+    assert Fraction(issue_price) - half_a_unit <= average["priceAfter"] <= Fraction(before)
+    assert average["countedBefore"] == common + (options if counts_options else 0)
+    assert average["ratio"] * average["priceAfter"] == Fraction(before)
+    assert average["ratio"] >= 1
+
+
+# ---- Shares on a date, ownership and cost (docs/08 rules 15.5, 15.6 and 15.10) ----
+
+_AS_OF = "2026-09-30"
+_TABLE_DATE = "2025-12-31"
+_HELD = st.integers(1, 5_000_000 * 10**8).map(lambda n: Fraction(n, 10**8))
+_FACTORS = st.integers(1, 12).map(Fraction)
+_DAYS = st.integers(1, 270).map(lambda n: (date(2025, 12, 31) + timedelta(days=n)).isoformat())
+
+
+def _capital_event(
+    key: str, when: str, kind: str, class_id: str | None, **more: Any
+) -> dict[str, Any]:
+    return {
+        "key": key,
+        "eventDate": when,
+        "eventKind": f"capital_event_kind.{kind}",
+        "classId": class_id,
+        **more,
+    }
+
+
+def _cap_table(
+    lines: dict[str, Fraction], pool: Fraction | None, as_of: str = _TABLE_DATE
+) -> dict[str, Any]:
+    return {
+        "asOfDate": as_of,
+        "isComplete": True,
+        "reservedUnissuedOptions": pool,
+        "lines": [{"classId": class_id, "outstanding": n} for class_id, n in lines.items()],
+    }
+
+
+def _movement(
+    key: str,
+    when: str,
+    kind: str,
+    class_id: str,
+    shares: Fraction,
+    cost: Fraction,
+    via: str = securities.DIRECT,
+) -> dict[str, Any]:
+    return {
+        "key": key,
+        "classId": class_id,
+        "movementDate": when,
+        "movementKind": f"movement_kind.{kind}",
+        "heldVia": via,
+        "shares": shares,
+        "cost": cost,
+    }
+
+
+def _counts(answer: dict[str, Any]) -> dict[str, Fraction]:
+    return {row["classId"]: row["outstanding"] for row in answer["classes"]}
+
+
+@settings(max_examples=60, deadline=None)
+@given(_HELD, _HELD, _HELD, _HELD, _DAYS, _DAYS, _FACTORS, _FACTORS)
+def test_a_table_rolls_to_itself_through_events_that_undo_each_other(
+    common: Fraction,
+    preferred: Fraction,
+    pool: Fraction,
+    shares: Fraction,
+    first: str,
+    second: str,
+    split_from: Fraction,
+    split_to: Fraction,
+) -> None:
+    lines = {"common": common, "preferred": preferred}
+
+    def rolled(events: list[dict[str, Any]]) -> dict[str, Any]:
+        return securities.shares_outstanding(
+            {"asOf": _AS_OF, "tables": [_cap_table(lines, pool)], "events": events}
+        )
+
+    # No events gives the table.
+    still = rolled([])
+    assert (_counts(still), still["pool"], still["findings"]) == (lines, pool, [])
+    # An issue and a cancellation of the same count give the table, whichever comes first.
+    undone = rolled(
+        [
+            _capital_event("issue", first, "issuance", "common", shares=shares),
+            _capital_event("cancel", second, "cancellation", "common", shares=-shares),
+        ]
+    )
+    assert _counts(undone) == lines
+    # A split and its inverse give the table.
+    there = _capital_event(
+        "split", first, "split", "common", splitFrom=split_from, splitTo=split_to, sequence=1
+    )
+    back = _capital_event(
+        "back", first, "split", "common", splitFrom=split_to, splitTo=split_from, sequence=2
+    )
+    assert _counts(rolled([there, back])) == lines
+    assert _counts(rolled([there]))["common"] == common * split_to / split_from
+
+
+_STACK_EVENTS = [
+    _capital_event("issue-c", "2026-02-15", "issuance", "series-c", shares="200000"),
+    _capital_event("grant", "2026-03-01", "option_grant", "options", shares="100000"),
+    _capital_event(
+        "exercise",
+        "2026-05-01",
+        "option_exercise",
+        "options",
+        shares="-10000",
+        counterClassId="common",
+        counterShares="10000",
+    ),
+    _capital_event("split", "2026-05-01", "split", "common", splitFrom="1", splitTo="2"),
+    _capital_event("pool", "2026-05-01", "pool_change", None, poolAfter="75000"),
+]
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.permutations(_STACK_EVENTS))
+def test_the_order_events_arrive_in_changes_no_count(shuffled: list[dict[str, Any]]) -> None:
+    tables = [_cap_table({"common": Fraction(990_000), "options": Fraction(160_000)}, None)]
+    answer = securities.shares_outstanding({"asOf": _AS_OF, "tables": tables, "events": shuffled})
+    # The exercise comes before the split of its date: (990,000 + 10,000) x 2. The pool the
+    # table does not state is known again once the company's notice states it.
+    assert _counts(answer) == {"common": 2_000_000, "options": 250_000, "series-c": 200_000}
+    assert (answer["pool"], answer["poolMissing"], answer["reason"]) == (75_000, [], None)
+
+
+@settings(max_examples=60, deadline=None)
+@given(_HELD, _HELD, _HELD, _HELD, st.integers(0, 3))
+def test_a_rolled_table_ties_to_itself_and_a_difference_is_reported_by_its_class(
+    common: Fraction, preferred: Fraction, issued: Fraction, off: Fraction, tolerance: int
+) -> None:
+    tables = [_cap_table({"common": common, "preferred": preferred}, Fraction(1000))]
+    events = [_capital_event("issue", "2026-03-31", "issuance", "preferred", shares=issued)]
+    stated = _counts(
+        securities.shares_outstanding({"asOf": _AS_OF, "tables": tables, "events": events})
+    )
+
+    def tie(lines: dict[str, Fraction]) -> dict[str, Any]:
+        return securities.table_tie_out(
+            {
+                "staged": _cap_table(lines, Fraction(1000), _AS_OF),
+                "toleranceShares": str(tolerance),
+                "tables": tables,
+                "events": events,
+            }
+        )
+
+    assert tie(stated)["ties"] is True
+    differs = tie({**stated, "common": common + off})
+    # A count is set against the tolerance at the eight places a record holds it with.
+    beyond = off > tolerance
+    assert differs["ties"] is not beyond
+    assert [row["classId"] for row in differs["differences"]] == (["common"] if beyond else [])
+    if beyond:
+        assert differs["differences"][0]["difference"] == off
+    assert (differs["poolDifference"], differs["poolCompared"]) == (None, True)
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    st.lists(st.tuples(st.booleans(), _HELD, st.booleans(), _DAYS), min_size=1, max_size=8),
+    st.integers(1, 10**8),
+)
+def test_no_holding_is_below_zero_without_a_finding_and_look_through_is_a_part(
+    moves: list[tuple[bool, Fraction, bool, str]], part: int
+) -> None:
+    movements = [
+        _movement(
+            f"m-{n}",
+            when,
+            "purchase" if buys else "sale",
+            "common",
+            shares if buys else -shares,
+            Fraction(0),
+            securities.VEHICLE if via_vehicle else securities.DIRECT,
+        )
+        for n, (buys, shares, via_vehicle, when) in enumerate(moves)
+    ]
+    holdings = securities.holdings_on_date(
+        {
+            "asOf": _AS_OF,
+            "movements": movements,
+            "vehicleInterests": [
+                {"asOfDate": _TABLE_DATE, "shareOfVehicle": Fraction(part, 10**8)}
+            ],
+        }
+    )
+    (row,) = holdings["classes"]
+    found = [finding["shares"] for finding in securities.holding_findings(holdings, None)]
+    assert found == [held for held in (row["direct"], row["viaVehicle"]) if held < 0]
+    # Our part of what the vehicle holds is never more of it than the vehicle's own.
+    assert abs(row["lookThrough"]) <= abs(row["viaVehicle"])
+    assert row["held"] == row["direct"] + row["lookThrough"]
+    # With no share of the vehicle on record, what is held through it is not known.
+    alone = securities.holdings_on_date(
+        {"asOf": _AS_OF, "movements": movements, "vehicleInterests": []}
+    )
+    through = any(via_vehicle for _, _, via_vehicle, _ in moves)
+    assert alone["reason"] == (securities.NO_VEHICLE_SHARE if through else None)
+    assert (alone["classes"][0]["held"] is None) is through
+
+
+def _plain(start: str, over: str | None = None) -> dict[str, Any]:
+    return securities.recorded(
+        {"effectiveFrom": start, "underlyingClassId": over}, securities.OWNERSHIP_KEYS
+    )
+
+
+def _converting(start: str, price: Fraction, issue: Fraction) -> dict[str, Any]:
+    return securities.recorded(
+        {
+            "effectiveFrom": start,
+            "originalIssuePrice": issue,
+            "preferenceBase": securities.ISSUE_PRICE,
+            "dividendRate": "0",
+            "conversionPrice": price,
+            "conversionNumerator": securities.NUMERATOR_ISSUE_PRICE,
+            "convertible": True,
+            "underlyingClassId": "common",
+        },
+        securities.OWNERSHIP_KEYS,
+    )
+
+
+@st.composite
+def _stacks(draw: st.DrawFn) -> dict[str, Any]:
+    """A stack with whole counts, a preferred class at any ratio, and a holding inside each."""
+    counts = {
+        "common": draw(st.integers(1, 5_000_000)),
+        "preferred": draw(st.integers(0, 1_000_000)),
+        "options": draw(st.integers(0, 500_000)),
+    }
+    price, issue = (Fraction(draw(st.integers(1, 5_000)), 100) for _ in range(2))
+    held = {class_id: n * draw(st.integers(0, 1000)) // 1000 for class_id, n in counts.items()}
+    return {
+        "asOf": _AS_OF,
+        "classes": [
+            {"id": "common", "securityType": securities.COMMON, "versions": [_plain("2020-01-31")]},
+            {
+                "id": "preferred",
+                "securityType": securities.PREFERRED,
+                "versions": [_converting("2024-01-31", price, issue)],
+            },
+            {
+                "id": "options",
+                "securityType": "security_type.option",
+                "versions": [_plain("2024-01-31", "common")],
+            },
+        ],
+        "tables": [
+            _cap_table(
+                {class_id: Fraction(n) for class_id, n in counts.items()},
+                Fraction(draw(st.integers(0, 500_000))),
+            )
+        ],
+        "events": [],
+        "movements": [
+            _movement(
+                f"buy-{class_id}", "2026-01-31", "purchase", class_id, Fraction(n), Fraction(0)
+            )
+            for class_id, n in held.items()
+            if n > 0
+        ],
+        "vehicleInterests": [],
+    }
+
+
+@settings(max_examples=60, deadline=None)
+@given(_stacks(), st.integers(1, 500_000), st.integers(0, 1000))
+def test_ownership_is_a_fraction_and_the_pool_only_ever_dilutes(
+    stack: dict[str, Any], more: int, thousandths: int
+) -> None:
+    before = securities.ownership_on_date(stack)
+    assert before["findings"] == []
+    for measure in (before["asConverted"], before["fullyDiluted"]):
+        assert measure["reason"] is None
+        assert 0 <= measure["ownership"] <= 1
+    assert before["fullyDiluted"]["total"] >= before["asConverted"]["total"]
+    pool: Fraction = before["pool"]
+
+    def after(event: dict[str, Any]) -> dict[str, Any]:
+        return securities.ownership_on_date({**stack, "events": [event]})
+
+    # Adding to the pool never raises ownership, and leaves the as-converted fraction.
+    larger = after(_capital_event("pool", "2026-06-30", "pool_change", None, poolAfter=pool + more))
+    assert larger["fullyDiluted"]["ownership"] <= before["fullyDiluted"]["ownership"]
+    assert larger["asConverted"] == before["asConverted"]
+    # A grant from the pool leaves fully diluted unchanged.
+    shares = pool * thousandths // 1000
+    granted = after(
+        _capital_event("grant", "2026-06-30", "option_grant", "options", shares=Fraction(shares))
+    )
+    assert granted["fullyDiluted"]["total"] == before["fullyDiluted"]["total"]
+    assert granted["asConverted"]["total"] == before["asConverted"]["total"]
+    assert granted["pool"] == pool - shares
+
+
+@settings(max_examples=60, deadline=None)
+@given(_stacks(), _FACTORS, _FACTORS)
+def test_a_split_of_common_its_options_and_the_pool_leaves_both_fractions(
+    stack: dict[str, Any], split_from: Fraction, split_to: Fraction
+) -> None:
+    before = securities.ownership_on_date(stack)
+    ours = {row["classId"]: row["ours"] for row in before["classes"]}
+    by = {"splitFrom": split_from, "splitTo": split_to}
+    events = [
+        _capital_event("split-common", "2026-06-30", "split", "common", **by),
+        _capital_event("split-options", "2026-06-30", "split", "options", **by),
+        _capital_event(
+            "pool",
+            "2026-06-30",
+            "pool_change",
+            None,
+            poolAfter=before["pool"] * split_to / split_from,
+        ),
+    ]
+    assert securities.split_findings({"classes": stack["classes"], "events": events}) == []
+    # A split of options with no split of the class they are over is a finding of its own, and a
+    # split of common alone names the options over it.
+    alone = securities.split_findings({"classes": stack["classes"], "events": events[:1]})
+    assert [(row["code"], row["classId"], row["eventKey"]) for row in alone] == [
+        ("split_without_companion", "options", "split-common")
+    ]
+    # Our own split is one of our movements: the holding is a sum, never restated.
+    split_movements = [
+        _movement(
+            f"split-{class_id}",
+            "2026-06-30",
+            "split",
+            class_id,
+            ours[class_id] * split_to / split_from - ours[class_id],
+            Fraction(0),
+        )
+        for class_id in ("common", "options")
+        if ours[class_id] != 0 and split_from != split_to
+    ]
+    after = securities.ownership_on_date(
+        {**stack, "events": events, "movements": [*stack["movements"], *split_movements]}
+    )
+    assert after["findings"] == []
+    assert after["asConverted"]["ownership"] == before["asConverted"]["ownership"]
+    assert after["fullyDiluted"]["ownership"] == before["fullyDiluted"]["ownership"]
+
+
+_PURCHASES = st.lists(
+    st.tuples(st.integers(1, 100_000), cents(1, 5_000_000), _DAYS), min_size=1, max_size=5
+)
+
+
+def _cost(
+    rows: list[tuple[int, Decimal, str]],
+    more: list[dict[str, Any]] | None = None,
+    events: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    return securities.cost_per_share(
+        {
+            "asOf": _AS_OF,
+            "classId": "series",
+            "movements": [
+                *(
+                    _movement(
+                        f"buy-{n}", when, "purchase", "series", Fraction(shares), Fraction(cost)
+                    )
+                    for n, (shares, cost, when) in enumerate(rows)
+                ),
+                *(more or []),
+            ],
+            "events": events or [],
+            "vehicleInterests": [],
+            "valuePerShare": {"value": "10", "reason": None},
+        }
+    )
+
+
+@settings(max_examples=60, deadline=None)
+@given(_PURCHASES, st.integers(1, 50_000), _FACTORS, _FACTORS)
+def test_an_average_cost_times_the_shares_held_is_the_cost_through_dividends_and_splits(
+    rows: list[tuple[int, Decimal, str]], paid: int, split_from: Fraction, split_to: Fraction
+) -> None:
+    before = _cost(rows)
+    assert before["averageCost"] * before["held"] == before["cost"]
+    assert before["cost"] == sum((Fraction(cost) for _, cost, _ in rows), Fraction(0))
+    assert before["valueToCost"] * before["averageCost"] == 10
+    # Shares paid as a dividend cost nothing, so they never raise the average.
+    with_dividend = _cost(
+        rows, [_movement("pik", _AS_OF, "pik_shares", "series", Fraction(paid), Fraction(0))]
+    )
+    assert with_dividend["averageCost"] <= before["averageCost"]
+    assert with_dividend["cost"] == before["cost"]
+    # A split leaves the cost and divides the price of every purchase before it.
+    grown = before["held"] * split_to / split_from - before["held"]
+    after = _cost(
+        rows,
+        [_movement("split", _AS_OF, "split", "series", grown, Fraction(0))] if grown else [],
+        [
+            _capital_event(
+                "split", _AS_OF, "split", "series", splitFrom=split_from, splitTo=split_to
+            )
+        ],
+    )
+    assert (after["cost"], after["reason"]) == (before["cost"], None)
+    assert after["averageCost"] == before["averageCost"] * split_from / split_to
+    for was, now in zip(before["purchases"], after["purchases"], strict=True):
+        assert now["pricePaid"] == was["pricePaid"]
+        assert now["restatedPrice"] == was["pricePaid"] * split_from / split_to
+        assert now["restatedShares"] == was["shares"] * split_to / split_from
+    # A purchase that was sold in full holds nothing, and nothing is averaged.
+    sold = _cost(
+        rows,
+        [_movement("sale", _AS_OF, "sale", "series", -before["held"], -before["cost"])],
+    )
+    assert (sold["reason"], sold["averageCost"], sold["valueToCost"]) == (
+        securities.NO_SHARES_HELD,
+        None,
+        None,
+    )
+
+
+@settings(max_examples=40, deadline=None)
+@given(_FACTORS, _FACTORS)
+def test_a_split_and_its_inverse_give_the_terms_back(
+    split_from: Fraction, split_to: Fraction
+) -> None:
+    def splits(class_id: str) -> list[dict[str, Any]]:
+        return [
+            _capital_event(
+                "split", "2026-03-31", "split", class_id, splitFrom=split_from, splitTo=split_to
+            ),
+            _capital_event(
+                "back", "2026-06-30", "split", class_id, splitFrom=split_to, splitTo=split_from
+            ),
+        ]
+
+    versions = [
+        {"effectiveFrom": "2024-01-31", "originalIssuePrice": "25.00", "conversionPrice": "12.50"},
+        {"effectiveFrom": "2026-08-31", "originalIssuePrice": "7.00", "conversionPrice": "3.00"},
+    ]
+    answer = securities.restated_for_splits(
+        {
+            "asOf": _AS_OF,
+            "versions": versions,
+            "events": splits("series"),
+            "underlyingEvents": splits("common"),
+        }
+    )
+    assert [version["originalIssuePrice"] for version in answer["versions"]] == [25, 7]
+    assert [version["conversionPrice"] for version in answer["versions"]] == [Fraction("12.5"), 3]
+    # One split alone restates what was stated before it, and leaves what was stated after it.
+    once = securities.restated_for_splits(
+        {
+            "asOf": _AS_OF,
+            "versions": versions,
+            "events": splits("series")[:1],
+            "underlyingEvents": splits("common")[:1],
+        }
+    )
+    by = split_from / split_to
+    assert [version["originalIssuePrice"] for version in once["versions"]] == [25 * by, 7]
+    assert [version["conversionPrice"] for version in once["versions"]] == [
+        Fraction("12.5") * by,
+        3,
+    ]
+
+
+# ---- The waterfall at one company value (docs/08 rule 15.7) ----
+
+_NO_PART, _FULL_PART, _CAPPED_PART = (
+    securities.NO_PARTICIPATION,
+    securities.FULL_PARTICIPATION,
+    securities.CAPPED_PARTICIPATION,
+)
+_CENTS = st.integers(0, 9_000).map(lambda n: Fraction(n, 100))
+# Ratios no decimal holds among them: the twin shares by the exact fraction.
+_RATIOS = st.sampled_from(
+    [Fraction(1), Fraction(2), Fraction(1, 2), Fraction(3, 2), Fraction(4, 3), Fraction(10, 7)]
+)
+
+
+def _prepared(class_id: str, role: str, units: int, ours: int, **more: Any) -> dict[str, Any]:
+    return {
+        "classId": class_id,
+        "securityType": None,
+        "role": role,
+        "units": Fraction(units),
+        "ours": Fraction(units * ours, 1000),
+        "rank": None,
+        "claim": None,
+        "participation": None,
+        "capBasis": None,
+        "cap": None,
+        "ratio": None,
+        "convertible": False,
+        "kept": None,
+        "strike": None,
+        **more,
+    }
+
+
+@st.composite
+def _waterfalls(draw: st.DrawFn) -> list[dict[str, Any]]:
+    """Common shares, up to five claims of every kind and up to two classes over a threshold."""
+    part = st.integers(0, 1000)
+    classes = [
+        _prepared("common", securities.RESIDUAL, draw(st.integers(1, 3_000_000)), draw(part))
+    ]
+    for n in range(draw(st.integers(0, 5))):
+        participation = draw(st.sampled_from([_NO_PART, _FULL_PART, _CAPPED_PART]))
+        capped = participation == _CAPPED_PART
+        convertible = draw(st.booleans())
+        # Most classes keep nothing when they convert; some keep more than their whole claim.
+        kept = draw(st.one_of(st.just(Fraction(0)), st.just(Fraction(0)), _CENTS))
+        classes.append(
+            _prepared(
+                f"p{n}",
+                securities.CLAIM,
+                draw(st.integers(1, 800_000)),
+                draw(part),
+                rank=draw(st.integers(1, 3)),
+                claim=draw(_CENTS.map(lambda owed: owed / 2)),
+                participation=participation,
+                capBasis=draw(st.sampled_from(securities._CAP_BASES)) if capped else None,
+                cap=draw(_CENTS) if capped else None,
+                ratio=draw(_RATIOS) if convertible or participation != _NO_PART else None,
+                convertible=convertible,
+                kept=kept if convertible else None,
+            )
+        )
+    for n in range(draw(st.integers(0, 2))):
+        classes.append(
+            _prepared(
+                f"o{n}",
+                securities.THRESHOLD,
+                draw(st.integers(1, 400_000)),
+                draw(part),
+                strike=draw(_CENTS.map(lambda strike: strike / 2)),
+            )
+        )
+    return classes
+
+
+def _owed(classes: list[dict[str, Any]]) -> Fraction:
+    """What a stack claims when nothing has converted."""
+    return sum((cls["units"] * (cls["claim"] or 0) for cls in classes), Fraction(0))
+
+
+@st.composite
+def _valued(draw: st.DrawFn) -> tuple[list[dict[str, Any]], Fraction]:
+    """A stack and a company value: any amount, or a part or a multiple of what it claims."""
+    classes = draw(_waterfalls())
+    value = draw(
+        st.one_of(
+            st.integers(0, 9_000_000_000).map(lambda n: Fraction(n, 100)),
+            st.integers(0, 4000).map(lambda n: _owed(classes) * n / 1000),
+        )
+    )
+    return classes, value
+
+
+def _fall(classes: list[dict[str, Any]], value: Fraction) -> dict[str, Any]:
+    return securities.allocate_waterfall({"value": value, "classes": classes})
+
+
+def _paid(answer: dict[str, Any]) -> dict[str, Fraction]:
+    return {row["classId"]: row["payout"] for row in answer["classes"]}
+
+
+def _decided(classes: list[dict[str, Any]], chosen: set[str]) -> list[dict[str, Any]]:
+    """The stack with every conversion decided: a class in the set is the claim it keeps sharing
+    in full, which is what a converted class is to an allocation, and no class may convert."""
+    decided = []
+    for cls in classes:
+        if cls["role"] != securities.CLAIM:
+            decided.append(cls)
+        elif cls["classId"] in chosen:
+            converted = {"claim": cls["kept"] or Fraction(0), "participation": _FULL_PART}
+            decided.append(
+                {**cls, **converted, "capBasis": None, "cap": None, "convertible": False}
+            )
+        else:
+            decided.append({**cls, "convertible": False, "kept": None})
+    return decided
+
+
+def _stable(classes: list[dict[str, Any]], value: Fraction, chosen: set[str]) -> bool:
+    """Whether no class that can convert is paid more by switching alone."""
+    base = _paid(_fall(_decided(classes, chosen), value))
+    return all(
+        _paid(_fall(_decided(classes, chosen ^ {cls["classId"]}), value))[cls["classId"]]
+        <= base[cls["classId"]]
+        for cls in classes
+        if cls["convertible"]
+    )
+
+
+@settings(max_examples=200, deadline=None)
+@given(_valued(), st.integers(0, 5_000_000_000))
+def test_a_waterfall_pays_every_dollar_and_no_class_less_at_a_higher_value(
+    stack: tuple[list[dict[str, Any]], Fraction], more: int
+) -> None:
+    classes, value = stack
+    answer = _fall(classes, value)
+    rows = answer["classes"]
+    # (1) Every dollar of the value is paid out, and ours is our part of each class.
+    assert answer["reason"] is None
+    assert sum(_paid(answer).values()) == value
+    assert sum(row["claimPaid"] for row in rows) + answer["residual"] == value
+    assert answer["ourPayout"] == sum(row["payout"] * row["ours"] / row["units"] for row in rows)
+    # (2) No class is paid less at a higher value, and the price never falls.
+    higher = _fall(classes, value + Fraction(more, 100))
+    before = _paid(answer)
+    assert all(payout >= before[class_id] for class_id, payout in _paid(higher).items())
+    assert higher["price"] >= answer["price"]
+    # (8) A unit over a threshold takes the price above it, and a common share the price.
+    for row in rows:
+        if row["role"] == securities.RESIDUAL:
+            assert row["perUnit"] == answer["price"]
+        if row["role"] == securities.THRESHOLD:
+            assert row["perUnit"] == max(answer["price"] - row["strike"], 0)
+            assert row["claimPaid"] == 0
+    # (9) A value of nothing pays nothing, and converts only what is converted at every value.
+    nothing = _fall(classes, Fraction(0))
+    assert nothing["price"] == 0 and nothing["ourPayout"] == 0
+    assert all(row["payout"] == 0 for row in nothing["classes"])
+    assert sorted(nothing["converted"]) == sorted(
+        cls["classId"] for cls in classes if cls["convertible"] and cls["kept"] > cls["claim"]
+    )
+
+
+@settings(max_examples=200, deadline=None)
+@given(_valued())
+def test_no_class_gains_by_switching_alone_and_every_equilibrium_pays_what_the_rule_pays(
+    stack: tuple[list[dict[str, Any]], Fraction],
+) -> None:
+    classes, value = stack
+    answer = _fall(classes, value)
+    rule = _paid(answer)
+    chosen = set(answer["converted"])
+    # (3) The conversions the rule finds are an allocation nobody leaves alone.
+    assert _paid(_fall(_decided(classes, chosen), value)) == rule
+    assert all(row["converted"] == (row["classId"] in chosen) for row in answer["classes"])
+    assert _stable(classes, value, chosen)
+    # (4) Every equilibrium found by trying all choices pays exactly what the rule pays.
+    choosers = [cls["classId"] for cls in classes if cls["convertible"]]
+    assert len(choosers) <= 5
+    for choice in range(2 ** len(choosers)):
+        other = {class_id for n, class_id in enumerate(choosers) if choice >> n & 1}
+        if _stable(classes, value, other):
+            assert _paid(_fall(_decided(classes, other), value)) == rule
+
+
+@settings(max_examples=200, deadline=None)
+@given(_valued())
+def test_caps_hold_and_a_rank_is_paid_in_proportion_once_every_senior_rank_is_whole(
+    stack: tuple[list[dict[str, Any]], Fraction],
+) -> None:
+    classes, value = stack
+    answer = _fall(classes, value)
+    by_id = {cls["classId"]: cls for cls in classes}
+    claims = []
+    for row in answer["classes"]:
+        cls = by_id[row["classId"]]
+        if row["role"] != securities.CLAIM:
+            continue
+        # (5) A capped class that has not converted is never paid above its cap.
+        if cls["participation"] == _CAPPED_PART and not row["converted"]:
+            if cls["capBasis"] == securities.CAP_ON_TOTAL:
+                # A cap below the claim leaves the claim: the class takes no part of the residual.
+                assert row["perUnit"] <= max(cls["cap"], cls["claim"])
+            else:
+                assert row["shared"] <= cls["cap"] * row["units"]
+        owed = row["units"] * (cls["kept"] if row["converted"] else cls["claim"])
+        claims.append((row["rank"], row["claimPaid"], owed))
+    for rank, paid, owed in claims:
+        assert paid <= owed
+        for other_rank, other_paid, other_owed in claims:
+            if other_rank == rank:
+                # (6) Side by side: each is paid the same part of what it claims.
+                assert paid * other_owed == other_paid * owed
+            elif other_rank < rank and paid > 0:
+                # (7) No rank is paid before every senior rank is whole.
+                assert other_paid == other_owed
+    # The residual is shared only once every claim is whole.
+    if answer["residual"] > 0:
+        assert all(paid == owed for _, paid, owed in claims)
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    st.integers(1, 3_000_000),
+    st.lists(
+        st.tuples(
+            st.integers(1, 800_000),
+            _CENTS.filter(lambda owed: owed > 0),
+            _RATIOS,
+            st.integers(1, 2),
+        ),
+        min_size=1,
+        max_size=4,
+    ),
+    st.integers(0, 400_000),
+    _CENTS,
+    st.integers(0, 3),
+)
+def test_a_class_exactly_at_its_threshold_does_not_convert_and_nobody_is_paid_differently(
+    shares: int,
+    series: list[tuple[int, Fraction, Fraction, int]],
+    options: int,
+    strike: Fraction,
+    at: int,
+) -> None:
+    classes = [_prepared("common", securities.RESIDUAL, shares, 0)]
+    for n, (units, owed, ratio, rank) in enumerate(series):
+        classes.append(
+            _prepared(
+                f"p{n}",
+                securities.CLAIM,
+                units,
+                0,
+                rank=rank,
+                claim=owed,
+                participation=_NO_PART,
+                ratio=ratio,
+                convertible=True,
+                kept=Fraction(0),
+            )
+        )
+    if options:
+        classes.append(_prepared("options", securities.THRESHOLD, options, 0, strike=strike))
+    rung = classes[1 + at % len(series)]
+    threshold = rung["claim"] / rung["ratio"]
+    # The value at which the price is exactly the threshold: the classes with a lower one have
+    # converted and every other claim is whole.
+    lower = [c for c in classes[1 : 1 + len(series)] if c["claim"] / c["ratio"] < threshold]
+    whole = [c for c in classes[1 : 1 + len(series)] if c["claim"] / c["ratio"] >= threshold]
+    tie = (
+        sum((c["units"] * c["claim"] for c in whole), Fraction(0))
+        + (shares + sum((c["units"] * c["ratio"] for c in lower), Fraction(0))) * threshold
+        + options * max(threshold - strike, 0)
+    )
+    answer = _fall(classes, tie)
+    assert answer["price"] == threshold
+    assert sorted(answer["converted"]) == sorted(c["classId"] for c in lower)
+    # Converting at the threshold changes nobody's payout.
+    switched = _fall(_decided(classes, set(answer["converted"]) | {rung["classId"]}), tie)
+    assert _paid(switched) == _paid(answer)
+    # A cent above it the class converts, and every class with the same threshold beside it.
+    above = _fall(classes, tie + Fraction(1, 100))
+    assert rung["classId"] in above["converted"]
+    assert above["price"] > threshold
+
+
+# ---- The payoff curve and the mark (docs/08 rules 15.8 and 15.9) ----
+
+_REACHES = st.sampled_from([Fraction(1, 2), Fraction(1, 10), Fraction(1), Fraction(5, 2)])
+_HALF = Fraction(1, 2)
+
+
+def _curve(classes: list[dict[str, Any]], reach: Fraction = _HALF) -> list[dict[str, Any]]:
+    answer = securities.payoff_curve({"classes": classes, "reach": reach})
+    assert answer["reason"] is None and answer["oursReason"] is None
+    points: list[dict[str, Any]] = answer["points"]
+    return points
+
+
+def _by_class(point: dict[str, Any]) -> dict[str, Fraction]:
+    return {row["classId"]: row["payout"] for row in point["classes"]}
+
+
+@settings(max_examples=200, deadline=None)
+@given(_waterfalls(), _REACHES)
+def test_a_payoff_curve_lists_each_breakpoint_once_and_gives_back_the_waterfall_at_each(
+    classes: list[dict[str, Any]], reach: Fraction
+) -> None:
+    points = _curve(classes, reach)
+    # The breakpoints, each listed once, strictly increase from zero.
+    values = [point["value"] for point in points]
+    assert values[0] == 0 and points[0]["changes"][0]["code"] == securities.START
+    assert all(low < high for low, high in pairwise(values))
+    # One point past the last, the reach beyond it; a last breakpoint of zero is listed once.
+    ends = [change["code"] for change in points[-1]["changes"]] == [securities.END]
+    knots = points[:-1] if ends else points
+    assert ends == (knots[-1]["value"] > 0)
+    if ends:
+        assert points[-1]["value"] == (1 + reach) * knots[-1]["value"]
+    # The reach moves the end point alone.
+    other = _curve(classes, Fraction(3))
+    assert (other[:-1] if ends else other) == knots
+    for point in points:
+        # Rule 15.7 at each V(P) gives back P, the conversions and every payout.
+        answer = _fall(classes, point["value"])
+        assert answer["price"] == point["price"]
+        assert _paid(answer) == _by_class(point)
+        assert answer["ourPayout"] == point["ourPayout"]
+        assert set(answer["converted"]) == {
+            row["classId"] for row in point["classes"] if row["converted"]
+        }
+        assert sum(_by_class(point).values()) == point["value"]
+    for low, high in pairwise(points):
+        # Our curve never falls, and no class is paid less at a later point.
+        assert high["ourPayout"] >= low["ourPayout"]
+        before = _by_class(low)
+        assert all(payout >= before[class_id] for class_id, payout in _by_class(high).items())
+
+
+@settings(max_examples=150, deadline=None)
+@given(_waterfalls(), _REACHES)
+def test_every_payout_is_linear_between_two_points_of_a_payoff_curve(
+    classes: list[dict[str, Any]], reach: Fraction
+) -> None:
+    points = _curve(classes, reach)
+    for low, high in pairwise(points):
+        # Exact at three points inside every segment.
+        for quarters in (1, 2, 3):
+            part = Fraction(quarters, 4)
+
+            def drawn(start: Fraction, end: Fraction, part: Fraction = part) -> Fraction:
+                return start + part * (end - start)
+
+            answer = _fall(classes, drawn(low["value"], high["value"]))
+            assert answer["price"] == drawn(low["price"], high["price"])
+            assert answer["ourPayout"] == drawn(low["ourPayout"], high["ourPayout"])
+            before, after = _by_class(low), _by_class(high)
+            assert _paid(answer) == {
+                class_id: drawn(before[class_id], after[class_id]) for class_id in before
+            }
+
+
+def _implied(classes: list[dict[str, Any]], mark: Fraction) -> dict[str, Any]:
+    return securities.implied_company_value({"classes": classes, "mark": mark})
+
+
+@st.composite
+def _marked(draw: st.DrawFn) -> tuple[list[dict[str, Any]], Fraction]:
+    """A stack with a mark, recorded to the cent as a Locked mark is: any amount, our payout at
+    a company value, or our payout at one of the curve's own points, where a level begins."""
+    classes = draw(_waterfalls())
+    mark = draw(
+        st.one_of(
+            st.integers(0, 4_000_000_000).map(lambda n: Fraction(n, 100)),
+            st.integers(0, 9_000_000_000).map(
+                lambda n: cast(Fraction, _fall(classes, Fraction(n, 100))["ourPayout"])
+            ),
+            st.sampled_from([point["ourPayout"] for point in _curve(classes)]),
+        )
+    )
+    return classes, sg.half_up(mark, 2)
+
+
+@settings(max_examples=200, deadline=None)
+@given(_marked(), st.integers(1, 999), st.integers(0, 500_000_000))
+def test_our_payout_at_the_implied_value_is_the_mark_and_the_value_never_falls_as_the_mark_rises(
+    stack: tuple[list[dict[str, Any]], Fraction], part: int, more: int
+) -> None:
+    classes, mark = stack
+    answer = _implied(classes, mark)
+    higher = _implied(classes, mark + Fraction(more, 100))
+    value = answer["impliedValue"]
+    if value is None:
+        # No company value pays it: our payout past every breakpoint stays below the mark, and
+        # a higher mark is above it too.
+        assert answer["reason"] == securities.MARK_ABOVE_PAYOFF
+        assert _fall(classes, Fraction(10**15))["ourPayout"] < mark
+        assert higher["impliedValue"] is None
+        return
+    assert answer["reason"] is None
+    paid = _fall(classes, value)["ourPayout"]
+    if answer["upperEnd"] is None and not answer["endless"]:
+        # One value: exact on its segment.
+        assert paid == mark
+    else:
+        # A level stretch: the level is the mark at the cent, from one end to the other.
+        assert sg.half_up(paid, 2) == mark
+        far = value + 10**15 if answer["endless"] else answer["upperEnd"]
+        assert far > value and _fall(classes, far)["ourPayout"] == paid
+    # The lowest such value: any value below it pays our holding less.
+    if value > 0:
+        assert _fall(classes, value * part / 1000)["ourPayout"] < paid
+    # The implied value never falls as the mark, recorded to the cent, rises.
+    if higher["impliedValue"] is not None:
+        assert higher["impliedValue"] >= value
+
+
+@settings(max_examples=150, deadline=None)
+@given(_waterfalls())
+def test_a_mark_that_is_the_cent_of_a_level_of_our_curve_is_read_on_a_level_stretch(
+    classes: list[dict[str, Any]],
+) -> None:
+    # The stack as drawn, and the same stack with our holding in one class with a claim alone, a
+    # seventh of the class: its whole claim is then a level of our curve that no cent holds.
+    alone = [
+        [
+            {**cls, "ours": cls["units"] / 7 if cls["classId"] == held["classId"] else Fraction(0)}
+            for cls in classes
+        ]
+        for held in classes
+        if held["role"] == securities.CLAIM
+    ]
+    for stack in [classes, *alone]:
+        for low, high in pairwise(_curve(stack)):
+            if high["ourPayout"] != low["ourPayout"]:
+                continue
+            level = low["ourPayout"]
+            if sg.half_up(level, 2) == 0:
+                # A mark of zero is read at a company value of zero (below), not on a level.
+                continue
+            answer = _implied(stack, sg.half_up(level, 2))
+            assert answer["reason"] is None
+            assert answer["upperEnd"] is not None or answer["endless"]
+            assert answer["impliedValue"] <= low["value"]
+            paid = _fall(stack, answer["impliedValue"])["ourPayout"]
+            assert sg.half_up(paid, 2) == sg.half_up(level, 2)
+    # A mark of zero is paid at a company value of zero, and a holding of nothing by any value.
+    assert _implied(classes, Fraction(0))["impliedValue"] == 0
+    none = [{**cls, "ours": Fraction(0)} for cls in classes]
+    assert _implied(none, Fraction(0)) == {
+        "impliedValue": Fraction(0),
+        "upperEnd": None,
+        "endless": True,
+        "reason": None,
+    }
+    assert _implied(none, Fraction(1, 100))["reason"] == securities.MARK_ABOVE_PAYOFF

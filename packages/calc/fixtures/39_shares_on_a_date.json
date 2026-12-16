@@ -1,0 +1,6396 @@
+{
+  "id": "39_shares_on_a_date",
+  "function": "shares_on_a_date",
+  "note": "Shares outstanding by class and the unissued pool on a date, a staged table set against the table before it, our holding by class and the per-share terms restated for splits, by hand (docs/08 section 15, rule 15.5). Every answer is compared as it travels, to the letter. A case names its rule: \"outstanding\" (the latest table on or before the date, rolled by the events after it), \"tie_out\" (a staged table against the latest table dated before it, rolled to its date), \"holdings\" (our movements to the date, with what they are set against when tables are given), \"restated\" (one class's versions and events, with the events of the class it converts into) and \"split_findings\" (a split staged without the same split of an option, a warrant or a profits interest over its class). Worked example 8, the growth stack of docs/14 section 15: the table of 2025-12-31 holds common 990,000, Series A 700,000, Series B 400,000, options at 2.00 160,000 and a pool of 150,000; Series C is issued on 2026-02-15 (200,000), 100,000 options at 40.00 are granted on 2026-03-01 and 10,000 options at 2.00 are exercised into common on 2026-05-01. Rolled to 2026-09-30: common 1,000,000, Series A 700,000, Series B 400,000, Series C 200,000, options at 2.00 150,000, options at 40.00 100,000 and a pool of 50,000. A first staging of the 2026-09-30 table read 155,000 options at 2.00: a difference of 5,000, reported by class; corrected, it ties. A count is set against zero, another count or the tolerance at the eight places a count is recorded with, so the third of a share a consolidation leaves is no difference. The file names its records once (input.records); a case that names one states only what differs from it: a list it states takes the place of the record's, and \"moreEvents\" and \"moreMovements\" follow the record's own. Every class and event here is synthetic.",
+  "tolerance": "0",
+  "input": {
+    "records": {
+      "growth": {
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      "growth_ours": {
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ],
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000.00"
+          }
+        ],
+        "vehicleInterests": []
+      },
+      "vehicle": {
+        "tables": [
+          {
+            "asOfDate": "2025-03-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "30000000"
+              }
+            ]
+          }
+        ],
+        "events": [],
+        "movements": [
+          {
+            "key": "vehicle-buy",
+            "classId": "common",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.vehicle",
+            "shares": "9000000",
+            "cost": "45000000.00"
+          }
+        ],
+        "vehicleInterests": [
+          {
+            "asOfDate": "2025-03-31",
+            "shareOfVehicle": "0.125"
+          }
+        ]
+      },
+      "classes_over": {
+        "classes": [
+          {
+            "id": "common",
+            "securityType": "security_type.common",
+            "versions": [
+              {
+                "effectiveFrom": "2020-01-31"
+              }
+            ]
+          },
+          {
+            "id": "options-2",
+            "securityType": "security_type.option",
+            "versions": [
+              {
+                "effectiveFrom": "2023-06-30",
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "options-40",
+            "securityType": "security_type.option",
+            "versions": [
+              {
+                "effectiveFrom": "2026-03-01",
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "warrants",
+            "securityType": "security_type.warrant",
+            "versions": [
+              {
+                "effectiveFrom": "2024-06-30",
+                "underlyingClassId": "series-b"
+              }
+            ]
+          },
+          {
+            "id": "incentive-units",
+            "securityType": "security_type.profits_interest",
+            "versions": [
+              {
+                "effectiveFrom": "2024-06-30",
+                "underlyingClassId": "common"
+              }
+            ]
+          },
+          {
+            "id": "series-b",
+            "securityType": "security_type.preferred",
+            "versions": [
+              {
+                "effectiveFrom": "2024-12-31",
+                "underlyingClassId": "common"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "cases": [
+      {
+        "name": "example 8: the growth stack rolled to 2026-09-30",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30"
+      },
+      {
+        "name": "the table on its own date",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2025-12-31"
+      },
+      {
+        "name": "the day before the first event: the table",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-02-14"
+      },
+      {
+        "name": "the day Series C is issued",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-02-15"
+      },
+      {
+        "name": "2026-06-30, after the grant and the exercise",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-06-30"
+      },
+      {
+        "name": "no events: the table",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": []
+      },
+      {
+        "name": "an event dated on the table's date is already in the table",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "issue-old",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "5000"
+          },
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "a later table is the one rolled",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-12-31",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          },
+          {
+            "asOfDate": "2026-09-30",
+            "isComplete": true,
+            "reservedUnissuedOptions": "50000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "1000000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "series-c",
+                "outstanding": "200000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "150000"
+              },
+              {
+                "classId": "options-40",
+                "outstanding": "100000"
+              }
+            ]
+          }
+        ],
+        "moreEvents": [
+          {
+            "key": "issue-new",
+            "eventDate": "2026-10-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "50000"
+          }
+        ]
+      },
+      {
+        "name": "the earlier table still answers a date before the later one",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-06-30",
+        "tables": [
+          {
+            "asOfDate": "2026-09-30",
+            "isComplete": true,
+            "reservedUnissuedOptions": "50000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "1000000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "series-c",
+                "outstanding": "200000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "150000"
+              },
+              {
+                "classId": "options-40",
+                "outstanding": "100000"
+              }
+            ]
+          },
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "the table of 2024-12-31 rolled through 2025: the Seed converted, 140,000 common issued",
+        "rule": "outstanding",
+        "asOf": "2025-12-30",
+        "tables": [
+          {
+            "asOfDate": "2024-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "seed",
+                "outstanding": "150000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          },
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "convert-seed",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.conversion",
+            "classId": "seed",
+            "shares": "-150000",
+            "counterClassId": "common",
+            "counterShares": "150000"
+          },
+          {
+            "key": "issue-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "140000"
+          },
+          {
+            "key": "adjust-b",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          },
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "an issue and a cancellation of the same count give the table",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "issue-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "25000"
+          },
+          {
+            "key": "cancel-1",
+            "eventDate": "2026-04-30",
+            "eventKind": "capital_event_kind.cancellation",
+            "classId": "common",
+            "shares": "-25000"
+          }
+        ]
+      },
+      {
+        "name": "a redemption, a repurchase and shares paid as a dividend",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "redeem-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.redemption",
+            "classId": "series-a",
+            "shares": "-100000"
+          },
+          {
+            "key": "buy-back-1",
+            "eventDate": "2026-04-30",
+            "eventKind": "capital_event_kind.repurchase",
+            "classId": "common",
+            "shares": "-40000"
+          },
+          {
+            "key": "pik-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.pik_shares",
+            "classId": "series-b",
+            "shares": "8000"
+          }
+        ]
+      },
+      {
+        "name": "a conversion of Series A into common",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "convert-a",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.conversion",
+            "classId": "series-a",
+            "shares": "-200000",
+            "counterClassId": "common",
+            "counterShares": "200000"
+          }
+        ]
+      },
+      {
+        "name": "a conversion at 2:1 with a part of a share",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "convert-b",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.conversion",
+            "classId": "series-b",
+            "shares": "-1000.5",
+            "counterClassId": "common",
+            "counterShares": "2001"
+          }
+        ]
+      },
+      {
+        "name": "an unexplained difference recorded with its sign",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "differ-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.unexplained_difference",
+            "classId": "options-2",
+            "shares": "-5000"
+          }
+        ]
+      },
+      {
+        "name": "a transfer, a dividend, an election and an adjusted price change no count",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "transfer-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.transfer",
+            "classId": "common",
+            "shares": "30000"
+          },
+          {
+            "key": "declared-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_declared",
+            "classId": "series-a",
+            "dividendPerShare": "0.20"
+          },
+          {
+            "key": "paid-1",
+            "eventDate": "2026-04-15",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "classId": "series-a",
+            "dividendPerShare": "0.20"
+          },
+          {
+            "key": "elect-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.dividend_election",
+            "classId": "series-a",
+            "election": "dividend_form.cash"
+          },
+          {
+            "key": "adjust-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          }
+        ]
+      },
+      {
+        "name": "an exercise that names no class received changes the options alone",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "exercise-3",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000"
+          }
+        ]
+      },
+      {
+        "name": "a class a complete table does not list starts from zero",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "issue-w",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "warrants",
+            "shares": "12500.25"
+          }
+        ]
+      },
+      {
+        "name": "a 2-for-1 split of common",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "the day before the split",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-06-29",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a 1-for-10 consolidation",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "10",
+            "splitTo": "1"
+          }
+        ]
+      },
+      {
+        "name": "a 3-for-2 split that leaves half a share",
+        "rule": "outstanding",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "700001"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "2",
+            "splitTo": "3"
+          }
+        ]
+      },
+      {
+        "name": "a 1-for-3 consolidation that leaves a third of a share",
+        "rule": "outstanding",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "1000000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "3",
+            "splitTo": "1"
+          }
+        ]
+      },
+      {
+        "name": "a split and its inverse give the table",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "3",
+            "splitTo": "7"
+          },
+          {
+            "key": "split-2",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "7",
+            "splitTo": "3"
+          }
+        ]
+      },
+      {
+        "name": "a split of a class the table does not list leaves nothing",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "an issue and a split of one date with no sequence: the issue comes first and is split",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "issue-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "the same day with the split first in sequence",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2",
+            "sequence": 1
+          },
+          {
+            "key": "issue-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "10000",
+            "sequence": 2
+          }
+        ]
+      },
+      {
+        "name": "an event with a sequence comes before one with none",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2",
+            "sequence": 3
+          },
+          {
+            "key": "issue-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "two splits of one date and sequence, by their keys: the count is the same either way",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-b",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2",
+            "sequence": 1
+          },
+          {
+            "key": "split-a",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "3",
+            "sequence": 1
+          }
+        ]
+      },
+      {
+        "name": "the pool after an expiry the notice states",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "moreEvents": [
+          {
+            "key": "expiry-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.option_expiry",
+            "classId": "options-2",
+            "shares": "-20000",
+            "poolAfter": "70000"
+          }
+        ]
+      },
+      {
+        "name": "a forfeiture without the pool after it: the pool is not known",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "moreEvents": [
+          {
+            "key": "forfeit-1",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.option_forfeiture",
+            "classId": "options-40",
+            "shares": "-25000"
+          }
+        ]
+      },
+      {
+        "name": "the pool known again from a later notice",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "moreEvents": [
+          {
+            "key": "forfeit-1",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.option_forfeiture",
+            "classId": "options-40",
+            "shares": "-25000"
+          },
+          {
+            "key": "pool-1",
+            "eventDate": "2026-08-31",
+            "eventKind": "capital_event_kind.pool_change",
+            "classId": null,
+            "poolAfter": "80000"
+          }
+        ]
+      },
+      {
+        "name": "a grant after a forfeiture without the pool after it: still not known",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "moreEvents": [
+          {
+            "key": "forfeit-1",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.option_forfeiture",
+            "classId": "options-40",
+            "shares": "-25000"
+          },
+          {
+            "key": "grant-41",
+            "eventDate": "2026-08-31",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "5000"
+          }
+        ]
+      },
+      {
+        "name": "a table that records no pool",
+        "rule": "outstanding",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": null,
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          }
+        ]
+      },
+      {
+        "name": "a table that records no pool and a notice after it",
+        "rule": "outstanding",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": null,
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "pool-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.pool_change",
+            "classId": null,
+            "poolAfter": "45000"
+          }
+        ]
+      },
+      {
+        "name": "a pool change on the day of a grant is the last word",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "pool-1",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.pool_change",
+            "classId": null,
+            "poolAfter": "250000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          }
+        ]
+      },
+      {
+        "name": "the same day with the grant after the pool change in sequence",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "pool-1",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.pool_change",
+            "classId": null,
+            "poolAfter": "250000",
+            "sequence": 1
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000",
+            "sequence": 2
+          }
+        ]
+      },
+      {
+        "name": "two pool changes of one date: the later key is the last word",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "pool-2",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.pool_change",
+            "classId": null,
+            "poolAfter": "120000"
+          },
+          {
+            "key": "pool-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.pool_change",
+            "classId": null,
+            "poolAfter": "90000"
+          }
+        ]
+      },
+      {
+        "name": "a grant larger than the pool: a finding",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "grant-big",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "175000"
+          }
+        ]
+      },
+      {
+        "name": "a partial table gives a count only for the classes it lists",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": false,
+            "reservedUnissuedOptions": null,
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a split of a class a partial table does not list gives it no count, and one of a class it lists is counted",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": false,
+            "reservedUnissuedOptions": null,
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              }
+            ]
+          }
+        ],
+        "moreEvents": [
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-a",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-a",
+            "splitFrom": "1",
+            "splitTo": "3"
+          }
+        ]
+      },
+      {
+        "name": "a class cancelled below zero: a finding",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "cancel-1",
+            "eventDate": "2026-04-30",
+            "eventKind": "capital_event_kind.cancellation",
+            "classId": "options-2",
+            "shares": "-160000.5"
+          }
+        ]
+      },
+      {
+        "name": "stack incomplete: no table on or before the date",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2025-12-30"
+      },
+      {
+        "name": "stack incomplete: no table at all",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "tables": []
+      },
+      {
+        "name": "term missing: an issuance that records no shares",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          }
+        ]
+      },
+      {
+        "name": "term missing: a conversion that names no class received",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "convert-a",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.conversion",
+            "classId": "series-a",
+            "shares": "-200000"
+          }
+        ]
+      },
+      {
+        "name": "term missing: an exercise that names the class received and no count",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common"
+          }
+        ]
+      },
+      {
+        "name": "term missing: a split that states no factors",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common"
+          }
+        ]
+      },
+      {
+        "name": "term missing: every event that lacks a term, by its key",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common"
+          },
+          {
+            "key": "convert-a",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.conversion",
+            "classId": "series-a"
+          },
+          {
+            "key": "grant-9",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40"
+          }
+        ]
+      },
+      {
+        "name": "an event after the date that lacks a term is not read",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-06-29",
+        "moreEvents": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common"
+          }
+        ]
+      },
+      {
+        "name": "example 8: the first staging read 155,000 options at 2.00",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "155000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0"
+      },
+      {
+        "name": "example 8: corrected, it ties",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0"
+      },
+      {
+        "name": "the difference recorded as unexplained: it ties",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "155000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0",
+        "moreEvents": [
+          {
+            "key": "differ-1",
+            "eventDate": "2026-09-30",
+            "eventKind": "capital_event_kind.unexplained_difference",
+            "classId": "options-2",
+            "shares": "5000"
+          }
+        ]
+      },
+      {
+        "name": "the table of 2025-12-31 ties to the roll of the table before it, the Seed left out at zero",
+        "rule": "tie_out",
+        "staged": {
+          "asOfDate": "2025-12-31",
+          "isComplete": true,
+          "reservedUnissuedOptions": "150000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "990000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "160000"
+            }
+          ]
+        },
+        "toleranceShares": "0",
+        "tables": [
+          {
+            "asOfDate": "2024-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "seed",
+                "outstanding": "150000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "convert-seed",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.conversion",
+            "classId": "seed",
+            "shares": "-150000",
+            "counterClassId": "common",
+            "counterShares": "150000"
+          },
+          {
+            "key": "issue-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "140000"
+          },
+          {
+            "key": "adjust-b",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          },
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c",
+            "shares": "200000"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "a staged count below the rolled one",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "650000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0"
+      },
+      {
+        "name": "a pool that differs",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "60000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0"
+      },
+      {
+        "name": "two classes and the pool differ, by class",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "0",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000100"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "199000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0"
+      },
+      {
+        "name": "a class a complete staged table leaves out is stated as zero",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            }
+          ]
+        },
+        "toleranceShares": "0"
+      },
+      {
+        "name": "a class no event explains",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            },
+            {
+              "classId": "warrants",
+              "outstanding": "5000"
+            }
+          ]
+        },
+        "toleranceShares": "0"
+      },
+      {
+        "name": "a partial staged table compares only the classes it lists",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": false,
+          "reservedUnissuedOptions": null,
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "210000"
+            }
+          ]
+        },
+        "toleranceShares": "0"
+      },
+      {
+        "name": "a staged table that records no pool: the pool is not compared",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": null,
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0"
+      },
+      {
+        "name": "an earlier partial table compares only the classes it lists",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": false,
+            "reservedUnissuedOptions": null,
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "an earlier pool that is not known is not compared",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0",
+        "moreEvents": [
+          {
+            "key": "forfeit-1",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.option_forfeiture",
+            "classId": "options-40",
+            "shares": "-25000"
+          },
+          {
+            "key": "grant-b",
+            "eventDate": "2026-08-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "25000"
+          }
+        ]
+      },
+      {
+        "name": "the table before is the latest one dated before the staged table",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-12-31",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1050000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          },
+          {
+            "asOfDate": "2026-09-30",
+            "isComplete": true,
+            "reservedUnissuedOptions": "50000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "1000000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "series-c",
+                "outstanding": "200000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "150000"
+              },
+              {
+                "classId": "options-40",
+                "outstanding": "100000"
+              }
+            ]
+          }
+        ],
+        "moreEvents": [
+          {
+            "key": "issue-new",
+            "eventDate": "2026-10-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "common",
+            "shares": "50000"
+          }
+        ]
+      },
+      {
+        "name": "a table of the staged table's own date is not the one before",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "155000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          },
+          {
+            "asOfDate": "2026-09-30",
+            "isComplete": true,
+            "reservedUnissuedOptions": "50000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "1000000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "series-c",
+                "outstanding": "200000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "150000"
+              },
+              {
+                "classId": "options-40",
+                "outstanding": "100000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "events after the staged table's date are not rolled",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-02-28",
+          "isComplete": true,
+          "reservedUnissuedOptions": "150000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "990000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "160000"
+            }
+          ]
+        },
+        "toleranceShares": "0"
+      },
+      {
+        "name": "a tolerance of one share: a difference of one ties",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000001"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "1"
+      },
+      {
+        "name": "a tolerance of one share: a difference of one and a half does not",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000001.5"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "1"
+      },
+      {
+        "name": "a third of a share left by a consolidation: the stated count at eight places ties",
+        "rule": "tie_out",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "0",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "333333.33333333"
+            }
+          ]
+        },
+        "toleranceShares": "0",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "1000000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "3",
+            "splitTo": "1"
+          }
+        ]
+      },
+      {
+        "name": "the same consolidation with the part of a share cancelled",
+        "rule": "tie_out",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "0",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "333333"
+            }
+          ]
+        },
+        "toleranceShares": "0",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "1000000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "3",
+            "splitTo": "1"
+          },
+          {
+            "key": "cancel-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.cancellation",
+            "classId": "common",
+            "shares": "-0.33333333"
+          }
+        ]
+      },
+      {
+        "name": "a difference in the eighth place is a difference",
+        "rule": "tie_out",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "0",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "333333.33333334"
+            }
+          ]
+        },
+        "toleranceShares": "0",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "1000000"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "3",
+            "splitTo": "1"
+          }
+        ]
+      },
+      {
+        "name": "stack incomplete: no table before the staged one",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2025-12-31",
+          "isComplete": true,
+          "reservedUnissuedOptions": "150000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "990000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "160000"
+            }
+          ]
+        },
+        "toleranceShares": "0"
+      },
+      {
+        "name": "stack incomplete: no table on record to roll",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0",
+        "tables": []
+      },
+      {
+        "name": "term missing: the roll lacks a term",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "0",
+        "events": [
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c"
+          },
+          {
+            "key": "grant-40",
+            "eventDate": "2026-03-01",
+            "eventKind": "capital_event_kind.option_grant",
+            "classId": "options-40",
+            "shares": "100000"
+          },
+          {
+            "key": "exercise-2",
+            "eventDate": "2026-05-01",
+            "eventKind": "capital_event_kind.option_exercise",
+            "classId": "options-2",
+            "shares": "-10000",
+            "counterClassId": "common",
+            "counterShares": "10000"
+          }
+        ]
+      },
+      {
+        "name": "our 80,000 Series C and 20,000 common of the growth stack",
+        "rule": "holdings",
+        "record": "growth_ours",
+        "asOf": "2026-09-30"
+      },
+      {
+        "name": "the day before we bought: nothing held",
+        "rule": "holdings",
+        "record": "growth_ours",
+        "asOf": "2026-02-14"
+      },
+      {
+        "name": "no movements: nothing held",
+        "rule": "holdings",
+        "record": "growth_ours",
+        "asOf": "2026-09-30",
+        "movements": []
+      },
+      {
+        "name": "a holding through a vehicle: 9,000,000 common at a share of 0.125",
+        "rule": "holdings",
+        "record": "vehicle",
+        "asOf": "2026-09-30"
+      },
+      {
+        "name": "the latest share of the vehicle on or before the date",
+        "rule": "holdings",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "vehicleInterests": [
+          {
+            "asOfDate": "2026-12-31",
+            "shareOfVehicle": "0.2"
+          },
+          {
+            "asOfDate": "2025-03-31",
+            "shareOfVehicle": "0.125"
+          },
+          {
+            "asOfDate": "2026-06-30",
+            "shareOfVehicle": "0.1"
+          }
+        ]
+      },
+      {
+        "name": "no vehicle share: the only share is dated after the date",
+        "rule": "holdings",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "vehicleInterests": [
+          {
+            "asOfDate": "2026-12-31",
+            "shareOfVehicle": "0.125"
+          }
+        ]
+      },
+      {
+        "name": "no vehicle share: none on record, and a class held directly still answers",
+        "rule": "holdings",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "moreMovements": [
+          {
+            "key": "buy-notes",
+            "classId": "loan-notes",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500000",
+            "cost": "500000.00"
+          }
+        ],
+        "vehicleInterests": [],
+        "tables": null
+      },
+      {
+        "name": "a class held directly and through the vehicle",
+        "rule": "holdings",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "moreMovements": [
+          {
+            "key": "buy-direct",
+            "classId": "common",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "250000",
+            "cost": "1250000.00"
+          }
+        ]
+      },
+      {
+        "name": "a share of the vehicle that leaves a part of a share",
+        "rule": "holdings",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "vehicle-buy",
+            "classId": "common",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.vehicle",
+            "shares": "1000001",
+            "cost": "5000005.00"
+          }
+        ],
+        "vehicleInterests": [
+          {
+            "asOfDate": "2025-03-31",
+            "shareOfVehicle": "0.33333333"
+          }
+        ]
+      },
+      {
+        "name": "purchases, shares paid as dividends, a sale and a split, by class",
+        "rule": "holdings",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "buy-pref",
+            "classId": "preferred",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "3000000.00"
+          },
+          {
+            "key": "pik-1",
+            "classId": "preferred",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "60",
+            "cost": "0"
+          },
+          {
+            "key": "pik-2",
+            "classId": "preferred",
+            "movementDate": "2024-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "61",
+            "cost": "0"
+          },
+          {
+            "key": "sell-1",
+            "classId": "preferred",
+            "movementDate": "2025-01-15",
+            "movementKind": "movement_kind.sale",
+            "heldVia": "held_via.direct",
+            "shares": "-1000",
+            "cost": "-961230.38"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "85000",
+            "cost": "850000.00"
+          },
+          {
+            "key": "split-1",
+            "classId": "common",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "765000",
+            "cost": "0"
+          }
+        ],
+        "vehicleInterests": [],
+        "tables": null,
+        "events": []
+      },
+      {
+        "name": "the same holding before the split",
+        "rule": "holdings",
+        "asOf": "2025-06-29",
+        "movements": [
+          {
+            "key": "buy-pref",
+            "classId": "preferred",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "3000000.00"
+          },
+          {
+            "key": "pik-1",
+            "classId": "preferred",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "60",
+            "cost": "0"
+          },
+          {
+            "key": "pik-2",
+            "classId": "preferred",
+            "movementDate": "2024-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "61",
+            "cost": "0"
+          },
+          {
+            "key": "sell-1",
+            "classId": "preferred",
+            "movementDate": "2025-01-15",
+            "movementKind": "movement_kind.sale",
+            "heldVia": "held_via.direct",
+            "shares": "-1000",
+            "cost": "-961230.38"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "85000",
+            "cost": "850000.00"
+          },
+          {
+            "key": "split-1",
+            "classId": "common",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "765000",
+            "cost": "0"
+          }
+        ],
+        "vehicleInterests": [],
+        "tables": null,
+        "events": []
+      },
+      {
+        "name": "a holding sold below zero: a finding",
+        "rule": "holdings",
+        "record": "growth_ours",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "sell-c",
+            "classId": "series-c",
+            "movementDate": "2026-03-31",
+            "movementKind": "movement_kind.sale",
+            "heldVia": "held_via.direct",
+            "shares": "-80000.5",
+            "cost": "-2000000.00"
+          }
+        ]
+      },
+      {
+        "name": "our shares above the class outstanding: a finding",
+        "rule": "holdings",
+        "record": "growth_ours",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "200000.5",
+            "cost": "5000012.50"
+          }
+        ]
+      },
+      {
+        "name": "our shares equal to the class outstanding: no finding",
+        "rule": "holdings",
+        "record": "growth_ours",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "200000",
+            "cost": "5000000.00"
+          }
+        ]
+      },
+      {
+        "name": "the vehicle's shares above the class outstanding: a finding, whatever our share of it",
+        "rule": "holdings",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-03-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "8000000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "ours and the vehicle's together above the class outstanding",
+        "rule": "holdings",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "moreMovements": [
+          {
+            "key": "buy-direct",
+            "classId": "common",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "250000",
+            "cost": "1250000.00"
+          }
+        ],
+        "tables": [
+          {
+            "asOfDate": "2025-03-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "9100000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a class a complete table does not list: any holding is above it",
+        "rule": "holdings",
+        "record": "growth_ours",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "buy-w",
+            "classId": "warrants",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "100",
+            "cost": "0"
+          }
+        ]
+      },
+      {
+        "name": "a class a partial table does not list is not set against it",
+        "rule": "holdings",
+        "record": "growth_ours",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": false,
+            "reservedUnissuedOptions": null,
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "no table on record: nothing to set the holding against",
+        "rule": "holdings",
+        "record": "growth_ours",
+        "asOf": "2026-09-30",
+        "tables": []
+      },
+      {
+        "name": "a roll that lacks a term: nothing to set the holding against",
+        "rule": "holdings",
+        "record": "growth_ours",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "issue-c",
+            "eventDate": "2026-02-15",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": "series-c"
+          }
+        ]
+      },
+      {
+        "name": "a 2-for-1 split of Series C: its issue price halves and its conversion price stands",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "25.00",
+            "conversionPrice": "25.00",
+            "pikIssuePrice": "25.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ],
+        "underlyingEvents": []
+      },
+      {
+        "name": "the day before the split: as recorded",
+        "rule": "restated",
+        "asOf": "2026-06-29",
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "25.00",
+            "conversionPrice": "25.00",
+            "pikIssuePrice": "25.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ],
+        "underlyingEvents": []
+      },
+      {
+        "name": "a 2-for-1 split of common: the price of a class converting into it halves",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "conversionPrice": "15.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "underlyingEvents": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a version effective on the split's date already states post-split figures",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "25.00",
+            "conversionPrice": "25.00",
+            "pikIssuePrice": "25.00"
+          },
+          {
+            "effectiveFrom": "2026-06-30",
+            "originalIssuePrice": "12.50",
+            "conversionPrice": "25.00",
+            "pikIssuePrice": "12.50"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ],
+        "underlyingEvents": []
+      },
+      {
+        "name": "an adjusted price dated on the split's date is not restated, one before it is",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "conversionPrice": "15.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "7.50"
+          },
+          {
+            "key": "adjust-2",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "3.00"
+          }
+        ],
+        "underlyingEvents": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a stated ratio: the class's own split divides it and the split of the class received multiplies it",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "conversionRatioStated": "1.5"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-own",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-b",
+            "splitFrom": "1",
+            "splitTo": "3"
+          }
+        ],
+        "underlyingEvents": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "options over common after its 2-for-1 split: their own split halves the exercise price",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2023-06-30",
+            "exercisePrice": "2.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-options",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-2",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ],
+        "underlyingEvents": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a profits interest's threshold and a stated amount",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2023-06-30",
+            "participationThreshold": "1.00",
+            "preferenceStatedAmount": "12.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-units",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "incentive-units",
+            "splitFrom": "1",
+            "splitTo": "4"
+          }
+        ],
+        "underlyingEvents": []
+      },
+      {
+        "name": "dividends per share of events before the split are restated, later ones are not",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "25.00",
+            "conversionPrice": "25.00",
+            "pikIssuePrice": "25.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "classId": "series-c",
+            "dividendPerShare": "0.50"
+          },
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "paid-2",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "classId": "series-c",
+            "dividendPerShare": "0.25"
+          },
+          {
+            "key": "declared-3",
+            "eventDate": "2026-09-30",
+            "eventKind": "capital_event_kind.dividend_declared",
+            "classId": "series-c",
+            "dividendPerShare": "0.25"
+          }
+        ],
+        "underlyingEvents": []
+      },
+      {
+        "name": "two splits: a figure is restated for each one dated after it",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "25.00",
+            "conversionPrice": "25.00",
+            "pikIssuePrice": "25.00"
+          },
+          {
+            "effectiveFrom": "2026-04-30",
+            "originalIssuePrice": "12.50",
+            "conversionPrice": "25.00",
+            "pikIssuePrice": "12.50"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-a",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-b",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "5"
+          }
+        ],
+        "underlyingEvents": []
+      },
+      {
+        "name": "a consolidation of 10 into 1 multiplies a price by ten",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "25.00",
+            "conversionPrice": "25.00",
+            "pikIssuePrice": "25.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "10",
+            "splitTo": "1"
+          }
+        ],
+        "underlyingEvents": []
+      },
+      {
+        "name": "a sale conversion price of a note follows the splits of the class it converts into",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-01-31",
+            "saleConversionPrice": "8.00",
+            "dividendRate": "0.06"
+          }
+        ],
+        "events": [],
+        "underlyingEvents": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a split that states no factors: nothing is restated and the answer names it",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "25.00",
+            "conversionPrice": "25.00",
+            "pikIssuePrice": "25.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c"
+          }
+        ],
+        "underlyingEvents": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common"
+          }
+        ]
+      },
+      {
+        "name": "no split: the terms as recorded",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "25.00",
+            "conversionPrice": "25.00",
+            "pikIssuePrice": "25.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "classId": "series-c",
+            "dividendPerShare": "0.50"
+          }
+        ],
+        "underlyingEvents": []
+      },
+      {
+        "name": "a split of common with the same split of every class over it: no finding",
+        "rule": "split_findings",
+        "record": "classes_over",
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-options-2",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-2",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-options-40",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-40",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-incentive-units",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "incentive-units",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a split of common staged alone: each class over it is a finding",
+        "rule": "split_findings",
+        "record": "classes_over",
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a companion of another date or another factor is none",
+        "rule": "split_findings",
+        "record": "classes_over",
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-options-2",
+            "eventDate": "2026-07-01",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-2",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-options-40",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-40",
+            "splitFrom": "1",
+            "splitTo": "3"
+          },
+          {
+            "key": "split-incentive-units",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "incentive-units",
+            "splitFrom": "2",
+            "splitTo": "4"
+          }
+        ]
+      },
+      {
+        "name": "a split of a class nothing is over",
+        "rule": "split_findings",
+        "record": "classes_over",
+        "events": [
+          {
+            "key": "split-options-2",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-2",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a split of Series B: the warrant over it needs its own",
+        "rule": "split_findings",
+        "record": "classes_over",
+        "events": [
+          {
+            "key": "split-series-b",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-b",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "an option class not yet in effect on the split's date needs none",
+        "rule": "split_findings",
+        "record": "classes_over",
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-options-2",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-2",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-incentive-units",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "incentive-units",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a split that states no factors is the roll's to name, not this finding's",
+        "rule": "split_findings",
+        "record": "classes_over",
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common"
+          }
+        ]
+      }
+    ],
+    "refused": [
+      {
+        "name": "a class on record twice",
+        "rule": "split_findings",
+        "classes": [
+          {
+            "id": "common",
+            "securityType": "security_type.common",
+            "versions": [
+              {
+                "effectiveFrom": "2020-01-31"
+              }
+            ]
+          },
+          {
+            "id": "common",
+            "securityType": "security_type.common",
+            "versions": [
+              {
+                "effectiveFrom": "2020-01-31"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a security type outside its domain",
+        "rule": "split_findings",
+        "classes": [
+          {
+            "id": "units",
+            "securityType": "security_type.unit",
+            "versions": []
+          }
+        ],
+        "events": [
+          {
+            "key": "split-units",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "units",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a conversion price of zero in a version",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2023-06-30",
+            "conversionPrice": "0"
+          }
+        ],
+        "events": [],
+        "underlyingEvents": [
+          {
+            "key": "split-common",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "an exercise price below zero",
+        "rule": "restated",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2023-06-30",
+            "exercisePrice": "-2.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ],
+        "underlyingEvents": []
+      },
+      {
+        "name": "two shares of the vehicle of one date",
+        "rule": "holdings",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "vehicleInterests": [
+          {
+            "asOfDate": "2025-03-31",
+            "shareOfVehicle": "0.125"
+          },
+          {
+            "asOfDate": "2025-03-31",
+            "shareOfVehicle": "0.2"
+          }
+        ],
+        "tables": null
+      },
+      {
+        "name": "a share of the vehicle of zero",
+        "rule": "holdings",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "vehicleInterests": [
+          {
+            "asOfDate": "2025-03-31",
+            "shareOfVehicle": "0"
+          }
+        ],
+        "tables": null
+      },
+      {
+        "name": "a share of the vehicle above one",
+        "rule": "holdings",
+        "record": "vehicle",
+        "asOf": "2026-09-30",
+        "vehicleInterests": [
+          {
+            "asOfDate": "2025-03-31",
+            "shareOfVehicle": "1.01"
+          }
+        ],
+        "tables": null
+      },
+      {
+        "name": "a movement held neither directly nor through a vehicle",
+        "rule": "holdings",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.nominee",
+            "shares": "1",
+            "cost": "0"
+          }
+        ],
+        "vehicleInterests": [],
+        "tables": null,
+        "events": []
+      },
+      {
+        "name": "a movement kind outside its domain",
+        "rule": "holdings",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "gift-1",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.gift",
+            "heldVia": "held_via.direct",
+            "shares": "1",
+            "cost": "0"
+          }
+        ],
+        "vehicleInterests": [],
+        "tables": null,
+        "events": []
+      },
+      {
+        "name": "a movement of no shares",
+        "rule": "holdings",
+        "asOf": "2026-09-30",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "0",
+            "cost": "0"
+          }
+        ],
+        "vehicleInterests": [],
+        "tables": null,
+        "events": []
+      },
+      {
+        "name": "a tolerance below zero",
+        "rule": "tie_out",
+        "record": "growth",
+        "staged": {
+          "asOfDate": "2026-09-30",
+          "isComplete": true,
+          "reservedUnissuedOptions": "50000",
+          "lines": [
+            {
+              "classId": "common",
+              "outstanding": "1000000"
+            },
+            {
+              "classId": "series-a",
+              "outstanding": "700000"
+            },
+            {
+              "classId": "series-b",
+              "outstanding": "400000"
+            },
+            {
+              "classId": "series-c",
+              "outstanding": "200000"
+            },
+            {
+              "classId": "options-2",
+              "outstanding": "150000"
+            },
+            {
+              "classId": "options-40",
+              "outstanding": "100000"
+            }
+          ]
+        },
+        "toleranceShares": "-1"
+      },
+      {
+        "name": "a pool after below zero",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "pool-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.pool_change",
+            "classId": null,
+            "poolAfter": "-1"
+          }
+        ]
+      },
+      {
+        "name": "a split factor of zero",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "0",
+            "splitTo": "2"
+          }
+        ]
+      },
+      {
+        "name": "a split with one factor",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "2"
+          }
+        ]
+      },
+      {
+        "name": "an event that names no class and is not a pool change",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "issue-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.issuance",
+            "classId": null,
+            "shares": "1"
+          }
+        ]
+      },
+      {
+        "name": "an event kind outside its domain",
+        "rule": "outstanding",
+        "record": "growth",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "merge-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.merger",
+            "classId": "common",
+            "shares": "1"
+          }
+        ]
+      },
+      {
+        "name": "two tables of one date",
+        "rule": "outstanding",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              }
+            ]
+          },
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "1"
+              }
+            ]
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a class listed twice in a table",
+        "rule": "outstanding",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "150000",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "990000"
+              },
+              {
+                "classId": "series-a",
+                "outstanding": "700000"
+              },
+              {
+                "classId": "series-b",
+                "outstanding": "400000"
+              },
+              {
+                "classId": "options-2",
+                "outstanding": "160000"
+              },
+              {
+                "classId": "common",
+                "outstanding": "5"
+              }
+            ]
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a pool below zero in a table",
+        "rule": "outstanding",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "-1",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "1"
+              }
+            ]
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a count below zero in a table",
+        "rule": "outstanding",
+        "asOf": "2026-09-30",
+        "tables": [
+          {
+            "asOfDate": "2025-12-31",
+            "isComplete": true,
+            "reservedUnissuedOptions": "0",
+            "lines": [
+              {
+                "classId": "common",
+                "outstanding": "-1"
+              }
+            ]
+          }
+        ],
+        "events": []
+      }
+    ]
+  },
+  "expected": {
+    "results": [
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1000000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "150000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "100000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "200000"
+          }
+        ],
+        "pool": "50000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "200000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1000000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "150000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "100000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "200000"
+          }
+        ],
+        "pool": "50000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1000000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "150000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "100000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "200000"
+          }
+        ],
+        "pool": "50000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2026-09-30",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1050000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "150000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "100000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "200000"
+          }
+        ],
+        "pool": "50000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1000000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "150000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "100000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "200000"
+          }
+        ],
+        "pool": "50000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2024-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "seed",
+            "outstanding": "0"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "950000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "600000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "408000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1190000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "500000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "992001"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "398999.5"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "155000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "150000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "warrants",
+            "outstanding": "12500.25"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1980000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "99000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1050001.5"
+          }
+        ],
+        "pool": "0",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "333333.3333333333"
+          }
+        ],
+        "pool": "0",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "0"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "2000000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "5940000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1000000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "130000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "100000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "200000"
+          }
+        ],
+        "pool": "70000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1000000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "150000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "75000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "200000"
+          }
+        ],
+        "pool": null,
+        "reason": null,
+        "missing": [],
+        "poolMissing": [
+          {
+            "record": "event",
+            "key": "forfeit-1",
+            "terms": ["poolAfter"]
+          }
+        ],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1000000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "150000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "75000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "200000"
+          }
+        ],
+        "pool": "80000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1000000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "150000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "80000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "200000"
+          }
+        ],
+        "pool": null,
+        "reason": null,
+        "missing": [],
+        "poolMissing": [
+          {
+            "record": "event",
+            "key": "forfeit-1",
+            "terms": ["poolAfter"]
+          }
+        ],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "100000"
+          }
+        ],
+        "pool": null,
+        "reason": null,
+        "missing": [],
+        "poolMissing": [
+          {
+            "record": "table",
+            "key": "2025-12-31",
+            "terms": ["reservedUnissuedOptions"]
+          }
+        ],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "100000"
+          }
+        ],
+        "pool": "45000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "100000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "250000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "100000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "120000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "160000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "175000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "-25000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": [
+          {
+            "code": "pool_below_zero",
+            "classId": null,
+            "eventKey": null,
+            "shares": "-25000"
+          }
+        ]
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": false,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1000000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          }
+        ],
+        "pool": null,
+        "reason": null,
+        "missing": [],
+        "poolMissing": [
+          {
+            "record": "table",
+            "key": "2025-12-31",
+            "terms": ["reservedUnissuedOptions"]
+          }
+        ],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": false,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1000000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "2100000"
+          }
+        ],
+        "pool": null,
+        "reason": null,
+        "missing": [],
+        "poolMissing": [
+          {
+            "record": "table",
+            "key": "2025-12-31",
+            "terms": ["reservedUnissuedOptions"]
+          }
+        ],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "990000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "-0.5"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          }
+        ],
+        "pool": "150000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": [
+          {
+            "code": "class_below_zero",
+            "classId": "options-2",
+            "eventKey": null,
+            "shares": "-0.5"
+          }
+        ]
+      },
+      {
+        "tableDate": null,
+        "complete": null,
+        "classes": [],
+        "pool": null,
+        "reason": "stack_incomplete",
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": null,
+        "complete": null,
+        "classes": [],
+        "pool": null,
+        "reason": "stack_incomplete",
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [],
+        "pool": null,
+        "reason": "term_missing",
+        "missing": [
+          {
+            "record": "event",
+            "key": "issue-c",
+            "terms": ["shares"]
+          }
+        ],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [],
+        "pool": null,
+        "reason": "term_missing",
+        "missing": [
+          {
+            "record": "event",
+            "key": "convert-a",
+            "terms": ["counterClassId"]
+          }
+        ],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [],
+        "pool": null,
+        "reason": "term_missing",
+        "missing": [
+          {
+            "record": "event",
+            "key": "exercise-2",
+            "terms": ["counterShares"]
+          }
+        ],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [],
+        "pool": null,
+        "reason": "term_missing",
+        "missing": [
+          {
+            "record": "event",
+            "key": "split-1",
+            "terms": ["splitFrom", "splitTo"]
+          }
+        ],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [],
+        "pool": null,
+        "reason": "term_missing",
+        "missing": [
+          {
+            "record": "event",
+            "key": "convert-a",
+            "terms": ["shares", "counterClassId"]
+          },
+          {
+            "record": "event",
+            "key": "grant-9",
+            "terms": ["shares"]
+          },
+          {
+            "record": "event",
+            "key": "split-1",
+            "terms": ["splitFrom", "splitTo"]
+          }
+        ],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "tableDate": "2025-12-31",
+        "complete": true,
+        "classes": [
+          {
+            "classId": "common",
+            "outstanding": "1000000"
+          },
+          {
+            "classId": "options-2",
+            "outstanding": "150000"
+          },
+          {
+            "classId": "options-40",
+            "outstanding": "100000"
+          },
+          {
+            "classId": "series-a",
+            "outstanding": "700000"
+          },
+          {
+            "classId": "series-b",
+            "outstanding": "400000"
+          },
+          {
+            "classId": "series-c",
+            "outstanding": "200000"
+          }
+        ],
+        "pool": "50000",
+        "reason": null,
+        "missing": [],
+        "poolMissing": [],
+        "findings": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": false,
+        "differences": [
+          {
+            "classId": "options-2",
+            "rolled": "150000",
+            "stated": "155000",
+            "difference": "5000"
+          }
+        ],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": true,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": true,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2024-12-31",
+        "ties": true,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": false,
+        "differences": [
+          {
+            "classId": "series-a",
+            "rolled": "700000",
+            "stated": "650000",
+            "difference": "-50000"
+          }
+        ],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": false,
+        "differences": [],
+        "poolDifference": {
+          "rolled": "50000",
+          "stated": "60000",
+          "difference": "10000"
+        },
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": false,
+        "differences": [
+          {
+            "classId": "common",
+            "rolled": "1000000",
+            "stated": "1000100",
+            "difference": "100"
+          },
+          {
+            "classId": "series-c",
+            "rolled": "200000",
+            "stated": "199000",
+            "difference": "-1000"
+          }
+        ],
+        "poolDifference": {
+          "rolled": "50000",
+          "stated": "0",
+          "difference": "-50000"
+        },
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": false,
+        "differences": [
+          {
+            "classId": "options-40",
+            "rolled": "100000",
+            "stated": "0",
+            "difference": "-100000"
+          }
+        ],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": false,
+        "differences": [
+          {
+            "classId": "warrants",
+            "rolled": "0",
+            "stated": "5000",
+            "difference": "5000"
+          }
+        ],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": false,
+        "differences": [
+          {
+            "classId": "series-c",
+            "rolled": "200000",
+            "stated": "210000",
+            "difference": "10000"
+          }
+        ],
+        "poolDifference": null,
+        "notCompared": ["options-2", "options-40", "series-a", "series-b"],
+        "poolCompared": false,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": true,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": false,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": true,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": ["options-2", "options-40", "series-b", "series-c"],
+        "poolCompared": false,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": true,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": false,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2026-09-30",
+        "ties": true,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": false,
+        "differences": [
+          {
+            "classId": "options-2",
+            "rolled": "150000",
+            "stated": "155000",
+            "difference": "5000"
+          }
+        ],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": true,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": true,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": false,
+        "differences": [
+          {
+            "classId": "common",
+            "rolled": "1000000",
+            "stated": "1000001.5",
+            "difference": "1.5"
+          }
+        ],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": true,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": true,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": false,
+        "differences": [
+          {
+            "classId": "common",
+            "rolled": "333333.3333333333",
+            "stated": "333333.33333334",
+            "difference": "0.00000001"
+          }
+        ],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": true,
+        "reason": null,
+        "missing": []
+      },
+      {
+        "previousDate": null,
+        "ties": null,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": false,
+        "reason": "stack_incomplete",
+        "missing": []
+      },
+      {
+        "previousDate": null,
+        "ties": null,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": false,
+        "reason": "stack_incomplete",
+        "missing": []
+      },
+      {
+        "previousDate": "2025-12-31",
+        "ties": null,
+        "differences": [],
+        "poolDifference": null,
+        "notCompared": [],
+        "poolCompared": false,
+        "reason": "term_missing",
+        "missing": [
+          {
+            "record": "event",
+            "key": "issue-c",
+            "terms": ["shares"]
+          }
+        ]
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "20000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "20000"
+          },
+          {
+            "classId": "series-c",
+            "direct": "80000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "80000"
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "0",
+            "viaVehicle": "9000000",
+            "lookThrough": "1125000",
+            "held": "1125000"
+          }
+        ],
+        "shareOfVehicle": "0.125",
+        "shareDate": "2025-03-31",
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "0",
+            "viaVehicle": "9000000",
+            "lookThrough": "900000",
+            "held": "900000"
+          }
+        ],
+        "shareOfVehicle": "0.1",
+        "shareDate": "2026-06-30",
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "0",
+            "viaVehicle": "9000000",
+            "lookThrough": null,
+            "held": null
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": "no_vehicle_share",
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "0",
+            "viaVehicle": "9000000",
+            "lookThrough": null,
+            "held": null
+          },
+          {
+            "classId": "loan-notes",
+            "direct": "500000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "500000"
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": "no_vehicle_share",
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "250000",
+            "viaVehicle": "9000000",
+            "lookThrough": "1125000",
+            "held": "1375000"
+          }
+        ],
+        "shareOfVehicle": "0.125",
+        "shareDate": "2025-03-31",
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "0",
+            "viaVehicle": "1000001",
+            "lookThrough": "333333.66333333",
+            "held": "333333.66333333"
+          }
+        ],
+        "shareOfVehicle": "0.33333333",
+        "shareDate": "2025-03-31",
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "850000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "850000"
+          },
+          {
+            "classId": "preferred",
+            "direct": "2121",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "2121"
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "85000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "85000"
+          },
+          {
+            "classId": "preferred",
+            "direct": "2121",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "2121"
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "series-c",
+            "direct": "-0.5",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "-0.5"
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": [
+          {
+            "code": "holding_below_zero",
+            "classId": "series-c",
+            "eventKey": null,
+            "shares": "-0.5"
+          }
+        ]
+      },
+      {
+        "classes": [
+          {
+            "classId": "series-c",
+            "direct": "200000.5",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "200000.5"
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": [
+          {
+            "code": "holding_above_outstanding",
+            "classId": "series-c",
+            "eventKey": null,
+            "shares": "200000.5"
+          }
+        ]
+      },
+      {
+        "classes": [
+          {
+            "classId": "series-c",
+            "direct": "200000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "200000"
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "0",
+            "viaVehicle": "9000000",
+            "lookThrough": "1125000",
+            "held": "1125000"
+          }
+        ],
+        "shareOfVehicle": "0.125",
+        "shareDate": "2025-03-31",
+        "reason": null,
+        "findings": [
+          {
+            "code": "holding_above_outstanding",
+            "classId": "common",
+            "eventKey": null,
+            "shares": "9000000"
+          }
+        ]
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "250000",
+            "viaVehicle": "9000000",
+            "lookThrough": "1125000",
+            "held": "1375000"
+          }
+        ],
+        "shareOfVehicle": "0.125",
+        "shareDate": "2025-03-31",
+        "reason": null,
+        "findings": [
+          {
+            "code": "holding_above_outstanding",
+            "classId": "common",
+            "eventKey": null,
+            "shares": "9250000"
+          }
+        ]
+      },
+      {
+        "classes": [
+          {
+            "classId": "warrants",
+            "direct": "100",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "100"
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": [
+          {
+            "code": "holding_above_outstanding",
+            "classId": "warrants",
+            "eventKey": null,
+            "shares": "100"
+          }
+        ]
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "20000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "20000"
+          },
+          {
+            "classId": "series-c",
+            "direct": "80000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "80000"
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "20000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "20000"
+          },
+          {
+            "classId": "series-c",
+            "direct": "80000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "80000"
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": []
+      },
+      {
+        "classes": [
+          {
+            "classId": "common",
+            "direct": "20000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "20000"
+          },
+          {
+            "classId": "series-c",
+            "direct": "80000",
+            "viaVehicle": "0",
+            "lookThrough": "0",
+            "held": "80000"
+          }
+        ],
+        "shareOfVehicle": null,
+        "shareDate": null,
+        "reason": null,
+        "findings": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "12.5",
+            "conversionPrice": "25",
+            "pikIssuePrice": "12.5"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ],
+        "missing": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "25",
+            "conversionPrice": "25",
+            "pikIssuePrice": "25"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ],
+        "missing": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15",
+            "conversionPrice": "7.5"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "3.75"
+          }
+        ],
+        "missing": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "12.5",
+            "conversionPrice": "25",
+            "pikIssuePrice": "12.5"
+          },
+          {
+            "effectiveFrom": "2026-06-30",
+            "originalIssuePrice": "12.5",
+            "conversionPrice": "25",
+            "pikIssuePrice": "12.5"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ],
+        "missing": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15",
+            "conversionPrice": "7.5"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "3.75"
+          },
+          {
+            "key": "adjust-2",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "classId": "series-b",
+            "newConversionPrice": "3"
+          }
+        ],
+        "missing": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "5",
+            "conversionRatioStated": "1"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-own",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-b",
+            "splitFrom": "1",
+            "splitTo": "3"
+          }
+        ],
+        "missing": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2023-06-30",
+            "exercisePrice": "1"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-options",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "options-2",
+            "splitFrom": "1",
+            "splitTo": "2"
+          }
+        ],
+        "missing": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2023-06-30",
+            "participationThreshold": "0.25",
+            "preferenceStatedAmount": "3"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-units",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "incentive-units",
+            "splitFrom": "1",
+            "splitTo": "4"
+          }
+        ],
+        "missing": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "12.5",
+            "conversionPrice": "25",
+            "pikIssuePrice": "12.5"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "classId": "series-c",
+            "dividendPerShare": "0.25"
+          },
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "paid-2",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "classId": "series-c",
+            "dividendPerShare": "0.25"
+          },
+          {
+            "key": "declared-3",
+            "eventDate": "2026-09-30",
+            "eventKind": "capital_event_kind.dividend_declared",
+            "classId": "series-c",
+            "dividendPerShare": "0.25"
+          }
+        ],
+        "missing": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "2.5",
+            "conversionPrice": "25",
+            "pikIssuePrice": "2.5"
+          },
+          {
+            "effectiveFrom": "2026-04-30",
+            "originalIssuePrice": "2.5",
+            "conversionPrice": "25",
+            "pikIssuePrice": "2.5"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-a",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "2"
+          },
+          {
+            "key": "split-b",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "1",
+            "splitTo": "5"
+          }
+        ],
+        "missing": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "250",
+            "conversionPrice": "25",
+            "pikIssuePrice": "250"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-c",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitFrom": "10",
+            "splitTo": "1"
+          }
+        ],
+        "missing": []
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2025-01-31",
+            "saleConversionPrice": "4",
+            "dividendRate": "0.06"
+          }
+        ],
+        "events": [],
+        "missing": []
+      },
+      {
+        "versions": null,
+        "events": null,
+        "missing": [
+          {
+            "record": "event",
+            "key": "split-c",
+            "terms": ["splitFrom", "splitTo"]
+          },
+          {
+            "record": "event",
+            "key": "split-common",
+            "terms": ["splitFrom", "splitTo"]
+          }
+        ]
+      },
+      {
+        "versions": [
+          {
+            "effectiveFrom": "2026-02-15",
+            "originalIssuePrice": "25",
+            "conversionPrice": "25",
+            "pikIssuePrice": "25"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "classId": "series-c",
+            "dividendPerShare": "0.5"
+          }
+        ],
+        "missing": []
+      },
+      [],
+      [
+        {
+          "code": "split_without_companion",
+          "classId": "incentive-units",
+          "eventKey": "split-common",
+          "shares": null
+        },
+        {
+          "code": "split_without_companion",
+          "classId": "options-2",
+          "eventKey": "split-common",
+          "shares": null
+        },
+        {
+          "code": "split_without_companion",
+          "classId": "options-40",
+          "eventKey": "split-common",
+          "shares": null
+        }
+      ],
+      [
+        {
+          "code": "split_without_companion",
+          "classId": "options-2",
+          "eventKey": "split-common",
+          "shares": null
+        },
+        {
+          "code": "split_without_companion",
+          "classId": "options-40",
+          "eventKey": "split-common",
+          "shares": null
+        }
+      ],
+      [],
+      [
+        {
+          "code": "split_without_companion",
+          "classId": "warrants",
+          "eventKey": "split-series-b",
+          "shares": null
+        }
+      ],
+      [],
+      []
+    ],
+    "refused": [
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input"
+    ]
+  }
+}
