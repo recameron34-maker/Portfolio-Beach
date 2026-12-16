@@ -10,7 +10,13 @@ import {
   latestQuarterEndOnOrBefore,
   lockedNear,
 } from '@pb/calc';
-import { canonicalJson, readsPipeline, reportFile, weeklyIssueContent } from '@pb/contracts';
+import {
+  canonicalJson,
+  readsPipeline,
+  reportFile,
+  weeklyIssueContent,
+  weeklyIssueLines,
+} from '@pb/contracts';
 import type {
   CapitalNoticeRow,
   DealStage,
@@ -656,7 +662,10 @@ export class ReportsService {
   /**
    * An issue as the caller reads it: how many positions it holds, and of how many they can read
    * on its as-of date, counted by the one rule of @pb/report-engine (decision 0031, D29 as
-   * amended). The count kept with the issue is never answered.
+   * amended). The count kept with the issue is never answered. The count reads the lines of the
+   * content and the row's own date, which the insert guard holds equal to the content's, and
+   * nothing else of it: the whole content is parsed where the report is answered (`detail`), so
+   * a row that no longer parses in whole fails its own page and never the list.
    */
   private summaryOf(
     row: IssueRecord,
@@ -664,7 +673,8 @@ export class ReportsService {
     files: ReadonlyMap<string, ReportFile[]>,
     readable: readonly ReadablePosition[],
   ): WeeklyIssueSummary {
-    const counted = positionsReadableOf(weeklyIssueContent.parse(row.content), readable);
+    const { lines } = weeklyIssueLines.parse(row.content);
+    const counted = positionsReadableOf({ lines, report: { asOf: row.asOf } }, readable);
     return {
       id: row.id,
       asOf: row.asOf,

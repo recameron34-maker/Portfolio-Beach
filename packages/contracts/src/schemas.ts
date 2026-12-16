@@ -1416,6 +1416,17 @@ export const weeklyIssueContent = z.discriminatedUnion('contentVersion', [
 ]);
 export type WeeklyIssueContent = z.infer<typeof weeklyIssueContent>;
 
+/**
+ * What an issue's count is read from: the number of each line of its content and whether the
+ * as-of date holds it, which the insert guard of the table checks on every row. The list of the
+ * issues reads no more of a row than this, so a row whose content no longer parses in whole
+ * fails its own page alone, and the list still answers.
+ */
+export const weeklyIssueLines = z.object({
+  lines: z.array(z.object({ ref: z.string().min(1), held: z.boolean() })),
+});
+export type WeeklyIssueLines = z.infer<typeof weeklyIssueLines>;
+
 /** Issue the report as the caller reads it for a date; today when none is given. */
 export const weeklyIssueBody = z.object({ asOf: isoDate.optional() }).strict();
 export type WeeklyIssueBody = z.infer<typeof weeklyIssueBody>;

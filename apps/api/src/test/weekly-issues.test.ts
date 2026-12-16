@@ -6,6 +6,7 @@ import {
   canonicalJson,
   issuedWeeklyReport,
   problemDetails,
+  weeklyIssueContent,
   weeklyIssueDetail,
   weeklyIssueList,
   weeklyReport,
@@ -937,5 +938,39 @@ describe('weekly issues', () => {
       for (const who of ['deal.three', 'head.one'])
         expect((await readAs(who, next.id)).positionsReadable, who).toBe(next.positionsHeld + 2);
     });
+  });
+
+  it('the list answers every issue when one row holds less than the contract of a content asks: the count reads its lines alone', async () => {
+    // A row the database accepts and the contract of a whole content does not: its lines, its
+    // commitments and its dates, as the access fixture writes one. Written as the database's
+    // owner, with the count on record of an issue made before migration 0039.
+    const asOf = first.asOf;
+    const ref = weeklyReport
+      .parse((await get('ops.one', `${LIVE}?asOf=${asOf}`).expect(200)).body)
+      .positions.find((p) => p.held)?.ref;
+    if (ref === undefined) throw new Error('the reader holds no position');
+    const content = {
+      contentVersion: 1,
+      lines: [{ ref, held: true }],
+      commitments: [],
+      report: { asOf, periodEnd: first.periodEnd },
+    };
+    expect(weeklyIssueContent.safeParse(content).success).toBe(false);
+    const kept = await h.runtime.db.query<{ id: string }>(
+      `insert into rpt.weekly_issue (as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at)
+       select $1::date, $2::date, 90, $3::jsonb, $4, 1, 1, w.issued_by, w.issued_at from rpt.weekly_issue w where w.id = $5
+       returning id`,
+      [asOf, first.periodEnd, JSON.stringify(content), first.contentHash, first.id],
+    );
+    const id = kept[0]?.id;
+    if (id === undefined) throw new Error('the row was not kept');
+    const before = await listed('ops.two');
+    const list = weeklyIssueList.parse((await get('ops.one', ISSUES).expect(200)).body);
+    const row = list.items.find((i) => i.id === id);
+    expect(row).toMatchObject({ version: 90, positionsHeld: 1 });
+    expect(row?.positionsReadable).toBe(await liveHeld('ops.one', asOf));
+    // Every other issue the reader reads is still listed beside it.
+    expect(list.items.length).toBeGreaterThan(1);
+    expect(before).toContain(id);
   });
 });
