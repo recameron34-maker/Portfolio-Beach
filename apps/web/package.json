@@ -16,6 +16,7 @@
     "probe:preview": "node scripts/probe-preview.mjs"
   },
   "dependencies": {
+    "@azure/msal-browser": "5.31.2",
     "@fluentui/react-components": "9.75.3",
     "@fluentui/react-icons": "2.0.347",
     "@pb/ai": "workspace:*",

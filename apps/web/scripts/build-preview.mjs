@@ -24,6 +24,7 @@ import { createApp } from '../../api/dist/app.js';
 import { loadConfig } from '../../api/dist/config.js';
 import { buildPlan, dealTypeCodes, keyFor } from './preview-plan.mjs';
 import { bankDetailLeaks, bookWireInstructions, withoutSecrets } from './preview-wires.mjs';
+import { firstChunkFiles, holdsSignInLibrary } from './lib/sign-in-library.mjs';
 
 /** The recordings stay well inside the hosted page limit (16 MB for the page and each file). */
 const MAX_FIXTURE_BYTES = 8 * 1024 * 1024;
@@ -259,7 +260,7 @@ function viteBuild(outDir, preview) {
   else delete env.VITE_PB_PREVIEW;
   const args = ['exec', 'vite', 'build', '--outDir', outDir, '--sourcemap', 'false'];
   if (preview) args.push('--base', './', '--emptyOutDir', 'false', '--manifest');
-  else args.push('--emptyOutDir', '--logLevel', 'warn');
+  else args.push('--emptyOutDir', '--logLevel', 'warn', '--manifest');
   const build = spawnSync('pnpm', args, { stdio: 'inherit', env });
   if (build.status !== 0) process.exit(build.status ?? 1);
 }
@@ -323,6 +324,20 @@ if (leaked.length > 0 || missing.length > 0) {
 process.stdout.write(
   `preview: shim chunk ${shimChunk.file} ${Buffer.byteLength(shimCode)} bytes; entry chunk carries no simulation code\n`,
 );
+// Microsoft's sign-in library is loaded by the live page alone (src/app/signin-microsoft.ts, with
+// import()): no file of the preview may hold it (rule 13; decision 0034, slice A4).
+const libraryInPreview = readdirSync(join(out, 'assets')).filter(
+  (file) => file.endsWith('.js') && holdsSignInLibrary(read(join('assets', file))),
+);
+if (libraryInPreview.length > 0) {
+  process.stderr.write(
+    `preview: the preview bundle holds the Microsoft sign-in library (${libraryInPreview.join(', ')})\n`,
+  );
+  process.exit(1);
+}
+process.stdout.write(
+  'preview: no file of the preview bundle holds the Microsoft sign-in library\n',
+);
 // Where the bundler put the transition tables of @pb/workflows. They join the entry chunk when app
 // code imports the package (statically, through its barrel); informational, not a failure.
 const tablesIn = (code) => TABLE_MARKERS.some((m) => code.includes(m));
@@ -336,10 +351,33 @@ process.stdout.write(
 
 const production = join(scratch, 'production');
 viteBuild(production, false);
-const productionCode = readdirSync(join(production, 'assets'))
-  .filter((f) => f.endsWith('.js'))
-  .map((f) => readFileSync(join(production, 'assets', f), 'utf8'))
-  .join('\n');
+const productionFiles = readdirSync(join(production, 'assets')).filter((f) => f.endsWith('.js'));
+const productionText = new Map(
+  productionFiles.map((f) => [`assets/${f}`, readFileSync(join(production, 'assets', f), 'utf8')]),
+);
+const productionCode = [...productionText.values()].join('\n');
+// The sign-in library may be in a production build only in a chunk loaded later, with import():
+// never in the first chunk, the entry and what it imports statically.
+const firstChunk = firstChunkFiles(
+  JSON.parse(readFileSync(join(production, '.vite', 'manifest.json'), 'utf8')),
+);
+const libraryChunks = [...productionText]
+  .filter(([, code]) => holdsSignInLibrary(code))
+  .map(([file]) => file);
+const libraryInFirst = libraryChunks.filter((file) => firstChunk.includes(file));
+if (libraryInFirst.length > 0) {
+  process.stderr.write(
+    `preview: the production build's first chunk holds the Microsoft sign-in library (${libraryInFirst.join(', ')})\n`,
+  );
+  process.exit(1);
+}
+process.stdout.write(
+  `preview: production build checked: the first chunk (${firstChunk.length} ${firstChunk.length === 1 ? 'file' : 'files'}) holds no Microsoft sign-in library; ${
+    libraryChunks.length === 0
+      ? 'no chunk holds it'
+      : `it loads later, from ${libraryChunks.join(', ')}`
+  }\n`,
+);
 const inProduction = SIMULATION_MARKERS.filter((m) => productionCode.includes(m));
 if (inProduction.length > 0) {
   process.stderr.write(

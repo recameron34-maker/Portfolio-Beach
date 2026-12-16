@@ -17,6 +17,7 @@
     "src/**/*.tsx",
     "src/**/*.json",
     "scripts/lib/world.d.mts",
+    "scripts/lib/sign-in-library.d.mts",
     "e2e/**/*.ts",
     "scripts/**/*.ts",
     "vite.config.ts",
