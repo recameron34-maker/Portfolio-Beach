@@ -81,6 +81,8 @@ const rate = (name: string) => numeric(name, { precision: 12, scale: 8 });
 const multiple = (name: string) => numeric(name, { precision: 12, scale: 6 });
 /** A price or amount per share or unit (D24). */
 const perShare = (name: string) => numeric(name, { precision: 24, scale: 10 });
+/** A count of shares or units (D24). */
+const shareCount = (name: string) => numeric(name, { precision: 24, scale: 8 });
 
 export const quarterlyPerformance = mon.table('quarterly_performance', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -451,13 +453,12 @@ export const securityClass = mon.table('security_class', {
 });
 
 /**
- * One version of a class's terms (migration 0040, docs/18 section 24). Promoted from an approved
- * staged row by the system actor and immutable but for being superseded or withdrawn. Every term a
- * document does not give is null; completeness is a staging finding, not a database check.
+ * The life every versioned securities record shares (docs/18 section 24): its version, a state that
+ * changes only by being superseded or withdrawn, the reasons, and the position it was entered
+ * through with that position's company (the wall, D21). A class version's record is its class; the
+ * other records keep `record_key`, the id of their first version.
  */
-export const securityClassVersion = mon.table('security_class_version', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  classId: uuid('class_id').notNull(),
+const securityRecordLife = {
   version: integer('version').notNull(),
   state: securityRecordState('state').notNull().default('Current'),
   /** Required from version 2. */
@@ -466,6 +467,37 @@ export const securityClassVersion = mon.table('security_class_version', {
   withdrawnReason: text('withdrawn_reason'),
   investmentId: uuid('investment_id').notNull(),
   portfolioCompanyId: uuid('portfolio_company_id').notNull(),
+};
+
+/** Where a versioned securities record was read, and who promoted it (SEC-9.4, SEC-5.6). */
+const securityRecordSource = {
+  /** A document of the position, or a note on where it was read (SEC-9.4). */
+  sourceDocumentId: uuid('source_document_id'),
+  sourcePage: integer('source_page'),
+  sourceLocator: text('source_locator'),
+  sourceNote: text('source_note'),
+  /** The staged row it was promoted from. */
+  intakeRowId: uuid('intake_row_id').notNull(),
+  /** All three or none: the reading of a term document only. */
+  extractionRunId: uuid('extraction_run_id'),
+  promptVersion: text('prompt_version'),
+  modelId: text('model_id'),
+  /** Who submitted the staged row, everyone who changed it in order, and who approved it (SEC-5.6). */
+  enteredBy: uuid('entered_by').notNull(),
+  changedBy: uuid('changed_by').array().notNull().default([]),
+  approvedBy: uuid('approved_by').notNull(),
+  approvedAt: timestamp('approved_at', { withTimezone: true }).notNull(),
+};
+
+/**
+ * One version of a class's terms (migration 0040, docs/18 section 24). Promoted from an approved
+ * staged row by the system actor and immutable but for being superseded or withdrawn. Every term a
+ * document does not give is null; completeness is a staging finding, not a database check.
+ */
+export const securityClassVersion = mon.table('security_class_version', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  classId: uuid('class_id').notNull(),
+  ...securityRecordLife,
   // Identity and economics.
   effectiveFrom: date('effective_from').notNull(),
   nameInDocuments: text('name_in_documents').notNull(),
@@ -525,22 +557,7 @@ export const securityClassVersion = mon.table('security_class_version', {
   valuationCap: money('valuation_cap'),
   /** Shown only. */
   discountRate: rate('discount_rate'),
-  /** A document of the position, or a note on where the terms were read (SEC-9.4). */
-  sourceDocumentId: uuid('source_document_id'),
-  sourcePage: integer('source_page'),
-  sourceLocator: text('source_locator'),
-  sourceNote: text('source_note'),
-  /** The staged row it was promoted from. */
-  intakeRowId: uuid('intake_row_id').notNull(),
-  /** All three or none: the reading of a term document only. */
-  extractionRunId: uuid('extraction_run_id'),
-  promptVersion: text('prompt_version'),
-  modelId: text('model_id'),
-  /** Who submitted the staged row, everyone who changed it in order, and who approved it (SEC-5.6). */
-  enteredBy: uuid('entered_by').notNull(),
-  changedBy: uuid('changed_by').array().notNull().default([]),
-  approvedBy: uuid('approved_by').notNull(),
-  approvedAt: timestamp('approved_at', { withTimezone: true }).notNull(),
+  ...securityRecordSource,
   ...standardColumns,
 });
 
@@ -559,5 +576,85 @@ export const securityRight = mon.table('security_right', {
   sourcePage: integer('source_page'),
   sourceLocator: text('source_locator'),
   sortOrder: smallint('sort_order').notNull(),
+  ...standardColumns,
+});
+
+/**
+ * A company's share counts on a date as recorded through one position (migration 0041, docs/08 rule
+ * 15.5), one row per version. Only a complete table feeds the waterfall (rule 15.7).
+ */
+export const capitalTable = mon.table('capital_table', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** The id of the record's first version: a correction keeps it. */
+  recordKey: uuid('record_key').notNull(),
+  ...securityRecordLife,
+  asOfDate: date('as_of_date').notNull(),
+  /** Whether the table lists every class the company has. */
+  isComplete: boolean('is_complete').notNull(),
+  /** The unissued option pool on the date. */
+  reservedUnissuedOptions: shareCount('reserved_unissued_options'),
+  ...securityRecordSource,
+  ...standardColumns,
+});
+
+/**
+ * One class's count in one table version (migration 0041), written with a Current version and
+ * immutable with it. The holder groups are counts, never names (SEC-6.4); when all four are given
+ * they sum to the count.
+ */
+export const capitalTableLine = mon.table('capital_table_line', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  capitalTableId: uuid('capital_table_id').notNull(),
+  investmentId: uuid('investment_id').notNull(),
+  portfolioCompanyId: uuid('portfolio_company_id').notNull(),
+  /** A class entered through the same position. */
+  securityClassId: uuid('security_class_id').notNull(),
+  outstanding: shareCount('outstanding').notNull(),
+  heldBySponsor: shareCount('held_by_sponsor'),
+  heldByManagement: shareCount('held_by_management'),
+  heldByCoInvestors: shareCount('held_by_co_investors'),
+  heldByOthers: shareCount('held_by_others'),
+  ...standardColumns,
+});
+
+/**
+ * A change of a count or a term on a date (migration 0041, docs/08 rules 15.1 to 15.5), one row per
+ * version. Which fields each kind needs is a staging finding, not a database check.
+ */
+export const capitalEvent = mon.table('capital_event', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** The id of the record's first version: a correction keeps it. */
+  recordKey: uuid('record_key').notNull(),
+  ...securityRecordLife,
+  eventDate: date('event_date').notNull(),
+  /** The order within a date, when the documents give one. */
+  sequence: smallint('sequence'),
+  /** A `capital_event_kind.*` code. */
+  eventKind: text('event_kind').notNull(),
+  /** The class the event changes; null only for a pool change. */
+  securityClassId: uuid('security_class_id'),
+  /** The class received in a conversion or an exercise. */
+  counterClassId: uuid('counter_class_id'),
+  /** The signed change to the class outstanding; for a transfer, the count moved. */
+  shares: shareCount('shares'),
+  /** The signed change to the counter class. */
+  counterShares: shareCount('counter_shares'),
+  /** The issue, exercise, redemption or repurchase price. */
+  pricePerShare: perShare('price_per_share'),
+  /** Both or neither: split_from shares become split_to. */
+  splitFrom: shareCount('split_from'),
+  splitTo: shareCount('split_to'),
+  newConversionPrice: perShare('new_conversion_price'),
+  /** The record key of the issue behind an adjustment, an event of the same position. */
+  triggeringEventKey: uuid('triggering_event_key'),
+  dividendPerShare: perShare('dividend_per_share'),
+  /** The `dividend_form.*` a dividend election chose. */
+  election: text('election'),
+  /** The unissued option pool after an expiry, a forfeiture or a pool change. */
+  poolAfter: shareCount('pool_after'),
+  currency: char('currency', { length: 3 }).notNull().default('USD'),
+  /** Required for an unexplained difference and a pool change. */
+  reason: text('reason'),
+  ...securityRecordSource,
   ...standardColumns,
 });

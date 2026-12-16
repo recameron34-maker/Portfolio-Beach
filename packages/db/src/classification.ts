@@ -36,6 +36,20 @@ export const METADATA_COLUMNS: readonly string[] = [
   'source_locator',
 ];
 
+/**
+ * The columns of a versioned securities record classed below its table (decision 0035): who
+ * submitted, changed and approved a version is personal; its number, state and approval time say
+ * nothing about the company.
+ */
+const SECURITY_VERSION_COLUMNS: Record<string, DataClass> = {
+  version: 'internal',
+  state: 'internal',
+  approved_at: 'internal',
+  entered_by: 'confidential_personal',
+  changed_by: 'confidential_personal',
+  approved_by: 'confidential_personal',
+};
+
 export const CLASSIFICATION: Record<string, TableClassification> = {
   'core.app_user': {
     default: 'confidential_personal',
@@ -177,19 +191,26 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'mon.security_class_version': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',
-    columns: {
-      version: 'internal',
-      state: 'internal',
-      approved_at: 'internal',
-      entered_by: 'confidential_personal',
-      changed_by: 'confidential_personal',
-      approved_by: 'confidential_personal',
-    },
+    columns: SECURITY_VERSION_COLUMNS,
   },
   'mon.security_right': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',
     columns: { sort_order: 'internal' },
+  },
+  // Capitalization tables, their lines and capital events (migration 0041): the counts, the holder
+  // groups, the events and their reasons are MNPI. A record's key, like its version number, says
+  // nothing about the company.
+  'mon.capital_table': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  'mon.capital_table_line': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  'mon.capital_event': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
   },
   // The pipeline (migration 0013): a named deal, its sponsor, size and stage are MNPI from the day
   // it is sourced; the lead is personal; the scenario tag is test bookkeeping.

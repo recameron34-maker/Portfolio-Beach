@@ -94,11 +94,12 @@ const DOMAINS: Record<string, readonly string[]> = {
 };
 
 /**
- * Securities held in a company (migration 0040, docs/18 section 24, decision 0035): the sixteen
- * taxonomy domains in plain words; the wall of the position a record was entered through (D21),
- * read by id; the read of a securities intake file; and the guard triggers and checks that hold a
- * class, its versions and its rights to the shape promotion writes them in. The access matrix
- * (matrix.ts) holds the counts and the writes each role may make.
+ * Securities held in a company (migrations 0040 and 0041, docs/18 section 24, decision 0035): the
+ * sixteen taxonomy domains in plain words; the wall of the position a record was entered through
+ * (D21), read by id; the read of a securities intake file; and the guard triggers and checks that
+ * hold a class, its versions and its rights, and a capitalization table, its lines and a capital
+ * event, to the shape promotion writes them in. The access matrix (matrix.ts) holds the counts and
+ * the writes each role may make.
  */
 describe('securities held in a company', () => {
   let handle: DbHandle;
@@ -775,6 +776,775 @@ describe('securities held in a company', () => {
           changed_by: `array['${u.operations2}']::uuid[]`,
         }),
       );
+    });
+  });
+
+  /**
+   * Capitalization tables, their lines and capital events (migration 0041, docs/18 section 24):
+   * the wall of the position a table or an event was entered through, its history and the
+   * exceptions about a table; the holder groups' checks; the life of a version, shared by tables
+   * and events; and the two refusals of a withdrawal (a class a Current table names, and a table a
+   * later Current table was tied to).
+   */
+  describe('capitalization tables and capital events (migration 0041)', () => {
+    const approver = () => contextOf('approver');
+    const service = () => contextOf('service');
+    const approverInsideWall = () => contextOf('wall_member(deal_team)', ['approver']);
+    const now = 'set constraints all immediate';
+    const NEW_TABLE = 'f5000000-0000-4000-8000-0000000000f1';
+    const NEW_EVENT = 'f5000000-0000-4000-8000-0000000000f2';
+    /** A first version: its own record key, from the spare staged row of the open position. */
+    const firstVersion = (id: string): Record<string, string> => ({
+      id: `'${id}'`,
+      record_key: `'${id}'`,
+      version: '1',
+      investment_id: `'${ids.investment1}'`,
+      portfolio_company_id: `'${ids.company1}'`,
+      source_note: `'${SEC.sourceNote}'`,
+      intake_row_id: `'${ids.securitiesRowSpare}'`,
+      entered_by: `'${u.dealTeam}'`,
+      approved_by: `'${u.operations}'`,
+      approved_at: 'now()',
+    });
+    /** A new table of the open position, on a later date than its Current one, with columns changed. */
+    const newTable = (over: Record<string, string> = {}): string =>
+      `insert into mon.capital_table ${values({
+        ...firstVersion(NEW_TABLE),
+        as_of_date: "'2024-06-30'",
+        is_complete: 'true',
+        reserved_unissued_options: '80000',
+        ...over,
+      })}`;
+    /** Version 3 of the open table, the correction of its Current version 2, with columns changed. */
+    const tableWith = (over: Record<string, string> = {}): string =>
+      newTable({
+        id: 'default',
+        record_key: `'${ids.capitalTableOpenV1}'`,
+        version: '3',
+        revision_reason: "'The preferred count was read from the wrong line.'",
+        as_of_date: `'${SEC.openTableDate}'`,
+        is_complete: 'false',
+        ...over,
+      });
+    /** A new issuance of common through the open position, with columns changed. */
+    const newEvent = (over: Record<string, string> = {}): string =>
+      `insert into mon.capital_event ${values({
+        ...firstVersion(NEW_EVENT),
+        event_date: "'2024-05-01'",
+        event_kind: "'capital_event_kind.issuance'",
+        security_class_id: `'${ids.classCommon}'`,
+        shares: '5000',
+        price_per_share: '6.5',
+        ...over,
+      })}`;
+    /** A line of the Current open table, for the common class, with columns changed. */
+    const lineWith = (over: Record<string, string> = {}): string =>
+      `insert into mon.capital_table_line ${values({
+        capital_table_id: `'${ids.capitalTableOpenV2}'`,
+        investment_id: `'${ids.investment1}'`,
+        portfolio_company_id: `'${ids.company1}'`,
+        security_class_id: `'${ids.classCommon}'`,
+        outstanding: '1100000',
+        ...over,
+      })}`;
+    const supersede = (table: string, id: string): string =>
+      `update mon.${table} set state = 'Superseded' where id = '${id}'`;
+    const withdraw = (
+      table: string,
+      id: string,
+      reason = "'Entered through the wrong position.'",
+    ): string =>
+      `update mon.${table} set state = 'Withdrawn', withdrawn_reason = ${reason} where id = '${id}'`;
+    /** A later version of the open issuance: version 2 is its correction. */
+    const issueVersion = (version: string, id = 'default'): string =>
+      newEvent({
+        id,
+        record_key: `'${ids.eventIssueOpen}'`,
+        version,
+        revision_reason: "'The issue price was 6.25, not 6.00.'",
+        event_date: "'2024-02-01'",
+        sequence: '1',
+        price_per_share: '6.25',
+        shares: '100000',
+      });
+
+    describe('the wall of the position and what is read with it (D21, SEC-5.3, SEC-5.4)', () => {
+      interface Seen {
+        tables: string[];
+        lines: string[];
+        events: string[];
+      }
+      const OPEN: Seen = {
+        tables: [ids.capitalTableOpenV1, ids.capitalTableOpenV2],
+        lines: [ids.capitalLineOpenV1, ids.capitalLineOpenV2],
+        events: [ids.eventIssueOpen, ids.eventAdjustmentOpen],
+      };
+      const NOTHING: Seen = { tables: [], lines: [], events: [] };
+      const both: Seen = {
+        tables: [...OPEN.tables, ids.capitalTableWalled],
+        lines: [...OPEN.lines, ids.capitalLineWalled],
+        events: [...OPEN.events, ids.eventIssueWalled],
+      };
+      const sorted = (x: Seen): Seen => ({
+        tables: [...x.tables].sort(),
+        lines: [...x.lines].sort(),
+        events: [...x.events].sort(),
+      });
+      const expectedOf = (name: ActorName): Seen =>
+        name === 'viewer' || name === 'investor_relations(A)' || name === 'platform_admin'
+          ? NOTHING
+          : name === 'wall_member(deal_team)' || name === 'service'
+            ? sorted(both)
+            : sorted(OPEN);
+
+      it('a table, its lines and an event are read inside the wall of their position', async () => {
+        for (const name of ACTOR_NAMES) {
+          const ctx = contextOf(name);
+          expect(
+            {
+              tables: await idsAs(ctx, 'select id from mon.capital_table order by id'),
+              lines: await idsAs(ctx, 'select id from mon.capital_table_line order by id'),
+              events: await idsAs(ctx, 'select id from mon.capital_event order by id'),
+            },
+            name,
+          ).toEqual(expectedOf(name));
+        }
+      });
+
+      it('the history is no wider than the table: the three history roles, inside the wall', async () => {
+        const images = async (ctx: UserContext): Promise<Seen> => ({
+          tables: await idsAs(
+            ctx,
+            'select distinct row_id as id from mon.capital_table_history order by 1',
+          ),
+          lines: await idsAs(
+            ctx,
+            'select distinct row_id as id from mon.capital_table_line_history order by 1',
+          ),
+          events: await idsAs(
+            ctx,
+            'select distinct row_id as id from mon.capital_event_history order by 1',
+          ),
+        });
+        for (const name of ACTOR_NAMES)
+          expect(await images(contextOf(name)), name).toEqual(
+            name === 'operations' || name === 'approver' || name === 'auditor'
+              ? sorted(OPEN)
+              : NOTHING,
+          );
+        expect(await images(approverInsideWall())).toEqual(sorted(both));
+      });
+
+      it('an exception about a table is read by whoever reads the table, and no one else', async () => {
+        const about = (ctx: UserContext): Promise<string[]> =>
+          idsAs(
+            ctx,
+            "select id from ops.data_exception where entity = 'mon.capital_table' order by id",
+          );
+        const open = [ids.exceptionOpenCapitalTable];
+        const all = [ids.exceptionOpenCapitalTable, ids.exceptionWalledCapitalTable].sort();
+        for (const name of ACTOR_NAMES) {
+          const seen = expectedOf(name);
+          expect(await about(contextOf(name)), name).toEqual(
+            seen === NOTHING ? [] : seen.tables.includes(ids.capitalTableWalled) ? all : open,
+          );
+        }
+        expect(await about(approverInsideWall())).toEqual(all);
+        // An exception about a table that is not on record is read by nobody.
+        const stray = 'f5000000-0000-4000-8000-0000000000f3';
+        await expect(
+          withUserContext(handle.db, contextOf('service'), async (tx) => {
+            await tx.execute(
+              sql.raw(
+                `insert into ops.data_exception (id, source, entity, entity_id, rule_id, severity) values ('${stray}', 'securities', 'mon.capital_table', '${NEW_TABLE}', 'CAP-TIE-01', 'exception_severity.high')`,
+              ),
+            );
+            const seen = await tx.execute<{ id: string }>(
+              sql.raw(`select id from ops.data_exception where id = '${stray}'`),
+            );
+            expect(seen.rows).toEqual([]);
+            throw new Rollback();
+          }),
+        ).rejects.toBeInstanceOf(Rollback);
+      });
+    });
+
+    describe('the holder groups of a line: counts only, never names (SEC-6.4)', () => {
+      it('when all four are given they are the whole count', async () => {
+        await refused(
+          'owner',
+          /holder_groups_sum_to_outstanding/,
+          lineWith({
+            held_by_sponsor: '700000',
+            held_by_management: '100000',
+            held_by_co_investors: '250000',
+            held_by_others: '40000',
+          }),
+        );
+        await allowed(
+          'owner',
+          lineWith({
+            held_by_sponsor: '700000',
+            held_by_management: '100000',
+            held_by_co_investors: '250000',
+            held_by_others: '50000',
+          }),
+        );
+      });
+
+      it('the groups given in part never exceed the count, and none is below zero', async () => {
+        await refused(
+          'owner',
+          /holder_groups_within_outstanding/,
+          lineWith({ held_by_sponsor: '900000', held_by_co_investors: '300000' }),
+        );
+        await refused('owner', /held_by_others_check/, lineWith({ held_by_others: '-1' }));
+        await refused('owner', /outstanding_check/, lineWith({ outstanding: '-1' }));
+        await allowed(
+          'owner',
+          lineWith({ held_by_sponsor: '900000', held_by_co_investors: '200000' }),
+        );
+        await allowed('owner', lineWith());
+      });
+
+      it('names no holder: the four groups are the only holder columns', async () => {
+        const rows = await handle.query<{ column_name: string }>(
+          "select column_name from information_schema.columns where table_schema = 'mon' and table_name = 'capital_table_line' and column_name like 'held%' order by column_name",
+        );
+        expect(rows.map((r) => r.column_name)).toEqual([
+          'held_by_co_investors',
+          'held_by_management',
+          'held_by_others',
+          'held_by_sponsor',
+        ]);
+      });
+    });
+
+    describe('a line: one per class, with a Current table of its own position', () => {
+      it('is written with a Current table, through its position, for a class of that position', async () => {
+        await refused(
+          'owner',
+          /a line is written with a Current capitalization table, not a Superseded one/,
+          lineWith({ capital_table_id: `'${ids.capitalTableOpenV1}'` }),
+        );
+        await refused(
+          'owner',
+          /a line is entered through the position of its capitalization table/,
+          lineWith({ investment_id: `'${ids.investmentSharedWalled}'` }),
+        );
+        await refused(
+          'owner',
+          /the class of a line is a class of the position it is entered through/,
+          lineWith({ security_class_id: `'${ids.classWalledPreferred}'` }),
+        );
+        await refused(
+          'owner',
+          /capital_table_line_capital_table_id_security_class_id_key/,
+          lineWith({ security_class_id: `'${ids.classPreferred}'` }),
+        );
+        // A correction is written whole: the next version with lines of its own.
+        await allowed(
+          service(),
+          supersede('capital_table', ids.capitalTableOpenV2),
+          tableWith({ id: `'${NEW_TABLE}'` }),
+          lineWith({
+            capital_table_id: `'${NEW_TABLE}'`,
+            security_class_id: `'${ids.classPreferred}'`,
+          }),
+          now,
+        );
+      });
+
+      it('a line never changes, and no table, line or event is deleted', async () => {
+        for (const [statement, pattern] of [
+          [
+            `update mon.capital_table_line set outstanding = 1 where id = '${ids.capitalLineOpenV2}'`,
+            /rows in capital_table_line are immutable \(UPDATE\)/,
+          ],
+          [
+            `delete from mon.capital_table_line where id = '${ids.capitalLineOpenV2}'`,
+            /rows in capital_table_line are immutable \(DELETE\)/,
+          ],
+          [
+            `delete from mon.capital_table where id = '${ids.capitalTableOpenV1}'`,
+            /rows in capital_table are immutable \(DELETE\)/,
+          ],
+          [
+            `delete from mon.capital_event where id = '${ids.eventAdjustmentOpen}'`,
+            /rows in capital_event are immutable \(DELETE\)/,
+          ],
+        ] as const)
+          await refused('owner', pattern, statement);
+      });
+    });
+
+    describe('the life of a table or an event version (docs/18 section 24)', () => {
+      it('starts Current, a first version its own record key', async () => {
+        await refused(
+          'owner',
+          /a capitalization table starts Current/,
+          newTable({ state: "'Withdrawn'", withdrawn_reason: "'Entered twice.'" }),
+        );
+        await refused(
+          'owner',
+          /a capital event starts Current/,
+          newEvent({ state: "'Superseded'" }),
+        );
+        await refused(
+          'owner',
+          /first_version_is_its_record_key/,
+          newTable({ record_key: `'${ids.capitalTableOpenV1}'` }),
+        );
+        await refused(
+          'owner',
+          /first_version_is_its_record_key/,
+          tableWith({ id: `'${NEW_TABLE}'`, record_key: `'${NEW_TABLE}'` }),
+        );
+        await allowed('owner', newTable(), newEvent());
+      });
+
+      it('a later version names its first version, through the same position, numbered after the last', async () => {
+        await refused(
+          'owner',
+          /a later version of a capitalization table names the first version of its record as its record key/,
+          tableWith({ record_key: `'${ids.capitalTableOpenV2}'` }),
+        );
+        await refused(
+          'owner',
+          /every version of a capitalization table is entered through the position of its first version/,
+          tableWith({
+            investment_id: `'${ids.investmentSharedWalled}'`,
+            intake_row_id: `'${ids.securitiesRowWalledSpare}'`,
+          }),
+        );
+        for (const version of ['2', '4'])
+          await refused(
+            'owner',
+            /version 3 of a capitalization table follows version 2/,
+            tableWith({ version }),
+          );
+        await refused('owner', /version 2 of a capital event follows version 1/, issueVersion('3'));
+      });
+
+      it('a correction supersedes the Current version in the same transaction, and two are never Current', async () => {
+        await refused(
+          service(),
+          /capitalization table .* is superseded only by a later version of its record/,
+          supersede('capital_table', ids.capitalTableOpenV2),
+          now,
+        );
+        // Another record replaces nothing.
+        await refused(
+          service(),
+          /capitalization table .* is superseded only by a later version of its record/,
+          supersede('capital_table', ids.capitalTableOpenV2),
+          newTable(),
+          now,
+        );
+        await allowed(
+          service(),
+          supersede('capital_table', ids.capitalTableOpenV2),
+          tableWith(),
+          now,
+        );
+        await refused(
+          service(),
+          /capital event .* is superseded only by a later version of its record/,
+          supersede('capital_event', ids.eventIssueOpen),
+          now,
+        );
+        await allowed(
+          service(),
+          supersede('capital_event', ids.eventIssueOpen),
+          issueVersion('2'),
+          now,
+        );
+        // Checked at the commit too: a supersession alone does not commit.
+        await expectDbRejection(
+          handle.db.transaction(async (tx) => {
+            await tx.execute(sql.raw(supersede('capital_event', ids.eventIssueOpen)));
+          }),
+          /superseded only by a later version of its record/,
+        );
+        const [issue] = await handle.query<{ state: string }>(
+          `select state from mon.capital_event where id = '${ids.eventIssueOpen}'`,
+        );
+        expect(issue?.state).toBe('Current');
+        await refused('owner', /capital_table_current_record_idx/, tableWith());
+        await refused('owner', /capital_event_current_record_idx/, issueVersion('2'));
+        // One Current table per position and date: another record of the same date is refused.
+        await refused(
+          'owner',
+          /capital_table_current_date_idx/,
+          newTable({ as_of_date: `'${SEC.openTableDate}'` }),
+        );
+        // The walled follow-on records its own table of the date the open position's table has.
+        await allowed(
+          'owner',
+          newTable({
+            as_of_date: `'${SEC.openTableDate}'`,
+            investment_id: `'${ids.investmentSharedWalled}'`,
+            intake_row_id: `'${ids.securitiesRowWalledSpare}'`,
+            entered_by: `'${u.wallMember}'`,
+            approved_by: `'${u.approver}'`,
+          }),
+        );
+      });
+
+      it('a Current version changes only by being superseded or withdrawn', async () => {
+        await refused(
+          'owner',
+          /a Current capitalization table changes only by being superseded or withdrawn/,
+          `update mon.capital_table set reserved_unissued_options = 60000 where id = '${ids.capitalTableOpenV2}'`,
+        );
+        await refused(
+          'owner',
+          /superseding or withdrawing a capitalization table changes its state and withdrawn reason and nothing else/,
+          `update mon.capital_table set state = 'Withdrawn', withdrawn_reason = 'Wrong date.', as_of_date = '2023-12-30' where id = '${ids.capitalTableOpenV2}'`,
+        );
+        await refused(
+          'owner',
+          /superseding or withdrawing a capital event changes its state and withdrawn reason and nothing else/,
+          `update mon.capital_event set state = 'Superseded', shares = 110000 where id = '${ids.eventIssueOpen}'`,
+        );
+        // The role every request runs as may change the state and the reason and nothing else.
+        await refused(
+          approver(),
+          /permission denied/,
+          `update mon.capital_event set price_per_share = 6.25 where id = '${ids.eventIssueOpen}'`,
+        );
+      });
+
+      it('an approver withdraws a Current version with a reason, and its history records it', async () => {
+        await expect(
+          withUserContext(handle.db, approver(), async (tx) => {
+            const moved = await tx.execute<{ id: string }>(
+              sql.raw(`${withdraw('capital_event', ids.eventAdjustmentOpen)} returning id`),
+            );
+            expect(moved.rows.map((r) => r.id)).toEqual([ids.eventAdjustmentOpen]);
+            const image = await tx.execute<{ state: string; reason: string }>(
+              sql.raw(
+                `select row_image->>'state' as state, row_image->>'withdrawn_reason' as reason from mon.capital_event_history where row_id = '${ids.eventAdjustmentOpen}' and op = 'UPDATE'`,
+              ),
+            );
+            expect(image.rows).toEqual([
+              { state: 'Withdrawn', reason: 'Entered through the wrong position.' },
+            ]);
+            throw new Rollback();
+          }),
+        ).rejects.toBeInstanceOf(Rollback);
+        await refused(
+          approver(),
+          /withdrawn_reason_when_withdrawn/,
+          `update mon.capital_table set state = 'Withdrawn' where id = '${ids.capitalTableOpenV2}'`,
+        );
+        await refused(
+          approver(),
+          /withdrawn_reason_check/,
+          withdraw('capital_table', ids.capitalTableOpenV2, "'No'"),
+        );
+      });
+
+      it('Superseded and Withdrawn are final, and a withdrawn record takes no later version', async () => {
+        await refused(
+          approver(),
+          /capitalization table .* is Superseded and never changes/,
+          withdraw('capital_table', ids.capitalTableOpenV1),
+        );
+        await refused(
+          'owner',
+          /capitalization table .* is Superseded and never changes/,
+          `update mon.capital_table set state = 'Current' where id = '${ids.capitalTableOpenV1}'`,
+        );
+        await refused(
+          approver(),
+          /capital event .* is Withdrawn and never changes/,
+          withdraw('capital_event', ids.eventAdjustmentOpen),
+          withdraw('capital_event', ids.eventAdjustmentOpen, "'Entered twice.'"),
+        );
+        await refused(
+          'owner',
+          /a withdrawn capitalization table takes no later version/,
+          withdraw('capital_table', ids.capitalTableOpenV2),
+          tableWith(),
+        );
+      });
+    });
+
+    describe('the two refusals of a withdrawal (docs/18 section 24)', () => {
+      const withdrawVersion = (id: string): string =>
+        `update mon.security_class_version set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${id}'`;
+
+      it('the Current version of a class that a Current table names is not withdrawn', async () => {
+        await refused(
+          approver(),
+          /class version .* is not withdrawn: a Current capitalization table names its class, and a new version corrects it/,
+          withdrawVersion(ids.versionPreferredV2),
+        );
+        await refused(
+          approverInsideWall(),
+          /class version .* is not withdrawn: a Current capitalization table names its class/,
+          withdrawVersion(ids.versionWalledPreferred),
+        );
+        // A Superseded table names nothing: once the Current one is withdrawn, so is the class version.
+        await allowed(
+          approver(),
+          withdraw('capital_table', ids.capitalTableOpenV2),
+          withdrawVersion(ids.versionPreferredV2),
+        );
+        // A new version still corrects the class, and an event does not hold one (the common class
+        // an issuance names is withdrawn in the access matrix).
+        await allowed(service(), supersedeV2, correctionOfV2, now);
+      });
+
+      it('a table that a later Current table of its position was tied to is not withdrawn', async () => {
+        await refused(
+          'owner',
+          /capitalization table .* is not withdrawn: a later Current table of its position was tied to it, and a new version corrects it/,
+          newTable(),
+          withdraw('capital_table', ids.capitalTableOpenV2),
+        );
+        // The later table itself, and an earlier one once the later is withdrawn, are withdrawn.
+        await allowed(
+          'owner',
+          newTable(),
+          withdraw('capital_table', NEW_TABLE),
+          withdraw('capital_table', ids.capitalTableOpenV2),
+        );
+        // A later table of another position is not tied to it: the walled follow-on's is later,
+        // and an approver inside the wall reads both.
+        await allowed(approverInsideWall(), withdraw('capital_table', ids.capitalTableOpenV2));
+      });
+    });
+
+    describe('what a table or an event is entered through, and where it comes from (D1, D21)', () => {
+      it('a position of company securities, and the company of that position', async () => {
+        await refused(
+          'owner',
+          /securities are recorded through a co-investment or a continuation vehicle, not a position of deal_type\.primary_fund/,
+          newTable({
+            investment_id: `'${ids.investmentFundWalled}'`,
+            portfolio_company_id: `'${ids.companyFundStandIn}'`,
+          }),
+        );
+        await refused(
+          'owner',
+          /a securities record names the company of the position it was entered through/,
+          newEvent({ portfolio_company_id: `'${ids.company2}'` }),
+        );
+      });
+
+      it('an approved staged row of a securities intake of its own position, one row one record', async () => {
+        await refused(
+          'owner',
+          /a securities record comes from a staged row of a securities intake, not of accounting/,
+          newEvent({ intake_row_id: `'${ids.intakeRowVisible}'` }),
+        );
+        await refused(
+          'owner',
+          /a securities record comes from a staged row of the position it is entered through/,
+          newTable({ intake_row_id: `'${ids.securitiesRowWalledSpare}'` }),
+        );
+        const validated = 'f5000000-0000-4000-8000-0000000000d2';
+        await refused(
+          'owner',
+          /a securities record comes from an approved staged row, not one that is validated/,
+          ...stagedRow(validated, 'validated'),
+          newEvent({ intake_row_id: `'${validated}'` }),
+        );
+        await refused(
+          'owner',
+          /capital_table_intake_row_id_key/,
+          newTable({ intake_row_id: `'${ids.securitiesRowTable}'` }),
+        );
+      });
+
+      it('an event names classes of its own position, and the issue behind it by its record key', async () => {
+        await refused(
+          'owner',
+          /the class of a capital event is a class of the position it is entered through/,
+          newEvent({ security_class_id: `'${ids.classWalledPreferred}'` }),
+        );
+        await refused(
+          'owner',
+          /the class an event converts or exercises into is a class of the position it is entered through/,
+          newEvent({
+            event_kind: "'capital_event_kind.conversion'",
+            security_class_id: `'${ids.classPreferred}'`,
+            counter_class_id: `'${ids.classWalledPreferred}'`,
+          }),
+        );
+        const adjustment = (key: string): string =>
+          newEvent({
+            event_kind: "'capital_event_kind.anti_dilution_adjustment'",
+            security_class_id: `'${ids.classPreferred}'`,
+            shares: 'null',
+            price_per_share: 'null',
+            new_conversion_price: '9.5',
+            triggering_event_key: `'${key}'`,
+          });
+        await refused(
+          'owner',
+          /the issue behind an adjustment is a capital event of the same position, named by its record key/,
+          adjustment(ids.eventIssueWalled),
+        );
+        const later = 'f5000000-0000-4000-8000-0000000000f4';
+        await refused(
+          'owner',
+          /the issue behind an adjustment is a capital event of the same position, named by its record key/,
+          supersede('capital_event', ids.eventIssueOpen),
+          issueVersion('2', `'${later}'`),
+          adjustment(later),
+        );
+        await refused('owner', /trigger_is_another_event/, adjustment(NEW_EVENT));
+        await allowed('owner', adjustment(ids.eventIssueOpen));
+      });
+    });
+
+    describe('the checks of a table and an event: ranges and the pairs present together (structural only)', () => {
+      const SHARED: [string, Record<string, string>, RegExp][] = [
+        [
+          'a later version has a reason',
+          { record_key: "'f5000000-0000-4000-8000-0000000000f5'", version: '2' },
+          /revision_reason_from_version_2/,
+        ],
+        [
+          'a Current version has no withdrawn reason',
+          { withdrawn_reason: "'Not withdrawn.'" },
+          /withdrawn_reason_when_withdrawn/,
+        ],
+        ['a document or a note (SEC-9.4)', { source_note: 'null' }, /document_or_note/],
+        ['a page from one', { source_page: '0' }, /source_page_check/],
+        [
+          'a reading names its run, prompt and model together',
+          { extraction_run_id: `'${ids.extractionRunOpen}'` },
+          /reading_all_or_none/,
+        ],
+        [
+          'everyone who changed the row is a person',
+          { changed_by: `array['${u.operations2}', null]::uuid[]` },
+          /changed_by_names_people/,
+        ],
+        [
+          'the approver did not enter the row (SEC-5.6)',
+          { approved_by: `'${u.dealTeam}'` },
+          /approver_is_not_maker/,
+        ],
+        [
+          'the approver did not change the row (SEC-5.6)',
+          { changed_by: `array['${u.operations}']::uuid[]` },
+          /approver_is_not_maker/,
+        ],
+      ];
+      for (const [kind, insert] of [
+        ['table', newTable],
+        ['event', newEvent],
+      ] as const)
+        for (const [rule, over, pattern] of SHARED)
+          it(`${kind}: ${rule}`, async () => {
+            await refused('owner', pattern, insert(over));
+          });
+
+      it('table: an option pool from zero', async () => {
+        await refused(
+          'owner',
+          /reserved_unissued_options_check/,
+          newTable({ reserved_unissued_options: '-1' }),
+        );
+      });
+
+      const EVENT: [string, Record<string, string>, RegExp][] = [
+        ['a class unless a pool change', { security_class_id: 'null' }, /class_unless_pool_change/],
+        [
+          'a reason for a pool change',
+          {
+            event_kind: "'capital_event_kind.pool_change'",
+            security_class_id: 'null',
+            pool_after: '80000',
+          },
+          /reason_for_unexplained_and_pool_change/,
+        ],
+        [
+          'a reason for an unexplained difference',
+          { event_kind: "'capital_event_kind.unexplained_difference'" },
+          /reason_for_unexplained_and_pool_change/,
+        ],
+        [
+          'the class received is another class',
+          { counter_class_id: `'${ids.classCommon}'` },
+          /counter_is_another_class/,
+        ],
+        ['a split gives both factors', { split_from: '1' }, /split_from_and_to_together/],
+        ['split factors above zero', { split_from: '0', split_to: '10' }, /split_from_check/],
+        [
+          'a new conversion price above zero',
+          { new_conversion_price: '0' },
+          /new_conversion_price_check/,
+        ],
+        ['a price from zero', { price_per_share: '-1' }, /price_per_share_check/],
+        ['a dividend from zero', { dividend_per_share: '-0.5' }, /dividend_per_share_check/],
+        ['a pool from zero', { pool_after: '-1' }, /pool_after_check/],
+        ['a sequence from one', { sequence: '0' }, /sequence_check/],
+        [
+          'an election is a form, never itself an election',
+          {
+            event_kind: "'capital_event_kind.dividend_election'",
+            election: "'dividend_form.election'",
+          },
+          /election_check/,
+        ],
+        ['an election of its own domain', { election: "'compounding.none'" }, /election_check/],
+        [
+          'a kind of its own domain',
+          { event_kind: "'movement_kind.purchase'" },
+          /event_kind_check/,
+        ],
+        ['a kind that exists', { event_kind: "'capital_event_kind.merger'" }, /foreign key/],
+        ['US dollars only', { currency: "'EUR'" }, /currency_check/],
+      ];
+      for (const [rule, over, pattern] of EVENT)
+        it(`event: ${rule}`, async () => {
+          await refused('owner', pattern, newEvent(over));
+        });
+
+      it('an event with every pair given together is recorded, and a pool change names no class', async () => {
+        await allowed(
+          'owner',
+          newEvent({
+            event_kind: "'capital_event_kind.split'",
+            shares: '45000',
+            price_per_share: 'null',
+            split_from: '1',
+            split_to: '10',
+            sequence: '1',
+            extraction_run_id: `'${ids.extractionRunOpen}'`,
+            prompt_version: "'1'",
+            model_id: "'mock'",
+            changed_by: `array['${u.operations2}']::uuid[]`,
+          }),
+        );
+        await allowed(
+          'owner',
+          newEvent({
+            event_kind: "'capital_event_kind.pool_change'",
+            security_class_id: 'null',
+            shares: 'null',
+            price_per_share: 'null',
+            pool_after: '80000',
+            reason: "'The board enlarged the option pool.'",
+          }),
+        );
+        await allowed(
+          'owner',
+          newEvent({
+            event_kind: "'capital_event_kind.dividend_election'",
+            security_class_id: `'${ids.classPreferred}'`,
+            shares: 'null',
+            price_per_share: 'null',
+            election: "'dividend_form.pik_shares'",
+          }),
+        );
+      });
     });
   });
 });

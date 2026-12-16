@@ -40,8 +40,12 @@ import type { AppRole } from '../roles.js';
  * walled follow-on position too, and each records its own classes from a securities form file,
  * the open one a preferred class corrected once (a Superseded and a Current version, the Current
  * one with a right) and a common class, the walled one a preferred class with a right, each with
- * a spare approved row, beside a refused securities file with no rows. Loaded as the owner,
- * outside RLS.
+ * a spare approved row, beside a refused securities file with no rows; the capitalization tables
+ * and capital events (migration 0041): the open position's table of the company corrected once
+ * (a Superseded and a Current version, each with a line of the preferred class), an issuance of
+ * common and the anti-dilution adjustment it set off, the walled follow-on's own table with a
+ * line and the issuance it bought into, and one data exception about each position's Current
+ * table. Loaded as the owner, outside RLS.
  */
 export const ids = {
   users: {
@@ -275,6 +279,30 @@ export const ids = {
   versionWalledPreferred: 'f5000000-0000-4000-8000-000000000011',
   rightPreferred: 'f5000000-0000-4000-8000-000000000012',
   rightWalledPreferred: 'f5000000-0000-4000-8000-000000000013',
+  // Capitalization tables and capital events (migration 0041), each from a staged row of its
+  // position's securities file. The open table names the preferred class only, so the common
+  // class stays free to withdraw.
+  /** The open position's table: version 1 Superseded by version 2, which is Current. */
+  capitalTableOpenV1: 'f5000000-0000-4000-8000-000000000014',
+  capitalTableOpenV2: 'f5000000-0000-4000-8000-000000000015',
+  capitalTableWalled: 'f5000000-0000-4000-8000-000000000016',
+  capitalLineOpenV1: 'f5000000-0000-4000-8000-000000000017',
+  capitalLineOpenV2: 'f5000000-0000-4000-8000-000000000018',
+  capitalLineWalled: 'f5000000-0000-4000-8000-000000000019',
+  /** An issuance of common below the preferred's conversion price, and the adjustment it set off. */
+  eventIssueOpen: 'f5000000-0000-4000-8000-00000000001a',
+  eventAdjustmentOpen: 'f5000000-0000-4000-8000-00000000001b',
+  /** The issuance of the walled preferred the follow-on bought into. */
+  eventIssueWalled: 'f5000000-0000-4000-8000-00000000001c',
+  securitiesRowTable: 'f5000000-0000-4000-8000-00000000001d',
+  securitiesRowTableRevision: 'f5000000-0000-4000-8000-00000000001e',
+  securitiesRowIssue: 'f5000000-0000-4000-8000-00000000001f',
+  securitiesRowAdjustment: 'f5000000-0000-4000-8000-000000000020',
+  securitiesRowWalledTable: 'f5000000-0000-4000-8000-000000000021',
+  securitiesRowWalledIssue: 'f5000000-0000-4000-8000-000000000022',
+  /** An exception about each position's Current table: the walled one stays inside the wall. */
+  exceptionOpenCapitalTable: 'f5000000-0000-4000-8000-000000000023',
+  exceptionWalledCapitalTable: 'f5000000-0000-4000-8000-000000000024',
 } as const;
 
 /**
@@ -287,6 +315,10 @@ export const FIXTURE_SECURITIES = {
   openEffective: '2022-03-15',
   /** The walled follow-on's entry: after 2024-06-30, the last date the position counts ask about. */
   walledEntry: '2024-07-15',
+  /** The date of the open position's capitalization table (migration 0041). */
+  openTableDate: '2023-12-31',
+  /** The date of the walled follow-on's table: the last the company gave before its entry. */
+  walledTableDate: '2024-06-30',
   sourceNote: 'Fixture terms, made up for the access matrix; no document.',
 } as const;
 
@@ -831,8 +863,8 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.investmentSharedWalled}', 'INV-0004', '${ids.vehicle}', '${ids.company1}', '${ids.sponsorFund}', '${ids.sponsor}', 'deal_type.co_invest_equity', '${sec.walledEntry}');
     insert into core.walled_record (wall_id, entity, entity_id) values ('${ids.wall}', 'investment', '${ids.investmentSharedWalled}');
     insert into stg.intake_file (id, source, file_name, content_hash, received_by, received_at, row_count, status) values
-      ('${ids.securitiesFileOpen}', 'securities_form', 'Securities form entry 2024-04-15', 'fixture-securities-hash-0001', '${u.dealTeam}', '2024-04-15T09:00:00Z', 4, 'validated'),
-      ('${ids.securitiesFileWalled}', 'securities_form', 'Securities form entry 2024-08-01', 'fixture-securities-hash-0002', '${u.wallMember}', '2024-08-01T09:00:00Z', 2, 'validated'),
+      ('${ids.securitiesFileOpen}', 'securities_form', 'Securities form entry 2024-04-15', 'fixture-securities-hash-0001', '${u.dealTeam}', '2024-04-15T09:00:00Z', 8, 'validated'),
+      ('${ids.securitiesFileWalled}', 'securities_form', 'Securities form entry 2024-08-01', 'fixture-securities-hash-0002', '${u.wallMember}', '2024-08-01T09:00:00Z', 4, 'validated'),
       ('${ids.securitiesFileRefused}', 'securities_form', 'Securities form entry 2024-08-02', 'fixture-securities-hash-0003', '${u.wallMember}', '2024-08-02T09:00:00Z', 0, 'new');
     insert into stg.intake_row (id, intake_file_id, row_no, natural_key, target_entity, payload, status, reviewer_id, decided_at, promoted_at) values
       ('${ids.securitiesRowPreferred}', '${ids.securitiesFileOpen}', 1, 'INV-0001|series a preferred|${sec.openEffective}', 'security_class_version', '${openRow}', 'promoted', '${u.operations}', '2024-04-16T10:00:00Z', '2024-04-16T10:00:01Z'),
@@ -840,7 +872,13 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.securitiesRowPreferredRevision}', '${ids.securitiesFileOpen}', 3, 'INV-0001|series a preferred|${sec.openEffective}|2', 'security_class_version', '${openRow}', 'promoted', '${u.operations}', '2024-04-18T10:00:00Z', '2024-04-18T10:00:01Z'),
       ('${ids.securitiesRowSpare}', '${ids.securitiesFileOpen}', 4, 'INV-0001|series b preferred|2024-04-01', 'security_class_version', '${openRow}', 'approved', '${u.operations}', '2024-04-18T11:00:00Z', null),
       ('${ids.securitiesRowWalledPreferred}', '${ids.securitiesFileWalled}', 1, 'INV-0004|series a preferred|${sec.openEffective}', 'security_class_version', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:00:00Z', '2024-08-02T10:00:01Z'),
-      ('${ids.securitiesRowWalledSpare}', '${ids.securitiesFileWalled}', 2, 'INV-0004|common|${sec.openEffective}', 'security_class_version', '${walledRow}', 'approved', '${u.approver}', '2024-08-02T10:05:00Z', null);
+      ('${ids.securitiesRowWalledSpare}', '${ids.securitiesFileWalled}', 2, 'INV-0004|common|${sec.openEffective}', 'security_class_version', '${walledRow}', 'approved', '${u.approver}', '2024-08-02T10:05:00Z', null),
+      ('${ids.securitiesRowTable}', '${ids.securitiesFileOpen}', 5, 'INV-0001|capital table|${sec.openTableDate}', 'capital_table', '${openRow}', 'promoted', '${u.operations}', '2024-04-20T10:00:00Z', '2024-04-20T10:00:01Z'),
+      ('${ids.securitiesRowTableRevision}', '${ids.securitiesFileOpen}', 6, 'INV-0001|capital table|${sec.openTableDate}|2', 'capital_table', '${openRow}', 'promoted', '${u.operations}', '2024-04-22T10:00:00Z', '2024-04-22T10:00:01Z'),
+      ('${ids.securitiesRowIssue}', '${ids.securitiesFileOpen}', 7, 'INV-0001|issuance|common|2024-02-01|1', 'capital_event', '${openRow}', 'promoted', '${u.operations2}', '2024-04-20T10:05:00Z', '2024-04-20T10:05:01Z'),
+      ('${ids.securitiesRowAdjustment}', '${ids.securitiesFileOpen}', 8, 'INV-0001|anti_dilution_adjustment|series a preferred|2024-02-01|2', 'capital_event', '${openRow}', 'promoted', '${u.operations2}', '2024-04-20T10:10:00Z', '2024-04-20T10:10:01Z'),
+      ('${ids.securitiesRowWalledTable}', '${ids.securitiesFileWalled}', 3, 'INV-0004|capital table|${sec.walledTableDate}', 'capital_table', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:10:00Z', '2024-08-02T10:10:01Z'),
+      ('${ids.securitiesRowWalledIssue}', '${ids.securitiesFileWalled}', 4, 'INV-0004|issuance|series a preferred|${sec.walledEntry}', 'capital_event', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:15:00Z', '2024-08-02T10:15:01Z');
     insert into mon.security_class (id, investment_id, portfolio_company_id, short_name, security_type, intake_row_id) values
       ('${ids.classPreferred}', '${ids.investment1}', '${ids.company1}', 'Series A Preferred', 'security_type.preferred', '${ids.securitiesRowPreferred}'),
       ('${ids.classCommon}', '${ids.investment1}', '${ids.company1}', 'Common', 'security_type.common', '${ids.securitiesRowCommon}'),
@@ -857,6 +895,43 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into mon.security_right (id, class_version_id, investment_id, portfolio_company_id, right_type, summary, affects_waterfall, sort_order) values
       ('${ids.rightPreferred}', '${ids.versionPreferredV2}', '${ids.investment1}', '${ids.company1}', 'right_type.information', 'Receives the quarterly accounts within 45 days of each quarter end.', false, 1),
       ('${ids.rightWalledPreferred}', '${ids.versionWalledPreferred}', '${ids.investmentSharedWalled}', '${ids.company1}', 'right_type.protective_provision', 'The consent of the class is needed to issue any class that ranks ahead of it.', false, 1);
+    commit;
+  `);
+  // Capitalization tables and capital events (migration 0041), written as promotion writes them
+  // (slice S11): a first version is its own record key; a table's lines go in with it while it is
+  // Current; the correction supersedes the Current table and adds version 2, with its own line,
+  // in one transaction. The open table records the preferred class with its four holder groups,
+  // its correction adds the option pool and two of the groups; the walled table gives no group.
+  // An issuance of common below the preferred's conversion price comes first on its date and the
+  // adjustment it set off second, naming it. The roll-forward opens a data exception about a
+  // table that does not tie (rule 15.5): one about each position's Current table.
+  const tableColumns =
+    'id, record_key, version, revision_reason, investment_id, portfolio_company_id, as_of_date, is_complete, reserved_unissued_options, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at';
+  const lineColumns =
+    'id, capital_table_id, investment_id, portfolio_company_id, security_class_id, outstanding, held_by_sponsor, held_by_management, held_by_co_investors, held_by_others';
+  const eventColumns =
+    'id, record_key, version, investment_id, portfolio_company_id, event_date, sequence, event_kind, security_class_id, shares, price_per_share, new_conversion_price, triggering_event_key, source_note, intake_row_id, entered_by, approved_by, approved_at';
+  await handle.exec(`
+    begin;
+    insert into mon.capital_table (${tableColumns}) values
+      ('${ids.capitalTableOpenV1}', '${ids.capitalTableOpenV1}', 1, null, '${ids.investment1}', '${ids.company1}', '${sec.openTableDate}', false, null, '${sec.sourceNote}', '${ids.securitiesRowTable}', '${u.dealTeam}', '{}', '${u.operations}', '2024-04-20T10:00:00Z'),
+      ('${ids.capitalTableWalled}', '${ids.capitalTableWalled}', 1, null, '${ids.investmentSharedWalled}', '${ids.company1}', '${sec.walledTableDate}', false, null, '${sec.sourceNote}', '${ids.securitiesRowWalledTable}', '${u.wallMember}', '{}', '${u.approver}', '2024-08-02T10:10:00Z');
+    insert into mon.capital_table_line (${lineColumns}) values
+      ('${ids.capitalLineOpenV1}', '${ids.capitalTableOpenV1}', '${ids.investment1}', '${ids.company1}', '${ids.classPreferred}', 1000000, 800000, 0, 200000, 0),
+      ('${ids.capitalLineWalled}', '${ids.capitalTableWalled}', '${ids.investmentSharedWalled}', '${ids.company1}', '${ids.classWalledPreferred}', 1000000, null, null, null, null);
+    update mon.capital_table set state = 'Superseded' where id = '${ids.capitalTableOpenV1}';
+    insert into mon.capital_table (${tableColumns}) values
+      ('${ids.capitalTableOpenV2}', '${ids.capitalTableOpenV1}', 2, 'The unissued option pool was left out; the company reported 50,000.', '${ids.investment1}', '${ids.company1}', '${sec.openTableDate}', false, 50000, '${sec.sourceNote}', '${ids.securitiesRowTableRevision}', '${u.dealTeam}', '{${u.operations2}}', '${u.operations}', '2024-04-22T10:00:00Z');
+    insert into mon.capital_table_line (${lineColumns}) values
+      ('${ids.capitalLineOpenV2}', '${ids.capitalTableOpenV2}', '${ids.investment1}', '${ids.company1}', '${ids.classPreferred}', 1000000, 800000, null, 200000, null);
+    insert into mon.capital_event (${eventColumns}) values
+      ('${ids.eventIssueOpen}', '${ids.eventIssueOpen}', 1, '${ids.investment1}', '${ids.company1}', '2024-02-01', 1, 'capital_event_kind.issuance', '${ids.classCommon}', 100000, 6, null, null, '${sec.sourceNote}', '${ids.securitiesRowIssue}', '${u.dealTeam}', '${u.operations2}', '2024-04-20T10:05:00Z'),
+      ('${ids.eventIssueWalled}', '${ids.eventIssueWalled}', 1, '${ids.investmentSharedWalled}', '${ids.company1}', '${sec.walledEntry}', null, 'capital_event_kind.issuance', '${ids.classWalledPreferred}', 250000, 10, null, null, '${sec.sourceNote}', '${ids.securitiesRowWalledIssue}', '${u.wallMember}', '${u.approver}', '2024-08-02T10:15:00Z');
+    insert into mon.capital_event (${eventColumns}) values
+      ('${ids.eventAdjustmentOpen}', '${ids.eventAdjustmentOpen}', 1, '${ids.investment1}', '${ids.company1}', '2024-02-01', 2, 'capital_event_kind.anti_dilution_adjustment', '${ids.classPreferred}', null, null, 9.6364, '${ids.eventIssueOpen}', '${sec.sourceNote}', '${ids.securitiesRowAdjustment}', '${u.dealTeam}', '${u.operations2}', '2024-04-20T10:10:00Z');
+    insert into ops.data_exception (id, source, entity, entity_id, rule_id, severity, state) values
+      ('${ids.exceptionOpenCapitalTable}', 'securities', 'mon.capital_table', '${ids.capitalTableOpenV2}', 'CAP-TIE-01', 'exception_severity.high', 'open'),
+      ('${ids.exceptionWalledCapitalTable}', 'securities', 'mon.capital_table', '${ids.capitalTableWalled}', 'CAP-TIE-01', 'exception_severity.high', 'open');
     commit;
   `);
 }

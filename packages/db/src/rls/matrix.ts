@@ -104,21 +104,23 @@ export const READ_MATRIX: Record<string, Row> = {
   'mon.cash_flow': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
   'mon.valuation_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
   'ops.feature_flag': row(11, 11, 11, 11, 11, 11, 11, 11, 11),
-  // An exception about a staged row, a document, an extraction run or a change request is visible
-  // to whoever that record's own policy admits (migrations 0010, 0012 and 0014): three fixture
-  // exceptions are about the open, the walled and the unlinked accounting row (reviewers only), four
-  // are about the open and the walled document and run, and two about the open and the walled
-  // change request (every authenticated user, under the wall).
-  'ops.data_exception': row(3, 5, 5, 5, 3, 3, 5, 9, 9),
+  // An exception about a staged row, a document, an extraction run, a change request or a
+  // capitalization table is visible to whoever that record's own policy admits (migrations 0010,
+  // 0012, 0014 and 0041): three fixture exceptions are about the open, the walled and the unlinked
+  // accounting row (reviewers only), four are about the open and the walled document and run, two
+  // about the open and the walled change request (every authenticated user, under the wall), and
+  // two about the open and the walled follow-on's Current table (the roles that read the table,
+  // under the wall).
+  'ops.data_exception': row(3, 6, 6, 6, 3, 3, 6, 11, 11),
   'audit.event': row(0, 0, 2, 2, 0, 2, 2, 0, 0),
   // Staging: reviewers (operations, deal team, approver, auditor) and the service read files, and
   // rows under the wall of the investment they link to (migration 0009); an unlinked row is every
   // reviewer's. Three accounting rows: linked to the open investment, linked to the walled one,
   // unlinked. A securities file is read by a reviewer who reads one of its rows (migration 0040):
-  // the open position's file with its four rows, the walled follow-on's with its two (inside the
+  // the open position's file with its eight rows, the walled follow-on's with its four (inside the
   // wall only), and a refused one with no row, which no reader is shown.
   'stg.intake_file': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
-  'stg.intake_row': row(0, 6, 6, 6, 0, 0, 6, 9, 9),
+  'stg.intake_row': row(0, 10, 10, 10, 0, 0, 10, 15, 15),
   // Weekly values carry the wall of the investment they link to the same way (migration 0010).
   'stg.valuation': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
   'core.company_alias': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
@@ -244,6 +246,17 @@ export const READ_MATRIX: Record<string, Row> = {
   'mon.security_class_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
   'mon.security_class_version_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
   'mon.security_right_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
+  // Capitalization tables, their lines and capital events (migration 0041), read as the classes
+  // are: the open position's table in two versions (the first Superseded), each with a line, and
+  // two events; the walled follow-on's table with its line, and one event. The history is no
+  // wider than the table: the open position's two table inserts and the supersession, its two
+  // lines and its two events.
+  'mon.capital_table': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  'mon.capital_table_line': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  'mon.capital_event': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  'mon.capital_table_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  'mon.capital_table_line_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  'mon.capital_event_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
   // Contacts and interactions (docs/04 M6, SEC-5.3, SEC-5.4, SEC-13.1): the deal team, approvers,
   // operations, the auditor and the system actor read them under the wall of the sponsor; a
   // viewer, investor relations and a platform admin read none. One contact and one interaction
@@ -340,6 +353,12 @@ const SUGGESTION_DECIDED = 'decided_by = pb.current_user_id(), decided_at = now(
  */
 const distributionOf = (packageId: string, fileId: string, recordedBy: string): string =>
   `insert into rpt.distribution_log (package_id, file_id, version, file_sha256, recipient, sent_on, recorded_by, recorded_at) values ('${packageId}', '${fileId}', 1, '${FIXTURE_FILE.sha256}', 'Morgan Ellery', '${FIXTURE_RELEASE.releasedOn}', ${recordedBy}, now())`;
+
+/** The ids of the securities records the writes below try (migration 0041): a first version is its own key. */
+const SECURITIES_WRITE = {
+  table: 'f5000000-0000-4000-8000-0000000000e1',
+  event: 'f5000000-0000-4000-8000-0000000000e2',
+} as const;
 
 /** Representative writes. Everyone not listed must be rejected by RLS or a missing grant. */
 export const WRITE_MATRIX: WriteCase[] = [
@@ -1308,6 +1327,97 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'delete a class',
     sql: `delete from mon.security_class where id = '${ids.classCommon}'`,
+    allowed: [],
+  },
+  // Capitalization tables, their lines and capital events (migration 0041), written as class
+  // versions are: the system actor records a version or a line through a position it reads and
+  // supersedes a Current version; an approver who reads the position withdraws one; nobody else
+  // writes, no count, line or event changes, and nothing is deleted. A first version is its own
+  // record key. What the guard triggers refuse is tested in securities.test.ts.
+  {
+    name: 'record a capitalization table through the open position',
+    sql: `insert into mon.capital_table (id, record_key, version, investment_id, portfolio_company_id, as_of_date, is_complete, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.table}', '${SECURITIES_WRITE.table}', 1, '${ids.investment1}', '${ids.company1}', '2024-06-30', true, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowSpare}', '${ids.users.dealTeam}', '${ids.users.operations}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a capitalization table through the walled follow-on',
+    sql: `insert into mon.capital_table (id, record_key, version, investment_id, portfolio_company_id, as_of_date, is_complete, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.table}', '${SECURITIES_WRITE.table}', 1, '${ids.investmentSharedWalled}', '${ids.company1}', '2024-09-30', false, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowWalledSpare}', '${ids.users.wallMember}', '${ids.users.approver}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a line with the Current table of the open position',
+    sql: `insert into mon.capital_table_line (capital_table_id, investment_id, portfolio_company_id, security_class_id, outstanding) values ('${ids.capitalTableOpenV2}', '${ids.investment1}', '${ids.company1}', '${ids.classCommon}', 1100000)`,
+    allowed: ['service'],
+  },
+  {
+    name: 'supersede the Current table of the open position',
+    sql: `update mon.capital_table set state = 'Superseded' where id = '${ids.capitalTableOpenV2}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'withdraw the Current table of the open position with a reason',
+    sql: `update mon.capital_table set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.capitalTableOpenV2}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'withdraw the table of the walled follow-on with a reason',
+    // The wall member is deal team, and the approver is outside the wall.
+    sql: `update mon.capital_table set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.capitalTableWalled}'`,
+    allowed: [],
+  },
+  {
+    name: 'change a count of a Current table',
+    sql: `update mon.capital_table set reserved_unissued_options = 60000 where id = '${ids.capitalTableOpenV2}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a capitalization table',
+    sql: `delete from mon.capital_table where id = '${ids.capitalTableOpenV1}'`,
+    allowed: [],
+  },
+  {
+    name: 'change a line',
+    sql: `update mon.capital_table_line set held_by_management = 0 where id = '${ids.capitalLineOpenV2}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a line',
+    sql: `delete from mon.capital_table_line where id = '${ids.capitalLineOpenV2}'`,
+    allowed: [],
+  },
+  {
+    name: 'record a capital event through the open position',
+    sql: `insert into mon.capital_event (id, record_key, version, investment_id, portfolio_company_id, event_date, event_kind, pool_after, reason, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.event}', '${SECURITIES_WRITE.event}', 1, '${ids.investment1}', '${ids.company1}', '2024-05-01', 'capital_event_kind.pool_change', 80000, 'The board enlarged the option pool.', '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowSpare}', '${ids.users.dealTeam}', '${ids.users.operations}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a capital event through the walled follow-on',
+    sql: `insert into mon.capital_event (id, record_key, version, investment_id, portfolio_company_id, event_date, event_kind, security_class_id, shares, price_per_share, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.event}', '${SECURITIES_WRITE.event}', 1, '${ids.investmentSharedWalled}', '${ids.company1}', '2024-09-01', 'capital_event_kind.repurchase', '${ids.classWalledPreferred}', -10000, 11, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowWalledSpare}', '${ids.users.wallMember}', '${ids.users.approver}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'supersede the Current issuance of the open position',
+    sql: `update mon.capital_event set state = 'Superseded' where id = '${ids.eventIssueOpen}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'withdraw the Current adjustment of the open position with a reason',
+    sql: `update mon.capital_event set state = 'Withdrawn', withdrawn_reason = 'The adjustment was entered twice.' where id = '${ids.eventAdjustmentOpen}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'withdraw the issuance of the walled follow-on with a reason',
+    sql: `update mon.capital_event set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.eventIssueWalled}'`,
+    allowed: [],
+  },
+  {
+    name: 'change a figure of a Current event',
+    sql: `update mon.capital_event set shares = 110000 where id = '${ids.eventIssueOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a capital event',
+    sql: `delete from mon.capital_event where id = '${ids.eventIssueOpen}'`,
     allowed: [],
   },
 ];
