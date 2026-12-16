@@ -1,0 +1,723 @@
+{
+  "id": "37_pik_shares",
+  "function": "pik_share_dividend",
+  "note": "A dividend paid in shares, one holding at a time, by hand (docs/08 section 15, rule 15.2). Every answer is compared as it travels, to the letter. Worked example 5: our 3,121 shares of the strip's preferred at 8.00% a year, paid quarterly in shares at 1,000.00 and rounded down to whole shares, are owed 62,420.00, which is 62.42 shares: 62 issued and 420.00 cash in lieu. A case with a repeat pays that many periods in a row, each on the holding the one before left: our 3,000 shares become 3,652 (60, 61, 62, 63, 64, 66, 67, 68, 70 and 71 issued, 4,620.00 cash in all) and the sponsor's 27,000 become 32,909 (3,500.00 cash), a class of 36,561, where 30,000 keeping fractions would be 36569.8325998427. Then each fractional rule at whole shares, one, two and eight places; a tie rounded half up (62.5 is 63) and rounded down (62 and 500.00); cash in lieu of half a cent, which rounds up; a price that does not divide; an irregular period of 46 of 365 days; a price below the base; a fraction, a holding and a rate of zero; and every missing term (the places of a rule that rounds are never assumed). The refused cases are inputs no record can hold.",
+  "tolerance": "0",
+  "input": {
+    "cases": [
+      {
+        "name": "example 5: our 3,121 shares for one quarter",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "example 5: our 3,000 shares over ten quarters",
+        "held": "3000",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0,
+        "repeat": 10
+      },
+      {
+        "name": "example 5: the sponsor's 27,000 shares over ten quarters",
+        "held": "27000",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0,
+        "repeat": 10
+      },
+      {
+        "name": "the class unrounded: 30,000 keeping fractions over ten quarters",
+        "held": "30000",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.keep_fractions",
+        "fractionalPlaces": null,
+        "repeat": 10
+      },
+      {
+        "name": "keeping fractions with places recorded: the places are not read",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.keep_fractions",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "rounded half up to whole shares: 62.42 is 62 and no cash",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_half_up",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "rounded half up to whole shares: 62.6 is 63",
+        "held": "3130",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_half_up",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "rounded half up to whole shares: 62.5 is 63",
+        "held": "3125",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_half_up",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "rounded down to whole shares: 62.5 is 62 and 500.00 cash",
+        "held": "3125",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "rounded down to one place: 43.19 is 43.1 and 2.25 cash",
+        "held": "1234",
+        "base": "25.00",
+        "dividendRate": "0.07",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "2"
+        },
+        "pikIssuePrice": "25.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 1
+      },
+      {
+        "name": "rounded down to two places: 43.19 exactly, no cash",
+        "held": "1234",
+        "base": "25.00",
+        "dividendRate": "0.07",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "2"
+        },
+        "pikIssuePrice": "25.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 2
+      },
+      {
+        "name": "rounded half up to one place: 43.19 is 43.2",
+        "held": "1234",
+        "base": "25.00",
+        "dividendRate": "0.07",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "2"
+        },
+        "pikIssuePrice": "25.00",
+        "fractionalShareRule": "fractional_rule.round_half_up",
+        "fractionalPlaces": 1
+      },
+      {
+        "name": "a price that does not divide: rounded down to eight places, the cash below a cent",
+        "held": "100",
+        "base": "10.00",
+        "dividendRate": "0.07",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "3.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 8
+      },
+      {
+        "name": "a price that does not divide: rounded half up to eight places",
+        "held": "100",
+        "base": "10.00",
+        "dividendRate": "0.07",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "3.00",
+        "fractionalShareRule": "fractional_rule.round_half_up",
+        "fractionalPlaces": 8
+      },
+      {
+        "name": "a price that does not divide: fractions kept",
+        "held": "100",
+        "base": "10.00",
+        "dividendRate": "0.07",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "3.00",
+        "fractionalShareRule": "fractional_rule.keep_fractions",
+        "fractionalPlaces": null
+      },
+      {
+        "name": "cash in lieu of half a cent rounds up: 0.005 of a share at 5.00 is 0.03",
+        "held": "201",
+        "base": "10.00",
+        "dividendRate": "0.05",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "5.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 2
+      },
+      {
+        "name": "an irregular period: 46 of 365 days on 36,500 shares is 368 exactly",
+        "held": "36500",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "46",
+          "denominator": "365"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "a price below the base issues more shares than the dividend's share of the holding",
+        "held": "3000",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "800.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "a fraction of zero issues nothing",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "0",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "a holding of zero is issued nothing",
+        "held": "0",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "a rate of zero issues nothing, whatever else is recorded",
+        "held": "3121",
+        "base": null,
+        "dividendRate": "0",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": null,
+        "fractionalShareRule": null,
+        "fractionalPlaces": null
+      },
+      {
+        "name": "term missing: the rate",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": null,
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "term missing: the base",
+        "held": "3121",
+        "base": null,
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "term missing: the PIK issue price",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": null,
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "term missing: the fractional rule",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": null,
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "term missing: the places of a rule that rounds down",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": null
+      },
+      {
+        "name": "term missing: the places of a rule that rounds half up",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_half_up",
+        "fractionalPlaces": null
+      },
+      {
+        "name": "term missing: everything but the rate",
+        "held": "3121",
+        "base": null,
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": null,
+        "fractionalShareRule": null,
+        "fractionalPlaces": null
+      }
+    ],
+    "refused": [
+      {
+        "name": "shares held below zero",
+        "held": "-1",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "a period of zero parts",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "0"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "a part below zero",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "-1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "a PIK issue price of zero",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "0",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "a rate below zero",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "-0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 0
+      },
+      {
+        "name": "nine places",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": 9
+      },
+      {
+        "name": "places below zero",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_down_cash",
+        "fractionalPlaces": -1
+      },
+      {
+        "name": "a rule outside its domain",
+        "held": "3121",
+        "base": "1000.00",
+        "dividendRate": "0.08",
+        "fraction": {
+          "numerator": "1",
+          "denominator": "4"
+        },
+        "pikIssuePrice": "1000.00",
+        "fractionalShareRule": "fractional_rule.round_up",
+        "fractionalPlaces": 0
+      }
+    ]
+  },
+  "expected": {
+    "results": [
+      {
+        "amount": "62420",
+        "exact": "62.42",
+        "issued": "62",
+        "cashInLieu": "420",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "issued": ["60", "61", "62", "63", "64", "66", "67", "68", "70", "71"],
+        "held": "3652",
+        "cashInLieu": "4620"
+      },
+      {
+        "issued": ["540", "550", "561", "573", "584", "596", "608", "620", "632", "645"],
+        "held": "32909",
+        "cashInLieu": "3500"
+      },
+      {
+        "issued": [
+          "600",
+          "612",
+          "624.24",
+          "636.7248",
+          "649.459296",
+          "662.44848192",
+          "675.6974515584",
+          "689.2114005896",
+          "702.9956286014",
+          "717.0555411734"
+        ],
+        "held": "36569.8325998427",
+        "cashInLieu": "0"
+      },
+      {
+        "amount": "62420",
+        "exact": "62.42",
+        "issued": "62.42",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "62420",
+        "exact": "62.42",
+        "issued": "62",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "62600",
+        "exact": "62.6",
+        "issued": "63",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "62500",
+        "exact": "62.5",
+        "issued": "63",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "62500",
+        "exact": "62.5",
+        "issued": "62",
+        "cashInLieu": "500",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "1079.75",
+        "exact": "43.19",
+        "issued": "43.1",
+        "cashInLieu": "2.25",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "1079.75",
+        "exact": "43.19",
+        "issued": "43.19",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "1079.75",
+        "exact": "43.19",
+        "issued": "43.2",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "17.5",
+        "exact": "5.8333333333",
+        "issued": "5.83333333",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "17.5",
+        "exact": "5.8333333333",
+        "issued": "5.83333333",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "17.5",
+        "exact": "5.8333333333",
+        "issued": "5.8333333333",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "25.125",
+        "exact": "5.025",
+        "issued": "5.02",
+        "cashInLieu": "0.03",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "368000",
+        "exact": "368",
+        "issued": "368",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "60000",
+        "exact": "75",
+        "issued": "75",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "0",
+        "exact": "0",
+        "issued": "0",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "0",
+        "exact": "0",
+        "issued": "0",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": "0",
+        "exact": "0",
+        "issued": "0",
+        "cashInLieu": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "amount": null,
+        "exact": null,
+        "issued": null,
+        "cashInLieu": null,
+        "reason": "term_missing",
+        "missing": ["dividendRate"]
+      },
+      {
+        "amount": null,
+        "exact": null,
+        "issued": null,
+        "cashInLieu": null,
+        "reason": "term_missing",
+        "missing": ["base"]
+      },
+      {
+        "amount": null,
+        "exact": null,
+        "issued": null,
+        "cashInLieu": null,
+        "reason": "term_missing",
+        "missing": ["pikIssuePrice"]
+      },
+      {
+        "amount": null,
+        "exact": null,
+        "issued": null,
+        "cashInLieu": null,
+        "reason": "term_missing",
+        "missing": ["fractionalShareRule"]
+      },
+      {
+        "amount": null,
+        "exact": null,
+        "issued": null,
+        "cashInLieu": null,
+        "reason": "term_missing",
+        "missing": ["fractionalPlaces"]
+      },
+      {
+        "amount": null,
+        "exact": null,
+        "issued": null,
+        "cashInLieu": null,
+        "reason": "term_missing",
+        "missing": ["fractionalPlaces"]
+      },
+      {
+        "amount": null,
+        "exact": null,
+        "issued": null,
+        "cashInLieu": null,
+        "reason": "term_missing",
+        "missing": ["base", "pikIssuePrice", "fractionalShareRule"]
+      }
+    ],
+    "refused": [
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input"
+    ]
+  }
+}

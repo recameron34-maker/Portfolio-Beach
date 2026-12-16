@@ -1,0 +1,2296 @@
+{
+  "id": "38_conversion_and_anti_dilution",
+  "function": "conversion_and_anti_dilution",
+  "note": "The conversion ratio of a class on a date and the price an anti-dilution clause proposes, by hand (docs/08 section 15, rules 15.3 and 15.4). Every answer is compared as it travels, to the letter; a term a version does not state is not recorded. Worked example 6: Series B of the growth stack, issued at 15.00, converts 1:1 until the adjustment of 2025-06-30 states a price of 7.50, then 2:1, and its 400,000 shares convert into 800,000; accrued of 1.20 that converts on 10.00 at a price of 10.00 is 1.12; a price of 9.0909 on 10.00 is 1.1000011, shown 1.1000:1. Then accrued given up and accrued paid in cash (1:1), a stated ratio, a stated amount as the numerator, a later version that restates the price after an adjustment (and one effective on the adjustment's own day, which does not), two adjustments, and every reason. Worked example 7: a price of 10.00 and 500,000 new shares at 6.00. A weighted average counting options and the pool (2,000,000 before the issue) proposes 9.2; counting neither (1,700,000), 9.0909090909, or 9.0909 at four places; a full ratchet, 6; the ratios on an issue price of 10.00 are 1.0869565217, 1.1000011 and 1.6666666667; an issue at or above the price changes nothing, and neither does a class with no protection. Series B's full ratchet from 15.00 to 7.50; Series A, had its holders not approved the issue as exempt: 140,000 new shares at 7.50 on 10.00, 9.8444 counting 2,110,000 before the issue and 9.8542 counting the pool of 150,000 too; each rounding place; an issue of no shares; shares issued for nothing; and every missing term. The refused cases are inputs no record can hold.",
+  "tolerance": "0",
+  "input": {
+    "cases": [
+      {
+        "name": "Series B before the common issue: 15.00 on 15.00",
+        "rule": "conversion",
+        "asOf": "2025-06-29",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": "400000"
+      },
+      {
+        "name": "example 6: Series B on the day its price moves to 7.50",
+        "rule": "conversion",
+        "asOf": "2025-06-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": "400000"
+      },
+      {
+        "name": "example 6: Series B after the adjustment",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": "400000"
+      },
+      {
+        "name": "example 6: accrued of 1.20 that converts, on 10.00 at 10.00",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "conversionPrice": "10.00",
+            "conversionNumerator": "conversion_numerator.issue_price",
+            "accruedOnConversion": "accrued_on_conversion.converts"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": "1000"
+      },
+      {
+        "name": "example 6: a price of 9.0909 on 10.00",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "9.0909",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "accrued of 1.20 given up on conversion",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "conversionPrice": "10.00",
+            "conversionNumerator": "conversion_numerator.issue_price",
+            "accruedOnConversion": "accrued_on_conversion.forfeited"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "accrued of 1.20 paid in cash on conversion",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "conversionPrice": "10.00",
+            "conversionNumerator": "conversion_numerator.issue_price",
+            "accruedOnConversion": "accrued_on_conversion.paid"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "accrued that converts on a class that pays no dividend",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price",
+            "accruedOnConversion": "accrued_on_conversion.converts"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "a stated ratio of 2",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionRatioStated": "2"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": "150000"
+      },
+      {
+        "name": "a stated ratio of 1.5",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionRatioStated": "1.5"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "a stated ratio on a class whose accrued is given up",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "accruedOnConversion": "accrued_on_conversion.forfeited",
+            "conversionRatioStated": "1"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "the numerator is the stated amount: 12.00 on 8.00",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.stated_amount",
+            "dividendRate": "0",
+            "conversionPrice": "8.00",
+            "conversionNumerator": "conversion_numerator.stated_amount",
+            "preferenceStatedAmount": "12.00"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "a later version restates the price after the adjustment: 15.00 on 7.00",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          },
+          {
+            "effectiveFrom": "2026-01-01",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "7.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "the same class the day before the later version: the adjustment's price",
+        "rule": "conversion",
+        "asOf": "2025-12-31",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          },
+          {
+            "effectiveFrom": "2026-01-01",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "7.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "a version effective on the day of the adjustment: the adjustment's price stands",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          },
+          {
+            "effectiveFrom": "2025-06-30",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "two adjustments: the later one's price",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-2",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "6.00"
+          },
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "a ratio that does not end: 15.00 on 7.00 a day after",
+        "rule": "conversion",
+        "asOf": "2026-01-01",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          },
+          {
+            "effectiveFrom": "2026-01-01",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "7.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": "7"
+      },
+      {
+        "name": "no version in effect",
+        "rule": "conversion",
+        "asOf": "2024-12-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "term missing: no price and no ratio",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "term missing: a price with no numerator recorded",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "term missing: the issue price the numerator names",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "term missing: the stated amount the numerator names",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.stated_amount"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "term missing: no target class",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": null,
+        "shares": null
+      },
+      {
+        "name": "term missing: accrued that converts with only a stated ratio",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "accruedOnConversion": "accrued_on_conversion.converts",
+            "conversionRatioStated": "1"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "term missing: a dividend that accrues and no word on conversion",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "conversionPrice": "10.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "term missing: no rate and no word on conversion",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "term missing: a stated ratio and an adjustment on record",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionRatioStated": "1"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "term missing: an adjustment that states no price",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "term missing: accrued that converts on a class with no compounding recorded",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "conversionPrice": "10.00",
+            "conversionNumerator": "conversion_numerator.issue_price",
+            "accruedOnConversion": "accrued_on_conversion.converts"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "term missing: accrued that converts and no rate",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "conversionPrice": "10.00",
+            "conversionNumerator": "conversion_numerator.issue_price",
+            "accruedOnConversion": "accrued_on_conversion.converts"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "not modeled: a target that is not the residual class",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "7.50"
+          }
+        ],
+        "targetSecurityType": "security_type.preferred",
+        "shares": null
+      },
+      {
+        "name": "term missing comes first: a target that is not the residual class and no price",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "events": [],
+        "targetSecurityType": "security_type.preferred",
+        "shares": null
+      },
+      {
+        "name": "not modeled: accrued that converts on a class that does not compound with an election on record",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.election",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "conversionPrice": "10.00",
+            "conversionNumerator": "conversion_numerator.issue_price",
+            "accruedOnConversion": "accrued_on_conversion.converts",
+            "dividendElectionDefault": "dividend_form.pik_accrete",
+            "dividendCumulative": true
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "the same election with the accrued given up: the ratio needs no accrual",
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.election",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "conversionPrice": "10.00",
+            "conversionNumerator": "conversion_numerator.issue_price",
+            "accruedOnConversion": "accrued_on_conversion.forfeited",
+            "dividendElectionDefault": "dividend_form.pik_accrete",
+            "dividendCumulative": true
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": null
+      },
+      {
+        "name": "example 7: a weighted average counting options and the pool, A of 2,000,000",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "example 7: counting neither, A of 1,700,000, at ten places",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": false,
+        "antiDilutionCountsPool": false,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "example 7: counting neither, at four places",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": false,
+        "antiDilutionCountsPool": false,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": 4
+      },
+      {
+        "name": "example 7: a full ratchet",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.full_ratchet",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "example 7: an issue at 12.00 changes nothing",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "12.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "an issue at the price changes nothing",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "10.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "a full ratchet and an issue above the price",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "12.00"
+        },
+        "antiDilution": "anti_dilution.full_ratchet",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "a class with no protection",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.none",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "a class with no protection and nothing else recorded",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.none",
+        "antiDilutionCountsPreferred": null,
+        "antiDilutionCountsOptions": null,
+        "antiDilutionCountsPool": null,
+        "antiDilutionCountsWarrants": null,
+        "commonOutstanding": null,
+        "preferredAsConverted": null,
+        "optionsOutstanding": null,
+        "unissuedPool": null,
+        "warrantsOutstanding": null,
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "Series B of the growth stack: a full ratchet from 15.00 to 7.50",
+        "rule": "anti_dilution",
+        "conversionPrice": "15.00",
+        "numerator": "15.00",
+        "issue": {
+          "shares": "140000",
+          "price": "7.50"
+        },
+        "antiDilution": "anti_dilution.full_ratchet",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "Series A of the growth stack: counting 2,110,000 before the issue",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "140000",
+          "price": "7.50"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": false,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "850000",
+        "preferredAsConverted": "1100000",
+        "optionsOutstanding": "160000",
+        "unissuedPool": "150000",
+        "warrantsOutstanding": null,
+        "conversionPricePlaces": 4
+      },
+      {
+        "name": "Series A of the growth stack: counting the pool of 150,000 too",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "140000",
+          "price": "7.50"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "850000",
+        "preferredAsConverted": "1100000",
+        "optionsOutstanding": "160000",
+        "unissuedPool": "150000",
+        "warrantsOutstanding": null,
+        "conversionPricePlaces": 4
+      },
+      {
+        "name": "Series A at no place: ten places",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "140000",
+          "price": "7.50"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": false,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "850000",
+        "preferredAsConverted": "1100000",
+        "optionsOutstanding": "160000",
+        "unissuedPool": "150000",
+        "warrantsOutstanding": null,
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "Series A at ten places",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "140000",
+          "price": "7.50"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": false,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "850000",
+        "preferredAsConverted": "1100000",
+        "optionsOutstanding": "160000",
+        "unissuedPool": "150000",
+        "warrantsOutstanding": null,
+        "conversionPricePlaces": 10
+      },
+      {
+        "name": "Series A at a whole number",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "140000",
+          "price": "7.50"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": false,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "850000",
+        "preferredAsConverted": "1100000",
+        "optionsOutstanding": "160000",
+        "unissuedPool": "150000",
+        "warrantsOutstanding": null,
+        "conversionPricePlaces": 0
+      },
+      {
+        "name": "counting warrants too",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": true,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "50000",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "counting common alone",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": false,
+        "antiDilutionCountsOptions": false,
+        "antiDilutionCountsPool": false,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": null,
+        "optionsOutstanding": null,
+        "unissuedPool": null,
+        "warrantsOutstanding": null,
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "an issue of no shares leaves the price",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "0",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "a weighted average on shares issued for nothing",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "0"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "not modeled: a full ratchet on shares issued for nothing",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "0"
+        },
+        "antiDilution": "anti_dilution.full_ratchet",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "not modeled: a weighted average that rounds to nothing",
+        "rule": "anti_dilution",
+        "conversionPrice": "0.40",
+        "numerator": "0.40",
+        "issue": {
+          "shares": "500000",
+          "price": "0"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1",
+        "preferredAsConverted": "0",
+        "optionsOutstanding": "0",
+        "unissuedPool": "0",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": 0
+      },
+      {
+        "name": "a numerator that is not the price before: 12.00 on a price of 10.00",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "12.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "term missing: the protection type",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": null,
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "term missing: the price before",
+        "rule": "anti_dilution",
+        "conversionPrice": null,
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "term missing: the numerator",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": null,
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "term missing: the price before, the numerator and the type",
+        "rule": "anti_dilution",
+        "conversionPrice": null,
+        "numerator": null,
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": null,
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "term missing: every flag of a weighted average",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": null,
+        "antiDilutionCountsOptions": null,
+        "antiDilutionCountsPool": null,
+        "antiDilutionCountsWarrants": null,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "term missing: the counts a weighted average needs",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": true,
+        "commonOutstanding": null,
+        "preferredAsConverted": null,
+        "optionsOutstanding": null,
+        "unissuedPool": null,
+        "warrantsOutstanding": null,
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "an issue above the price needs no count",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "12.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": null,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": null,
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      }
+    ],
+    "refused": [
+      {
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null,
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "0",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "name": "a conversion price of zero"
+      },
+      {
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null,
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionNumerator": "conversion_numerator.issue_price",
+            "conversionRatioStated": "0"
+          }
+        ],
+        "name": "a stated ratio of zero"
+      },
+      {
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null,
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price",
+            "conversionRatioStated": "2"
+          }
+        ],
+        "name": "both a conversion price and a stated ratio"
+      },
+      {
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null,
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.par"
+          }
+        ],
+        "name": "a numerator code outside its domain"
+      },
+      {
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": null,
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price",
+            "accruedOnConversion": "accrued_on_conversion.lapses"
+          }
+        ],
+        "name": "a treatment of accrued outside its domain"
+      },
+      {
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "events": [
+          {
+            "key": "adjust-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.anti_dilution_adjustment",
+            "newConversionPrice": "0"
+          }
+        ],
+        "targetSecurityType": "security_type.common",
+        "shares": null,
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "name": "an adjustment to a price of zero"
+      },
+      {
+        "rule": "conversion",
+        "asOf": "2026-09-30",
+        "events": [],
+        "targetSecurityType": "security_type.common",
+        "shares": "-1",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0",
+            "conversionPrice": "15.00",
+            "conversionNumerator": "conversion_numerator.issue_price"
+          }
+        ],
+        "name": "a share count below zero"
+      },
+      {
+        "name": "a price before of zero",
+        "rule": "anti_dilution",
+        "conversionPrice": "0",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "an issue of shares below zero",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "-1",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "an issue price below zero",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "-6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "eleven places",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": 11
+      },
+      {
+        "name": "a protection type outside its domain",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.narrow",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "200000",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      },
+      {
+        "name": "a count below zero",
+        "rule": "anti_dilution",
+        "conversionPrice": "10.00",
+        "numerator": "10.00",
+        "issue": {
+          "shares": "500000",
+          "price": "6.00"
+        },
+        "antiDilution": "anti_dilution.weighted_average",
+        "antiDilutionCountsPreferred": true,
+        "antiDilutionCountsOptions": true,
+        "antiDilutionCountsPool": true,
+        "antiDilutionCountsWarrants": false,
+        "commonOutstanding": "1200000",
+        "preferredAsConverted": "500000",
+        "optionsOutstanding": "-1",
+        "unissuedPool": "100000",
+        "warrantsOutstanding": "0",
+        "conversionPricePlaces": null
+      }
+    ]
+  },
+  "expected": {
+    "results": [
+      {
+        "ratio": "1",
+        "price": "15",
+        "numerator": "15",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "1:1",
+        "asConverted": "400000"
+      },
+      {
+        "ratio": "2",
+        "price": "7.5",
+        "numerator": "15",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "2:1",
+        "asConverted": "800000"
+      },
+      {
+        "ratio": "2",
+        "price": "7.5",
+        "numerator": "15",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "2:1",
+        "asConverted": "800000"
+      },
+      {
+        "ratio": "1.12",
+        "price": "10",
+        "numerator": "11.2",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "1.1200:1",
+        "asConverted": "1120"
+      },
+      {
+        "ratio": "1.1000011",
+        "price": "9.0909",
+        "numerator": "10",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "1.1000:1",
+        "asConverted": null
+      },
+      {
+        "ratio": "1",
+        "price": "10",
+        "numerator": "10",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "1:1",
+        "asConverted": null
+      },
+      {
+        "ratio": "1",
+        "price": "10",
+        "numerator": "10",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "1:1",
+        "asConverted": null
+      },
+      {
+        "ratio": "1",
+        "price": "15",
+        "numerator": "15",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "1:1",
+        "asConverted": null
+      },
+      {
+        "ratio": "2",
+        "price": null,
+        "numerator": null,
+        "stated": true,
+        "reason": null,
+        "missing": [],
+        "words": "2:1",
+        "asConverted": "300000"
+      },
+      {
+        "ratio": "1.5",
+        "price": null,
+        "numerator": null,
+        "stated": true,
+        "reason": null,
+        "missing": [],
+        "words": "1.5000:1",
+        "asConverted": null
+      },
+      {
+        "ratio": "1",
+        "price": null,
+        "numerator": null,
+        "stated": true,
+        "reason": null,
+        "missing": [],
+        "words": "1:1",
+        "asConverted": null
+      },
+      {
+        "ratio": "1.5",
+        "price": "8",
+        "numerator": "12",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "1.5000:1",
+        "asConverted": null
+      },
+      {
+        "ratio": "2.1428571429",
+        "price": "7",
+        "numerator": "15",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "2.1429:1",
+        "asConverted": null
+      },
+      {
+        "ratio": "2",
+        "price": "7.5",
+        "numerator": "15",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "2:1",
+        "asConverted": null
+      },
+      {
+        "ratio": "2",
+        "price": "7.5",
+        "numerator": "15",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "2:1",
+        "asConverted": null
+      },
+      {
+        "ratio": "2.5",
+        "price": "6",
+        "numerator": "15",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "2.5000:1",
+        "asConverted": null
+      },
+      {
+        "ratio": "2.1428571429",
+        "price": "7",
+        "numerator": "15",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "2.1429:1",
+        "asConverted": "15"
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["terms"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["conversionPrice"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["conversionNumerator"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["originalIssuePrice"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["preferenceStatedAmount"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["underlyingClassId"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["conversionPrice"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["accruedOnConversion"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["dividendRate"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["conversionRatioStated"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["newConversionPrice"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["compounding"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["dividendRate"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "instrument_not_modeled",
+        "missing": [],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "term_missing",
+        "missing": ["conversionPrice"],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": null,
+        "price": null,
+        "numerator": null,
+        "stated": null,
+        "reason": "instrument_not_modeled",
+        "missing": [],
+        "words": null,
+        "asConverted": null
+      },
+      {
+        "ratio": "1",
+        "price": "10",
+        "numerator": "10",
+        "stated": false,
+        "reason": null,
+        "missing": [],
+        "words": "1:1",
+        "asConverted": null
+      },
+      {
+        "priceAfter": "9.2",
+        "ratio": "1.0869565217",
+        "adjusted": true,
+        "countedBefore": "2000000",
+        "reason": null,
+        "missing": [],
+        "words": "1.0870:1"
+      },
+      {
+        "priceAfter": "9.0909090909",
+        "ratio": "1.1",
+        "adjusted": true,
+        "countedBefore": "1700000",
+        "reason": null,
+        "missing": [],
+        "words": "1.1000:1"
+      },
+      {
+        "priceAfter": "9.0909",
+        "ratio": "1.1000011",
+        "adjusted": true,
+        "countedBefore": "1700000",
+        "reason": null,
+        "missing": [],
+        "words": "1.1000:1"
+      },
+      {
+        "priceAfter": "6",
+        "ratio": "1.6666666667",
+        "adjusted": true,
+        "countedBefore": null,
+        "reason": null,
+        "missing": [],
+        "words": "1.6667:1"
+      },
+      {
+        "priceAfter": "10",
+        "ratio": "1",
+        "adjusted": false,
+        "countedBefore": null,
+        "reason": null,
+        "missing": [],
+        "words": "1:1"
+      },
+      {
+        "priceAfter": "10",
+        "ratio": "1",
+        "adjusted": false,
+        "countedBefore": null,
+        "reason": null,
+        "missing": [],
+        "words": "1:1"
+      },
+      {
+        "priceAfter": "10",
+        "ratio": "1",
+        "adjusted": false,
+        "countedBefore": null,
+        "reason": null,
+        "missing": [],
+        "words": "1:1"
+      },
+      {
+        "priceAfter": "10",
+        "ratio": "1",
+        "adjusted": false,
+        "countedBefore": null,
+        "reason": null,
+        "missing": [],
+        "words": "1:1"
+      },
+      {
+        "priceAfter": "10",
+        "ratio": "1",
+        "adjusted": false,
+        "countedBefore": null,
+        "reason": null,
+        "missing": [],
+        "words": "1:1"
+      },
+      {
+        "priceAfter": "7.5",
+        "ratio": "2",
+        "adjusted": true,
+        "countedBefore": null,
+        "reason": null,
+        "missing": [],
+        "words": "2:1"
+      },
+      {
+        "priceAfter": "9.8444",
+        "ratio": "1.0158059404",
+        "adjusted": true,
+        "countedBefore": "2110000",
+        "reason": null,
+        "missing": [],
+        "words": "1.0158:1"
+      },
+      {
+        "priceAfter": "9.8542",
+        "ratio": "1.0147957216",
+        "adjusted": true,
+        "countedBefore": "2260000",
+        "reason": null,
+        "missing": [],
+        "words": "1.0148:1"
+      },
+      {
+        "priceAfter": "9.8444444444",
+        "ratio": "1.0158013544",
+        "adjusted": true,
+        "countedBefore": "2110000",
+        "reason": null,
+        "missing": [],
+        "words": "1.0158:1"
+      },
+      {
+        "priceAfter": "9.8444444444",
+        "ratio": "1.0158013544",
+        "adjusted": true,
+        "countedBefore": "2110000",
+        "reason": null,
+        "missing": [],
+        "words": "1.0158:1"
+      },
+      {
+        "priceAfter": "10",
+        "ratio": "1",
+        "adjusted": false,
+        "countedBefore": "2110000",
+        "reason": null,
+        "missing": [],
+        "words": "1:1"
+      },
+      {
+        "priceAfter": "9.2156862745",
+        "ratio": "1.085106383",
+        "adjusted": true,
+        "countedBefore": "2050000",
+        "reason": null,
+        "missing": [],
+        "words": "1.0851:1"
+      },
+      {
+        "priceAfter": "8.8235294118",
+        "ratio": "1.1333333333",
+        "adjusted": true,
+        "countedBefore": "1200000",
+        "reason": null,
+        "missing": [],
+        "words": "1.1333:1"
+      },
+      {
+        "priceAfter": "10",
+        "ratio": "1",
+        "adjusted": false,
+        "countedBefore": null,
+        "reason": null,
+        "missing": [],
+        "words": "1:1"
+      },
+      {
+        "priceAfter": "8",
+        "ratio": "1.25",
+        "adjusted": true,
+        "countedBefore": "2000000",
+        "reason": null,
+        "missing": [],
+        "words": "1.2500:1"
+      },
+      {
+        "priceAfter": null,
+        "ratio": null,
+        "adjusted": null,
+        "countedBefore": null,
+        "reason": "instrument_not_modeled",
+        "missing": [],
+        "words": null
+      },
+      {
+        "priceAfter": null,
+        "ratio": null,
+        "adjusted": null,
+        "countedBefore": null,
+        "reason": "instrument_not_modeled",
+        "missing": [],
+        "words": null
+      },
+      {
+        "priceAfter": "9.2",
+        "ratio": "1.3043478261",
+        "adjusted": true,
+        "countedBefore": "2000000",
+        "reason": null,
+        "missing": [],
+        "words": "1.3043:1"
+      },
+      {
+        "priceAfter": null,
+        "ratio": null,
+        "adjusted": null,
+        "countedBefore": null,
+        "reason": "term_missing",
+        "missing": ["antiDilution"],
+        "words": null
+      },
+      {
+        "priceAfter": null,
+        "ratio": null,
+        "adjusted": null,
+        "countedBefore": null,
+        "reason": "term_missing",
+        "missing": ["conversionPrice"],
+        "words": null
+      },
+      {
+        "priceAfter": null,
+        "ratio": null,
+        "adjusted": null,
+        "countedBefore": null,
+        "reason": "term_missing",
+        "missing": ["conversionNumerator"],
+        "words": null
+      },
+      {
+        "priceAfter": null,
+        "ratio": null,
+        "adjusted": null,
+        "countedBefore": null,
+        "reason": "term_missing",
+        "missing": ["conversionPrice", "conversionNumerator", "antiDilution"],
+        "words": null
+      },
+      {
+        "priceAfter": null,
+        "ratio": null,
+        "adjusted": null,
+        "countedBefore": null,
+        "reason": "term_missing",
+        "missing": [
+          "antiDilutionCountsPreferred",
+          "antiDilutionCountsOptions",
+          "antiDilutionCountsPool",
+          "antiDilutionCountsWarrants"
+        ],
+        "words": null
+      },
+      {
+        "priceAfter": null,
+        "ratio": null,
+        "adjusted": null,
+        "countedBefore": null,
+        "reason": "term_missing",
+        "missing": [
+          "commonOutstanding",
+          "preferredAsConverted",
+          "optionsOutstanding",
+          "unissuedPool",
+          "warrantsOutstanding"
+        ],
+        "words": null
+      },
+      {
+        "priceAfter": "10",
+        "ratio": "1",
+        "adjusted": false,
+        "countedBefore": null,
+        "reason": null,
+        "missing": [],
+        "words": "1:1"
+      }
+    ],
+    "refused": [
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input"
+    ]
+  }
+}

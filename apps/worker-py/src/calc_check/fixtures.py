@@ -25,6 +25,7 @@ from calc_check import (
     pme,
     rollforward,
     rollup,
+    securities,
     units,
 )
 from calc_check import suggestion as sg
@@ -631,6 +632,32 @@ def _pacing_refusal(case: dict[str, Any]) -> str | None:
     return None
 
 
+def _securities(
+    answer: Callable[[dict[str, Any]], dict[str, Any]],
+) -> Callable[[dict[str, Any], dict[str, Any], str], None]:
+    """A golden file of docs/08 section 15: each case answered as it travels, to the letter."""
+
+    def refusal(case: dict[str, Any]) -> str | None:
+        try:
+            answer(case)
+        except securities.SecuritiesError as error:
+            return error.code
+        return None
+
+    def run(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+        assert set(exp) == {"results", "refused"}
+        assert len(inp["cases"]) == len(exp["results"])
+        # A file may name its records once; a case then states what differs from one of them.
+        records = inp.get("records", {})
+        for case, want in zip(inp["cases"], exp["results"], strict=True):
+            mine = answer(securities.stated(case, records))
+            _fail_on(uw.differences(mine, want, case["name"]))
+        refused = [refusal(securities.stated(case, records)) for case in inp["refused"]]
+        _fail_on(uw.differences(refused, exp["refused"], "refused"))
+
+    return run
+
+
 HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "xirr": _xirr,
     "xirr_and_unfunded": _xirr_and_unfunded,
@@ -649,6 +676,15 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "entry_bands": _bands,
     "deal_fit": _deal_fit,
     "pacing_and_exposure": _pacing_and_exposure,
+    "security_accrual_and_preference": _securities(securities.accrual_case),
+    "pik_share_dividend": _securities(securities.pik_case),
+    "conversion_and_anti_dilution": _securities(securities.conversion_case),
+    "shares_on_a_date": _securities(securities.shares_case),
+    "ownership": _securities(securities.ownership_case),
+    "waterfall": _securities(securities.waterfall_case),
+    "payoff_curve": _securities(securities.payoff_case),
+    "mark_and_tie_out": _securities(securities.mark_case),
+    "cost_per_share": _securities(securities.cost_case),
     "plan_tracking": _plan_tracking,
     "underwriting_comparison": _underwriting,
     "statement_mark": _statement_mark,

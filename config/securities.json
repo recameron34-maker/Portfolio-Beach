@@ -1,0 +1,13 @@
+{
+  "_note": "Securities and their rights (docs/08 section 15, decision 0035). The settings the rules read; every term of a security comes from the record, never from here. tieOut: the mark of a position is set against the waterfall at the sponsor's reported company value (rule 15.9), and the two tie when they differ by no more than the greater of tolerancePct of the mark (a decimal from 0 to 1: 0.01 = 1%) and toleranceUsd (dollars); a difference outside it is shown, never adjusted. payoffCurve: reach is how far past its last breakpoint the payoff curve's end point is drawn, as a part of that breakpoint (rule 15.8: 0.5 draws to one and a half times it); above zero. rollForward: toleranceShares is the most a count rolled forward from the table before may differ from the count a staged capitalization table states and still tie (rule 15.5), in shares at up to eight places; 0 means the counts agree to the share. An installation keeps its own values in the securities.json of its config folder.",
+  "tieOut": {
+    "tolerancePct": "0.01",
+    "toleranceUsd": "25000.00"
+  },
+  "payoffCurve": {
+    "reach": "0.5"
+  },
+  "rollForward": {
+    "toleranceShares": "0"
+  }
+}
