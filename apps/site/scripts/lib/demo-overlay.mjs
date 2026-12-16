@@ -57,6 +57,7 @@ html { scrollbar-width: none; }
 #pbd-ring.on { opacity: 1; }
 #pbd-title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 112px; text-align: center; background: var(--pb-deep); opacity: 1; transition: opacity 320ms ease; }
 #pbd-title.off { opacity: 0; }
+#pbd-title:not(.set) > p { visibility: hidden; }
 .pbd-marks { position: relative; flex: none; width: ${tile.width}px; height: ${tile.height}px; margin: 0 0 40px; border-radius: 4px; background: var(--pb-bg); }
 .pbd-marks > svg { position: absolute; opacity: 0; transform-origin: 50% 50%; }
 .pbd-marks > svg:first-child { left: ${stamp.left}px; top: ${stamp.top}px; }
@@ -129,8 +130,9 @@ html { scrollbar-width: none; }
   caption.append(captionText);
 
   root.append(style, ring, cursor, caption, title);
-  // The cover's motion starts once a frame of the card has been painted in its faces (the title's
-  // face loaded, or a second gone by), so the first frames of a recording show it whole.
+  // The card's words stay hidden until the title's face has loaded (or a second has gone by), so
+  // no frame shows them in a fallback face and the title never rewraps once a recording has
+  // begun. The cover's motion starts two frames after they show.
   const unquoted = (family) => family.trim().replace(/^["']|["']$/g, '');
   const faceLoaded = () => {
     const family = unquoted(globalThis.getComputedStyle(heading).fontFamily.split(',')[0] ?? '');
@@ -142,6 +144,7 @@ html { scrollbar-width: none; }
       globalThis.requestAnimationFrame(go);
       return;
     }
+    title.classList.add('set');
     globalThis.requestAnimationFrame(() =>
       globalThis.requestAnimationFrame(() => title.classList.add('go')),
     );
@@ -178,7 +181,8 @@ html { scrollbar-width: none; }
       ripple.className = 'pbd-ripple';
       ripple.style.left = `${pointer.x}px`;
       ripple.style.top = `${pointer.y}px`;
-      root.append(ripple);
+      // Under the title card: a click made while the card is up does not show through it.
+      root.insertBefore(ripple, title);
       // The ripple grows and fades by transition: its box is read once, so it starts from small.
       void ripple.offsetWidth;
       ripple.classList.add('out');

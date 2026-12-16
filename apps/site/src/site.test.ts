@@ -1403,6 +1403,15 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
       '#pbd-title.go .pbd-marks > svg:last-child { animation-delay: calc(var(--pb-dur-enter) + var(--pb-dur-slow)); }',
     );
     expect(overlay).not.toMatch(/infinite|iteration-count|alternate/);
+    // The words wait, hidden, for the title's face (or a second): no frame shows them in a
+    // fallback face, so the title never rewraps once a recording has begun. The motion starts
+    // two frames after they show. A click made while the card is up stays under it.
+    expect(overlay).toContain('#pbd-title:not(.set) > p { visibility: hidden; }');
+    expect(overlay).toMatch(
+      /title\.classList\.add\('set'\);\s*globalThis\.requestAnimationFrame\(\(\) =>\s*globalThis\.requestAnimationFrame\(\(\) => title\.classList\.add\('go'\)\),\s*\);/,
+    );
+    expect(overlay).toContain('root.insertBefore(ripple, title);');
+    expect(overlay).not.toContain('root.append(ripple)');
     // The tokens it is handed hold for the overlay alone, and they define every one it reads.
     expect(overlay).toContain("${options.tokens.replaceAll(':root{', '#pbd-root{')}");
     const handed = `${lightTokensCss()}\n${motionTokensCss()}`;
