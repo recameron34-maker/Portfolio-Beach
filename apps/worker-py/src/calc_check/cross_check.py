@@ -218,6 +218,13 @@ def check_case(case: dict[str, Any]) -> list[str]:
             problems.extend(uw.differences(answered, ts["allocations"][at], f"allocations[{at}]"))
         on_date = securities.waterfall_case(inp["onDate"])
         problems.extend(uw.differences(on_date, ts["onDate"], "onDate"))
+    elif kind == "payoff_and_mark":
+        for name in ("curve", "curveOnDate"):
+            problems.extend(uw.differences(securities.payoff_case(inp[name]), ts[name], name))
+        for at, implied in enumerate(inp["implied"]):
+            answered = securities.mark_case(implied)
+            problems.extend(uw.differences(answered, ts["implied"][at], f"implied[{at}]"))
+        problems.extend(uw.differences(securities.mark_case(inp["mark"]), ts["mark"], "mark"))
     else:
         problems.append(f"unknown kind {kind}")
     return problems

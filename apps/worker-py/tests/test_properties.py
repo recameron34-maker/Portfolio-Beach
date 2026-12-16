@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 from decimal import Decimal, localcontext
 from fractions import Fraction
+from itertools import pairwise
 from typing import Any, cast
 
 import pytest
@@ -2414,3 +2415,172 @@ def test_a_class_exactly_at_its_threshold_does_not_convert_and_nobody_is_paid_di
     above = _fall(classes, tie + Fraction(1, 100))
     assert rung["classId"] in above["converted"]
     assert above["price"] > threshold
+
+
+# ---- The payoff curve and the mark (docs/08 rules 15.8 and 15.9) ----
+
+_REACHES = st.sampled_from([Fraction(1, 2), Fraction(1, 10), Fraction(1), Fraction(5, 2)])
+_HALF = Fraction(1, 2)
+
+
+def _curve(classes: list[dict[str, Any]], reach: Fraction = _HALF) -> list[dict[str, Any]]:
+    answer = securities.payoff_curve({"classes": classes, "reach": reach})
+    assert answer["reason"] is None and answer["oursReason"] is None
+    points: list[dict[str, Any]] = answer["points"]
+    return points
+
+
+def _by_class(point: dict[str, Any]) -> dict[str, Fraction]:
+    return {row["classId"]: row["payout"] for row in point["classes"]}
+
+
+@settings(max_examples=200, deadline=None)
+@given(_waterfalls(), _REACHES)
+def test_a_payoff_curve_lists_each_breakpoint_once_and_gives_back_the_waterfall_at_each(
+    classes: list[dict[str, Any]], reach: Fraction
+) -> None:
+    points = _curve(classes, reach)
+    # The breakpoints, each listed once, strictly increase from zero.
+    values = [point["value"] for point in points]
+    assert values[0] == 0 and points[0]["changes"][0]["code"] == securities.START
+    assert all(low < high for low, high in pairwise(values))
+    # One point past the last, the reach beyond it; a last breakpoint of zero is listed once.
+    ends = [change["code"] for change in points[-1]["changes"]] == [securities.END]
+    knots = points[:-1] if ends else points
+    assert ends == (knots[-1]["value"] > 0)
+    if ends:
+        assert points[-1]["value"] == (1 + reach) * knots[-1]["value"]
+    # The reach moves the end point alone.
+    other = _curve(classes, Fraction(3))
+    assert (other[:-1] if ends else other) == knots
+    for point in points:
+        # Rule 15.7 at each V(P) gives back P, the conversions and every payout.
+        answer = _fall(classes, point["value"])
+        assert answer["price"] == point["price"]
+        assert _paid(answer) == _by_class(point)
+        assert answer["ourPayout"] == point["ourPayout"]
+        assert set(answer["converted"]) == {
+            row["classId"] for row in point["classes"] if row["converted"]
+        }
+        assert sum(_by_class(point).values()) == point["value"]
+    for low, high in pairwise(points):
+        # Our curve never falls, and no class is paid less at a later point.
+        assert high["ourPayout"] >= low["ourPayout"]
+        before = _by_class(low)
+        assert all(payout >= before[class_id] for class_id, payout in _by_class(high).items())
+
+
+@settings(max_examples=150, deadline=None)
+@given(_waterfalls(), _REACHES)
+def test_every_payout_is_linear_between_two_points_of_a_payoff_curve(
+    classes: list[dict[str, Any]], reach: Fraction
+) -> None:
+    points = _curve(classes, reach)
+    for low, high in pairwise(points):
+        # Exact at three points inside every segment.
+        for quarters in (1, 2, 3):
+            part = Fraction(quarters, 4)
+
+            def drawn(start: Fraction, end: Fraction, part: Fraction = part) -> Fraction:
+                return start + part * (end - start)
+
+            answer = _fall(classes, drawn(low["value"], high["value"]))
+            assert answer["price"] == drawn(low["price"], high["price"])
+            assert answer["ourPayout"] == drawn(low["ourPayout"], high["ourPayout"])
+            before, after = _by_class(low), _by_class(high)
+            assert _paid(answer) == {
+                class_id: drawn(before[class_id], after[class_id]) for class_id in before
+            }
+
+
+def _implied(classes: list[dict[str, Any]], mark: Fraction) -> dict[str, Any]:
+    return securities.implied_company_value({"classes": classes, "mark": mark})
+
+
+@st.composite
+def _marked(draw: st.DrawFn) -> tuple[list[dict[str, Any]], Fraction]:
+    """A stack with a mark, recorded to the cent as a Locked mark is: any amount, our payout at
+    a company value, or our payout at one of the curve's own points, where a level begins."""
+    classes = draw(_waterfalls())
+    mark = draw(
+        st.one_of(
+            st.integers(0, 4_000_000_000).map(lambda n: Fraction(n, 100)),
+            st.integers(0, 9_000_000_000).map(
+                lambda n: cast(Fraction, _fall(classes, Fraction(n, 100))["ourPayout"])
+            ),
+            st.sampled_from([point["ourPayout"] for point in _curve(classes)]),
+        )
+    )
+    return classes, sg.half_up(mark, 2)
+
+
+@settings(max_examples=200, deadline=None)
+@given(_marked(), st.integers(1, 999), st.integers(0, 500_000_000))
+def test_our_payout_at_the_implied_value_is_the_mark_and_the_value_never_falls_as_the_mark_rises(
+    stack: tuple[list[dict[str, Any]], Fraction], part: int, more: int
+) -> None:
+    classes, mark = stack
+    answer = _implied(classes, mark)
+    higher = _implied(classes, mark + Fraction(more, 100))
+    value = answer["impliedValue"]
+    if value is None:
+        # No company value pays it: our payout past every breakpoint stays below the mark, and
+        # a higher mark is above it too.
+        assert answer["reason"] == securities.MARK_ABOVE_PAYOFF
+        assert _fall(classes, Fraction(10**15))["ourPayout"] < mark
+        assert higher["impliedValue"] is None
+        return
+    assert answer["reason"] is None
+    paid = _fall(classes, value)["ourPayout"]
+    if answer["upperEnd"] is None and not answer["endless"]:
+        # One value: exact on its segment.
+        assert paid == mark
+    else:
+        # A level stretch: the level is the mark at the cent, from one end to the other.
+        assert sg.half_up(paid, 2) == mark
+        far = value + 10**15 if answer["endless"] else answer["upperEnd"]
+        assert far > value and _fall(classes, far)["ourPayout"] == paid
+    # The lowest such value: any value below it pays our holding less.
+    if value > 0:
+        assert _fall(classes, value * part / 1000)["ourPayout"] < paid
+    # The implied value never falls as the mark, recorded to the cent, rises.
+    if higher["impliedValue"] is not None:
+        assert higher["impliedValue"] >= value
+
+
+@settings(max_examples=150, deadline=None)
+@given(_waterfalls())
+def test_a_mark_that_is_the_cent_of_a_level_of_our_curve_is_read_on_a_level_stretch(
+    classes: list[dict[str, Any]],
+) -> None:
+    # The stack as drawn, and the same stack with our holding in one class with a claim alone, a
+    # seventh of the class: its whole claim is then a level of our curve that no cent holds.
+    alone = [
+        [
+            {**cls, "ours": cls["units"] / 7 if cls["classId"] == held["classId"] else Fraction(0)}
+            for cls in classes
+        ]
+        for held in classes
+        if held["role"] == securities.CLAIM
+    ]
+    for stack in [classes, *alone]:
+        for low, high in pairwise(_curve(stack)):
+            if high["ourPayout"] != low["ourPayout"]:
+                continue
+            level = low["ourPayout"]
+            answer = _implied(stack, sg.half_up(level, 2))
+            assert answer["reason"] is None
+            assert answer["upperEnd"] is not None or answer["endless"]
+            assert answer["impliedValue"] <= low["value"]
+            paid = _fall(stack, answer["impliedValue"])["ourPayout"]
+            assert sg.half_up(paid, 2) == sg.half_up(level, 2)
+    # A mark of zero is paid at a company value of zero, and a holding of nothing by any value.
+    assert _implied(classes, Fraction(0))["impliedValue"] == 0
+    none = [{**cls, "ours": Fraction(0)} for cls in classes]
+    assert _implied(none, Fraction(0)) == {
+        "impliedValue": Fraction(0),
+        "upperEnd": None,
+        "endless": True,
+        "reason": None,
+    }
+    assert _implied(none, Fraction(1, 100))["reason"] == securities.MARK_ABOVE_PAYOFF

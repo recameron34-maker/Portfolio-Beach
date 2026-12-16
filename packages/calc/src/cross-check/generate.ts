@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { CALC_VERSION } from '../version.js';
-import { D, toDecimalString } from '../decimal.js';
+import { D, toCents, toDecimalString } from '../decimal.js';
 import type { Decimal } from '../decimal.js';
 import {
   addDays,
@@ -91,7 +91,14 @@ import type {
   PikShareInput,
   SecurityEvent,
 } from '../securities.js';
-import { allocateWaterfall, waterfallOnDate } from '../waterfall.js';
+import {
+  allocateWaterfall,
+  impliedCompanyValue,
+  markOnDate,
+  payoffCurve,
+  payoffCurveOnDate,
+  waterfallOnDate,
+} from '../waterfall.js';
 import type { WaterfallClass, WaterfallStackInput, WaterfallTerms } from '../waterfall.js';
 import type { PerformanceScope, RecallablesBasis } from '../terms.js';
 import type { CashFlow, FlowKind, IndexPoint } from '../index.js';
@@ -1681,6 +1688,8 @@ function run(seed: number, perKind: number): Case[] {
     saleRepaymentMultiple: null,
     rights: [],
   });
+  const stacks: WaterfallClass[][] = [];
+  const records: WaterfallStackInput[] = [];
   for (let i = 0; i < perKind; i++) {
     const prepared: WaterfallClass[] = [];
     const claims = int(0, 5);
@@ -1916,6 +1925,8 @@ function run(seed: number, perKind: number): Case[] {
       '0',
     ];
     const onDate = values.map((value) => waterfallOnDate({ ...record, value }));
+    stacks.push(prepared);
+    records.push(record);
     if (clean) {
       // The generator's own arithmetic and the rule's agree on where the tie is.
       const [at, over] = onDate;
@@ -1933,6 +1944,85 @@ function run(seed: number, perKind: number): Case[] {
           figuresAsTheyTravel(allocateWaterfall(allocation)),
         ),
         onDate: onDate.map((answer) => figuresAsTheyTravel(answer)),
+      },
+    });
+  }
+
+  // The payoff curve and the mark (docs/08 rules 15.8 and 15.9), last again, on the stacks and the
+  // records of the waterfall above. Each stack's curve at a reach, and the company value implied
+  // by the cent of our payout somewhere along it, by the cent of every level of our curve and a
+  // cent above it, by an amount drawn and by nothing; now and then we hold only the claims that
+  // never share, so our curve ends level and a cent above that level is above the payoff. Each
+  // record's curve, and its mark set against a reported company value at a tolerance: now and then
+  // no mark is locked, or a reported figure is not on record.
+  for (let i = 0; i < perKind; i++) {
+    const drawn = stacks[i];
+    const record = records[i];
+    if (drawn === undefined || record === undefined) {
+      throw new Error('the payoff curve has no stack of the waterfall to read');
+    }
+    const stack =
+      rnd() < 0.3
+        ? drawn.map((cls) =>
+            cls.role === 'claim' && cls.ratio === null ? cls : { ...cls, ours: '0' },
+          )
+        : drawn;
+    const reach = pick(['0.5', '0.25', '1', '2.5']);
+    /** A value to the cent somewhere from nothing to a point past the end of a curve. */
+    const somewhere = (end: Decimal | undefined, upTo: number): string =>
+      (end ?? D('0')).times(int(0, upTo)).div(1000).toFixed(2);
+    const cent = (paid: Decimal): string => toCents(paid).toFixed(2);
+
+    const curve = payoffCurve({ classes: stack, reach });
+    const along = allocateWaterfall({
+      value: somewhere(curve.points.at(-1)?.value, 1000),
+      classes: stack,
+    }).ourPayout;
+    const levels = curve.points.flatMap((point, at) => {
+      const next = curve.points[at + 1]?.ourPayout;
+      return point.ourPayout !== null && next?.eq(point.ourPayout) === true
+        ? [cent(point.ourPayout), cent(point.ourPayout.plus('0.01'))]
+        : [];
+    });
+    const marks = [
+      ...new Set([...(along === null ? [] : [cent(along)]), ...levels]),
+      amount(0, 9_000_000),
+      '0',
+    ];
+
+    const onDate = payoffCurveOnDate({ ...record, reach });
+    const far = onDate.points.at(-1)?.value;
+    const held = waterfallOnDate({ ...record, value: somewhere(far, 1000) }).ourPayout;
+    const netDebt = rnd() < 0.1 ? null : D(amount(0, 80_000_000)).minus('20000000').toFixed(2);
+    const marked = {
+      mark: rnd() < 0.1 ? null : held === null || rnd() < 0.2 ? amount(0, 9_000_000) : cent(held),
+      ev:
+        rnd() < 0.1
+          ? null
+          : D(somewhere(far, 1500))
+              .plus(netDebt ?? '0')
+              .toFixed(2),
+      netDebt,
+      tolerancePct: pick(['0.01', '0.05', '0']),
+      toleranceUsd: pick(['25000.00', '100.00', '0']),
+    };
+    cases.push({
+      id: id++,
+      kind: 'payoff_and_mark',
+      tolerance: '0',
+      input: {
+        curve: { rule: 'prepared', classes: stack, reach },
+        implied: marks.map((mark) => ({ rule: 'implied', classes: stack, mark })),
+        curveOnDate: { rule: 'curve', ...record, reach },
+        mark: { rule: 'mark', ...record, ...marked },
+      },
+      result: {
+        curve: figuresAsTheyTravel(curve),
+        implied: marks.map((mark) =>
+          figuresAsTheyTravel(impliedCompanyValue({ classes: stack, mark })),
+        ),
+        curveOnDate: figuresAsTheyTravel(onDate),
+        mark: figuresAsTheyTravel(markOnDate({ ...record, ...marked })),
       },
     });
   }
