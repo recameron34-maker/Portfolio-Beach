@@ -7,10 +7,14 @@ import {
   FIT_MEASURES,
   accountChecks,
   allInCoupon,
+  antiDilutionAdjustment,
+  asConvertedShares,
   bandIndexOf,
   capitalizePik,
   cashOnCash,
   commitmentAccount,
+  conversionRatio,
+  conversionRatioWords,
   currentYield,
   dealFit,
   directAlpha,
@@ -22,6 +26,7 @@ import {
   entryStake,
   evToEbitda,
   exposureAgainstRanges,
+  figuresAsTheyTravel,
   gainByDriver,
   hasFlowBetween,
   heldMultipleMark,
@@ -42,6 +47,7 @@ import {
   netValueChange,
   pacingByVintage,
   parRollForward,
+  pikShareDividend,
   planHeadline,
   planMetrics,
   previousQuarterEnd,
@@ -49,6 +55,8 @@ import {
   reportedBesideOurs,
   reportedChange,
   sameQuarterPriorYear,
+  securityAccrual,
+  securityPreference,
   sinceEntryMeasures,
   sourceCrossCheck,
   statementMark,
@@ -70,8 +78,11 @@ import {
 } from './index.js';
 import type {
   AccountRecord,
+  AccrualTerms,
+  AntiDilutionInput,
   BridgePoint,
   CashFlow,
+  ConversionTerms,
   Decimal,
   DistributionPart,
   ExposureLineInput,
@@ -87,11 +98,14 @@ import type {
   PacingInput,
   PaymentFrequency,
   PeriodRow,
+  PikShareInput,
   PlanFigures,
+  PreferenceTerms,
   ReportedFigure,
   ReportedReturns,
   ReportedTolerance,
   RollupPosition,
+  SecurityEvent,
   StakeMarkInput,
   StatementLines,
   TieTolerances,
@@ -132,6 +146,70 @@ function expectClose(actual: Decimal | null, expected: unknown, tolerance: strin
 }
 
 const flowsOf = (v: unknown): CashFlow[] => v as CashFlow[];
+
+/** The codes a rule refuses a list of cases with; null for a case it answered. */
+function refusals<T>(cases: readonly T[], run: (c: T) => unknown): (string | null)[] {
+  return cases.map((c) => {
+    try {
+      run(c);
+    } catch (error) {
+      if (error instanceof CalcError) return error.code;
+      throw error;
+    }
+    return null;
+  });
+}
+
+/*
+ * The terms a version of a class can record, by the rule that reads them (docs/08 section 15). A
+ * fixture states the terms a case records and no others, so a term it does not state is not
+ * recorded (null), and a key no rule knows is a mistake in the fixture, never a silent null.
+ */
+const DIVIDEND_TERM_KEYS = [
+  'dividendRate',
+  'dividendForm',
+  'dividendElectionDefault',
+  'dividendCumulative',
+  'compounding',
+  'dayCount',
+  'accrualStartDate',
+  'firstCompoundingDate',
+] as const;
+const CLASS_BASE_KEYS = ['originalIssuePrice', 'preferenceBase', 'preferenceStatedAmount'] as const;
+const ACCRUAL_KEYS = ['base', ...DIVIDEND_TERM_KEYS] as const;
+const PREFERENCE_KEYS = [
+  ...CLASS_BASE_KEYS,
+  'preferenceMultiple',
+  'accruedInPreference',
+  'minimumMultiple',
+  'minimumReturnRate',
+  ...DIVIDEND_TERM_KEYS,
+] as const;
+const CONVERSION_KEYS = [
+  ...CLASS_BASE_KEYS,
+  ...DIVIDEND_TERM_KEYS,
+  'conversionPrice',
+  'conversionRatioStated',
+  'conversionNumerator',
+  'accruedOnConversion',
+] as const;
+
+type StatedVersion = { effectiveFrom: string } & Record<string, unknown>;
+
+function recorded<T>(version: StatedVersion, keys: readonly string[]): T {
+  const unknown = Object.keys(version).filter((k) => k !== 'effectiveFrom' && !keys.includes(k));
+  if (unknown.length > 0) throw new Error(`a fixture states an unknown term: ${unknown.join()}`);
+  // The fixture is the record: its codes and figures are what a version would hold.
+  return { ...Object.fromEntries(keys.map((k) => [k, null])), ...version } as T;
+}
+
+interface SecuritiesCase {
+  name: string;
+  rule: string;
+  asOf: string;
+  versions: StatedVersion[];
+  events: SecurityEvent[];
+}
 
 describe('golden fixtures', () => {
   it('has at least the 16 cases docs/08 requires', () => {
@@ -937,6 +1015,100 @@ describe('golden fixtures', () => {
             return null;
           });
           expect(codes).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'security_accrual_and_preference': {
+          const input = fx.input as { cases: SecuritiesCase[]; refused: SecuritiesCase[] };
+          const run = (c: SecuritiesCase): unknown =>
+            figuresAsTheyTravel(
+              c.rule === 'accrual'
+                ? securityAccrual({
+                    asOf: c.asOf,
+                    versions: c.versions.map((v) => recorded<AccrualTerms>(v, ACCRUAL_KEYS)),
+                    events: c.events,
+                  })
+                : securityPreference({
+                    asOf: c.asOf,
+                    versions: c.versions.map((v) => recorded<PreferenceTerms>(v, PREFERENCE_KEYS)),
+                    events: c.events,
+                  }),
+            );
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          // Each answer as it travels: the golden strings, to the letter.
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'pik_share_dividend': {
+          type PikCase = PikShareInput & { name: string; repeat?: number };
+          const input = fx.input as { cases: PikCase[]; refused: PikCase[] };
+          const run = ({ name: _name, repeat, ...terms }: PikCase): unknown => {
+            if (repeat === undefined) return figuresAsTheyTravel(pikShareDividend(terms));
+            // A holding paid in shares period after period: each period is paid on the holding
+            // the one before left, kept exact.
+            let held = D(terms.held);
+            let cashInLieu = D('0');
+            const issued: Decimal[] = [];
+            for (let period = 0; period < repeat; period += 1) {
+              const answer = pikShareDividend({ ...terms, held });
+              if (answer.issued === null || answer.cashInLieu === null) {
+                throw new Error(`fixture ${fx.id} repeats a case that has no answer`);
+              }
+              issued.push(answer.issued);
+              cashInLieu = cashInLieu.plus(answer.cashInLieu);
+              held = held.plus(answer.issued);
+            }
+            return figuresAsTheyTravel({ issued, held, cashInLieu });
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'conversion_and_anti_dilution': {
+          type ConversionCase = SecuritiesCase & {
+            rule: 'conversion';
+            targetSecurityType: string | null;
+            shares: string | null;
+          };
+          type AntiDilutionCase = AntiDilutionInput & { name: string; rule: 'anti_dilution' };
+          type Case = ConversionCase | AntiDilutionCase;
+          const input = fx.input as { cases: Case[]; refused: Case[] };
+          const run = (c: Case): unknown => {
+            if (c.rule === 'conversion') {
+              const answer = conversionRatio({
+                asOf: c.asOf,
+                versions: c.versions.map((v) => recorded<ConversionTerms>(v, CONVERSION_KEYS)),
+                events: c.events,
+                targetSecurityType: c.targetSecurityType,
+              });
+              const { ratio } = answer;
+              return figuresAsTheyTravel({
+                ...answer,
+                words: ratio === null ? null : conversionRatioWords(ratio),
+                asConverted:
+                  ratio === null || c.shares === null ? null : asConvertedShares(c.shares, ratio),
+              });
+            }
+            const { name: _name, rule: _rule, ...terms } = c;
+            const answer = antiDilutionAdjustment(terms);
+            return figuresAsTheyTravel({
+              ...answer,
+              words: answer.ratio === null ? null : conversionRatioWords(answer.ratio),
+            });
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
           break;
         }
         case 'takahashi_alexander': {

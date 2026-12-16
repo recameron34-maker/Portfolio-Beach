@@ -277,3 +277,161 @@ export const RETURNED_CAPITAL_ANSWER = 'agrees_net_of_returned_capital';
  */
 export const REPORTED_CHANGE_REASONS = ['series_break', 'no_prior_quarter'] as const;
 export type ReportedChangeReason = (typeof REPORTED_CHANGE_REASONS)[number];
+
+/*
+ * The names the securities rules share with the API contract (docs/08 section 15, decision 0035).
+ * A code is a taxonomy code with its domain (docs/03): the rules read what the record holds.
+ */
+
+/** How a class's dividend is paid; an election leaves the form of each period to its holder. */
+export const DIVIDEND_FORMS = [
+  'dividend_form.cash',
+  'dividend_form.pik_accrete',
+  'dividend_form.pik_shares',
+  'dividend_form.election',
+] as const;
+export type DividendForm = (typeof DIVIDEND_FORMS)[number];
+/** The forms a period can be paid in: what an election chooses among, and what its default is. */
+export type PaidDividendForm = Exclude<DividendForm, 'dividend_form.election'>;
+
+export const COMPOUNDING_CODES = [
+  'compounding.none',
+  'compounding.monthly',
+  'compounding.quarterly',
+  'compounding.semiannual',
+  'compounding.annual',
+] as const;
+export type Compounding = (typeof COMPOUNDING_CODES)[number];
+
+export const DAY_COUNTS = [
+  'day_count.actual_365',
+  'day_count.actual_360',
+  'day_count.thirty_360',
+] as const;
+export type DayCount = (typeof DAY_COUNTS)[number];
+
+/** What a preference multiple is applied to. */
+export const PREFERENCE_BASES = [
+  'preference_base.issue_price',
+  'preference_base.issue_price_and_accrued',
+  'preference_base.stated_amount',
+] as const;
+export type PreferenceBase = (typeof PREFERENCE_BASES)[number];
+
+/** What a class does with a fraction of a share. */
+export const FRACTIONAL_RULES = [
+  'fractional_rule.round_down_cash',
+  'fractional_rule.round_half_up',
+  'fractional_rule.keep_fractions',
+] as const;
+export type FractionalRule = (typeof FRACTIONAL_RULES)[number];
+
+export const ANTI_DILUTION_TYPES = [
+  'anti_dilution.none',
+  'anti_dilution.full_ratchet',
+  'anti_dilution.weighted_average',
+] as const;
+export type AntiDilutionType = (typeof ANTI_DILUTION_TYPES)[number];
+
+/** What happens to accrued dividends when a class converts. */
+export const ACCRUED_ON_CONVERSION = [
+  'accrued_on_conversion.forfeited',
+  'accrued_on_conversion.converts',
+  'accrued_on_conversion.paid',
+] as const;
+export type AccruedOnConversion = (typeof ACCRUED_ON_CONVERSION)[number];
+
+/** What a conversion price divides. */
+export const CONVERSION_NUMERATORS = [
+  'conversion_numerator.issue_price',
+  'conversion_numerator.stated_amount',
+] as const;
+export type ConversionNumerator = (typeof CONVERSION_NUMERATORS)[number];
+
+/** Every change of a count or a term between two capitalization tables. */
+export const CAPITAL_EVENT_KINDS = [
+  'capital_event_kind.issuance',
+  'capital_event_kind.pik_shares',
+  'capital_event_kind.dividend_declared',
+  'capital_event_kind.dividend_paid',
+  'capital_event_kind.conversion',
+  'capital_event_kind.split',
+  'capital_event_kind.anti_dilution_adjustment',
+  'capital_event_kind.redemption',
+  'capital_event_kind.repurchase',
+  'capital_event_kind.cancellation',
+  'capital_event_kind.transfer',
+  'capital_event_kind.option_grant',
+  'capital_event_kind.option_exercise',
+  'capital_event_kind.option_expiry',
+  'capital_event_kind.option_forfeiture',
+  'capital_event_kind.pool_change',
+  'capital_event_kind.dividend_election',
+  'capital_event_kind.unexplained_difference',
+] as const;
+export type CapitalEventKind = (typeof CAPITAL_EVENT_KINDS)[number];
+
+/** The class every stack ends in, and the only one a conversion ratio is worked out into. */
+export const RESIDUAL_SECURITY_TYPE = 'security_type.common';
+
+/**
+ * The terms a securities rule can name as missing, in the order an answer lists them. A name is
+ * the record's column in camel case; `terms` is a class with no version in effect on the date,
+ * `base` the base a caller states, and `firstIssue` a class's earliest issuance event.
+ */
+export const SECURITIES_TERMS = [
+  'terms',
+  'base',
+  'preferenceBase',
+  'originalIssuePrice',
+  'preferenceStatedAmount',
+  'dividendRate',
+  'dividendForm',
+  'compounding',
+  'dayCount',
+  'accrualStartDate',
+  'firstCompoundingDate',
+  'dividendCumulative',
+  'dividendElectionDefault',
+  'dividendPerShare',
+  'election',
+  'preferenceMultiple',
+  'accruedInPreference',
+  'firstIssue',
+  'pikIssuePrice',
+  'fractionalShareRule',
+  'fractionalPlaces',
+  'conversionPrice',
+  'conversionRatioStated',
+  'conversionNumerator',
+  'underlyingClassId',
+  'accruedOnConversion',
+  'newConversionPrice',
+  'antiDilution',
+  'antiDilutionCountsPreferred',
+  'antiDilutionCountsOptions',
+  'antiDilutionCountsPool',
+  'antiDilutionCountsWarrants',
+  'commonOutstanding',
+  'preferredAsConverted',
+  'optionsOutstanding',
+  'unissuedPool',
+  'warrantsOutstanding',
+] as const;
+export type SecuritiesTerm = (typeof SECURITIES_TERMS)[number];
+
+/**
+ * Why a figure of rules 15.1 to 15.4 is not calculable, in the order each rule decides: a term
+ * the record does not hold (the answer names it), an instrument the rule does not model, or a
+ * minimum on a class that has paid cash dividends (15.1's preference only).
+ */
+export const SECURITIES_TERM_REASONS = [
+  'term_missing',
+  'instrument_not_modeled',
+  'minimum_after_cash',
+] as const;
+export type PreferenceReason = (typeof SECURITIES_TERM_REASONS)[number];
+export type AccrualReason = Exclude<PreferenceReason, 'minimum_after_cash'>;
+export type PikShareReason = Extract<PreferenceReason, 'term_missing'>;
+export type ConversionReason = AccrualReason;
+export type AntiDilutionReason = AccrualReason;

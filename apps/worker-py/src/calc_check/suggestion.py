@@ -35,7 +35,7 @@ class SuggestionError(ValueError):
         self.code = code
 
 
-def _half_up(value: Fraction, places: int) -> Fraction:
+def half_up(value: Fraction, places: int) -> Fraction:
     """Rounded to a number of places, a tie going away from zero, with whole numbers only."""
     scale = 10**places
     size = abs(value) * scale
@@ -44,14 +44,14 @@ def _half_up(value: Fraction, places: int) -> Fraction:
 
 
 def cents(value: Fraction) -> Fraction:
-    return _half_up(value, 2)
+    return half_up(value, 2)
 
 
 def travels(value: Fraction | None) -> Decimal | None:
     """A figure at the ten places it travels with; nothing stays nothing, and zero has no sign."""
     if value is None:
         return None
-    held = _half_up(value, 10)
+    held = half_up(value, 10)
     # Built from its digits, so a figure of any size is exact whatever the decimal context.
     tenths = held.numerator * (10**10 // held.denominator)
     digits = tuple(int(digit) for digit in str(abs(tenths)))
@@ -59,7 +59,7 @@ def travels(value: Fraction | None) -> Decimal | None:
 
 
 def _held(value: Fraction) -> Fraction:
-    return _half_up(value, 10)
+    return half_up(value, 10)
 
 
 def _opt(raw: str | None) -> Fraction | None:
