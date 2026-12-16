@@ -100,17 +100,22 @@ a:hover {
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
+/* The titles are set in the display face (decision 0036): its one weight, lining figures (its own
+   are old-style, where a 1 reads as a capital I) and its letters drawn a little closer. Each is
+   about a fifth larger than the sans was in its place, because the face's lower-case letters are
+   smaller at the same size. Everything else on the page stays in the sans. */
 h1,
 h2 {
   font-family: var(--pb-font-display);
   font-weight: 600;
-  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
   text-wrap: balance;
 }
 h2 {
-  font-size: clamp(28px, 3.6vw, 44px);
-  line-height: 1.1;
+  font-size: clamp(34px, 4.3vw, 54px);
+  line-height: 1.04;
 }
 p {
   text-wrap: pretty;
@@ -248,9 +253,10 @@ p {
 .subhead {
   font-family: var(--pb-font-display);
   font-weight: 600;
-  font-size: clamp(20px, 2vw, 24px);
+  font-variant-numeric: lining-nums;
+  font-size: clamp(24px, 2.4vw, 29px);
   line-height: 1.2;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
 }
 .ticks {
@@ -367,12 +373,16 @@ figcaption {
   gap: 24px;
   height: 100%;
 }
+/* The name is set in the display face, as in the tool: no letter spacing on a name. */
 .wordmark {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 16px;
+  font-family: var(--pb-font-display);
+  font-size: 21px;
   font-weight: 600;
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0;
   line-height: 1;
   color: var(--pb-text);
   text-decoration: none;
@@ -488,8 +498,8 @@ figcaption {
   border-left: 1px solid var(--pb-border-strong);
 }
 .hero h1 {
-  font-size: clamp(40px, 6.2vw, 76px);
-  line-height: 1.04;
+  font-size: clamp(48px, 7.4vw, 92px);
+  line-height: 1;
 }
 /* About sixty characters a line, the lines of even length. */
 .hero-lead {
@@ -715,9 +725,10 @@ figcaption {
   margin-bottom: 12px;
   font-family: var(--pb-font-display);
   font-weight: 600;
-  font-size: clamp(22px, 2.2vw, 28px);
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  font-variant-numeric: lining-nums;
+  font-size: clamp(26px, 2.6vw, 33px);
+  line-height: 1.12;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
   text-wrap: balance;
 }
@@ -872,13 +883,14 @@ figcaption {
 .video h3 {
   font-family: var(--pb-font-display);
   font-weight: 600;
-  font-size: clamp(20px, 1.9vw, 24px);
+  font-variant-numeric: lining-nums;
+  font-size: clamp(24px, 2.3vw, 29px);
   line-height: 1.2;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
 }
 .video-featured h3 {
-  font-size: clamp(22px, 2.2vw, 28px);
+  font-size: clamp(26px, 2.6vw, 33px);
 }
 .video-text > p:not(.meta) {
   color: var(--pb-muted);
@@ -946,9 +958,10 @@ figcaption {
 .brochure h3 {
   font-family: var(--pb-font-display);
   font-weight: 600;
-  font-size: clamp(20px, 1.9vw, 24px);
+  font-variant-numeric: lining-nums;
+  font-size: clamp(24px, 2.3vw, 29px);
   line-height: 1.2;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
 }
 .brochure-text > p:not(.meta) {

@@ -5,10 +5,11 @@
  * icon travels inside it too, as the data URI the web app's own icon link holds: without one the
  * browser asks for /favicon.ico, which is not there, and the host answers that with this page again.
  *
- * Its type is the product's own (decision 0026). A font file at an address would be one more
- * thing a host must serve from the right place, so the two weights the page uses travel inside
- * it, as data: the regular and the semibold Latin files of the web app (apps/web/src/app/fonts,
- * declared for the tool and the site in apps/web/src/app/fonts.css), about 43 KB before encoding.
+ * Its type is the product's own (decisions 0026 and 0036). A font file at an address would be one
+ * more thing a host must serve from the right place, so the three faces the page uses travel
+ * inside it, as data: the regular and the semibold Latin files of the sans and the Latin file of
+ * the display face, from the web app (apps/web/src/app/fonts, declared for the tool and the site
+ * in apps/web/src/app/fonts.css), about 66 KB before encoding.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -22,23 +23,27 @@ const here = dirname(fileURLToPath(import.meta.url));
 const REPO = join(here, '..', '..', '..', '..');
 const FONTS = join(REPO, 'apps', 'web', 'src', 'app', 'fonts');
 
-/** The first family of the brand's UI stack (config/brand.json): the one the bundled files are. */
-function uiFamily(): string {
+/** The first family of each of the brand's two stacks (config/brand.json): the bundled ones. */
+function families(): { ui: string; display: string } {
   const brand = JSON.parse(readFileSync(join(REPO, 'config', 'brand.json'), 'utf8')) as {
-    fonts: { ui: string[] };
+    fonts: { ui: string[]; display: string[] };
   };
-  return brand.fonts.ui[0] ?? 'sans-serif';
+  return { ui: brand.fonts.ui[0] ?? 'sans-serif', display: brand.fonts.display[0] ?? 'serif' };
 }
 
-/** The two weights the page sets (text, and the heading, the name and the button), as data. */
+/**
+ * The faces the page sets, as data: the sans for its text (400) and its button (600), and the
+ * display face for the name and the heading (600, its one weight).
+ */
 function faces(): string {
-  const family = uiFamily();
+  const { ui, display } = families();
   return [
-    { weight: 400, file: 'IBMPlexSans-Regular-Latin1.woff2' },
-    { weight: 600, file: 'IBMPlexSans-SemiBold-Latin1.woff2' },
+    { family: ui, weight: 400, file: 'IBMPlexSans-Regular-Latin1.woff2' },
+    { family: ui, weight: 600, file: 'IBMPlexSans-SemiBold-Latin1.woff2' },
+    { family: display, weight: 600, file: 'CormorantGaramond-SemiBold-Latin.woff2' },
   ]
     .map(
-      ({ weight, file }) =>
+      ({ family, weight, file }) =>
         `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(data:font/woff2;base64,${readFileSync(join(FONTS, file)).toString('base64')}) format('woff2')}`,
     )
     .join('\n');
@@ -49,10 +54,10 @@ const CSS = `
 html{-webkit-text-size-adjust:100%}
 body{margin:0;min-height:100vh;min-height:100dvh;display:grid;grid-template-rows:1fr auto;background:var(--pb-bg);color:var(--pb-text);font-family:var(--pb-font-ui);font-size:16px;line-height:1.6}
 main{display:grid;place-items:center;padding:72px 16px 96px;text-align:center}
-p.wordmark{display:inline-flex;align-items:center;gap:8px;margin:0 auto 32px;max-width:none;font-size:16px;font-weight:600;line-height:1;color:var(--pb-text)}
+p.wordmark{display:inline-flex;align-items:center;gap:8px;margin:0 auto 32px;max-width:none;font-family:var(--pb-font-display);font-size:21px;font-weight:600;font-variant-numeric:lining-nums;letter-spacing:0;line-height:1;color:var(--pb-text)}
 .mark{display:block;flex:none}
 .wordmark>.mark{margin-inline:calc(24px / -8)}
-h1{margin:0 0 12px;font-weight:600;font-size:clamp(32px,6vw,48px);line-height:1.1;letter-spacing:-.02em;color:var(--pb-text);text-wrap:balance}
+h1{margin:0 0 12px;font-family:var(--pb-font-display);font-weight:600;font-variant-numeric:lining-nums;font-size:clamp(38px,7.2vw,58px);line-height:1.04;letter-spacing:-.005em;color:var(--pb-text);text-wrap:balance}
 p{margin:0 auto 24px;max-width:46ch;color:var(--pb-muted)}
 a.button{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:4px;background:var(--pb-primary);color:var(--pb-on-primary);font-weight:600;text-decoration:none}
 a.button:hover{background:var(--pb-primary-hover)}

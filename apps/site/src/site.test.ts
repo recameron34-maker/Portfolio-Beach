@@ -875,17 +875,24 @@ describe('the head of the landing page (src/render/head.ts)', () => {
     'assets/IBMPlexSans-Medium-Latin1-B2CuUu4P.woff2',
     'assets/IBMPlexSans-SemiBold-Latin1-C_hZ-yK.woff2',
     'assets/IBMPlexMono-Regular-Latin1-BsnL3gsb.woff2',
+    'assets/CormorantGaramond-SemiBold-Latin-Co1r35X9.woff2',
+    'assets/CormorantGaramond-SemiBold-LatinExt-DaBc-lu7.woff2',
   ];
 
-  it('preloads the regular and the semibold face the opening is set in, and no other', () => {
+  it('preloads the two faces the opening is set in, its text and its title, and no other', () => {
+    // The regular of the sans and the Latin file of the display face (decision 0036): the
+    // semibold of the sans, which only the buttons wear now, loads on its own, as does the
+    // display face's extended file, which the page's words do not reach.
     expect(openingFonts(built)).toEqual([
       'assets/IBMPlexSans-Regular-Latin1-BUjEsRx4.woff2',
-      'assets/IBMPlexSans-SemiBold-Latin1-C_hZ-yK.woff2',
+      'assets/CormorantGaramond-SemiBold-Latin-Co1r35X9.woff2',
     ]);
     const preloads = siteHead(openingFonts(built)).match(/<link rel="preload"[^>]*>/g) ?? [];
     expect(preloads).toHaveLength(2);
     for (const link of preloads) {
-      expect(link).toMatch(/ href="\.\/assets\/IBMPlexSans-[A-Za-z]+-Latin1-[\w-]+\.woff2"/);
+      expect(link).toMatch(
+        / href="\.\/assets\/(IBMPlexSans-Regular-Latin1|CormorantGaramond-SemiBold-Latin)-[\w-]+\.woff2"/,
+      );
       expect(link).toContain(' as="font" type="font/woff2"');
       // A font is fetched without credentials: a preload without crossorigin is not used, and the
       // face downloads twice.
@@ -894,9 +901,13 @@ describe('the head of the landing page (src/render/head.ts)', () => {
   });
 
   it('fails a build whose stylesheet no longer sets a face it preloads', () => {
-    expect(() => openingFonts(built.filter((file) => !file.includes('SemiBold')))).toThrow(
-      /IBMPlexSans-SemiBold-Latin1/,
+    expect(() => openingFonts(built.filter((file) => !file.includes('Cormorant')))).toThrow(
+      /CormorantGaramond-SemiBold-Latin/,
     );
+    // The extended file alone does not stand in for the Latin one.
+    expect(() =>
+      openingFonts(built.filter((file) => !file.includes('CormorantGaramond-SemiBold-Latin-'))),
+    ).toThrow(/CormorantGaramond-SemiBold-Latin/);
   });
 
   it('keeps the tab icon and colours the browser bar with the page background of each theme', () => {
@@ -1068,6 +1079,39 @@ describe('the look (decision 0026)', () => {
     }
   });
 
+  it('sets the display face on the titles and the name only, in one weight with lining figures', () => {
+    // Decision 0036: the face is for where the brand speaks, the name and the titles. A label, a
+    // paragraph, a figure, a table, a button and a card's own heading stay in the sans.
+    const display: Record<string, string> = {};
+    for (const [, selector, body] of SITE_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!(body ?? '').includes('--pb-font-display')) continue;
+      display[(selector ?? '').trim().replace(/\s+/g, ' ')] = body ?? '';
+    }
+    expect(Object.keys(display).sort()).toEqual(
+      ['.brochure h3', '.feature h3', '.subhead', '.video h3', '.wordmark', 'h1, h2'].sort(),
+    );
+    for (const [selector, body] of Object.entries(display)) {
+      expect(body, selector).toMatch(/font-family:\s*var\(--pb-font-display\);/);
+      // One weight; the face's own figures are old-style, where a 1 reads as a capital I.
+      expect(body, selector).toMatch(/font-weight:\s*600;/);
+      expect(body, selector).toMatch(/font-variant-numeric:\s*lining-nums;/);
+      // The titles draw their letters a little closer; the name not at all.
+      expect(body, selector).toMatch(
+        selector === '.wordmark' ? /letter-spacing:\s*0;/ : /letter-spacing:\s*-0\.005em;/,
+      );
+    }
+    // No other rule changes the weight of a title, so the one bundled weight is the only one asked.
+    expect(SITE_CSS).not.toMatch(/font-style\s*:\s*italic/);
+    // The page's text and everything that does not say otherwise is the sans.
+    expect(/\nbody\s*\{([^}]*)\}/.exec(SITE_CSS)?.[1] ?? '').toMatch(
+      /font-family:\s*var\(--pb-font-ui\);/,
+    );
+    // A stylesheet names no font: the faces are declared once, in the web app's fonts.css.
+    expect(SITE_CSS.replace(/@import[^;]+;/g, '')).not.toMatch(
+      /Cormorant|Georgia|IBM Plex|(?<![\w-])serif\b/,
+    );
+  });
+
   it('keeps no beach in its small marks: no shell for an icon, no accent dash for a list point', () => {
     // The scene and the waves went; the shell that marked the synthetic data went with them.
     // A role and a control now name no icon at all: each is a name and its text (issue 33).
@@ -1082,19 +1126,41 @@ describe('the look (decision 0026)', () => {
     expect(marker).not.toContain('--pb-accent');
   });
 
-  it('sets the 404 page in the product face, carried in the page itself', () => {
-    // The page is served at any address, so it can ask for no file: the two weights it uses
-    // travel inside it, and it still names no other file.
+  it('sets the 404 page in the product faces, carried in the page itself', () => {
+    // The page is served at any address, so it can ask for no file: the three faces it uses
+    // travel inside it (the sans for its text and its button, the display face for the name and
+    // the heading), and it still names no other file.
     const faces = [...lost.matchAll(/@font-face\{([^}]*)\}/g)].map((m) => m[1] ?? '');
-    expect(faces).toHaveLength(2);
-    expect(faces.map((face) => /font-weight:(\d+)/.exec(face)?.[1])).toEqual(['400', '600']);
-    const family = tokenSets().fonts.ui.split(',')[0]?.trim().replace(/"/g, '') ?? '';
-    for (const face of faces) {
-      expect(face).toContain(`font-family:'${family}'`);
+    const first = (stack: string): string => stack.split(',')[0]?.trim().replace(/"/g, '') ?? '';
+    const ui = first(tokenSets().fonts.ui);
+    const display = first(tokenSets().fonts.display);
+    expect(display).not.toBe(ui);
+    expect(
+      faces.map((face) => [
+        /font-family:'([^']+)'/.exec(face)?.[1],
+        /font-weight:(\d+)/.exec(face)?.[1],
+      ]),
+    ).toEqual([
+      [ui, '400'],
+      [ui, '600'],
+      [display, '600'],
+    ]);
+    for (const face of faces)
       expect(face).toMatch(
         /src:url\(data:font\/woff2;base64,[A-Za-z0-9+/=]{20000,}\) format\('woff2'\)/,
       );
+    // The name and the heading read the display stack, with lining figures; the body the sans.
+    const rule = (selector: string): string =>
+      new RegExp(`\\n${selector}\\{([^}]*)\\}`).exec(lost)?.[1] ?? '';
+    for (const selector of ['p\\.wordmark', 'h1']) {
+      expect(rule(selector), selector).toContain('font-family:var(--pb-font-display)');
+      expect(rule(selector), selector).toContain('font-weight:600');
+      expect(rule(selector), selector).toContain('font-variant-numeric:lining-nums');
     }
+    expect(rule('p\\.wordmark')).toContain('letter-spacing:0');
+    expect(rule('h1')).toContain('letter-spacing:-.005em');
+    expect(rule('body')).toContain('font-family:var(--pb-font-ui)');
+    expect(lost.match(/--pb-font-display/g)).toHaveLength(2);
     // No url() names a file: each carries its data, or points at the stamp's own mask, in the
     // page (#) or inside the tab icon's data (%23).
     expect(lost).not.toMatch(
