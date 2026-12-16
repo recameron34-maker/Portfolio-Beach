@@ -1,11 +1,18 @@
 import { alignedQuarterEnd } from '@pb/calc';
 
 /*
- * The Locked marks of the latest quarter, written once for the valuation board's count, the Data
- * health check of the API and the static preview (docs/08 section 2, "Which mark is a quarter's").
- * A version reports for the calendar quarter end it is dated within the tolerance of
- * (`alignedQuarterEnd`, `priorYearPeriodEndToleranceDays`), so a sponsor that closes its books a
- * few days off the quarter end counts in its quarter on every page.
+ * The Locked marks of the latest quarter, written once for the Data health check of the API and
+ * the static preview's count of it (docs/08 section 7, "Which mark is a quarter's"). A version
+ * reports for the calendar quarter end it is dated within the tolerance of (`alignedQuarterEnd`,
+ * `priorYearPeriodEndToleranceDays`), so a sponsor that closes its books a few days off the
+ * quarter end counts in its quarter on every page.
+ *
+ * The valuation board reads the same alignment by its own path and does not call this function:
+ * the API gives each row of the board the quarter its period end reports for
+ * (`alignedQuarterEnd`), and the page opens on the latest of them and counts it (`latestFirst`
+ * and `periodCounts` of the board). Two tests hold the two paths to one answer: the board's
+ * functions against this one on the same versions (apps/web, the board's tests), and the API's
+ * two answers for three readers of the seeded book (apps/api, the data pages' tests).
  */
 
 /** A valuation version as the count reads it: its period end (YYYY-MM-DD) and its state. */
