@@ -1,3 +1,4 @@
+import { disclosureUnapprovableFrom } from '@pb/workflows';
 import { describe, expect, it } from 'vitest';
 import { DISCLOSURE_REFUSALS, disclosureLibrary, disclosureVersion } from '@pb/contracts';
 import type { DisclosureLibrary, DisclosureVersion } from '@pb/contracts';
@@ -243,6 +244,24 @@ describe('the disclosure library in the preview', () => {
     expect(s.state.audit).toEqual([]);
   });
 
+  it('refuses a Draft no approval could ever put in effect, as the API does (review finding 12)', async () => {
+    const s = session();
+    const v1 = await reference(s, 'no_mark');
+    const refused = await write(s, RELATIONS.externalId, {
+      code: 'no_mark',
+      text: 'Not calculable: no locked mark at the quarter end.',
+      effectiveFrom: v1.effectiveFrom,
+    });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: disclosureUnapprovableFrom(v1.effectiveFrom, [v1]),
+    });
+    expect((await versionsOf(s, RELATIONS.externalId, 'no_mark')).map((v) => v.version)).toEqual([
+      1,
+    ]);
+  });
+
   it('approves a Draft once no other version of its code is in effect on one of its days, after a retirement', async () => {
     const s = session();
     const v2 = await draft(
@@ -361,6 +380,22 @@ describe('the disclosure library in the preview', () => {
         who.externalId,
       ).toBe('forbidden');
     expect((await reference(s, 'no_mark')).state).toBe('Approved');
+  });
+
+  it('answers a command by anyone but an approver with 403 whatever the id, as the API does (review finding 14)', async () => {
+    const s = session();
+    const v2 = await draft(
+      s,
+      'no_mark',
+      'Not calculable: no locked mark at the quarter end.',
+      '2026-01-01',
+    );
+    for (const who of [USERS.viewer, USERS.ops, USERS.admin])
+      for (const id of [v2.id, MISSING])
+        expect(
+          (await command(s, who.externalId, id, { command: 'approve' })).status,
+          `${who.externalId} ${id}`,
+        ).toBe(403);
   });
 
   it('answers 404 for a version that is not there or not an id, and 412 for a stale If-Match', async () => {
