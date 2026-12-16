@@ -248,10 +248,10 @@ describe('monitoring board', () => {
     expect(screen.queryByTestId('monitoring-not-generated')).toBeNull();
   });
 
-  it('says a position has no report expected, not to generate, once the quarter is generated', async () => {
-    // The quarter's rows were generated, but this position's sponsor fund has no statement
-    // expected (no commitment dated by the period end, or no sponsor fund): generating again
-    // would not give it a due date.
+  it('says a position has no expected report on record once the quarter is generated, and that generating again adds any now due', async () => {
+    // The quarter's rows were generated, but this position has no expected row: its sponsor fund
+    // may have no statement due, or it came on the books after the quarter was generated (a
+    // closing converted later), when generating again adds its row. The page cannot tell which.
     const rows = boardRows().map((r) =>
       r.investmentNumber === 'INV-0002'
         ? {
@@ -267,12 +267,16 @@ describe('monitoring board', () => {
     renderWithQuery(<MonitoringPage />);
     const line = await screen.findByTestId('monitoring-not-generated');
     expect(line).toHaveTextContent(
-      /^1 position has no report expected for this quarter, so no due date\.$/,
+      /^1 position has no expected report on record for this quarter\. Generating the quarter again on Expected documents adds any now due\.$/,
     );
-    expect(within(line).queryByRole('link')).toBeNull();
+    expect(within(line).getByRole('link', { name: 'Expected documents' })).toHaveAttribute(
+      'href',
+      '/documents/expected',
+    );
     const table = screen.getByRole('table', { name: 'Monitoring board' });
     const summit = within(table).getByText('INV-0002').closest('tr')!;
-    expect(within(summit).getByText('No report expected')).toHaveClass('pb-meta');
+    expect(within(summit).getByText('None on record')).toHaveClass('pb-meta');
+    expect(table).not.toHaveTextContent('No report expected');
     expect(table).not.toHaveTextContent('Not set yet');
   });
 
