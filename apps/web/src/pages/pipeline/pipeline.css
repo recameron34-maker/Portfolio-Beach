@@ -10,11 +10,11 @@
 }
 
 /* ---- The board: one column per live stage, Sourced to Closing ----
-   White columns divided by a rule, each headed by its stage and count over the stronger rule a
-   table header has. Like a table, the board reaches 8px past its section and its cards keep 8px
-   at their sides, so a card's text lines up with the section title; it scrolls sideways inside
-   the section when seven columns do not fit. The columns arrive left to right, once; the cards
-   have no entrance of their own. */
+   Columns in the page colour divided by a rule, each headed by its stage and count over the
+   stronger rule a table header has. Like a table, the board reaches 8px past its section and its
+   cards keep 8px at their sides, so a card's text lines up with the section title; it scrolls
+   sideways inside the section when seven columns do not fit. The columns arrive left to right,
+   once; the cards have no entrance of their own. */
 .pb-pipe-board {
   display: grid;
   grid-auto-flow: column;

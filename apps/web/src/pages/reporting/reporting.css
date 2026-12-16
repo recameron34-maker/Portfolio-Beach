@@ -67,9 +67,9 @@
   display: block;
 }
 
-/* The schedule of investments: each vehicle opens its positions on the panel grey, its figures the
-   report's own for it, at the weight of a total (two classes, so the phone's held first column
-   keeps the grey; its type stays in the quiet ink). */
+/* The schedule of investments: each vehicle opens its positions on the quiet surface, its figures
+   the report's own for it, at the weight of a total (two classes, so the phone's held first column
+   keeps that surface; its type stays in the quiet ink). */
 .pb-schedule-table .pb-group-row > * {
   background: var(--pb-surface-2);
   font-weight: 600;

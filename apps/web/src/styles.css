@@ -1861,7 +1861,7 @@ p:last-child {
   }
 }
 /* A question a row: 36px of words and a chevron, a tint under the pointer; the one asked in ink at
-   600 with the accent along its edge. Off, the words stay readable in the stronger grey. */
+   600 with the accent along its edge. Off, the words stay readable in the stronger muted. */
 .pb-questions {
   margin: 0 calc(var(--pb-space-2) * -1) var(--pb-space-4);
   padding: 0;
@@ -2031,8 +2031,9 @@ p:last-child {
 }
 
 /* ---- Step strip (components/StepStrip.tsx): the steps of a workflow in one row, each a segment
-   across the top and its name under it. Done segments are dark, the current one the accent, those
-   ahead a hairline. Under 560px the names give way to one line that says where the record is. ---- */
+   across the top and its name under it. Done segments are the stronger muted, the current one the
+   brass line with its state word in the brass ink, those ahead a hairline. Under 560px the names
+   give way to one line that says where the record is. ---- */
 .pb-steps {
   display: grid;
   grid-template-columns: repeat(var(--pb-steps, 8), minmax(0, 1fr));
@@ -2648,8 +2649,8 @@ p:last-child {
 .pb-taxonomy-table .pb-key {
   white-space: normal;
 }
-/* A domain opens its rows: its name and count on the panel grey, under the sticky header (two
-   classes, so the phone's held first column keeps the grey). */
+/* A domain opens its rows: its name and count on the quiet surface, under the sticky header (two
+   classes, so the phone's held first column keeps that surface). */
 .pb-taxonomy-table .pb-group-row > th {
   padding: var(--pb-cell-py) var(--pb-space-2);
   background: var(--pb-surface-2);
