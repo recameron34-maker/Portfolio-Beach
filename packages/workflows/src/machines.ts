@@ -422,9 +422,10 @@ const noOverrideSinceGeneration =
  * its preparer reads, so a preparer outside a deal wall would leave the walled positions of the
  * client out of the package and nobody would know. The record says whether the preparer reads
  * every position the client holds on the period end (readsEveryPosition, which
- * packageCommandRecord in controls-package.ts works out from the count of pb.client_position_counts
- * and the preparer's own read); a record that does not say so is refused, so the control never
- * passes by default. The sentence names no position, company, deal or wall, and gives no count.
+ * packageCommandRecord in controls-package.ts works out from the preparer's own read and the
+ * count on record, which the API knows only when pb.client_position_counts answers that the two
+ * are equal); a record that does not say so is refused, so the control never passes by default.
+ * The sentence names no position, company, deal or wall, and gives no count.
  */
 export const PACKAGE_POSITIONS_UNREAD =
   "Some of this client's positions are behind a deal wall you are not on. The package must be prepared by someone who can read every one of them (a member of each wall on them).";

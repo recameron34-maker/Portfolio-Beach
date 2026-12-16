@@ -315,8 +315,8 @@ const quarterStartOf = (periodEnd: string): string =>
 
 /**
  * Whether a package of the quarter holds a position: entered on or before the quarter end and
- * not exited on or before the end of the quarter before. pb.client_position_counts (migration
- * 0035) counts the book by this rule.
+ * not exited on or before the end of the quarter before. pb.client_position_counts (migrations
+ * 0035 and 0044) counts the book by this rule.
  */
 const heldInQuarter = (
   position: { entryDate: string; exitDate: string | null },
@@ -330,8 +330,9 @@ const heldInQuarter = (
  * How many positions a package generated from a source holds (decision 0031 S11): the positions
  * of the vehicles the client is committed to that it holds in its quarter, the lines
  * buildPackageSnapshot gives from snapshotRequestOf, counted without building them. The generate
- * step compares the count of the preparer's own read with pb.client_position_counts, which
- * counts the whole book by the same rule: unless the two are equal, the preparer is refused.
+ * step gives the count of the preparer's own read to pb.client_position_counts, which counts the
+ * whole book by the same rule and answers whether the two are equal, never the number: unless
+ * they are, the preparer is refused.
  */
 export function packagePositionCount(source: {
   periodEnd: string;

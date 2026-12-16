@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { DbHandle } from '../client.js';
 import { withUserContext } from '../context.js';
+import type { UserContext } from '../context.js';
 import { DEV_FIELD_KEY, encryptBankDetails, FieldCipher, maskBankDetails } from '../fieldCrypto.js';
 import type { BankDetails } from '../fieldCrypto.js';
 import { SYSTEM_USER_ID } from '../roles.js';
@@ -320,32 +321,39 @@ export async function countAs(handle: DbHandle, actor: Actor, table: string): Pr
   );
 }
 
-/** What pb.client_position_counts answers an actor about each client on a date (migration 0035). */
-export async function positionCountsAs(
+/**
+ * What pb.client_position_counts answers a caller about each client on a date, for each count
+ * given as the caller's own read (migrations 0035 and 0044): yes, no, or null for no answer.
+ */
+export async function positionAnswersAs(
   handle: DbHandle,
-  actor: Actor,
+  context: UserContext,
   onDate: string,
   clients: readonly string[],
-): Promise<(number | null)[]> {
-  return withUserContext(
-    handle.db,
-    {
-      userId: actor.userId,
-      roles: actor.roles,
-      ...(actor.clientIds ? { clientIds: actor.clientIds } : {}),
-    },
-    async (tx) => {
-      const answers: (number | null)[] = [];
-      for (const client of clients) {
-        const r = await tx.execute<{ n: number | null }>(
-          sql`select pb.client_position_counts(${client}::uuid, ${onDate}::date) as n`,
+  reads: readonly (number | null)[],
+): Promise<(boolean | null)[][]> {
+  return withUserContext(handle.db, context, async (tx) => {
+    const answers: (boolean | null)[][] = [];
+    for (const client of clients) {
+      const row: (boolean | null)[] = [];
+      for (const read of reads) {
+        const r = await tx.execute<{ answer: boolean | null }>(
+          sql`select pb.client_position_counts(${client}::uuid, ${onDate}::date, ${read}::integer) as answer`,
         );
-        answers.push(r.rows[0]?.n ?? null);
+        row.push(r.rows[0]?.answer ?? null);
       }
-      return answers;
-    },
-  );
+      answers.push(row);
+    }
+    return answers;
+  });
 }
+
+/** The user context of a fixture actor, as every test sets it. */
+export const contextOf = (actor: Actor): UserContext => ({
+  userId: actor.userId,
+  roles: actor.roles,
+  ...(actor.clientIds ? { clientIds: actor.clientIds } : {}),
+});
 
 /**
  * The kept file of the fixture (migration 0028): the 22 bytes of an empty zip stand for a

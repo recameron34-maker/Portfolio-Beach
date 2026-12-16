@@ -50,12 +50,18 @@ export interface PackageLogEntry {
 /**
  * The two counts of a generation (decision 0031 S11), taken from one snapshot of the book in the
  * transaction that reads it for the package: how many positions a package of the client holds
- * on the period end, counted as the book is (pb.client_position_counts, walled positions too),
- * and how many of them the preparer's own read returned, by the snapshot's rule
- * (packagePositionCount in @pb/report-engine).
+ * on the period end, counted as the book is (walled positions too), and how many of them the
+ * preparer's own read returned, by the snapshot's rule (packagePositionCount in
+ * @pb/report-engine). The database never gives the first as a number (migration 0044):
+ * pb.client_position_counts answers only whether it is the count of the read, so the API knows
+ * the count on record when the answer is yes, and not otherwise. The static preview holds the
+ * whole synthetic book and counts both itself.
  */
 export interface PackagePositionCounts {
-  /** Null when the count was not answered: the caller is not entitled to the client. */
+  /**
+   * Null when the count on record is not known: the database answered that it is not the count
+   * of the read, or did not answer (the caller is not one a generation runs as).
+   */
   onRecord: number | null;
   read: number;
 }

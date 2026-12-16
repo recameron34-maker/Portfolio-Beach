@@ -1,5 +1,6 @@
 -- 0044 The findings of the review of merged work on the walls around a package and a weekly
--- issue (issue 67; docs/05 SEC-5.1, SEC-5.3, SEC-5.5; decision 0031, D17 as amended).
+-- issue, and on the count of a client's positions (issue 67; docs/05 SEC-5.1, SEC-5.3, SEC-5.5;
+-- decision 0031, "Amended: D17" and "Amended: S11").
 --
 -- 1. The wall on a sponsor is the wall on its positions, in a package and in a weekly issue.
 -- A wall can sit on a sponsor (core.walled_record, entity 'sponsor'). The row of a position asks
@@ -112,3 +113,51 @@ create policy history_read on rpt.package_history for select to pb_app
   using (pb.has_any_role(array['operations', 'approver', 'auditor'])
     and pb.content_lines_visible(row_image->'content')
     and pb.change_log_visible(row_image->'change_log'));
+
+-- 3. Every position or no package: the definer answers yes or no, to the two callers that ask.
+-- pb.client_position_counts (migration 0035) gave the number of positions a package of a client
+-- holds on a date, walled ones in it, to every role that reads every client and to anyone
+-- entitled to the client, and everyone could execute it: the migration granted nothing, and a
+-- function is executable by PUBLIC until that is taken away. Only one step asks, the generation
+-- of a package, which runs as investor relations entitled to the client or as the system actor
+-- (docs/18 section 5), and it needs one thing: whether the positions its own read returned are
+-- every position on record. From here the function takes the count of the caller's read and
+-- answers that question and nothing else: yes only when that count is the count on record and
+-- the caller is on the wall of each of those positions and of its sponsor, as the read of a
+-- package asks them (pb.position_readable above), so a caller who reads fewer is told no for
+-- every count they give and the count on record cannot be found by trying. It answers null to
+-- anyone else, and only the role every request runs as may execute it. A definer that reads no
+-- row counts zero and answers no to every preparer of a client that holds a position, as before.
+-- The generation is refused unless the answer is yes (apps/api, PackagesService.readBook).
+-- The old signature is dropped, not kept beside the new one: nothing may still ask for a number.
+-- Rollback note: drop function pb.client_position_counts(uuid, date, integer), then create
+-- pb.client_position_counts(uuid, date) again as migration 0035 wrote it. Nothing is stored, so
+-- nothing is lost; core.investment and core.lp_commitment stay enabled and not forced either way.
+
+drop function pb.client_position_counts(uuid, date);
+
+create function pb.client_position_counts(client uuid, on_date date, read integer) returns boolean
+language sql stable security definer set search_path = pg_catalog, public as $$
+  select case
+    when pb.has_role('service')
+      or (pb.has_role('investor_relations')
+        and pb.entitled_client(client_position_counts.client)) then (
+      select coalesce(
+        count(*) = client_position_counts.read
+          and count(*) filter (
+            where pb.can_see_walled('investment', i.id)
+              and pb.can_see_walled('sponsor', i.sponsor_id)) = client_position_counts.read,
+        false)
+      from core.investment i
+      where i.vehicle_id in (
+          select l.vehicle_id from core.lp_commitment l
+          where l.client_id = client_position_counts.client)
+        and i.entry_date <= client_position_counts.on_date
+        and (i.exit_date is null
+          or i.exit_date > (date_trunc('quarter', client_position_counts.on_date::timestamp)
+            - interval '1 day')::date))
+  end
+$$;
+
+revoke execute on function pb.client_position_counts(uuid, date, integer) from public;
+grant execute on function pb.client_position_counts(uuid, date, integer) to pb_app;

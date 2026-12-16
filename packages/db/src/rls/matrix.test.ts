@@ -3,11 +3,12 @@ import { sql } from 'drizzle-orm';
 import { createTestDb } from '../testing.js';
 import type { DbHandle } from '../client.js';
 import { withUserContext } from '../context.js';
-import { actors, ids, loadFixture, positionCountsAs } from './fixture.js';
+import { actors, contextOf, ids, loadFixture, positionAnswersAs } from './fixture.js';
 import {
   ACTOR_NAMES,
+  POSITION_ANSWERS,
   POSITION_COUNT_CLIENTS,
-  POSITION_COUNTS,
+  POSITION_READS,
   READ_MATRIX,
   WRITE_MATRIX,
 } from './matrix.js';
@@ -633,7 +634,23 @@ describe('RLS access matrix', () => {
    * policy decides it, gets the number; anyone else gets null, never a row, a name or a figure.
    */
   describe("the count of a client's positions", () => {
-    it('returns a number and no row: one integer, not a set, from a definer with the pinned search path', async () => {
+    const SIGNATURE = 'pb.client_position_counts(uuid, date, integer)';
+    const answers = (
+      name: ActorName,
+      onDate: string,
+      clients: readonly string[],
+      reads: readonly (number | null)[] = POSITION_READS,
+    ) => positionAnswersAs(handle, contextOf(actorByName(name)), onDate, clients, reads);
+    /** The wall member as investor relations entitled to client Alpha: on every wall of the fixture. */
+    const memberAsInvestorRelations = {
+      userId: ids.users.wallMember,
+      roles: ['investor_relations' as const],
+      clientIds: [ids.clientA],
+    };
+    const TRIED = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    const onlyAt = (count: number) => TRIED.map((read) => read === count);
+
+    it('answers yes or no and never a number or a row: one boolean, not a set, from a definer with the pinned search path, and the function of migration 0035 is gone', async () => {
       const rows = await handle.query<{
         args: string;
         result: string;
@@ -649,8 +666,8 @@ describe('RLS access matrix', () => {
       );
       expect(rows).toEqual([
         {
-          args: 'client uuid, on_date date',
-          result: 'integer',
+          args: 'client uuid, on_date date, read integer',
+          result: 'boolean',
           set: false,
           secdef: true,
           volatile: 's',
@@ -659,43 +676,131 @@ describe('RLS access matrix', () => {
       ]);
     });
 
+    it('is executable by the role every request runs as and by no other: the grant to everyone is taken away', async () => {
+      await handle.exec('create role pb_nobody nologin');
+      const rows = await handle.query<{
+        public_grants: number;
+        app: boolean;
+        nobody: boolean;
+        can_see_walled_nobody: boolean;
+      }>(
+        `select (select count(*)::int from aclexplode(p.proacl) a where a.grantee = 0) as public_grants,
+                has_function_privilege('pb_app', p.oid, 'execute') as app,
+                has_function_privilege('pb_nobody', p.oid, 'execute') as nobody,
+                has_function_privilege('pb_nobody', 'pb.can_see_walled(text, uuid)', 'execute') as can_see_walled_nobody
+         from pg_proc p where p.oid = '${SIGNATURE}'::regprocedure and p.proacl is not null`,
+      );
+      // The last column shows the check can tell: a function left at the default is executable
+      // by a role that was granted nothing.
+      expect(rows).toEqual([
+        { public_grants: 0, app: true, nobody: false, can_see_walled_nobody: true },
+      ]);
+    });
+
     for (const name of ACTOR_NAMES) {
-      for (const [onDate, expected] of Object.entries(POSITION_COUNTS[name])) {
-        it(`${name} is answered ${expected.map(String).join(', ')} on ${onDate}`, async () => {
-          expect(
-            await positionCountsAs(handle, actorByName(name), onDate, POSITION_COUNT_CLIENTS),
-          ).toEqual(expected);
+      for (const [onDate, expected] of Object.entries(POSITION_ANSWERS[name])) {
+        it(`${name} is answered ${expected.map((row) => `[${row.map(String).join(' ')}]`).join(', ')} on ${onDate} for the counts ${POSITION_READS.join(', ')}`, async () => {
+          expect(await answers(name, onDate, POSITION_COUNT_CLIENTS)).toEqual(expected);
         });
       }
     }
 
-    it('counts the walled positions for a caller who reads only the open one', async () => {
-      // Investor relations (A) reads one position of the vehicle held on the date and is told
-      // there are three.
+    it('tells a caller who reads only the open position no for every count: the count on record cannot be found by trying', async () => {
+      // Investor relations (A) reads one position of the vehicle held on the date; three are on
+      // record. No count answers yes, not the one they read and not the one on record.
       expect(
         await countAs('investor_relations(A)', "core.investment where entry_date <= '2024-06-30'"),
       ).toBe(1);
-      expect(
-        await positionCountsAs(handle, actorByName('investor_relations(A)'), '2024-06-30', [
-          ids.clientA,
-        ]),
-      ).toEqual([3]);
+      for (const onDate of ['2024-06-30', '2023-12-31', '2024-09-30'])
+        expect(
+          await answers('investor_relations(A)', onDate, [ids.clientA], TRIED),
+          onDate,
+        ).toEqual([TRIED.map(() => false)]);
     });
 
-    it('answers an unauthenticated transaction null, and a client that does not exist null to a reader of one client', async () => {
+    it('answers yes to investor relations entitled to the client who are on every wall, for the count on record alone', async () => {
+      const asked = (onDate: string, clients: readonly string[] = [ids.clientA]) =>
+        positionAnswersAs(handle, memberAsInvestorRelations, onDate, clients, TRIED);
+      expect(await asked('2024-06-30')).toEqual([onlyAt(3)]);
+      expect(await asked('2023-12-31')).toEqual([onlyAt(2)]);
+      // The position of the walled sponsor was entered in July 2024: four on record from then.
+      expect(await asked('2024-09-30')).toEqual([onlyAt(4)]);
+      // Entitled to client Alpha only: nothing about client Beta, which holds the same positions.
+      expect(await asked('2024-06-30', [ids.clientB])).toEqual([TRIED.map(() => null)]);
+      // The same person in the role they hold in the fixture, the deal team, is not answered.
+      expect(await answers('wall_member(deal_team)', '2024-06-30', [ids.clientA], TRIED)).toEqual([
+        TRIED.map(() => null),
+      ]);
+    });
+
+    it('asks the wall on the sponsor of a position as the read of a package does', async () => {
+      // The wall on the sponsor is moved to a wall nobody is on, as the database owner, and put
+      // back after: the member of the other wall still reads the row of the sponsor's position
+      // and no longer its sponsor, so a package of theirs would not hold it.
+      const OTHER = 'a0000000-0000-4000-8000-0000000000f1';
+      await handle.exec(`
+        insert into core.wall (id, name, description) values ('${OTHER}', 'Sponsor alone', 'Nobody is on it.');
+        update core.walled_record set wall_id = '${OTHER}' where entity = 'sponsor' and entity_id = '${ids.sponsorWalled}';
+      `);
+      try {
+        expect(
+          await positionAnswersAs(
+            handle,
+            memberAsInvestorRelations,
+            '2024-09-30',
+            [ids.clientA],
+            TRIED,
+          ),
+        ).toEqual([TRIED.map(() => false)]);
+        // Before the position of that sponsor was entered, the answer is as it was.
+        expect(
+          await positionAnswersAs(
+            handle,
+            memberAsInvestorRelations,
+            '2024-06-30',
+            [ids.clientA],
+            TRIED,
+          ),
+        ).toEqual([onlyAt(3)]);
+        // The system actor reads every wall.
+        expect(await answers('service', '2024-09-30', [ids.clientA], TRIED)).toEqual([onlyAt(4)]);
+      } finally {
+        await handle.exec(`
+          update core.walled_record set wall_id = '${ids.wall}' where entity = 'sponsor' and entity_id = '${ids.sponsorWalled}';
+          delete from core.wall where id = '${OTHER}';
+        `);
+      }
+      expect(
+        await positionAnswersAs(
+          handle,
+          memberAsInvestorRelations,
+          '2024-09-30',
+          [ids.clientA],
+          TRIED,
+        ),
+      ).toEqual([onlyAt(4)]);
+    });
+
+    it('answers no to a count that is no count, and null to an unauthenticated transaction and about a client the caller is not entitled to', async () => {
+      // No count, or a negative one, is not the count on record, whoever asks.
+      expect(await answers('service', '2024-06-30', [ids.clientA], [null, -1])).toEqual([
+        [false, false],
+      ]);
       const unauthenticated = await handle.db.transaction(async (tx) => {
         await tx.execute(sql`set local role pb_app`);
-        const r = await tx.execute<{ n: number | null }>(
-          sql`select pb.client_position_counts(${ids.clientA}::uuid, '2024-06-30'::date) as n`,
+        const r = await tx.execute<{ answer: boolean | null }>(
+          sql`select pb.client_position_counts(${ids.clientA}::uuid, '2024-06-30'::date, 3) as answer`,
         );
-        return r.rows[0]?.n;
+        return r.rows[0]?.answer;
       });
       expect(unauthenticated).toBeNull();
-      expect(
-        await positionCountsAs(handle, actorByName('investor_relations(A)'), '2024-06-30', [
-          '40000000-0000-4000-8000-000000000099',
-        ]),
-      ).toEqual([null]);
+      // A client that does not exist: not one investor relations (A) is entitled to, so null; the
+      // system actor is told it holds no position.
+      const NO_CLIENT = '40000000-0000-4000-8000-000000000099';
+      expect(await answers('investor_relations(A)', '2024-06-30', [NO_CLIENT], [0, 3])).toEqual([
+        [null, null],
+      ]);
+      expect(await answers('service', '2024-06-30', [NO_CLIENT], [0, 3])).toEqual([[true, false]]);
     });
   });
 

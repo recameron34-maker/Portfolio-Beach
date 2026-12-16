@@ -36,9 +36,10 @@ function extraUsers(dataset: SyntheticDataset): User[] {
 /**
  * Every position or no package (decision 0031 S11, docs/18 section 5, SEC-5.3). A package is
  * built from what its preparer reads, so a preparer outside a deal wall would leave the walled
- * positions of the client out. Generating compares, in the transaction that reads the book, the
- * count of pb.client_position_counts with the positions the preparer's own read returned, and
- * a preparer who reads fewer is refused with a problem of its own whose sentence names nothing.
+ * positions of the client out. Generating asks pb.client_position_counts, in the transaction
+ * that reads the book, whether the positions the preparer's own read returned are every position
+ * on record, and a preparer who reads fewer is refused with a problem of its own whose sentence
+ * names nothing. The function answers yes or no and never the number (migration 0044).
  */
 describe('reporting packages: every position or no package', () => {
   let h: Harness;
@@ -112,25 +113,36 @@ describe('reporting packages: every position or no package', () => {
     );
   const command = (who: string, id: string, body: Record<string, unknown>) =>
     post(who, `${BASE}/${id}/commands`, body);
-  /** What pb.client_position_counts answers a person about a client on a date. */
-  const countFor = async (
+  /**
+   * What pb.client_position_counts answers a person about a client on a date for each count from
+   * none to more than the seed holds, given as their own read: whether it is the count on record
+   * and they read each of those positions (yes, no, or null for no answer).
+   */
+  const TRIED = 80;
+  const answersFor = async (
     who: string,
     clientId: string,
     onDate: string,
-  ): Promise<number | null> => {
+  ): Promise<(boolean | null)[]> => {
     const person = h.dataset.users.find((u) => u.externalId === who);
     if (person === undefined) throw new Error(`no user ${who}`);
     return withUserContext(
       h.runtime.db.db,
       { userId: person.id, roles: person.roles, clientIds: person.clientIds },
       async (tx) => {
-        const r = await tx.execute<{ n: number | null }>(
-          sql`select pb.client_position_counts(${clientId}::uuid, ${onDate}::date) as n`,
+        const r = await tx.execute<{ answer: boolean | null }>(
+          sql`select pb.client_position_counts(${clientId}::uuid, ${onDate}::date, read) as answer
+              from generate_series(0, ${TRIED}::integer) as read order by read`,
         );
-        return r.rows[0]?.n ?? null;
+        return r.rows.map((row) => row.answer);
       },
     );
   };
+  /** The counts a person is told yes for: one, the count on record, or none. */
+  const confirmedFor = async (who: string, clientId: string, onDate: string): Promise<number[]> =>
+    (await answersFor(who, clientId, onDate)).flatMap((answer, read) =>
+      answer === true ? [read] : [],
+    );
   const generations = async (id: string): Promise<number> =>
     (
       await h.runtime.db.query<{ n: number }>(
@@ -151,11 +163,18 @@ describe('reporting packages: every position or no package', () => {
 
   it('refuses generate, 422, when the preparer reads fewer positions of the client than are on record, and the sentence says who must prepare it and names nothing', async () => {
     const draft = await started('ir.outside', walledClient, prior);
-    // ir.outside reads every position of the client but the walled one, and is told the count of
-    // the book only as the refusal: the function answers it, and the package says nothing more.
-    expect(await countFor('ir.outside', walledClient, prior)).toBe(
-      await countFor('ir.two', walledClient, prior),
+    // ir.outside reads every position of the client but the walled one. The function tells them
+    // no for every count they could give, so the count of the book cannot be found by trying; a
+    // member of the wall is told yes for one count alone, the count on record.
+    expect(await answersFor('ir.outside', walledClient, prior)).toEqual(
+      Array.from({ length: TRIED + 1 }, () => false),
     );
+    expect(await confirmedFor('ir.two', walledClient, prior)).toHaveLength(1);
+    // Nobody else is answered at all: not operations, who read every client, nor the auditor.
+    for (const who of ['ops.one', 'audit.one', 'head.one'])
+      expect(await answersFor(who, walledClient, prior), who).toEqual(
+        Array.from({ length: TRIED + 1 }, () => null),
+      );
     expectRefused(
       (await command('ir.outside', draft.id, { command: 'generate' }).expect(422)).body,
     );
@@ -172,7 +191,7 @@ describe('reporting packages: every position or no package', () => {
     expect(['QAPassed', 'QAFailed']).toContain(d.state);
     const refs = (d.content?.lines ?? []).map((l) => l.ref);
     expect(refs).toContain(walled.number);
-    expect(refs).toHaveLength((await countFor('ir.two', walledClient, period)) ?? -1);
+    expect(await confirmedFor('ir.two', walledClient, period)).toEqual([refs.length]);
     expect(await generations(draft.id)).toBe(1);
   });
 
@@ -190,8 +209,10 @@ describe('reporting packages: every position or no package', () => {
           (await command(preparer, draft.id, { command: 'generate' }).expect(200)).body,
         );
         const lines = d.content?.lines ?? [];
-        const counted = await countFor(preparer, client.id, periodEnd);
-        expect(lines.length, `${client.name} ${periodEnd}`).toBe(counted);
+        expect(
+          await confirmedFor(preparer, client.id, periodEnd),
+          `${client.name} ${periodEnd}`,
+        ).toEqual([lines.length]);
         exitedHeld += lines.filter(
           (l) =>
             (h.dataset.investments.find((i) => i.investmentNumber === l.ref)?.exitDate ?? null) !==
@@ -205,7 +226,7 @@ describe('reporting packages: every position or no package', () => {
   /**
    * Runs `test` with a stand-in for pb.client_position_counts, written as the database owner and
    * put back after: a PL/pgSQL function of the same name and arguments whose `body` may use
-   * `kept`, the count the migration's own rule gives.
+   * `kept`, the answer the migration's own rule gives, and `read`, the count the caller gave.
    */
   const withCountStandIn = async (body: string, test: () => Promise<void>): Promise<void> => {
     const [fn] = await h.runtime.db.query<{ definition: string; source: string }>(
@@ -213,9 +234,9 @@ describe('reporting packages: every position or no package', () => {
     );
     if (fn === undefined) throw new Error('no pb.client_position_counts');
     await h.runtime.db.exec(
-      `create or replace function pb.client_position_counts(client uuid, on_date date) returns integer
+      `create or replace function pb.client_position_counts(client uuid, on_date date, read integer) returns boolean
        language plpgsql stable security definer set search_path = pg_catalog, public as $stand$
-       declare kept integer := (${fn.source});
+       declare kept boolean := (${fn.source});
        begin ${body} end $stand$`,
     );
     try {
@@ -259,7 +280,8 @@ describe('reporting packages: every position or no package', () => {
 
   it('refuses a count on record that is short of the read: a definer that reads no row never passes a preparer', async () => {
     const draft = await started('ir.two', walledClient, '2024-06-30');
-    await withCountStandIn('return 0;', async () => {
+    // A definer that reads no row counts none on record, and says so of any read but an empty one.
+    await withCountStandIn('return client_position_counts.read = 0;', async () => {
       expectRefused((await command('ir.two', draft.id, { command: 'generate' }).expect(422)).body);
     });
     expect(await read('ir.two', draft.id)).toEqual(draft);

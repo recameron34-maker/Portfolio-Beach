@@ -987,9 +987,12 @@ export class PackagesService {
    * committed to and the positions of those vehicles, each with its realization outlook on
    * record (decision 0031, S24), under the preparer's row-level security,
    * so a position behind a wall the preparer is not on is not read. Beside it, in the same
-   * transaction, the count on record (pb.client_position_counts, which counts every position by
-   * the snapshot's rule and answers nothing but the number) and the count of this read by the
-   * same rule (packagePositionCount): every position or no package (decision 0031 S11).
+   * transaction, the count of this read by the snapshot's rule (packagePositionCount) and whether
+   * it is the count on record: pb.client_position_counts counts every position by the same rule,
+   * walled ones too, and answers yes or no, never the number (migration 0044). Only a yes says
+   * what the count on record is, namely the count of the read; a no, or no answer, leaves it
+   * unknown, and the machine refuses the generation: every position or no package (decision
+   * 0031 S11).
    */
   private async readBook(tx: Tx, locked: PackageRecord): Promise<PackageBook> {
     const commitments = await tx
@@ -1047,13 +1050,14 @@ export class PackagesService {
         outlook: outlooks.get(p.row.id) ?? null,
       })),
     };
-    const onRecord = await tx.execute<{ n: number | null }>(
-      sql`select pb.client_position_counts(${locked.clientId}::uuid, ${locked.periodEnd}::date) as n`,
+    const read = packagePositionCount(book);
+    const onRecord = await tx.execute<{ answer: boolean | null }>(
+      sql`select pb.client_position_counts(${locked.clientId}::uuid, ${locked.periodEnd}::date, ${read}::integer) as answer`,
     );
     return {
       commitments: book.commitments,
       positions: book.positions,
-      counts: { onRecord: onRecord.rows[0]?.n ?? null, read: packagePositionCount(book) },
+      counts: { onRecord: onRecord.rows[0]?.answer === true ? read : null, read },
     };
   }
 

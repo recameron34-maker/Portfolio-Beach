@@ -279,34 +279,53 @@ export const READ_MATRIX: Record<string, Row> = {
 /** The clients the count is asked about, in order: Alpha and Beta, committed to the vehicle, and Delta, committed to nothing. */
 export const POSITION_COUNT_CLIENTS: readonly string[] = [ids.clientA, ids.clientB, ids.clientC];
 
-const countsOf = (june: readonly (number | null)[], december: readonly (number | null)[]) => ({
+/** The counts a caller gives as its own read, each asked about every client above. */
+export const POSITION_READS: readonly number[] = [0, 1, 2, 3, 4];
+
+type Answers = readonly (boolean | null)[];
+const answersOf = (june: readonly Answers[], december: readonly Answers[]) => ({
   '2024-06-30': june,
   '2023-12-31': december,
 });
-const ENTITLED = countsOf([3, 3, 0], [2, 2, 0]);
-const NOT_ENTITLED = countsOf([null, null, null], [null, null, null]);
+/** Not answered, whatever the count: the caller is not one the generation of a package runs as. */
+const UNANSWERED: Answers = POSITION_READS.map(() => null);
+/** Answered no, whatever the count: the caller does not read every position on record. */
+const NEVER: Answers = POSITION_READS.map(() => false);
+/** Answered yes for the one count that is the count on record, by a caller who reads each of them. */
+const only = (count: number): Answers => POSITION_READS.map((read) => read === count);
+const NOT_ASKED = answersOf(
+  [UNANSWERED, UNANSWERED, UNANSWERED],
+  [UNANSWERED, UNANSWERED, UNANSWERED],
+);
 
 /**
- * What pb.client_position_counts answers each actor (migration 0035, decision 0031 S11), for the
- * clients of POSITION_COUNT_CLIENTS on two quarter ends: the positions held on the date in the
- * vehicles the client is committed to, counted as the function's owner reads the book, so the
- * walled positions are counted for a caller outside their walls too (three on 2024-06-30, two of
- * them walled; two on 2023-12-31, before the third was entered). Only a caller entitled to the
- * client, as a package's own read policy decides it, gets a number; anyone else gets null.
+ * What pb.client_position_counts answers each actor (migrations 0035 and 0044, decision 0031 S11
+ * as amended), for the clients of POSITION_COUNT_CLIENTS on two quarter ends and each count of
+ * POSITION_READS given as the caller's own read: whether that count is the count on record, the
+ * walled positions in it (three on 2024-06-30, two of them walled; two on 2023-12-31, before the
+ * third was entered; none for the client committed to nothing), and the caller reads each of
+ * them. It answers yes or no and never a number, and only to the two callers a generation runs
+ * as: investor relations entitled to the client, and the system actor. Investor relations (A)
+ * reads one position of client Alpha and so is told no for every count: the count on record
+ * cannot be found by trying. Every other role, the roles that read every client among them,
+ * gets null.
  */
-export const POSITION_COUNTS: Record<
+export const POSITION_ANSWERS: Record<
   ActorName,
-  Readonly<Record<'2024-06-30' | '2023-12-31', readonly (number | null)[]>>
+  Readonly<Record<'2024-06-30' | '2023-12-31', readonly Answers[]>>
 > = {
-  viewer: NOT_ENTITLED,
-  deal_team: ENTITLED,
-  operations: ENTITLED,
-  approver: ENTITLED,
-  'investor_relations(A)': countsOf([3, null, null], [2, null, null]),
-  platform_admin: NOT_ENTITLED,
-  auditor: ENTITLED,
-  'wall_member(deal_team)': ENTITLED,
-  service: ENTITLED,
+  viewer: NOT_ASKED,
+  deal_team: NOT_ASKED,
+  operations: NOT_ASKED,
+  approver: NOT_ASKED,
+  'investor_relations(A)': answersOf(
+    [NEVER, UNANSWERED, UNANSWERED],
+    [NEVER, UNANSWERED, UNANSWERED],
+  ),
+  platform_admin: NOT_ASKED,
+  auditor: NOT_ASKED,
+  'wall_member(deal_team)': NOT_ASKED,
+  service: answersOf([only(3), only(3), only(0)], [only(2), only(2), only(0)]),
 };
 
 export interface WriteCase {
