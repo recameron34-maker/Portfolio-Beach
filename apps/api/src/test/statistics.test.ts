@@ -171,6 +171,36 @@ describe('the approved statistics register', () => {
     }
   });
 
+  it('counts no position of a walled sponsor: the wall on a sponsor is the wall on its positions (issue 67 review)', async () => {
+    const asOf = '2021-09-30';
+    const sponsor = (
+      await h.runtime.db.query<{ sponsor_id: string; n: number; wall_id: string }>(
+        `select i.sponsor_id, count(*)::int as n, (select id from core.wall limit 1) as wall_id
+           from core.investment i
+          where i.deal_type = 'deal_type.co_invest_equity' and i.entry_date <= $1
+            and not exists (select 1 from core.walled_record w where w.entity = 'investment' and w.entity_id = i.id)
+          group by i.sponsor_id order by n desc limit 1`,
+        [asOf],
+      )
+    )[0];
+    if (sponsor === undefined) throw new Error('no sponsor with a co-investment on no wall');
+    await h.runtime.db.query(
+      "insert into core.walled_record (wall_id, entity, entity_id) values ($1, 'sponsor', $2)",
+      [sponsor.wall_id, sponsor.sponsor_id],
+    );
+    try {
+      const res = await propose('ir.one', { name: CO, asOf, expiresAt: '2026-12-31' }).expect(201);
+      expect(approvedStatistic.parse(res.body).value).toBe(
+        String(Number(handCount(asOf)) - sponsor.n),
+      );
+    } finally {
+      await h.runtime.db.query(
+        "delete from core.walled_record where entity = 'sponsor' and entity_id = $1 and wall_id = $2",
+        [sponsor.sponsor_id, sponsor.wall_id],
+      );
+    }
+  });
+
   it('replays a proposal for the same key: one statistic, one event', async () => {
     const key = randomUUID();
     const body = { name: CO, asOf: '2023-03-31', expiresAt: '2026-12-31' };

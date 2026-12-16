@@ -1,6 +1,6 @@
 import { registeredStatistic, statisticLabel } from '@pb/contracts';
 import type { StatisticPosition } from '@pb/contracts';
-import { eq } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { NoteRefusedError, packageStatisticCiter } from '@pb/report-engine';
@@ -26,18 +26,24 @@ const { approvedStatistic: register } = schema;
 /**
  * The positions the register's rules read, each with whether a wall covers it. The system reads
  * them, so every proposer counts the same positions whatever walls they are on; a rule counts
- * only the positions on no wall, so a value shows nothing of a walled one (SEC-5.3).
+ * only the positions on no wall, so a value shows nothing of a walled one (SEC-5.3). A wall on a
+ * position's sponsor is a wall on the position (decision 0031, "Amended: D17"), the pair that
+ * pb.client_position_counts asks.
  */
 export const statisticPositions = (tx: Tx): Promise<StatisticPosition[]> =>
   asSystemActor(tx, async (system) => {
     const walls = await system
-      .select({ id: schema.walledRecord.entityId })
+      .select({ entity: schema.walledRecord.entity, id: schema.walledRecord.entityId })
       .from(schema.walledRecord)
-      .where(eq(schema.walledRecord.entity, 'investment'));
-    const walled = new Set(walls.map((w) => w.id));
+      .where(inArray(schema.walledRecord.entity, ['investment', 'sponsor']));
+    const walledPositions = new Set(
+      walls.filter((w) => w.entity === 'investment').map((w) => w.id),
+    );
+    const walledSponsors = new Set(walls.filter((w) => w.entity === 'sponsor').map((w) => w.id));
     const positions = await system
       .select({
         id: schema.investment.id,
+        sponsorId: schema.investment.sponsorId,
         dealType: schema.investment.dealType,
         entryDate: schema.investment.entryDate,
       })
@@ -45,7 +51,7 @@ export const statisticPositions = (tx: Tx): Promise<StatisticPosition[]> =>
     return positions.map((p) => ({
       dealType: p.dealType,
       entryDate: p.entryDate,
-      walled: walled.has(p.id),
+      walled: walledPositions.has(p.id) || walledSponsors.has(p.sponsorId),
     }));
   });
 
