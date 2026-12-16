@@ -1664,3 +1664,466 @@ def test_a_proposed_conversion_price_never_rises_and_a_ratchet_is_the_lowest(
     assert average["countedBefore"] == common + (options if counts_options else 0)
     assert average["ratio"] * average["priceAfter"] == Fraction(before)
     assert average["ratio"] >= 1
+
+
+# ---- Shares on a date, ownership and cost (docs/08 rules 15.5, 15.6 and 15.10) ----
+
+_AS_OF = "2026-09-30"
+_TABLE_DATE = "2025-12-31"
+_HELD = st.integers(1, 5_000_000 * 10**8).map(lambda n: Fraction(n, 10**8))
+_FACTORS = st.integers(1, 12).map(Fraction)
+_DAYS = st.integers(1, 270).map(lambda n: (date(2025, 12, 31) + timedelta(days=n)).isoformat())
+
+
+def _capital_event(
+    key: str, when: str, kind: str, class_id: str | None, **more: Any
+) -> dict[str, Any]:
+    return {
+        "key": key,
+        "eventDate": when,
+        "eventKind": f"capital_event_kind.{kind}",
+        "classId": class_id,
+        **more,
+    }
+
+
+def _cap_table(
+    lines: dict[str, Fraction], pool: Fraction | None, as_of: str = _TABLE_DATE
+) -> dict[str, Any]:
+    return {
+        "asOfDate": as_of,
+        "isComplete": True,
+        "reservedUnissuedOptions": pool,
+        "lines": [{"classId": class_id, "outstanding": n} for class_id, n in lines.items()],
+    }
+
+
+def _movement(
+    key: str,
+    when: str,
+    kind: str,
+    class_id: str,
+    shares: Fraction,
+    cost: Fraction,
+    via: str = securities.DIRECT,
+) -> dict[str, Any]:
+    return {
+        "key": key,
+        "classId": class_id,
+        "movementDate": when,
+        "movementKind": f"movement_kind.{kind}",
+        "heldVia": via,
+        "shares": shares,
+        "cost": cost,
+    }
+
+
+def _counts(answer: dict[str, Any]) -> dict[str, Fraction]:
+    return {row["classId"]: row["outstanding"] for row in answer["classes"]}
+
+
+@settings(max_examples=60, deadline=None)
+@given(_HELD, _HELD, _HELD, _HELD, _DAYS, _DAYS, _FACTORS, _FACTORS)
+def test_a_table_rolls_to_itself_through_events_that_undo_each_other(
+    common: Fraction,
+    preferred: Fraction,
+    pool: Fraction,
+    shares: Fraction,
+    first: str,
+    second: str,
+    split_from: Fraction,
+    split_to: Fraction,
+) -> None:
+    lines = {"common": common, "preferred": preferred}
+
+    def rolled(events: list[dict[str, Any]]) -> dict[str, Any]:
+        return securities.shares_outstanding(
+            {"asOf": _AS_OF, "tables": [_cap_table(lines, pool)], "events": events}
+        )
+
+    # No events gives the table.
+    still = rolled([])
+    assert (_counts(still), still["pool"], still["findings"]) == (lines, pool, [])
+    # An issue and a cancellation of the same count give the table, whichever comes first.
+    undone = rolled(
+        [
+            _capital_event("issue", first, "issuance", "common", shares=shares),
+            _capital_event("cancel", second, "cancellation", "common", shares=-shares),
+        ]
+    )
+    assert _counts(undone) == lines
+    # A split and its inverse give the table.
+    there = _capital_event(
+        "split", first, "split", "common", splitFrom=split_from, splitTo=split_to, sequence=1
+    )
+    back = _capital_event(
+        "back", first, "split", "common", splitFrom=split_to, splitTo=split_from, sequence=2
+    )
+    assert _counts(rolled([there, back])) == lines
+    assert _counts(rolled([there]))["common"] == common * split_to / split_from
+
+
+_STACK_EVENTS = [
+    _capital_event("issue-c", "2026-02-15", "issuance", "series-c", shares="200000"),
+    _capital_event("grant", "2026-03-01", "option_grant", "options", shares="100000"),
+    _capital_event(
+        "exercise",
+        "2026-05-01",
+        "option_exercise",
+        "options",
+        shares="-10000",
+        counterClassId="common",
+        counterShares="10000",
+    ),
+    _capital_event("split", "2026-05-01", "split", "common", splitFrom="1", splitTo="2"),
+    _capital_event("pool", "2026-05-01", "pool_change", None, poolAfter="75000"),
+]
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.permutations(_STACK_EVENTS))
+def test_the_order_events_arrive_in_changes_no_count(shuffled: list[dict[str, Any]]) -> None:
+    tables = [_cap_table({"common": Fraction(990_000), "options": Fraction(160_000)}, None)]
+    answer = securities.shares_outstanding({"asOf": _AS_OF, "tables": tables, "events": shuffled})
+    # The exercise comes before the split of its date: (990,000 + 10,000) x 2. The pool the
+    # table does not state is known again once the company's notice states it.
+    assert _counts(answer) == {"common": 2_000_000, "options": 250_000, "series-c": 200_000}
+    assert (answer["pool"], answer["poolMissing"], answer["reason"]) == (75_000, [], None)
+
+
+@settings(max_examples=60, deadline=None)
+@given(_HELD, _HELD, _HELD, _HELD, st.integers(0, 3))
+def test_a_rolled_table_ties_to_itself_and_a_difference_is_reported_by_its_class(
+    common: Fraction, preferred: Fraction, issued: Fraction, off: Fraction, tolerance: int
+) -> None:
+    tables = [_cap_table({"common": common, "preferred": preferred}, Fraction(1000))]
+    events = [_capital_event("issue", "2026-03-31", "issuance", "preferred", shares=issued)]
+    stated = _counts(
+        securities.shares_outstanding({"asOf": _AS_OF, "tables": tables, "events": events})
+    )
+
+    def tie(lines: dict[str, Fraction]) -> dict[str, Any]:
+        return securities.table_tie_out(
+            {
+                "staged": _cap_table(lines, Fraction(1000), _AS_OF),
+                "toleranceShares": str(tolerance),
+                "tables": tables,
+                "events": events,
+            }
+        )
+
+    assert tie(stated)["ties"] is True
+    differs = tie({**stated, "common": common + off})
+    # A count is set against the tolerance at the eight places a record holds it with.
+    beyond = off > tolerance
+    assert differs["ties"] is not beyond
+    assert [row["classId"] for row in differs["differences"]] == (["common"] if beyond else [])
+    if beyond:
+        assert differs["differences"][0]["difference"] == off
+    assert (differs["poolDifference"], differs["poolCompared"]) == (None, True)
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    st.lists(st.tuples(st.booleans(), _HELD, st.booleans(), _DAYS), min_size=1, max_size=8),
+    st.integers(1, 10**8),
+)
+def test_no_holding_is_below_zero_without_a_finding_and_look_through_is_a_part(
+    moves: list[tuple[bool, Fraction, bool, str]], part: int
+) -> None:
+    movements = [
+        _movement(
+            f"m-{n}",
+            when,
+            "purchase" if buys else "sale",
+            "common",
+            shares if buys else -shares,
+            Fraction(0),
+            securities.VEHICLE if via_vehicle else securities.DIRECT,
+        )
+        for n, (buys, shares, via_vehicle, when) in enumerate(moves)
+    ]
+    holdings = securities.holdings_on_date(
+        {
+            "asOf": _AS_OF,
+            "movements": movements,
+            "vehicleInterests": [
+                {"asOfDate": _TABLE_DATE, "shareOfVehicle": Fraction(part, 10**8)}
+            ],
+        }
+    )
+    (row,) = holdings["classes"]
+    found = [finding["shares"] for finding in securities.holding_findings(holdings, None)]
+    assert found == [held for held in (row["direct"], row["viaVehicle"]) if held < 0]
+    # Our part of what the vehicle holds is never more of it than the vehicle's own.
+    assert abs(row["lookThrough"]) <= abs(row["viaVehicle"])
+    assert row["held"] == row["direct"] + row["lookThrough"]
+    # With no share of the vehicle on record, what is held through it is not known.
+    alone = securities.holdings_on_date(
+        {"asOf": _AS_OF, "movements": movements, "vehicleInterests": []}
+    )
+    through = any(via_vehicle for _, _, via_vehicle, _ in moves)
+    assert alone["reason"] == (securities.NO_VEHICLE_SHARE if through else None)
+    assert (alone["classes"][0]["held"] is None) is through
+
+
+def _plain(start: str, over: str | None = None) -> dict[str, Any]:
+    return securities.recorded(
+        {"effectiveFrom": start, "underlyingClassId": over}, securities.OWNERSHIP_KEYS
+    )
+
+
+def _converting(start: str, price: Fraction, issue: Fraction) -> dict[str, Any]:
+    return securities.recorded(
+        {
+            "effectiveFrom": start,
+            "originalIssuePrice": issue,
+            "preferenceBase": securities.ISSUE_PRICE,
+            "dividendRate": "0",
+            "conversionPrice": price,
+            "conversionNumerator": securities.NUMERATOR_ISSUE_PRICE,
+            "convertible": True,
+            "underlyingClassId": "common",
+        },
+        securities.OWNERSHIP_KEYS,
+    )
+
+
+@st.composite
+def _stacks(draw: st.DrawFn) -> dict[str, Any]:
+    """A stack with whole counts, a preferred class at any ratio, and a holding inside each."""
+    counts = {
+        "common": draw(st.integers(1, 5_000_000)),
+        "preferred": draw(st.integers(0, 1_000_000)),
+        "options": draw(st.integers(0, 500_000)),
+    }
+    price, issue = (Fraction(draw(st.integers(1, 5_000)), 100) for _ in range(2))
+    held = {class_id: n * draw(st.integers(0, 1000)) // 1000 for class_id, n in counts.items()}
+    return {
+        "asOf": _AS_OF,
+        "classes": [
+            {"id": "common", "securityType": securities.COMMON, "versions": [_plain("2020-01-31")]},
+            {
+                "id": "preferred",
+                "securityType": securities.PREFERRED,
+                "versions": [_converting("2024-01-31", price, issue)],
+            },
+            {
+                "id": "options",
+                "securityType": "security_type.option",
+                "versions": [_plain("2024-01-31", "common")],
+            },
+        ],
+        "tables": [
+            _cap_table(
+                {class_id: Fraction(n) for class_id, n in counts.items()},
+                Fraction(draw(st.integers(0, 500_000))),
+            )
+        ],
+        "events": [],
+        "movements": [
+            _movement(
+                f"buy-{class_id}", "2026-01-31", "purchase", class_id, Fraction(n), Fraction(0)
+            )
+            for class_id, n in held.items()
+            if n > 0
+        ],
+        "vehicleInterests": [],
+    }
+
+
+@settings(max_examples=60, deadline=None)
+@given(_stacks(), st.integers(1, 500_000), st.integers(0, 1000))
+def test_ownership_is_a_fraction_and_the_pool_only_ever_dilutes(
+    stack: dict[str, Any], more: int, thousandths: int
+) -> None:
+    before = securities.ownership_on_date(stack)
+    assert before["findings"] == []
+    for measure in (before["asConverted"], before["fullyDiluted"]):
+        assert measure["reason"] is None
+        assert 0 <= measure["ownership"] <= 1
+    assert before["fullyDiluted"]["total"] >= before["asConverted"]["total"]
+    pool: Fraction = before["pool"]
+
+    def after(event: dict[str, Any]) -> dict[str, Any]:
+        return securities.ownership_on_date({**stack, "events": [event]})
+
+    # Adding to the pool never raises ownership, and leaves the as-converted fraction.
+    larger = after(_capital_event("pool", "2026-06-30", "pool_change", None, poolAfter=pool + more))
+    assert larger["fullyDiluted"]["ownership"] <= before["fullyDiluted"]["ownership"]
+    assert larger["asConverted"] == before["asConverted"]
+    # A grant from the pool leaves fully diluted unchanged.
+    shares = pool * thousandths // 1000
+    granted = after(
+        _capital_event("grant", "2026-06-30", "option_grant", "options", shares=Fraction(shares))
+    )
+    assert granted["fullyDiluted"]["total"] == before["fullyDiluted"]["total"]
+    assert granted["asConverted"]["total"] == before["asConverted"]["total"]
+    assert granted["pool"] == pool - shares
+
+
+@settings(max_examples=60, deadline=None)
+@given(_stacks(), _FACTORS, _FACTORS)
+def test_a_split_of_common_its_options_and_the_pool_leaves_both_fractions(
+    stack: dict[str, Any], split_from: Fraction, split_to: Fraction
+) -> None:
+    before = securities.ownership_on_date(stack)
+    ours = {row["classId"]: row["ours"] for row in before["classes"]}
+    by = {"splitFrom": split_from, "splitTo": split_to}
+    events = [
+        _capital_event("split-common", "2026-06-30", "split", "common", **by),
+        _capital_event("split-options", "2026-06-30", "split", "options", **by),
+        _capital_event(
+            "pool",
+            "2026-06-30",
+            "pool_change",
+            None,
+            poolAfter=before["pool"] * split_to / split_from,
+        ),
+    ]
+    assert securities.split_findings({"classes": stack["classes"], "events": events}) == []
+    # A split of options with no split of the class they are over is a finding of its own, and a
+    # split of common alone names the options over it.
+    alone = securities.split_findings({"classes": stack["classes"], "events": events[:1]})
+    assert [(row["code"], row["classId"], row["eventKey"]) for row in alone] == [
+        ("split_without_companion", "options", "split-common")
+    ]
+    # Our own split is one of our movements: the holding is a sum, never restated.
+    split_movements = [
+        _movement(
+            f"split-{class_id}",
+            "2026-06-30",
+            "split",
+            class_id,
+            ours[class_id] * split_to / split_from - ours[class_id],
+            Fraction(0),
+        )
+        for class_id in ("common", "options")
+        if ours[class_id] != 0 and split_from != split_to
+    ]
+    after = securities.ownership_on_date(
+        {**stack, "events": events, "movements": [*stack["movements"], *split_movements]}
+    )
+    assert after["findings"] == []
+    assert after["asConverted"]["ownership"] == before["asConverted"]["ownership"]
+    assert after["fullyDiluted"]["ownership"] == before["fullyDiluted"]["ownership"]
+
+
+_PURCHASES = st.lists(
+    st.tuples(st.integers(1, 100_000), cents(1, 5_000_000), _DAYS), min_size=1, max_size=5
+)
+
+
+def _cost(
+    rows: list[tuple[int, Decimal, str]],
+    more: list[dict[str, Any]] | None = None,
+    events: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    return securities.cost_per_share(
+        {
+            "asOf": _AS_OF,
+            "classId": "series",
+            "movements": [
+                *(
+                    _movement(
+                        f"buy-{n}", when, "purchase", "series", Fraction(shares), Fraction(cost)
+                    )
+                    for n, (shares, cost, when) in enumerate(rows)
+                ),
+                *(more or []),
+            ],
+            "events": events or [],
+            "vehicleInterests": [],
+            "valuePerShare": {"value": "10", "reason": None},
+        }
+    )
+
+
+@settings(max_examples=60, deadline=None)
+@given(_PURCHASES, st.integers(1, 50_000), _FACTORS, _FACTORS)
+def test_an_average_cost_times_the_shares_held_is_the_cost_through_dividends_and_splits(
+    rows: list[tuple[int, Decimal, str]], paid: int, split_from: Fraction, split_to: Fraction
+) -> None:
+    before = _cost(rows)
+    assert before["averageCost"] * before["held"] == before["cost"]
+    assert before["cost"] == sum((Fraction(cost) for _, cost, _ in rows), Fraction(0))
+    assert before["valueToCost"] * before["averageCost"] == 10
+    # Shares paid as a dividend cost nothing, so they never raise the average.
+    with_dividend = _cost(
+        rows, [_movement("pik", _AS_OF, "pik_shares", "series", Fraction(paid), Fraction(0))]
+    )
+    assert with_dividend["averageCost"] <= before["averageCost"]
+    assert with_dividend["cost"] == before["cost"]
+    # A split leaves the cost and divides the price of every purchase before it.
+    grown = before["held"] * split_to / split_from - before["held"]
+    after = _cost(
+        rows,
+        [_movement("split", _AS_OF, "split", "series", grown, Fraction(0))] if grown else [],
+        [
+            _capital_event(
+                "split", _AS_OF, "split", "series", splitFrom=split_from, splitTo=split_to
+            )
+        ],
+    )
+    assert (after["cost"], after["reason"]) == (before["cost"], None)
+    assert after["averageCost"] == before["averageCost"] * split_from / split_to
+    for was, now in zip(before["purchases"], after["purchases"], strict=True):
+        assert now["pricePaid"] == was["pricePaid"]
+        assert now["restatedPrice"] == was["pricePaid"] * split_from / split_to
+        assert now["restatedShares"] == was["shares"] * split_to / split_from
+    # A purchase that was sold in full holds nothing, and nothing is averaged.
+    sold = _cost(
+        rows,
+        [_movement("sale", _AS_OF, "sale", "series", -before["held"], -before["cost"])],
+    )
+    assert (sold["reason"], sold["averageCost"], sold["valueToCost"]) == (
+        securities.NO_SHARES_HELD,
+        None,
+        None,
+    )
+
+
+@settings(max_examples=40, deadline=None)
+@given(_FACTORS, _FACTORS)
+def test_a_split_and_its_inverse_give_the_terms_back(
+    split_from: Fraction, split_to: Fraction
+) -> None:
+    def splits(class_id: str) -> list[dict[str, Any]]:
+        return [
+            _capital_event(
+                "split", "2026-03-31", "split", class_id, splitFrom=split_from, splitTo=split_to
+            ),
+            _capital_event(
+                "back", "2026-06-30", "split", class_id, splitFrom=split_to, splitTo=split_from
+            ),
+        ]
+
+    versions = [
+        {"effectiveFrom": "2024-01-31", "originalIssuePrice": "25.00", "conversionPrice": "12.50"},
+        {"effectiveFrom": "2026-08-31", "originalIssuePrice": "7.00", "conversionPrice": "3.00"},
+    ]
+    answer = securities.restated_for_splits(
+        {
+            "asOf": _AS_OF,
+            "versions": versions,
+            "events": splits("series"),
+            "underlyingEvents": splits("common"),
+        }
+    )
+    assert [version["originalIssuePrice"] for version in answer["versions"]] == [25, 7]
+    assert [version["conversionPrice"] for version in answer["versions"]] == [Fraction("12.5"), 3]
+    # One split alone restates what was stated before it, and leaves what was stated after it.
+    once = securities.restated_for_splits(
+        {
+            "asOf": _AS_OF,
+            "versions": versions,
+            "events": splits("series")[:1],
+            "underlyingEvents": splits("common")[:1],
+        }
+    )
+    by = split_from / split_to
+    assert [version["originalIssuePrice"] for version in once["versions"]] == [25 * by, 7]
+    assert [version["conversionPrice"] for version in once["versions"]] == [
+        Fraction("12.5") * by,
+        3,
+    ]
