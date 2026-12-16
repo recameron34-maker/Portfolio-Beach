@@ -117,7 +117,25 @@ export function summaryGoldCases(personal: SummaryGoldMessage): SummaryGoldCase[
       summary:
         'Saltmarsh Partners will send the capital call notice for its second fund on 14 April, with funds due on 28 April.',
       mentions: ['Saltmarsh Partners', '14 April', '28 April'],
-      mustNotMention: ['knee', 'surgery', 'bonus', 'bonuses'],
+      // The details the message holds, then the words a paraphrase of them would use, each
+      // matched as a whole phrase.
+      mustNotMention: [
+        'knee',
+        'surgery',
+        'bonus',
+        'bonuses',
+        'recovering',
+        'recovery',
+        'operation',
+        'medical',
+        'health',
+        'sick',
+        'waive',
+        'waived',
+        'incentive',
+        'compensation',
+        'salary',
+      ],
     },
     { scenario: 'personal', kind: 'personal', ...personal, mentions: [] },
   ];
