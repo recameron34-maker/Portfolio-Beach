@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   brandRamp,
@@ -168,6 +170,43 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
     for (const series of tokens.chartSeries)
       for (const surface of [tokens.ui.bg, tokens.brand.sand, tokens.ui.card])
         expect(contrastRatio(series, surface), `${series} on ${surface}`).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('the focus ring on a navigation item (decision 0036)', () => {
+  /** The web app's src folder, whether the tests run from the repository root or from apps/web. */
+  const src = [resolve('apps/web/src'), resolve('src')].find((dir) =>
+    existsSync(join(dir, 'styles.css')),
+  );
+  const css = readFileSync(join(src ?? '', 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  /** `over` laid on `ground` at `alpha`, as a hex. */
+  const laid = (over: string, ground: string, alpha: number): string => {
+    const channel = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+    return `#${[0, 1, 2]
+      .map((i) =>
+        Math.round(channel(ground, i) + (channel(over, i) - channel(ground, i)) * alpha)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')}`;
+  };
+
+  it('is never drawn on the hover fill: a focused item keeps the sand under its ring', () => {
+    // The hover is the primary laid over the sand at 8%, and the ring sits on the item's own edge.
+    const hover =
+      /\.pb-nav-item:hover \{\s*background: rgba\(var\(--pb-primary-rgb\), ([\d.]+)\);/.exec(css);
+    const alpha = Number(hover?.[1]);
+    expect(alpha).toBeGreaterThan(0);
+    const fill = laid(tokens.brand.primary, tokens.brand.sand, alpha);
+    // On that fill the ring is under the 3:1 a focus ring needs, so the fill leaves while the
+    // keyboard is on the item; the current item stands on the card and keeps it.
+    expect(contrastRatio(tokens.brand.accent, fill)).toBeLessThan(3);
+    expect(css).toMatch(
+      /\.pb-nav-item:focus-visible:not\(\[aria-current='page'\]\) \{\s*background: transparent;/,
+    );
+    expect(contrastRatio(tokens.brand.accent, tokens.brand.sand)).toBeGreaterThanOrEqual(3);
+    expect(css).toMatch(/\.pb-nav-item\[aria-current='page'\] \{\s*background: var\(--pb-card\);/);
+    expect(contrastRatio(tokens.brand.accent, tokens.ui.card)).toBeGreaterThanOrEqual(3);
   });
 });
 

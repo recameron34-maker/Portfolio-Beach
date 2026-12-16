@@ -278,6 +278,12 @@ p:last-child {
 .pb-nav-item:focus-visible {
   outline-offset: -1px;
 }
+/* The ring sits on the item's own edge, and on the hover's fill it is 2.66:1. So a focused item
+   keeps the sand under its ring while the pointer is on it (3.07:1); the current item stands on
+   the card (3.73:1) and keeps it. */
+.pb-nav-item:focus-visible:not([aria-current='page']) {
+  background: transparent;
+}
 .pb-nav-item[aria-current='page'] {
   background: var(--pb-card);
   border-color: var(--pb-border);
