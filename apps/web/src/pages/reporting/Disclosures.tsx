@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -35,6 +35,7 @@ import {
   useDisclosureCommand,
 } from './disclosures-api.js';
 import {
+  approvalHeld,
   codeTitle,
   coverageNotices,
   DISCLOSURE_TONES,
@@ -63,8 +64,11 @@ const focusStatus = (): void => document.getElementById(STATUS_ID)?.focus();
  * statistics to their readers (Statistics.tsx). Investor relations write a new version as a
  * Draft; an approver who did not write it approves it, and an approver retires an Approved
  * version with its last day. A reader is offered only what they may do, and every refusal is
- * shown in words in the page's one status region. The distribution log is a card of a Released
- * package, and consents are held out of the prototype (decision 0013), so neither is here.
+ * shown in words in the page's one status region. An approval the library on the page already
+ * decides against (another version of the code is in effect on one of the Draft's days) is not
+ * offered: Approve is disabled and the sentence the approval would be refused with sits under
+ * it. The distribution log is a card of a Released package, and consents are held out of the
+ * prototype (decision 0013), so neither is here.
  */
 export function DisclosuresPage(): ReactNode {
   const me = useQuery(meQuery);
@@ -177,6 +181,7 @@ function CodeCard({
   onRetire: (v: DisclosureVersion) => void;
 }): ReactNode {
   const title = codeTitle(code);
+  const heldId = useId();
   return (
     <Card testId={`disclosure-${code}`}>
       <SectionHeader aside={<span className="pb-key">{code}</span>}>{title}</SectionHeader>
@@ -188,6 +193,8 @@ function CodeCard({
       <ol className="pb-disclosure-versions" aria-label={`Versions of ${title}`}>
         {versions.map((v) => {
           const approval = versionApproval(v);
+          // Why the approval would be refused as the library stands: said here, never after a click.
+          const held = rights.approve(v) ? approvalHeld(v, versions) : null;
           const actions = [
             rights.approve(v) ? (
               <Button
@@ -195,7 +202,10 @@ function CodeCard({
                 size="small"
                 appearance="primary"
                 aria-label={`Approve version ${v.version} of ${title}`}
-                disabled={busy}
+                disabled={busy || held !== null}
+                {...(held === null
+                  ? {}
+                  : { title: held, 'aria-describedby': `${heldId}-${v.version}` })}
                 onClick={() => onApprove(v)}
               >
                 Approve
@@ -227,6 +237,15 @@ function CodeCard({
                   <span className="pb-disclosure-actions">{actions}</span>
                 )}
               </div>
+              {held === null ? null : (
+                <p
+                  className="pb-meta pb-disclosure-held"
+                  id={`${heldId}-${v.version}`}
+                  data-testid={`disclosure-${code}-v${v.version}-held`}
+                >
+                  {held}
+                </p>
+              )}
               <blockquote className="pb-disclosure-text">{v.text}</blockquote>
               <p className="pb-meta-list pb-disclosure-facts">
                 <span>{versionDays(v)}</span>

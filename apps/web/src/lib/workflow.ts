@@ -23,8 +23,10 @@ export interface ActionGate {
 /**
  * Why an action button is disabled, or null when it is live: a command the signed-in roles may
  * not issue names the roles it needs (or the page's own wording, such as "Service accounts
- * only"). Preconditions are the API's to judge, so an allowed command is always offered and the
- * refusal, if any, is shown in the page's status region.
+ * only"). Preconditions are the API's to judge, so an allowed command is offered and the
+ * refusal, if any, is shown in the page's status region. The one exception is a precondition the
+ * page already holds the whole answer to (a package's overrides since its latest generation): the
+ * page marks the option not allowed and passes the sentence the API would refuse it with.
  */
 export function blockedTitle(gate: ActionGate, notAllowed?: string): string | null {
   if (!gate.allowed) return notAllowed ?? `Needs ${rolesLabel(gate.roles)}`;

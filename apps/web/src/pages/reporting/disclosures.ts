@@ -1,15 +1,27 @@
 import { addDays } from '@pb/calc';
-import { DISCLOSURE_BASES, DISCLOSURE_FORMATS, DISCLOSURE_REPORTS, isoDate } from '@pb/contracts';
+import {
+  DISCLOSURE_BASES,
+  DISCLOSURE_FORMATS,
+  DISCLOSURE_REFUSALS,
+  DISCLOSURE_REPORTS,
+  disclosureCodeWords,
+  isoDate,
+} from '@pb/contracts';
 import type {
   DisclosureDraftBody,
   DisclosureScope,
   DisclosureVersion,
   Principal,
 } from '@pb/contracts';
-import { DISCLOSURE_FORMAT_WORDS, disclosurePlaceholders } from '@pb/workflows';
+import {
+  DISCLOSURE_FORMAT_WORDS,
+  disclosureClashingVersion,
+  disclosureClashRefusal,
+  disclosureFieldsToKeep,
+  disclosurePlaceholders,
+} from '@pb/workflows';
 import type { Tone } from '../../components/ui.js';
 import { formatDate, joinList } from '../../lib/format.js';
-import { humanizeState } from '../../lib/states.js';
 
 /*
  * The disclosure library in words (docs/04 M19, docs/18 section 20, decision 0031): a version's
@@ -25,8 +37,8 @@ export const DISCLOSURE_TONES: Readonly<Record<DisclosureVersion['state'], Tone>
   Retired: 'neutral',
 };
 
-/** A code as a person reads it: "stale_valuation" is "Stale valuation". */
-export const codeTitle = (code: string): string => humanizeState(code);
+/** A code as a person reads it: "stale_valuation" is "Stale valuation", as a refusal names it too. */
+export const codeTitle = disclosureCodeWords;
 
 /** The days a version is (or will be) in effect, both ends included. */
 export function versionDays(v: DisclosureVersion): string {
@@ -99,6 +111,23 @@ export function disclosureRights(me: Principal | undefined): DisclosureRights {
   };
 }
 
+/**
+ * Why a Draft cannot be approved as the library stands, or null: another version of its code is
+ * in effect on one of its days. The library on the page decides it, so Approve is not offered and
+ * the page says, beside it, the sentence the approval would be refused with (docs/18 section 20).
+ */
+export function approvalHeld(
+  v: DisclosureVersion,
+  versions: readonly DisclosureVersion[],
+): string | null {
+  if (v.state !== 'Draft') return null;
+  const clash = disclosureClashingVersion(
+    { id: v.id, effectiveFrom: v.effectiveFrom, effectiveTo: null },
+    versions,
+  );
+  return clash === null ? null : disclosureClashRefusal(clash, v.effectiveFrom);
+}
+
 /** The write form as the person fills it in; the scope lists hold the values ticked. */
 export interface DraftForm {
   code: string;
@@ -132,13 +161,25 @@ export function draftFor(code: string, latest: DisclosureVersion | undefined): D
   };
 }
 
-/** What each field still needs, in the person's words; the scope is asked for once a code is chosen. */
-export function draftProblems(form: DraftForm): Partial<Record<DraftField, string>> {
+/**
+ * What each field still needs, in the person's words; the scope is asked for once a code is
+ * chosen. With the wording of the code's latest version (`latestText`), the wording is checked
+ * for the fields a report fills in by the function the API checks a write with, and the problem
+ * is the sentence the API would refuse it with.
+ */
+export function draftProblems(
+  form: DraftForm,
+  latestText?: string,
+): Partial<Record<DraftField, string>> {
   const problems: Partial<Record<DraftField, string>> = {};
   const text = form.text.trim();
   if (form.code === '') problems.code = 'Choose a code.';
   if (text.length < 3) problems.text = 'Write the wording, at least 3 characters.';
   else if (text.length > 1000) problems.text = 'Keep the wording to 1,000 characters or fewer.';
+  else if (form.code !== '' && latestText !== undefined) {
+    const fields = disclosureFieldsToKeep(latestText, text);
+    if (fields !== null) problems.text = DISCLOSURE_REFUSALS.placeholders(form.code, fields);
+  }
   if (!isoDate.safeParse(form.effectiveFrom).success)
     problems.effectiveFrom = 'Give the first day as a date.';
   if (form.code !== '') {
@@ -163,13 +204,13 @@ export function draftBody(form: DraftForm): DisclosureDraftBody {
   };
 }
 
-/** The placeholders a new version keeps, as its code's earlier versions hold them. */
+/** The fields a new version keeps, as its code's earlier versions hold them: a name in braces a report fills in. */
 export function placeholderHint(latestText: string): string {
-  const names = disclosurePlaceholders(latestText).map((name) => `{${name}}`);
-  if (names.length === 0) return 'Up to 1,000 characters, with no placeholder.';
+  const names = [...new Set(disclosurePlaceholders(latestText))].map((name) => `{${name}}`);
+  if (names.length === 0) return 'Up to 1,000 characters, with no field in braces.';
   return names.length === 1
-    ? `Keep ${names[0] ?? ''} once: a report fills it in.`
-    : `Keep ${joinList(names)} once each: a report fills them in.`;
+    ? `Keep the field ${names[0] ?? ''} exactly once: a report fills it in.`
+    : `Keep the fields ${joinList(names)} exactly once each: a report fills them in.`;
 }
 
 /**

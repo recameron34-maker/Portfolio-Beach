@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { rowVersionEtag } from '@pb/contracts';
-import type { Principal } from '@pb/contracts';
+import type { DisclosureLibrary, DisclosureVersion, Principal } from '@pb/contracts';
 import type { MockResponse, MockRoutes } from '../../test/api-mock.js';
 import { mockApi, ok } from '../../test/api-mock.js';
 import {
@@ -44,6 +44,20 @@ function open(me: Principal, extra: MockRoutes = {}): void {
   mockApi({ [ME]: ok(me), [LIBRARY]: ok(libraryFixture()), ...extra });
   renderWithQuery(<DisclosuresPage />);
 }
+
+/** The fixtures' library with version 1 of Stale valuation changed: retired, so its Draft can be approved. */
+const libraryWith = (staleRef: Partial<DisclosureVersion>): DisclosureLibrary => ({
+  codes: libraryFixture().codes.map((c) => ({
+    ...c,
+    versions: c.versions.map((v) => (v.id === VID.staleRef ? { ...v, ...staleRef } : v)),
+  })),
+});
+/** Version 1 retired the day before the Draft of its code starts: nothing is in the Draft's way. */
+const CLEARED: Partial<DisclosureVersion> = {
+  state: 'Retired',
+  effectiveTo: '2025-12-31',
+  rowVersion: 4,
+};
 
 const refused = (status: 403 | 409 | 422, detail: string): MockResponse => ({
   status,
@@ -199,7 +213,9 @@ describe('the Disclosures tab', () => {
     await pick(form, 'Code', 'Stale valuation');
     const wording = within(form).getByRole('textbox', { name: /^Wording/ });
     expect(wording).toHaveValue(STALE_DRAFT);
-    expect(within(form).getByText(/Keep \{markDate\} once/)).toBeVisible();
+    expect(
+      within(form).getByText('Keep the field {markDate} exactly once: a report fills it in.'),
+    ).toBeVisible();
     expect(within(form).getByRole('checkbox', { name: 'Client packages' })).toBeChecked();
     expect(within(form).getByRole('checkbox', { name: 'Weekly report' })).not.toBeChecked();
     await userEvent.clear(wording);
@@ -237,12 +253,52 @@ describe('the Disclosures tab', () => {
     expect(screen.queryByTestId('disclosure-write-form')).toBeNull();
   });
 
-  it('shows a refused write in words, placeholders as they are typed', async () => {
-    const detail =
-      'The text of stale_valuation must hold {markDate} once each and no other placeholder, as its earlier versions do.';
+  it('checks the wording for its field before anything is sent, and says the sentence the API would refuse it with', async () => {
     open(as(['investor_relations']), {
       [LIBRARY]: (_url, method) =>
-        method === 'POST' ? refused(422, detail) : ok(libraryFixture()),
+        method === 'POST' ? refused(422, 'never asked') : ok(libraryFixture()),
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Write a new version' }, TIMEOUT),
+    );
+    const form = screen.getByTestId('disclosure-write-form');
+    await pick(form, 'Code', 'Stale valuation');
+    // The hint names the field the wording keeps, in the words of the refusal.
+    expect(
+      within(form).getByText('Keep the field {markDate} exactly once: a report fills it in.'),
+    ).toBeVisible();
+    const wording = within(form).getByRole('textbox', { name: /^Wording/ });
+    await userEvent.clear(wording);
+    await userEvent.click(wording);
+    await userEvent.paste('Carried at an earlier mark, rolled forward for cash flows since.');
+    fireEvent.change(within(form).getByLabelText(/^In effect from/), {
+      target: { value: '2026-04-01' },
+    });
+    await userEvent.click(within(form).getByRole('button', { name: 'Save as a draft' }));
+    expect(
+      within(form).getByText(
+        'The wording of Stale valuation must hold the field {markDate} exactly once and no other field, as its earlier versions do. A report fills the field in.',
+      ),
+    ).toBeVisible();
+    // The field twice is refused the same way; nothing was sent either time.
+    await userEvent.clear(wording);
+    await userEvent.click(wording);
+    await userEvent.paste('Carried at the mark of {markDate}, as of {markDate}.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save as a draft' }));
+    expect(
+      within(form).getByText(/^The wording of Stale valuation must hold the field \{markDate\}/),
+    ).toBeVisible();
+    expect(sentCommands()).toEqual([]);
+    expect(status()).not.toHaveTextContent('Write a new version');
+  });
+
+  it('shows a refused write in words and keeps what was typed', async () => {
+    // What the form cannot tell beforehand: somebody wrote a version of the code meanwhile.
+    const detail =
+      'Another version of this code was written or moved at the same time: read the library again.';
+    open(as(['investor_relations']), {
+      [LIBRARY]: (_url, method) =>
+        method === 'POST' ? refused(409, detail) : ok(libraryFixture()),
     });
     await userEvent.click(
       await screen.findByRole('button', { name: 'Write a new version' }, TIMEOUT),
@@ -252,34 +308,90 @@ describe('the Disclosures tab', () => {
     const wording = within(form).getByRole('textbox', { name: /^Wording/ });
     await userEvent.clear(wording);
     await userEvent.click(wording);
-    await userEvent.paste('Carried at an earlier mark, rolled forward for cash flows since.');
+    await userEvent.paste('Carried at the earlier mark of {markDate}, rolled forward since.');
     fireEvent.change(within(form).getByLabelText(/^In effect from/), {
       target: { value: '2026-04-01' },
     });
     await userEvent.click(within(form).getByRole('button', { name: 'Save as a draft' }));
     await waitFor(() =>
-      expect(status()).toHaveTextContent(`Write a new version: Blocked by a rule. ${detail}`),
+      expect(status()).toHaveTextContent(
+        `Write a new version: Not allowed from the current state. ${detail}`,
+      ),
     );
     // The form stays open with what was typed, to be put right.
     expect(within(form).getByRole('textbox', { name: /^Wording/ })).toHaveValue(
-      'Carried at an earlier mark, rolled forward for cash flows since.',
+      'Carried at the earlier mark of {markDate}, rolled forward since.',
     );
   });
 
-  it('approves a Draft with the row version it was shown, and shows a refusal in words', async () => {
-    open(as(['approver'], USER_ID.approver), {
-      [commandsOf(VID.staleDraft)]: refused(
-        422,
-        'disclosure: version 1 of this code is in effect on a day of this version, and two Approved versions of a code are never in effect on one day: retire it with an end before this version starts',
-      ),
-    });
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Approve version 2 of Stale valuation' }, TIMEOUT),
+  it('does not offer an approval the library on the page decides against: Approve is disabled and says why under it', async () => {
+    // Version 1 has no last day, so the Draft that starts on Jan 1, 2026 would share its days.
+    open(as(['approver'], USER_ID.approver));
+    const approve = await screen.findByRole(
+      'button',
+      { name: 'Approve version 2 of Stale valuation' },
+      TIMEOUT,
     );
+    const sentence =
+      'Version 1 of this code has no last day, so it is in effect on Jan 1, 2026, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before Jan 1, 2026. This version can be approved after that.';
+    expect(approve).toBeDisabled();
+    expect(approve).toHaveAttribute('title', sentence);
+    expect(approve).toHaveAccessibleDescription(sentence);
+    const held = screen.getByTestId('disclosure-stale_valuation-v2-held');
+    expect(held).toHaveTextContent(sentence);
+    expect(held).toBeVisible();
+    await userEvent.click(approve);
+    expect(sentCommands()).toEqual([]);
+    // What the sentence says to do next is offered: the version in the way can be retired.
+    expect(
+      screen.getByRole('button', { name: 'Retire version 1 of Stale valuation' }),
+    ).toBeEnabled();
+    cleanup();
+    vi.restoreAllMocks();
+    // A retired version still in effect on the Draft's first day: its last day never changes.
+    mockApi({
+      [ME]: ok(as(['approver'], USER_ID.approver)),
+      [LIBRARY]: ok(libraryWith({ state: 'Retired', effectiveTo: '2026-01-01', rowVersion: 4 })),
+    });
+    renderWithQuery(<DisclosuresPage />);
+    const stuck = await screen.findByRole(
+      'button',
+      { name: 'Approve version 2 of Stale valuation' },
+      TIMEOUT,
+    );
+    expect(stuck).toBeDisabled();
+    expect(stuck).toHaveAccessibleDescription(
+      'Version 1 of this code is in effect to Jan 1, 2026, on or after the first day of this version (Jan 1, 2026), and a code has one version in effect on any day. The last day of a retired version never changes, so this version cannot be approved. Investor relations can write a new version that starts after Jan 1, 2026.',
+    );
+    // Whoever may not approve reads no reason: nothing is offered to them.
+    cleanup();
+    vi.restoreAllMocks();
+    open(as(['investor_relations']));
+    await screen.findByTestId('disclosure-stale_valuation', {}, TIMEOUT);
+    expect(screen.queryByTestId('disclosure-stale_valuation-v2-held')).toBeNull();
+  });
+
+  it('approves a Draft with the row version it was shown once no version is in its way, and shows a refusal in words', async () => {
+    // What the page cannot tell: a version approved since the library was read.
+    const detail =
+      'Version 3 of this code is in effect from Feb 1, 2026, on or after the first day of this version (Jan 1, 2026), and a code has one version in effect on any day. No last day of version 3 makes room for this version, so it cannot be approved. Investor relations can write a new version that starts after Feb 1, 2026.';
+    mockApi({
+      [ME]: ok(as(['approver'], USER_ID.approver)),
+      [LIBRARY]: ok(libraryWith(CLEARED)),
+      [commandsOf(VID.staleDraft)]: refused(422, `disclosure: ${detail}`),
+    });
+    renderWithQuery(<DisclosuresPage />);
+    const approve = await screen.findByRole(
+      'button',
+      { name: 'Approve version 2 of Stale valuation' },
+      TIMEOUT,
+    );
+    expect(approve).toBeEnabled();
+    expect(approve).not.toHaveAttribute('title');
+    expect(screen.queryByTestId('disclosure-stale_valuation-v2-held')).toBeNull();
+    await userEvent.click(approve);
     await waitFor(() =>
-      expect(status()).toHaveTextContent(
-        'Approve: Blocked by a rule. Version 1 of this code is in effect on a day of this version, and two Approved versions of a code are never in effect on one day: retire it with an end before this version starts',
-      ),
+      expect(status()).toHaveTextContent(`Approve: Blocked by a rule. ${detail}`),
     );
     expect(sentCommands()).toEqual([
       {
@@ -340,7 +452,9 @@ describe('the Disclosures tab', () => {
   });
 
   it('says when somebody moved a version first and reads the library again', async () => {
-    open(as(['approver'], USER_ID.approver), {
+    mockApi({
+      [ME]: ok(as(['approver'], USER_ID.approver)),
+      [LIBRARY]: ok(libraryWith(CLEARED)),
       [commandsOf(VID.staleDraft)]: {
         status: 412,
         body: {
@@ -352,6 +466,7 @@ describe('the Disclosures tab', () => {
         },
       },
     });
+    renderWithQuery(<DisclosuresPage />);
     await userEvent.click(
       await screen.findByRole('button', { name: 'Approve version 2 of Stale valuation' }, TIMEOUT),
     );

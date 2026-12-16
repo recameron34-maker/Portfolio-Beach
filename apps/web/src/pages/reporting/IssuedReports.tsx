@@ -12,7 +12,12 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, formatDateTime } from '../../lib/format.js';
 import { blockedTitle, useActionLog } from '../../lib/workflow.js';
 import { FILE_FORMAT_WORDS } from './packages/packages.js';
-import { positionsSentence, useIssueWeeklyReport, weeklyIssuesQuery } from './weekly-issues.js';
+import {
+  positionsCell,
+  positionsWords,
+  useIssueWeeklyReport,
+  weeklyIssuesQuery,
+} from './weekly-issues.js';
 
 /** The role that issues the weekly report (docs/18 section 23). */
 const ISSUE_ROLES = ['operations'];
@@ -39,7 +44,7 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
         onSuccess: (made) =>
           log.record(
             'good',
-            `Issued version ${made.version} of the report as of ${formatDate(made.asOf)}. It holds ${positionsSentence(made)}.`,
+            `Issued version ${made.version} of the report as of ${formatDate(made.asOf)}. It holds ${positionsWords(made)}.`,
           ),
         onError: (error) => log.record('bad', describeActionError(error)),
       },
@@ -93,7 +98,7 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
                 <tr>
                   <th>As of</th>
                   <th className="num">Version</th>
-                  <th className="num">Positions</th>
+                  <th>Positions</th>
                   <th>Files</th>
                   <th>Issued by</th>
                   <th>Issued</th>
@@ -110,7 +115,8 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
                       </Link>
                     </td>
                     <NumCell>{String(row.version)}</NumCell>
-                    <NumCell>{`${row.positionsHeld} of ${row.positionsOnRecord}`}</NumCell>
+                    {/* In words, of the positions this reader can read: never a count on record. */}
+                    <td className="pb-nowrap">{positionsCell(row)}</td>
                     <td className="pb-nowrap">
                       {row.files.length === 0
                         ? 'None'

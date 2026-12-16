@@ -296,6 +296,7 @@ export function dataHealthFixture(): DataHealth {
     staleInvestments: 1,
     staleAfterDays: 75,
     vehiclesWithOwnershipGap: [],
+    latestValuationQuarter: '2025-06-30',
     lockedValuationsLatestQuarter: 14,
     activeInvestments: 16,
   };

@@ -93,8 +93,10 @@ describe('the blocks the weekly report does not build', () => {
     expect(weekly.map((t) => `${t.code} v${t.version}`).sort()).toEqual([
       'weekly_pdf v1',
       'weekly_pdf v2',
+      'weekly_pdf v3',
       'weekly_workbook v1',
       'weekly_workbook v2',
+      'weekly_workbook v3',
     ]);
     expect(blocksNamed(namesIn(weekly))).toEqual([]);
 

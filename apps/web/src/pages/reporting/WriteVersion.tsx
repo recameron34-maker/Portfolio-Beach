@@ -55,7 +55,9 @@ const SCOPE_CHOICES: readonly {
 /**
  * A new version of a code the library holds, saved as a Draft (investor relations). Choosing a
  * code starts the wording and the scope from its latest version; wording the person typed stays.
- * The body is checked before it is sent, and the API judges it again (its placeholders above all).
+ * The body is checked before it is sent: the wording for the fields a report fills in, by the
+ * function the API checks a write with, so the form says the sentence the API would refuse it
+ * with and sends nothing. The API judges every write again (the house style above all).
  */
 export function WriteVersionForm({
   library,
@@ -73,7 +75,7 @@ export function WriteVersionForm({
   const latestOf = (code: string): DisclosureVersion | undefined =>
     library.codes.find((c) => c.code === code)?.versions[0];
   const latest = latestOf(form.code);
-  const problems = draftProblems(form);
+  const problems = draftProblems(form, latest?.text);
   const error = (key: DraftField): object =>
     touched && problems[key] !== undefined
       ? { validationState: 'error' as const, validationMessage: problems[key] }

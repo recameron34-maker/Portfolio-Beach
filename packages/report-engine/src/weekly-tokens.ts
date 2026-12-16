@@ -40,7 +40,11 @@ export const WEEKLY_TOKENS = {
   'issue.version': of('issue', 'integer'),
   /** The lines of the content held on the as-of date. */
   'issue.positionsHeld': of('issue', 'integer'),
-  /** The positions held on the as-of date on record, read or not by the issuer. */
+  /**
+   * The positions held on the as-of date on record, read or not by the issuer: printed by
+   * versions 1 and 2 alone, from the count an issue kept before the amendment of D29 (decision
+   * 0031). Version 3 prints no count of the book (SEC-5.3).
+   */
   'issue.positionsOnRecord': of('issue', 'integer'),
   'issue.contentHash': of('issue'),
   'issue.issuedOn': of('issue'),

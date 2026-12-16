@@ -348,6 +348,15 @@ export const dataHealth = z.object({
   vehiclesWithOwnershipGap: z.array(
     z.object({ vehicleName: z.string(), ownershipTotal: decimalString }),
   ),
+  /**
+   * The latest quarter end a valuation version the reader reads, dated on or before the as-of
+   * date, reports for: the period the valuation board opens on. Null with no such version.
+   */
+  latestValuationQuarter: isoDate.nullable(),
+  /**
+   * The Locked versions that report for that quarter, counted by the board's own rule
+   * (latestQuarterMarks in @pb/workflows): a mark dated a few days off the quarter end counts in it.
+   */
   lockedValuationsLatestQuarter: z.number().int(),
   activeInvestments: z.number().int(),
 });
@@ -1407,6 +1416,17 @@ export const weeklyIssueContent = z.discriminatedUnion('contentVersion', [
 ]);
 export type WeeklyIssueContent = z.infer<typeof weeklyIssueContent>;
 
+/**
+ * What an issue's count is read from: the number of each line of its content and whether the
+ * as-of date holds it, which the insert guard of the table checks on every row. The list of the
+ * issues reads no more of a row than this, so a row whose content no longer parses in whole
+ * fails its own page alone, and the list still answers.
+ */
+export const weeklyIssueLines = z.object({
+  lines: z.array(z.object({ ref: z.string().min(1), held: z.boolean() })),
+});
+export type WeeklyIssueLines = z.infer<typeof weeklyIssueLines>;
+
 /** Issue the report as the caller reads it for a date; today when none is given. */
 export const weeklyIssueBody = z.object({ asOf: isoDate.optional() }).strict();
 export type WeeklyIssueBody = z.infer<typeof weeklyIssueBody>;
@@ -1419,9 +1439,15 @@ export const weeklyIssueSummary = z.object({
   version: z.number().int().min(1),
   /** SHA-256 of the content's canonical JSON, hex (SEC-9.3). */
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),
-  /** The positions the issue holds, of those held on the as-of date on record. */
+  /** The positions the issue holds: its lines held on the as-of date. */
   positionsHeld: z.number().int().min(0),
-  positionsOnRecord: z.number().int().min(0),
+  /**
+   * How many positions held on the as-of date the caller can read, the issue's own among them:
+   * counted when they read it, under their own row-level security, so it is never fewer than
+   * positionsHeld and never counts a position they cannot read. Nothing says how many positions
+   * are on record (decision 0031, D29 as amended; SEC-5.3).
+   */
+  positionsReadable: z.number().int().min(0),
   issuedBy: z.string(),
   issuedAt: z.string(),
   /** The files made at the issue, by template code; each is read from the file route by its format. */

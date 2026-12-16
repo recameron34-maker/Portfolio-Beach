@@ -81,8 +81,8 @@ describe('the PDF of a weekly issue', () => {
   it('the shipped template passes the lint, and an issue keeps one file of each weekly template', () => {
     expect(lintTemplates(TEMPLATES)).toEqual([]);
     expect(weeklyTemplatesOf(TEMPLATES).map((t) => [t.code, t.version, t.format])).toEqual([
-      ['weekly_pdf', 2, 'pdf'],
-      ['weekly_workbook', 2, 'xlsx'],
+      ['weekly_pdf', 3, 'pdf'],
+      ['weekly_workbook', 3, 'xlsx'],
     ]);
   });
 

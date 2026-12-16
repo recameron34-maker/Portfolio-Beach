@@ -62,6 +62,7 @@ import {
   gainLossCell,
   gateSteps,
   generatedBy,
+  heldStep,
   LABEL_WORDS,
   markCell,
   NET_NOTICE,
@@ -849,6 +850,9 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
   );
   // The result line can take focus: a command that leaves the person no button lands there.
   const statusId = useId();
+  // A step the package holds back from this person: its button is disabled and points here.
+  const held = heldStep(detail, me.data?.roles ?? [], names);
+  const heldId = useId();
   return (
     <div data-testid="package-detail">
       <PageHeader
@@ -878,11 +882,17 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
             detail={detail}
             roles={me.data?.roles ?? []}
             names={names}
+            held={held === null ? null : { ...held, id: heldId }}
             statusId={statusId}
             onLog={log}
           />
         }
       />
+      {held === null ? null : (
+        <p className="pb-notice pb-pkg-standing" id={heldId} data-testid="package-held-notice">
+          {held.words}
+        </p>
+      )}
       {detail.basis === 'net' ? (
         <p className="pb-notice pb-pkg-standing" data-testid="package-net-notice">
           {NET_NOTICE}
