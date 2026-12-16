@@ -1031,7 +1031,10 @@ function generate(
   // Read through the contract, as the API reads the stored snapshot back.
   sim.content = reportPackageContent.parse(snapshot);
   sim.findings = findings;
-  sim.tieOutExplanations = kept;
+  // Nothing is kept for a position this generation does not hold, as the API keeps it.
+  sim.tieOutExplanations = Object.fromEntries(
+    Object.entries(kept).filter(([ref]) => held.has(ref)),
+  );
   sim.changeLog = [
     ...sim.changeLog,
     {

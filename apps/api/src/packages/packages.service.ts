@@ -1211,6 +1211,8 @@ export class PackagesService {
       throw new ProblemError(400, 'validation', 'Invalid body', [
         { path: 'explanations', message: EXPLANATION_NOT_HELD },
       ]);
+    // Nothing is kept for a position this generation does not hold (migration 0045).
+    const keptHeld = Object.fromEntries(Object.entries(kept).filter(([ref]) => held.has(ref)));
     const before = reportPackageContent.safeParse(locked.content);
     const findings = runReportQa(
       snapshot,
@@ -1233,7 +1235,7 @@ export class PackagesService {
     await this.claim(tx, locked, {
       state: 'Generated',
       content: snapshot,
-      tieOutExplanations: kept,
+      tieOutExplanations: keptHeld,
       changeLog: log,
     });
 
