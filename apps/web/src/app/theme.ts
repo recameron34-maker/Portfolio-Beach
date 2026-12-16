@@ -18,29 +18,29 @@ function mix(hex: string, towards: [number, number, number], amount: number): st
   return `#${[ch(r, towards[0]), ch(g, towards[1]), ch(b, towards[2])].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** A 16-step brand ramp around the primary color, darker at 10 and lighter at 160, as Fluent expects. */
+const PAGE = hexToRgb(tokens.ui.bg); // tints move toward ui.bg, never toward a literal white
+const BLACK: [number, number, number] = [0, 0, 0];
+
+/**
+ * A 16-step brand ramp around the primary color, darker at 10 and lighter at 160, as Fluent
+ * expects. The light steps move toward the page as every tint does: toward white, navy gives the
+ * cool greys the brand's palette replaced (decision 0036). Step 160 is the selected row's tint.
+ */
 export function brandRamp(primary: string): BrandVariants {
   const steps = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160] as const;
   const ramp = {} as Record<(typeof steps)[number], string>;
   for (const step of steps) {
-    // 80 is the primary itself; below mixes toward black, above toward white.
+    // 80 is the primary itself; below mixes toward black, above toward the page.
     const t = (step - 80) / 80;
     ramp[step] =
-      t === 0
-        ? primary
-        : t < 0
-          ? mix(primary, [0, 0, 0], -t * 0.85)
-          : mix(primary, [255, 255, 255], t * 0.92);
+      t === 0 ? primary : t < 0 ? mix(primary, BLACK, -t * 0.85) : mix(primary, PAGE, t * 0.92);
   }
   return ramp;
 }
 
-const WHITE = hexToRgb(tokens.ui.bg); // tints move toward ui.bg, never toward a literal white
-const BLACK: [number, number, number] = [0, 0, 0];
-
 /** Mix toward the page background. */
 export function tint(hex: string, amount: number): string {
-  return mix(hex, WHITE, amount);
+  return mix(hex, PAGE, amount);
 }
 /** Mix toward black. */
 export function shade(hex: string, amount: number): string {
@@ -56,7 +56,7 @@ export function rgbTriplet(hex: string): string {
  * The hex comments are what the formulas produce today, for review only; the formulas govern.
  */
 export const derived = {
-  primaryDeep: shade(tokens.brand.primary, 0.2), // #152335  nothing paints it (the tests pin it)
+  primaryDeep: shade(tokens.brand.primary, 0.2), // #152335  Fluent's pressed inverted ground, nothing else
   primaryTint4: tint(tokens.brand.primary, 0.96), // #eae7e0  row and nav hover, notice wash
   primaryTint8: tint(tokens.brand.primary, 0.92), // #e2dfda  selected row, key chip, brand badge
   primaryTint12: tint(tokens.brand.primary, 0.88), // #d9d8d3  pressed states
@@ -81,6 +81,15 @@ export const derived = {
   // line of state or text as it is. The line is under the current tab and the current step.
   brassLine: shade(tokens.brand.brass, 0.13), // #9c7e4d  3.33:1 on the page, 3.63 on the card
   brassInk: shade(tokens.brand.brass, 0.34), // #76603b  the current step's state word (5.22:1 on bg)
+} as const;
+
+/**
+ * The two shadows of what floats over the page: the navy and the text colour at low strength,
+ * never a black. Fluent's menus and popovers take them (createTheme), and the grid's (lib/grid.ts).
+ */
+export const shadows = {
+  raised: `0 2px 6px rgba(${rgbTriplet(tokens.ui.text)}, 0.06), 0 6px 16px -8px rgba(${rgbTriplet(tokens.brand.primary)}, 0.16)`,
+  overlay: `0 12px 32px -12px rgba(${rgbTriplet(tokens.brand.primary)}, 0.28), 0 2px 6px rgba(${rgbTriplet(tokens.ui.text)}, 0.06)`,
 } as const;
 
 /** primaryTint4 -> primary-tint-4, surface2 -> surface-2, goodInk -> good-ink. */
@@ -109,7 +118,7 @@ export function contrastRatio(a: string, b: string): number {
  * Fluent's neutral slots, each on one of the tokens above (decision 0036). createLightTheme brings
  * cool greys on a white ground; here a control, a dialog and a menu stand on the card, their
  * states are the primary's tints, and a word on the brand's navy is the page colour. No slot keeps
- * a colour of Fluent's own: lib/theme.test.ts holds every neutral slot to a token.
+ * a colour of Fluent's own: lib/theme.test.ts holds every neutral and brand slot to a token.
  */
 function neutralSlots(): Partial<Theme> {
   const text = tokens.ui.text;
@@ -267,6 +276,23 @@ export function createTheme(): Theme {
     colorCompoundBrandStrokeHover: tokens.brand.accent,
     colorCompoundBrandStrokePressed: tokens.brand.accent,
     colorStrokeFocus2: tokens.brand.accent, // focus ring on every surface, the rail's sand included (3.07:1)
+    // The brand's light slots. Fluent fills them from the light end of the ramp and a literal
+    // white; here each is a token, so a component used later brings no grey of its own.
+    colorBrandStroke2: derived.borderStrong,
+    colorBrandStroke2Hover: tokens.ui.muted,
+    colorBrandStroke2Contrast: derived.borderStrong, // a spinner's track; its tail is the primary
+    colorBrandBackground2: derived.primaryTint4,
+    colorBrandBackground2Hover: derived.primaryTint8,
+    colorBrandBackground2Pressed: derived.primaryTint12,
+    colorBrandBackgroundInverted: tokens.ui.card,
+    colorBrandBackgroundInvertedHover: derived.primaryTint4,
+    colorBrandBackgroundInvertedPressed: derived.primaryTint12,
+    colorBrandBackgroundInvertedSelected: derived.primaryTint8,
+    colorBrandForegroundInverted: tokens.ui.bg, // a brand word on the navy, as every word there
+    colorBrandForegroundInvertedHover: tokens.ui.bg,
+    colorBrandForegroundInvertedPressed: tokens.ui.bg,
+    colorBrandShadowAmbient: `rgba(${t}, 0.3)`,
+    colorBrandShadowKey: `rgba(${t}, 0.25)`,
     // A field's message under it, in the status inks and not Fluent's own reds and greens.
     colorPaletteRedForeground1: derived.badInk,
     colorPaletteRedForeground3: derived.badInk,
@@ -282,8 +308,8 @@ export function createTheme(): Theme {
     lineHeightBase300: '20px',
     shadow2: `0 1px 2px rgba(${t}, 0.06)`,
     shadow4: `0 1px 2px rgba(${t}, 0.06), 0 2px 6px rgba(${p}, 0.08)`,
-    shadow8: `0 2px 6px rgba(${t}, 0.06), 0 6px 16px -8px rgba(${p}, 0.16)`,
-    shadow16: `0 12px 32px -12px rgba(${p}, 0.28), 0 2px 6px rgba(${t}, 0.06)`,
+    shadow8: shadows.raised,
+    shadow16: shadows.overlay,
     fontFamilyBase: brand.fonts.ui.join(', '),
     fontFamilyNumeric: brand.fonts.ui.join(', '),
     fontFamilyMonospace: brand.fonts.mono.join(', '),

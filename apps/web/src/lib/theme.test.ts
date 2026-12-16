@@ -18,6 +18,18 @@ describe('theme tokens (docs/06)', () => {
     expect(ramp[160]).not.toBe(ramp[10]);
     expect(ramp[10]).toMatch(/^#[0-9a-f]{6}$/);
   });
+  it('lightens the ramp toward the page, never toward a literal white (decision 0036)', () => {
+    const ramp = brandRamp(tokens.brand.primary);
+    // The lightest step is the primary at 8% over the page: the selected row's tint.
+    expect(ramp[160]).toBe(derived.primaryTint8);
+    const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const page = channels(tokens.ui.bg);
+    // White lifts the blue above the page's own, which is how a cool grey comes back.
+    for (const step of [90, 100, 110, 120, 130, 140, 150, 160] as const)
+      channels(ramp[step]).forEach((c, i) =>
+        expect(c, `step ${step}`).toBeLessThanOrEqual(page[i] ?? 0),
+      );
+  });
   it('exposes every brand token as a CSS variable', () => {
     const css = cssVariables();
     expect(css).toContain(`--pb-brand-primary:${tokens.brand.primary}`);
@@ -90,6 +102,10 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
       [derived.brassInk, bg],
       [derived.brassInk, sand],
       [derived.brassInk, card],
+      // A status word on the sand. The watch ink there is the lowest text pair held here (4.61).
+      [derived.goodInk, sand],
+      [derived.watchInk, sand],
+      [derived.badInk, sand],
     ];
     for (const [a, b] of text)
       expect(contrastRatio(a, b), `${a} on ${b}`).toBeGreaterThanOrEqual(4.5);
@@ -168,8 +184,9 @@ describe("Fluent's theme (decision 0036)", () => {
   );
   const triplets = [tokens.ui.text, tokens.ui.bg, tokens.ui.card].map(rgbTriplet);
 
-  it("leaves none of Fluent's own greys, whites or blacks in a neutral slot", () => {
-    const neutral = /^color(Neutral|Subtle|Transparent|Stroke|BackgroundOverlay|ScrollbarOverlay)/;
+  it("leaves none of Fluent's own greys, whites or blacks in a neutral or a brand slot", () => {
+    const neutral =
+      /^color(Neutral|Subtle|Transparent|Stroke|BackgroundOverlay|ScrollbarOverlay|Brand|CompoundBrand)/;
     const slots = Object.entries(theme).filter(([slot]) => neutral.test(slot));
     expect(slots.length).toBeGreaterThan(120);
     const kept = slots.filter(([, value]) =>
@@ -198,5 +215,26 @@ describe("Fluent's theme (decision 0036)", () => {
       expect(contrastRatio(theme[slot] ?? '', tokens.ui.card), slot).toBeGreaterThanOrEqual(4.5);
     for (const slot of ['colorPaletteRedForeground1', 'colorPaletteDarkOrangeForeground1'])
       expect(contrastRatio(theme[slot] ?? '', tokens.ui.card), slot).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("gives the brand's light slots a warm token: a spinner's track, a brand tint, the inverted ground", () => {
+    // Fluent fills these from the light end of the ramp. A spinner draws its track with the
+    // contrast stroke and its tail with the primary.
+    expect(theme.colorBrandStroke2Contrast).toBe(derived.borderStrong);
+    expect(theme.colorBrandStroke2).toBe(derived.borderStrong);
+    expect(theme.colorBrandStroke1).toBe(tokens.brand.primary);
+    expect(theme.colorBrandBackground2).toBe(derived.primaryTint4);
+    expect(theme.colorBrandBackground2Hover).toBe(derived.primaryTint8);
+    expect(theme.colorBrandBackground2Pressed).toBe(derived.primaryTint12);
+    expect(theme.colorBrandBackgroundInverted).toBe(tokens.ui.card);
+    // A brand word on the inverted ground (the navy) is the page colour, as every word there is.
+    for (const slot of ['', 'Hover', 'Pressed'])
+      expect(theme[`colorBrandForegroundInverted${slot}`]).toBe(tokens.ui.bg);
+    expect(
+      contrastRatio(
+        theme.colorBrandForegroundInverted ?? '',
+        theme.colorNeutralBackgroundInverted ?? '',
+      ),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });
