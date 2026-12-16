@@ -778,6 +778,70 @@ describe('accounting intake (M2, SEC-9.1): staging, validation, approval, then p
       .expect(400);
   });
 
+  it("answers a reader outside a wall the same with or without the walled position's securities files (migration 0040, SEC-5.3)", async () => {
+    // Followed to the last page, so every page and every cursor is compared, not only the first.
+    const pages = async (who: string, query: string): Promise<unknown[]> => {
+      const seen: unknown[] = [];
+      let next: string | null = null;
+      do {
+        const cursor = next === null ? '' : `${query === '' ? '?' : '&'}cursor=${next}`;
+        const page = intakeFilePage.parse(
+          (
+            await h
+              .http()
+              .get(`/api/v1/intake/files${query}${cursor}`)
+              .set('authorization', h.as(who))
+              .expect(200)
+          ).body,
+        );
+        seen.push(page);
+        next = page.nextCursor;
+      } while (next !== null);
+      return seen;
+    };
+    const answers = async (): Promise<Record<string, unknown[]>> => {
+      const all: Record<string, unknown[]> = {};
+      for (const who of ['deal.one', 'ops.one', 'audit.one'])
+        for (const query of ['', '?limit=1', '?status=new', '?status=validated'])
+          all[`${who} ${query}`] = await pages(who, query);
+      return all;
+    };
+    const before = await answers();
+    // A securities form file with one staged row of the walled position, and one refused whole,
+    // with no row: both newer than every file before them.
+    const walledFile = 'f5000000-0000-4000-8000-0000000000e1';
+    const refusedFile = 'f5000000-0000-4000-8000-0000000000e2';
+    const walled = h.dataset.investments.find((i) => i.id === walledId())!;
+    const link = {
+      status: 'matched',
+      investmentId: walled.id,
+      investmentNumber: walled.investmentNumber,
+    };
+    try {
+      for (const [id, hash, rows, status] of [
+        [walledFile, 'test-securities-walled', 1, 'validated'],
+        [refusedFile, 'test-securities-refused', 0, 'new'],
+      ] as const)
+        await h.runtime.db.query(
+          "insert into stg.intake_file (id, source, file_name, content_hash, row_count, status) values ($1, 'securities_form', 'Securities form entry', $2, $3, $4)",
+          [id, hash, rows, status],
+        );
+      await h.runtime.db.query(
+        "insert into stg.intake_row (intake_file_id, row_no, natural_key, target_entity, payload, status) values ($1, 1, 'walled|series a preferred', 'security_class_version', $2::jsonb, 'validated')",
+        [walledFile, JSON.stringify({ link })],
+      );
+      expect(await answers()).toEqual(before);
+    } finally {
+      await h.runtime.db.query('delete from stg.intake_row where intake_file_id = $1', [
+        walledFile,
+      ]);
+      await h.runtime.db.query('delete from stg.intake_file where id in ($1, $2)', [
+        walledFile,
+        refusedFile,
+      ]);
+    }
+  });
+
   it('lists the drop folder and imports an export by id; an unknown id is not found', async () => {
     const inbox = join(h.runtime.config.PB_ACCOUNTING_ROOT, 'in');
     mkdirSync(inbox, { recursive: true });

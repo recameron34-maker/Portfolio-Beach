@@ -52,6 +52,18 @@ describe('plain words', () => {
     );
   });
 
+  it('says the codes of the terms of a security by their labels (migration 0040)', () => {
+    registerTaxonomyLabels([
+      { code: 'security_type.preferred', label: 'Preferred' },
+      { code: 'right_type.drag_along', label: 'Drag-along' },
+    ]);
+    expect(codeWords('security_type.preferred')).toBe('Preferred');
+    expect(codeWords('a right_type.drag_along on page 4')).toBe('a Drag-along on page 4');
+    // A code with no label loaded yet reads as its words, never as a code.
+    expect(codeWords('capital_event_kind.pik_shares')).toBe('Pik shares');
+    expect(codeWords('held_via.direct')).toBe('Direct');
+  });
+
   it("keeps the term a provider's label was mapped to when the two read differently", () => {
     registerTaxonomyLabels([
       { code: 'sector.software', label: 'Software' },
