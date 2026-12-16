@@ -42,7 +42,7 @@ import { changeBadge } from './report-ui.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { IssuedReports } from './IssuedReports.js';
 import { KeptFiles } from './packages/KeptFiles.js';
-import { positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
+import { ISSUE_COVERS, positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
 import { PipelineSection, ScheduleSection } from './WeeklySections.js';
 import './reporting.css';
 
@@ -352,9 +352,7 @@ function Footnotes({ report, issued }: { report: ShownReport; issued: boolean })
       )}
       <p className="pb-meta pb-report-source">
         Figures use calculation rules version {report.calcVersion} and cover{' '}
-        {issued
-          ? 'the positions its issuer was entitled to see on the as-of date.'
-          : 'the positions you are entitled to see.'}
+        {issued ? `${ISSUE_COVERS}.` : 'the positions you are entitled to see.'}
         <span className="pb-no-print">
           {' '}
           An issued report keeps a workbook and a PDF. Word and PowerPoint files are made for a

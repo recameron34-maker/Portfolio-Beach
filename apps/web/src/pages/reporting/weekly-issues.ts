@@ -54,6 +54,14 @@ interface Counted {
   positionsReadable: number;
 }
 
+/**
+ * What an issue covers, worded once for the sentence of its page and for the line under its
+ * footnotes. Not "the positions its issuer was entitled to see on the as-of date": a position
+ * recorded after the issue with an earlier entry date makes that untrue (decision 0031, D29 as
+ * amended, The words).
+ */
+export const ISSUE_COVERS = 'the positions its issuer could read when it was issued';
+
 /** "all 15 positions you can read", "15 of the 16 positions you can read", "no positions". */
 export function positionsWords({
   positionsHeld: held,
@@ -90,6 +98,6 @@ export function positionsCell({
 export function positionsSentence(issue: Counted & { asOf: string }): string {
   const holds = `It holds ${positionsWords(issue)} as of ${formatDate(issue.asOf)}.`;
   return issue.positionsHeld < issue.positionsReadable
-    ? `${holds} An issue holds the positions its issuer could read when it was issued.`
+    ? `${holds} An issue holds ${ISSUE_COVERS}.`
     : holds;
 }

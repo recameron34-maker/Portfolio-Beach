@@ -207,11 +207,12 @@ describe('an issued weekly report', () => {
     ).toHaveTextContent('$40.0M');
     expect(screen.getByRole('table', { name: 'By vehicle' })).toBeVisible();
     expect(screen.getByTestId('footnotes').querySelectorAll('li')).toHaveLength(2);
+    // The footer words what an issue covers as the record card does, by the amended rule: never
+    // "entitled to see on the as-of date", which a position recorded later makes untrue.
     expect(
-      screen.getByText(
-        /and cover the positions its issuer was entitled to see on the as-of date\./,
-      ),
+      screen.getByText(/and cover the positions its issuer could read when it was issued\./),
     ).toBeVisible();
+    expect(screen.queryByText(/its issuer was entitled to see/)).toBeNull();
     // An issue never changes: nothing here issues, and no list of the others.
     expect(screen.queryByRole('button', { name: 'Issue this report' })).toBeNull();
     expect(screen.queryByTestId('weekly-issues')).toBeNull();
