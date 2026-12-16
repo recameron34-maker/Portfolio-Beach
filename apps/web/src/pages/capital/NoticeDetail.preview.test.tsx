@@ -33,8 +33,8 @@ function detailOf(id: string, overrides: Partial<CapitalNoticeDetail> = {}): Cap
 
 /**
  * Waits for the modal to unmount. The page's status region is then read by its test id: Fluent's
- * focus manager lifts the aria-hidden it put on the page when focus returns to the trigger, which
- * jsdom does not do after a submit, so the region may stay out of the accessibility tree here.
+ * focus manager lifts the aria-hidden it put on the page a moment after the modal unmounts, so
+ * the region may still be out of the accessibility tree when the modal is gone.
  */
 async function dialogClosed(): Promise<HTMLElement> {
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

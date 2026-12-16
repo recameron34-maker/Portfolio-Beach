@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -307,6 +309,20 @@ describe('Look inside', () => {
     expect(positions).toHaveFocus();
   });
 
+  it('keeps the sheets in one row that scrolls on a phone, and draws a page at its full size there', () => {
+    const dir = [
+      resolve('apps/web/src/pages/reporting/packages'),
+      resolve('src/pages/reporting/packages'),
+    ].find((d) => existsSync(join(d, 'packages.css')));
+    const css = readFileSync(join(dir ?? '', 'packages.css'), 'utf8');
+    const phone = css.slice(css.indexOf('@media (max-width: 760px)'));
+    // Five rows of tabs over the sheet read as a menu: one row scrolls, its ends shaded.
+    expect(phone).toMatch(/\.pb-pkg-sheets \{\s*flex-wrap: nowrap;\s*overflow-x: auto;/);
+    expect(phone).toMatch(/\.pb-pkg-sheets > button \{\s*flex: none;\s*white-space: nowrap;/);
+    // A page at 720px set its 8pt figures under 7.5px: it is drawn as wide as it prints.
+    expect(phone).toMatch(/\.pb-pkg-page \{\s*min-width: var\(--pb-page-full, 720px\);/);
+  });
+
   it('says in a sentence that a file will not read, and shows no sheet', async () => {
     open({ [PATH]: okBytes(new Uint8Array([80, 75, 1, 2, 3]), WORKBOOK_MEDIA_TYPE) });
     const problem = await screen.findByTestId('file-inside-problem');
@@ -382,7 +398,7 @@ describe('Look inside', () => {
     const call = vi.mocked(globalThis.fetch).mock.calls.at(-1);
     expect(new Headers(call?.[1]?.headers).get('accept')).toBe(DECK_MEDIA_TYPE);
     expect(inside).toHaveTextContent(
-      'Read back from the file: the boxes and the text of each slide, where the file places them.',
+      'Read back from the file: the shapes and the text of each slide, where the file places them.',
     );
     const tabs = within(screen.getByRole('tablist', { name: `Slides of ${DECK.fileName}` }));
     expect(tabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Slide 1', 'Slide 2']);

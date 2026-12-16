@@ -83,4 +83,18 @@ describe('diligence tab', () => {
     renderWithQuery(<DiligenceTab />);
     expect(await screen.findByText('Diligence record not visible to you')).toBeInTheDocument();
   });
+
+  it('says a role that does not read the pipeline is refused for its role, not for a wall', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture({ opportunityId: OPP_ID.closing })),
+      [PIPE_PATHS.opportunity(OPP_ID.closing)]: failing(403, '/api/v1/opportunities'),
+    });
+    renderWithQuery(<DiligenceTab />);
+    const panel = await screen.findByTestId('deal-diligence-unavailable');
+    expect(panel).toHaveTextContent('Diligence: not visible to your role');
+    expect(panel).toHaveTextContent(
+      'Diligence records come from the pipeline, which your role does not read.',
+    );
+    expect(document.body.textContent).not.toContain('information wall');
+  });
 });

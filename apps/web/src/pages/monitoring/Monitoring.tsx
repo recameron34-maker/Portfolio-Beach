@@ -124,15 +124,16 @@ function ReportCell({ row }: { row: MonitoringBoardRow }): ReactNode {
 /**
  * When the report is due, and under the date how early, late or far off it is, for every report:
  * quiet for a report received or still expected, in the report's own ink (watch or bad) once it is
- * late or missing.
+ * late or missing. A row with no due date has no expected report: not yet, while the quarter's are
+ * not generated, and none at all once they are.
  */
-function DueCell({ row }: { row: MonitoringBoardRow }): ReactNode {
+function DueCell({ row, generated }: { row: MonitoringBoardRow; generated: boolean }): ReactNode {
   const age = ageLabel(row.documentStatus, row.ageDays);
   const overdue = row.documentStatus === 'late' || row.documentStatus === 'missing';
   return (
     <td className="pb-nowrap">
       {row.dueDate === null ? (
-        <span className="pb-meta">No due date yet</span>
+        <span className="pb-meta">{generated ? 'No report expected' : 'Not set yet'}</span>
       ) : (
         formatDate(row.dueDate)
       )}
@@ -173,15 +174,41 @@ function RunCell({ row }: { row: MonitoringBoardRow }): ReactNode {
   );
 }
 
-/** The approval the quarter has reached, with the day beside it; an approved quarter without a recorded time shows the placeholder. */
+/** The approval the quarter has reached, with the day beside it; an approved quarter without a recorded time says so. */
 function ApprovalCell({ row }: { row: MonitoringBoardRow }): ReactNode {
   return (
     <td className="pb-nowrap">
       <Badge tone={approvalTone(row.approval)}>{approvalWord(row.approval)}</Badge>
-      {row.approval === 'approved' ? (
+      {row.approval !== 'approved' ? null : row.approvedAt === null ? (
+        <span className="pb-monitoring-day pb-meta">date not recorded</span>
+      ) : (
         <span className="pb-monitoring-day">{approvedOnText(row.approvedAt)}</span>
-      ) : null}
+      )}
     </td>
+  );
+}
+
+/**
+ * Why a row has no due date, said once above the board. With no expected report on any row the
+ * quarter's were not generated, and generating them on Expected documents sets the dates. Once
+ * some are, a row without one has no report expected (its sponsor fund has no statement due, or
+ * it has no sponsor fund), and generating again would not change that.
+ */
+function NotGeneratedLine({ rows }: { rows: readonly MonitoringBoardRow[] }): ReactNode {
+  const n = rows.filter((r) => r.expectedDocumentId === null).length;
+  if (n === 0) return null;
+  return (
+    <p className="pb-meta" data-testid="monitoring-not-generated">
+      {n === rows.length ? (
+        <>
+          No report is expected for this quarter yet, so no position has a due date. The dates are
+          set when the quarter is generated on{' '}
+          <Link to="/documents/expected">Expected documents</Link>.
+        </>
+      ) : (
+        `${plural(n, 'position')} ${n === 1 ? 'has' : 'have'} no report expected for this quarter, so no due date.`
+      )}
+    </p>
   );
 }
 
@@ -192,6 +219,7 @@ function BoardTable({
   rows: readonly MonitoringBoardRow[];
   busy: boolean;
 }): ReactNode {
+  const generated = rows.some((r) => r.expectedDocumentId !== null);
   return (
     <TableWrap label="Monitoring board" busy={busy}>
       <table className="pb-table pb-monitoring-table" aria-label="Monitoring board">
@@ -221,7 +249,7 @@ function BoardTable({
               <td className="pb-col-text">{row.sponsorFundName ?? MISSING}</td>
               <td className="pb-col-text">{labelOf(row.dealType)}</td>
               <ReportCell row={row} />
-              <DueCell row={row} />
+              <DueCell row={row} generated={generated} />
               <RunCell row={row} />
               <NumCell>{flagsText(row)}</NumCell>
               <ApprovalCell row={row} />
@@ -389,6 +417,7 @@ export function MonitoringPage(): ReactNode {
               Positions for the quarter
             </SectionHeader>
             <ActionStatus latest={log.latest} testId="monitoring-action-status" />
+            <NotGeneratedLine rows={data.rows} />
             {data.rows.length === 0 ? (
               <EmptyState
                 title="No positions on the board"

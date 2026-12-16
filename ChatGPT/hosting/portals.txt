@@ -1,0 +1,1038 @@
+// Hosted team workspaces share the September book, identity and event log.
+import { dayLabel, money, totals, roles } from '/secret/workflow.js';
+const units = {
+  pe: ['Private equity', 'Portfolio and deal teams', 'Sponsor updates'],
+  bonds: ['Public credit', 'Public credit research', 'Issuer brief'],
+  'private-credit': ['Private credit', 'Credit surveillance', 'Covenants'],
+  abl: ['Asset-based lending', 'Collateral operations', 'Borrowing base'],
+  clo: ['CLOs', 'CLO portfolio management', 'Pool tests'],
+  cre: ['Real estate debt', 'Real estate surveillance', 'Rent rolls'],
+};
+const services = {
+  operations: [
+    'Investment operations',
+    'Trade reconciliation',
+    'Trade breaks',
+    'Compare the trade book and custody file.',
+    'Book and custody extracts',
+    'bonds',
+    'Send unresolved differences to the responsible team.',
+  ],
+  risk: [
+    'Trading and risk',
+    'Desk and risk teams',
+    'Risk exceptions',
+    'Triage concentration and leverage exceptions.',
+    'Surveillance findings',
+    'clo',
+    'Escalate open limits with the related evidence.',
+  ],
+  reporting: [
+    'Fund reporting',
+    'Client and fund reporting',
+    'Report checks',
+    'Trace reporting figures to approved schedules.',
+    'Approved positions',
+    'cfo',
+    'Collect sponsor decisions before releasing a report.',
+  ],
+  legal: [
+    'Compliance and legal',
+    'Policy review',
+    'Policy checks',
+    'Check a draft publication against its evidence.',
+    'Publication checklist',
+    'reporting',
+    'Return unsupported claims to the report owner.',
+  ],
+  data: [
+    'Engineering and data',
+    'Source onboarding',
+    'Feed checks',
+    'Validate field mapping, date, currency and coverage.',
+    'Data contract',
+    'pe',
+    'Route an incomplete source to the team that owns it.',
+  ],
+};
+const paths = {
+  pe: 'M3 7h18v14H3zM8 7V3h8v4M3 12h18m-11 0v3h4v-3',
+  bonds: 'M2 8l10-5 10 5H2zm3 3v7m5-7v7m4-7v7m5-7v7M3 21h18',
+  'private-credit': 'M4 21V3h11l5 5v13H4zM14 3v6h6m-12 4h8m-8 4h5',
+  abl: 'M3 7l9-4 9 4v11l-9 4-9-4V7zm0 0 9 4 9-4m-9 4v11',
+  clo: 'M2 7l10-5 10 5-10 5L2 7zm0 5 10 5 10-5M2 17l10 5 10-5',
+  cre: 'M4 21V3h11v18m0-12h5v12M2 21h20M8 7h3m-3 4h3m-3 4h3',
+  operations: 'M3 7h18l-4-4m4 14H3l4-4m-4 4 4 4M21 7l-4 4',
+  risk: 'M12 3 2 21h20L12 3zm0 7v4m0 3v.5',
+  reporting: 'M4 3h16v18H4zM8 7h8m-8 5h8m-8 5h4',
+  legal: 'M12 2l9 4v6q-1 6-9 10-8-4-9-10V6l9-4zM8 12l3 3 5-6',
+  data: 'M4 5c0-4 16-4 16 0s-16 4-16 0v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0',
+};
+export function teamPortals(desk, ui) {
+  const {
+    el: h,
+    div,
+    link: globalLink,
+    a,
+    h2: heading,
+    row,
+    section,
+    small,
+    trail,
+    heading: pageHeading,
+    actions,
+    status: state,
+    hint: paragraph,
+    figures,
+    info,
+    grid,
+    button,
+    as,
+    change,
+    reasonForm,
+    choice,
+    field,
+    teamState: phase,
+    checkState,
+    intake,
+    reconcile,
+    pastBatches,
+    stamp,
+    sourceName: source,
+  } = ui;
+  const book = desk.ledger,
+    date = dayLabel(book.period);
+  const { credit, disclosures, trades, custody, breaks } = desk.fixture.pilots;
+  const table = (columns, rows, numbers, footer, short) =>
+    grid(columns, rows, numbers, footer, short ? 'short' : '');
+  const link = (target, label) => globalLink('team-' + target, label);
+  const action = (id, label) => h('a', { href: '/secret#team-' + id, class: 'command' }, label);
+  const split = (...sections) => div('split', ...sections);
+  const checkFor = (t) => book.checks.find((c) => t.roster.some((p) => p.id === c.id));
+  const team = (id) => book.teams.find((t) => t.key === id);
+  const nav = document.getElementById('portal-navigation');
+  function menu(label, entries) {
+    nav.append(div('navgroup', label));
+    for (const [id, [name]] of Object.entries(entries)) {
+      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      icon.setAttribute('viewBox', '0 0 24 24');
+      icon.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS(icon.namespaceURI, 'path');
+      path.setAttribute('d', paths[id]);
+      icon.append(path);
+      const anchor = link(id, name);
+      anchor.dataset.route = 'team-' + id;
+      anchor.prepend(icon);
+      nav.append(anchor);
+    }
+  }
+  menu('Investment teams', units);
+  menu('Operating teams', services);
+  function tabs(id, items, tab) {
+    return h(
+      'nav',
+      { class: 'tabs', 'aria-label': 'Portal sections' },
+      items.map(([key, label]) => {
+        const anchor = link(id + (key === 'summary' ? '' : '/' + key), label);
+        if (tab === key) anchor.setAttribute('aria-current', 'page');
+        return anchor;
+      }),
+    );
+  }
+  function header(id, tab, options, extra) {
+    const investment = Object.hasOwn(units, id),
+      [name, owner] = investment ? units[id] : services[id];
+    const meta =
+      tab === 'outlook'
+        ? div('context', 'Illustrative AUM · ', date, ' · ', owner)
+        : div('context', investment && [phase(team(id)), ' · '], date, ' · ', owner);
+    return [
+      trail(
+        globalLink('teams', 'Team portals'),
+        ' / ',
+        investment ? 'Investment teams' : 'Operating teams',
+      ),
+      ...pageHeading(name, null, extra),
+      meta,
+      tabs(id, options, tab),
+    ];
+  }
+  function work(title, items) {
+    return section(
+      title,
+      div(
+        'work',
+        items.map(([target, label, detail, tag]) =>
+          div('task', div('', link(target, label), small(detail)), tag),
+        ),
+      ),
+    );
+  }
+  function positionTable(t) {
+    const [count, cost, value] = totals(displayRows(t));
+    return table(
+      ['Holding', 'Vehicle', 'Cost', 'Fair value', 'Above / below cost', 'Source'],
+      displayRows(t).map((p) => [
+        div('', link(t.key + '/positions/' + p.id, p.name), small(p.id)),
+        p.vehicle,
+        money(p.cost),
+        money(p.fair_value),
+        money(p.fair_value - p.cost),
+        link(t.key + '/sources/' + p.id, source(p)),
+      ]),
+      [2, 3, 4],
+      [
+        count === 1 ? '1 position' : count + ' positions',
+        '',
+        money(cost),
+        money(value),
+        money(value - cost),
+        '',
+      ],
+    );
+  }
+  function marks(t) {
+    const ordered = [...displayRows(t)].sort((a, b) => b.fair_value - a.fair_value);
+    const cap =
+      Math.ceil(Math.max(...ordered.flatMap((p) => [p.cost, p.fair_value])) / 4000000) * 4000000;
+    const bar = (amount, cls) =>
+      div('measure', h('i', { class: cls, style: 'width:' + (amount / cap) * 100 + '%' }));
+    const chart = div(
+      'graph',
+      div('legend', h('span', {}, 'Fair value'), h('span', {}, 'Cost')),
+      ordered.map((p) =>
+        div(
+          'group',
+          link(t.key + '/positions/' + p.id, p.name),
+          div('pair', bar(p.fair_value, 'value'), bar(p.cost, 'cost')),
+          div('num', money(p.fair_value), small(money(p.cost))),
+        ),
+      ),
+      div(
+        'ticks',
+        ...Array.from({ length: 5 }, (_, i) =>
+          h('span', {}, i ? '$' + (cap * i) / 4000000 + 'M' : '$0'),
+        ),
+      ),
+    );
+    const data = table(
+      ['Holding', 'Fair value', 'Cost'],
+      ordered.map((p) => [
+        link(t.key + '/positions/' + p.id, p.name),
+        money(p.fair_value),
+        money(p.cost),
+      ]),
+      [1, 2],
+      null,
+      true,
+    );
+    data.hidden = true;
+    const toggle = h(
+      'button',
+      {
+        class: 'link',
+        type: 'button',
+        onclick: () => {
+          chart.hidden = !chart.hidden;
+          data.hidden = !chart.hidden;
+          toggle.textContent = chart.hidden ? 'Show chart' : 'Show table';
+        },
+      },
+      'Show table',
+    );
+    return section(row(heading('Valuations by holding'), toggle), chart, data);
+  }
+  // Illustrative sponsor excerpts only. Values are always from the separate schedule.
+  function sponsorTable() {
+    return table(
+      ['Item', 'Jun 30, 2026', 'Sep 30, 2026', 'Reviewer note'],
+      [
+        [
+          'Revenue outlook',
+          'Two customer renewals expected in Q3.',
+          'One renewal moved to October.',
+          'Check the timing of contracted revenue.',
+        ],
+        [
+          'Capital spending',
+          'Fleet purchases planned for Q4.',
+          'The board deferred expansion spending.',
+          'Request the revised spending plan.',
+        ],
+        ['Financing', 'Revolver terms unchanged.', 'Revolver terms unchanged.', 'No change.'],
+      ],
+    );
+  }
+  function creditTable() {
+    return table(
+      ['Measure', 'Q2 filing', 'Q3 release', 'Change'],
+      credit.map((r) => [
+        r.label,
+        ...[r.old, r.new].map((n) => (r.unit === '%' ? n + '%' : money(Number(n) * 1000000))),
+        r.summary,
+      ]),
+      [1, 2],
+    );
+  }
+  function evidence(c) {
+    const numbers = c.columns.flatMap((label, i) => (typeof c.rows[0][i] === 'number' ? [i] : []));
+    return table(
+      c.columns,
+      c.rows.map((r) =>
+        r.map((v) =>
+          typeof v === 'number' ? v.toLocaleString('en-US') : /^\d{4}-/.test(v) ? dayLabel(v) : v,
+        ),
+      ),
+      numbers,
+    );
+  }
+  const px = (n) => (n == null ? '-' : '$' + (n / 100).toFixed(2));
+  function tradeTable(selected, all = false) {
+    const keys = all
+      ? [...new Set([...Object.keys(trades), ...Object.keys(custody)])]
+      : Object.keys(breaks);
+    const amount = (n) => n?.toLocaleString('en-US') ?? '-';
+    return table(
+      [
+        'Trade',
+        'Book quantity',
+        'Custody quantity',
+        'Book price',
+        'Custody price',
+        'Finding',
+        'Review',
+      ],
+      keys
+        .filter((k) => !selected || k === selected)
+        .map((k) => [
+          div('', link('operations/focus/' + k, k), small((trades[k] ?? custody[k])[0])),
+          amount(trades[k]?.[1]),
+          amount(custody[k]?.[1]),
+          px(trades[k]?.[2]),
+          px(custody[k]?.[2]),
+          breaks[k] ? state(breaks[k][0], 'watch') : state('Matched', 'good'),
+          breaks[k] ? caseTag(getCase(k)) : '-',
+        ]),
+      [1, 2, 3, 4],
+    );
+  }
+
+  // The last staged or returned schedule stays visible to its team. Only the
+  // approved slice is allowed to contribute to Finance totals.
+  const displayRows = (t) => t.batches.at(-1)?.rows ?? t.roster;
+  function basis(t) {
+    const b = t.batches.at(-1);
+    return b
+      ? 'Version ' + b.version + ' · ' + b.state.toLowerCase()
+      : t.key === 'pe'
+        ? 'Sample schedule'
+        : 'Close pack';
+  }
+  const getCase = (key) => book.cases.find((c) => c.key === key);
+  const owned = (id) => book.cases.filter((c) => c.portal === id);
+  const caseTag = (c) =>
+    state(c.state, c.state === 'Accepted' ? 'good' : c.state === 'Returned' ? 'bad' : 'watch');
+  const caseRoute = (c) => c.portal + '/focus/' + c.key;
+  const caseLink = (c) => link(caseRoute(c), c.title);
+  const caseRole = (c) => roles[c.state === 'Awaiting sponsor' ? 'sponsor' : c.role][1];
+  const portalName = (id) => (units[id] ?? services[id])[0];
+  function decision(c) {
+    const rows = [];
+    if (c.proposal)
+      rows.push(
+        ['Submitted finding', c.proposal.answer],
+        ['Prepared by', roles[c.proposal.role][0] + ' · ' + stamp(c.proposal)],
+      );
+    if (c.decision) rows.push(['Sponsor decision', c.state + ' · ' + stamp(c.decision)]);
+    if (c.decision?.reason) rows.push(['Reason', c.decision.reason]);
+    let controls;
+    if (c.state === 'Accepted')
+      controls = paragraph(
+        'Finance accepted this finding. The source records and approved valuations are unchanged.',
+      );
+    else if (c.state === 'Awaiting sponsor') {
+      controls = as(
+        'sponsor',
+        div(
+          '',
+          actions(button('Accept finding', () => change('endorse', c.key), '')),
+          reasonForm('Return finding', 'sendback', c.key),
+        ),
+      );
+    } else {
+      const input = choice(
+        'finding-' + c.key,
+        c.question,
+        [['', 'Choose a finding'], ...c.options.map((x) => [x, x])],
+        '',
+      );
+      input.required = true;
+      controls = as(
+        c.role,
+        h(
+          'form',
+          {
+            class: 'review-form',
+            onsubmit: (e) => {
+              e.preventDefault();
+              change(c.role === 'team' ? 'propose' : 'investigate', c.key, { answer: input.value });
+            },
+          },
+          field(c.question, input),
+          actions(h('button', {}, 'Submit finding')),
+        ),
+      );
+    }
+    return section(
+      row(heading('Evidence review'), caseTag(c)),
+      rows.length ? info(...rows) : null,
+      controls,
+      actions(globalLink('findings', 'Open review queue'), globalLink('history', 'View activity')),
+    );
+  }
+  function queue() {
+    const counts = ['Open', 'Returned', 'Awaiting sponsor', 'Accepted'].map(
+      (status) => book.cases.filter((c) => c.state === status).length,
+    );
+    const select = choice(
+      'queue-filter',
+      'Filter reviews',
+      [
+        ['active', 'Needs action'],
+        ['all', 'All findings'],
+        ...['Open', 'Returned', 'Awaiting sponsor', 'Accepted'].map((s) => [s, s]),
+      ],
+      'all',
+    );
+    const result = div('');
+    function update() {
+      const ordered = ['Awaiting sponsor', 'Returned', 'Open', 'Accepted'];
+      const visible = book.cases
+        .filter((c) =>
+          select.value === 'active'
+            ? c.state !== 'Accepted'
+            : select.value === 'all' || c.state === select.value,
+        )
+        .sort((a, b) => ordered.indexOf(a.state) - ordered.indexOf(b.state));
+      result.replaceChildren(
+        visible.length
+          ? table(
+              ['Review', 'Portal', 'State', 'Next reviewer', 'Submitted finding'],
+              visible.map((c) => [
+                caseLink(c),
+                link(c.portal, portalName(c.portal)),
+                caseTag(c),
+                c.state === 'Accepted' ? '-' : caseRole(c),
+                c.proposal?.answer ?? '-',
+              ]),
+            )
+          : paragraph('No findings in this view.'),
+      );
+      ui.fitTables();
+    }
+    select.onchange = update;
+    update();
+    return [
+      ...pageHeading(
+        'Review queue',
+        'Review evidence and route findings to a Finance sponsor. These decisions leave position balances unchanged.',
+        globalLink('reviews', 'Position submissions'),
+      ),
+      figures([
+        ['Open', counts[0], 'Initial review'],
+        ['Returned', counts[1], 'Needs revision'],
+        ['Awaiting sponsor', counts[2], 'Decision due'],
+        ['Accepted', counts[3], 'Reviewed findings'],
+      ]),
+      section(row(heading('Team findings'), select), result),
+      section(
+        'Other decisions',
+        actions(
+          globalLink('checks', 'Surveillance checks'),
+          globalLink('reporting', 'Quarter-end report'),
+        ),
+      ),
+    ];
+  }
+  function directory() {
+    return section(
+      row(heading('Operating teams'), globalLink('findings', 'Review queue')),
+      paragraph(
+        'These teams review evidence and route exceptions. Each position remains with its investment team.',
+      ),
+      table(
+        ['Portal', 'Queue', 'Scope', 'Review route'],
+        Object.entries(services).map(([id, [name, owner, task, desc]]) => [
+          div('', link(id, name), small(owner)),
+          link(id + '/focus', task),
+          desc,
+          link(id + '/handoff', 'View ownership'),
+        ]),
+      ),
+    );
+  }
+  function companyReviews() {
+    const pending = book.cases.filter((c) => c.state === 'Awaiting sponsor');
+    const open = book.cases.filter((c) => c.state !== 'Accepted');
+    const breaksOpen = owned('operations').filter((c) => c.state !== 'Accepted');
+    return section(
+      row(heading('Operating reviews'), globalLink('findings', 'Review queue')),
+      paragraph(
+        open.length +
+          ' team findings remain open. Review progress is tracked separately from quarter-end sign-off.',
+      ),
+      table(
+        ['Work', 'Needs action', 'Next step'],
+        [
+          [
+            link('operations', 'Trade reconciliation'),
+            breaksOpen.length,
+            link('operations/focus', 'Review breaks'),
+          ],
+          [
+            globalLink('findings', 'Sponsor decisions'),
+            pending.length,
+            globalLink('findings', 'Open queue'),
+          ],
+          [
+            link('risk', 'Risk exceptions'),
+            book.checks.filter((c) => c.state !== 'Confirmed').length,
+            link('risk/focus', 'Inspect evidence'),
+          ],
+        ],
+        [1],
+        null,
+        true,
+      ),
+    );
+  }
+  function overview(t) {
+    const id = t.key,
+      pe = id === 'pe';
+    const rows = displayRows(t),
+      [n, cost, value] = totals(rows),
+      linked = book.contributed(t),
+      c = checkFor(t),
+      item = owned(id)[0];
+    const submitted = book.pending(t);
+    const latest = t.batches.at(-1);
+    const missing = pe && !linked.length;
+    const tasks = work('Your work', [
+      c
+        ? [id + '/focus', c.title, c.finding, checkState(c)]
+        : [
+            caseRoute(item),
+            pe ? 'Review sponsor changes' : 'Check the issuer brief',
+            pe
+              ? 'Compare two updates for Juniper Field Services.'
+              : 'Verify the maturity disclosure in the Q3 release.',
+            caseTag(item),
+          ],
+      [
+        id + '/sources',
+        pe ? 'Check Dataverse holdings' : 'Verify the schedule',
+        missing && !latest
+          ? 'Inspect the sample, then run a read to stage it.'
+          : n + (n === 1 ? ' position' : ' positions') + ' in the team schedule.',
+        !latest && pe
+          ? state('Sample')
+          : value === t.control[2]
+            ? state('Matched', 'good')
+            : state('Variance', 'bad'),
+      ],
+      [
+        id + '/handoff',
+        submitted
+          ? 'Follow the submission'
+          : missing
+            ? 'Send holdings to Finance'
+            : 'Review the contribution',
+        submitted
+          ? 'A sponsor decision is pending.'
+          : latest?.state === 'Returned'
+            ? latest.decision.reason
+            : missing
+              ? 'Run a sample read to begin.'
+              : money(totals(linked)[2]) + ' included in the CFO book.',
+        phase(t),
+      ],
+    ]);
+    const panel = c
+      ? section(
+          row(heading(c.title), link(id + '/focus', 'Review evidence')),
+          info(
+            ['Position', link(id + '/positions/' + c.id, rows[0].name)],
+            ['Result', ui.answerText(c)],
+            ...(id === 'private-credit'
+              ? [['Amended ceiling', c.limit + 'x']]
+              : id === 'clo'
+                ? [['CCC limit', c.limit + '%']]
+                : []),
+            ['Finding', state(c.finding, 'bad')],
+            ['Source', link(id + '/sources', c.source)],
+          ),
+        )
+      : marks(t);
+    return [
+      figures([
+        ['Positions', n, basis(t)],
+        ['Cost', money(cost), 'Invested capital'],
+        ['Fair value', money(value), basis(t)],
+        ['Above / below cost', money(value - cost), 'Fair value less cost'],
+        ['Vehicles', new Set(rows.map((p) => p.vehicle)).size, 'Distinct mandates'],
+        [
+          'In the CFO book',
+          linked.length ? money(totals(linked)[2]) : '-',
+          linked.length ? 'Approved value' : 'Awaiting approval',
+        ],
+      ]),
+      split(tasks, panel),
+      section(
+        row(
+          heading(missing && !latest ? 'Sample positions' : 'Team positions'),
+          link(id + '/positions', 'View positions'),
+        ),
+        positionTable(t),
+      ),
+    ];
+  }
+  function sourcePage(t, key) {
+    const c = checkFor(t),
+      pe = t.key === 'pe';
+    const rows = t.roster.filter((p) => !key || p.id === key);
+    return [
+      section(
+        pe ? 'Dataverse sample' : 'Original valuation schedule',
+        paragraph(date + ' · USD · Synthetic source records.'),
+        table(
+          ['Record', 'Holding', 'Vehicle', 'Cost', 'Fair value'],
+          (rows.length ? rows : t.roster).map((p) => [
+            source(p),
+            link(t.key + '/positions/' + p.id, p.name),
+            p.vehicle,
+            money(p.cost),
+            money(p.fair_value),
+          ]),
+          [3, 4],
+        ),
+      ),
+      pe &&
+        section(
+          'Source onboarding',
+          paragraph(
+            'Run a sample read to stage holdings. Company results stay in the connector and never enter the mock book.',
+          ),
+          actions(
+            a('/secret/pe-portal', 'PE data connection'),
+            a('/secret/pe-portal#setup', 'Microsoft setup'),
+            link('data', 'Review field mapping'),
+          ),
+        ),
+      pe &&
+        section(
+          'Sponsor letters',
+          paragraph(
+            'Juniper Field Services · Compare the excerpts and submit the changes for review.',
+          ),
+          sponsorTable(),
+          actions(link('pe/focus', 'Review changes')),
+        ),
+      c &&
+        section(c.source, evidence(c), actions(link(t.key + '/focus', 'Review the calculation'))),
+      t.key === 'bonds' &&
+        section(
+          'Issuer documents',
+          creditTable(),
+          info(['Q2 interim filing', disclosures.q2], ['Q3 earnings release', disclosures.q3]),
+          actions(link('bonds/focus', 'Review issuer brief')),
+        ),
+    ];
+  }
+  function positions(t, id) {
+    const p = displayRows(t).find((item) => item.id === id);
+    if (!p)
+      return [
+        section(
+          'Position register',
+          paragraph(basis(t) + ' · Open a holding to trace its mark.'),
+          positionTable(t),
+        ),
+      ];
+    const current = book.contributed(t).find((item) => item.id === id);
+    return [
+      section(
+        row(heading(p.name), link(t.key + '/positions', 'All positions')),
+        paragraph(p.id + ' · ' + p.vehicle),
+        figures([
+          ['Cost', money(p.cost), 'Invested capital'],
+          ['Fair value', money(p.fair_value), basis(t)],
+          ['Above / below cost', money(p.fair_value - p.cost), 'Team valuation'],
+          ['In the CFO book', current ? money(current.fair_value) : '-', 'Approved contribution'],
+        ]),
+      ),
+      section(
+        'Trace this mark',
+        info(
+          ['Source record', link(t.key + '/sources/' + p.id, source(p))],
+          ['Team review', link(t.key + '/focus', units[t.key][2])],
+          ['Submission', link(t.key + '/handoff', phase(t))],
+          [
+            'CFO book',
+            current ? globalLink('holding-' + p.id, 'Open valuation history') : 'Awaiting approval',
+          ],
+        ),
+      ),
+    ];
+  }
+  function investment(id, tab, key) {
+    const t = team(id),
+      c = checkFor(t);
+    const options = [
+      ['summary', 'Overview'],
+      ['positions', 'Positions'],
+      ['focus', units[id][2]],
+      ['sources', 'Sources'],
+      ['handoff', 'Finance handoff'],
+      ...(id === 'pe' ? [] : [['outlook', 'AUM outlook']]),
+    ];
+    if (!options.some(([k]) => k === tab)) tab = 'summary';
+    const primary =
+      id === 'pe' && !book.approved(t) && !book.pending(t)
+        ? h('a', { href: '/secret/pe-portal', class: 'command' }, 'Read PE holdings')
+        : action(
+            id + '/focus',
+            c ? 'Review finding' : id === 'pe' ? 'Compare updates' : 'Review brief',
+          );
+    const top = header(id, tab, options, tab === 'summary' && primary);
+    let body;
+    if (tab === 'outlook') body = ui.finance.asset(id, true);
+    else if (tab === 'positions') body = positions(t, key);
+    else if (tab === 'sources') body = sourcePage(t, key);
+    else if (tab === 'handoff') {
+      const next = book.pending(t) ? book.preview(t) : null;
+      body = [
+        intake(t),
+        section(
+          'Controller reconciliation',
+          paragraph(basis(t) + ' · Compared with the controller schedule.'),
+          reconcile(t, displayRows(t)),
+        ),
+        next &&
+          section(
+            'Projected effect on the CFO book',
+            table(
+              ['Measure', 'Current book', 'After approval', 'Change'],
+              book.totals().map((v, i) => {
+                const fmt = i ? money : String;
+                return [
+                  ['Positions', 'Cost', 'Fair value'][i],
+                  fmt(v),
+                  fmt(next[i]),
+                  fmt(next[i] - v),
+                ];
+              }),
+              [1, 2, 3],
+            ),
+          ),
+        t.batches.length > 0 && section('Submissions', pastBatches([t])),
+        actions(globalLink('home', 'Open CFO book'), globalLink('reviews', 'Position submissions')),
+      ];
+    } else if (tab === 'focus') {
+      if (c) body = ui.checkSections(c);
+      else if (id === 'pe')
+        body = [
+          section(
+            'Juniper Field Services',
+            paragraph(
+              'Compare quarterly sponsor letters. The submitted mark stays with the deal team.',
+            ),
+            sponsorTable(),
+          ),
+          decision(owned(id)[0]),
+        ];
+      else
+        body = [
+          section(
+            'Issuer comparison',
+            paragraph(
+              'Check the changes and the maturity disclosure before circulating the brief.',
+            ),
+            creditTable(),
+            info(['Q2 interim filing', disclosures.q2], ['Q3 earnings release', disclosures.q3]),
+          ),
+          decision(owned(id)[0]),
+        ];
+    } else body = overview(t);
+    return [...top, body];
+  }
+
+  function riskRows() {
+    return table(
+      ['Finding', 'Holding', 'Result', 'Reason', 'State'],
+      book.checks.map((c) => {
+        const p = book.positions().find((r) => r.id === c.id);
+        return [
+          link(p.asset_class + '/focus', c.title),
+          globalLink('holding-' + p.id, p.name),
+          ui.answerText(c),
+          c.finding,
+          checkState(c),
+        ];
+      }),
+      [2],
+    );
+  }
+  function reportingRows() {
+    return table(
+      ['Schedule', 'Source', 'Positions', 'Fair value', 'State'],
+      book.teams.map((t) => {
+        const [n, , fair] = totals(book.contributed(t));
+        return [
+          link(t.key + '/handoff', portalName(t.key)),
+          t.team,
+          n || '-',
+          n ? money(fair) : '-',
+          phase(t),
+        ];
+      }),
+      [2, 3],
+    );
+  }
+  function policyRows() {
+    return table(
+      ['Policy check', 'Sample draft', 'Required evidence', 'Review'],
+      [
+        [
+          'Performance statement',
+          'Ready for publication',
+          'A released report with a version reference',
+          state('Reference missing', 'bad'),
+        ],
+        ['Valuation date', date, link('pe/sources', 'Source period'), state('Cited', 'good')],
+        [
+          'Credit disclosure',
+          'Amendment A1',
+          link('private-credit/focus', 'Signed credit terms'),
+          state('Cited', 'good'),
+        ],
+      ],
+    );
+  }
+  function mappingRows() {
+    const roster = team('pe').roster;
+    return table(
+      ['Field', 'Requirement', 'Sample', 'Evidence'],
+      [
+        [
+          'Holding identifier',
+          'Unique per position',
+          new Set(roster.map((p) => p.id)).size + ' identifiers',
+          link('pe/sources', 'Sample records'),
+        ],
+        ['Reporting date', 'Match the quarter end', date, link('pe/sources', 'Source period')],
+        ['Currency', 'USD for each position', 'USD', link('pe/sources', 'Sample records')],
+        [
+          'Company access',
+          'Administrator approval',
+          'Separate approval required',
+          a('/secret/pe-portal#setup', 'Microsoft setup'),
+        ],
+      ],
+    );
+  }
+  function sources(id) {
+    switch (id) {
+      case 'operations':
+        return tradeTable(null, true);
+      case 'risk':
+        return table(
+          ['Source record', 'Holding', 'Review'],
+          book.checks.map((c) => {
+            const p = book.positions().find((r) => r.id === c.id);
+            return [
+              link(p.asset_class + '/sources', c.source),
+              globalLink('holding-' + p.id, p.name),
+              link(p.asset_class + '/focus', c.title),
+            ];
+          }),
+        );
+      case 'reporting':
+        return table(
+          ['Team', 'Original source', 'Period', 'State'],
+          book.teams.map((t) => [
+            link(t.key, portalName(t.key)),
+            link(t.key + '/sources', t.key === 'pe' ? 'Dataverse sample' : 'Valuation schedule'),
+            date,
+            phase(t),
+          ]),
+        );
+      case 'legal':
+        return info(
+          [
+            'Policy',
+            'A performance statement must reference the released version and its valuation date.',
+          ],
+          ['Draft excerpt', 'Portfolio performance is ready for publication as of ' + date + '.'],
+          ['Draft reference', 'Missing'],
+          ['Report register', globalLink('reporting', 'Check available versions')],
+        );
+      case 'data':
+        return table(
+          ['Holding', 'Identifier', 'Valuation date', 'Currency', 'Source'],
+          team('pe').roster.map((p) => [
+            link('pe/positions/' + p.id, p.name),
+            p.id,
+            date,
+            'USD',
+            link('pe/sources/' + p.id, source(p)),
+          ]),
+        );
+    }
+  }
+  function operating(id, tab, key) {
+    const [, owner, task, desc, sourceTitle, destination, route] = services[id];
+    const selected =
+      id === 'operations' && (Object.hasOwn(trades, key) || Object.hasOwn(custody, key))
+        ? key
+        : null;
+    const options = [
+      ['summary', 'Overview'],
+      ['focus', task],
+      ['sources', 'Sources'],
+      ['handoff', 'Review route'],
+    ];
+    if (!options.some(([k]) => k === tab)) tab = 'summary';
+    const top = header(id, tab, options, tab === 'summary' && action(id + '/focus', 'Open queue'));
+    const cases = owned(id);
+    const pending = cases.filter((c) => c.state !== 'Accepted');
+    const reporting = id === 'reporting',
+      risk = id === 'risk',
+      operations = id === 'operations';
+    const reviewer = risk
+      ? 'Team analyst'
+      : reporting
+        ? 'Reporting and Finance sponsor'
+        : 'Operations analyst and Finance sponsor';
+    const ownership = info(
+      ['Responsible group', owner],
+      ['Reviewer', reviewer],
+      ['Evidence', link(id + '/sources', sourceTitle)],
+      [
+        'Related portal',
+        destination === 'cfo'
+          ? globalLink('home', 'CFO book')
+          : link(destination, portalName(destination)),
+      ],
+      ['CFO treatment', 'Review evidence only. Each position stays with its investment team.'],
+    );
+    const next = reporting
+      ? globalLink('reporting', 'Open quarter-end report')
+      : risk
+        ? globalLink('checks', 'Open surveillance')
+        : globalLink('findings', 'Open review queue');
+    if (tab === 'handoff')
+      return [
+        ...top,
+        section(
+          'Review and escalation',
+          paragraph(route),
+          ownership,
+          actions(next, globalLink('history', 'View activity')),
+        ),
+      ];
+    if (tab === 'sources')
+      return [
+        ...top,
+        section(
+          sourceTitle,
+          paragraph(
+            operations
+              ? 'All records from both extracts, including matched trades.'
+              : 'Follow a source to the underlying evidence.',
+          ),
+          sources(id),
+          actions(link(id + '/focus', 'Open queue')),
+        ),
+      ];
+    const body = operations
+      ? tradeTable(selected, !!selected)
+      : risk
+        ? riskRows()
+        : reporting
+          ? reportingRows()
+          : id === 'legal'
+            ? policyRows()
+            : mappingRows();
+    if (tab === 'focus') {
+      const item = operations ? getCase(selected) : cases[0];
+      return [
+        ...top,
+        section(
+          row(heading(selected || task), selected && link('operations/focus', 'All trade breaks')),
+          paragraph(desc),
+          body,
+        ),
+        item
+          ? decision(item)
+          : operations && selected
+            ? section('Matched trade', paragraph('No mismatch requires a decision.'))
+            : section(
+                'Next step',
+                paragraph(
+                  operations
+                    ? 'Open a trade to classify the difference and send it to a sponsor.'
+                    : risk
+                      ? 'Open a finding to verify the calculation against its source.'
+                      : 'Open the quarter-end report to check outstanding items and submit it to Finance.',
+                ),
+                actions(next, link(id + '/handoff', 'Review route')),
+              ),
+      ];
+    }
+    return [
+      ...top,
+      operations &&
+        figures([
+          ['Book trades', Object.keys(trades).length, 'September extract'],
+          ['Custody trades', Object.keys(custody).length, 'September extract'],
+          [
+            'Unmatched trades',
+            Object.keys(breaks).filter((k) => !trades[k] || !custody[k]).length,
+            'Present in one file',
+          ],
+          ['Open breaks', pending.length, 'Pending acceptance'],
+        ]),
+      section(
+        row(heading(task), cases.length === 1 && caseTag(cases[0])),
+        paragraph(desc),
+        body,
+        risk && actions(globalLink('scenarios', 'Model AUM changes')),
+        reporting && actions(globalLink('close', 'Review submission impact')),
+      ),
+      split(
+        section(
+          'Review route',
+          paragraph(route),
+          actions(link(id + '/handoff', 'View ownership'), next),
+        ),
+        section(
+          'Source records',
+          paragraph(sourceTitle),
+          actions(link(id + '/sources', 'Trace the evidence')),
+        ),
+      ),
+    ];
+  }
+  function view(id, tab, key) {
+    if (Object.hasOwn(units, id)) return investment(id, tab, key);
+    if (Object.hasOwn(services, id)) return operating(id, tab, key);
+    return null;
+  }
+  return {
+    view,
+    companyReviews,
+    queue,
+    directory,
+    eventSubject: (key) => (getCase(key) ? caseLink(getCase(key)) : null),
+  };
+}

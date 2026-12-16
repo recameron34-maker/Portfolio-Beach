@@ -22,7 +22,10 @@ import {
   OVERRIDES_FIRST,
   OVERRIDES_IN_FORCE,
   OVERRIDES_NEXT,
+  OVERRIDES_NONE,
   OVERRIDES_NOTE,
+  OVERRIDES_WAITING,
+  OVERRIDES_WHEN,
   positionWords,
   REALIZATION_CHOICES,
   takesOverrides,
@@ -33,15 +36,15 @@ import type { OverrideRow, PositionNames } from './packages.js';
 const NO_BOXES = ['net_basis', 'template_missing', 'content_before_files'] as const;
 
 /**
- * The box a row's position shows: its words and where they came from, or the placeholder and why.
- * A text column, so at phone width it never folds to a word a line.
+ * The box a row's position shows: its words and where they came from, or the placeholder with its
+ * reason under it. A text column, so at phone width it never folds to a word a line.
  */
 function BoxCell({ row }: { row: OverrideRow }): ReactNode {
   if (row.box.why !== undefined)
     return (
-      <td className="is-missing pb-col-text" title={row.box.why}>
-        {row.box.text}
-        <span className="pb-visually-hidden"> {row.box.why}</span>
+      <td className="is-missing pb-col-text">
+        <span aria-hidden="true">{row.box.text}</span>
+        <span className="pb-cell-sub"> {row.box.why}</span>
       </td>
     );
   return (
@@ -66,12 +69,15 @@ function BoxesTable({
 }): ReactNode {
   return (
     <TableWrap label={label}>
-      <table className="pb-table" aria-label={label}>
+      <table
+        className={actions === undefined ? 'pb-table' : 'pb-table pb-pkg-boxes'}
+        aria-label={label}
+      >
         <thead>
           <tr>
             <th>Position</th>
             <th>In the files</th>
-            <th>Override</th>
+            <th>Override in force</th>
             <th>Set by</th>
             <th>Reason</th>
             {actions === undefined ? null : <th className="pb-col-fit">Actions</th>}
@@ -173,7 +179,7 @@ export function OverridesCard({
       return <EmptyLine title="No realization boxes" detail={FILE_REFUSAL_WORDS[refused]} />;
     if (!editable)
       return inForce.length === 0 ? (
-        <EmptyLine title="No overrides" />
+        <EmptyLine title="No overrides" detail={boxed ? OVERRIDES_NONE : OVERRIDES_WHEN} />
       ) : (
         <>
           <p className="pb-meta pb-pkg-note">{OVERRIDES_IN_FORCE}</p>
@@ -186,7 +192,7 @@ export function OverridesCard({
       <>
         <p className="pb-meta pb-pkg-note">{OVERRIDES_NOTE}</p>
         <p className="pb-meta pb-pkg-note" data-testid="package-overrides-next">
-          {OVERRIDES_NEXT}
+          {rows.some((row) => row.next) ? `${OVERRIDES_NEXT} ${OVERRIDES_WAITING}` : OVERRIDES_NEXT}
         </p>
         <BoxesTable
           label="Realization boxes"
@@ -202,6 +208,7 @@ export function OverridesCard({
                       me?.roles ?? [],
                     )}
                     busy={write.isPending}
+                    appearance="secondary"
                     context={positionWords(row.ref, names)}
                     label={(option) => OVERRIDE_COMMAND_WORDS[option.command]}
                     onIssue={(option) => {

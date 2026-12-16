@@ -101,7 +101,7 @@ describe('home dashboard', () => {
     expect(rows.map((r) => within(r).getByRole('rowheader').textContent)).toEqual([
       'Orphan investments',
       'Open exceptions',
-      'Stale positions',
+      'Positions without recent financials',
     ]);
     expect(rows[2]).toHaveTextContent('1');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -214,7 +214,9 @@ describe('home dashboard', () => {
       '/api/v1/capital-notices?limit=200': ok(capitalNoticePageFixture([noticeFixture()])),
     });
     renderWithQuery(<HomePage />);
-    const table = await screen.findByRole('table', { name: 'Capital activity needing attention' });
+    const table = await screen.findByRole('table', {
+      name: 'Capital activity in flight or due soon',
+    });
     expect(within(table).getByRole('link', { name: 'Capital call' })).toHaveAttribute(
       'href',
       `/capital-activity/${ID.notice1}`,

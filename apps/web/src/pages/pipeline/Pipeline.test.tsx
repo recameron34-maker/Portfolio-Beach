@@ -140,8 +140,8 @@ describe('pipeline board', () => {
     expect(sourced).toHaveTextContent('-Target not recorded');
 
     // Closed and Passed: one open table with the card's fields, after the board. Its days count
-    // from the move to Closed, not from the closing's close date, which can differ, so the
-    // column keeps the name the card and the deal's page give it.
+    // from the move to Closed, not from the closing's close date, which can differ, and a deal
+    // closed years ago is not stalled: the column says what it counts.
     const settled = screen.getByRole('table', { name: 'Closed' });
     expect(
       within(settled)
@@ -154,7 +154,7 @@ describe('pipeline board', () => {
       'Deal type',
       'Target',
       'Deal lead',
-      'Days in stage',
+      'Days since moved to Closed',
     ]);
     // A passed deal is in the pass log below, not among the closed ones.
     expect(within(settled).queryByTestId(`opportunity-row-${OPP_ID.passed}`)).toBeNull();
@@ -330,6 +330,21 @@ describe('pipeline board', () => {
     const blocked = await screen.findByRole('button', { name: 'New opportunity' });
     expect(blocked).toBeDisabled();
     expect(blocked).toHaveAttribute('title', 'Needs deal team');
+    // A touch screen shows no title: the reason is also in words beside the button.
+    const reason = screen.getByText('Needs deal team');
+    expect(blocked).toHaveAttribute('aria-describedby', reason.id);
+  });
+
+  it('gives a closed deal with no target commitment its reason', async () => {
+    const rows = opportunityBoardRows().map((r) =>
+      r.id === OPP_ID.closed ? { ...r, targetCommitment: null } : r,
+    );
+    mockApi(routes(['viewer'], { [PIPE_PATHS.board]: ok(opportunityPageFixture(rows)) }));
+    renderWithQuery(<PipelinePage />);
+    const row = await screen.findByTestId(`opportunity-row-${OPP_ID.closed}`);
+    const cell = within(row).getAllByRole('cell')[4]!;
+    expect(cell).toHaveTextContent('-Not recorded');
+    expect(cell).toHaveClass('is-missing');
   });
 
   it('filters the board by deal type and deal lead over the loaded page', async () => {

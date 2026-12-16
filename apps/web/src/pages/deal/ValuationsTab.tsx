@@ -275,6 +275,11 @@ function ChangeRequestsCard({
           inline
           error={q.error}
           subject="Change requests"
+          forbidden={{
+            title: 'Change requests: not visible to your role',
+            detail:
+              'Your role does not read the change request queue. Ask a platform administrator if you need access.',
+          }}
           testId="deal-change-requests-unavailable"
         />
       ) : q.data.items.length === 0 ? (

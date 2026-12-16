@@ -75,9 +75,13 @@
   margin-top: var(--pb-space-1);
 }
 /* Two blocked commands side by side each keep their own reason; the wider gap keeps the two
-   reasons from reading as one line. */
+   reasons from reading as one line. A reason takes up to 26 characters a line, so "Needs investor
+   relations" is one line and the longest reason two. */
 .pb-pkg-actions .pb-command-group {
   column-gap: var(--pb-space-3);
+}
+.pb-pkg-actions .pb-command-reason {
+  min-width: max(100%, 26ch);
 }
 /* The files an approval will make of the package, under what happens next: a short list in
    plain words, at the measure of the sentences around it. */
@@ -246,6 +250,36 @@
 .pb-pkg-slide {
   max-width: 960px;
 }
+@media (max-width: 760px) {
+  /* On a phone a page is drawn at its full size, so its 8pt figures read at 10.7px, and its frame
+     scrolls it sideways; at 720px they were under 7.5px and the page was cut all the same. */
+  .pb-pkg-page {
+    min-width: var(--pb-page-full, 720px);
+  }
+  /* The sheets, pages or slides of a file are one row that scrolls sideways, never five rows of
+     tabs over the sheet, with the soft edges of a wide table's frame at an end that hides a tab. */
+  .pb-pkg-sheets {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    background:
+      linear-gradient(to right, var(--pb-bg), var(--pb-bg)) left center / var(--pb-space-5) 100%
+        no-repeat local,
+      linear-gradient(to left, var(--pb-bg), var(--pb-bg)) right center / var(--pb-space-5) 100%
+        no-repeat local,
+      linear-gradient(to right, rgba(var(--pb-text-rgb), 0.12), transparent) left center /
+        var(--pb-space-5) 100% no-repeat scroll,
+      linear-gradient(to left, rgba(var(--pb-text-rgb), 0.12), transparent) right center /
+        var(--pb-space-5) 100% no-repeat scroll;
+  }
+  .pb-pkg-sheets::-webkit-scrollbar {
+    display: none;
+  }
+  .pb-pkg-sheets > button {
+    flex: none;
+    white-space: nowrap;
+  }
+}
 /* A Word document as the file holds it: its title and section headings in the page's own type,
    a step under the card's heading, and its tables at their own width with the blocks spaced by
    the page, never by the file's empty paragraphs. */
@@ -362,6 +396,17 @@
   .pb-pkg-sealed {
     flex-direction: column;
     gap: var(--pb-space-3);
+  }
+  /* The boxes table scrolls sideways on a phone: a row's Override or Withdraw stays at the frame's
+     right edge as its position stays at the left, so the card's one action is always in view. */
+  .pb-pkg-boxes :is(th, td):last-child {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: var(--pb-bg);
+  }
+  .pb-table-wrap[data-overflow-x] .pb-pkg-boxes :is(th, td):last-child {
+    box-shadow: inset 1px 0 0 var(--pb-hairline);
   }
 }
 

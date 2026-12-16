@@ -56,9 +56,9 @@ describe('activity tab', () => {
       'Mar 31, 2025ValuationVersion 2: Locked',
       'Mar 31, 2025ValuationVersion 1: Reopened',
       'Dec 31, 2024ValuationVersion 1: Locked',
-      'Jul 30, 2024Cash flowDistribution of $2.2M',
+      'Jul 30, 2024Cash flowDistribution, $2.2M',
       'Jul 20, 2024NoticeDistribution issued, due Jul 30, 2024',
-      'Nov 15, 2018Cash flowContribution of -$6.9M',
+      'Nov 15, 2018Cash flowContribution, -$6.9M',
     ]);
     const first = within(screen.getByRole('list', { name: 'Activity timeline' })).getAllByRole(
       'listitem',

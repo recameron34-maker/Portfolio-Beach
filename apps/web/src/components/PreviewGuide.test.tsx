@@ -153,7 +153,10 @@ describe('preview guide', () => {
       'Dana Deal (deal team), who approved the statement, is refused Deal team approve.',
     );
     const monitoring = screen.getByTestId('guide-monitoring');
-    expect(monitoring).toHaveTextContent('Open Monitoring under Portfolio');
+    // The board's due dates come from the quarter generated in the Documents steps: it says so.
+    expect(monitoring).toHaveTextContent(
+      'After generating the latest quarter on Expected documents (Documents and classification, above), open Monitoring under Portfolio',
+    );
     expect(monitoring).toHaveTextContent(
       'Switch to Dana Deal (deal team) and set the realization outlook',
     );

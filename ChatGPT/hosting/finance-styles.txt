@@ -1,0 +1,156 @@
+.finance .figures dd,
+.finance .hint {
+  overflow-wrap: anywhere;
+}
+.finance .split section {
+  min-width: 0;
+}
+.finance .split {
+  margin-top: 24px;
+}
+.finance .split + section,
+.finance section + section {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.finance .split section + section {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.finance input[type='number'] {
+  width: 140px;
+}
+.finance table input[type='number'] {
+  width: 104px;
+  text-align: right;
+}
+.finance .actions details {
+  margin: 0;
+}
+.finance .actions:has(.field) {
+  align-items: end;
+}
+.finance .field label {
+  margin-top: 0;
+}
+.finance form > p {
+  margin-top: 12px;
+}
+.finance section > .intro + .intro {
+  margin-top: 8px;
+  max-width: 84ch;
+}
+.finance .scenario-chart {
+  margin-top: 16px;
+}
+.finance .impact-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 23%) minmax(0, 1fr) minmax(80px, 14%);
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+}
+.finance .impact-axis {
+  display: flex;
+  position: relative;
+  align-items: center;
+  height: 100%;
+  background: linear-gradient(to right, var(--line) 1px, transparent 1px) repeat-x;
+  background-size: 25% 100%;
+  border-right: 1px solid var(--line);
+}
+.finance .impact-axis:after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 100%;
+  width: 1px;
+  background: var(--strong);
+}
+.finance .impact-axis i {
+  display: block;
+  height: 12px;
+  position: absolute;
+}
+.finance .loss {
+  right: 50%;
+  background: var(--comparison);
+}
+.finance .gain {
+  left: 50%;
+  background: var(--series);
+}
+.finance .switch {
+  max-width: 100%;
+  overflow: auto;
+}
+.finance .impact-row .num {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 759px) {
+  .finance .figures dd:not(.hint) {
+    font-size: 18px;
+    line-height: 24px;
+  }
+  .finance .switch button {
+    padding: 4px 8px;
+    white-space: normal;
+  }
+  .finance .impact-row {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .finance .split {
+    gap: 24px;
+  }
+  .finance .split section + section {
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .finance .scroll td {
+    overflow-wrap: anywhere;
+  }
+}
+.finance .incomplete {
+  visibility: hidden;
+}
+.finance .barline,
+.finance .impact-row {
+  min-height: 36px;
+}
+@media (max-width: 759px) {
+  .finance .impact-row {
+    min-height: 44px;
+  }
+  .finance .bars .axis span.wide {
+    display: none;
+  }
+  .finance .split section .scroll table.short {
+    min-width: 405px;
+  }
+}
+.finance .scale-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--secondary);
+}
+.finance .impact-scale {
+  min-height: 24px;
+}
+@media (max-width: 759px) {
+  .finance .impact-scale {
+    display: none;
+  }
+}
+.finance .figures dd:has(+ dd) {
+  white-space: normal;
+}
+.finance > .row .actions {
+  margin-top: 0;
+}
+.finance > .row + .intro {
+  margin-top: 4px;
+}

@@ -39,7 +39,9 @@ export function versionDays(v: DisclosureVersion): string {
 
 /** The seeded reference wording has no author; every other version names who wrote it. */
 export const versionOrigin = (v: DisclosureVersion): string =>
-  v.writtenBy === null ? 'Reference wording' : `Written by ${v.writtenBy.name}`;
+  v.writtenBy === null
+    ? 'Reference wording that came with the library'
+    : `Written by ${v.writtenBy.name}`;
 
 /** Who approved a version and when; what a Draft waits for; nothing for the reference wording. */
 export function versionApproval(v: DisclosureVersion): string | null {

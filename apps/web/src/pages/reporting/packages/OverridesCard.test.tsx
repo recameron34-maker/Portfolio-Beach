@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { Button } from '@fluentui/react-components';
 import userEvent from '@testing-library/user-event';
 import type { Principal, ReportPackageDetail } from '@pb/contracts';
 import type { MockResponse } from '../../../test/api-mock.js';
@@ -16,7 +17,13 @@ import { refusalFixture, rolePrincipal } from '../../../test/fixtures-valuations
 import { renderWithQuery } from '../../../test/render.js';
 import { MISSING } from '../../../lib/format.js';
 import { PackageDetailPage } from './PackageDetail.js';
-import { OVERRIDES_FIRST, OVERRIDES_IN_FORCE, OVERRIDES_NEXT } from './packages.js';
+import {
+  OVERRIDES_FIRST,
+  OVERRIDES_IN_FORCE,
+  OVERRIDES_NEXT,
+  OVERRIDES_NONE,
+  OVERRIDES_WAITING,
+} from './packages.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
 
@@ -109,7 +116,7 @@ describe('the overrides of a reporting package (decision 0031, S24)', () => {
     expect(headersOf('Realization boxes')).toEqual([
       'Position',
       'In the files',
-      'Override',
+      'Override in force',
       'Set by',
       'Reason',
       'Actions',
@@ -135,6 +142,21 @@ describe('the overrides of a reporting package (decision 0031, S24)', () => {
     ]);
     expect(card).toHaveTextContent('1 override in force');
     expect(card).toHaveTextContent(OVERRIDES_NEXT);
+    // Nothing waits for the next generation, so nothing is said to be held back by it.
+    expect(card).not.toHaveTextContent(OVERRIDES_WAITING);
+    // A box with no outlook gives its reason under the placeholder, in sight.
+    expect(within(card).getByText(/No outlook on record when the package/)).toHaveClass(
+      'pb-cell-sub',
+    );
+    // Override and Withdraw are bordered buttons, the small secondary kind, not grey words.
+    render(
+      <Button size="small" appearance="secondary">
+        Reference
+      </Button>,
+    );
+    expect(row('Override, INV-0001 Meridian Data Partners').className).toBe(
+      screen.getByRole('button', { name: 'Reference' }).className,
+    );
     // The element is said in words: no identifier and no rule code reaches the page.
     expect(card.textContent).not.toMatch(/realization:|QA-[A-Z]+-\d+/);
   });
@@ -227,6 +249,10 @@ describe('the overrides of a reporting package (decision 0031, S24)', () => {
       'Sale agreed after the quarter end',
       'Withdraw',
     ]);
+    // Now a change waits for the next generation, and the card says what it holds back.
+    expect(screen.getByTestId('package-overrides-next')).toHaveTextContent(
+      `${OVERRIDES_NEXT} ${OVERRIDES_WAITING}`,
+    );
   });
 
   it('withdraws an override with a reason, and the box shows the outlook on record from the next generation', async () => {
@@ -306,7 +332,7 @@ describe('the overrides of a reporting package (decision 0031, S24)', () => {
     expect(headersOf('Overrides in force')).toEqual([
       'Position',
       'In the files',
-      'Override',
+      'Override in force',
       'Set by',
       'Reason',
     ]);
@@ -323,7 +349,10 @@ describe('the overrides of a reporting package (decision 0031, S24)', () => {
     cleanup();
     vi.restoreAllMocks();
     open(IR, { ...realizedDetailFixture(), state: 'Approved', overrides: [] });
-    expect(await screen.findByTestId('package-overrides')).toHaveTextContent('No overrides');
+    const none = await screen.findByTestId('package-overrides');
+    expect(none).toHaveTextContent('No overrides');
+    // Where the deck's outlooks came from, and when an override could have been set.
+    expect(none).toHaveTextContent(OVERRIDES_NONE);
   });
 
   it('marks an override in force that no file shows, and never says that the files carry it', async () => {

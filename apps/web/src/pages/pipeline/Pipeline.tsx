@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -171,7 +171,8 @@ function Column({
 /**
  * The closed deals, with the fields of a card, as one open table after the board; the passed ones
  * are the pass log. A deal's days count from the move to Closed, not from the closing's close
- * date, which can differ, so the column keeps the card's name, "Days in stage".
+ * date, which can differ, and a deal closed years ago is not stalled: the column says what it
+ * counts. A deal with no target commitment shows the placeholder with its reason.
  */
 function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
   return (
@@ -187,7 +188,7 @@ function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
               <th>Deal type</th>
               <th className="num">Target</th>
               <th>Deal lead</th>
-              <th className="num">Days in stage</th>
+              <th className="num">Days since moved to Closed</th>
             </tr>
           </thead>
           <tbody>
@@ -201,7 +202,14 @@ function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
                 <td className="pb-col-text">{r.companyName}</td>
                 <td className="pb-col-text">{sponsorText(r)}</td>
                 <td>{labelOf(r.dealType)}</td>
-                <NumCell>{formatMoneyM(r.targetCommitment)}</NumCell>
+                {r.targetCommitment === null ? (
+                  <td className="num is-missing">
+                    <span aria-hidden="true">{MISSING}</span>
+                    <span className="pb-cell-sub">Not recorded</span>
+                  </td>
+                ) : (
+                  <NumCell>{formatMoneyM(r.targetCommitment)}</NumCell>
+                )}
                 <td className="pb-nowrap">{r.owner === null ? 'No deal lead' : r.owner.name}</td>
                 <NumCell>{String(r.daysInStage)}</NumCell>
               </tr>
@@ -237,6 +245,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
   const [filters, setFilters] = useState<PipelineFilters>({ ownerId: '', dealType: '' });
   const canCreate = mayUse(roles, PIPELINE_ROLES.createOpportunity);
   const newBlocked = blockedTitle({ allowed: canCreate, roles: PIPELINE_ROLES.createOpportunity });
+  const newReasonId = useId();
   // The card draws the deals in flight and the closed ones; the passed ones are the pass log's, so
   // neither the card's count nor its filters read them.
   const drawn = page.items.filter((r) => r.stage !== 'Passed');
@@ -254,16 +263,26 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
         title="Pipeline"
         meta={META}
         actions={
-          <Button
-            size="small"
-            appearance="primary"
-            icon={<Add16Regular />}
-            disabled={newBlocked !== null}
-            {...(newBlocked === null ? {} : { title: newBlocked })}
-            onClick={() => void navigate({ to: '/pipeline/new' })}
-          >
-            New opportunity
-          </Button>
+          <>
+            <Button
+              size="small"
+              appearance="primary"
+              icon={<Add16Regular />}
+              disabled={newBlocked !== null}
+              {...(newBlocked === null
+                ? {}
+                : { title: newBlocked, 'aria-describedby': newReasonId })}
+              onClick={() => void navigate({ to: '/pipeline/new' })}
+            >
+              New opportunity
+            </Button>
+            {/* A touch screen shows no title: the reason is in words beside the button too. */}
+            {newBlocked === null ? null : (
+              <span className="pb-meta" id={newReasonId}>
+                {newBlocked}
+              </span>
+            )}
+          </>
         }
       />
       <div ref={balanceTiles} className="pb-tiles" data-testid="pipeline-tiles">

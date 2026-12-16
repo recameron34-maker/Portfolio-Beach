@@ -43,7 +43,10 @@ import { dialogSurfaceMotion, useReducedMotion } from '../../../components/motio
 
 type PackageOption = CommandOption<ReportPackageState, ReportingPackageCommand>;
 
-/** The commands that step back: drawn quiet, and never where focus lands after a move. */
+/**
+ * The commands that step back: never where focus lands after a move. They are drawn as the other
+ * commands are, bordered, since a quiet one beside them read as a label.
+ */
 const STEPS_BACK: readonly ReportingPackageCommand[] = ['sendBack'];
 
 /**
@@ -96,7 +99,7 @@ function ExplanationsDialog({
                   ? 'The begin NAV of 1 position does'
                   : `The begin NAVs of ${gaps.length} positions do`}{' '}
                 not tie to the last released package. Explain a difference that is expected; leave a
-                box empty where the record is to be fixed instead. An explanation stays on the
+                field empty where the record is to be fixed instead. An explanation stays on the
                 package and cannot be removed.
               </p>
               {gaps.map((gap) => {
@@ -259,7 +262,6 @@ export function PackageActions({
           options={options}
           busy={command.isPending}
           appearance="secondary"
-          quiet={STEPS_BACK}
           showBlockedReason
           onIssue={issue}
         />

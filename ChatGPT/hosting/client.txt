@@ -1,0 +1,279 @@
+import { readHoldings, rehearsePowerApps } from './protocol.js';
+import { validateExtract, dayLabel } from '/secret/workflow.js';
+export async function connect(desk, refreshRole) {
+  const base = '/secret/pe-portal';
+  const el = (id) => document.getElementById(id);
+  const configResponse = await fetch(base + '/config', { cache: 'no-store' });
+  if (!configResponse.ok) throw Error('Unlock the Lab again.');
+  const { company, sample } = await configResponse.json();
+  el('template').textContent = JSON.stringify(
+    {
+      tenant: '<directory ID>',
+      client: '<application ID>',
+      origin: 'https://example.crm.dynamics.com',
+      ...sample,
+    },
+    null,
+    2,
+  );
+  const stateKey = 'pb-pe-pkce-v1';
+  let token,
+    busy = false;
+  const redirect = location.origin + base;
+  const authority =
+    company && 'https://login.microsoftonline.com/' + company.tenant + '/oauth2/v2.0/';
+  const bytes = (n) => crypto.getRandomValues(new Uint8Array(n));
+  const encode = (value) =>
+    btoa(String.fromCharCode(...value))
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
+      .replaceAll('=', '');
+  function status(message) {
+    el('review-status').textContent = message;
+  }
+  let sampleReady = false;
+  function refreshStage() {
+    const pe = desk.ledger.teams.find((t) => t.key === 'pe');
+    const stop = desk.ledger.pending(pe)
+      ? 'This schedule is awaiting review.'
+      : desk.ledger.approved(pe)
+        ? 'This schedule is already in the book.'
+        : null;
+    el('stage-status').textContent =
+      stop ??
+      'The sample matches the September schedule. A Finance sponsor must approve it before the CFO totals change.';
+    el('stage-pe').hidden = !!stop || !sampleReady;
+    el('stage-pe').textContent =
+      desk.role === 'team' ? 'Stage PE holdings' : 'Switch to Team analyst';
+  }
+  el('stage-pe').onclick = () => {
+    if (!sampleReady || busy) return;
+    if (desk.role !== 'team') {
+      desk.switchRole('team');
+      refreshRole();
+      refreshStage();
+      return;
+    }
+    try {
+      desk.apply('stage', 'pe');
+      location.assign('/secret#reviews');
+    } catch (e) {
+      status(e.message);
+    }
+  };
+  function clear() {
+    sampleReady = false;
+    el('results').replaceChildren();
+    el('sample-actions').hidden = true;
+    el('discover').hidden = false;
+    el('handoff').hidden = true;
+    el('handoff-status').textContent =
+      'Check whether the assistance tool is available for these sample holdings.';
+  }
+  function disconnect() {
+    token = undefined;
+    clear();
+    sessionStorage.removeItem(stateKey);
+    el('live-actions').hidden = true;
+    el('signin').disabled = !company;
+    if (company)
+      el('connection').textContent =
+        'Configured. Sign in with your approved company account to read holdings.';
+    status('Disconnected. Holdings cleared.');
+  }
+  el('disconnect').onclick = disconnect;
+  window.addEventListener('pagehide', () => {
+    token = undefined;
+    clear();
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) location.reload();
+  });
+  async function action(operation) {
+    if (busy) return;
+    busy = true;
+    const controls = [
+      'demo',
+      'signin',
+      'read',
+      'disconnect',
+      'discover',
+      'handoff',
+      'scenario',
+      'stage-pe',
+      'asof',
+    ];
+    controls.forEach((id) => {
+      el(id).disabled = true;
+    });
+    try {
+      await operation();
+    } catch (error) {
+      clear();
+      status(
+        error instanceof TypeError
+          ? 'Connection unavailable. Check network access and the approved Microsoft endpoint.'
+          : error.name === 'TimeoutError'
+            ? 'The MCP service timed out. You can retry the read.'
+            : error.message,
+      );
+    } finally {
+      busy = false;
+      controls.forEach((id) => {
+        el(id).disabled = false;
+      });
+      el('signin').disabled = !company || Boolean(token);
+    }
+  }
+  el('signin').onclick = () =>
+    action(async () => {
+      const verifier = encode(bytes(48)),
+        state = encode(bytes(32));
+      const challenge = encode(
+        new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))),
+      );
+      sessionStorage.setItem(
+        stateKey,
+        JSON.stringify({
+          state,
+          verifier,
+          time: Date.now(),
+          client: company.client,
+          tenant: company.tenant,
+          origin: company.origin,
+        }),
+      );
+      const params = new URLSearchParams({
+        client_id: company.client,
+        response_type: 'code',
+        redirect_uri: redirect,
+        scope: company.origin + '/mcp.tools',
+        state,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        response_mode: 'fragment',
+      });
+      location.assign(authority + 'authorize?' + params);
+    });
+  async function callback(params) {
+    const saved = JSON.parse(sessionStorage.getItem(stateKey) || 'null');
+    sessionStorage.removeItem(stateKey);
+    if (
+      !saved ||
+      !company ||
+      params.get('state') !== saved.state ||
+      Date.now() - saved.time > 600000 ||
+      company.client !== saved.client ||
+      company.tenant !== saved.tenant ||
+      company.origin !== saved.origin
+    )
+      throw Error('Sign-in expired or could not be verified. Start sign-in again.');
+    if (!params.get('code') || params.has('error'))
+      throw Error('Microsoft sign-in was declined or cancelled.');
+    const r = await fetch(authority + 'token', {
+      method: 'POST',
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(20000),
+      body: new URLSearchParams({
+        client_id: company.client,
+        grant_type: 'authorization_code',
+        code: params.get('code'),
+        redirect_uri: redirect,
+        code_verifier: saved.verifier,
+      }),
+    });
+    if (!r.ok)
+      throw Error(
+        'Microsoft could not complete sign-in. Check app consent and the SPA redirect URI.',
+      );
+    const value = await r.json();
+    if (
+      value.token_type?.toLowerCase() !== 'bearer' ||
+      typeof value.access_token !== 'string' ||
+      !value.access_token
+    )
+      throw Error('Microsoft returned no delegated access token.');
+    token = value.access_token;
+    el('live-actions').hidden = false;
+    el('connection').textContent = 'Signed in to the configured Dataverse environment.';
+    status('Choose a reporting date to read company holdings.');
+  }
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  if (fragment.has('code') || fragment.has('error')) {
+    history.replaceState(null, '', base);
+    await action(() => callback(fragment));
+  }
+  function display(rows, source, day) {
+    clear();
+    status(source + ' · ' + dayLabel(day) + ' · ' + rows.length + ' holdings returned.');
+    if (!rows.length) return;
+    const amount = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 });
+    const table = document.createElement('table'),
+      head = table.createTHead().insertRow(),
+      body = table.createTBody();
+    for (const label of ['Holding', 'Holding ID', 'Vehicle', 'Cost', 'Fair value', 'Currency']) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = label;
+      head.append(th);
+    }
+    for (const holding of rows) {
+      const tr = body.insertRow();
+      for (const key of ['name', 'id', 'vehicle', 'cost', 'fairValue', 'currency'])
+        tr.insertCell().textContent = ['cost', 'fairValue'].includes(key)
+          ? amount.format(holding[key])
+          : String(holding[key]);
+    }
+    el('results').append(table);
+  }
+  function review(live) {
+    return action(async () => {
+      clear();
+      status('Discovering the read tool and checking the extract…');
+      if (live && !token) throw Error('Sign in with Microsoft first.');
+      const day = live ? el('asof').value : '2026-09-30';
+      const rows = await readHoldings({
+        endpoint: live
+          ? company.origin + '/api/mcp'
+          : base + '/rehearsal?scenario=' + el('scenario').value,
+        token: live ? token : null,
+        mapping: live ? company : sample,
+        day,
+      });
+      display(rows, live ? 'Company Dataverse' : 'Synthetic rehearsal', day);
+      if (!live && rows.length) {
+        validateExtract(desk.fixture, rows);
+        sampleReady = true;
+        refreshStage();
+        el('sample-actions').hidden = false;
+      }
+    });
+  }
+  el('asof').onchange = () => {
+    clear();
+    status('Read holdings to review this reporting date.');
+  };
+  el('demo').onclick = () => review(false);
+  el('read').onclick = () => review(true);
+
+  el('scenario').onchange = () => {
+    clear();
+    status('Run the sample read to test this scenario.');
+  };
+  function assistance(submit) {
+    return action(async () => {
+      const detail = await rehearsePowerApps(submit);
+      el('handoff-status').textContent = detail;
+      el('discover').hidden = true;
+      el('handoff').hidden = submit;
+    });
+  }
+  el('discover').onclick = () => assistance(false);
+  el('handoff').onclick = () => assistance(true);
+
+  el('demo').disabled = false;
+  el('signin').disabled = !company || Boolean(token);
+  return refreshStage;
+}

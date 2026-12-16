@@ -1,0 +1,216 @@
+// Illustrative planning balances in whole USD millions. No issuer or client data.
+// Assign each mandate to exactly one bucket for this model.
+// Rounded public chart estimates. The credit split is a planning assumption.
+export const referenceDate = '2026-09-30';
+export const classes = {
+  bonds: [
+    'Public fixed income',
+    70200,
+    'Public credit, bank loans and other fixed income strategies.',
+  ],
+  'private-credit': [
+    'Private and structured credit',
+    8200,
+    'Private and structured credit after separating the assumed asset-based allocation.',
+  ],
+  abl: [
+    'Asset-based lending',
+    1000,
+    'An illustrative carve-out within private and structured credit. No separate chart allocation.',
+  ],
+  clo: [
+    'CLOs',
+    4100,
+    'The managed CLO category. Firm AUM can include underlying collateral and securities held in client accounts.',
+  ],
+  cre: [
+    'Real estate debt',
+    10200,
+    'Commercial real estate debt, including committed but unfunded capital.',
+  ],
+  pe: [
+    'Private equity',
+    8100,
+    'The private equity allocation includes committed but unfunded capital.',
+  ],
+};
+export const keys = Object.keys(classes);
+export const base = Object.fromEntries(keys.map((k) => [k, classes[k][1]]));
+export const reasons = ['New mandates', 'Net flows', 'Updated valuation', 'Scope adjustment'];
+export const feedback = ['Review the scope', 'Check the amount', 'Review the timing'];
+const validAmount = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 1000000;
+const sum = (values) => values.reduce((a, b) => a + b, 0);
+export const opening = sum(Object.values(base));
+
+// Largest remainders remove rounding gaps without changing any fixed input.
+export function allocate(target, fixed = {}, combined = false) {
+  if (!validAmount(target) || !target)
+    throw Error('Enter a firm total above zero and at most $1,000B.');
+  if (
+    !fixed ||
+    Array.isArray(fixed) ||
+    typeof fixed !== 'object' ||
+    Object.entries(fixed).some(([k, n]) => !keys.includes(k) || !validAmount(n))
+  )
+    throw Error('Enter each amount in billions with up to three decimal places.');
+  const amounts = { ...fixed };
+  if (combined) {
+    const credit = fixed['private-credit'];
+    if (credit == null) throw Error('Enter the combined private and structured credit amount.');
+    const part = fixed.abl ?? Math.round((credit * base.abl) / (base['private-credit'] + base.abl));
+    if (part > credit)
+      throw Error('Asset-based lending cannot exceed combined private and structured credit.');
+    amounts.abl = part;
+    amounts['private-credit'] = credit - part;
+  }
+  const rest = target - sum(Object.values(amounts));
+  if (rest < 0) throw Error('The fixed amounts exceed the firm total.');
+  const remaining = keys.filter((k) => !Object.hasOwn(amounts, k));
+  if (!remaining.length && rest)
+    throw Error('The six amounts must add up to the total. Clear a field to allocate the balance.');
+  const weight = sum(remaining.map((k) => base[k]));
+  for (const k of remaining) amounts[k] = Math.floor((rest * base[k]) / weight);
+  const ranked = remaining.sort(
+    (a, b) => ((rest * base[b]) % weight) - ((rest * base[a]) % weight),
+  );
+  const gap = target - sum(Object.values(amounts));
+  for (const k of ranked.slice(0, gap)) amounts[k]++;
+  return amounts;
+}
+
+export function createOutlook(history = []) {
+  const events = [],
+    model = {
+      events,
+      amounts: { ...base },
+      target: opening,
+      fixed: {},
+      combined: false,
+      pending: {},
+      record,
+      last,
+      proposed,
+    };
+  function last(key) {
+    const recent = events.findLast((e) => e.type === 'set' || e.key === key);
+    return recent?.type === 'set' ? undefined : recent;
+  }
+  function proposed() {
+    return Object.fromEntries(keys.map((k) => [k, model.pending[k]?.amount ?? model.amounts[k]]));
+  }
+  function record(event) {
+    const { type, role, key, amount, reason } = event;
+    if (type === 'set') {
+      if (role !== 'cfo') throw Error('Switch to CFO to update the assumptions.');
+      if (Object.keys(model.pending).length)
+        throw Error('Decide each open estimate before revising the firm assumptions.');
+      model.amounts = allocate(event.target, event.fixed, event.combined);
+      model.combined = !!event.combined;
+      model.fixed = { ...event.fixed };
+      model.target = event.target;
+    } else {
+      if (!keys.includes(key) || key === 'pe') throw Error('Choose an eligible investment team.');
+      if (type === 'submit') {
+        if (role !== 'team' || model.pending[key] || !reasons.includes(reason))
+          throw Error('This estimate is unavailable.');
+        if (!validAmount(amount) || amount === model.amounts[key])
+          throw Error('Enter a different amount in billions, from 0 to 1,000.');
+        // Every possible combination of decisions must leave a positive, editable plan.
+        const candidates = { ...proposed(), [key]: amount };
+        const bound = (fn) => sum(keys.map((k) => fn(model.amounts[k], candidates[k])));
+        if (!bound(Math.min) || bound(Math.max) > 1000000)
+          throw Error(
+            'Each combination of pending decisions must leave total AUM above zero and at most $1,000B.',
+          );
+        model.pending[key] = event;
+      } else {
+        const proposal = model.pending[key];
+        if (!proposal || role !== 'cfo' || !['accept', 'return'].includes(type))
+          throw Error('Choose a pending estimate for CFO review.');
+        if (type === 'return' && !feedback.includes(reason))
+          throw Error('Choose a reason for returning the estimate.');
+        event = { ...event, amount: proposal.amount };
+        if (type === 'accept') model.amounts[key] = proposal.amount;
+        delete model.pending[key];
+      }
+    }
+    events.push(event);
+  }
+  for (const event of history) record(event);
+  return model;
+}
+
+export const presets = {
+  'Credit stress': {
+    bonds: -300,
+    'private-credit': -500,
+    abl: -250,
+    clo: -800,
+    cre: -600,
+    pe: -1000,
+  },
+  'Broad recovery': { bonds: 150, 'private-credit': 200, abl: 100, clo: 350, cre: 250, pe: 600 },
+  'No change': Object.fromEntries(keys.map((k) => [k, 0])),
+};
+// Integer millions × basis points × 100 = dollars. Totals use unrounded dollars.
+export function project(amounts, rates) {
+  const rows = keys.map((key) => {
+    const rate = rates[key];
+    if (!validAmount(amounts[key]) || !Number.isInteger(rate) || Math.abs(rate) > 10000)
+      throw Error('Enter each change from −100% to 100% in increments of 0.01%.');
+    const start = amounts[key] * 1e6,
+      delta = amounts[key] * rate * 100;
+    return { key, start, rate, delta, end: start + delta };
+  });
+  const start = sum(rows.map((r) => r.start)),
+    delta = sum(rows.map((r) => r.delta));
+  return { rows, start, delta, end: start + delta };
+}
+export function planningCsv(result) {
+  return (
+    [
+      [
+        'Illustrative asset class',
+        'Estimated AUM (USD)',
+        'Assumed change (%)',
+        'Change (USD)',
+        'Scenario AUM (USD)',
+      ],
+      ...result.rows.map((r) => [
+        classes[r.key][0],
+        r.start,
+        (r.rate / 100).toFixed(2),
+        r.delta,
+        r.end,
+      ]),
+      ['Illustrative total', result.start, '', result.delta, result.end],
+    ]
+      .map((row) => row.join(','))
+      .join('\r\n') + '\r\n'
+  );
+}
+
+// Project all open submissions at once. Each team contributes at most one schedule.
+export function bridge(book) {
+  const fair = (positions) => sum(positions.map((p) => p.fair_value));
+  const rows = book.teams.map((team) => {
+    const current = fair(book.contributed(team)),
+      pending = book.pending(team);
+    const projected = pending ? fair(pending.rows) : current;
+    return {
+      team,
+      current,
+      pending,
+      projected,
+      change: projected - current,
+      target: team.control[2],
+    };
+  });
+  return {
+    rows,
+    current: sum(rows.map((r) => r.current)),
+    projected: sum(rows.map((r) => r.projected)),
+    target: sum(rows.map((r) => r.target)),
+    pending: rows.filter((r) => r.pending).length,
+  };
+}

@@ -519,11 +519,17 @@ export const OVERRIDE_COMMAND_WORDS: Readonly<Record<ReportOverrideCommand, stri
 /** What the card says of the boxes while they can be changed (S24 decisions 3 and 5). */
 export const OVERRIDES_NOTE =
   'The realization box each position shows in the summary deck, as the latest generation wrote it: the outlook on record then, or the override in force. Investor relations of this client override a box with a reason, which shows here and never in a file.';
-export const OVERRIDES_NEXT =
-  'A change shows in the files from the next generation. Until the package is generated again, its failed checks cannot be overridden and it cannot be submitted.';
+export const OVERRIDES_NEXT = 'A change shows in the files from the next generation.';
+/** Said only while a change waits for the next generation, which is when it holds. */
+export const OVERRIDES_WAITING =
+  'Until the package is generated again, its failed checks cannot be overridden and it cannot be submitted.';
 /** Before the first generation there are no boxes yet. */
 export const OVERRIDES_FIRST =
-  'The boxes are those of the positions the generation finds, each with the outlook on record then. A box can be overridden once the package is generated.';
+  "The summary deck shows each position's realization outlook in a box. The boxes are those of the positions the generation finds, each with the outlook on record then. A box can be overridden once the package is generated.";
+/** When an override can be set, said where none is in force and none can be set now. */
+export const OVERRIDES_WHEN = 'Overrides are set while a package is in Draft or QA failed.';
+/** A package past QA with boxes and no override: where each box's outlook came from. */
+export const OVERRIDES_NONE = `Each box in the summary deck shows the outlook on record when the package was generated. ${OVERRIDES_WHEN}`;
 /**
  * Once the package has left QA its overrides are read only. An override can be in force and in no
  * file, when the checks it failed were overridden, so the card says what is in force, and the
@@ -847,7 +853,7 @@ export const FILE_REFUSAL_WORDS: Readonly<Record<ReportFileRefusal, string>> = {
 
 /** Said under the files: the page cannot see whether the browser kept a download (decision 0031, D13). */
 export const LOOK_INSIDE_NOTE =
-  'Look inside reads the same file on this page, where a download is not possible.';
+  'Look inside shows the same file on this page, for when a download is blocked.';
 
 /** What a review copy says of itself, on the Files card as in the file (decision 0031, D19). */
 export { REVIEW_COPY_WORDS };
@@ -906,7 +912,7 @@ export const NEXT_STEP_WORDS: Readonly<Record<ReportPackageState, string>> = {
   InReview:
     'An approver who did not start, generate or submit the package approves it, or sends it back to Draft with a reason.',
   Approved:
-    'Investor relations or operations releases the package to the client. Until then an approver who finds it wrong sends it back to Draft with a reason, and its files can no longer be downloaded.',
+    'Investor relations or operations releases the package to the client. Until then an approver who finds it wrong can send it back to Draft with a reason; a package sent back no longer offers its files.',
   Released:
     'Released packages are read only. Investor relations starts a new version, with a reason, to correct one.',
 };
@@ -987,7 +993,7 @@ export function tieOutWords(finding: Pick<QaFindingRow, 'expected' | 'actual'>):
   return `${last}, ${begin}.`;
 }
 
-export const EXPLANATION_PROBLEM = 'Give 3 to 500 characters, or leave the box empty.';
+export const EXPLANATION_PROBLEM = 'Give 3 to 500 characters, or leave the field empty.';
 
 /** The body of a regeneration with the boxes that were filled in, trimmed; an empty box is left out. */
 function regenerateDraft(explanations: Readonly<Record<string, string>>): unknown {

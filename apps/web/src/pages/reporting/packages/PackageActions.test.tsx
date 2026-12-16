@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { Button } from '@fluentui/react-components';
 import userEvent from '@testing-library/user-event';
 import { IDEMPOTENCY_KEY_HEADER } from '@pb/contracts';
 import type { Principal, ProblemDetails, ReportPackageDetail } from '@pb/contracts';
@@ -280,6 +281,24 @@ describe('the commands of the release gate, by role and state', () => {
     expect(within(actions).getByText(APPROVER)).toHaveClass('pb-command-reason');
     expect(button('Override QA')).toHaveAccessibleDescription(APPROVER);
     expect(button('Regenerate')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('draws Send back as the other commands are, a bordered button, never as bare words', async () => {
+    open(['approver'], inReview());
+    await waitFor(() =>
+      expect(buttons()).toEqual([
+        ['Approve', null],
+        ['Send back', null],
+      ]),
+    );
+    render(
+      <Button size="small" appearance="secondary">
+        Reference
+      </Button>,
+    );
+    expect(button('Send back').className).toBe(
+      screen.getByRole('button', { name: 'Reference' }).className,
+    );
   });
 
   it('offers nothing on a released package: it is read only for every role', async () => {
