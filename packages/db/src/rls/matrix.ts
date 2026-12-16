@@ -68,8 +68,10 @@ const row = (
  * holds no client entitlement, no wall membership and no audit or history read).
  */
 export const READ_MATRIX: Record<string, Row> = {
-  // Three positions: the open one, the walled one and the walled fund position (migration 0025).
-  'core.investment': row(1, 1, 1, 1, 1, 1, 1, 3, 3),
+  // Four positions: the open one, the walled one, the walled fund position (migration 0025) and
+  // the position of the walled sponsor (migration 0044), which is on no wall of its own: the
+  // row is every signed-in reader's, and what holds it follows the wall of its sponsor.
+  'core.investment': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
   // The second sponsor is behind the wall (the contacts and interactions fixture).
   'core.sponsor': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'core.vehicle': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
@@ -166,8 +168,10 @@ export const READ_MATRIX: Record<string, Row> = {
   // packages are Approved and have no finding (migration 0028): one holds the open position and
   // is read as Alpha's first; the other holds the walled position too and stays inside the wall.
   // Two more are Released and have no finding (migration 0038), read the same way: one holds
-  // the open position and the other the walled position too.
-  'rpt.package': row(0, 5, 5, 5, 4, 0, 5, 8, 8),
+  // the open position and the other the walled position too. A ninth holds a position of the
+  // sponsor behind the wall, itself on no wall (migration 0044): the screens show that position
+  // to nobody who does not read its sponsor, so the package stays inside the sponsor's wall.
+  'rpt.package': row(0, 5, 5, 5, 4, 0, 5, 9, 9),
   'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 4, 4),
   // The kept file of an approved package (migration 0028, decision 0031 D10 and D11): read as
   // its package and no wider. One file on each Approved package: whoever reads client Alpha
@@ -192,9 +196,12 @@ export const READ_MATRIX: Record<string, Row> = {
   // open opportunity under the walled sponsor, whose name its issuer read: whoever reads every
   // sponsor it lists reads it, so the same two. A sixth's names the open opportunity under the
   // open sponsor: the pipeline section is read by the roles that read the pipeline and by the
-  // system actor, so every actor reads it but a platform admin (SEC-5.4). No history table: a
-  // row never changes. No issue has a file in the fixture, so rpt.report_file counts as before.
-  'rpt.weekly_issue': row(2, 3, 3, 3, 2, 1, 3, 6, 6),
+  // system actor, so every actor reads it but a platform admin (SEC-5.4). A seventh holds a
+  // position of the sponsor behind the wall and names no deal, so it lists no sponsor: the wall
+  // on a sponsor is the wall on its positions (migration 0044), and the wall member and the
+  // system actor alone read it. No history table: a row never changes. No issue has a file in
+  // the fixture, so rpt.report_file counts as before.
+  'rpt.weekly_issue': row(2, 3, 3, 3, 2, 1, 3, 7, 7),
   // Their history is read by operations, approvers and the auditor, and nobody else. A
   // package's history holds every snapshot it ever showed, so investor relations entitled to
   // the client, who read the package itself, do not read its past images, and neither does the
@@ -204,7 +211,8 @@ export const READ_MATRIX: Record<string, Row> = {
   // The Approved package with no walled line adds one image the three history readers read,
   // and a second when it is approved again after its send back (migration 0032). The Released
   // package with no walled line (migration 0038) adds three: its insert, its approval again
-  // after a send back and its release.
+  // after a send back and its release. The image of the package that holds a position of the
+  // walled sponsor (migration 0044) stays inside that wall, as the package does.
   'rpt.package_history': row(0, 0, 8, 8, 0, 0, 8, 0, 0),
   'rpt.qa_result_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The underwritten base cases (migration 0021) follow their position: everyone reads the case

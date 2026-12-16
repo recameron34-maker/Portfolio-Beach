@@ -876,6 +876,126 @@ describe('weekly issues', () => {
     });
   });
 
+  describe('once an issue holds a position of a sponsor behind a wall (migration 0044, decision 0031 D17 as amended)', () => {
+    // A date of its own, so the versions of the other dates stand as the tests around count them.
+    const AS_OF = '2025-06-18';
+    // Outside the wall, readers of every other position, every deal and every sponsor of the
+    // issue: the sponsor of one position alone decides whether they read it.
+    const OUTSIDE = ['ops.one', 'deal.one', 'audit.one'];
+    let kept: WeeklyIssueDetail;
+    let sponsor = '';
+    let position = { id: '', number: '' };
+    let walled: [string, string] = ['', ''];
+    beforeAll(async () => {
+      // A held position whose sponsor no deal of that day's pipeline names, so the content lists
+      // no sponsor of it and only its line stands between the issue and a reader.
+      const live = weeklyReport.parse(
+        (await get('ops.one', `${LIVE}?asOf=${AS_OF}`).expect(200)).body,
+      );
+      const named = new Set(
+        [...(live.pipeline?.opportunities ?? []), ...(live.pipeline?.moves ?? [])].map(
+          (deal) => deal.sponsorId,
+        ),
+      );
+      const heldRefs = new Set(live.positions.filter((p) => p.held).map((p) => p.ref));
+      const pick = h.dataset.investments.find(
+        (i) => heldRefs.has(i.investmentNumber) && !named.has(i.sponsorId),
+      );
+      const issuer = h.dataset.users.find((u) => u.externalId === 'ops.two');
+      if (pick === undefined || issuer === undefined)
+        throw new Error('the seed holds no position whose sponsor the pipeline does not name');
+      sponsor = pick.sponsorId;
+      position = { id: pick.id, number: pick.investmentNumber };
+      // Written as the database owner: walls have no route in the prototype. A wall of the
+      // sponsor alone, with the second operator on it.
+      const wall = await h.runtime.db.query<{ id: string }>(
+        "insert into core.wall (name, description) values ('Sponsor of a position test wall', 'One sponsor alone.') returning id",
+      );
+      walled = [wall[0]?.id ?? '', sponsor];
+      await h.runtime.db.query(
+        "insert into core.walled_record (wall_id, entity, entity_id) values ($1, 'sponsor', $2)",
+        walled,
+      );
+      await h.runtime.db.query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [
+        walled[0],
+        issuer.id,
+      ]);
+      kept = weeklyIssueDetail.parse((await issue('ops.two', { asOf: AS_OF }).expect(201)).body);
+    });
+    afterAll(async () => {
+      // The sponsor comes out from behind the wall, so the issues around read as they did.
+      await h.runtime.db.query(
+        'delete from core.walled_record where wall_id = $1 and entity_id = $2',
+        walled,
+      );
+    });
+
+    it('holds the position with its figures, as its issuer read it, and lists no sponsor of it', async () => {
+      expect(kept.report.positions.map((p) => p.ref)).toContain(position.number);
+      const line = kept.report.schedule
+        ?.flatMap((vehicle) => vehicle.lines)
+        .find((l) => l.investmentNumber === position.number);
+      expect(line?.invested).not.toBeNull();
+      const stored = await h.runtime.db.query<{ sponsors: string[] }>(
+        "select content->'sponsors' as sponsors from rpt.weekly_issue where id = $1",
+        [kept.id],
+      );
+      expect(stored[0]?.sponsors).not.toContain(sponsor);
+    });
+
+    it('no screen shows the position to a reader outside the wall of its sponsor', async () => {
+      for (const who of OUTSIDE) {
+        await get(who, `/api/v1/investments/${position.id}`).expect(404);
+        const live = weeklyReport.parse((await get(who, `${LIVE}?asOf=${AS_OF}`).expect(200)).body);
+        expect(
+          live.positions.map((p) => p.ref),
+          who,
+        ).not.toContain(position.number);
+      }
+    });
+
+    it('a reader outside the wall gets 404 for the issue and both files and does not see it listed', async () => {
+      const downloads =
+        "select count(*)::int as n from audit.event where action = 'weekly_report.file_download'";
+      const before = await count(downloads);
+      for (const who of OUTSIDE) {
+        const refused = await get(who, `${ISSUES}/${kept.id}`).expect(404);
+        expect(problemDetails.parse(refused.body).detail, who).toBe('Issued report not found');
+        expect(await listed(who), who).not.toContain(kept.id);
+        for (const format of ['xlsx', 'pdf']) {
+          const file = await download(who, kept.id, format).expect(404);
+          expect(file.headers['content-type'], who).toContain('application/problem+json');
+        }
+      }
+      expect(await count(downloads)).toBe(before);
+    });
+
+    it('a member of the wall reads the issue and both files', async () => {
+      const read = await readAs('ops.two', kept.id);
+      expect(read).toEqual(kept);
+      expect(await listed('ops.two')).toContain(kept.id);
+      for (const file of kept.files) {
+        const res = await download('ops.two', kept.id, file.format).expect(200);
+        expect(sha256(res.body as Buffer), file.format).toBe(file.sha256);
+      }
+    });
+
+    it('the next issue of the date, by an operator outside the wall, holds no position of that sponsor, and the readers outside read it', async () => {
+      const next = weeklyIssueDetail.parse(
+        (await issue('ops.one', { asOf: AS_OF }).expect(201)).body,
+      );
+      expect(next.version).toBe(kept.version + 1);
+      expect(next.report.positions.map((p) => p.ref)).not.toContain(position.number);
+      for (const who of OUTSIDE) {
+        expect(await listed(who), who).toContain(next.id);
+        await readAs(who, next.id);
+      }
+      // The member of the wall is told that issue holds fewer positions than they can read.
+      const inside = await readAs('ops.two', next.id);
+      expect(inside.positionsReadable).toBeGreaterThan(inside.positionsHeld);
+    });
+  });
+
   describe('once a position of the issue is behind a wall', () => {
     beforeAll(async () => {
       // Every signed-in reader of the open positions reads the issue until then.

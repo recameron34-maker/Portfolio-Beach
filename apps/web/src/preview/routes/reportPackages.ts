@@ -240,6 +240,9 @@ const entitled = (actor: SimActor, clientId: string): boolean =>
  * select policy, pb.content_lines_visible): each line's position, and each position its prior
  * release is keyed by, is one it may open. A number
  * the book and the session do not know is not readable. A package with no content holds none.
+ * "May open" is the answer of the position's own page (canOpen), which the API builds from a
+ * position read with its company, its sponsor and its vehicle: so a wall on a position's sponsor
+ * hides the package here as pb.position_readable hides it there (migration 0044).
  */
 function linesVisible(ctx: SimContext, credential: string, sim: SimReportPackage): boolean {
   // The lines, and the positions the prior release is keyed by: one may no longer be a line.

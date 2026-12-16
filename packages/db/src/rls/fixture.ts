@@ -35,8 +35,10 @@ import type { AppRole } from '../roles.js';
  * file (migration 0028): two Approved packages of client Alpha, one holding the open position
  * and one the walled position too, each with the file kept at its approval; the distribution log
  * (migration 0038): two Released packages of client Alpha, one holding the open position and
- * one the walled position too, each with its served file and one record of its sending. Loaded
- * as the owner, outside RLS.
+ * one the walled position too, each with its served file and one record of its sending; the wall
+ * on a sponsor (migration 0044): a position of the sponsor behind the wall, itself on no wall, a
+ * package of client Alpha that holds it and a weekly issue that holds it and names no deal.
+ * Loaded as the owner, outside RLS.
  */
 export const ids = {
   users: {
@@ -243,6 +245,15 @@ export const ids = {
   reportFileReleasedWalledA: 'f3000000-0000-4000-8000-000000000005',
   distributionReleasedA: 'f3000000-0000-4000-8000-000000000006',
   distributionReleasedWalledA: 'f3000000-0000-4000-8000-000000000007',
+  // The wall on a sponsor is the wall on its positions (migration 0044, decision 0031, D17 as
+  // amended). A position of the sponsor behind the wall, entered after the quarter ends the
+  // counts are asked about and itself on no wall: every signed-in reader reads its row, and the
+  // screens show it to nobody who does not read its sponsor. A package of client Alpha holds it
+  // beside the open position, and a weekly issue of content version 2 holds it and names no
+  // deal, so no sponsor is listed in it.
+  investmentSponsorWalled: '30000000-0000-4000-8000-000000000003',
+  packageSponsorWalledA: 'c0000000-0000-4000-8000-000000000014',
+  weeklyIssueSponsorPosition: 'c0000000-0000-4000-8000-000000000013',
 } as const;
 
 /** What a package note may be cited for, as the reference wording of a package note says. */
@@ -371,7 +382,9 @@ export function fixtureFileValues(
  * What the fixture's weekly issues share (the weekly issue migration): their dates and the hash
  * the guard reads. Each stands for an issue made before migration 0039: it keeps a count of the
  * positions on record, which only the owner of the database may write (`loadFixture` runs as the
- * owner; the role every request runs as is refused a count, decision 0031, D29 as amended).
+ * owner; the role every request runs as is refused a count, decision 0031, D29 as amended). The
+ * one exception is the issue that holds a position of the walled sponsor (migration 0044), made
+ * after it: that one keeps no count.
  */
 export const FIXTURE_ISSUE = {
   asOf: '2024-08-09',
@@ -390,6 +403,9 @@ export const FIXTURE_ISSUE = {
   /** The date and the issue time of the issue whose pipeline names open records alone. */
   rolesAsOf: '2024-07-12',
   rolesIssuedAt: '2024-07-12T16:00:00Z',
+  /** The date and the issue time of the issue that holds a position of the walled sponsor. */
+  sponsorPositionAsOf: '2024-08-23',
+  sponsorPositionIssuedAt: '2024-08-23T16:00:00Z',
 } as const;
 
 /**
@@ -757,5 +773,16 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into rpt.distribution_log (id, package_id, file_id, version, file_sha256, recipient, sent_on, note, recorded_by, recorded_at) values
       ('${ids.distributionReleasedA}', '${ids.packageReleasedA}', '${ids.reportFileReleasedA}', 1, '${FIXTURE_FILE.sha256}', 'Avery Lindqvist', '2023-05-15', 'Sent with the cover letter.', '${u.investorRelationsA}', '2023-05-15T16:00:00Z'),
       ('${ids.distributionReleasedWalledA}', '${ids.packageReleasedWalledA}', '${ids.reportFileReleasedWalledA}', 1, '${FIXTURE_FILE.sha256}', 'Rowan Castellanos', '2023-05-16', null, '${u.operations}', '2023-05-16T16:00:00Z');
+  `);
+  // The wall on a sponsor (migration 0044): a position of the sponsor behind the wall, on no wall
+  // of its own, with the package and the weekly issue that hold it. The issue is one made after
+  // migration 0039: it keeps no count of the positions on record.
+  await handle.exec(`
+    insert into core.investment (id, investment_number, vehicle_id, portfolio_company_id, sponsor_fund_id, sponsor_id, deal_type, entry_date) values
+      ('${ids.investmentSponsorWalled}', 'INV-0004', '${ids.vehicle}', '${ids.company1}', null, '${ids.sponsorWalled}', 'deal_type.co_invest_equity', '2024-07-15');
+    insert into rpt.package (id, client_id, period_end, as_of, basis, label, state, prepared_by, content) values
+      ('${ids.packageSponsorWalledA}', '${ids.clientA}', '2024-09-30', '2024-11-08', 'gross', 'final', 'QAPassed', '${u.wallMember}', '{"lines": [{"ref": "INV-0001"}, {"ref": "INV-0004"}]}');
+    insert into rpt.weekly_issue (id, as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values
+      ('${ids.weeklyIssueSponsorPosition}', '${FIXTURE_ISSUE.sponsorPositionAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001', 'INV-0004'], [], undefined, { asOf: FIXTURE_ISSUE.sponsorPositionAsOf }, null)}', '${FIXTURE_ISSUE.contentHash}', 2, null, '${u.operations2}', '${FIXTURE_ISSUE.sponsorPositionIssuedAt}');
   `);
 }

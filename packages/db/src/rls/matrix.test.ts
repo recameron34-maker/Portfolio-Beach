@@ -79,7 +79,7 @@ describe('RLS access matrix', () => {
       const rows = await handle.query<{ n: number }>(
         'select count(*)::int as n from core.investment',
       );
-      expect(rows[0]?.n).toBe(3);
+      expect(rows[0]?.n).toBe(4);
     });
   });
 
@@ -209,11 +209,12 @@ describe('RLS access matrix', () => {
     }
 
     // What each actor counted before the migration, in the order of ACTOR_NAMES, once the
-    // package with the walled line, the Draft, the two Approved packages of migration 0028 and
-    // the two Released packages of migration 0038 are set aside: every line of the two packages
-    // is the open position, so the new clause leaves each count as it was.
+    // package with the walled line, the Draft, the two Approved packages of migration 0028, the
+    // two Released packages of migration 0038 and the package of migration 0044 are set aside:
+    // every line of the two packages is the open position, so the new clause leaves each count
+    // as it was.
     const BEFORE: Record<string, readonly number[]> = {
-      [`rpt.package where id not in ('${walled}', '${ids.packageDraftA}', '${ids.packageApprovedA}', '${ids.packageApprovedWalledA}', '${ids.packageReleasedA}', '${ids.packageReleasedWalledA}')`]:
+      [`rpt.package where id not in ('${walled}', '${ids.packageDraftA}', '${ids.packageApprovedA}', '${ids.packageApprovedWalledA}', '${ids.packageReleasedA}', '${ids.packageReleasedWalledA}', '${ids.packageSponsorWalledA}')`]:
         [0, 2, 2, 2, 1, 0, 2, 2, 2],
       [`rpt.qa_result where package_id <> '${walled}'`]: [0, 3, 3, 3, 2, 0, 3, 3, 3],
     };
@@ -320,6 +321,86 @@ describe('RLS access matrix', () => {
       for (const content of hiddenPrior)
         expect(await visible(outside, json(content)), JSON.stringify(content)).toBe(false);
       expect(await visible('wall_member(deal_team)', json(hiddenPrior[0]))).toBe(true);
+    });
+
+    /*
+     * The wall on a sponsor is the wall on its positions (migration 0044, SEC-5.1, SEC-5.3,
+     * SEC-5.5, decision 0031 D17 as amended). The row of a position asks only its own wall, and
+     * every screen reads a position with its sponsor, so a reader outside the sponsor's wall is
+     * shown no such position. A package and a weekly issue follow the screens: each line's
+     * sponsor is asked under the reader's own row-level security, as its position is.
+     */
+    describe("under the wall of a position's sponsor", () => {
+      const held = { package: ids.packageSponsorWalledA, issue: ids.weeklyIssueSponsorPosition };
+
+      for (const name of ACTOR_NAMES) {
+        const inside = INSIDE.includes(name);
+        it(`${name} reads the row of the position of the walled sponsor and ${inside ? 'reads' : 'does not read'} its sponsor, the package that holds it and the weekly issue that holds it`, async () => {
+          const seen = {
+            position: await idsAs(
+              name,
+              `select id from core.investment where id = '${ids.investmentSponsorWalled}'`,
+            ),
+            sponsor: await idsAs(
+              name,
+              `select id from core.sponsor where id = '${ids.sponsorWalled}'`,
+            ),
+            // What a screen reads: the position with its sponsor.
+            screen: await idsAs(
+              name,
+              `select i.id from core.investment i join core.sponsor s on s.id = i.sponsor_id where i.id = '${ids.investmentSponsorWalled}'`,
+            ),
+            package: await idsAs(name, `select id from rpt.package where id = '${held.package}'`),
+            issue: await idsAs(name, `select id from rpt.weekly_issue where id = '${held.issue}'`),
+          };
+          expect(seen).toEqual({
+            position: [ids.investmentSponsorWalled],
+            sponsor: inside ? [ids.sponsorWalled] : [],
+            screen: inside ? [ids.investmentSponsorWalled] : [],
+            package: inside ? [held.package] : [],
+            issue: inside ? [held.issue] : [],
+          });
+        });
+      }
+
+      it('the issue names no sponsor and no deal: its lines alone keep it inside the wall', async () => {
+        const rows = await handle.query<{ sponsors: unknown; opportunities: unknown }>(
+          `select content->'sponsors' as sponsors, content->'opportunities' as opportunities from rpt.weekly_issue where id = '${held.issue}'`,
+        );
+        expect(rows).toEqual([{ sponsors: [], opportunities: [] }]);
+      });
+
+      it('the history of the package is no wider than the package', async () => {
+        const images = `select row_id as id from rpt.package_history where row_id = '${held.package}'`;
+        for (const name of ACTOR_NAMES) expect(await idsAs(name, images), name).toEqual([]);
+        // An approver inside the sponsor's wall reads the image.
+        expect(await idsAs('wall_member(deal_team)', images, ['approver'])).toEqual([held.package]);
+      });
+
+      it('pb.content_lines_visible asks the sponsor of every line and of every position the prior release is keyed by', async () => {
+        const visible = async (name: ActorName, content: unknown): Promise<boolean | null> =>
+          withUserContext(handle.db, context(name), async (tx) => {
+            const r = await tx.execute<{ v: boolean | null }>(
+              sql.raw(`select pb.content_lines_visible('${JSON.stringify(content)}'::jsonb) as v`),
+            );
+            return r.rows[0]?.v ?? null;
+          });
+        const open = [{ ref: 'INV-0001' }];
+        const hidden = [
+          { lines: [{ ref: 'INV-0004' }] },
+          { lines: [...open, { ref: 'INV-0004' }] },
+          { lines: open, priorRelease: { endNav: { 'INV-0001': '5', 'INV-0004': '7' } } },
+          { priorRelease: { endNav: { 'INV-0004': null } } },
+        ];
+        for (const name of ACTOR_NAMES)
+          for (const content of hidden)
+            expect(await visible(name, content), `${name} ${JSON.stringify(content)}`).toBe(
+              INSIDE.includes(name),
+            );
+        // The open position's sponsor is every signed-in reader's: nothing else is hidden.
+        for (const name of ACTOR_NAMES)
+          expect(await visible(name, { lines: open }), name).toBe(true);
+      });
     });
   });
 
@@ -460,8 +541,11 @@ describe('RLS access matrix', () => {
     }
 
     it('counts the walled positions for a caller who reads only the open one', async () => {
-      // Investor relations (A) reads one position of the vehicle and is told there are three.
-      expect(await countAs('investor_relations(A)', 'core.investment')).toBe(1);
+      // Investor relations (A) reads one position of the vehicle held on the date and is told
+      // there are three.
+      expect(
+        await countAs('investor_relations(A)', "core.investment where entry_date <= '2024-06-30'"),
+      ).toBe(1);
       expect(
         await positionCountsAs(handle, actorByName('investor_relations(A)'), '2024-06-30', [
           ids.clientA,
