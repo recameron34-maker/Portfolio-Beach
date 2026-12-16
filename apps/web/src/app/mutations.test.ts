@@ -437,6 +437,24 @@ describe('describeActionError', () => {
     expect(describeRefusal(422, `disclosure: ${clash}`)).toBe(`Blocked by a rule. ${clash}`);
   });
 
+  it('leaves a name of run-together capitals as it is written: only a state of a transition table is spelled out', () => {
+    // A company, or a product, whose name runs capitals together is no state name.
+    const held =
+      'The override of the realization box of INV-0001 McAldren HealthCo was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.';
+    expect(plainRule(`reporting_package: ${held}`)).toBe(held);
+    expect(describeRefusal(422, `reporting_package: ${held}`)).toBe(`Blocked by a rule. ${held}`);
+    expect(plainRule('The PowerPoint file of TideWater DataWorks is not made yet')).toBe(
+      'The PowerPoint file of TideWater DataWorks is not made yet',
+    );
+    // A state beside such a name is still spelled out, whichever table it belongs to.
+    expect(
+      plainRule('reporting_package: submit is not allowed from QAFailed for McAldren HealthCo'),
+    ).toBe('Submit is not allowed from QA failed for McAldren HealthCo');
+    expect(plainRule('weekly_issue: issue is not allowed from NotIssued')).toBe(
+      'Issue is not allowed from Not issued',
+    );
+  });
+
   it('reads a rule without the reference to the control or the document behind it', () => {
     // The API cites the control; the sentence on the page goes without it.
     expect(plainRule('capital_notice: the ticket preparer cannot approve it (SEC-12.3)')).toBe(
