@@ -399,7 +399,9 @@ describe('weekly issues', () => {
     // The first page says what the issue holds, and its hash, and no count of the positions on record.
     expect(document.pages[0]?.text).toContain(`Content hash (SHA-256) ${first.contentHash}`);
     expect(document.pages[0]?.text).toContain(`Positions held ${first.positionsHeld}`);
-    expect(document.pages.map((page) => page.text).join(' ')).not.toContain('on record');
+    // The label versions 1 and 2 print the count under, not the bare words "on record", which a
+    // note on a position with no Locked valuation rightly holds.
+    expect(document.pages.map((page) => page.text).join(' ')).not.toContain('Positions on record');
     expect(document.info.title).toBe('Weekly report');
   });
 

@@ -1148,9 +1148,12 @@ test('the packages journey: a failing package is started, overridden with a reas
       return `${groups.join(',')}.${cents}`;
     };
     const printed = read.pages.flatMap((p) => p.runs.map((run) => run.text));
-    // Version 3 prints the positions the issue holds and no count of the positions on record.
+    // Version 3 prints the positions the issue holds and no count of the positions on record:
+    // the label versions 1 and 2 print it under is gone. The label, not the bare words: in the
+    // whole suite an earlier journey leaves a position with no Locked valuation, and the report
+    // rightly notes "No Locked valuation on record" for it.
     expect(printed.join(' ')).toContain('Positions held');
-    expect(printed.join(' ')).not.toContain('on record');
+    expect(printed.join(' ')).not.toContain('Positions on record');
     const { invested, nav } = issued.report.summary;
     if (invested === null) throw new Error('an issue of held positions stores the amount invested');
     expect(printed).toContain(grouped(invested));
