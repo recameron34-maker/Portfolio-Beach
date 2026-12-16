@@ -437,7 +437,8 @@ const SHORT_FORMS = new Set(['co', 'corp', 'inc', 'ltd', 'jr', 'sr', 'vs']);
  * The sentences of an answer. A line break ends one, and so does a word ending in a stop, a
  * question mark or an exclamation mark when another word follows; a stop of two letters or more
  * followed at once by a capital ('May.Names') ends one too. A stop ends none after an initial
- * ('Q.'), after a word with a stop inside it ('L.P.', 'e.g.') or after a title ('Dr.'), nor after
+ * ('Q.'), after letters with a stop between them ('L.P.', 'e.g.', but not a figure such as
+ * '12.5m.') or after a title ('Dr.'), nor after
  * a short form ('Inc.') when the next word starts in lower case or with a digit.
  */
 function sentenceCount(text: string): number {
@@ -462,7 +463,9 @@ function sentenceCount(text: string): number {
       const shortForm =
         bare.endsWith('.') &&
         (/^\p{L}$/u.test(stem) ||
-          stem.includes('.') ||
+          // Letters with stops between them ('l.p', 'e.g'); a figure with a decimal stop
+          // ('12.5m', '1.4x') is no short form and ends its sentence.
+          /^(\p{L}+\.)+\p{L}+$/u.test(stem) ||
           TITLES.has(stem) ||
           (SHORT_FORMS.has(stem) && /^[\p{Ll}\d]/u.test(next)));
       if (!shortForm) count += 1;

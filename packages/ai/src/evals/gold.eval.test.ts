@@ -669,6 +669,9 @@ describe('the interaction summary eval (docs/04 M6, docs/07 section 5)', () => {
       'Kelpwood Capital will host our team on 9 May.Names are wanted by 2 May.Lunch follows.The call was Tuesday.',
       // Three sentences, the first ending on a short form of a company name.
       'Kelpwood Capital will host our team at Driftwood Foods Inc. Names are wanted by 2 May. The visit is on 9 May.',
+      // Three sentences, the first ending on a figure with a decimal stop (issue 67 review).
+      'Kelpwood Capital will host our team on 9 May, its fund at EUR 12.5m. Names are wanted by 2 May. Lunch follows.',
+      'Kelpwood Capital will host our team on 9 May, its fund at 1.4x. Names are wanted by 2 May. Lunch follows.',
       // Three sentences, the first ending on the word no.
       'Kelpwood Capital asked whether lunch was planned, and the answer was no. The visit is on 9 May. Names are wanted by 2 May.',
     ];
