@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launchChromium } from './lib/browser.mjs';
 import { MEDIA_DIR, SITE_DIR } from './lib/preview.mjs';
-import { stampInline } from './lib/stamp.mjs';
+import { stampInline, standardStampInline } from './lib/stamp.mjs';
 import { lightTokensCss } from './lib/tokens.mjs';
 
 const OUT = join(MEDIA_DIR, 'brochures');
@@ -96,18 +96,29 @@ for (const brochure of BROCHURES) {
   await page.goto(pathToFileURL(join(TEMPLATES, brochure.template)).href);
   await page.addStyleTag({ content: tokens });
   // The product's mark before each name: the stamp the site shows (scripts/lib/stamp.mjs), each
-  // with an id of its own in the document. brochure.css sets its size on paper: 16 points drawn.
+  // with an id of its own in the document, and on the cover its standard drawing, with "pb" (the
+  // file the web project holds to the Stamp component). brochure.css sets their sizes on paper:
+  // 16 points drawn at a running head, 48 on the cover.
   const names = await page.locator('.wordmark').count();
   if (names === 0) throw new Error(`${brochure.template}: no .wordmark to set the stamp beside`);
+  const onCover = await page.locator('.cover-head .wordmark').count();
+  if (onCover !== 1)
+    throw new Error(
+      `${brochure.template}: ${onCover} names on the cover, where one takes the stamp`,
+    );
   await page.evaluate(
-    (stamps) => {
+    ({ stamps, cover }) => {
       const parser = new globalThis.DOMParser();
       globalThis.document.querySelectorAll('.wordmark').forEach((name, i) => {
-        const drawn = parser.parseFromString(stamps[i], 'image/svg+xml').documentElement;
+        const svg = name.closest('.cover-head') === null ? stamps[i] : cover;
+        const drawn = parser.parseFromString(svg, 'image/svg+xml').documentElement;
         name.prepend(globalThis.document.importNode(drawn, true));
       });
     },
-    Array.from({ length: names }, (_, i) => stampInline(16, `brochure-${i + 1}`)),
+    {
+      stamps: Array.from({ length: names }, (_, i) => stampInline(16, `brochure-${i + 1}`)),
+      cover: standardStampInline(64, 'brochure-cover'),
+    },
   );
   if (uiFont !== null)
     await page.addStyleTag({

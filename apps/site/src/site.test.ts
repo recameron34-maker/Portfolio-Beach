@@ -1308,6 +1308,57 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
     }
   });
 
+  it('sets the brochures in the brand: the cover on the page colour with the standard stamp, the inner sheets on the card colour', () => {
+    const css = readFileSync(join(site, 'brochures', 'brochure.css'), 'utf8');
+    const rule = (selector: string): string[] =>
+      (
+        new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(
+          css,
+        )?.[1] ?? ''
+      )
+        .trim()
+        .split(/;\s*/)
+        .filter((declaration) => declaration !== '');
+    // The cover keeps the page colour; every other sheet is on the card colour, near white.
+    expect(rule('.page')).toContain('background: var(--pb-card)');
+    expect(rule('.page.cover')).toEqual(['background: var(--pb-bg)']);
+    // On the cover, the stamp's standard drawing at 48pt, its paper on the text edge.
+    expect(rule('.cover-head .wordmark > .mark')).toEqual([
+      'width: 48pt',
+      'height: 48pt',
+      'margin-inline: -6pt',
+      'transform: none',
+    ]);
+    // The titles in the display face, with lining figures and the titles' spacing.
+    for (const title of ['h1', 'h2'])
+      expect(rule(title), title).toEqual(
+        expect.arrayContaining([
+          'font-family: var(--pb-font-display)',
+          'font-weight: 600',
+          'letter-spacing: -0.005em',
+          'font-variant-numeric: lining-nums',
+        ]),
+      );
+    // One short brass rule, under the cover's title, and the brass ink for the small labels only.
+    expect(rule('h1::after')).toContain('background: var(--pb-brass-line)');
+    expect(css.split('var(--pb-brass-line)').length - 1).toBe(1);
+    for (const label of ['.kicker', '.page-head .title', '.step .mark'])
+      expect(rule(label), label).toContain('color: var(--pb-brass-ink)');
+    expect(css.split('var(--pb-brass-ink)').length - 1).toBe(3);
+    // No tracking: a title's -0.005em at most.
+    for (const [, value] of css.matchAll(/letter-spacing: ([^;]+);/g))
+      expect(['0', '-0.005em'], value).toContain(value);
+    // The script sets the standard drawing on each cover's name, the small one at every head.
+    const script = readFileSync(join(site, 'scripts', 'make-brochures.mjs'), 'utf8');
+    expect(script).toContain("standardStampInline(64, 'brochure-cover')");
+    expect(script).toContain("name.closest('.cover-head') === null ? stamps[i] : cover");
+    for (const file of readdirSync(join(site, 'brochures')).filter((f) => f.endsWith('.html'))) {
+      const sheets = readFileSync(join(site, 'brochures', file), 'utf8');
+      expect(sheets.split('<section class="page cover">').length - 1, file).toBe(1);
+      expect(sheets, file).toMatch(/<header class="cover-head">\s*<span class="wordmark">/);
+    }
+  });
+
   it("sets the recordings' cover as the brand's: the lake navy card, its two marks and the display face", () => {
     const overlay = readFileSync(join(site, 'scripts', 'lib', 'demo-overlay.mjs'), 'utf8');
     // No scene behind the title and no capitals; the card is the deep token to the frame's edges,
