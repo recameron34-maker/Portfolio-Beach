@@ -1101,6 +1101,13 @@ p:last-child {
 .pb-table tr.is-selected > :first-child {
   box-shadow: inset 2px 0 0 var(--pb-brand-accent);
 }
+/* On that tint the watch ink falls to 4.42:1, under the 4.5:1 a word needs (the good and the bad
+   inks hold 5.65:1): there a watch word takes the text colour, and the dot beside it keeps the
+   tone. */
+.pb-table tr.is-selected .pb-badge-watch,
+.pb-table tr.is-selected .pb-status-watch {
+  color: var(--pb-text);
+}
 .pb-table td.num,
 .pb-table th.num {
   text-align: right;

@@ -78,6 +78,14 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
       // A link is the accent's ink, on a hovered and on a selected row too.
       [derived.accentInk, derived.primaryTint4],
       [derived.accentInk, derived.primaryTint8],
+      // A status word in a row under the pointer, and in the selected row (the watch word there
+      // takes the text colour: see the forbidden pairs).
+      [derived.goodInk, derived.primaryTint4],
+      [derived.watchInk, derived.primaryTint4],
+      [derived.badInk, derived.primaryTint4],
+      [derived.goodInk, derived.primaryTint8],
+      [derived.badInk, derived.primaryTint8],
+      [tokens.ui.text, derived.primaryTint8],
       // The brass ink: the state word under the current step.
       [derived.brassInk, bg],
       [derived.brassInk, sand],
@@ -107,6 +115,9 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
     expect(contrastRatio(tokens.brand.brass, tokens.ui.card)).toBeLessThan(3);
     expect(contrastRatio(derived.brassLine, tokens.ui.bg)).toBeLessThan(4.5); // the line is never text
     expect(contrastRatio(derived.brassLine, tokens.brand.sand)).toBeLessThan(3);
+    // The watch ink on the selected row's tint: a watch word there takes the text colour and its
+    // dot keeps the tone (styles.css).
+    expect(contrastRatio(derived.watchInk, derived.primaryTint8)).toBeLessThan(4.5);
     // A value inside a stacked bar: on some series colours neither the page nor the text colour
     // reaches 4.5:1, so the label sits on a plate in the page colour (charts.css).
     const bestOnSeries = Math.min(
