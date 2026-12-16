@@ -135,7 +135,7 @@ describe('the file of a package', () => {
         1,
         null,
         '2025-q2-gross-v1.pptx',
-        '514827fbff2ea9f3045d68740dae9a0412d0597844ff5205f5df6af8ad9f811a',
+        'cf87f77f371008b2079d63d8e05df6e7c0547274e1103c78b91841eb44aab645',
       ],
     ];
     const changed = [
@@ -165,7 +165,7 @@ describe('the file of a package', () => {
         1,
         null,
         '2025-q3-gross-v2.pptx',
-        'b0cf4d82500c315bdb77ea31cb14872ae189821e28fb5556746bd3bdd5840db0',
+        'fd21cfcca559cac2c6876950c2168171ffb6c4bfd280a24e5f9be8251d9c23ac',
       ],
     ];
     const review = [
@@ -195,7 +195,7 @@ describe('the file of a package', () => {
         1,
         null,
         '2025-q2-gross-v3-review.pptx',
-        'eac5da9601338cc2b65f7a8f52ff5c087af15272995e1fbe74bd5cfe9e3e937a',
+        '366d9794b71c41cdb8dbb260015109c7044e2cfef0c4fa5ed72fcbba91dd9e9d',
       ],
     ];
     const all = packageFilesRenderer({ maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND });
@@ -514,7 +514,7 @@ describe('content stored before version 4 (decision 0031, S24 decision 6)', () =
         1,
         null,
         '2025-q2-gross-v1.pptx',
-        '514827fbff2ea9f3045d68740dae9a0412d0597844ff5205f5df6af8ad9f811a',
+        'cf87f77f371008b2079d63d8e05df6e7c0547274e1103c78b91841eb44aab645',
       ],
     ],
     review: [
@@ -544,7 +544,7 @@ describe('content stored before version 4 (decision 0031, S24 decision 6)', () =
         1,
         null,
         '2025-q2-gross-v3-review.pptx',
-        'eac5da9601338cc2b65f7a8f52ff5c087af15272995e1fbe74bd5cfe9e3e937a',
+        '366d9794b71c41cdb8dbb260015109c7044e2cfef0c4fa5ed72fcbba91dd9e9d',
       ],
     ],
     changed: [
@@ -574,7 +574,7 @@ describe('content stored before version 4 (decision 0031, S24 decision 6)', () =
         1,
         null,
         '2025-q3-gross-v2.pptx',
-        'b0cf4d82500c315bdb77ea31cb14872ae189821e28fb5556746bd3bdd5840db0',
+        'fd21cfcca559cac2c6876950c2168171ffb6c4bfd280a24e5f9be8251d9c23ac',
       ],
     ],
   };

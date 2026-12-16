@@ -56,27 +56,31 @@ export function rgbTriplet(hex: string): string {
  * The hex comments are what the formulas produce today, for review only; the formulas govern.
  */
 export const derived = {
-  primaryDeep: shade(tokens.brand.primary, 0.2), // #182e4c  header bottom rule, header controls
-  primaryTint4: tint(tokens.brand.primary, 0.96), // #f6f7f9  row and nav hover, notice wash
-  primaryTint8: tint(tokens.brand.primary, 0.92), // #edeff2  active nav, selected row, key chip, brand badge
-  primaryTint12: tint(tokens.brand.primary, 0.88), // #e4e7ec  pressed states
-  accentTint10: tint(tokens.brand.accent, 0.9), // #edf1fb  accent badge background
-  accentInk: shade(tokens.brand.accent, 0.3), // #355098  the only accent used as text (7.63:1 on bg)
-  sandPale: tint(tokens.brand.sand, 0.5), // #f7f8f9  prototype banner, tinted cards, sign-in sand
-  sandEdge: shade(tokens.brand.sand, 0.08), // #dbdde0  rules on sand
-  sky: tint(tokens.brand.accent, 0.86), // #e6ebfa  sign-in sky and shallow water
-  sea: tint(tokens.brand.accent, 0.72), // #cdd8f4  sign-in sea band
-  seaDeep: tint(tokens.brand.primary, 0.78), // #ced4dc  far swell fill
-  surface2: tint(tokens.ui.text, 0.97), // #f8f8f8  empty-state and disabled fills, never the page
-  hairline: tint(tokens.ui.border, 0.4), // #eaecef  rules inside tables and lists
-  borderStrong: shade(tokens.ui.border, 0.12), // #c2c5ca  hovered input borders
-  mutedStrong: shade(tokens.ui.muted, 0.18), // #555c64  secondary text on any tinted surface
-  goodInk: shade(tokens.status.good, 0.15), // #276a2b  good as text
-  goodTint: tint(tokens.status.good, 0.92), // #eef5ef
-  watchInk: shade(tokens.status.watch, 0.25), // #895b17  watch as text (raw watch is 3.64:1)
-  watchTint: tint(tokens.status.watch, 0.92), // #f9f4ed
-  badInk: shade(tokens.status.bad, 0.1), // #b22424  bad as text
-  badTint: tint(tokens.status.bad, 0.92), // #faeeee
+  primaryDeep: shade(tokens.brand.primary, 0.2), // #152335  nothing paints it (the tests pin it)
+  primaryTint4: tint(tokens.brand.primary, 0.96), // #eae7e0  row and nav hover, notice wash
+  primaryTint8: tint(tokens.brand.primary, 0.92), // #e2dfda  selected row, key chip, brand badge
+  primaryTint12: tint(tokens.brand.primary, 0.88), // #d9d8d3  pressed states
+  accentTint10: tint(tokens.brand.accent, 0.9), // #e4e4e1  accent badge background
+  accentInk: shade(tokens.brand.accent, 0.3), // #3f5d76  links, and the only accent used as text (6.03:1 on bg)
+  sandPale: tint(tokens.brand.sand, 0.5), // #efe9df  nothing paints it
+  sandEdge: shade(tokens.brand.sand, 0.08), // #d7d1c5  nothing paints it
+  sky: tint(tokens.brand.accent, 0.86), // #dee0de  nothing paints it (the tests pin it)
+  sea: tint(tokens.brand.accent, 0.72), // #c8d1d5  nothing paints it
+  seaDeep: tint(tokens.brand.primary, 0.78), // #c3c4c3  nothing paints it
+  surface2: tint(tokens.ui.text, 0.97), // #ece9e2  empty-state and disabled fills, never the page
+  hairline: tint(tokens.ui.border, 0.4), // #e3ddd1  rules inside tables and lists
+  borderStrong: shade(tokens.ui.border, 0.12), // #bfb8ac  hovered input borders
+  mutedStrong: shade(tokens.ui.muted, 0.18), // #474d58  secondary text on any tinted surface
+  goodInk: shade(tokens.status.good, 0.15), // #2d5e44  good as text
+  goodTint: tint(tokens.status.good, 0.92), // #e4e5db
+  watchInk: shade(tokens.status.watch, 0.25), // #895b17  watch as text (raw watch is 3.17:1)
+  watchTint: tint(tokens.status.watch, 0.92), // #eee6d7
+  badInk: shade(tokens.status.bad, 0.1), // #8e3a2e  bad as text
+  badTint: tint(tokens.status.bad, 0.92), // #ece1d9
+  // Brass is jewellery (decision 0036): the raw value is 2.58:1 on the page, so it is never a
+  // line of state or text as it is. The line is under the current tab and the current step.
+  brassLine: shade(tokens.brand.brass, 0.13), // #9c7e4d  3.33:1 on the page, 3.63 on the card
+  brassInk: shade(tokens.brand.brass, 0.34), // #76603b  the current step's state word (5.22:1 on bg)
 } as const;
 
 /** primaryTint4 -> primary-tint-4, surface2 -> surface-2, goodInk -> good-ink. */
@@ -142,7 +146,7 @@ export function createTheme(): Theme {
 /** CSS custom properties so feature-scoped styles can use the same tokens. */
 export function cssVariables(): string {
   const chart = tokens.chartSeries.map((c, i) => `--pb-chart-${i + 1}:${c};`).join('');
-  const base = `--pb-chart-muted:${tokens.chartMuted};--pb-brand-primary:${tokens.brand.primary};--pb-brand-accent:${tokens.brand.accent};--pb-brand-sand:${tokens.brand.sand};--pb-bg:${tokens.ui.bg};--pb-text:${tokens.ui.text};--pb-muted:${tokens.ui.muted};--pb-border:${tokens.ui.border};--pb-good:${tokens.status.good};--pb-watch:${tokens.status.watch};--pb-bad:${tokens.status.bad};--pb-font-ui:${brand.fonts.ui.join(', ')};--pb-font-display:${brand.fonts.display.join(', ')};--pb-font-mono:${brand.fonts.mono.join(', ')};`;
+  const base = `--pb-chart-muted:${tokens.chartMuted};--pb-brand-primary:${tokens.brand.primary};--pb-brand-accent:${tokens.brand.accent};--pb-brand-sand:${tokens.brand.sand};--pb-brand-brass:${tokens.brand.brass};--pb-bg:${tokens.ui.bg};--pb-card:${tokens.ui.card};--pb-text:${tokens.ui.text};--pb-muted:${tokens.ui.muted};--pb-border:${tokens.ui.border};--pb-good:${tokens.status.good};--pb-watch:${tokens.status.watch};--pb-bad:${tokens.status.bad};--pb-font-ui:${brand.fonts.ui.join(', ')};--pb-font-display:${brand.fonts.display.join(', ')};--pb-font-mono:${brand.fonts.mono.join(', ')};`;
   const extra = Object.entries(derived)
     .map(([k, v]) => `--pb-${cssName(k)}:${v};`)
     .join('');

@@ -31,6 +31,8 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
 
   it('keeps every text pair the stylesheet uses at WCAG AA (docs/06)', () => {
     const bg = tokens.ui.bg;
+    const card = tokens.ui.card;
+    const sand = tokens.brand.sand;
     const text: [string, string][] = [
       [tokens.ui.text, bg],
       [tokens.ui.muted, bg],
@@ -55,20 +57,47 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
       [tokens.brand.primary, derived.sky],
       [tokens.brand.primary, derived.sea],
       [tokens.brand.primary, derived.seaDeep],
+      // The card (dialogs, menus, inputs, the current navigation item) and the sand (the rail).
+      [tokens.ui.text, card],
+      [tokens.ui.muted, card],
+      [derived.mutedStrong, card],
+      [derived.accentInk, card],
+      [tokens.ui.text, sand],
+      [tokens.ui.muted, sand],
+      [derived.mutedStrong, sand],
+      [derived.accentInk, sand],
+      // A link is the accent's ink, on a hovered and on a selected row too.
+      [derived.accentInk, derived.primaryTint4],
+      [derived.accentInk, derived.primaryTint8],
+      // The brass ink: the state word under the current step.
+      [derived.brassInk, bg],
+      [derived.brassInk, sand],
+      [derived.brassInk, card],
     ];
     for (const [a, b] of text)
       expect(contrastRatio(a, b), `${a} on ${b}`).toBeGreaterThanOrEqual(4.5);
     const nonText: [string, string][] = [
       [tokens.brand.accent, bg],
+      [tokens.brand.accent, card],
+      [tokens.brand.accent, sand], // the focus ring on the rail
       [bg, tokens.brand.primary],
+      // The brass line under the current tab and the current step.
+      [derived.brassLine, bg],
+      [derived.brassLine, card],
     ];
-    for (const [a, b] of nonText) expect(contrastRatio(a, b)).toBeGreaterThanOrEqual(3);
+    for (const [a, b] of nonText)
+      expect(contrastRatio(a, b), `${a} on ${b}`).toBeGreaterThanOrEqual(3);
   });
 
   it('documents the pairs the stylesheet forbids', () => {
     expect(contrastRatio(tokens.brand.accent, tokens.ui.bg)).toBeLessThan(4.5); // accent is never text
     expect(contrastRatio(tokens.status.watch, tokens.ui.bg)).toBeLessThan(4.5); // raw watch is never text
-    expect(contrastRatio(tokens.ui.muted, tokens.brand.sand)).toBeLessThan(4.5); // muted never on sand
+    // Raw brass is neither text nor a line of state: the line and the ink are deepened from it,
+    // and the line stays off the sand.
+    expect(contrastRatio(tokens.brand.brass, tokens.ui.bg)).toBeLessThan(3);
+    expect(contrastRatio(tokens.brand.brass, tokens.ui.card)).toBeLessThan(3);
+    expect(contrastRatio(derived.brassLine, tokens.ui.bg)).toBeLessThan(4.5); // the line is never text
+    expect(contrastRatio(derived.brassLine, tokens.brand.sand)).toBeLessThan(3);
     // A value inside a stacked bar: on some series colours neither the page nor the text colour
     // reaches 4.5:1, so the label sits on a plate in the page colour (charts.css).
     const bestOnSeries = Math.min(
@@ -78,5 +107,30 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
     );
     expect(bestOnSeries).toBeLessThan(4.5);
     expect(contrastRatio(tokens.ui.text, tokens.ui.bg)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('lets muted text stand on the page, the sand and the card, and the stronger muted on every tint (docs/06)', () => {
+    // The ledger grey failed on the sand; the brand's muted passes on the three plain surfaces.
+    // On a tint, secondary text stays the stronger muted: muted has 4.58:1 on the pressed tint,
+    // too little room to be a rule.
+    for (const surface of [tokens.ui.bg, tokens.brand.sand, tokens.ui.card])
+      expect(contrastRatio(tokens.ui.muted, surface), surface).toBeGreaterThanOrEqual(4.5);
+    for (const tinted of [
+      derived.primaryTint4,
+      derived.primaryTint8,
+      derived.primaryTint12,
+      derived.accentTint10,
+      derived.goodTint,
+      derived.watchTint,
+      derived.badTint,
+      derived.surface2,
+    ])
+      expect(contrastRatio(derived.mutedStrong, tinted), tinted).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('gives every chart series 3:1 against the page, the sand and the card', () => {
+    for (const series of tokens.chartSeries)
+      for (const surface of [tokens.ui.bg, tokens.brand.sand, tokens.ui.card])
+        expect(contrastRatio(series, surface), `${series} on ${surface}`).toBeGreaterThanOrEqual(3);
   });
 });
