@@ -10,3 +10,4 @@ export * from './rules/lookthrough.js';
 export * from './settings.js';
 export * from './staging.js';
 export * from './prepare.js';
+export * from './holdings/config.js';
