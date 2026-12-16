@@ -91,4 +91,33 @@ describe('readLayout (decision 0031, D4 and D8)', () => {
       numberFormat: 'mm-dd-yy',
     });
   });
+
+  it('says which day the workbook counts its date cells from: 1900 unless the workbook says 1904', async () => {
+    const bytes = writeStyledWorkbook(STYLED);
+    expect((await layoutOf(bytes)).date1904).toBe(false);
+    const decoder = new TextDecoder();
+    const withProperties = async (properties: string): Promise<Uint8Array> => {
+      const entries = [];
+      for (const entry of readZipDirectory(bytes).values()) {
+        let text = decoder.decode(await readZipEntry(bytes, entry, nodeInflateRaw, 1 << 24));
+        if (entry.name === 'xl/workbook.xml') {
+          // The workbook's properties come first among its children.
+          expect(text).toMatch(/<workbook [^>]*>/);
+          text = text.replace(/(<workbook [^>]*>)/, `$1${properties}`);
+        }
+        entries.push({ name: entry.name, data: encodeUtf8(text) });
+      }
+      return writeZip(entries);
+    };
+    expect((await layoutOf(await withProperties('<workbookPr date1904="1"/>'))).date1904).toBe(
+      true,
+    );
+    expect((await layoutOf(await withProperties('<workbookPr date1904="true"/>'))).date1904).toBe(
+      true,
+    );
+    expect((await layoutOf(await withProperties('<workbookPr date1904="0"/>'))).date1904).toBe(
+      false,
+    );
+    expect((await layoutOf(await withProperties('<workbookPr/>'))).date1904).toBe(false);
+  });
 });

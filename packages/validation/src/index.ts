@@ -13,3 +13,8 @@ export * from './prepare.js';
 export * from './holdings/config.js';
 export * from './holdings/rows.js';
 export * from './holdings/rules.js';
+export * from './holdings/cells.js';
+export * from './holdings/json.js';
+export * from './holdings/limits.js';
+export * from './holdings/read.js';
+export * from './holdings/workbook.js';
