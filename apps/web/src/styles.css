@@ -32,7 +32,8 @@
   --pb-space-7: 48px;
   --pb-cell-py: 6px;
 
-  /* Type: one sans family, weights 400, 500 and 600, each size with its line height. */
+  /* Type: one sans family, weights 400, 500 and 600, each size with its line height. The last two
+     sizes are the display face's, in its one weight (decision 0036): the name and the greeting. */
   --pb-text-xs: 11px; /* axis ticks only */
   --pb-text-xs-lh: 16px;
   --pb-text-sm: 12px; /* labels, table headers, sub-lines, status words, crumbs */
@@ -49,6 +50,10 @@
   --pb-text-fig-lh: 28px;
   --pb-text-prose: 14px; /* commentary and descriptions */
   --pb-text-prose-lh: 22px;
+  --pb-text-name: 19px; /* the wordmark's name */
+  --pb-text-name-lh: 24px;
+  --pb-text-greeting: 22px; /* the greeting under the sign-in postcard */
+  --pb-text-greeting-lh: 28px;
 
   /* Motion (section "Motion" below; mirrored in components/motion.ts, which a test holds to it). */
   --pb-ease: cubic-bezier(0.2, 0, 0, 1); /* entrances and hovers */
@@ -194,7 +199,9 @@ p:last-child {
   padding: var(--pb-space-2) var(--pb-space-2) var(--pb-space-5);
 }
 
-/* The wordmark: the product's stamp (components/marks, which colour it), then the name. */
+/* The wordmark: the product's stamp (components/marks, which colour it), then the name in the
+   display face, the face the stamp's "pb" is drawn from (decision 0036). The name and the sign-in
+   greeting are the only words the app sets in it: every title, label and figure stays in the sans. */
 .pb-wordmark {
   display: inline-flex;
   align-items: center;
@@ -217,9 +224,11 @@ p:last-child {
   margin-inline: calc(var(--pb-wordmark-stamp, 20px) / -8);
 }
 .pb-wordmark-name {
-  font-size: var(--pb-text-lg);
-  line-height: var(--pb-text-lg-lh);
+  font-family: var(--pb-font-display);
+  font-size: var(--pb-text-name);
+  line-height: var(--pb-text-name-lh);
   font-weight: 600;
+  font-variant-numeric: lining-nums;
   letter-spacing: 0;
   color: var(--pb-text);
 }
@@ -2746,7 +2755,8 @@ p:last-child {
   padding: var(--pb-space-6) var(--pb-space-6) var(--pb-space-7);
 }
 /* The postcard (decision 0029): the view over the water at the reader's time of day, as wide as the
-   column at 16:10 in a frame, and its line under it. It is still: the column settles under it. */
+   column at 16:10 in a frame, and its line under it, the one greeting the app sets in the display
+   face (decision 0036). It is still: the column settles under it. */
 .pb-signin-postcard {
   margin: 0 0 var(--pb-space-5);
 }
@@ -2760,9 +2770,12 @@ p:last-child {
 }
 .pb-signin-postcard-caption {
   margin-top: var(--pb-space-2);
-  font-size: var(--pb-text-lg);
-  line-height: var(--pb-text-lg-lh);
+  font-family: var(--pb-font-display);
+  font-size: var(--pb-text-greeting);
+  line-height: var(--pb-text-greeting-lh);
   font-weight: 600;
+  font-variant-numeric: lining-nums;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
 }
 .pb-signin-list {
