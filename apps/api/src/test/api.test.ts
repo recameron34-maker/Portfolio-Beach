@@ -8,6 +8,7 @@ import {
   principal as principalSchema,
   problemDetails,
   sponsorPage,
+  valuationPage,
   vehicleList,
   featureFlagList,
 } from '@pb/contracts';
@@ -660,6 +661,65 @@ describe('Portfolio Beach API', () => {
       );
       expect(health.vehiclesWithOwnershipGap).toEqual([]);
       expect(health.lockedValuationsLatestQuarter).toBeGreaterThan(0);
+    });
+    it('counts the Locked valuations of the latest quarter as the valuation board does', async () => {
+      // One rule for both pages (latestQuarterMarks): a mark reports for the quarter end it is
+      // dated within the tolerance of, so the sponsor that closes its books on Jun 27
+      // (period_end_shift) counts in the quarter to Jun 30 here as it does on the board.
+      const shifted = h.dataset.scenarios.period_end_shift ?? [];
+      expect(shifted.length).toBe(1);
+      for (const [user, expected] of [
+        ['operations', 14],
+        ['viewer.one', 14],
+        // A member of the wall reads the walled position's mark as well.
+        ['deal.three', 15],
+      ] as const) {
+        const health = dataHealthSchema.parse(
+          (
+            await h
+              .http()
+              .get(`/api/v1/data-health?asOf=${h.dataset.asOf}`)
+              .set('authorization', h.as(user))
+              .expect(200)
+          ).body,
+        );
+        const board = valuationPage.parse(
+          (
+            await h
+              .http()
+              .get(`/api/v1/valuations?asOf=${h.dataset.asOf}&limit=200`)
+              .set('authorization', h.as(user))
+              .expect(200)
+          ).body,
+        );
+        const latest = board.periods[0];
+        expect(latest, user).toBe('2025-06-30');
+        expect(health.latestValuationQuarter, user).toBe(latest);
+        const locked = board.items.filter((r) => r.quarterEnd === latest && r.state === 'Locked');
+        expect(
+          locked.map((r) => r.investmentId),
+          user,
+        ).toContain(shifted[0]);
+        expect(
+          locked.map((r) => r.periodEnd),
+          user,
+        ).toContain('2025-06-27');
+        expect(health.lockedValuationsLatestQuarter, user).toBe(locked.length);
+        expect(health.lockedValuationsLatestQuarter, user).toBe(expected);
+      }
+    });
+    it('reads no valuation dated after the as-of date, and says so with no quarter', async () => {
+      const health = dataHealthSchema.parse(
+        (
+          await h
+            .http()
+            .get('/api/v1/data-health?asOf=2000-01-01')
+            .set('authorization', h.as('operations'))
+            .expect(200)
+        ).body,
+      );
+      expect(health.latestValuationQuarter).toBeNull();
+      expect(health.lockedValuationsLatestQuarter).toBe(0);
     });
     it('renders the data dictionary from config', async () => {
       const res = await h

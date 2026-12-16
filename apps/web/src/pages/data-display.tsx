@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import type { DataHealth } from '@pb/contracts';
 import { codeWords } from '../components/plain-words.js';
 import type { CheckRow } from '../components/ui.js';
-import { plural } from '../lib/format.js';
+import { formatDate, plural } from '../lib/format.js';
 import { withoutReferences } from '../lib/references.js';
 import { isSuggestionBasis, SOURCE_LABEL } from './valuations/source-labels.js';
 
@@ -41,9 +41,15 @@ export function dataCheckRows(h: DataHealth): CheckRow[] {
       detail: `No approved financials in ${plural(h.staleAfterDays, 'day')}`,
     },
     {
+      // The quarter is named so the count can be held against the valuation board, which counts
+      // by the same rule: a mark dated a few days off the quarter end counts in that quarter.
       check: 'Locked valuations, latest quarter',
       result: String(h.lockedValuationsLatestQuarter),
-      detail: plural(h.activeInvestments, 'active position'),
+      detail: `${
+        h.latestValuationQuarter === null
+          ? 'No valuation on record'
+          : `Quarter to ${formatDate(h.latestValuationQuarter)}`
+      }, ${plural(h.activeInvestments, 'active position')}`,
     },
   ];
 }

@@ -348,6 +348,15 @@ export const dataHealth = z.object({
   vehiclesWithOwnershipGap: z.array(
     z.object({ vehicleName: z.string(), ownershipTotal: decimalString }),
   ),
+  /**
+   * The latest quarter end a valuation version the reader reads, dated on or before the as-of
+   * date, reports for: the period the valuation board opens on. Null with no such version.
+   */
+  latestValuationQuarter: isoDate.nullable(),
+  /**
+   * The Locked versions that report for that quarter, counted by the board's own rule
+   * (latestQuarterMarks in @pb/workflows): a mark dated a few days off the quarter end counts in it.
+   */
   lockedValuationsLatestQuarter: z.number().int(),
   activeInvestments: z.number().int(),
 });

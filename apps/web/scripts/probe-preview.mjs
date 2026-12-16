@@ -193,6 +193,33 @@ check(
 await page.goto(`${origin}/#/data/health`);
 await page.getByTestId('data-health-checks').waitFor();
 check('viewer: data health renders', true);
+{
+  // One rule for the two pages (issue 48, F2): Data health counts the Locked valuations of the
+  // latest quarter as the valuation board does, the sponsor that closes its books a few days
+  // early (period_end_shift) in the quarter it reports for.
+  const health = recorded('viewer.one', '/api/v1/data-health').json;
+  const board = recorded('viewer.one', '/api/v1/valuations?limit=200').json;
+  const latest = board?.periods?.[0];
+  const locked = (board?.items ?? []).filter(
+    (row) => row.quarterEnd === latest && row.state === 'Locked',
+  );
+  check(
+    "data health: the Locked valuations of the latest quarter are the valuation board's count, the early reporter among them",
+    latest !== undefined &&
+      health?.latestValuationQuarter === latest &&
+      health?.lockedValuationsLatestQuarter === locked.length &&
+      locked.some((row) => row.periodEnd !== row.quarterEnd),
+    `data health ${health?.lockedValuationsLatestQuarter} for ${health?.latestValuationQuarter}, board ${locked.length} for ${latest}`,
+  );
+  const row = page
+    .getByTestId('data-health-checks')
+    .getByRole('row', { name: /Locked valuations, latest quarter/ });
+  check(
+    'data health: the row names the quarter it counts and shows the count',
+    new RegExp(`\\b${locked.length}\\b[\\s\\S]*Quarter to `).test(await row.innerText()),
+    await row.innerText(),
+  );
+}
 await page.goto(`${origin}/#/data/dictionary`);
 await page.getByRole('table', { name: 'Definitions' }).waitFor();
 check('viewer: data dictionary renders', true);
