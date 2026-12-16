@@ -3634,9 +3634,20 @@ describe('reporting packages in the preview: the approved statistics register (d
 
   it('a statistic proposed and approved in the session is the one the next generation cites', async () => {
     const { f } = session();
+    // Proposed as of the quarter before, a day that has ended (finding 6), once the statistic
+    // the seed approved for it is withdrawn.
+    const seeded = statisticRegister
+      .parse((await send(f, 'head.one', 'GET', STATISTICS_PATH)).json)
+      .statistics.find((s) => s.asOf === prior && s.state === 'Approved');
+    expect(seeded).toBeDefined();
+    const out = await send(f, 'head.one', 'POST', `${STATISTICS_PATH}/${seeded!.id}/commands`, {
+      command: 'withdraw',
+      reason: 'Proposed again in the session.',
+    });
+    expect(out.status, out.text).toBe(200);
     const proposal = await send(f, 'ir.one', 'POST', STATISTICS_PATH, {
       name: 'co_investments_completed',
-      asOf: period,
+      asOf: prior,
       expiresAt: '2030-06-30',
     });
     expect(proposal.status, proposal.text).toBe(201);
@@ -3648,7 +3659,7 @@ describe('reporting packages in the preview: the approved statistics register (d
     const statistic = statisticRegister
       .parse((await send(f, 'head.one', 'GET', STATISTICS_PATH)).json)
       .statistics.find((s) => s.id === id);
-    expect(statistic).toMatchObject({ state: 'Approved', asOf: period });
+    expect(statistic).toMatchObject({ state: 'Approved', asOf: prior });
     const d = await atQaPassed(f, (await started(f, 'ir.one', clientA, period)).id);
     expect(contentOf(d).statistics).toEqual([cited(statistic!)]);
   });
@@ -3678,5 +3689,31 @@ describe('reporting packages in the preview: the approved statistics register (d
     expect(detailOf(await send(f, 'head.one', 'GET', `${BASE}/${waiting.id}`)).state).toBe(
       'InReview',
     );
+  });
+
+  it('release judges the cited statistics again: one withdrawn since the approval refuses it by name, as the API (finding 7)', async () => {
+    const { f } = session();
+    const statistic = held(EARLIER);
+    const waiting = await inReview(f, (await started(f, 'ir.one', clientB, EARLIER)).id);
+    const ready = await command(f, 'head.one', waiting.id, { command: 'approve' });
+    expect(ready.status, ready.text).toBe(200);
+    const withdrawn = await send(
+      f,
+      'head.one',
+      'POST',
+      `${STATISTICS_PATH}/${statistic.id}/commands`,
+      { command: 'withdraw', reason: 'Counted before a late closing was booked.' },
+    );
+    expect(withdrawn.status, withdrawn.text).toBe(200);
+    const refused = await command(f, 'ops.one', waiting.id, { command: 'release' });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `Co-investments completed as of ${dateWords(EARLIER)} is no longer Approved: it was withdrawn after the package cited it. Send the package back and generate it again to cite the statistic approved now.`,
+    });
+    expect(detailOf(await send(f, 'ops.one', 'GET', `${BASE}/${waiting.id}`))).toMatchObject({
+      state: 'Approved',
+      releasedAt: null,
+    });
   });
 });

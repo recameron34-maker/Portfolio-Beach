@@ -109,10 +109,13 @@ const happyRecord = {
   elementWords: 'the realization of INV-0001',
   overriddenBy: [],
   overriddenSinceGeneration: [],
-  // A statistic another person proposed as of March 2025, read in June 2025, expiring in 2030.
+  // A statistic another person proposed as of March 2025, read in June 2025, expiring in 2030,
+  // whose rule still counts its value at its as-of date.
   asOf: '2025-03-31',
   expiresAt: '2030-06-30',
   today: '2025-06-30',
+  value: '12',
+  recounted: '12',
 };
 
 interface CtxOverrides {

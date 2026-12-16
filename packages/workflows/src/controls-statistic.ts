@@ -15,6 +15,16 @@ import { dateWords } from '@pb/calc';
  */
 export const statisticExpired = (expiresAt: string, day: string): boolean => expiresAt < day;
 
+/**
+ * Whether two figures of the register are the same number, whatever their decimal text ('12' and
+ * '12.0' are): the stored value is numeric in the database and text in the content.
+ */
+export const sameFigure = (a: string, b: string): boolean => {
+  const x = Number(a);
+  const y = Number(b);
+  return Number.isFinite(x) && Number.isFinite(y) && x === y;
+};
+
 /** The record keys the statistic machine reads (docs/18 section 21). */
 export interface StatisticCommandRecord {
   /** Who proposed it; for a proposal, the person proposing. */
@@ -23,17 +33,27 @@ export interface StatisticCommandRecord {
   expiresAt: string;
   /** The clock's day the command is taken on. */
   today: string;
+  /** Its stored value, once it has one (not for a proposal). */
+  value?: string;
+  /** The register's rule at its as-of date over the positions as they stand now (finding 6). */
+  recounted?: string;
 }
 
-/** A statistic as the machine reads it on the clock's day. */
+/**
+ * A statistic as the machine reads it on the clock's day; for a command on a stored statistic,
+ * with its value and the rule counted again at its as-of date, which approval compares.
+ */
 export const statisticCommandRecord = (
-  statistic: { proposedBy: string; asOf: string; expiresAt: string },
+  statistic: { proposedBy: string; asOf: string; expiresAt: string; value?: string },
   today: string,
+  recounted?: string,
 ): StatisticCommandRecord => ({
   proposedBy: statistic.proposedBy,
   asOf: statistic.asOf,
   expiresAt: statistic.expiresAt,
   today,
+  ...(statistic.value === undefined ? {} : { value: statistic.value }),
+  ...(recounted === undefined ? {} : { recounted }),
 });
 
 /** A statistic of the register as the citation rule reads it. */
@@ -46,7 +66,16 @@ export interface RegisterStatistic {
   asOf: string;
   expiresAt: string;
   state: string;
+  /**
+   * The register's rule at its as-of date over the positions as they stand now, when the caller
+   * counted it again (finding 6): a figure the rule no longer gives is never cited.
+   */
+  recounted?: string;
 }
+
+/** The rule now gives another figure at the statistic's as-of date than the one it stores. */
+const countMoved = (s: RegisterStatistic, value: string): string | null =>
+  s.recounted !== undefined && !sameFigure(s.recounted, value) ? s.recounted : null;
 
 /** A statistic as a report's content records it (decision 4). */
 export interface CitedStatistic {
@@ -107,6 +136,11 @@ export function citeStatistic(
     return {
       refused: `${label} as of ${dateWords(latest.asOf)} expired on ${dateWords(latest.expiresAt)}, so the package cannot cite it. Investor relations propose it again with a later expiry and another person approves it first.`,
     };
+  const now = countMoved(latest, latest.value);
+  if (now !== null)
+    return {
+      refused: `${label} as of ${dateWords(latest.asOf)} reads ${latest.value}, but the positions on record now count ${now} at that date, so the package cannot cite it. An approver withdraws it and investor relations propose it again.`,
+    };
   return citedOf(latest);
 }
 
@@ -117,9 +151,10 @@ export const statisticCiter =
     citeStatistic(register, name, day, today, labelOf);
 
 /**
- * The register judged again at a package's approval (decision 2, the M19 criterion): each
- * statistic the content cites must still be Approved and not expired on the clock's day, or the
- * approval is refused with a sentence naming it. A later statistic approved since does not
+ * The register judged again at a package's approval and at its release (decision 2, the M19
+ * criterion, and finding 7): each statistic the content cites must still be Approved, not expired
+ * on the clock's day and, when the caller counted it again, still the rule's figure at its as-of
+ * date (finding 6), or the command is refused with a sentence naming it. A later statistic approved since does not
  * refuse: the package cites the one it was generated with.
  */
 export function citedStatisticRefusals(
@@ -138,6 +173,11 @@ export function citedStatisticRefusals(
     if (statisticExpired(now.expiresAt, today))
       return [
         `${named} expired on ${dateWords(now.expiresAt)}, after the package cited it. Send the package back and generate it again to cite one that has not expired.`,
+      ];
+    const recounted = countMoved(now, c.value);
+    if (recounted !== null)
+      return [
+        `${named} reads ${c.value}, but the positions on record now count ${recounted} at that date. An approver withdraws it and investor relations propose it again; then send the package back and generate it again.`,
       ];
     return [];
   });

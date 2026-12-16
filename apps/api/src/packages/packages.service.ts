@@ -657,6 +657,11 @@ export class PackagesService {
       }
 
       if (body.command === 'release') {
+        // The register judged again at release as at approval (finding 7): a statistic withdrawn,
+        // expired or no longer the rule's figure since the approval refuses the release by name,
+        // and the approver sends the package back.
+        const content = reportPackageContent.parse(locked.content);
+        await confirmCitedStatistics(tx, content.statistics ?? [], this.adapters.clock.today());
         await this.claim(tx, locked, {
           state: result.to,
           releasedAt: new Date(this.adapters.clock.now()),

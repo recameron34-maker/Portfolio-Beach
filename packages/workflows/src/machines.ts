@@ -6,7 +6,7 @@ import {
   OVERRIDE_PACKAGE_STATES,
   overrideSinceGenerationRefusal,
 } from './controls-override.js';
-import { statisticExpired } from './controls-statistic.js';
+import { sameFigure, statisticExpired } from './controls-statistic.js';
 
 // ---- 1. Valuation (docs/18 section 1) --------------------------------------------------------
 export type ValuationState = 'Draft' | 'OpsPrepared' | 'DealTeamApproved' | 'Locked' | 'Reopened';
@@ -1190,15 +1190,18 @@ const dateAt = (ctx: TransitionContext, key: string): string | null => {
   return typeof value === 'string' && ISO_DATE.test(value) ? value : null;
 };
 
-/** A proposal is as of today or an earlier day, and expires after that day and not before today. */
+/**
+ * A proposal is as of a day that has ended (before the clock's day: a close booked later today
+ * could still change the count, finding 6), and expires after that day and not before today.
+ */
 const proposalDates: Check = (ctx) => {
   const asOf = dateAt(ctx, 'asOf');
   const expiresAt = dateAt(ctx, 'expiresAt');
   const today = dateAt(ctx, 'today');
   if (asOf === null || expiresAt === null || today === null)
-    return 'a statistic is proposed as of today or an earlier day, and expires after that day and not before today';
-  if (asOf > today)
-    return 'a statistic is proposed as of today or an earlier day, never a day still to come';
+    return 'a statistic is proposed as of a day that has ended, and expires after that day and not before today';
+  if (asOf >= today)
+    return 'a statistic is proposed as of a day that has ended, never today or a day still to come';
   if (expiresAt <= asOf) return 'a statistic expires after its as-of date';
   return statisticExpired(expiresAt, today)
     ? 'a statistic is proposed with an expiry of today or later'
@@ -1215,12 +1218,25 @@ const notExpired: Check = (ctx) => {
 };
 
 /**
+ * The register's rule, counted again at the statistic's as-of date when it is approved (record
+ * keys value and recounted), still gives its stored value (finding 6). A record not counted again
+ * never passes.
+ */
+const countStands: Check = (ctx) => {
+  const { value, recounted } = ctx.record;
+  return typeof value === 'string' && typeof recounted === 'string' && sameFigure(value, recounted)
+    ? null
+    : 'a statistic is approved only while the rule still gives its value at its as-of date: withdraw it and propose it again';
+};
+
+/**
  * rpt.approved_statistic.state: a number a client document states about the firm, from the
  * closed register (packages/contracts statistics.ts). Investor relations propose one in their own
- * name (NotProposed is the statistic before its row exists, the table's "(none)"), as of today or
- * an earlier day and expiring after it and not before today (asOf, expiresAt, today: the clock's
+ * name (NotProposed is the statistic before its row exists, the table's "(none)"), as of a day
+ * that has ended (before the clock's day) and expiring after it and not before today (asOf, expiresAt, today: the clock's
  * day); its value is the register's rule at the as-of date, computed then. An approver who did
- * not propose it (proposedBy) approves it while its expiry has not passed, and an approver
+ * not propose it (proposedBy) approves it while its expiry has not passed and the rule, counted
+ * again at its as-of date (recounted), still gives its value, and an approver
  * withdraws a Proposed or Approved one with a reason. Nothing leaves Withdrawn, and no statistic
  * is edited in any state: a new figure is a new statistic, and edit is named so the table
  * refuses it.
@@ -1248,6 +1264,7 @@ export const approvedStatisticMachine: Machine<ApprovedStatisticState, ApprovedS
       precondition: all(
         notSameAs('proposedBy', 'whoever proposed a statistic does not approve it (SEC-5.6)'),
         notExpired,
+        countStands,
       ),
       note: 'Never by whoever proposed it; its figures never change from here.',
     },

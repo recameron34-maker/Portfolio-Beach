@@ -1167,7 +1167,7 @@ export const reportPackageCommandRoute = defineSimRoute({
         if (!(error instanceof NoteRefusedError)) throw error;
         return problem(422, 'workflow-precondition', error.message, { instance, simulated: true });
       }
-      // So is the register: a statistic withdrawn or expired since it was cited refuses it too.
+      // So is the register: a statistic withdrawn, expired or recounted otherwise since refuses it.
       const withdrawn = sessionStatisticRefusals(ctx, sim.content?.statistics ?? []);
       if (withdrawn.length > 0)
         return problem(422, 'workflow-precondition', new NoteRefusedError(withdrawn).message, {
@@ -1196,6 +1196,13 @@ export const reportPackageCommandRoute = defineSimRoute({
       sim.reviewer = personOf(req.actor);
       sim.approvedAt = now;
     } else if (body.command === 'release') {
+      // As the API: the register judged again at release as at approval (finding 7).
+      const refused = sessionStatisticRefusals(ctx, sim.content?.statistics ?? []);
+      if (refused.length > 0)
+        return problem(422, 'workflow-precondition', new NoteRefusedError(refused).message, {
+          instance,
+          simulated: true,
+        });
       sim.releasedAt = now;
       sim.releasedBy = personOf(req.actor);
     } else if (body.command === 'sendBack') {

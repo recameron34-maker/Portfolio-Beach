@@ -113,11 +113,19 @@ export function statisticRights(me: Principal | undefined, today: string): Stati
 /** The proposal form as the person fills it in: each field as text until it is sent. */
 export type ProposalForm = Record<keyof StatisticProposalBody, string>;
 
-/** The proposal form as it opens: the register's first statistic, the latest quarter end, the configured expiry. */
+/**
+ * The quarter ends a statistic may be counted as of: the latest that has ended before the clock's
+ * day first. The clock's own day has not ended, so a close booked later that day could still
+ * change the count, and the API refuses it.
+ */
+export const statisticQuarterChoices = (today: string): string[] =>
+  isCalendarDate(today) ? quarterChoices(addDays(today, -1)) : [];
+
+/** The proposal form as it opens: the register's first statistic, the latest quarter end that has ended, the configured expiry. */
 export function proposalFor(today: string): ProposalForm {
   return {
     name: STATISTIC_NAMES[0] ?? '',
-    asOf: quarterChoices(today)[0] ?? '',
+    asOf: statisticQuarterChoices(today)[0] ?? '',
     expiresAt: isCalendarDate(today) ? addDays(today, STATISTIC_EXPIRY_DAYS) : '',
   };
 }
@@ -131,6 +139,7 @@ export function proposalProblems(
   if (!(STATISTIC_NAMES as readonly string[]).includes(form.name))
     problems.name = 'Choose a statistic.';
   if (!isCalendarDate(form.asOf)) problems.asOf = 'Choose the quarter end it is counted as of.';
+  else if (form.asOf >= today) problems.asOf = 'Choose a quarter end that has ended.';
   if (!isCalendarDate(form.expiresAt))
     problems.expiresAt = 'Give the last day a report may cite it.';
   else if (isCalendarDate(form.asOf) && form.expiresAt <= form.asOf)

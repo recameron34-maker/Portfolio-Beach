@@ -204,9 +204,14 @@ describe('the approved statistics register', () => {
     for (const [dates, detail] of [
       [
         { asOf: '2025-09-30' },
-        'a statistic is proposed as of today or an earlier day, never a day still to come',
+        'a statistic is proposed as of a day that has ended, never today or a day still to come',
       ],
-      [{ asOf: '2025-06-30', expiresAt: '2025-06-30' }, 'a statistic expires after its as-of date'],
+      // The clock's own day (30 June 2025, noon) has not ended (finding 6).
+      [
+        { asOf: '2025-06-30' },
+        'a statistic is proposed as of a day that has ended, never today or a day still to come',
+      ],
+      [{ asOf: '2025-03-31', expiresAt: '2025-03-31' }, 'a statistic expires after its as-of date'],
       [{ expiresAt: '2025-06-29' }, 'a statistic is proposed with an expiry of today or later'],
     ] as const)
       expect(
@@ -272,6 +277,42 @@ describe('the approved statistics register', () => {
       });
     } finally {
       clock.set(`${h.dataset.asOf}T12:00:00Z`);
+    }
+  });
+
+  it('refuses to approve a statistic the rule no longer gives at its as-of date, which is withdrawn and proposed again (finding 6)', async () => {
+    const statistic = await proposed('ir.one', '2022-06-30');
+    // A close booked late: a co-investment entered after the as-of date is put back before it.
+    const moved = (
+      await h.runtime.db.query<{ id: string; entry_date: string }>(
+        `select i.id, i.entry_date::text from core.investment i
+          where i.deal_type = 'deal_type.co_invest_equity' and i.entry_date > '2022-06-30'
+            and not exists (select 1 from core.walled_record w where w.entity = 'investment' and w.entity_id = i.id)
+          order by i.entry_date limit 1`,
+      )
+    )[0];
+    if (moved === undefined) throw new Error('no co-investment entered after the as-of date');
+    try {
+      await h.runtime.db.query(
+        "update core.investment set entry_date = '2022-06-20' where id = $1",
+        [moved.id],
+      );
+      expect(
+        problem((await command('head.one', statistic.id, { command: 'approve' }).expect(422)).body)
+          .detail,
+      ).toBe(
+        'approved_statistic: a statistic is approved only while the rule still gives its value at its as-of date: withdraw it and propose it again',
+      );
+      await command('head.one', statistic.id, { command: 'withdraw', reason: REASON }).expect(200);
+      expect(await proposed('ir.one', '2022-06-30')).toMatchObject({
+        state: 'Proposed',
+        value: String(Number(statistic.value) + 1),
+      });
+    } finally {
+      await h.runtime.db.query('update core.investment set entry_date = $2 where id = $1', [
+        moved.id,
+        moved.entry_date,
+      ]);
     }
   });
 

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import { problemDetails, reportPackageDetail, reportPackageList } from '@pb/contracts';
 import type { ReportPackageDetail } from '@pb/contracts';
-import { startHarness } from './harness.js';
+import { approveStatistic, startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 const BASE = '/api/v1/report-packages';
@@ -361,6 +361,15 @@ describe('reporting packages: an override on a walled position that a later gene
       "insert into core.walled_record (wall_id, entity, entity_id) values ($1::uuid, 'investment', $2::uuid)",
       [wall.id, position.id],
     );
+    // A wall changes what the register's rule counts (it counts positions on no wall), so the
+    // statistic the package cites is withdrawn and approved again, as the product asks (finding 6).
+    for (const cited of pkg.content?.statistics ?? []) {
+      await send('post', 'head.one', `/api/v1/approved-statistics/${cited.id}/commands`, {
+        command: 'withdraw',
+        reason: 'Counted again once the position went behind the wall.',
+      }).expect(200);
+      await approveStatistic(h, cited.asOf, cited.expiresAt);
+    }
     const line = pkg.content?.lines.find((l) => l.ref === position.number);
     const value = line?.realization?.value === 'full' ? 'partial' : 'full';
     pkg = detailOf(
