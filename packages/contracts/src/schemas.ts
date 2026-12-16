@@ -1931,10 +1931,11 @@ const cellAddress = z.string().regex(/^[A-Z]{1,3}[1-9][0-9]{0,6}$/);
 /**
  * Where a workbook holds the totals its rows must add up to (decision 0034, slice A1), one per
  * currency and never across currencies. Either total rows: a row of the header sheet whose cell
- * under `labelHeader` reads exactly a `label` holds, under each header of `totals`, the total of
- * that currency's rows. Or cells: one cell, named by its sheet and address, per currency and
- * summed header. The template only points: the rule that compares, and shows a difference as a
- * finding without correcting it, is slice A2's.
+ * under `labelHeader` reads a `label` (the spaces around it aside, capitals as written) holds,
+ * under each header of `totals`, the total of that currency's rows. Or cells: one cell, named by
+ * its sheet and address, per currency and summed header. The template only points: the rule that
+ * compares, and shows a difference as a finding without correcting it, is TH-TIE-01 of
+ * packages/validation/src/holdings/rules.ts (slice A2), and a total row is never a holding.
  */
 export const templateControlTotal = z.discriminatedUnion('kind', [
   z
@@ -1988,8 +1989,11 @@ function controlTotalProblems(
     if (!distinct(total.totals)) say(['totals'], 'A column is totalled once');
     if (!distinct(total.rows.map((row) => row.currency)))
       say(['rows'], 'Each currency has one total row');
-    if (!distinct(total.rows.map((row) => row.label)))
-      say(['rows'], 'Each total row has a label of its own');
+    // A label is compared with the spaces around it left out, as the cell it names is read.
+    const labels = total.rows.map((row) => row.label.trim());
+    if (!distinct(labels)) say(['rows'], 'Each total row has a label of its own');
+    for (const [i, label] of labels.entries())
+      if (label === '') say(['rows', i, 'label'], 'A label is more than spaces');
     return problems;
   }
   for (const [i, cell] of total.cells.entries()) {

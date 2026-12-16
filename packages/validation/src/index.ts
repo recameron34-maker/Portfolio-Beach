@@ -11,3 +11,5 @@ export * from './settings.js';
 export * from './staging.js';
 export * from './prepare.js';
 export * from './holdings/config.js';
+export * from './holdings/rows.js';
+export * from './holdings/rules.js';

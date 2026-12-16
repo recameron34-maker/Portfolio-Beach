@@ -28,12 +28,12 @@ export const TEAM_HOLDINGS_CONNECTIONS = ['team_workbooks', 'team_tables'] as co
 export type TeamHoldingsConnection = (typeof TEAM_HOLDINGS_CONNECTIONS)[number];
 
 /**
- * The fields a holdings row carries, by the `source` of the layout column that carries each: the
- * four the accounting row already has, and vehicle, currency and cost, which slice A2 joins to the
- * row fields with their rules. A source names the field the way the accounting layout does, by
- * where the book keeps it; the book keeps no cost column (the cost of a position is worked out
- * from its cash flows), so that one names the field for the read alone. Nothing is written from
- * any of them.
+ * The fields a holdings row carries (rows.ts), by the `source` of the layout column that carries
+ * each: the four the accounting row already has, and vehicle, currency and cost, which only a
+ * holdings row has and which rules.ts holds to their own rules. A source names the field the way
+ * the accounting layout does, by where the book keeps it; the book keeps no cost column (the cost
+ * of a position is worked out from its cash flows), so that one names the field for the read
+ * alone. Nothing is written from any of them.
  */
 export const HOLDINGS_SOURCES = {
   investmentNumber: ROW_SOURCES.investmentNumber,
@@ -49,7 +49,11 @@ export const HOLDINGS_SOURCES = {
 export type HoldingsField = keyof typeof HOLDINGS_SOURCES;
 export const HOLDINGS_FIELDS = Object.keys(HOLDINGS_SOURCES) as HoldingsField[];
 /** The fields that hold money: the only ones a control total may total. */
-export const HOLDINGS_MONEY_FIELDS: readonly HoldingsField[] = ['cost', 'fairValue'];
+export const HOLDINGS_MONEY_FIELDS = [
+  'cost',
+  'fairValue',
+] as const satisfies readonly HoldingsField[];
+export type HoldingsMoneyField = (typeof HOLDINGS_MONEY_FIELDS)[number];
 
 /** An id as Microsoft Entra writes one: eight, four, four, four and twelve hexadecimal digits. */
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

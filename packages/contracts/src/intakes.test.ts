@@ -527,6 +527,22 @@ describe('a workbook template that names a control total (decision 0034, slice A
     expect(paths({ ...totalRows, rows: [] })).toContain('controlTotal.rows');
   });
 
+  it('compares the labels of total rows with the spaces around them left out', () => {
+    expect(
+      paths({
+        ...totalRows,
+        rows: [
+          { currency: 'USD', label: 'Total' },
+          { currency: 'EUR', label: ' Total ' },
+        ],
+      }),
+    ).toContain('controlTotal.rows');
+    expect(paths({ ...totalRows, rows: [{ currency: 'USD', label: '  ' }] })).toContain(
+      'controlTotal.rows.0.label',
+    );
+    expect(paths({ ...totalRows, rows: [{ currency: 'USD', label: ' Total USD ' }] })).toEqual([]);
+  });
+
   it('refuses total cells on a sheet or a column the template does not have, or named twice', () => {
     const [usd, eur] = totalCells.cells;
     expect(paths({ kind: 'cells', cells: [{ ...usd, sheet: 'Totals' }] })).toContain(
