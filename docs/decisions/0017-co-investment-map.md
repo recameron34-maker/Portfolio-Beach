@@ -1,6 +1,6 @@
 # 0017: The co-investment map
 
-- **Status:** Accepted; the map palette is superseded by 0026
+- **Status:** Accepted; the map palette is superseded by 0026, and the colour of a marker holding more than one deal type (the brand primary, as 0026 left it) by 0036: chart series 3
 - **Date:** 2026-11-12
 - **Deciders:** repo owner (asked for the map and how it should feel); built in Claude Code
 

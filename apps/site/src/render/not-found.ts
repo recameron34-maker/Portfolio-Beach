@@ -9,7 +9,7 @@
  * more thing a host must serve from the right place, so the three faces the page uses travel
  * inside it, as data: the regular and the semibold Latin files of the sans and the Latin file of
  * the display face, from the web app (apps/web/src/app/fonts, declared for the tool and the site
- * in apps/web/src/app/fonts.css), about 66 KB before encoding.
+ * in apps/web/src/app/fonts.css), about 67 KB before encoding.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
