@@ -961,6 +961,52 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     expect(contentOf(d).lines.map((l) => l.ref)).toContain(WALLED);
   });
 
+  it('answers a start over a package the caller cannot read as the API answers it: 409 while that package is in progress, 422 without a reason once it is released, the next version with one (decision 0031)', async () => {
+    const { f } = session();
+    const body = { clientId: clientC, periodEnd: period, basis: 'net', label: 'preliminary' };
+    const held = await started(f, WALL_MEMBER, clientC, period, { basis: 'net' });
+    const made = await run(f, WALL_MEMBER, held.id, { command: 'generate' });
+    expect(contentOf(made).lines.map((l) => l.ref)).toContain(WALLED);
+    expect((await send(f, OUTSIDER, 'GET', `${BASE}/${held.id}`)).status).toBe(404);
+    expect(reportPackageList.parse((await send(f, OUTSIDER, 'GET', BASE)).json).items).toEqual([]);
+
+    // One package is in progress per client, quarter and basis, whoever reads it.
+    for (const who of [OUTSIDER, WALL_MEMBER]) {
+      const refused = await create(f, who, body);
+      expect(refused.status, who).toBe(409);
+      expect(problemOf(refused), who).toEqual({
+        code: 'workflow-transition',
+        detail: 'A package for this client, period and basis is already in progress',
+      });
+      expect(JSON.stringify(refused.json)).not.toContain(WALLED);
+    }
+
+    // Released by the members of the wall, the key takes a new version, with a reason.
+    if (made.state === 'QAFailed')
+      await run(f, 'head.one', held.id, { command: 'overrideQa', reason: 'Reviewed' });
+    await run(f, WALL_MEMBER, held.id, { command: 'submit' });
+    await run(f, 'head.one', held.id, { command: 'approve' });
+    expect((await run(f, WALL_MEMBER, held.id, { command: 'release' })).state).toBe('Released');
+    expect((await send(f, OUTSIDER, 'GET', `${BASE}/${held.id}`)).status).toBe(404);
+    for (const who of [OUTSIDER, WALL_MEMBER]) {
+      const refused = await create(f, who, body);
+      expect(refused.status, who).toBe(422);
+      expect(problemOf(refused), who).toEqual({
+        code: 'workflow-precondition',
+        detail:
+          'A package for this client, period and basis was released; a new version needs a reason',
+      });
+    }
+    const next = detailOf(
+      await create(f, OUTSIDER, { ...body, correctionReason: 'Restated after the release' }),
+      201,
+    );
+    expect(next).toMatchObject({ version: 2, state: 'Draft', content: null });
+    expect((await create(f, WALL_MEMBER, { ...body, correctionReason: 'Another' })).status).toBe(
+      409,
+    );
+  });
+
   it('moves through the gate: an approver overrides a failed QA with a reason, reviews, and the package is released', async () => {
     const { f, state } = session();
     // The stale position makes a final package of this client fail its label check.

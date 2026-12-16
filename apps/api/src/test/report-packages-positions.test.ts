@@ -289,6 +289,65 @@ describe('reporting packages: every position or no package', () => {
     await command('ir.two', draft.id, { command: 'generate' }).expect(200);
   });
 
+  it('answers a start over a package the caller cannot read as it answers any other start: 409 while that package is in progress, 422 without a reason once it is released, the next version with one, and never an internal error', async () => {
+    const quarter = '2024-03-31';
+    const body = {
+      clientId: walledClient,
+      periodEnd: quarter,
+      asOf: h.dataset.asOf,
+      basis: 'net',
+      label: 'preliminary',
+    };
+    // A member of the wall starts and generates the package: it holds the walled position, so
+    // the entitled preparer outside the wall neither reads it nor finds it listed.
+    const held = await started('ir.two', walledClient, quarter, 'net');
+    const made = detailOf(
+      (await command('ir.two', held.id, { command: 'generate' }).expect(200)).body,
+    );
+    expect((made.content?.lines ?? []).map((l) => l.ref)).toContain(walled.number);
+    await get('ir.outside', `${BASE}/${held.id}`).expect(404);
+    const listed = (await get('ir.outside', BASE).expect(200)).body as { items: { id: string }[] };
+    expect(listed.items.map((p) => p.id)).not.toContain(held.id);
+
+    // The outsider starts a package for the same client, quarter and basis: the answer the
+    // member of the wall gets, in the same words. One package is in progress per key, whoever
+    // reads it.
+    for (const who of ['ir.outside', 'ir.two']) {
+      const refused = problemDetails.parse((await post(who, BASE, body).expect(409)).body);
+      expect(refused.type.endsWith('/problems/workflow-transition'), who).toBe(true);
+      expect(refused.detail, who).toBe(
+        'A package for this client, period and basis is already in progress',
+      );
+      for (const name of Object.values(walled)) expect(JSON.stringify(refused)).not.toContain(name);
+    }
+
+    // Released by the members of the wall, the key takes a new version, with a reason.
+    if (made.state === 'QAFailed')
+      await command('head.one', held.id, { command: 'overrideQa', reason: 'Reviewed' }).expect(200);
+    await command('ir.two', held.id, { command: 'submit' }).expect(200);
+    await command('head.one', held.id, { command: 'approve' }).expect(200);
+    await command('ir.two', held.id, { command: 'release' }).expect(200);
+    await get('ir.outside', `${BASE}/${held.id}`).expect(404);
+    for (const who of ['ir.outside', 'ir.two']) {
+      const refused = problemDetails.parse((await post(who, BASE, body).expect(422)).body);
+      expect(refused.type.endsWith('/problems/workflow-precondition'), who).toBe(true);
+      expect(refused.detail, who).toBe(
+        'A package for this client, period and basis was released; a new version needs a reason',
+      );
+    }
+    const next = detailOf(
+      (
+        await post('ir.outside', BASE, {
+          ...body,
+          correctionReason: 'Restated after the release',
+        }).expect(201)
+      ).body,
+    );
+    expect(next).toMatchObject({ version: 2, state: 'Draft', content: null });
+    // The new version is in progress in its turn.
+    await post('ir.two', BASE, { ...body, correctionReason: 'Another reason' }).expect(409);
+  });
+
   // Last: it adds a position to the book.
   it('refuses regenerate likewise, and leaves the failed package as it was', async () => {
     const draft = await started('ir.two', walledClient, prior, 'net');

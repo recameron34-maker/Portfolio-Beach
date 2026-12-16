@@ -409,19 +409,29 @@ export class PackagesService {
       )[0];
       if (client === undefined) throw new ProblemError(404, 'not-found', CLIENT_NOT_FOUND);
 
+      // The latest version of this client, quarter and basis ON RECORD, not the latest the
+      // caller reads: a package that holds a position behind a deal wall is hidden from a
+      // preparer off that wall, and the key (client, quarter, basis, version) is one for
+      // everybody. Read as the caller, a hidden package gave no latest version, the insert below
+      // met the key and the request ended as an internal error. Only its version and state are
+      // read, by the system, and neither is returned: the answer is the one any start over a
+      // package in progress or a released one gets (decision 0031, "Amended: starting over a
+      // package the caller cannot read").
       const latest = (
-        await tx
-          .select({ version: pkg.version, state: pkg.state })
-          .from(pkg)
-          .where(
-            and(
-              eq(pkg.clientId, body.clientId),
-              eq(pkg.periodEnd, body.periodEnd),
-              eq(pkg.basis, body.basis),
-            ),
-          )
-          .orderBy(desc(pkg.version))
-          .limit(1)
+        await asSystemActor(tx, (stx) =>
+          stx
+            .select({ version: pkg.version, state: pkg.state })
+            .from(pkg)
+            .where(
+              and(
+                eq(pkg.clientId, body.clientId),
+                eq(pkg.periodEnd, body.periodEnd),
+                eq(pkg.basis, body.basis),
+              ),
+            )
+            .orderBy(desc(pkg.version))
+            .limit(1),
+        )
       )[0];
       if (latest !== undefined && latest.state !== 'Released')
         throw new ProblemError(
