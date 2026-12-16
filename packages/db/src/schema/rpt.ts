@@ -123,8 +123,8 @@ export const reportFile = rpt.table('report_file', {
 
 /**
  * An issue of the weekly report (the weekly issue migration, docs/18 section 23): the report as its issuer
- * read it, with its hash and how many positions it holds of those on record. A second issue of
- * a date is a new version. Never updated or deleted.
+ * read it, with its hash and how many positions it holds. A second issue of a date is a new
+ * version. Never updated or deleted.
  */
 export const weeklyIssue = rpt.table('weekly_issue', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -139,7 +139,9 @@ export const weeklyIssue = rpt.table('weekly_issue', {
   /**
    * The count of the positions on record on the as-of date, walled or not, kept by an issue made
    * before migration 0039 for the files it kept; null for one made since (decision 0031, D29 as
-   * amended). Never answered: each reader is told how many of the positions they can read.
+   * amended), and the database refuses a count from the role every request runs as (trigger
+   * `no_count_on_record`). Never answered: each reader is told how many of the positions they
+   * can read.
    */
   positionsOnRecord: integer('positions_on_record'),
   issuedBy: uuid('issued_by').notNull(),

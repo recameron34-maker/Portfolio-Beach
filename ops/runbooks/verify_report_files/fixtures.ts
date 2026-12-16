@@ -472,7 +472,9 @@ export class KeptFilesFixture {
    * templates existed, from version 1 of each; one of content version 2 from version 2 before
    * the amendment of D29 (decision 0031), and from version 3, the latest, since. An issue made
    * before the amendment kept the count of the positions on record; one made since keeps none
-   * (migration 0039), as the system step makes it now.
+   * (migration 0039), as the system step makes it now. The rows of versions 1 and 2 stand for
+   * issues made before that migration: they are written here as the owner of the database, which
+   * alone may write a count (the role every request runs as is refused one).
    */
   async issueWeekly(templateVersion: 1 | 2 | 3): Promise<Kept[]> {
     const asOf = WEEKLY_AS_OF[templateVersion];

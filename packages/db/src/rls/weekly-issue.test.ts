@@ -123,11 +123,21 @@ describe('rpt.weekly_issue', () => {
       `select positions_on_record from rpt.weekly_issue where id = '${ids.weeklyIssueOpen}'`,
     );
     expect(kept[0]?.positions_on_record).toEqual(expect.any(Number));
-    // A count kept is still never fewer than the positions the issue holds.
-    await refused('operations', insert({ held: 1, onRecord: 0 }), /check constraint/);
-    await rolledBack('operations', async (tx) => {
-      await tx.execute(sql.raw(insert({ onRecord: 2 })));
-    });
+    // The data layer keeps the rule (SEC-5.1): the role every request runs as, a sign-in's or the
+    // system actor's, cannot keep a count on a new issue, whatever the count.
+    for (const onRecord of [1, 2, 16])
+      await refused(
+        'operations',
+        insert({ onRecord }),
+        /keeps no count of the positions on record/,
+      );
+    // Only the owner of the database writes a row with one, as the fixture does for the issues
+    // that stand for those made before the migration, and a count kept is still never fewer than
+    // the positions the issue holds.
+    await expectDbRejection(
+      handle.exec(insert({ held: 1, onRecord: 0, issuedBy: `'${ids.users.operations}'` })),
+      /check constraint/,
+    );
   });
 
   it('is the report of its own dates: the content names the as-of date and the period end of the row', async () => {
