@@ -1165,6 +1165,19 @@ function impliedOn(
     if (open?.[0]?.held.eq(rung.held) === true) open.push(rung);
     else stretches.push([rung]);
   }
+  // A mark of zero is paid at a company value of zero, where nothing is paid: the stretch from it
+  // when our payout stays nothing, never a later level that only rounds to nothing.
+  const opening = stretches[0];
+  if (mark.isZero() && opening?.[0] !== undefined) {
+    const endless = stretches.length === 1 && levelBeyond;
+    const level = opening.length > 1 || endless;
+    const end = opening.at(-1);
+    return {
+      low: opening[0].value,
+      high: level && !endless && end !== undefined ? end.value : null,
+      endless,
+    };
+  }
   // A mark is recorded to the cent: a level stretch is read as marked when its level is the mark,
   // exactly or once rounded to the cent.
   for (const [n, stretch] of stretches.entries()) {

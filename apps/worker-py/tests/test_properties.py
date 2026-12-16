@@ -2568,6 +2568,9 @@ def test_a_mark_that_is_the_cent_of_a_level_of_our_curve_is_read_on_a_level_stre
             if high["ourPayout"] != low["ourPayout"]:
                 continue
             level = low["ourPayout"]
+            if sg.half_up(level, 2) == 0:
+                # A mark of zero is read at a company value of zero (below), not on a level.
+                continue
             answer = _implied(stack, sg.half_up(level, 2))
             assert answer["reason"] is None
             assert answer["upperEnd"] is not None or answer["endless"]

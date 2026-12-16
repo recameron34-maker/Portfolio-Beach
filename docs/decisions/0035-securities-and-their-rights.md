@@ -213,6 +213,10 @@ The team's securities in a portfolio company are recorded class by class, with e
 
 **Size.** The slice is larger than one reviewable pull request's target (`CLAUDE.md` section 3b): about 570 lines in the library, 370 in the twin, and two golden files of about 23,600 lines. It is two commits at the seam slices S2 to S4 used: the library, the twin, the golden files, the library's properties, the settings with their contract, and this record with `docs/08` first; the cross-check kind, the twin's properties, the session log and the handoff second.
 
+## Corrected by the review of Group A (2026-12-16)
+
+**A mark of zero is read at a company value of zero.** The twin's property found a stack where our holding is a thousandth of a claim of 0.005: our payout rises from nothing at a company value of zero to 0.000005 at 0.005 and stays there. That level's cent is 0.00, so reading the level stretches first put a mark of zero at 0.005, though a company value of zero pays it exactly and is lower, which the rule's own first sentence ("the lowest V where our payout equals the mark") and its property ("a mark of zero is paid at a company value of zero") forbid. Both implementations now read a mark of zero at zero (the range from it when our payout stays nothing); `docs/08` section 15 says so, and the property on levels read at the cent sets aside a level whose cent is zero. No fixture figure moves. _Set aside:_ taking the lower of the exact reading and the level reading for every mark (it would read the loan notes of worked example 14, marked at the cent of their level, a little before the level, which the rule rejects on purpose).
+
 ## Security
 
 SEC-2.1, SEC-5.1, SEC-5.2, SEC-5.3, SEC-5.4, SEC-5.5, SEC-5.6, SEC-6.4, SEC-8.1, SEC-8.3, SEC-8.4, SEC-8.5, SEC-8.6, SEC-8.7, SEC-8.8, SEC-8.9, SEC-8.10, SEC-9.1, SEC-9.2, SEC-9.3, SEC-9.4, SEC-9.6, SEC-10.2, SEC-10.3, SEC-11.1, SEC-11.4 and SEC-16.2, each with what the design does in the specification's section 8. No role is added or changed.

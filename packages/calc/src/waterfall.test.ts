@@ -616,6 +616,8 @@ describe('the company value a mark implies (docs/08 rule 15.9)', () => {
         for (const [from, to] of segments(payoffCurve({ classes, reach: '0.5' }).points)) {
           const level = from.ourPayout ?? ZERO;
           if (!to.ourPayout?.eq(level)) continue;
+          // A mark of zero is read at a company value of zero (property 4), not on a level.
+          if (toCents(level).isZero()) continue;
           const answer = impliedCompanyValue({ classes, mark: toCents(level) });
           expect(answer.reason).toBeNull();
           expect(answer.upperEnd !== null || answer.endless).toBe(true);
@@ -648,6 +650,19 @@ describe('the company value a mark implies (docs/08 rule 15.9)', () => {
     );
   });
 
+  it('reads a mark of zero at zero when our payout rises to a level that only rounds to nothing', () => {
+    // Our 1/1000 of a claim of 0.005 rises to 0.000005 at 0.005 and stays there: that level's cent
+    // is 0.00, but a company value of zero pays a mark of zero exactly, and it is the lowest.
+    const classes = [common('1'), claim('p0', '1', { claim: '0.005', ours: '0.001' })];
+    expect(impliedCompanyValue({ classes, mark: '0' })).toEqual({
+      impliedValue: ZERO,
+      upperEnd: null,
+      endless: false,
+      reason: null,
+    });
+    expect(impliedCompanyValue({ classes, mark: '0.00' }).impliedValue?.isZero()).toBe(true);
+  });
+
   it('reads a mark exactly on the payout where a class sits at its threshold, on a ratio held to 34 digits', () => {
     // The stack of the tie rule above: at 19,000,000.00 the price is exactly 15 and ours 1,100,000.00.
     const classes = [
@@ -665,5 +680,81 @@ describe('the company value a mark implies (docs/08 rule 15.9)', () => {
     const at = allocateWaterfall({ value: answer.impliedValue ?? ZERO, classes });
     expect(at.converted).toEqual([]);
     expect(at.price?.toFixed(10)).toBe('15.0000000000');
+  });
+});
+
+/*
+ * Allocations worked by hand in exact fractions, so the equilibrium check of property (4), which
+ * compares the rule with its own allocator on each fixed set of conversions, does not rest on the
+ * allocator alone: each figure below was computed without the library.
+ */
+describe('allocations worked by hand', () => {
+  const at = (value: string, classes: WaterfallClass[]): WaterfallAllocation =>
+    allocateWaterfall({ value, classes });
+  const pref = (more: Partial<WaterfallClass> = {}): WaterfallClass =>
+    claim('pref', '1000000', { claim: '5', ratio: '1', convertible: true, kept: '0', ...more });
+
+  it('a preference worth more than converting is paid its claim, the rest to common', () => {
+    // 10,000,000: kept, 5,000,000 to pref and 5,000,000 over 4,000,000 common, P = 1.25.
+    // Converted it would take 1,000,000 x 10,000,000 / 5,000,000 = 2,000,000 < 5,000,000.
+    const answer = at('10000000', [pref(), common('4000000')]);
+    expect(answer.converted).toEqual([]);
+    expect(answer.price?.eq('1.25')).toBe(true);
+    expect(paidTo(answer, 'pref').eq('5000000')).toBe(true);
+    expect(paidTo(answer, 'common').eq('5000000')).toBe(true);
+  });
+
+  it('a preference converts once the price per share passes its claim', () => {
+    // 30,000,000: kept, P would be 25,000,000 / 4,000,000 = 6.25 > 5, so it converts:
+    // 5,000,000 shares, P = 6, pref 6,000,000, common 24,000,000.
+    const answer = at('30000000', [pref(), common('4000000')]);
+    expect(answer.converted).toEqual(['pref']);
+    expect(answer.price?.eq('6')).toBe(true);
+    expect(paidTo(answer, 'pref').eq('6000000')).toBe(true);
+    expect(paidTo(answer, 'common').eq('24000000')).toBe(true);
+  });
+
+  it('a fully participating class takes its claim and shares beside common', () => {
+    // 10,000,000: claim 2,000,000, then 8,000,000 over 1,000,000 + 3,000,000 shares, P = 2.
+    const answer = at('10000000', [
+      claim('pref', '1000000', { claim: '2', ratio: '1', participation: FULL }),
+      common('3000000'),
+    ]);
+    expect(answer.price?.eq('2')).toBe(true);
+    expect(paidTo(answer, 'pref').eq('4000000')).toBe(true);
+    expect(paidTo(answer, 'common').eq('6000000')).toBe(true);
+  });
+
+  it('ranks are paid in order and a short rank leaves common nothing', () => {
+    // 3,000,000: rank 1 is owed 2,000,000 and paid it; rank 2 is owed 2,000,000 and paid 1,000,000.
+    const answer = at('3000000', [
+      claim('senior', '1000000', { claim: '2', rank: 1 }),
+      claim('junior', '1000000', { claim: '2', rank: 2 }),
+      common('1000000'),
+    ]);
+    expect(answer.price?.eq('0')).toBe(true);
+    expect(paidTo(answer, 'senior').eq('2000000')).toBe(true);
+    expect(paidTo(answer, 'junior').eq('1000000')).toBe(true);
+    expect(paidTo(answer, 'common').eq('0')).toBe(true);
+  });
+
+  it('one rank short of its claims is paid pro rata to what each class is owed', () => {
+    // 3,000,000 to one rank owed 2,000,000 (A) and 4,000,000 (B): one half each, 1,000,000 and 2,000,000.
+    const answer = at('3000000', [
+      claim('a', '1000000', { claim: '2', rank: 1 }),
+      claim('b', '1000000', { claim: '4', rank: 1 }),
+      common('1000000'),
+    ]);
+    expect(paidTo(answer, 'a').eq('1000000')).toBe(true);
+    expect(paidTo(answer, 'b').eq('2000000')).toBe(true);
+    expect(paidTo(answer, 'common').eq('0')).toBe(true);
+  });
+
+  it('options take the price above their strike, solved exactly', () => {
+    // 1,000,000 P + 100,000 (P - 10) = 20,000,000, so P = 210/11; options 100,000 x 100/11.
+    const answer = at('20000000', [common('1000000'), option('opts', '100000', '10')]);
+    expect(near(answer.price ?? ZERO, D('210').div('11'))).toBe(true);
+    expect(near(paidTo(answer, 'opts'), D('10000000').div('11'))).toBe(true);
+    expect(near(paidTo(answer, 'common'), D('210000000').div('11'))).toBe(true);
   });
 });

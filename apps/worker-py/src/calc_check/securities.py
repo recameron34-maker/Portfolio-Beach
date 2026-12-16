@@ -2543,6 +2543,14 @@ def _implied(
     """Where our payout is the mark, from the breakpoints (company value, our payout) and what
     our payout gains a dollar of company value past the last: the lower end, the upper end of a
     level stretch that ends, and whether the stretch never ends. Nothing when no value pays it."""
+    # A mark of zero is paid at a company value of zero, where nothing is paid: the stretch from
+    # it when our payout stays nothing, never a later level that only rounds to nothing.
+    if mark == 0:
+        last = 0
+        while last + 1 < len(knots) and knots[last + 1][1] == knots[0][1]:
+            last += 1
+        endless = last == len(knots) - 1 and slope == 0
+        return knots[0][0], None if endless or last == 0 else knots[last][0], endless
     # A mark is recorded to the cent: a level stretch is read as marked when its level is the
     # mark, exactly or once rounded to the cent.
     first = 0
