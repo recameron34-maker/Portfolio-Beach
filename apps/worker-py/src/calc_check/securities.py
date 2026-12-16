@@ -1,15 +1,15 @@
-"""Securities held in a company: rules 15.1 to 15.6 and 15.10 of docs/08 section 15, in exact
+"""Securities held in a company: rules 15.1 to 15.7 and 15.10 of docs/08 section 15, in exact
 fractions.
 
 What a class of shares has accrued and what it is owed first in a sale (15.1), a dividend paid in
 shares (15.2), the conversion ratio (15.3), the price an anti-dilution clause proposes (15.4), the
-shares outstanding and ours on a date (15.5), ownership (15.6) and cost per share (15.10). Every
-figure is a fraction, rounded only where its rule rounds (shares to a class's places, cash in
-lieu to the cent, an adjusted price to its place) and where it travels; a count is set against
-zero, another count or a tolerance at the eight places a count is recorded with. A power to a
-part of a year has no fraction, so the minimum return is worked to sixty digits. Nothing here
-shares code with the TypeScript library, and nothing is assumed: a term the record does not hold
-gives no figure, and the answer names the term.
+shares outstanding and ours on a date (15.5), ownership (15.6), the waterfall at one company
+value (15.7) and cost per share (15.10). Every figure is a fraction, rounded only where its rule
+rounds (shares to a class's places, cash in lieu to the cent, an adjusted price to its place) and
+where it travels; a count is set against zero, another count or a tolerance at the eight places
+a count is recorded with. A power to a part of a year has no fraction, so the minimum return is
+worked to sixty digits. Nothing here shares code with the TypeScript library, and nothing is
+assumed: a term the record does not hold gives no figure, and the answer names the term.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ COMMON = "security_type.common"
 PREFERRED = "security_type.preferred"
 LOAN_NOTE = "security_type.shareholder_loan_note"
 OTHER = "security_type.other"
+PROFITS_INTEREST = "security_type.profits_interest"
 SECURITY_TYPES = frozenset(
     f"security_type.{kind}"
     for kind in (
@@ -201,6 +202,13 @@ TERMS = (
     "counterShares",
     "splitFrom",
     "splitTo",
+    "seniorityRank",
+    "participation",
+    "participationCapMultiple",
+    "participationCapBasis",
+    "exercisePrice",
+    "participationThreshold",
+    "saleRepaymentMultiple",
 )
 
 TERM_MISSING = "term_missing"
@@ -208,6 +216,7 @@ NOT_MODELED = "instrument_not_modeled"
 MINIMUM_AFTER_CASH = "minimum_after_cash"
 STACK_INCOMPLETE = "stack_incomplete"
 NO_VEHICLE_SHARE = "no_vehicle_share"
+RIGHT_NOT_MODELED = "right_not_modeled"
 NO_RESIDUAL_HOLDER = "no_residual_holder"
 NO_SHARES_HELD = "no_shares_held"
 NO_COST = "no_cost"
@@ -1478,6 +1487,17 @@ def _on_record(classes: dict[str, Row], *names: str | None) -> None:
             raise SecuritiesError("a record names a class that is not on record")
 
 
+def _stack_on_record(inp: Row, classes: dict[str, Row]) -> None:
+    """Every class a table, an event, a movement or a version of a stack names is on record."""
+    for table in inp["tables"]:
+        _on_record(classes, *(line["classId"] for line in table["lines"]))
+    for event in inp["events"]:
+        _on_record(classes, event.get("classId"), event.get("counterClassId"))
+    _on_record(classes, *(movement["classId"] for movement in inp["movements"]))
+    for cls in classes.values():
+        _on_record(classes, *(version["underlyingClassId"] for version in cls["versions"]))
+
+
 def split_findings(inp: Row) -> list[Row]:
     """Rule 15.5: a split of a class without the same split of an option, a warrant or a profits
     interest over it. The class a version names on the split's date is the one it is over."""
@@ -1529,13 +1549,7 @@ def ownership_on_date(inp: Row) -> Row:
     classes = _classes(inp["classes"])
     outstanding = shares_outstanding(inp)
     holdings = holdings_on_date(inp)
-    for table in inp["tables"]:
-        _on_record(classes, *(line["classId"] for line in table["lines"]))
-    for event in inp["events"]:
-        _on_record(classes, event.get("classId"), event.get("counterClassId"))
-    _on_record(classes, *(movement["classId"] for movement in inp["movements"]))
-    for cls in classes.values():
-        _on_record(classes, *(version["underlyingClassId"] for version in cls["versions"]))
+    _stack_on_record(inp, classes)
     held = {row["classId"]: row["held"] for row in holdings["classes"]}
 
     def events_of(class_id: str) -> list[Row]:
@@ -1732,6 +1746,604 @@ def _per_unit(
     return (1 + accrual["accrued"]) / price, set(), [], False
 
 
+# ---- 15.7 The waterfall at one company value ----
+
+CLAIM = "claim"
+RESIDUAL = "residual"
+THRESHOLD = "threshold"
+NO_PARTICIPATION = "participation.none"
+FULL_PARTICIPATION = "participation.full"
+CAPPED_PARTICIPATION = "participation.capped"
+_PARTICIPATION = (NO_PARTICIPATION, FULL_PARTICIPATION, CAPPED_PARTICIPATION)
+CAP_ON_TOTAL = "cap_basis.total"
+CAP_ON_PARTICIPATION = "cap_basis.participation_only"
+_CAP_BASES = (CAP_ON_TOTAL, CAP_ON_PARTICIPATION)
+
+# One who shares the residual: a weight, the price it starts at and the price it stops at.
+_Part = tuple[Fraction, Fraction, Fraction | None]
+
+
+@dataclass
+class _Layer:
+    """One class of a stack as the allocation reads it: its units and its amounts per unit."""
+
+    class_id: str
+    security_type: str | None
+    role: str
+    units: Fraction
+    ours: Fraction | None
+    rank: int | None = None
+    claim: Fraction = ZERO
+    participation: str = NO_PARTICIPATION
+    # What a capped class may take beyond its claim; nothing for a class with no cap.
+    headroom: Fraction | None = None
+    ratio: Fraction | None = None
+    convertible: bool = False
+    kept: Fraction = ZERO
+    strike: Fraction = ZERO
+
+    @property
+    def always_converted(self) -> bool:
+        """Converted at every value: what it keeps when converted is more than its whole claim."""
+        return self.convertible and self.kept > self.claim
+
+    @property
+    def threshold(self) -> Fraction | None:
+        """The price above which the class converts; nothing for a class that never converts
+        (it does not convert, or it shares in full and gives up a claim to do it) and for one
+        converted at every value."""
+        if not self.convertible or self.always_converted or self.ratio is None:
+            return None
+        if self.participation == FULL_PARTICIPATION:
+            return None
+        return (self.claim + (self.headroom or ZERO) - self.kept) / self.ratio
+
+    @property
+    def stops_at(self) -> Fraction | None:
+        """The price at which a capped class stops sharing while it is not converted."""
+        if self.headroom is None or self.ratio is None:
+            return None
+        return self.headroom / self.ratio
+
+
+def _rank(raw: object) -> int | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, int) or isinstance(raw, bool) or raw < 1:
+        raise SecuritiesError("a rank is a whole number from 1")
+    return raw
+
+
+def _layer(raw: Row) -> _Layer:
+    """A class of a prepared stack; what a role needs is stated, and no figure is below zero."""
+    role = _code(raw["role"], (CLAIM, RESIDUAL, THRESHOLD), "the roles of a waterfall")
+    units = _amount(raw["units"], "units outstanding")
+    if role is None or units is None:
+        raise SecuritiesError("a class of a waterfall states its role and its units")
+    layer = _Layer(raw["classId"], raw["securityType"], role, units, _signed(raw["ours"]))
+    if role == RESIDUAL:
+        return layer
+    if role == THRESHOLD:
+        strike = _amount(raw["strike"], "a threshold")
+        if strike is None:
+            raise SecuritiesError("a class that takes what is above a threshold states it")
+        layer.strike = strike
+        return layer
+    rank = _rank(raw["rank"])
+    claim = _amount(raw["claim"], "a claim")
+    participation = _code(raw["participation"], _PARTICIPATION, "participation")
+    convertible = raw["convertible"]
+    if rank is None or claim is None or participation is None or not isinstance(convertible, bool):
+        raise SecuritiesError(
+            "a claim states its rank, its amount, its participation and whether it converts"
+        )
+    ratio = _divisor(raw["ratio"], "a ratio")
+    if ratio is None and (convertible or participation != NO_PARTICIPATION):
+        raise SecuritiesError("a class that converts or participates states its ratio")
+    if participation == CAPPED_PARTICIPATION:
+        cap = _amount(raw["cap"], "a cap")
+        basis = _code(raw["capBasis"], _CAP_BASES, "cap_basis")
+        if cap is None or basis is None:
+            raise SecuritiesError("a capped class states its cap and what the cap is on")
+        layer.headroom = max(cap - claim, ZERO) if basis == CAP_ON_TOTAL else cap
+    layer.rank, layer.claim, layer.participation = rank, claim, participation
+    layer.ratio, layer.convertible = ratio, convertible
+    layer.kept = _amount(raw["kept"], "an amount kept on conversion") or ZERO
+    return layer
+
+
+def _claims_paid(
+    value: Fraction, layers: list[_Layer], converted: set[str]
+) -> tuple[list[Fraction], Fraction]:
+    """Step 1 of an allocation: what each class is paid on its claim, rank by rank, and the
+    residual. A converted class claims only what it keeps; a rank that cannot be paid in full is
+    paid in proportion to the amounts claimed."""
+    claims = [
+        ZERO
+        if layer.role != CLAIM
+        else layer.units * (layer.kept if layer.class_id in converted else layer.claim)
+        for layer in layers
+    ]
+    paid = [ZERO] * len(layers)
+    left = value
+    for rank in sorted({layer.rank or 0 for layer in layers if layer.role == CLAIM}):
+        members = [
+            n for n, layer in enumerate(layers) if layer.role == CLAIM and layer.rank == rank
+        ]
+        total = sum((claims[n] for n in members), ZERO)
+        if total <= left:
+            for n in members:
+                paid[n] = claims[n]
+            left -= total
+        else:
+            for n in members:
+                paid[n] = claims[n] * left / total
+            left = ZERO
+    return paid, left
+
+
+def _parts(layers: list[_Layer], converted: set[str]) -> list[_Part | None]:
+    """Step 2's participants, class by class: nothing for a class that takes its claim alone."""
+    parts: list[_Part | None] = []
+    for layer in layers:
+        if layer.role == RESIDUAL:
+            parts.append((layer.units, ZERO, None))
+        elif layer.role == THRESHOLD:
+            parts.append((layer.units, layer.strike, None))
+        elif layer.ratio is None or (
+            layer.class_id not in converted and layer.participation == NO_PARTICIPATION
+        ):
+            parts.append(None)
+        elif layer.class_id in converted or layer.participation == FULL_PARTICIPATION:
+            parts.append((layer.units * layer.ratio, ZERO, None))
+        else:
+            parts.append((layer.units * layer.ratio, ZERO, layer.stops_at))
+    return parts
+
+
+def _share(part: _Part | None, price: Fraction) -> Fraction:
+    """What one participant takes at a price: its weight on the price above where it starts,
+    up to where it stops."""
+    if part is None:
+        return ZERO
+    weight, start, stop = part
+    reach = price if stop is None else min(price, stop)
+    return weight * max(reach - start, ZERO)
+
+
+def _price(parts: list[_Part | None], residual: Fraction) -> Fraction:
+    """The price per common share at which the participants take the residual: walk the
+    segments between the kinks up from zero and solve on the first one whose end reaches it."""
+    if residual == 0:
+        return ZERO
+    sharing = [part for part in parts if part is not None]
+    kinks = sorted(
+        {start for _, start, _ in sharing if start > 0}
+        | {stop for _, _, stop in sharing if stop is not None and stop > 0}
+    )
+    taken = low = ZERO
+    for kink in kinks:
+        slope = sum(
+            (
+                weight
+                for weight, start, stop in sharing
+                if start <= low and (stop is None or stop > low)
+            ),
+            ZERO,
+        )
+        reach = taken + slope * (kink - low)
+        if reach >= residual:
+            return low + (residual - taken) / slope
+        taken, low = reach, kink
+    # Past the last kink every participant without a cap shares, the common shares among them.
+    slope = sum((weight for weight, _, stop in sharing if stop is None), ZERO)
+    return low + (residual - taken) / slope
+
+
+def _allocated(
+    value: Fraction, layers: list[_Layer], converted: set[str]
+) -> tuple[Fraction, Fraction, list[Fraction], list[Fraction]]:
+    """An allocation for a set of converted classes: the price, the residual, and what each
+    class is paid on its claim and takes of the residual."""
+    paid, residual = _claims_paid(value, layers, converted)
+    parts = _parts(layers, converted)
+    price = _price(parts, residual)
+    return price, residual, paid, [_share(part, price) for part in parts]
+
+
+_NO_ALLOCATION: Row = {
+    "price": None,
+    "residual": None,
+    "converted": [],
+    "classes": [],
+    "ourPayout": None,
+    "oursReason": None,
+}
+
+
+def allocate_waterfall(inp: Row) -> Row:
+    """Rule 15.7 on a prepared stack: who converts at a company value, the price per common
+    share, and what each class and our holding are paid."""
+    value = _amount(inp["value"], "a company value")
+    if value is None:
+        raise SecuritiesError("a waterfall states the company value")
+    layers: list[_Layer] = []
+    seen: set[str] = set()
+    for raw in inp["classes"]:
+        if raw["classId"] in seen:
+            raise SecuritiesError("a class is in a waterfall once")
+        seen.add(raw["classId"])
+        layer = _layer(raw)
+        # A class with no units outstanding is left out.
+        if layer.units > 0:
+            layers.append(layer)
+    if not any(layer.role == RESIDUAL for layer in layers):
+        return {**_NO_ALLOCATION, "reason": NO_RESIDUAL_HOLDER}
+
+    always = sorted(
+        (layer for layer in layers if layer.always_converted),
+        key=lambda layer: (layer.rank or 0, layer.class_id),
+    )
+    converted = [layer.class_id for layer in always]
+    candidates = sorted(
+        (threshold, layer.rank or 0, layer.class_id)
+        for layer in layers
+        if (threshold := layer.threshold) is not None
+    )
+    for threshold, _, class_id in candidates:
+        # A class exactly at its threshold does not convert, and no later one does.
+        if _allocated(value, layers, set(converted))[0] <= threshold:
+            break
+        converted.append(class_id)
+    price, residual, paid, shared = _allocated(value, layers, set(converted))
+
+    rows: list[Row] = []
+    ours_total: Fraction | None = ZERO
+    for layer, claim_paid, share in zip(layers, paid, shared, strict=True):
+        payout = claim_paid + share
+        ours = None if layer.ours is None else payout * layer.ours / layer.units
+        ours_total = None if ours is None or ours_total is None else ours_total + ours
+        is_claim = layer.role == CLAIM
+        rows.append(
+            {
+                "classId": layer.class_id,
+                "securityType": layer.security_type,
+                "role": layer.role,
+                "units": layer.units,
+                "rank": layer.rank,
+                "claim": layer.claim if is_claim else None,
+                "ratio": layer.ratio,
+                "strike": layer.strike if layer.role == THRESHOLD else None,
+                "convertsAbove": layer.threshold,
+                "sharesUpTo": layer.stops_at,
+                "converted": layer.class_id in converted,
+                "claimPaid": claim_paid,
+                "shared": share,
+                "payout": payout,
+                "perUnit": payout / layer.units,
+                "ours": layer.ours,
+                "ourPayout": ours,
+            }
+        )
+    return {
+        "price": price,
+        "residual": residual,
+        "converted": converted,
+        "classes": rows,
+        "ourPayout": ours_total,
+        "oursReason": NO_VEHICLE_SHARE if ours_total is None else None,
+        "reason": None,
+    }
+
+
+@dataclass
+class _Gaps:
+    """What keeps a stack from a waterfall: the terms records lack and the classes no rule
+    models."""
+
+    lacks: dict[tuple[str, str], set[str]] = field(default_factory=dict)
+    not_modeled: set[str] = field(default_factory=set)
+
+    def lack(self, class_id: str, *terms: str) -> None:
+        if terms:
+            self.lacks.setdefault(("class", class_id), set()).update(terms)
+
+    def merge(self, lacking: list[Row]) -> None:
+        for found in lacking:
+            self.lacks.setdefault((found["record"], found["key"]), set()).update(found["terms"])
+
+
+def _strike(
+    cls: Row,
+    classes: dict[str, Row],
+    events_of: Callable[[str], list[Row]],
+    as_of: str,
+    gaps: _Gaps,
+) -> Fraction | None:
+    """What an option, a warrant or a profits interest takes the price above: its exercise
+    price, or for a profits interest its threshold less what the class it shares with was paid
+    a unit after the profits interest was first issued, never below zero."""
+    class_id = cls["id"]
+    versions = _in_effect(cls["versions"], as_of)
+    if not versions:
+        gaps.lack(class_id, "terms")
+        return None
+    restated = restated_for_splits(
+        {
+            "asOf": as_of,
+            "versions": cls["versions"],
+            "events": events_of(class_id),
+            "underlyingEvents": [],
+        }
+    )
+    if restated["versions"] is None:
+        gaps.merge(restated["missing"])
+        return None
+    current = _in_effect(restated["versions"], as_of)[-1]
+    profits = cls["securityType"] == PROFITS_INTEREST
+    term = "participationThreshold" if profits else "exercisePrice"
+    stated = _amount(current[term], "a threshold")
+    target = current["underlyingClassId"]
+    if stated is None:
+        gaps.lack(class_id, term)
+    if target is None:
+        gaps.lack(class_id, "underlyingClassId")
+        return None
+    if classes[target]["securityType"] != COMMON:
+        gaps.not_modeled.add(class_id)
+        return None
+    if stated is None or not profits:
+        return stated
+    theirs = restated_for_splits(
+        {"asOf": as_of, "versions": [], "events": events_of(target), "underlyingEvents": []}
+    )
+    if theirs["events"] is None:
+        gaps.merge(theirs["missing"])
+        return None
+    paid = [event for event in _read(theirs["events"], as_of) if event["eventKind"] == PAID]
+    if not paid:
+        return stated
+    issued = [
+        event["eventDate"]
+        for event in _read(events_of(class_id), as_of)
+        if event["eventKind"] in (ISSUANCE, GRANT)
+    ]
+    if not issued:
+        gaps.lack(class_id, "firstIssue")
+        return None
+    distributed: Fraction | None = ZERO
+    for event in paid:
+        if event["eventDate"] <= min(issued):
+            continue
+        amount = _amount(event.get("dividendPerShare"), "a dividend per share")
+        if amount is None:
+            gaps.merge([{"record": "event", "key": event["key"], "terms": ["dividendPerShare"]}])
+            distributed = None
+        elif distributed is not None:
+            distributed += amount
+    return None if distributed is None else max(stated - distributed, ZERO)
+
+
+def _claim(
+    cls: Row,
+    classes: dict[str, Row],
+    events_of: Callable[[str], list[Row]],
+    as_of: str,
+    gaps: _Gaps,
+    row: Row,
+) -> None:
+    """A loan note, a preferred class, a convertible note or a SAFE as the allocation reads it:
+    its rank, its claim a unit, how it participates and what it converts into."""
+    class_id, kind = cls["id"], cls["securityType"]
+    versions = _in_effect(cls["versions"], as_of)
+    if not versions:
+        gaps.lack(class_id, "terms")
+        return
+    target = versions[-1]["underlyingClassId"]
+    restated = restated_for_splits(
+        {
+            "asOf": as_of,
+            "versions": cls["versions"],
+            "events": events_of(class_id),
+            "underlyingEvents": [] if target is None else events_of(target),
+        }
+    )
+    if restated["versions"] is None:
+        gaps.merge(restated["missing"])
+        return
+    current = _in_effect(restated["versions"], as_of)[-1]
+    row["rank"] = _rank(current["seniorityRank"])
+    if row["rank"] is None:
+        gaps.lack(class_id, "seniorityRank")
+    participation = _code(current["participation"], _PARTICIPATION, "participation")
+    convertible = current["convertible"]
+    stated_terms = {"asOf": as_of, "events": restated["events"]}
+
+    def converts() -> None:
+        ratio, terms, lacking_events, unmodeled = _per_unit(cls, classes, events_of, as_of)
+        gaps.lack(class_id, *terms)
+        gaps.merge(lacking_events)
+        if unmodeled or ratio == 0:
+            # A unit that converts into nothing is no conversion a rule models.
+            gaps.not_modeled.add(class_id)
+        elif ratio is not None:
+            row["ratio"], row["convertible"] = ratio, True
+
+    if kind != PREFERRED:
+        multiple = _divisor(current["saleRepaymentMultiple"], "a sale repayment multiple")
+        if multiple is None:
+            gaps.lack(class_id, "saleRepaymentMultiple")
+        # A note and a SAFE are counted in units of face amount: the base of the accrual is 1.
+        accrual = security_accrual(
+            {**stated_terms, "versions": [{**v, "base": "1"} for v in restated["versions"]]}
+        )
+        gaps.lack(class_id, *accrual["missing"])
+        if accrual["reason"] == NOT_MODELED or participation not in (None, NO_PARTICIPATION):
+            gaps.not_modeled.add(class_id)
+        elif accrual["reason"] is None and multiple is not None:
+            row["claim"] = (1 + accrual["accrued"]) * multiple
+        row["participation"] = NO_PARTICIPATION
+        if kind != LOAN_NOTE:
+            if convertible is None:
+                gaps.lack(class_id, "convertible")
+            elif convertible:
+                converts()
+        return
+
+    preference = security_preference({**stated_terms, "versions": restated["versions"]})
+    if preference["reason"] == TERM_MISSING:
+        gaps.lack(class_id, *preference["missing"])
+    elif preference["reason"] is not None:
+        # An accrual no rule models, or a minimum return after cash was paid.
+        gaps.not_modeled.add(class_id)
+    row["claim"] = preference["value"]
+    row["participation"] = participation
+    if participation is None:
+        gaps.lack(class_id, "participation")
+    elif participation == CAPPED_PARTICIPATION:
+        multiple = _divisor(current["participationCapMultiple"], "a cap multiple")
+        basis = _code(current["participationCapBasis"], _CAP_BASES, "cap_basis")
+        issue_price = _amount(current["originalIssuePrice"], "an issue price")
+        for term, there in (
+            ("participationCapMultiple", multiple),
+            ("participationCapBasis", basis),
+            ("originalIssuePrice", issue_price),
+        ):
+            if there is None:
+                gaps.lack(class_id, term)
+        if multiple is not None and issue_price is not None:
+            row["capBasis"], row["cap"] = basis, multiple * issue_price
+            if basis == CAP_ON_TOTAL and preference["value"] is not None:
+                # A cap on the total counts the dividends the preference counts.
+                row["cap"] += preference["accruedCounted"] + preference["declaredUnpaid"]
+    if convertible is None:
+        gaps.lack(class_id, "convertible")
+    elif convertible:
+        converts()
+        if current["accruedOnConversion"] == PAID_ON_CONVERSION:
+            accrual = preference["accrual"]
+            gaps.lack(class_id, *accrual["missing"])
+            if accrual["reason"] == NOT_MODELED:
+                gaps.not_modeled.add(class_id)
+            elif accrual["reason"] is None:
+                row["kept"] = accrual["accrued"]
+    elif participation in (FULL_PARTICIPATION, CAPPED_PARTICIPATION):
+        # A class that shares without converting shares at the ratio its documents state.
+        ratio = _divisor(current["conversionRatioStated"], "a stated conversion ratio")
+        if ratio is None:
+            gaps.lack(class_id, "conversionRatioStated")
+        if target is None:
+            gaps.lack(class_id, "underlyingClassId")
+        elif classes[target]["securityType"] != COMMON:
+            gaps.not_modeled.add(class_id)
+        else:
+            row["ratio"] = ratio
+
+
+def waterfall_stack(inp: Row) -> Row:
+    """Rule 15.7's stack on a date: every class with units outstanding as the allocation reads
+    it, with our units, or the first reason the stack gives no waterfall."""
+    as_of = inp["asOf"]
+    classes = _classes(inp["classes"])
+    outstanding = shares_outstanding(inp)
+    holdings = holdings_on_date(inp)
+    _stack_on_record(inp, classes)
+    held = {row["classId"]: row["held"] for row in holdings["classes"]}
+
+    def events_of(class_id: str) -> list[Row]:
+        return [event for event in inp["events"] if event.get("classId") == class_id]
+
+    gaps = _Gaps()
+    gaps.merge(outstanding["missing"])
+    rights: set[str] = set()
+    rows: list[Row] = []
+    for line in outstanding["classes"]:
+        class_id, count = line["classId"], line["outstanding"]
+        if half_up(count, _COUNT_PLACES) <= 0:
+            # A class with no units outstanding is left out, and its terms are not needed.
+            continue
+        cls = classes[class_id]
+        kind = cls["securityType"]
+        row: Row = {
+            "classId": class_id,
+            "securityType": kind,
+            "role": CLAIM,
+            "units": count,
+            "ours": held.get(class_id, ZERO),
+            "rank": None,
+            "claim": None,
+            "participation": None,
+            "capBasis": None,
+            "cap": None,
+            "ratio": None,
+            "convertible": False,
+            "kept": None,
+            "strike": None,
+        }
+        versions = _in_effect(cls["versions"], as_of)
+        for right in (versions[-1]["rights"] if versions else None) or []:
+            if not isinstance(right["affectsWaterfall"], bool):
+                raise SecuritiesError("a right states whether it changes the waterfall")
+            if right["affectsWaterfall"]:
+                rights.add(class_id)
+        if kind == COMMON:
+            row["role"] = RESIDUAL
+        elif kind == OTHER:
+            gaps.not_modeled.add(class_id)
+        elif kind in _UNITS_OVER_A_CLASS:
+            row["role"] = THRESHOLD
+            row["strike"] = _strike(cls, classes, events_of, as_of, gaps)
+        else:
+            _claim(cls, classes, events_of, as_of, gaps, row)
+        rows.append(row)
+
+    incomplete = (
+        outstanding["reason"] == STACK_INCOMPLETE
+        or outstanding["complete"] is False
+        or any(finding["code"] == "class_below_zero" for finding in outstanding["findings"])
+    )
+    reason: str | None = None
+    if incomplete:
+        reason = STACK_INCOMPLETE
+    elif gaps.lacks:
+        reason = TERM_MISSING
+    elif gaps.not_modeled:
+        reason = NOT_MODELED
+    elif rights:
+        reason = RIGHT_NOT_MODELED
+    elif not any(row["role"] == RESIDUAL for row in rows):
+        reason = NO_RESIDUAL_HOLDER
+    return {
+        "tableDate": outstanding["tableDate"],
+        "classes": rows if reason is None else [],
+        "reason": reason,
+        "missing": _lacks(gaps.lacks),
+        "notModeled": sorted(gaps.not_modeled),
+        "rightsNotModeled": sorted(rights),
+        "findings": [*outstanding["findings"], *holding_findings(holdings, outstanding)],
+    }
+
+
+def waterfall_on_date(inp: Row) -> Row:
+    """Rule 15.7 for a company as the record holds it: the stack on a date, allocated at one
+    company value. A stack that gives no waterfall gives no part of one."""
+    value = _amount(inp["value"], "a company value")
+    if value is None:
+        raise SecuritiesError("a waterfall states the company value")
+    stack = waterfall_stack(inp)
+    beside = {key: stack[key] for key in ("missing", "notModeled", "rightsNotModeled", "findings")}
+    if stack["reason"] is not None:
+        return {
+            "tableDate": stack["tableDate"],
+            "value": value,
+            **_NO_ALLOCATION,
+            "reason": stack["reason"],
+            **beside,
+        }
+    allocation = allocate_waterfall({"value": value, "classes": stack["classes"]})
+    return {"tableDate": stack["tableDate"], "value": value, **allocation, **beside}
+
+
 # ---- 15.10 Cost per share and value to cost ----
 
 
@@ -1834,6 +2446,21 @@ CONVERSION_KEYS = (
 )
 
 OWNERSHIP_KEYS = (*CONVERSION_KEYS, "convertible", "underlyingClassId", "saleConversionPrice")
+WATERFALL_KEYS = (
+    *OWNERSHIP_KEYS,
+    "preferenceMultiple",
+    "accruedInPreference",
+    "minimumMultiple",
+    "minimumReturnRate",
+    "seniorityRank",
+    "participation",
+    "participationCapMultiple",
+    "participationCapBasis",
+    "exercisePrice",
+    "participationThreshold",
+    "saleRepaymentMultiple",
+    "rights",
+)
 
 
 def recorded(version: Row, keys: tuple[str, ...]) -> Row:
@@ -1971,3 +2598,14 @@ def cost_case(case: Row) -> Row:
     """A case of rule 15.10: our movements of one class on a date."""
     answer: Row = as_it_travels(cost_per_share(case))
     return answer
+
+
+def waterfall_case(case: Row) -> Any:
+    """A case of rule 15.7: a prepared stack at a company value (rule "allocation"), or a
+    company's records on a date at each of the values the case states."""
+    if case["rule"] == "allocation":
+        return as_it_travels(allocate_waterfall(case))
+    if case["rule"] != "waterfall":
+        raise ValueError(f"a case of rule 15.7 names an unknown rule: {case['rule']}")
+    stack = _stack(case, WATERFALL_KEYS)
+    return [as_it_travels(waterfall_on_date({**stack, "value": value})) for value in case["values"]]

@@ -681,6 +681,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "conversion_and_anti_dilution": _securities(securities.conversion_case),
     "shares_on_a_date": _securities(securities.shares_case),
     "ownership": _securities(securities.ownership_case),
+    "waterfall": _securities(securities.waterfall_case),
     "cost_per_share": _securities(securities.cost_case),
     "plan_tracking": _plan_tracking,
     "underwriting_comparison": _underwriting,

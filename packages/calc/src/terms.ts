@@ -434,6 +434,25 @@ export const MOVEMENT_KINDS = [
 ] as const;
 export type MovementKind = (typeof MOVEMENT_KINDS)[number];
 
+/** Whether a class shares in what is left after the claims are paid, beside taking its own. */
+export const PARTICIPATION_CODES = [
+  'participation.none',
+  'participation.full',
+  'participation.capped',
+] as const;
+export type Participation = (typeof PARTICIPATION_CODES)[number];
+
+/** What a cap on a participating class limits: all it receives, or its participation alone. */
+export const CAP_BASES = ['cap_basis.total', 'cap_basis.participation_only'] as const;
+export type CapBasis = (typeof CAP_BASES)[number];
+
+/**
+ * What a class is in a waterfall (15.7): a claim paid by rank, the residual shared a unit a share,
+ * or units that take what the price per common share is above a threshold.
+ */
+export const WATERFALL_ROLES = ['claim', 'residual', 'threshold'] as const;
+export type WaterfallRole = (typeof WATERFALL_ROLES)[number];
+
 /** Whether we hold a class ourselves or through a vehicle we own a share of. */
 export const HELD_VIA = ['held_via.direct', 'held_via.vehicle'] as const;
 export type HeldVia = (typeof HELD_VIA)[number];
@@ -496,6 +515,13 @@ export const SECURITIES_TERMS = [
   'counterShares',
   'splitFrom',
   'splitTo',
+  'seniorityRank',
+  'participation',
+  'participationCapMultiple',
+  'participationCapBasis',
+  'exercisePrice',
+  'participationThreshold',
+  'saleRepaymentMultiple',
 ] as const;
 export type SecuritiesTerm = (typeof SECURITIES_TERMS)[number];
 
@@ -531,6 +557,19 @@ export const OWNERSHIP_REASONS = [
   'no_vehicle_share',
 ] as const;
 export type OwnershipReason = (typeof OWNERSHIP_REASONS)[number];
+/**
+ * Why a stack gives no waterfall (15.7), in the order the rule decides; the payoff curve and the
+ * scenarios (15.8, 15.9) give the same reasons. Our holding alone can lack a figure beside a
+ * waterfall that is there: `no_vehicle_share`.
+ */
+export const WATERFALL_REASONS = [
+  'stack_incomplete',
+  'term_missing',
+  'instrument_not_modeled',
+  'right_not_modeled',
+  'no_residual_holder',
+] as const;
+export type WaterfallReason = (typeof WATERFALL_REASONS)[number];
 export const COST_REASONS = ['no_vehicle_share', 'no_shares_held'] as const;
 export type CostReason = (typeof COST_REASONS)[number];
 export const VALUE_TO_COST_REASONS = [...COST_REASONS, 'no_cost'] as const;

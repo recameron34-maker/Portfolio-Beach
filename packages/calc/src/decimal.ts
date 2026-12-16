@@ -94,6 +94,13 @@ const Wide = DecimalBase.clone({ precision: 120, rounding: DecimalBase.ROUND_HAL
 /** An exact figure in the wide arithmetic. */
 export const wide = (value: DecimalInput): Decimal => new Wide(D(value));
 
+/**
+ * A figure worked in the wide arithmetic, brought back to the 34 significant digits every answer
+ * of the library holds: the last digits of a long chain of divisions are dropped once, here.
+ */
+export const narrow = (value: Decimal): Decimal =>
+  new Decimal(value.toSignificantDigits(34, DecimalBase.ROUND_HALF_UP));
+
 /** Rounded half up to the cent; what rounds to nothing is zero, never a negative zero. */
 export function toCents(value: Decimal): Decimal {
   const rounded = new Decimal(value.toDecimalPlaces(2, DecimalBase.ROUND_HALF_UP).toFixed());

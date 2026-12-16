@@ -1,15 +1,5 @@
 import type { DecimalInput } from './decimal.js';
-import {
-  CalcError,
-  D,
-  Decimal,
-  ONE,
-  ZERO,
-  heldAsItTravels,
-  toCents,
-  travels,
-  wide,
-} from './decimal.js';
+import { D, Decimal, ONE, ZERO, heldAsItTravels, toCents, travels, wide } from './decimal.js';
 import type { IsoDate } from './dates.js';
 import { addMonths, daysBetween, daysInMonth, formatIso, parseIso } from './dates.js';
 import type { PaymentFrequency } from './credit.js';
@@ -22,7 +12,6 @@ import type {
   ConversionReason,
   CostReason,
   DayCount,
-  LackingRecord,
   OwnershipReason,
   PikShareReason,
   PreferenceReason,
@@ -31,6 +20,24 @@ import type {
   SharesReason,
   ValueToCostReason,
 } from './terms.js';
+import type { RecordLacking, SecurityClassRecord } from './securities-record.js';
+import {
+  Lacks,
+  amount,
+  byText,
+  classesOf,
+  code,
+  counted,
+  day,
+  divisor,
+  figure,
+  inEffect,
+  listed,
+  namedOnRecord,
+  places,
+  refuse,
+  signed,
+} from './securities-record.js';
 import {
   ACCRUED_ON_CONVERSION,
   ANTI_DILUTION_TYPES,
@@ -43,13 +50,9 @@ import {
   DIVIDEND_FORMS,
   FRACTIONAL_RULES,
   HELD_VIA,
-  LACKING_RECORDS,
   MOVEMENT_KINDS,
   PREFERENCE_BASES,
   RESIDUAL_SECURITY_TYPE,
-  SECURITIES_TERMS,
-  SECURITY_TYPES,
-  SHARE_COUNT_PLACES,
 } from './terms.js';
 
 /*
@@ -64,6 +67,8 @@ import {
  * the place its class states; a count is set against zero, another count or a tolerance at the
  * eight places a count is recorded with.
  */
+
+export type { RecordLacking, SecurityClassRecord } from './securities-record.js';
 
 const SIMPLE = 'compounding.none';
 const CASH = 'dividend_form.cash';
@@ -206,52 +211,6 @@ export interface PreferenceResult {
   accrual: AccrualResult;
 }
 
-function refuse(message: string): never {
-  throw new CalcError(message, 'invalid_securities_input');
-}
-
-function listed(missing: ReadonlySet<SecuritiesTerm>): SecuritiesTerm[] {
-  return SECURITIES_TERMS.filter((term) => missing.has(term));
-}
-
-/** A figure of the record, never below zero. */
-function figure(raw: DecimalInput, what: string): Decimal {
-  const value = D(raw);
-  if (value.lt(ZERO)) refuse(`${what} cannot be below zero`);
-  return value;
-}
-
-/** A figure the record may not hold: nothing stays nothing. */
-function amount(raw: DecimalInput | null | undefined, what: string): Decimal | null {
-  return raw === null || raw === undefined ? null : figure(raw, what);
-}
-
-/** A price a rule divides by: above zero. */
-function divisor(raw: DecimalInput | null | undefined, what: string): Decimal | null {
-  const value = amount(raw, what);
-  if (value?.isZero() === true) refuse(`${what} must be above zero`);
-  return value;
-}
-
-function code<T extends string>(raw: string | null, among: readonly T[], what: string): T | null {
-  if (raw === null) return null;
-  const found = among.find((known) => known === raw);
-  return found ?? refuse(`not a code of ${what}: ${raw}`);
-}
-
-function places(raw: number | null, most: number, what: string): number | null {
-  if (raw === null) return null;
-  if (!Number.isInteger(raw) || raw < 0 || raw > most) {
-    refuse(`${what} must be a whole number from 0 to ${String(most)}`);
-  }
-  return raw;
-}
-
-function day(raw: IsoDate | null): IsoDate | null {
-  if (raw !== null) parseIso(raw);
-  return raw;
-}
-
 /** An answer with every figure as the decimal string it travels as; everything else as it is. */
 export type AsItTravels<T> = T extends Decimal
   ? string
@@ -361,20 +320,6 @@ function dividendTerms(raw: DividendTerms, base: Decimal | null, baseTerm: Secur
     start: day(raw.accrualStartDate),
     first: day(raw.firstCompoundingDate),
   };
-}
-
-/** The versions of a class in effect on a date, earliest first; one version a date. */
-function inEffect<T extends { effectiveFrom: IsoDate }>(
-  versions: readonly T[],
-  asOf: IsoDate,
-): T[] {
-  parseIso(asOf);
-  const dates = versions.map((version) => day(version.effectiveFrom));
-  if (new Set(dates).size !== dates.length) refuse('two versions take effect on one date');
-  // ISO dates of the calendar sort as text.
-  return versions
-    .filter((version) => version.effectiveFrom <= asOf)
-    .sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? -1 : 1));
 }
 
 /** The factors of a split, from and to; both or neither. */
@@ -967,8 +912,11 @@ export function conversionRatio(input: ConversionInput): ConversionResult {
       }
     }
   }
-  // Common shares per share: as the documents state it, or the numerator over the price.
-  const ratio = stated ?? (price === null || numerator === null ? null : numerator.div(price));
+  // Common shares per share: as the documents state it, or the numerator over the price. The
+  // quotient is taken in the wide arithmetic: a ratio such as 4 / 3 times a count of shares is
+  // then the whole number it should be, and the waterfall (15.7) shares by it to the last place.
+  const ratio =
+    stated ?? (price === null || numerator === null ? null : wide(numerator).div(price));
   if (missing.size > 0) return none('term_missing', missing);
   if (input.targetSecurityType !== RESIDUAL_SECURITY_TYPE || notModeled) {
     return none('instrument_not_modeled', missing);
@@ -1100,13 +1048,6 @@ export function antiDilutionAdjustment(input: AntiDilutionInput): AntiDilutionRe
 
 // ---- 15.5 Shares outstanding and holdings on a date ----
 
-/** A record that lacks terms a rule needs: a table by its date, an event by its key, a class by its id. */
-export interface RecordLacking {
-  record: LackingRecord;
-  key: string;
-  terms: SecuritiesTerm[];
-}
-
 /** Something a record states that cannot be right; the answer is still given beside it. */
 export interface SecuritiesFinding {
   code: SecuritiesFindingCode;
@@ -1143,50 +1084,6 @@ export interface CapitalEvent extends SecurityEvent {
   /** The signed change to the class received. */
   counterShares?: DecimalInput | null;
 }
-
-/** What records lack, kept in one order: the table, then events, then classes, each by its key. */
-class Lacks {
-  private readonly found = new Map<
-    string,
-    { record: LackingRecord; key: string; terms: Set<SecuritiesTerm> }
-  >();
-
-  add(record: LackingRecord, key: string, ...terms: SecuritiesTerm[]): void {
-    const id = `${record}\u0000${key}`;
-    const row = this.found.get(id) ?? { record, key, terms: new Set<SecuritiesTerm>() };
-    for (const term of terms) row.terms.add(term);
-    this.found.set(id, row);
-  }
-
-  merge(rows: readonly RecordLacking[]): void {
-    for (const row of rows) this.add(row.record, row.key, ...row.terms);
-  }
-
-  get any(): boolean {
-    return this.found.size > 0;
-  }
-
-  list(): RecordLacking[] {
-    const order = (record: LackingRecord): number => LACKING_RECORDS.indexOf(record);
-    return [...this.found.values()]
-      .sort((a, b) =>
-        a.record !== b.record ? order(a.record) - order(b.record) : byText(a.key, b.key),
-      )
-      .map(({ record, key, terms }) => ({ record, key, terms: listed(terms) }));
-  }
-}
-
-/** Text in the order of its code units, which is the order both implementations sort ids in. */
-const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-/** A change the record states with its sign; nothing stays nothing. */
-function signed(raw: DecimalInput | null | undefined): Decimal | null {
-  return raw === null || raw === undefined ? null : D(raw);
-}
-
-/** A count at the eight places it is recorded with, to be set against zero or another count. */
-const counted = (count: Decimal): Decimal =>
-  count.toDecimalPlaces(SHARE_COUNT_PLACES, Decimal.ROUND_HALF_UP);
 
 const finding = (
   found: SecuritiesFindingCode,
@@ -1781,26 +1678,6 @@ export function restatedForSplits<V extends RestatableTerms, E extends SecurityE
   return { versions, events, missing: [] };
 }
 
-/** A class of a company's stack as the record holds it: its type and every Current version. */
-export interface SecurityClassRecord<V extends { effectiveFrom: IsoDate }> {
-  id: string;
-  securityType: string;
-  versions: readonly V[];
-}
-
-/** The classes of a stack by id; each of a type of its domain, once. */
-function classesOf<C extends SecurityClassRecord<{ effectiveFrom: IsoDate }>>(
-  raw: readonly C[],
-): Map<string, C> {
-  const classes = new Map<string, C>();
-  for (const cls of raw) {
-    code(cls.securityType, SECURITY_TYPES, 'security_type');
-    if (classes.has(cls.id)) refuse('a class is on record once');
-    classes.set(cls.id, cls);
-  }
-  return classes;
-}
-
 export interface SplitFindingsInput {
   classes: readonly SecurityClassRecord<{
     effectiveFrom: IsoDate;
@@ -1891,7 +1768,7 @@ export interface OwnershipResult {
 }
 
 /** Common shares per unit of a class, with what stops the count when nothing can be given. */
-interface PerUnit {
+export interface CommonSharesPerUnit {
   perUnit: Decimal | null;
   terms: readonly SecuritiesTerm[];
   events: readonly RecordLacking[];
@@ -1902,14 +1779,15 @@ interface PerUnit {
  * Common shares per unit of a preferred class, a convertible note or a SAFE on a date: zero for a
  * class that does not convert, rule 15.3 for a preferred class that does, and for a note or a SAFE
  * its unit of face amount and what it has accrued over its sale conversion price (rule 15.7).
+ * Rule 15.6 counts a stack with it and rule 15.7 converts a class at it: one ratio for both.
  */
-function perUnitOf(
+export function commonSharesPerUnit(
   cls: SecurityClassRecord<OwnershipTerms>,
   classes: ReadonlyMap<string, SecurityClassRecord<OwnershipTerms>>,
   eventsOf: (classId: string) => CapitalEvent[],
   asOf: IsoDate,
-): PerUnit {
-  const stopped = (terms: readonly SecuritiesTerm[], notModeled = false): PerUnit => ({
+): CommonSharesPerUnit {
+  const stopped = (terms: readonly SecuritiesTerm[], notModeled = false): CommonSharesPerUnit => ({
     perUnit: null,
     terms,
     events: [],
@@ -1963,7 +1841,8 @@ function perUnitOf(
     return stopped([], true);
   }
   return {
-    perUnit: ONE.plus(accrual.accrued).div(price),
+    // In the wide arithmetic, as rule 15.3's quotient is.
+    perUnit: wide(ONE.plus(accrual.accrued)).div(price),
     terms: [],
     events: [],
     notModeled: false,
@@ -1976,19 +1855,7 @@ export function ownershipOnDate(input: OwnershipInput): OwnershipResult {
   const classes = classesOf(input.classes);
   const outstanding = sharesOutstanding(input);
   const holdings = holdingsOnDate(input);
-  const onRecord = (...names: (string | null | undefined)[]): void => {
-    for (const name of names) {
-      if (name !== null && name !== undefined && !classes.has(name)) {
-        refuse('a record names a class that is not on record');
-      }
-    }
-  };
-  for (const table of input.tables) onRecord(...table.lines.map((line) => line.classId));
-  for (const event of input.events) onRecord(event.classId, event.counterClassId);
-  onRecord(...input.movements.map((movement) => movement.classId));
-  for (const cls of classes.values()) {
-    onRecord(...cls.versions.map((version) => version.underlyingClassId));
-  }
+  namedOnRecord(classes, input);
   const held = new Map(holdings.classes.map((row) => [row.classId, row.held]));
   const eventsOf = (classId: string): CapitalEvent[] =>
     input.events.filter((event) => event.classId === classId);
@@ -2035,7 +1902,7 @@ export function ownershipOnDate(input: OwnershipInput): OwnershipResult {
         dilutedNotModeled.add(classId);
       } else beyond = ONE;
     } else {
-      const unit = perUnitOf(cls, classes, eventsOf, asOf);
+      const unit = commonSharesPerUnit(cls, classes, eventsOf, asOf);
       converted = unit.perUnit;
       if (unit.terms.length > 0) lacks.add('class', classId, ...unit.terms);
       lacks.merge(unit.events);

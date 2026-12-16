@@ -7,6 +7,7 @@ import {
   FIT_MEASURES,
   accountChecks,
   allInCoupon,
+  allocateWaterfall,
   antiDilutionAdjustment,
   asConvertedShares,
   bandIndexOf,
@@ -80,6 +81,7 @@ import {
   valueCreationAttribution,
   valueCreationBridge,
   valueCreationRollup,
+  waterfallOnDate,
   weightedAverage,
   xirr,
   yieldToMaturity,
@@ -127,6 +129,9 @@ import type {
   UnderwritingCase,
   UnderwritingInputs,
   UnderwritingTolerances,
+  WaterfallAllocationInput,
+  WaterfallInput,
+  WaterfallTerms,
 } from './index.js';
 
 /**
@@ -230,6 +235,21 @@ const OWNERSHIP_KEYS = [
   'convertible',
   'underlyingClassId',
   'saleConversionPrice',
+] as const;
+const WATERFALL_KEYS = [
+  ...OWNERSHIP_KEYS,
+  'preferenceMultiple',
+  'accruedInPreference',
+  'minimumMultiple',
+  'minimumReturnRate',
+  'seniorityRank',
+  'participation',
+  'participationCapMultiple',
+  'participationCapBasis',
+  'exercisePrice',
+  'participationThreshold',
+  'saleRepaymentMultiple',
+  'rights',
 ] as const;
 
 /** A class as a file states it: its versions state the terms they record and no others. */
@@ -1256,6 +1276,43 @@ describe('golden fixtures', () => {
                   versions: cls.versions.map((v) => recorded<OwnershipTerms>(v, OWNERSHIP_KEYS)),
                 })),
               }),
+            );
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'waterfall': {
+          type Records = Record<string, Record<string, unknown>>;
+          const input = fx.input as {
+            records: Records;
+            cases: RecordCase[];
+            refused: RecordCase[];
+          };
+          const run = (stated: RecordCase): unknown => {
+            if (stated.rule === 'allocation') {
+              return figuresAsTheyTravel(
+                allocateWaterfall(stated as unknown as WaterfallAllocationInput),
+              );
+            }
+            const c = statedCase(stated, input.records) as unknown as Omit<
+              WaterfallInput,
+              'classes' | 'value'
+            > & { classes: StatedClass[]; values: WaterfallInput['value'][] };
+            // A version states its rights when it has any.
+            const classes = c.classes.map((cls) => ({
+              ...cls,
+              versions: cls.versions.map((v) => ({
+                ...recorded<WaterfallTerms>(v, WATERFALL_KEYS),
+                rights: (v.rights ?? []) as WaterfallTerms['rights'],
+              })),
+            }));
+            return c.values.map((value) =>
+              figuresAsTheyTravel(waterfallOnDate({ ...c, classes, value })),
             );
           };
           const expected = fx.expected.results as unknown[];
