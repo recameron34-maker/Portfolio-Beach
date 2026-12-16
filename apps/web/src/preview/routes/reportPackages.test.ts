@@ -2276,6 +2276,73 @@ describe('reporting packages in the preview: the file of an approval', () => {
     expect((await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`)).status).toBe(404);
     expect((await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`)).status).toBe(200);
   });
+
+  it('keeps a package inside the wall while its change log names an override on a walled position its lines no longer hold, as the API does (migration 0044)', async () => {
+    const { f, state } = session();
+    const draft = await started(f, WALL_MEMBER, clientC, period);
+    let made = await run(f, WALL_MEMBER, draft.id, { command: 'generate' });
+    // An override is set while the package is Draft or QA failed.
+    if (made.state === 'QAPassed')
+      made = await run(f, WALL_MEMBER, draft.id, { command: 'sendBack', reason: 'To set one' });
+    const line = contentOf(made).lines.find((l) => l.ref === WALLED);
+    if (line === undefined) throw new Error('the package holds the walled position');
+    const element = `realization:${WALLED}`;
+    const at = `${BASE}/${draft.id}/overrides/${element}`;
+    const set = await send(f, WALL_MEMBER, 'PUT', at, {
+      value: line.realization?.value === 'full' ? 'partial' : 'full',
+      reason: 'The sponsor signed the sale of the company',
+    });
+    expect(set.status).toBe(200);
+    const sim = state.reportPackages.get(draft.id);
+    if (sim === undefined) throw new Error('no package in the session');
+    expect(sim.changeLog.flatMap((e) => ('elementId' in e ? [e.elementId] : []))).toEqual([
+      element,
+    ]);
+
+    // A later generation that no longer holds the position: the content is the package as a
+    // reader outside the wall reads the book, which names the walled position nowhere. The
+    // preview has no route that records an exit, so the content is put in place here.
+    const outside = contentFromDataset(OUTSIDER, {
+      clientRef: clientC,
+      periodEnd: period,
+      label: 'preliminary',
+      basis: 'gross',
+    });
+    expect(JSON.stringify(outside)).not.toContain(WALLED);
+    sim.content = reportPackageContent.parse(outside);
+
+    // The change log still names the position, so the package stays inside its wall.
+    for (const who of [OUTSIDER, 'ops.one', 'audit.one']) {
+      const refused = await send(f, who, 'GET', `${BASE}/${draft.id}`);
+      expect(refused.status, who).toBe(404);
+      expect(problemOf(refused).detail).toBe('Reporting package not found');
+      expect(reportPackageList.parse((await send(f, who, 'GET', BASE)).json).items).toEqual([]);
+    }
+    expect((await command(f, OUTSIDER, draft.id, { command: 'regenerate' })).status).toBe(404);
+    expect(
+      (await send(f, OUTSIDER, 'DELETE', at, { reason: 'The buyer walked away' })).status,
+    ).toBe(404);
+    // A member of the wall reads it, with the override.
+    const read = detailOf(await send(f, WALL_MEMBER, 'GET', `${BASE}/${draft.id}`));
+    expect(read.overrides.map((o) => o.elementId)).toEqual([element]);
+    expect((await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`)).status).toBe(200);
+
+    // A withdrawal does not open it: its entry names the position too.
+    const withdrawn = await send(f, WALL_MEMBER, 'DELETE', at, { reason: 'The buyer walked away' });
+    expect(withdrawn.status).toBe(200);
+    expect((await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`)).status).toBe(404);
+
+    // It fails closed: an element that names no position on record hides the package from
+    // everyone who is not the system, a member of the wall included.
+    sim.changeLog = sim.changeLog.map((e) =>
+      'elementId' in e ? { ...e, elementId: 'realization:INV-9999' } : e,
+    );
+    expect((await send(f, WALL_MEMBER, 'GET', `${BASE}/${draft.id}`)).status).toBe(404);
+    // And with no override in the log, the lines alone decide: every reader of the client reads it.
+    sim.changeLog = sim.changeLog.filter((e) => !('elementId' in e));
+    for (const who of [OUTSIDER, 'ops.one', WALL_MEMBER])
+      expect((await send(f, who, 'GET', `${BASE}/${draft.id}`)).status, who).toBe(200);
+  });
 });
 
 /* ---- A package sent back (decision 0031, D18; docs/18 section 5) ---- */

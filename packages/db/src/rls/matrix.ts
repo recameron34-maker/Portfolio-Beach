@@ -171,8 +171,11 @@ export const READ_MATRIX: Record<string, Row> = {
   // the open position and the other the walled position too. A ninth holds a position of the
   // sponsor behind the wall, itself on no wall (migration 0044): the screens show that position
   // to nobody who does not read its sponsor, so the package stays inside the sponsor's wall.
-  'rpt.package': row(0, 5, 5, 5, 4, 0, 5, 9, 9),
-  'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 4, 4),
+  // A tenth holds the open position alone, and its change log names an override set on the
+  // walled position before a generation dropped it: an override's element walls the package
+  // as its lines do (migration 0044), so it and its one finding stay inside the wall.
+  'rpt.package': row(0, 5, 5, 5, 4, 0, 5, 10, 10),
+  'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 5, 5),
   // The kept file of an approved package (migration 0028, decision 0031 D10 and D11): read as
   // its package and no wider. One file on each Approved package: whoever reads client Alpha
   // reads the first, and only the wall member and the system actor read the file of the
@@ -212,7 +215,9 @@ export const READ_MATRIX: Record<string, Row> = {
   // and a second when it is approved again after its send back (migration 0032). The Released
   // package with no walled line (migration 0038) adds three: its insert, its approval again
   // after a send back and its release. The image of the package that holds a position of the
-  // walled sponsor (migration 0044) stays inside that wall, as the package does.
+  // walled sponsor (migration 0044) stays inside that wall, as the package does, and so do the
+  // image of the package whose change log names an override on the walled position and the
+  // image of its finding.
   'rpt.package_history': row(0, 0, 8, 8, 0, 0, 8, 0, 0),
   'rpt.qa_result_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The underwritten base cases (migration 0021) follow their position: everyone reads the case
@@ -253,8 +258,10 @@ export const READ_MATRIX: Record<string, Row> = {
   // Report overrides (migration 0036, decision 0031 D23, SEC-5.2, SEC-5.3): read with
   // their package and no wider. Two on the package of client Alpha that failed QA, one withdrawn
   // and one live, so whoever reads that package reads both. The history reads like the
-  // package's: two inserts and the withdrawal.
-  'rpt.override': row(0, 2, 2, 2, 2, 0, 2, 2, 2),
+  // package's: two inserts and the withdrawal. A third, on the walled position, is on the
+  // package whose latest generation no longer holds that position: the change log of the
+  // package names its element, so it and its image stay inside the wall (migration 0044).
+  'rpt.override': row(0, 2, 2, 2, 2, 0, 2, 3, 3),
   'rpt.override_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The approved statistics register (migration 0037, decision 0031 S29, SEC-5.6): read by
   // investor relations, who propose, approvers, who approve and withdraw, operations and the

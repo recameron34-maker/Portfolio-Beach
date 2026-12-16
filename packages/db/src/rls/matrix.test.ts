@@ -210,13 +210,15 @@ describe('RLS access matrix', () => {
 
     // What each actor counted before the migration, in the order of ACTOR_NAMES, once the
     // package with the walled line, the Draft, the two Approved packages of migration 0028, the
-    // two Released packages of migration 0038 and the package of migration 0044 are set aside:
+    // two Released packages of migration 0038 and the two packages of migration 0044 are set aside:
     // every line of the two packages is the open position, so the new clause leaves each count
     // as it was.
     const BEFORE: Record<string, readonly number[]> = {
-      [`rpt.package where id not in ('${walled}', '${ids.packageDraftA}', '${ids.packageApprovedA}', '${ids.packageApprovedWalledA}', '${ids.packageReleasedA}', '${ids.packageReleasedWalledA}', '${ids.packageSponsorWalledA}')`]:
+      [`rpt.package where id not in ('${walled}', '${ids.packageDraftA}', '${ids.packageApprovedA}', '${ids.packageApprovedWalledA}', '${ids.packageReleasedA}', '${ids.packageReleasedWalledA}', '${ids.packageSponsorWalledA}', '${ids.packageOverrideDroppedA}')`]:
         [0, 2, 2, 2, 1, 0, 2, 2, 2],
-      [`rpt.qa_result where package_id <> '${walled}'`]: [0, 3, 3, 3, 2, 0, 3, 3, 3],
+      [`rpt.qa_result where package_id not in ('${walled}', '${ids.packageOverrideDroppedA}')`]: [
+        0, 3, 3, 3, 2, 0, 3, 3, 3,
+      ],
     };
     for (const [rows, expected] of Object.entries(BEFORE)) {
       ACTOR_NAMES.forEach((name, i) => {
@@ -330,6 +332,133 @@ describe('RLS access matrix', () => {
      * shown no such position. A package and a weekly issue follow the screens: each line's
      * sponsor is asked under the reader's own row-level security, as its position is.
      */
+    describe("under an override's element in its change log", () => {
+      const dropped = ids.packageOverrideDroppedA;
+      const override = ids.overrideDroppedWalledA;
+      const finding = ids.qaResultOverrideDroppedA;
+
+      it('its lines alone would open it: every line is the open position, and the change log names the walled one', async () => {
+        const rows = await handle.query<{ lines: string[]; elements: string[] }>(
+          `select array(select line->>'ref' from jsonb_array_elements(content->'lines') line) as lines,
+                  array(select entry->>'elementId' from jsonb_array_elements(change_log) entry where entry ? 'elementId') as elements
+           from rpt.package where id = '${dropped}'`,
+        );
+        expect(rows).toEqual([{ lines: ['INV-0001'], elements: ['realization:INV-0002'] }]);
+        for (const name of ACTOR_NAMES) {
+          const seen = await withUserContext(handle.db, context(name), async (tx) => {
+            const r = await tx.execute<{ visible: boolean }>(
+              sql.raw(
+                `select pb.content_lines_visible('{"lines": [{"ref": "INV-0001"}]}') as visible`,
+              ),
+            );
+            return r.rows[0]?.visible;
+          });
+          expect(seen, name).toBe(true);
+        }
+      });
+
+      for (const name of ACTOR_NAMES) {
+        const inside = INSIDE.includes(name);
+        it(`${name} ${inside ? 'reads' : 'does not read'} the package whose change log names an override on the walled position, nor that override, nor the finding that names the position`, async () => {
+          const seen = {
+            package: await idsAs(name, `select id from rpt.package where id = '${dropped}'`),
+            override: await idsAs(name, `select id from rpt.override where id = '${override}'`),
+            findings: await idsAs(
+              name,
+              `select id from rpt.qa_result where package_id = '${dropped}'`,
+            ),
+          };
+          expect(seen).toEqual(
+            inside
+              ? { package: [dropped], override: [override], findings: [finding] }
+              : { package: [], override: [], findings: [] },
+          );
+        });
+      }
+
+      it('the history of the package, of its override and of its finding is no wider', async () => {
+        const images = {
+          package: `select row_id as id from rpt.package_history where row_id = '${dropped}'`,
+          override: `select row_id as id from rpt.override_history where row_id = '${override}'`,
+          finding: `select row_id as id from rpt.qa_result_history where row_id = '${finding}'`,
+        };
+        for (const name of ACTOR_NAMES)
+          for (const [what, query] of Object.entries(images))
+            expect(await idsAs(name, query), `${name} ${what}`).toEqual([]);
+        // A history reader inside the wall reads all three.
+        const member = 'wall_member(deal_team)';
+        expect(await idsAs(member, images.package, ['approver'])).toEqual([dropped]);
+        expect(await idsAs(member, images.override, ['approver'])).toEqual([override]);
+        expect(await idsAs(member, images.finding, ['approver'])).toEqual([finding]);
+      });
+
+      it('nobody writes into a change log the element of a position they do not read', async () => {
+        const entry = (ref: string) =>
+          `update rpt.package set change_log = change_log || '[{"at": "2024-08-12T09:00:00Z", "by": "${actorByName('investor_relations(A)').userId}", "override": "set", "elementId": "realization:${ref}", "value": "full"}]'::jsonb where id = '${ids.packageA}' returning id`;
+        const attempt = (ref: string) =>
+          withUserContext(handle.db, context('investor_relations(A)'), async (tx) => {
+            const moved = await tx.execute<{ id: string }>(sql.raw(entry(ref)));
+            expect(moved.rows.map((x) => x.id)).toEqual([ids.packageA]);
+            throw new Rollback();
+          });
+        // The open position: the package stays readable to whoever wrote the entry.
+        await expect(attempt('INV-0001')).rejects.toBeInstanceOf(Rollback);
+        // The walled position, and the position of the walled sponsor: the new row would be one
+        // its writer cannot read, and row-level security refuses it.
+        await expectDbRejection(attempt('INV-0002'), /row-level security/);
+        await expectDbRejection(attempt('INV-0004'), /row-level security/);
+      });
+
+      it('pb.change_log_visible fails closed: every element names a position the caller reads', async () => {
+        const visible = (name: ActorName, log: string | null): Promise<boolean | undefined> =>
+          withUserContext(handle.db, context(name), async (tx) => {
+            const r = await tx.execute<{ visible: boolean }>(
+              sql.raw(
+                `select pb.change_log_visible(${log === null ? 'null' : `'${log}'::jsonb`}) as visible`,
+              ),
+            );
+            return r.rows[0]?.visible;
+          });
+        const run =
+          '{"at": "2025-02-07T09:00:00Z", "by": "x", "runNo": 1, "lines": 1, "findings": 0, "failed": 0}';
+        const element = (id: string, move = 'set') =>
+          `{"at": "2025-02-07T09:05:00Z", "by": "x", "override": "${move}", "elementId": ${id}, "value": "full"}`;
+        for (const name of ACTOR_NAMES) {
+          const inside = INSIDE.includes(name);
+          // No log, an empty one and one of generation runs alone name no position.
+          expect(await visible(name, null), name).toBe(true);
+          expect(await visible(name, '[]'), name).toBe(true);
+          expect(await visible(name, `[${run}, ${run}]`), name).toBe(true);
+          // An element of the open position is read by every signed-in reader.
+          expect(await visible(name, `[${run}, ${element('"realization:INV-0001"')}]`), name).toBe(
+            true,
+          );
+          // An element of a walled position, set or withdrawn, wherever it sits in the log.
+          for (const log of [
+            `[${element('"realization:INV-0002"')}]`,
+            `[${run}, ${element('"realization:INV-0001"')}, ${element('"realization:INV-0002"', 'withdraw')}, ${run}]`,
+            `[${element('"realization:INV-0003"')}]`,
+          ])
+            expect(await visible(name, log), `${name} ${log}`).toBe(inside);
+          // The position of the walled sponsor, as the lines read it.
+          expect(await visible(name, `[${element('"realization:INV-0004"')}]`), name).toBe(inside);
+          // Anything that is not a kind, a colon and the number of a position on record is not
+          // readable, whoever asks: the system actor reads every wall and no malformed log.
+          for (const log of [
+            `[${element('"realization:INV-9999"')}]`,
+            `[${element('"INV-0001"')}]`,
+            `[${element('"realization:"')}]`,
+            `[${element('null')}]`,
+            `[${element('7')}]`,
+            `[${element('{"ref": "INV-0001"}')}]`,
+            '{"elementId": "realization:INV-0001"}',
+            '"realization:INV-0001"',
+          ])
+            expect(await visible(name, log), `${name} ${log}`).toBe(false);
+        }
+      });
+    });
+
     describe("under the wall of a position's sponsor", () => {
       const held = { package: ids.packageSponsorWalledA, issue: ids.weeklyIssueSponsorPosition };
 

@@ -74,6 +74,7 @@ import {
   attempt,
   disclosureCiter,
   overrideCommandRecord,
+  overrideElementOf,
   packageCommandRecord,
   packageHasReviewCopies,
   packagePlansFiles,
@@ -236,26 +237,33 @@ const entitled = (actor: SimActor, clientId: string): boolean =>
   (actor.clientIds ?? []).includes(clientId);
 
 /**
- * Whether the credential reads every position the package's content holds (the wall half of the
- * select policy, pb.content_lines_visible): each line's position, and each position its prior
- * release is keyed by, is one it may open. A number
- * the book and the session do not know is not readable. A package with no content holds none.
+ * Whether the credential reads every position the package names (the wall half of the select
+ * policy, pb.content_lines_visible and pb.change_log_visible): each line's position, each
+ * position its prior release is keyed by, and each position an override in its change log
+ * names, is one it may open. An override stays in the change log once a later generation no
+ * longer holds its position, and so does the wall of that position (migration 0044). A number
+ * the book and the session do not know is not readable, and neither is an element that names
+ * no position. A package with no content and no override names none.
  * "May open" is the answer of the position's own page (canOpen), which the API builds from a
  * position read with its company, its sponsor and its vehicle: so a wall on a position's sponsor
  * hides the package here as pb.position_readable hides it there (migration 0044).
  */
 function linesVisible(ctx: SimContext, credential: string, sim: SimReportPackage): boolean {
-  // The lines, and the positions the prior release is keyed by: one may no longer be a line.
-  const refs = [
+  // The lines, the positions the prior release is keyed by (one may no longer be a line), and
+  // the positions the overrides of the change log name (one may have left the content).
+  const refs: (string | null)[] = [
     ...(sim.content?.lines ?? []).map((line) => line.ref),
     ...Object.keys(sim.content?.priorRelease?.endNav ?? {}),
+    ...sim.changeLog.flatMap((entry) =>
+      'elementId' in entry ? [overrideElementOf(entry.elementId)?.ref ?? null] : [],
+    ),
   ];
   if (refs.length === 0) return true;
   const idOf = new Map<string, string>();
   for (const inv of ctx.book?.investments ?? []) idOf.set(inv.investmentNumber, inv.id);
   for (const [id, created] of ctx.state.investments) idOf.set(created.detail.investmentNumber, id);
   return refs.every((ref) => {
-    const id = idOf.get(ref);
+    const id = ref === null ? undefined : idOf.get(ref);
     return id !== undefined && canOpen(ctx, credential, id);
   });
 }

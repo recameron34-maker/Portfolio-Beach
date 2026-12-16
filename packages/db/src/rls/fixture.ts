@@ -254,6 +254,13 @@ export const ids = {
   investmentSponsorWalled: '30000000-0000-4000-8000-000000000003',
   packageSponsorWalledA: 'c0000000-0000-4000-8000-000000000014',
   weeklyIssueSponsorPosition: 'c0000000-0000-4000-8000-000000000013',
+  // An override's element in the change log walls a package as its lines do (migration 0044).
+  // A package of client Alpha whose latest generation holds the open position alone: the walled
+  // position left the quarter after its realization was overridden. The change log still names
+  // that override, the override is on record, and the QA-OVR-01 finding names the position.
+  packageOverrideDroppedA: 'c0000000-0000-4000-8000-000000000015',
+  overrideDroppedWalledA: 'f2000000-0000-4000-8000-000000000003',
+  qaResultOverrideDroppedA: 'c0000000-0000-4000-8000-000000000016',
 } as const;
 
 /** What a package note may be cited for, as the reference wording of a package note says. */
@@ -784,5 +791,18 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.packageSponsorWalledA}', '${ids.clientA}', '2024-09-30', '2024-11-08', 'gross', 'final', 'QAPassed', '${u.wallMember}', '{"lines": [{"ref": "INV-0001"}, {"ref": "INV-0004"}]}');
     insert into rpt.weekly_issue (id, as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values
       ('${ids.weeklyIssueSponsorPosition}', '${FIXTURE_ISSUE.sponsorPositionAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001', 'INV-0004'], [], undefined, { asOf: FIXTURE_ISSUE.sponsorPositionAsOf }, null)}', '${FIXTURE_ISSUE.contentHash}', 2, null, '${u.operations2}', '${FIXTURE_ISSUE.sponsorPositionIssuedAt}');
+  `);
+  // An override's element in the change log (migration 0044): the wall member prepared the
+  // package, set the realization of the walled position, and generated again after the position
+  // left the quarter. The lines hold the open position alone; the change log, the override and
+  // the finding of the second run still name the walled one.
+  await handle.exec(`
+    insert into rpt.package (id, client_id, period_end, as_of, basis, label, state, prepared_by, content, change_log) values
+      ('${ids.packageOverrideDroppedA}', '${ids.clientA}', '2024-12-31', '2025-02-07', 'gross', 'final', 'QAFailed', '${u.wallMember}', '{"lines": [{"ref": "INV-0001"}]}',
+        '[{"at": "2025-02-07T09:00:00Z", "by": "${u.wallMember}", "runNo": 1, "lines": 2, "findings": 2, "failed": 0}, {"at": "2025-02-07T09:05:00Z", "by": "${u.wallMember}", "override": "set", "elementId": "realization:INV-0002", "value": "full"}, {"at": "2025-02-07T09:10:00Z", "by": "${u.wallMember}", "runNo": 2, "lines": 1, "findings": 2, "failed": 1}]');
+    insert into rpt.override (id, package_id, element_id, value, reason, set_by, set_at) values
+      ('${ids.overrideDroppedWalledA}', '${ids.packageOverrideDroppedA}', 'realization:INV-0002', 'full', 'The sponsor signed the sale of the company in the quarter.', '${u.wallMember}', '2025-02-07T09:05:00Z');
+    insert into rpt.qa_result (id, package_id, run_no, rule, entity_ref, expected, actual, passed, detail) values
+      ('${ids.qaResultOverrideDroppedA}', '${ids.packageOverrideDroppedA}', 2, 'QA-OVR-01', 'INV-0002', null, null, false, 'The realization of INV-0002 Tidewater Diagnostics is overridden, and this generation does not hold the position.');
   `);
 }
