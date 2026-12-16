@@ -15,6 +15,7 @@ import {
   commitmentAccount,
   conversionRatio,
   conversionRatioWords,
+  costPerShare,
   currentYield,
   dealFit,
   directAlpha,
@@ -30,6 +31,8 @@ import {
   gainByDriver,
   hasFlowBetween,
   heldMultipleMark,
+  holdingFindings,
+  holdingsOnDate,
   impliedStakeMark,
   incomeYield,
   indexedLevel,
@@ -45,6 +48,7 @@ import {
   navRollForward,
   netDebtToEbitda,
   netValueChange,
+  ownershipOnDate,
   pacingByVintage,
   parRollForward,
   pikShareDividend,
@@ -54,13 +58,17 @@ import {
   quartersBetween,
   reportedBesideOurs,
   reportedChange,
+  restatedForSplits,
   sameQuarterPriorYear,
   securityAccrual,
   securityPreference,
+  sharesOutstanding,
   sinceEntryMeasures,
   sourceCrossCheck,
+  splitFindings,
   statementMark,
   statementTieTolerance,
+  tableTieOut,
   takahashiAlexander,
   toDecimalString,
   toDollars,
@@ -83,6 +91,7 @@ import type {
   BridgePoint,
   CashFlow,
   ConversionTerms,
+  CostInput,
   Decimal,
   DistributionPart,
   ExposureLineInput,
@@ -90,11 +99,14 @@ import type {
   FundFlow,
   FundMark,
   HeldMultipleInput,
+  HoldingsInput,
   IndexPoint,
   MarkComparisonInput,
   NetValueChangeInput,
   OperatingFigures,
   OurReturns,
+  OwnershipInput,
+  OwnershipTerms,
   PacingInput,
   PaymentFrequency,
   PeriodRow,
@@ -106,8 +118,11 @@ import type {
   ReportedTolerance,
   RollupPosition,
   SecurityEvent,
+  SharesOutstandingInput,
+  SplitFindingsInput,
   StakeMarkInput,
   StatementLines,
+  TieOutInput,
   TieTolerances,
   UnderwritingCase,
   UnderwritingInputs,
@@ -209,6 +224,53 @@ interface SecuritiesCase {
   asOf: string;
   versions: StatedVersion[];
   events: SecurityEvent[];
+}
+const OWNERSHIP_KEYS = [
+  ...CONVERSION_KEYS,
+  'convertible',
+  'underlyingClassId',
+  'saleConversionPrice',
+] as const;
+
+/** A class as a file states it: its versions state the terms they record and no others. */
+interface StatedClass {
+  id: string;
+  securityType: string;
+  versions: StatedVersion[];
+}
+
+/** A case of a file that names its records once: the record it starts from and what differs. */
+type RecordCase = { name: string; record?: string } & Record<string, unknown>;
+
+/**
+ * A case as it states a company's record. A list the case states takes the place of the record's;
+ * "moreEvents" and "moreMovements" follow the record's own; and a class under "changedClasses"
+ * takes the place of the record's class of the same id, or is added.
+ */
+function statedCase(
+  c: RecordCase,
+  records: Record<string, Record<string, unknown>>,
+): Record<string, unknown> {
+  if (c.record === undefined) return c;
+  const full: Record<string, unknown> = { ...records[c.record] };
+  for (const [key, value] of Object.entries(c)) {
+    if (key === 'changedClasses') {
+      const changed = new Map((value as StatedClass[]).map((cls) => [cls.id, cls]));
+      const kept = (full.classes as StatedClass[]).map((cls) => {
+        const mine = changed.get(cls.id);
+        changed.delete(cls.id);
+        return mine ?? cls;
+      });
+      full.classes = [...kept, ...changed.values()];
+    } else if (key === 'moreEvents') {
+      full.events = [...(full.events as unknown[]), ...(value as unknown[])];
+    } else if (key === 'moreMovements') {
+      full.movements = [...(full.movements as unknown[]), ...(value as unknown[])];
+    } else if (key !== 'record') {
+      full[key] = value;
+    }
+  }
+  return full;
 }
 
 describe('golden fixtures', () => {
@@ -1103,6 +1165,111 @@ describe('golden fixtures', () => {
               words: answer.ratio === null ? null : conversionRatioWords(answer.ratio),
             });
           };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'shares_on_a_date': {
+          type Records = Record<string, Record<string, unknown>>;
+          const input = fx.input as {
+            records: Records;
+            cases: RecordCase[];
+            refused: RecordCase[];
+          };
+          // The file is the record: each case states the inputs of the rule it names.
+          const run = (stated: RecordCase): unknown => {
+            const c = statedCase(stated, input.records);
+            switch (c.rule) {
+              case 'outstanding':
+                return figuresAsTheyTravel(
+                  sharesOutstanding(c as unknown as SharesOutstandingInput),
+                );
+              case 'tie_out':
+                return figuresAsTheyTravel(tableTieOut(c as unknown as TieOutInput));
+              case 'holdings': {
+                const holdings = holdingsOnDate(c as unknown as HoldingsInput);
+                const outstanding =
+                  c.tables === null
+                    ? null
+                    : sharesOutstanding(c as unknown as SharesOutstandingInput);
+                return figuresAsTheyTravel({
+                  ...holdings,
+                  findings: holdingFindings(holdings, outstanding),
+                });
+              }
+              case 'restated':
+                return figuresAsTheyTravel(
+                  restatedForSplits(c as unknown as Parameters<typeof restatedForSplits>[0]),
+                );
+              case 'split_findings': {
+                const { classes, events } = c as unknown as {
+                  classes: StatedClass[];
+                  events: SplitFindingsInput['events'];
+                };
+                return figuresAsTheyTravel(
+                  splitFindings({
+                    classes: classes.map((cls) => ({
+                      ...cls,
+                      versions: cls.versions.map((v) =>
+                        recorded<{ effectiveFrom: string; underlyingClassId: string | null }>(v, [
+                          'underlyingClassId',
+                        ]),
+                      ),
+                    })),
+                    events,
+                  }),
+                );
+              }
+              default:
+                throw new Error(`a case of rule 15.5 names an unknown rule: ${String(c.rule)}`);
+            }
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'ownership': {
+          type Records = Record<string, Record<string, unknown>>;
+          const input = fx.input as {
+            records: Records;
+            cases: RecordCase[];
+            refused: RecordCase[];
+          };
+          const run = (stated: RecordCase): unknown => {
+            const c = statedCase(stated, input.records) as unknown as Omit<
+              OwnershipInput,
+              'classes'
+            > & { classes: StatedClass[] };
+            return figuresAsTheyTravel(
+              ownershipOnDate({
+                ...c,
+                classes: c.classes.map((cls) => ({
+                  ...cls,
+                  versions: cls.versions.map((v) => recorded<OwnershipTerms>(v, OWNERSHIP_KEYS)),
+                })),
+              }),
+            );
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'cost_per_share': {
+          type CostCase = CostInput<string> & { name: string };
+          const input = fx.input as { cases: CostCase[]; refused: CostCase[] };
+          const run = (c: CostCase): unknown => figuresAsTheyTravel(costPerShare(c));
           const expected = fx.expected.results as unknown[];
           expect(input.cases.length).toBe(expected.length);
           input.cases.forEach((c, i) => {

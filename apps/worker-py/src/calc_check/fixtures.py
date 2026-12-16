@@ -647,9 +647,12 @@ def _securities(
     def run(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
         assert set(exp) == {"results", "refused"}
         assert len(inp["cases"]) == len(exp["results"])
+        # A file may name its records once; a case then states what differs from one of them.
+        records = inp.get("records", {})
         for case, want in zip(inp["cases"], exp["results"], strict=True):
-            _fail_on(uw.differences(answer(case), want, case["name"]))
-        refused = [refusal(case) for case in inp["refused"]]
+            mine = answer(securities.stated(case, records))
+            _fail_on(uw.differences(mine, want, case["name"]))
+        refused = [refusal(securities.stated(case, records)) for case in inp["refused"]]
         _fail_on(uw.differences(refused, exp["refused"], "refused"))
 
     return run
@@ -676,6 +679,9 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "security_accrual_and_preference": _securities(securities.accrual_case),
     "pik_share_dividend": _securities(securities.pik_case),
     "conversion_and_anti_dilution": _securities(securities.conversion_case),
+    "shares_on_a_date": _securities(securities.shares_case),
+    "ownership": _securities(securities.ownership_case),
+    "cost_per_share": _securities(securities.cost_case),
     "plan_tracking": _plan_tracking,
     "underwriting_comparison": _underwriting,
     "statement_mark": _statement_mark,

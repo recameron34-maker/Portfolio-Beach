@@ -1,17 +1,21 @@
-"""Securities held in a company: rules 15.1 to 15.4 of docs/08 section 15, in exact fractions.
+"""Securities held in a company: rules 15.1 to 15.6 and 15.10 of docs/08 section 15, in exact
+fractions.
 
 What a class of shares has accrued and what it is owed first in a sale (15.1), a dividend paid in
-shares (15.2), the conversion ratio (15.3) and the price an anti-dilution clause proposes (15.4).
-Every figure is a fraction, rounded only where its rule rounds (shares to a class's places, cash
-in lieu to the cent, an adjusted price to its place) and where it travels. A power to a part of a
-year has no fraction, so the minimum return is worked to sixty digits. Nothing here shares code
-with the TypeScript library, and nothing is assumed: a term the record does not hold gives no
-figure, and the answer names the term.
+shares (15.2), the conversion ratio (15.3), the price an anti-dilution clause proposes (15.4), the
+shares outstanding and ours on a date (15.5), ownership (15.6) and cost per share (15.10). Every
+figure is a fraction, rounded only where its rule rounds (shares to a class's places, cash in
+lieu to the cent, an adjusted price to its place) and where it travels; a count is set against
+zero, another count or a tolerance at the eight places a count is recorded with. A power to a
+part of a year has no fraction, so the minimum return is worked to sixty digits. Nothing here
+shares code with the TypeScript library, and nothing is assumed: a term the record does not hold
+gives no figure, and the answer names the term.
 """
 
 from __future__ import annotations
 
 import calendar
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
 from fractions import Fraction
@@ -23,6 +27,27 @@ from calc_check.suggestion import cents, half_up, travels
 Row = dict[str, Any]
 
 COMMON = "security_type.common"
+PREFERRED = "security_type.preferred"
+LOAN_NOTE = "security_type.shareholder_loan_note"
+OTHER = "security_type.other"
+SECURITY_TYPES = frozenset(
+    f"security_type.{kind}"
+    for kind in (
+        "common",
+        "preferred",
+        "shareholder_loan_note",
+        "convertible_note",
+        "safe",
+        "warrant",
+        "option",
+        "profits_interest",
+        "other",
+    )
+)
+# The kinds counted one a unit when fully diluted: each is over the class its terms name.
+_UNITS_OVER_A_CLASS = frozenset(
+    f"security_type.{kind}" for kind in ("warrant", "option", "profits_interest")
+)
 
 SIMPLE = "compounding.none"
 _MONTHS = {
@@ -64,29 +89,70 @@ DECLARED = "capital_event_kind.dividend_declared"
 PAID = "capital_event_kind.dividend_paid"
 ELECTED = "capital_event_kind.dividend_election"
 ADJUSTMENT = "capital_event_kind.anti_dilution_adjustment"
-EVENT_KINDS = frozenset(
+SPLIT = "capital_event_kind.split"
+CONVERSION = "capital_event_kind.conversion"
+GRANT = "capital_event_kind.option_grant"
+EXERCISE = "capital_event_kind.option_exercise"
+EXPIRY = "capital_event_kind.option_expiry"
+FORFEITURE = "capital_event_kind.option_forfeiture"
+POOL_CHANGE = "capital_event_kind.pool_change"
+# The kinds that change a count, in the order rule 15.5 applies the events of one date; a split
+# multiplies its class's count and the others add the change they record.
+_COUNT_ORDER = tuple(
     f"capital_event_kind.{kind}"
     for kind in (
         "issuance",
+        "option_grant",
         "pik_shares",
-        "dividend_declared",
-        "dividend_paid",
+        "option_exercise",
         "conversion",
         "split",
-        "anti_dilution_adjustment",
         "redemption",
         "repurchase",
         "cancellation",
-        "transfer",
-        "option_grant",
-        "option_exercise",
         "option_expiry",
         "option_forfeiture",
-        "pool_change",
-        "dividend_election",
         "unexplained_difference",
     )
 )
+_COUNT_KINDS = frozenset(_COUNT_ORDER) - {SPLIT}
+# The kinds that change no count follow, in the order of the taxonomy.
+_KIND_ORDER = (
+    *_COUNT_ORDER,
+    *(
+        f"capital_event_kind.{kind}"
+        for kind in (
+            "dividend_declared",
+            "dividend_paid",
+            "anti_dilution_adjustment",
+            "transfer",
+            "pool_change",
+            "dividend_election",
+        )
+    ),
+)
+EVENT_KINDS = frozenset(_KIND_ORDER)
+
+PURCHASE = "movement_kind.purchase"
+MOVEMENT_KINDS = frozenset(
+    f"movement_kind.{kind}"
+    for kind in (
+        "purchase",
+        "pik_shares",
+        "conversion_in",
+        "conversion_out",
+        "split",
+        "exercise_in",
+        "exercise_out",
+        "transfer_in",
+        "transfer_out",
+        "sale",
+        "redemption",
+        "cancellation",
+    )
+)
+DIRECT = "held_via.direct"
+VEHICLE = "held_via.vehicle"
 
 # The terms a rule may name as missing, in the order an answer lists them.
 TERMS = (
@@ -127,13 +193,29 @@ TERMS = (
     "optionsOutstanding",
     "unissuedPool",
     "warrantsOutstanding",
+    "convertible",
+    "reservedUnissuedOptions",
+    "poolAfter",
+    "shares",
+    "counterClassId",
+    "counterShares",
+    "splitFrom",
+    "splitTo",
 )
 
 TERM_MISSING = "term_missing"
 NOT_MODELED = "instrument_not_modeled"
 MINIMUM_AFTER_CASH = "minimum_after_cash"
+STACK_INCOMPLETE = "stack_incomplete"
+NO_VEHICLE_SHARE = "no_vehicle_share"
+NO_RESIDUAL_HOLDER = "no_residual_holder"
+NO_SHARES_HELD = "no_shares_held"
+NO_COST = "no_cost"
 
 ZERO = Fraction(0)
+# The places a count is recorded with, and the most a fractional rule keeps (15.2): a split can
+# leave a part of a share no table and no event can state, and it is no difference.
+_COUNT_PLACES = 8
 
 
 class SecuritiesError(ValueError):
@@ -300,18 +382,23 @@ def _in_effect(versions: list[Row], as_of: str) -> list[Row]:
 
 
 def _read(events: list[Row], as_of: str) -> list[Row]:
-    """The events dated on or before a date, in the order the record gives them."""
+    """The events dated on or before a date, in the order of rule 15.5: by date, then by the
+    sequence the documents give (events without one last), then by kind, then by record key."""
     for event in events:
         parse(event["eventDate"])
-        _code(event["eventKind"], EVENT_KINDS, "capital_event_kind")
+        if event["eventKind"] not in EVENT_KINDS:
+            raise SecuritiesError(f"not a code of capital_event_kind: {event['eventKind']}")
         _amount(event.get("dividendPerShare"), "a dividend per share")
         _divisor(event.get("newConversionPrice"), "a conversion price")
+        _amount(event.get("poolAfter"), "an unissued pool")
+        _factors(event)
     return sorted(
         (event for event in events if event["eventDate"] <= as_of),
         key=lambda event: (
             event["eventDate"],
             event.get("sequence") is None,
             event.get("sequence") or 0,
+            _KIND_ORDER.index(event["eventKind"]),
             event["key"],
         ),
     )
@@ -942,6 +1029,779 @@ def anti_dilution_adjustment(inp: Row) -> Row:
     return answer(after, counted, None, set())
 
 
+# ---- 15.5 Shares outstanding and holdings on a date ----
+
+
+def _signed(raw: str | Fraction | None) -> Fraction | None:
+    """A change the record states with its sign; nothing stays nothing."""
+    return None if raw is None else Fraction(raw)
+
+
+def _factors(event: Row) -> tuple[Fraction, Fraction] | None:
+    """The factors of a split, from and to; both or neither."""
+    split_from = _divisor(event.get("splitFrom"), "a split factor")
+    split_to = _divisor(event.get("splitTo"), "a split factor")
+    if split_from is None or split_to is None:
+        if split_from is not None or split_to is not None:
+            raise SecuritiesError("a split records both its factors or neither")
+        return None
+    return split_from, split_to
+
+
+def _lacks(found: dict[tuple[str, str], set[str]]) -> list[Row]:
+    """What records lack, in one order: the table, then events, then classes, each by its key."""
+    order = {"table": 0, "event": 1, "class": 2}
+    return [
+        {"record": record, "key": key, "terms": _listed(terms)}
+        for (record, key), terms in sorted(
+            found.items(), key=lambda item: (order[item[0][0]], item[0][1])
+        )
+    ]
+
+
+def _finding(
+    code: str, class_id: str | None, shares: Fraction | None, event_key: str | None = None
+) -> Row:
+    return {"code": code, "classId": class_id, "eventKey": event_key, "shares": shares}
+
+
+def _capital_events(events: list[Row], as_of: str) -> list[Row]:
+    """The events of a company's stack on or before a date, in the order of rule 15.5."""
+    for event in events:
+        if event.get("classId") is None and event["eventKind"] != POOL_CHANGE:
+            raise SecuritiesError("an event names its class unless it is a pool change")
+    return _read(events, as_of)
+
+
+def _table(raw: Row) -> Row:
+    """A capitalization table as the record holds it: its counts by class and its pool."""
+    parse(raw["asOfDate"])
+    if not isinstance(raw["isComplete"], bool):
+        raise SecuritiesError("a table is complete or partial")
+    counts: dict[str, Fraction] = {}
+    for line in raw["lines"]:
+        count = _amount(line["outstanding"], "shares outstanding")
+        if count is None or line["classId"] in counts:
+            raise SecuritiesError("a table lists a class once, with its count")
+        counts[line["classId"]] = count
+    return {
+        "asOfDate": raw["asOfDate"],
+        "isComplete": raw["isComplete"],
+        "pool": _amount(raw["reservedUnissuedOptions"], "an unissued pool"),
+        "counts": counts,
+    }
+
+
+def _tables(raw: list[Row]) -> list[Row]:
+    """The Current tables of a position, earliest first; one table a date."""
+    tables = sorted((_table(table) for table in raw), key=lambda table: table["asOfDate"])
+    dates = [table["asOfDate"] for table in tables]
+    if len(set(dates)) != len(dates):
+        raise SecuritiesError("two tables are dated one day")
+    return tables
+
+
+def _rolled(table: Row, events: list[Row]) -> Row:
+    """A table rolled forward by the events after its date (the events are already up to a date)."""
+    counts: dict[str, Fraction] = dict(table["counts"])
+    complete: bool = table["isComplete"]
+    pool: Fraction | None = table["pool"]
+    pool_lacks: dict[tuple[str, str], set[str]] = (
+        {} if pool is not None else {("table", table["asOfDate"]): {"reservedUnissuedOptions"}}
+    )
+    lacks: dict[tuple[str, str], set[str]] = {}
+
+    def change(class_id: str, by: Fraction) -> None:
+        # A partial table gives a count only for the classes it lists.
+        if complete or class_id in counts:
+            counts[class_id] = counts.get(class_id, ZERO) + by
+
+    for event in events:
+        if event["eventDate"] <= table["asOfDate"]:
+            continue
+        kind, key = event["eventKind"], event["key"]
+        # Every kind but a pool change names its class (the events were read as a stack's).
+        class_id: str = event.get("classId") or ""
+        if kind == SPLIT:
+            factors = _factors(event)
+            if factors is None:
+                lacks.setdefault(("event", key), set()).update({"splitFrom", "splitTo"})
+            elif complete or class_id in counts:
+                counts[class_id] = counts.get(class_id, ZERO) * factors[1] / factors[0]
+        elif kind in _COUNT_KINDS:
+            shares = _signed(event.get("shares"))
+            if shares is None:
+                lacks.setdefault(("event", key), set()).add("shares")
+            else:
+                change(class_id, shares)
+            counter = event.get("counterClassId")
+            if kind == CONVERSION and counter is None:
+                lacks.setdefault(("event", key), set()).add("counterClassId")
+            if kind in (CONVERSION, EXERCISE) and counter is not None:
+                received = _signed(event.get("counterShares"))
+                if received is None:
+                    lacks.setdefault(("event", key), set()).add("counterShares")
+                else:
+                    change(counter, received)
+            if kind == GRANT and pool is not None and shares is not None:
+                pool -= shares
+        if kind in (EXPIRY, FORFEITURE, POOL_CHANGE):
+            # The pool is a level the company's notice states: unknown until one states it.
+            pool = _amount(event.get("poolAfter"), "an unissued pool")
+            pool_lacks = {} if pool is not None else {("event", key): {"poolAfter"}}
+
+    if lacks:
+        return {
+            "tableDate": table["asOfDate"],
+            "complete": complete,
+            "classes": [],
+            "pool": None,
+            "reason": TERM_MISSING,
+            "missing": _lacks(lacks),
+            "poolMissing": [],
+            "findings": [],
+        }
+    findings = [
+        _finding("class_below_zero", class_id, count)
+        for class_id, count in sorted(counts.items())
+        if half_up(count, _COUNT_PLACES) < 0
+    ]
+    if pool is not None and half_up(pool, _COUNT_PLACES) < 0:
+        findings.append(_finding("pool_below_zero", None, pool))
+    return {
+        "tableDate": table["asOfDate"],
+        "complete": complete,
+        "classes": [
+            {"classId": class_id, "outstanding": count}
+            for class_id, count in sorted(counts.items())
+        ],
+        "pool": pool,
+        "reason": None,
+        "missing": [],
+        "poolMissing": _lacks(pool_lacks),
+        "findings": findings,
+    }
+
+
+_NO_TABLE: Row = {
+    "tableDate": None,
+    "complete": None,
+    "classes": [],
+    "pool": None,
+    "reason": STACK_INCOMPLETE,
+    "missing": [],
+    "poolMissing": [],
+    "findings": [],
+}
+
+
+def shares_outstanding(inp: Row) -> Row:
+    """Rule 15.5: the latest table on or before a date, rolled forward by the events after it."""
+    as_of = inp["asOf"]
+    parse(as_of)
+    tables = [table for table in _tables(inp["tables"]) if table["asOfDate"] <= as_of]
+    events = _capital_events(inp["events"], as_of)
+    if not tables:
+        return dict(_NO_TABLE)
+    return _rolled(tables[-1], events)
+
+
+def table_tie_out(inp: Row) -> Row:
+    """Rule 15.5's tie-out: a staged table against the table before it, rolled to its date."""
+    staged = _table(inp["staged"])
+    tolerance = _amount(inp["toleranceShares"], "a tolerance")
+    if tolerance is None:
+        raise SecuritiesError("the tie-out needs its tolerance")
+    earlier = [table for table in _tables(inp["tables"]) if table["asOfDate"] < staged["asOfDate"]]
+    events = _capital_events(inp["events"], staged["asOfDate"])
+    answer: Row = {
+        "previousDate": None,
+        "ties": None,
+        "differences": [],
+        "poolDifference": None,
+        "notCompared": [],
+        "poolCompared": False,
+        "reason": STACK_INCOMPLETE,
+        "missing": [],
+    }
+    if not earlier:
+        return answer
+    previous = earlier[-1]
+    rolled = _rolled(previous, events)
+    answer["previousDate"] = previous["asOfDate"]
+    if rolled["reason"] is not None:
+        return {**answer, "reason": rolled["reason"], "missing": rolled["missing"]}
+    before = {row["classId"]: row["outstanding"] for row in rolled["classes"]}
+    stated: dict[str, Fraction] = staged["counts"]
+    differences: list[Row] = []
+    not_compared: list[str] = []
+    for class_id in sorted({*before, *stated}):
+        was = before.get(class_id, ZERO if previous["isComplete"] else None)
+        now = stated.get(class_id, ZERO if staged["isComplete"] else None)
+        if was is None or now is None:
+            not_compared.append(class_id)
+            continue
+        difference = half_up(now - was, _COUNT_PLACES)
+        if abs(difference) > tolerance:
+            differences.append(
+                {"classId": class_id, "rolled": was, "stated": now, "difference": difference}
+            )
+    pool_difference: Row | None = None
+    compared = rolled["pool"] is not None and staged["pool"] is not None
+    if compared:
+        difference = half_up(staged["pool"] - rolled["pool"], _COUNT_PLACES)
+        if abs(difference) > tolerance:
+            pool_difference = {
+                "rolled": rolled["pool"],
+                "stated": staged["pool"],
+                "difference": difference,
+            }
+    return {
+        **answer,
+        "ties": not differences and pool_difference is None,
+        "differences": differences,
+        "poolDifference": pool_difference,
+        "notCompared": not_compared,
+        "poolCompared": compared,
+        "reason": None,
+    }
+
+
+@dataclass
+class _Held:
+    """Our movements of one class to a date: held directly, and by the vehicle we hold through."""
+
+    direct: Fraction = ZERO
+    direct_cost: Fraction = ZERO
+    vehicle: Fraction = ZERO
+    vehicle_cost: Fraction = ZERO
+    through_vehicle: bool = False
+
+
+def _movements(movements: list[Row], as_of: str) -> list[Row]:
+    """Our Current movements on or before a date, by date and then record key."""
+    for movement in movements:
+        parse(movement["movementDate"])
+        _code(movement["movementKind"], MOVEMENT_KINDS, "movement_kind")
+        _code(movement["heldVia"], (DIRECT, VEHICLE), "held_via")
+        if movement["heldVia"] is None or movement["movementKind"] is None:
+            raise SecuritiesError("a movement states its kind and how it is held")
+        shares = _signed(movement["shares"])
+        if shares is None or shares == 0 or _signed(movement["cost"]) is None:
+            raise SecuritiesError("a movement states its shares, which are not zero, and its cost")
+    return sorted(
+        (movement for movement in movements if movement["movementDate"] <= as_of),
+        key=lambda movement: (movement["movementDate"], movement["key"]),
+    )
+
+
+def _tally(movements: list[Row]) -> dict[str, _Held]:
+    held: dict[str, _Held] = {}
+    for movement in movements:
+        mine = held.setdefault(movement["classId"], _Held())
+        shares, cost = Fraction(movement["shares"]), Fraction(movement["cost"])
+        if movement["heldVia"] == VEHICLE:
+            mine.vehicle += shares
+            mine.vehicle_cost += cost
+            mine.through_vehicle = True
+        else:
+            mine.direct += shares
+            mine.direct_cost += cost
+    return held
+
+
+def _share_of_vehicle(interests: list[Row], as_of: str) -> tuple[Fraction, str] | None:
+    """The latest Current share of the vehicle on or before a date, with its date."""
+    dates = [interest["asOfDate"] for interest in interests]
+    for day in dates:
+        parse(day)
+    if len(set(dates)) != len(dates):
+        raise SecuritiesError("two shares of the vehicle are dated one day")
+    for interest in interests:
+        share = _amount(interest["shareOfVehicle"], "a share of the vehicle")
+        if share is None or not 0 < share <= 1:
+            raise SecuritiesError("a share of the vehicle is above 0 and at most 1")
+    known = sorted(
+        (interest for interest in interests if interest["asOfDate"] <= as_of),
+        key=lambda interest: interest["asOfDate"],
+    )
+    return (Fraction(known[-1]["shareOfVehicle"]), known[-1]["asOfDate"]) if known else None
+
+
+def holdings_on_date(inp: Row) -> Row:
+    """Rule 15.5: our shares by class on a date, held directly and by look-through."""
+    as_of = inp["asOf"]
+    parse(as_of)
+    held = _tally(_movements(inp["movements"], as_of))
+    share = _share_of_vehicle(inp["vehicleInterests"], as_of)
+    classes: list[Row] = []
+    for class_id, mine in sorted(held.items()):
+        look_through: Fraction | None = ZERO
+        if mine.through_vehicle:
+            look_through = None if share is None else mine.vehicle * share[0]
+        classes.append(
+            {
+                "classId": class_id,
+                "direct": mine.direct,
+                "viaVehicle": mine.vehicle,
+                "lookThrough": look_through,
+                "held": None if look_through is None else mine.direct + look_through,
+            }
+        )
+    lacking = any(row["held"] is None for row in classes)
+    return {
+        "classes": classes,
+        "shareOfVehicle": None if share is None else share[0],
+        "shareDate": None if share is None else share[1],
+        "reason": NO_VEHICLE_SHARE if lacking else None,
+    }
+
+
+def holding_findings(holdings: Row, outstanding: Row | None) -> list[Row]:
+    """A holding below zero, and one above what its class has outstanding (rule 15.5)."""
+    findings: list[Row] = []
+    counts: dict[str, Fraction] | None = None
+    complete = False
+    if outstanding is not None and outstanding["reason"] is None:
+        counts = {row["classId"]: row["outstanding"] for row in outstanding["classes"]}
+        complete = outstanding["complete"]
+    for row in holdings["classes"]:
+        for shares in (row["direct"], row["viaVehicle"]):
+            if half_up(shares, _COUNT_PLACES) < 0:
+                findings.append(_finding("holding_below_zero", row["classId"], shares))
+        if counts is None:
+            continue
+        count = counts.get(row["classId"], ZERO if complete else None)
+        # Ours and the vehicle's are each a holder's count on the register.
+        registered = row["direct"] + row["viaVehicle"]
+        if count is not None and half_up(registered - count, _COUNT_PLACES) > 0:
+            findings.append(_finding("holding_above_outstanding", row["classId"], registered))
+    return findings
+
+
+def _splits(events: list[Row], as_of: str) -> tuple[list[tuple[str, Fraction]], list[Row]]:
+    """The splits of a class on or before a date: each one's date and what a per-share amount is
+    multiplied by (split_from / split_to), and the splits that state no factors."""
+    found: list[tuple[str, Fraction]] = []
+    lacking: list[Row] = []
+    for event in _read(events, as_of):
+        if event["eventKind"] != SPLIT:
+            continue
+        factors = _factors(event)
+        if factors is None:
+            lacking.append(event)
+        else:
+            found.append((event["eventDate"], factors[0] / factors[1]))
+    return found, lacking
+
+
+def _since(splits: list[tuple[str, Fraction]], dated: str) -> Fraction:
+    """What a per-share figure dated a day is multiplied by: every split after that day."""
+    factor = Fraction(1)
+    for day, by in splits:
+        if dated < day:
+            factor *= by
+    return factor
+
+
+_OWN_PER_SHARE = (
+    "originalIssuePrice",
+    "preferenceStatedAmount",
+    "pikIssuePrice",
+    "exercisePrice",
+    "participationThreshold",
+)
+
+
+def restated_for_splits(inp: Row) -> Row:
+    """Rule 15.5: the per-share terms and event figures of a class, restated for the splits on or
+    before a date. A class's own splits restate its per-share amounts and its stated ratio; the
+    splits of the class it converts into restate its conversion prices and its stated ratio."""
+    as_of = inp["asOf"]
+    parse(as_of)
+    own, own_lacking = _splits(inp["events"], as_of)
+    under, under_lacking = _splits(inp["underlyingEvents"], as_of)
+    if own_lacking or under_lacking:
+        lacks: dict[tuple[str, str], set[str]] = {
+            ("event", event["key"]): {"splitFrom", "splitTo"}
+            for event in (*own_lacking, *under_lacking)
+        }
+        return {"versions": None, "events": None, "missing": _lacks(lacks)}
+
+    def scaled(row: Row, key: str, what: str, by: Fraction, divides: bool = False) -> None:
+        value = (_divisor if divides else _amount)(row.get(key), what)
+        if value is not None:
+            row[key] = value * by
+
+    versions: list[Row] = []
+    for raw in inp["versions"]:
+        version = dict(raw)
+        parse(version["effectiveFrom"])
+        mine = _since(own, version["effectiveFrom"])
+        theirs = _since(under, version["effectiveFrom"])
+        for key in _OWN_PER_SHARE:
+            scaled(version, key, "a per-share amount", mine)
+        scaled(version, "conversionRatioStated", "a stated conversion ratio", mine / theirs, True)
+        scaled(version, "conversionPrice", "a conversion price", theirs, True)
+        scaled(version, "saleConversionPrice", "a sale conversion price", theirs, True)
+        versions.append(version)
+    events: list[Row] = []
+    for raw in inp["events"]:
+        event = dict(raw)
+        scaled(event, "dividendPerShare", "a dividend per share", _since(own, event["eventDate"]))
+        scaled(
+            event,
+            "newConversionPrice",
+            "a conversion price",
+            _since(under, event["eventDate"]),
+            True,
+        )
+        events.append(event)
+    return {"versions": versions, "events": events, "missing": []}
+
+
+def _classes(raw: list[Row]) -> dict[str, Row]:
+    """The classes of a stack by id; each of a type of its domain, once."""
+    classes: dict[str, Row] = {}
+    for cls in raw:
+        if cls["securityType"] not in SECURITY_TYPES:
+            raise SecuritiesError(f"not a code of security_type: {cls['securityType']}")
+        if cls["id"] in classes:
+            raise SecuritiesError("a class is on record once")
+        classes[cls["id"]] = cls
+    return classes
+
+
+def _on_record(classes: dict[str, Row], *names: str | None) -> None:
+    for name in names:
+        if name is not None and name not in classes:
+            raise SecuritiesError("a record names a class that is not on record")
+
+
+def split_findings(inp: Row) -> list[Row]:
+    """Rule 15.5: a split of a class without the same split of an option, a warrant or a profits
+    interest over it. The class a version names on the split's date is the one it is over."""
+    classes = _classes(inp["classes"])
+    events = _capital_events(inp["events"], "9999-12-31")
+    splits = [event for event in events if event["eventKind"] == SPLIT]
+    findings: list[Row] = []
+    for split in splits:
+        factors = _factors(split)
+        if factors is None:
+            continue
+        for class_id, cls in sorted(classes.items()):
+            if cls["securityType"] not in _UNITS_OVER_A_CLASS:
+                continue
+            versions = _in_effect(cls["versions"], split["eventDate"])
+            if not versions or versions[-1]["underlyingClassId"] != split["classId"]:
+                continue
+            matched = any(
+                other["classId"] == class_id
+                and other["eventDate"] == split["eventDate"]
+                and (theirs := _factors(other)) is not None
+                and theirs[1] / theirs[0] == factors[1] / factors[0]
+                for other in splits
+            )
+            if not matched:
+                findings.append(_finding("split_without_companion", class_id, None, split["key"]))
+    return findings
+
+
+# ---- 15.6 Fully diluted shares and ownership ----
+
+
+def _measure(reason: str | None, units: list[Fraction], ours: list[Fraction | None]) -> Row:
+    """One ownership measure: its total, our units and our fraction, or the first reason."""
+    if reason is not None:
+        return {"total": None, "ours": None, "ownership": None, "reason": reason}
+    total = sum(units, ZERO)
+    mine = ZERO
+    for count in ours:
+        if count is None:
+            return {"total": total, "ours": None, "ownership": None, "reason": NO_VEHICLE_SHARE}
+        mine += count
+    return {"total": total, "ours": mine, "ownership": mine / total, "reason": None}
+
+
+def ownership_on_date(inp: Row) -> Row:
+    """Rule 15.6: the as-converted and fully diluted totals of a stack and our two fractions."""
+    as_of = inp["asOf"]
+    classes = _classes(inp["classes"])
+    outstanding = shares_outstanding(inp)
+    holdings = holdings_on_date(inp)
+    for table in inp["tables"]:
+        _on_record(classes, *(line["classId"] for line in table["lines"]))
+    for event in inp["events"]:
+        _on_record(classes, event.get("classId"), event.get("counterClassId"))
+    _on_record(classes, *(movement["classId"] for movement in inp["movements"]))
+    for cls in classes.values():
+        _on_record(classes, *(version["underlyingClassId"] for version in cls["versions"]))
+    held = {row["classId"]: row["held"] for row in holdings["classes"]}
+
+    def events_of(class_id: str) -> list[Row]:
+        return [event for event in inp["events"] if event.get("classId") == class_id]
+
+    # What the as-converted measure lacks, and what the fully diluted one lacks beyond it.
+    lacks: dict[tuple[str, str], set[str]] = {}
+    diluted_lacks: dict[tuple[str, str], set[str]] = {}
+    not_modeled: set[str] = set()
+    diluted_not_modeled: set[str] = set()
+    for lacking in outstanding["missing"]:
+        lacks.setdefault((lacking["record"], lacking["key"]), set()).update(lacking["terms"])
+    for lacking in outstanding["poolMissing"]:
+        diluted_lacks.setdefault((lacking["record"], lacking["key"]), set()).update(
+            lacking["terms"]
+        )
+
+    rows: list[Row] = []
+    common = ZERO
+    for line in outstanding["classes"]:
+        class_id, count = line["classId"], line["outstanding"]
+        cls = classes[class_id]
+        kind = cls["securityType"]
+        # Common shares a unit counts as when converted, and what it adds when fully diluted.
+        converted: Fraction | None = ZERO
+        beyond: Fraction | None = ZERO
+        ratio: Fraction | None = None
+        if half_up(count, _COUNT_PLACES) <= 0 or kind == LOAN_NOTE:
+            # A class with no units outstanding is left out, and its terms are not needed.
+            pass
+        elif kind == COMMON:
+            converted = Fraction(1)
+            common += count
+        elif kind == OTHER:
+            not_modeled.add(class_id)
+            converted = None
+        elif kind in _UNITS_OVER_A_CLASS:
+            beyond = None
+            versions = _in_effect(cls["versions"], as_of)
+            target = versions[-1]["underlyingClassId"] if versions else None
+            if not versions:
+                diluted_lacks.setdefault(("class", class_id), set()).add("terms")
+            elif target is None:
+                diluted_lacks.setdefault(("class", class_id), set()).add("underlyingClassId")
+            elif classes[target]["securityType"] != COMMON:
+                diluted_not_modeled.add(class_id)
+            else:
+                beyond = Fraction(1)
+        else:
+            converted, terms, lacking_events, unmodeled = _per_unit(cls, classes, events_of, as_of)
+            if terms:
+                lacks.setdefault(("class", class_id), set()).update(terms)
+            for lacking in lacking_events:
+                lacks.setdefault((lacking["record"], lacking["key"]), set()).update(
+                    lacking["terms"]
+                )
+            if unmodeled:
+                not_modeled.add(class_id)
+            ratio = converted or None
+        ours = held.get(class_id, ZERO)
+        rows.append(
+            {
+                "classId": class_id,
+                "securityType": kind,
+                "outstanding": count,
+                "ratio": ratio,
+                "asConverted": None if converted is None else count * converted,
+                "fullyDiluted": None
+                if converted is None or beyond is None
+                else count * (converted + beyond),
+                "ours": ours,
+                "perUnit": (converted, beyond),
+            }
+        )
+
+    pool = outstanding["pool"]
+    if pool is not None and half_up(pool, _COUNT_PLACES) < 0:
+        # A pool rolled below zero: the change that enlarged it is not on record.
+        diluted_lacks.setdefault(("table", outstanding["tableDate"]), set()).add("poolAfter")
+    incomplete = (
+        outstanding["reason"] == STACK_INCOMPLETE
+        or outstanding["complete"] is False
+        or any(finding["code"] == "class_below_zero" for finding in outstanding["findings"])
+    )
+
+    def first(lacking: bool, unmodeled: bool) -> str | None:
+        if incomplete:
+            return STACK_INCOMPLETE
+        if lacking:
+            return TERM_MISSING
+        if unmodeled:
+            return NOT_MODELED
+        return NO_RESIDUAL_HOLDER if common == 0 else None
+
+    def ours_in(row: Row, per_unit: Fraction | None) -> Fraction | None:
+        """Our units of a class in a measure; a class that counts for nothing needs no holding."""
+        if not per_unit:
+            return ZERO
+        return None if row["ours"] is None else row["ours"] * per_unit
+
+    reason = first(bool(lacks), bool(not_modeled))
+    diluted_reason = first(
+        bool(lacks) or bool(diluted_lacks) or pool is None,
+        bool(not_modeled) or bool(diluted_not_modeled),
+    )
+    as_converted = _measure(
+        reason,
+        [row["asConverted"] for row in rows] if reason is None else [],
+        [ours_in(row, row["perUnit"][0]) for row in rows],
+    )
+    fully_diluted = _measure(
+        diluted_reason,
+        [*(row["fullyDiluted"] for row in rows), pool] if diluted_reason is None else [],
+        [ours_in(row, part) for row in rows for part in row["perUnit"]],
+    )
+    merged: dict[tuple[str, str], set[str]] = {}
+    for source in (lacks, diluted_lacks):
+        for key, terms in source.items():
+            merged.setdefault(key, set()).update(terms)
+    return {
+        "tableDate": outstanding["tableDate"],
+        "classes": [{key: value for key, value in row.items() if key != "perUnit"} for row in rows],
+        "pool": pool,
+        "asConverted": as_converted,
+        "fullyDiluted": fully_diluted,
+        "missing": _lacks(merged),
+        "notModeled": sorted(not_modeled | diluted_not_modeled),
+        "findings": [*outstanding["findings"], *holding_findings(holdings, outstanding)],
+    }
+
+
+def _per_unit(
+    cls: Row, classes: dict[str, Row], events_of: Callable[[str], list[Row]], as_of: str
+) -> tuple[Fraction | None, set[str], list[Row], bool]:
+    """Common shares per unit of a preferred class, a convertible note or a SAFE on a date: zero
+    for a class that does not convert, rule 15.3 for one that does, and for a note or a SAFE its
+    unit of face amount and what it has accrued over its sale conversion price (rule 15.7).
+
+    Beside the count: the terms the class lacks, the splits that state no factors, and whether
+    the class is of a kind the rules do not model.
+    """
+    kind = cls["securityType"]
+    versions = _in_effect(cls["versions"], as_of)
+    if not versions:
+        return None, {"terms"}, [], False
+    current = versions[-1]
+    target = current["underlyingClassId"]
+    target_type = None if target is None else classes[target]["securityType"]
+    if current["convertible"] is None:
+        return None, {"convertible"}, [], False
+    if current["convertible"] is False:
+        return ZERO, set(), [], False
+    if kind != PREFERRED and current["saleConversionPrice"] is None:
+        return None, set(), [], True
+    restated = restated_for_splits(
+        {
+            "asOf": as_of,
+            "versions": cls["versions"],
+            "events": events_of(cls["id"]),
+            "underlyingEvents": [] if target is None else events_of(target),
+        }
+    )
+    if restated["versions"] is None:
+        return None, set(), restated["missing"], False
+    if kind == PREFERRED:
+        answer = conversion_ratio(
+            {
+                "asOf": as_of,
+                "versions": restated["versions"],
+                "events": restated["events"],
+                "targetSecurityType": target_type,
+            }
+        )
+        return answer["ratio"], set(answer["missing"]), [], answer["reason"] == NOT_MODELED
+    accrual = security_accrual(
+        {
+            "asOf": as_of,
+            "versions": [{**version, "base": "1"} for version in restated["versions"]],
+            "events": restated["events"],
+        }
+    )
+    terms = set(accrual["missing"])
+    if target is None:
+        terms.add("underlyingClassId")
+    if terms:
+        return None, terms, [], False
+    if accrual["reason"] == NOT_MODELED or target_type != COMMON:
+        return None, set(), [], True
+    price = _divisor(
+        _in_effect(restated["versions"], as_of)[-1]["saleConversionPrice"],
+        "a sale conversion price",
+    )
+    assert price is not None
+    return (1 + accrual["accrued"]) / price, set(), [], False
+
+
+# ---- 15.10 Cost per share and value to cost ----
+
+
+def cost_per_share(inp: Row) -> Row:
+    """Rule 15.10: what each purchase of a class cost a share, the average cost of a share held
+    and the value of a share at the mark over it."""
+    as_of, class_id = inp["asOf"], inp["classId"]
+    parse(as_of)
+    movements = [
+        movement
+        for movement in _movements(inp["movements"], as_of)
+        if movement["classId"] == class_id
+    ]
+    own_events = [event for event in inp["events"] if event.get("classId") == class_id]
+    _capital_events(inp["events"], as_of)
+    splits, lacking = _splits(own_events, as_of)
+    share = _share_of_vehicle(inp["vehicleInterests"], as_of)
+    value = _amount(inp["valuePerShare"]["value"], "a value per share")
+    value_reason: str | None = inp["valuePerShare"]["reason"]
+    if (value is None) == (value_reason is None):
+        raise SecuritiesError("a value per share, or the reason there is none")
+
+    purchases: list[Row] = []
+    for movement in movements:
+        if movement["movementKind"] != PURCHASE:
+            continue
+        shares, cost = Fraction(movement["shares"]), Fraction(movement["cost"])
+        # What a share count is multiplied by: every split after the purchase.
+        factor = None if lacking else 1 / _since(splits, movement["movementDate"])
+        purchases.append(
+            {
+                "key": movement["key"],
+                "movementDate": movement["movementDate"],
+                "heldVia": movement["heldVia"],
+                "shares": shares,
+                "cost": cost,
+                "pricePaid": cost / shares,
+                "splitFactor": factor,
+                "restatedShares": None if factor is None else shares * factor,
+                "restatedPrice": None if factor is None else cost / (shares * factor),
+            }
+        )
+    mine = _tally(movements).get(class_id, _Held())
+    answer: Row = {
+        "purchases": purchases,
+        "held": None,
+        "cost": None,
+        "averageCost": None,
+        "valueToCost": None,
+        "reason": None,
+        "valueToCostReason": None,
+        "missing": _lacks({("event", event["key"]): {"splitFrom", "splitTo"} for event in lacking}),
+    }
+    if mine.through_vehicle and share is None:
+        return {**answer, "reason": NO_VEHICLE_SHARE, "valueToCostReason": NO_VEHICLE_SHARE}
+    part = share[0] if share is not None else ZERO
+    held = mine.direct + mine.vehicle * part
+    cost = mine.direct_cost + mine.vehicle_cost * part
+    answer = {**answer, "held": held, "cost": cost}
+    if half_up(held, _COUNT_PLACES) <= 0:
+        return {**answer, "reason": NO_SHARES_HELD, "valueToCostReason": NO_SHARES_HELD}
+    average = cost / held
+    answer = {**answer, "averageCost": average}
+    if half_up(average, 10) <= 0:
+        return {**answer, "valueToCostReason": NO_COST}
+    if value is None:
+        return {**answer, "valueToCostReason": value_reason}
+    return {**answer, "valueToCost": value / average}
+
+
 # ---- Cases: one case of a golden file or of the cross-check, answered as it travels ----
 
 _DIVIDEND_KEYS = (
@@ -972,6 +1832,8 @@ CONVERSION_KEYS = (
     "conversionNumerator",
     "accruedOnConversion",
 )
+
+OWNERSHIP_KEYS = (*CONVERSION_KEYS, "convertible", "underlyingClassId", "saleConversionPrice")
 
 
 def recorded(version: Row, keys: tuple[str, ...]) -> Row:
@@ -1046,3 +1908,66 @@ def conversion_case(case: Row) -> Row:
         }
     )
     return converted
+
+
+_ADDED = {"moreEvents": "events", "moreMovements": "movements"}
+
+
+def stated(case: Row, records: dict[str, Row]) -> Row:
+    """A case as it states a company's record. A golden file may name its records once: a case
+    then names the record it starts from and states only what differs. A list it states replaces
+    the record's; "moreEvents" and "moreMovements" follow the record's own; and a class under
+    "changedClasses" takes the place of the record's class of the same id, or is added."""
+    if "record" not in case:
+        return case
+    full = {**records[case["record"]]}
+    for key, value in case.items():
+        if key == "changedClasses":
+            changed = {cls["id"]: cls for cls in value}
+            kept = [changed.pop(cls["id"], cls) for cls in full["classes"]]
+            full["classes"] = [*kept, *changed.values()]
+        elif key in _ADDED:
+            full[_ADDED[key]] = [*full[_ADDED[key]], *value]
+        elif key != "record":
+            full[key] = value
+    return full
+
+
+def _stack(case: Row, keys: tuple[str, ...]) -> Row:
+    """A case that states a company's records: each version with the terms it records."""
+    classes = [
+        {**cls, "versions": [recorded(version, keys) for version in cls["versions"]]}
+        for cls in case["classes"]
+    ]
+    return {**case, "classes": classes}
+
+
+def shares_case(case: Row) -> Any:
+    """A case of rule 15.5: the counts, the tie-out, our holding, the terms restated for splits
+    or the splits staged without their companions."""
+    rule = case["rule"]
+    if rule == "outstanding":
+        return as_it_travels(shares_outstanding(case))
+    if rule == "tie_out":
+        return as_it_travels(table_tie_out(case))
+    if rule == "holdings":
+        holdings = holdings_on_date(case)
+        outstanding = None if case["tables"] is None else shares_outstanding(case)
+        return as_it_travels({**holdings, "findings": holding_findings(holdings, outstanding)})
+    if rule == "restated":
+        return as_it_travels(restated_for_splits(case))
+    if rule == "split_findings":
+        return as_it_travels(split_findings(_stack(case, ("underlyingClassId",))))
+    raise ValueError(f"a case of rule 15.5 names an unknown rule: {rule}")
+
+
+def ownership_case(case: Row) -> Row:
+    """A case of rule 15.6: a company's records on a date."""
+    answer: Row = as_it_travels(ownership_on_date(_stack(case, OWNERSHIP_KEYS)))
+    return answer
+
+
+def cost_case(case: Row) -> Row:
+    """A case of rule 15.10: our movements of one class on a date."""
+    answer: Row = as_it_travels(cost_per_share(case))
+    return answer
