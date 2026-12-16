@@ -3339,6 +3339,24 @@ describe('reporting packages in the preview: overrides of a realization box (dec
   const at = (id: string, element: string) => `${BASE}/${id}/overrides/${element}`;
   const refusal = (answer: Answer) => ({ status: answer.status, ...problemOf(answer) });
 
+  it('refuses an element id the contract does not take as a 400 on its path, as the API does', async () => {
+    const { f } = session();
+    const d = await started(f, 'ir.one', clientA, period);
+    await run(f, 'ir.one', d.id, { command: 'generate' });
+    for (const bad of ['realization:%00', 'nonsense', `realization:${'X'.repeat(65)}`]) {
+      for (const answer of [
+        await send(f, 'ir.one', 'PUT', at(d.id, bad), { value: 'partial', reason: SET }),
+        await send(f, 'ir.one', 'DELETE', at(d.id, bad), { reason: WITHDRAWN }),
+      ]) {
+        expect(answer.status, bad).toBe(400);
+        expect(answer.json, bad).toMatchObject({
+          detail: 'Invalid path',
+          errors: [{ path: 'elementId' }],
+        });
+      }
+    }
+  });
+
   it('reads the outlook on record into each line at generation, as the API does', async () => {
     const { f } = session();
     const d = await started(f, 'ir.one', clientA, period);

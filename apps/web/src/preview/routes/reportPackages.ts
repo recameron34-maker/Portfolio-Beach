@@ -15,6 +15,7 @@ import {
   isPackageRun,
   readClientReports,
   realizationOutlookDetail,
+  reportOverridePath,
   reportOverrideSetBody,
   reportOverrideWithdrawBody,
   reportPackageCommandBody,
@@ -91,7 +92,13 @@ import type {
 } from '@pb/workflows';
 import { sha256Hex, subtleCrypto } from '../hash.js';
 import { versionsNow } from '../overlay.js';
-import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
+import {
+  bytesResponse,
+  jsonResponse,
+  problem,
+  validationProblem,
+  workflowProblem,
+} from '../problems.js';
 import { ensureValuations } from '../state.js';
 import type { SimActor, SimPackageFile, SimReportPackage } from '../state.js';
 import {
@@ -1246,12 +1253,15 @@ type OverrideMove =
  */
 function overrideMove(ctx: SimContext, req: SimRequest<unknown>, move: OverrideMove): Response {
   const instance = req.url.pathname;
+  // The element of the path is checked first, as the API's controller checks it (finding 11).
+  const path = reportOverridePath.safeParse({ elementId: req.params.elementId ?? '' });
+  if (!path.success) return validationProblem(path.error, 'path', { instance, simulated: true });
+  const { elementId } = path.data;
   const sim = ctx.state.reportPackages.get(req.params.id ?? '');
   if (sim === undefined || !visibleTo(ctx, req, sim) || !entitled(req.actor, sim.client.id))
     return notFound(instance);
   const stale = staleIfMatch(req.headers, sim.rowVersion, instance);
   if (stale !== null) return stale;
-  const elementId = req.params.elementId ?? '';
   const live = sim.overrides.find((o) => o.elementId === elementId && o.withdrawn === null);
   const result = attempt(
     reportOverrideMachine,
