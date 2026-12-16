@@ -306,6 +306,10 @@
         {
           "who": "owner",
           "text": "Put the ids of the tenant, the app, the drive and the workbook, the host its bytes come from and the workbook's template in the configuration of the page's host, never in the repository and never in a session."
+        },
+        {
+          "who": "it_admin",
+          "text": "Allow the page to reach the host the workbook's bytes come from, beside the hosts listed here. That host is the installation's own, so the list cannot name it."
         }
       ],
       "runbooks": []
@@ -362,6 +366,10 @@
         {
           "who": "owner",
           "text": "Put the ids of the tenant and the app, the organization's address, the table's set name and its columns' logical names in the configuration of the page's host, never in the repository and never in a session."
+        },
+        {
+          "who": "it_admin",
+          "text": "Allow the page to reach the organization's own address, beside the hosts listed here. That address is the installation's own, so the list cannot name it."
         }
       ],
       "runbooks": []
