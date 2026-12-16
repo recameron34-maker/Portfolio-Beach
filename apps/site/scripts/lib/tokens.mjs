@@ -2,8 +2,10 @@
 // The site's colour and font tokens, derived from config/brand.json (docs/06): the same brand
 // values and the same kind of formulas as apps/web/src/app/theme.ts, so the site and the tool are
 // plainly one product. Nothing in the site's CSS, the brochures or the demo captions writes a
-// colour of its own; they read these custom properties. The light set is the tool's own palette;
-// the dark set is the same beach after sunset, mixed from the same three brand colours.
+// colour of its own; they read these custom properties. The light set is the tool's own palette
+// (decision 0036: a limestone page, the sand for the panel band, the card for what stands apart,
+// lake navy text, brass for the small labels); the dark set is the lake at night, navy grounds
+// lifting off a deep page under limestone text, mixed from the same brand colours.
 // @ts-check
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -16,8 +18,8 @@ const BRAND_FILE = resolve(here, '..', '..', '..', '..', 'config', 'brand.json')
  * @typedef {{
  *   name: string,
  *   colors: {
- *     brand: { primary: string, accent: string, sand: string },
- *     ui: { bg: string, text: string, muted: string, border: string },
+ *     brand: { primary: string, accent: string, sand: string, brass: string },
+ *     ui: { bg: string, card: string, text: string, muted: string, border: string },
  *     status: { good: string, watch: string, bad: string },
  *   },
  *   fonts: { ui: string[], display: string[] },
@@ -75,37 +77,44 @@ function fontStack(names) {
  * @param {Brand} [brand]
  */
 export function tokenSets(brand = readBrand()) {
-  const { primary, accent, sand } = brand.colors.brand;
-  const { bg, text, muted, border } = brand.colors.ui;
+  const { primary, accent, sand, brass } = brand.colors.brand;
+  const { bg, card, text, muted, border } = brand.colors.ui;
   const black = '#000000';
+  const white = '#ffffff';
+  // Brass and the accent on a navy ground, the same in both themes: the band is navy in each.
+  const lightBrass = mix(brass, white, 0.35);
+  const lightAccent = mix(accent, white, 0.42);
 
   const light = {
     bg,
-    surface: mix(sand, bg, 0.6), // pale sand band
+    surface: sand, // the brand's surface: the panel band, the footer, a notice
     surfaceCool: mix(primary, bg, 0.96), // cool wash
-    card: bg,
+    card, // what stands apart from the page
     text,
-    muted: mix(muted, black, 0.18), // secondary text, AA on bg and on every surface
+    muted, // secondary text, AA on the page, the surface and the card
     border,
     borderStrong: mix(border, black, 0.12),
     hairline: mix(border, bg, 0.4),
-    primary, // headings, links, the primary button
+    primary, // the primary button and the quiet one's words: no longer the link colour
     primaryHover: mix(primary, black, 0.2),
     onPrimary: bg,
-    accent, // rules, focus, marks: never text
-    accentInk: mix(accent, black, 0.3), // the accent as text
+    accent, // focus, marks: never text
+    accentInk: mix(accent, black, 0.3), // the accent as text: links
     accentWash: mix(accent, bg, 0.9),
     sand,
     onSand: primary, // text on the sand chip
     sandPale: mix(sand, bg, 0.5),
     sandEdge: mix(sand, black, 0.08),
-    deep: primary, // the full-width dark band
+    deep: primary, // the full-width navy band
     deepEnd: mix(primary, black, 0.32),
     onDeep: bg,
     onDeepMuted: mix(primary, bg, 0.8),
     deepCard: mix(primary, bg, 0.07),
     deepBorder: mix(primary, bg, 0.2),
-    deepAccent: mix(accent, bg, 0.55),
+    deepAccent: lightBrass, // brass on the navy band: the small label over its title
+    deepFocus: lightAccent, // the accent on the navy band: the focus ring, a notice's dot
+    brassInk: mix(brass, black, 0.34), // brass as text: the small labels over a title
+    brassLine: mix(brass, black, 0.13), // brass as a line: under the section in view
     // The scene, back to front.
     sceneSkyTop: bg,
     sceneSky: mix(accent, bg, 0.86),
@@ -124,57 +133,63 @@ export function tokenSets(brand = readBrand()) {
     sceneHorizon: mix(primary, bg, 0.62),
     good: mix(brand.colors.status.good, black, 0.15),
     watch: mix(brand.colors.status.watch, black, 0.25),
-    shot: bg, // the frame around a screenshot
-    shadow: primary, // shadows are tinted with the sea in daylight
+    shot: card, // the frame around a screenshot
+    shadow: primary, // shadows are tinted with the lake in daylight
     shotDim: '1',
   };
 
-  const nightBg = mix(primary, black, 0.74);
+  // The lake at night: a deep navy page, the brand's navy for the panel band, and each ground
+  // above them lifted toward the lake blue. Rules are the navy warmed with a little sand.
+  const nightBg = mix(primary, black, 0.3);
+  const nightCard = mix(primary, accent, 0.12);
   const dark = {
     bg: nightBg,
-    surface: mix(primary, black, 0.62),
-    surfaceCool: mix(primary, black, 0.66),
-    card: mix(primary, black, 0.52),
-    text: mix(sand, '#ffffff', 0.45),
-    muted: mix(primary, '#ffffff', 0.64),
-    border: mix(primary, black, 0.18),
-    borderStrong: mix(primary, '#ffffff', 0.12),
-    hairline: mix(primary, black, 0.36),
-    primary: mix(accent, '#ffffff', 0.52),
-    primaryHover: mix(accent, '#ffffff', 0.68),
+    surface: primary,
+    surfaceCool: mix(primary, black, 0.15),
+    card: nightCard,
+    text: bg, // limestone
+    muted: mix(primary, white, 0.64),
+    border: mix(primary, sand, 0.1),
+    borderStrong: mix(primary, sand, 0.22),
+    hairline: mix(primary, sand, 0.06),
+    primary: lightAccent,
+    primaryHover: mix(accent, white, 0.6),
     onPrimary: nightBg,
     accent,
-    accentInk: mix(accent, '#ffffff', 0.42),
-    accentWash: mix(primary, black, 0.4),
+    accentInk: lightAccent,
+    accentWash: mix(primary, accent, 0.08),
     sand: mix(sand, black, 0.12),
     onSand: nightBg,
-    sandPale: mix(primary, black, 0.58),
-    sandEdge: mix(primary, black, 0.2),
-    deep: mix(primary, black, 0.44),
-    deepEnd: mix(primary, black, 0.66),
-    onDeep: mix(sand, '#ffffff', 0.45),
-    onDeepMuted: mix(primary, '#ffffff', 0.68),
-    deepCard: mix(primary, black, 0.3),
-    deepBorder: mix(primary, black, 0.05),
-    deepAccent: mix(accent, '#ffffff', 0.42),
+    sandPale: mix(primary, black, 0.15),
+    sandEdge: mix(primary, sand, 0.12),
+    deep: mix(primary, accent, 0.25),
+    deepEnd: mix(primary, accent, 0.12),
+    onDeep: bg,
+    onDeepMuted: mix(primary, white, 0.7),
+    deepCard: mix(primary, accent, 0.36),
+    deepBorder: mix(primary, accent, 0.46),
+    deepAccent: lightBrass,
+    deepFocus: lightAccent,
+    brassInk: lightBrass,
+    brassLine: mix(brass, white, 0.1),
     sceneSkyTop: mix(primary, black, 0.8),
     sceneSky: mix(primary, black, 0.42),
     sceneGlow: mix(primary, sand, 0.22),
-    sceneSun: mix(sand, '#ffffff', 0.35),
-    sceneSunCore: mix(sand, '#ffffff', 0.8),
+    sceneSun: mix(sand, white, 0.35),
+    sceneSunCore: mix(sand, white, 0.8),
     sceneSeaFar: mix(primary, black, 0.2),
     sceneSeaNear: mix(primary, black, 0.5),
     sceneSwellA: mix(primary, black, 0.36),
     sceneSwellB: mix(accent, black, 0.5),
     sceneSwellC: mix(accent, black, 0.3),
-    sceneFoam: mix(sand, '#ffffff', 0.3),
+    sceneFoam: mix(sand, white, 0.3),
     sceneWash: mix(primary, black, 0.1),
     sceneSand: mix(mix(sand, black, 0.6), primary, 0.32),
     sceneSandEnd: mix(mix(sand, black, 0.7), primary, 0.4),
     sceneHorizon: mix(accent, black, 0.2),
-    good: mix(brand.colors.status.good, '#ffffff', 0.5),
-    watch: mix(brand.colors.status.watch, '#ffffff', 0.45),
-    shot: mix(primary, black, 0.3),
+    good: mix(brand.colors.status.good, white, 0.5),
+    watch: mix(brand.colors.status.watch, white, 0.45),
+    shot: nightCard, // the card, as in daylight
     shadow: black,
     shotDim: '0.92',
   };

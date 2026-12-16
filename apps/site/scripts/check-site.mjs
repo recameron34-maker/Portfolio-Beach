@@ -287,6 +287,8 @@ const TEXT_PAIRS = [
   ['accentInk', 'card'],
   ['accentInk', 'accentWash'],
   ['accentInk', 'sceneSky'],
+  ['brassInk', 'bg'],
+  ['brassInk', 'surface'],
   ['onPrimary', 'primary'],
   ['onPrimary', 'primaryHover'],
   ['onSand', 'sand'],

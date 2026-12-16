@@ -101,6 +101,14 @@ describe('the HTML builder', () => {
 
 describe('the tokens', () => {
   const sets = tokenSets();
+  const brand = (
+    JSON.parse(readFileSync(join(site, '..', '..', 'config', 'brand.json'), 'utf8')) as {
+      colors: {
+        brand: { primary: string; accent: string; sand: string; brass: string };
+        ui: { bg: string; card: string; text: string; muted: string; border: string };
+      };
+    }
+  ).colors;
 
   it('defines light on :root and dark twice: for the system setting unless switched to light, and when switched to dark', () => {
     const css = tokensCss();
@@ -118,22 +126,73 @@ describe('the tokens', () => {
   });
 
   it('keeps the brand colours of config/brand.json as they are in the light theme', () => {
-    const brand = JSON.parse(
-      readFileSync(join(site, '..', '..', 'config', 'brand.json'), 'utf8'),
-    ) as { colors: { brand: { primary: string; accent: string; sand: string } } };
-    expect(sets.light.primary).toBe(brand.colors.brand.primary);
-    expect(sets.light.accent).toBe(brand.colors.brand.accent);
-    expect(sets.light.sand).toBe(brand.colors.brand.sand);
+    expect(sets.light.primary).toBe(brand.brand.primary);
+    expect(sets.light.accent).toBe(brand.brand.accent);
+    expect(sets.light.sand).toBe(brand.brand.sand);
+    // Decision 0036: the page, the text, the secondary text and the rule are config's own, with
+    // no mixing; the panel band is the sand itself, and what stands apart wears the card.
+    expect(sets.light.bg).toBe(brand.ui.bg);
+    expect(sets.light.text).toBe(brand.ui.text);
+    expect(sets.light.muted).toBe(brand.ui.muted);
+    expect(sets.light.border).toBe(brand.ui.border);
+    expect(sets.light.surface).toBe(brand.brand.sand);
+    expect(sets.light.card).toBe(brand.ui.card);
+    expect(sets.light.shot).toBe(brand.ui.card);
+    expect(sets.light.deep).toBe(brand.brand.primary);
   });
 
-  it('reaches 4.5 to 1 for body text, secondary text and headings on every surface, light and dark', () => {
+  it('reaches 4.5 to 1 for body text, secondary text, headings, links and the brass labels on every surface, light and dark', () => {
     for (const set of [sets.light, sets.dark])
       for (const surface of [set.bg, set.surface, set.card]) {
         expect(contrast(set.text, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(set.muted, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(set.primary, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(set.accentInk, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(set.brassInk, surface)).toBeGreaterThanOrEqual(4.5);
       }
+  });
+
+  it('keeps the focus ring at 3 to 1 on every ground it is drawn on, light and dark', () => {
+    for (const set of [sets.light, sets.dark]) {
+      // The accent, on the page, the panel band and the card.
+      for (const ground of [set.bg, set.surface, set.card])
+        expect(contrast(set.accent, ground)).toBeGreaterThanOrEqual(3);
+      // On the navy band the ring and a notice's dot are the accent lightened.
+      for (const ground of [set.deep, set.deepEnd, set.deepCard])
+        expect(contrast(set.deepFocus, ground)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('wears brass deepened or lightened, never as config holds it', () => {
+    for (const set of [sets.light, sets.dark]) {
+      // Raw brass is under 3 to 1 on the limestone page: no token carries it.
+      const values = Object.values(set).map((value) => value.toLowerCase());
+      expect(values).not.toContain(brand.brand.brass.toLowerCase());
+      // The line under the section in view is drawn in the header, on the page colour.
+      expect(contrast(set.brassLine, set.bg)).toBeGreaterThanOrEqual(3);
+      // The small label on the navy band is text.
+      for (const ground of [set.deep, set.deepEnd])
+        expect(contrast(set.deepAccent, ground)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(brand.brand.brass, brand.ui.bg)).toBeLessThan(3);
+  });
+
+  it('is the lake at night in the dark theme: navy grounds lifting off a deep page, under limestone text', () => {
+    const { dark } = sets;
+    expect(dark.surface).toBe(brand.brand.primary);
+    expect(dark.text).toBe(brand.ui.bg);
+    expect(dark.onDeep).toBe(brand.ui.bg);
+    // Each ground is lighter than the one under it: the page, the panel band, the card, the
+    // band of the controls, and that band's own card.
+    const lift = [dark.bg, dark.surface, dark.card, dark.deep, dark.deepCard].map((ground) =>
+      contrast(ground, '#000000'),
+    );
+    for (let i = 1; i < lift.length; i += 1)
+      expect(lift[i] ?? 0, `ground ${i}`).toBeGreaterThan(lift[i - 1] ?? 0);
+    // The page is navy, not the near black the old formulas gave (1.06 to 1 against black).
+    expect(lift[0] ?? 0).toBeGreaterThan(1.2);
+    // The frame around a screenshot is the card in both themes.
+    expect(dark.shot).toBe(dark.card);
   });
 
   it('computes a contrast ratio the way WCAG defines it', () => {
@@ -486,7 +545,7 @@ describe('the calmer page (issue 33)', () => {
   const named = (items: readonly { name: string; text: string }[]): string[][] =>
     items.map((item) => [escapeHtml(item.name), escapeHtml(item.text)]);
 
-  it('sets the opening in one centred column, the picture under the words on a flat band of panel grey', () => {
+  it('sets the opening in one centred column, the picture under the words on a flat band of the sand', () => {
     const opening = page.slice(page.indexOf('<section class="hero"'), page.indexOf('</section>'));
     // The order a reader meets: the notice, the name, what it is, the actions, the note, the shot.
     const order = [
@@ -511,7 +570,7 @@ describe('the calmer page (issue 33)', () => {
     expect(opens.length).toBeGreaterThan(8);
     for (const rule of opens)
       expect(rule.body, rule.selectors.join()).not.toMatch(/grid-template-columns|float\s*:/);
-    // The band: panel grey under a hairline, starting below the top of the picture. Flat.
+    // The band: the sand under a hairline, starting below the top of the picture. Flat.
     const band = declarations('.hero-band::before');
     expect(band).toMatch(/background:\s*var\(--pb-surface\)/);
     expect(band).toMatch(/border-top:\s*1px solid var\(--pb-border\)/);
@@ -902,6 +961,85 @@ describe('the head of the landing page (src/render/head.ts)', () => {
     );
     // An image or an address would have to be absolute, and the site's address is not settled.
     expect(head).not.toMatch(/og:(image|url)|https?:/);
+  });
+});
+
+describe("the brand's colours (decision 0036)", () => {
+  /** Every rule of the stylesheet, in a media block or out of one: its selectors and its body. */
+  const rules = [...SITE_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((rule) => ({
+    selectors: (rule[1] ?? '').split(',').map((part) => part.trim()),
+    body: rule[2] ?? '',
+  }));
+  const declarations = (selector: string): string =>
+    rules
+      .filter((rule) => rule.selectors.includes(selector))
+      .map((rule) => rule.body)
+      .join('\n');
+  /** The selectors of every rule whose declarations match, in order. */
+  const selectorsWith = (pattern: RegExp): string[] =>
+    rules.filter((rule) => pattern.test(rule.body)).flatMap((rule) => rule.selectors);
+
+  it('colours a link with the accent ink, since the text is now the navy the primary is', () => {
+    const link = declarations('a');
+    expect(link).toMatch(/(^|\s)color:\s*var\(--pb-accent-ink\)/);
+    expect(link).toMatch(/text-decoration-color:\s*rgba\(var\(--pb-accent-ink-rgb\), 0\.4\)/);
+    expect(declarations('a:hover')).toMatch(/text-decoration-color:\s*var\(--pb-accent-ink\)/);
+    // What reads as a link without being an anchor in the text: the list of steps under a
+    // video, and a link of the tour under the pointer.
+    expect(declarations('.steps summary')).toMatch(/color:\s*var\(--pb-accent-ink\)/);
+    expect(declarations('.tour-nav a:hover')).toMatch(/(^|\s)color:\s*var\(--pb-accent-ink\)/);
+    // The primary is left to buttons: it colours no rule of a plain link.
+    expect(`${link}${declarations('a:hover')}`).not.toContain('--pb-primary');
+  });
+
+  it('wears brass on the small labels over a title and under the section in view, and nowhere else', () => {
+    expect(selectorsWith(/--pb-brass-ink\b/).sort()).toEqual([
+      '.eyebrow',
+      '.feature-kicker',
+      '.feature-number',
+    ]);
+    for (const label of ['.eyebrow', '.feature-kicker', '.feature-number'])
+      expect(declarations(label), label).toMatch(/color:\s*var\(--pb-brass-ink\)/);
+    // On the navy band the label is the light brass.
+    expect(selectorsWith(/--pb-deep-accent\b/)).toEqual(['.band-deep .eyebrow']);
+    expect(declarations('.band-deep .eyebrow')).toMatch(/color:\s*var\(--pb-deep-accent\)/);
+    // The line under the section in view, as the tool draws one under its current tab.
+    expect(selectorsWith(/--pb-brass-line\b/)).toEqual([".site-nav a[aria-current='true']::after"]);
+    const line = declarations(".site-nav a[aria-current='true']::after");
+    expect(line).toMatch(/height:\s*2px/);
+    expect(line).toMatch(/background:\s*var\(--pb-brass-line\)/);
+    // Raw brass has no property of its own to read.
+    expect(tokensCss()).not.toMatch(/--pb-brass:/);
+  });
+
+  it('keeps the accent for focus and for marks, and sets no word in it', () => {
+    expect(declarations(':focus-visible')).toMatch(/outline:\s*2px solid var\(--pb-accent\)/);
+    expect(declarations('.notice::before')).toMatch(/background:\s*var\(--pb-accent\)/);
+    // On the navy band both are the accent lightened, not the band's brass.
+    expect(declarations('.band-deep :focus-visible')).toMatch(
+      /outline-color:\s*var\(--pb-deep-focus\)/,
+    );
+    expect(declarations('.band-deep .notice::before')).toMatch(
+      /background:\s*var\(--pb-deep-focus\)/,
+    );
+    // The one rule that sets the accent as a colour draws the stroke of a tick, not a word.
+    expect(selectorsWith(/(^|[;\s])color:\s*var\(--pb-(accent|deep-focus)\)/)).toEqual([
+      '.ticks .icon',
+    ]);
+  });
+
+  it('sets the panel band, the footer and a notice on the sand, and what stands apart on the card', () => {
+    expect(declarations('.band-surface')).toMatch(/--band-bg:\s*var\(--pb-surface\)/);
+    expect(declarations('.site-footer')).toMatch(/--band-bg:\s*var\(--pb-surface\)/);
+    expect(declarations('.notice')).toMatch(/background:\s*var\(--pb-surface\)/);
+    // The tour's links and the demo's card, and the frame of each screenshot and each cover.
+    for (const card of ['.tour-nav a', '.demo-card'])
+      expect(declarations(card), card).toMatch(/background:\s*var\(--pb-card\)/);
+    for (const frame of ['.shot', '.brochure-cover', '.lightbox'])
+      expect(declarations(frame), frame).toMatch(/background:\s*var\(--pb-shot\)/);
+    // The page itself and the header stay the page colour.
+    for (const page of ['body', '.site-header', '.band-plain'])
+      expect(declarations(page), page).toMatch(/(background|--band-bg):\s*var\(--pb-bg\)/);
   });
 });
 

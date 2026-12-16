@@ -1,8 +1,10 @@
 /* The Portfolio Beach site. Colours and fonts come only from the custom properties the build
    derives from config/brand.json (scripts/lib/tokens.mjs, light and dark); this file never
    writes a colour or a font name of its own. Sizes, radii and easings below are not colours.
-   The look is the tool's own (decision 0026, docs/06): one sans family, ink and neutral greys with
-   one accent, flat bands that meet at a hairline, frames only around pictures and what stands apart.
+   The look is the tool's own (decisions 0026 and 0036, docs/06): lake navy ink on a limestone page,
+   the sand for the panel band and the card for what stands apart, links in the accent ink, the
+   accent for focus, brass for the small label over a title and the line under the section in view.
+   Flat bands that meet at a hairline, frames only around pictures and what stands apart.
    Order: base, shared pieces, header, hero, bands, then each section, motion, small screens.
    The faces are the web app's own files, declared once in apps/web/src/app/fonts.css (decision 0026). */
 @import '../../../web/src/app/fonts.css';
@@ -80,17 +82,18 @@ ol {
   padding: 0;
   list-style: none;
 }
+/* A link is the accent as text: the text itself is the navy the primary button wears. */
 a {
-  color: var(--pb-primary);
+  color: var(--pb-accent-ink);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
-  text-decoration-color: rgba(var(--pb-primary-rgb), 0.4);
+  text-decoration-color: rgba(var(--pb-accent-ink-rgb), 0.4);
   transition:
     color var(--pb-dur-fast) var(--pb-ease),
     text-decoration-color var(--pb-dur-fast) var(--pb-ease);
 }
 a:hover {
-  text-decoration-color: var(--pb-primary);
+  text-decoration-color: var(--pb-accent-ink);
 }
 :focus-visible {
   outline: 2px solid var(--pb-accent);
@@ -216,13 +219,14 @@ p {
 .icon-button:hover {
   background: rgba(var(--pb-primary-rgb), 0.08);
 }
-/* The label over a section's title: a few words in sentence case, no more. */
+/* The label over a section's title: a few words in sentence case, no more. It and the tour's
+   small labels are the only words set in brass, in its ink. */
 .eyebrow {
   margin-bottom: 8px;
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
-  color: var(--pb-muted);
+  color: var(--pb-brass-ink);
 }
 .lead {
   margin-top: 16px;
@@ -405,7 +409,7 @@ figcaption {
   color: var(--pb-text);
   background: rgba(var(--pb-primary-rgb), 0.06);
 }
-/* The section in view: its link in ink, underlined in the accent as the tool marks its current tab. */
+/* The section in view: its link in ink, over the brass line the tool draws under its current tab. */
 .site-nav a[aria-current='true'] {
   color: var(--pb-text);
 }
@@ -416,7 +420,7 @@ figcaption {
   right: 12px;
   bottom: 2px;
   height: 2px;
-  background: var(--pb-accent);
+  background: var(--pb-brass-line);
 }
 .site-header-actions {
   display: flex;
@@ -509,7 +513,7 @@ figcaption {
   color: var(--pb-muted);
   text-wrap: balance;
 }
-/* The band the picture stands on: panel grey from a little way down the frame to the hairline
+/* The band the picture stands on: the sand from a little way down the frame to the hairline
    of the next section. Flat, with no shadow and no panel of its own. */
 .hero-band {
   position: relative;
@@ -530,7 +534,7 @@ figcaption {
   text-align: center;
 }
 
-/* ---- Bands: the full-width sections, alternating page and panel grey, meeting at a hairline ---- */
+/* ---- Bands: the full-width sections, alternating the page and the sand, meeting at a hairline ---- */
 .band,
 .site-footer {
   background: var(--band-bg);
@@ -668,8 +672,8 @@ figcaption {
     border-color var(--pb-dur-fast) var(--pb-ease);
 }
 .tour-nav a:hover {
-  border-color: var(--pb-primary);
-  color: var(--pb-primary);
+  border-color: var(--pb-accent-ink);
+  color: var(--pb-accent-ink);
 }
 .tour-nav span {
   font-size: 13px;
@@ -701,11 +705,11 @@ figcaption {
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
-  color: var(--pb-muted);
+  color: var(--pb-brass-ink);
 }
 .feature-number {
   font-variant-numeric: tabular-nums;
-  color: var(--pb-muted);
+  color: var(--pb-brass-ink);
 }
 .feature h3 {
   margin-bottom: 12px;
@@ -781,19 +785,20 @@ figcaption {
   color: var(--pb-muted);
 }
 
-/* ---- Controls: the dark band ---- */
+/* ---- Controls: the navy band. Its label wears the light brass; its focus ring and its notice's
+   dot stay the accent, lightened for the navy as the brass is. ---- */
 .band-deep h2,
 .band-deep h3 {
   color: var(--pb-on-deep);
 }
 .band-deep .eyebrow {
-  color: var(--pb-on-deep-muted);
+  color: var(--pb-deep-accent);
 }
 .band-deep .lead {
   color: var(--pb-on-deep-muted);
 }
 .band-deep :focus-visible {
-  outline-color: var(--pb-deep-accent);
+  outline-color: var(--pb-deep-focus);
 }
 /* A list in two columns: each control is a title and its text under a hairline. */
 .control-grid {
@@ -823,7 +828,7 @@ figcaption {
   color: var(--pb-on-deep-muted);
 }
 .band-deep .notice::before {
-  background: var(--pb-deep-accent);
+  background: var(--pb-deep-focus);
 }
 
 /* ---- Videos ---- */
@@ -893,7 +898,7 @@ figcaption {
   padding: 12px 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--pb-primary);
+  color: var(--pb-accent-ink);
   cursor: pointer;
 }
 .steps ol {
