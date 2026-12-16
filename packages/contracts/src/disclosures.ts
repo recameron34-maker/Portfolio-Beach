@@ -110,14 +110,37 @@ export const disclosureCommandBody = z.discriminatedUnion('command', [
 ]);
 export type DisclosureCommandBody = z.infer<typeof disclosureCommandBody>;
 
-/** The refusals of a write (422), worded once for the API and the static preview (S28). */
+/** A code as a page names it: "stale_valuation" is "Stale valuation". */
+export function disclosureCodeWords(code: string): string {
+  const words = code.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Names in braces joined as a sentence lists them: "{a}", "{a} and {b}", "{a}, {b} and {c}". */
+const fieldList = (fields: readonly string[]): string => {
+  const names = fields.map((field) => `{${field}}`);
+  return names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
+};
+
+/**
+ * The refusals of a write (422), worded once for the API, the static preview (S28) and the form
+ * that writes a version, which checks its fields before it sends. A code is named as the page
+ * names it, and a name in braces that a report fills in is called a field.
+ */
 export const DISCLOSURE_REFUSALS = {
   unknownCode: (code: string): string =>
     `The library holds no code ${code}: a version is written for a code the library holds.`,
-  placeholders: (code: string, placeholders: readonly string[]): string =>
-    placeholders.length === 0
-      ? `The text of ${code} must hold no placeholder, as its earlier versions do.`
-      : `The text of ${code} must hold ${placeholders.map((p) => `{${p}}`).join(', ')} once each and no other placeholder, as its earlier versions do.`,
+  /** `fields`: the fields the code's latest version holds, each once (disclosureFieldsToKeep in @pb/workflows). */
+  placeholders: (code: string, fields: readonly string[]): string => {
+    const name = disclosureCodeWords(code);
+    if (fields.length === 0)
+      return `The wording of ${name} has no field for a report to fill in, as its earlier versions have none. Write it without a name in braces.`;
+    return fields.length === 1
+      ? `The wording of ${name} must hold the field ${fieldList(fields)} exactly once and no other field, as its earlier versions do. A report fills the field in.`
+      : `The wording of ${name} must hold the fields ${fieldList(fields)} exactly once each and no other field, as its earlier versions do. A report fills the fields in.`;
+  },
   bannedPhrase: (phrase: string): string =>
     `Write the wording without "${phrase}": the house style does not allow it.`,
   raced:

@@ -1,6 +1,11 @@
 import type { Check, Machine, TransitionContext } from './machine.js';
 import { all, flag, notAmong, notSameAs, requireReason } from './machine.js';
-import { joinWords, OVERRIDE_PACKAGE_STATES, overrideElementWords } from './controls-override.js';
+import { disclosureClashRefusal } from './controls-disclosure.js';
+import {
+  joinWords,
+  OVERRIDE_PACKAGE_STATES,
+  overrideSinceGenerationRefusal,
+} from './controls-override.js';
 import { statisticExpired } from './controls-statistic.js';
 
 // ---- 1. Valuation (docs/18 section 1) --------------------------------------------------------
@@ -382,19 +387,34 @@ const notPackageOverrider = (action: string): Check =>
     'overriddenBy',
     `whoever set or withdrew an override of the package cannot ${action} (SEC-5.6)`,
   );
-/** No override is newer than the latest generation; a record that names no list holds none. */
+/** The company of each position a record names (positionNames, pairs of number and company), by number. */
+function positionNamesOf(value: unknown): ReadonlyMap<string, string> {
+  const names = new Map<string, string>();
+  if (!Array.isArray(value)) return names;
+  for (const pair of value as unknown[]) {
+    if (!Array.isArray(pair)) continue;
+    const [ref, name] = pair as unknown[];
+    if (typeof ref === 'string' && typeof name === 'string') names.set(ref, name);
+  }
+  return names;
+}
+
+/**
+ * No override is newer than the latest generation; a record that names no list holds none. The
+ * refusal is overrideSinceGenerationRefusal, which the package page words the same way beside
+ * the step it does not offer: it names each box by its position, with the company where the
+ * record gives it (positionNames), and says who generates the package again.
+ */
 const noOverrideSinceGeneration =
-  (action: string): Check =>
+  (step: 'overrideQa' | 'submit'): Check =>
   (ctx) => {
     const listed = ctx.record.overriddenSinceGeneration;
     if (listed === undefined || listed === null) return null;
     if (!Array.isArray(listed))
       return "the record's overriddenSinceGeneration must be a list of elements";
     if (listed.length === 0) return null;
-    const words = joinWords(listed.map((element) => overrideElementWords(String(element))));
-    const which =
-      listed.length === 1 ? `the override of ${words} was` : `the overrides of ${words} were`;
-    return `${which} set or withdrawn after the latest generation: generate the package again before you ${action}`;
+    const names = positionNamesOf(ctx.record.positionNames);
+    return overrideSinceGenerationRefusal(listed.map(String), step, (ref) => names.get(ref));
   };
 
 /**
@@ -452,7 +472,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
         notPackageStarter('override its failed checks'),
         notPackageGenerator('override its failed checks'),
         notPackageOverrider('override its failed checks'),
-        noOverrideSinceGeneration('override its failed checks'),
+        noOverrideSinceGeneration('overrideQa'),
         requireReason,
       ),
       note: 'Audited override of a failed QA check, never by someone who prepared the package.',
@@ -462,7 +482,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       to: 'InReview',
       command: 'submit',
       roles: ['investor_relations'],
-      precondition: noOverrideSinceGeneration('submit it'),
+      precondition: noOverrideSinceGeneration('submit'),
     },
     {
       from: 'InReview',
@@ -1049,15 +1069,36 @@ export const reportOverrideMachine: Machine<ReportOverrideState, ReportOverrideC
 export type DisclosureState = 'NotWritten' | 'Draft' | 'Approved' | 'Retired';
 export type DisclosureCommand = 'write' | 'approve' | 'retire' | 'edit';
 
-/** No other Approved or Retired version of the code is in effect on a day of this one. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The days of a version as a record names them: a first day, and a last day or null. */
+function spanOf(value: unknown): { effectiveFrom: string; effectiveTo: string | null } | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { effectiveFrom, effectiveTo } = value as Record<string, unknown>;
+  if (typeof effectiveFrom !== 'string' || !ISO_DATE.test(effectiveFrom)) return null;
+  if (effectiveTo === null) return { effectiveFrom, effectiveTo };
+  return typeof effectiveTo === 'string' && ISO_DATE.test(effectiveTo)
+    ? { effectiveFrom, effectiveTo }
+    : null;
+}
+
+/**
+ * No other Approved or Retired version of the code is in effect on a day of this one. The
+ * refusal is disclosureClashRefusal, which the page words the same way before it offers Approve:
+ * it names the version in the way and says who can do what next, so it reads the days of that
+ * version (clashingSpan) and this version's first day. A record that names a clashing version
+ * without its days, or without the first day, is refused all the same.
+ */
 const noOtherVersionInEffect: Check = (ctx) => {
   const clash = ctx.record.clashingVersion;
   if (clash === null) return null;
   if (typeof clash !== 'number') return "the record's clashingVersion must be a version or null";
-  return `version ${clash} of this code is in effect on a day of this version, and two Approved versions of a code are never in effect on one day: retire it with an end before this version starts`;
+  const span = spanOf(ctx.record.clashingSpan);
+  const from = ctx.record.effectiveFrom;
+  if (span === null || typeof from !== 'string' || !ISO_DATE.test(from))
+    return "the record's clashingSpan and effectiveFrom must be the days of the two versions";
+  return disclosureClashRefusal({ version: clash, ...span }, from);
 };
-
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The end date of a retirement is a date on or after the version's first day; ISO dates order as text. */
 const endOnOrAfterStart: Check = (ctx) => {

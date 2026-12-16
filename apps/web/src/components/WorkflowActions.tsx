@@ -27,7 +27,9 @@ import type { ActionEntry } from '../lib/workflow.js';
  * "No actions" to a screen reader. `primary` marks the one command the page leads with; a page
  * with a single group of commands may show why a command is blocked (`showBlockedReason`): the
  * reason sits under the button it explains, from that button's edge (blocked buttons side by side
- * with the same reason share one line), and each blocked button points to its own. `label` words a
+ * with the same reason share one line), and each blocked button points to its own. A page that
+ * says in full, elsewhere, why a command is blocked names that element (`reasonAt`): the button
+ * points there and no reason is repeated under it. `label` words a
  * command more fully than its name ("Advance to IC"); `size` is medium for a page's own commands
  * in its header. `quiet` draws the commands that step back (send back, reopen) as subtle buttons,
  * so the one that moves the record on reads first.
@@ -37,6 +39,7 @@ export function CommandButtons<S extends string, C extends string>({
   busy,
   context,
   notAllowedTitle,
+  reasonAt,
   appearance = 'subtle',
   primary,
   quiet,
@@ -49,6 +52,8 @@ export function CommandButtons<S extends string, C extends string>({
   busy: boolean;
   context?: string | undefined;
   notAllowedTitle?: ((option: CommandOption<S, C>) => string | undefined) | undefined;
+  /** The id of the element where the page itself says why a blocked command is blocked. */
+  reasonAt?: ((option: CommandOption<S, C>) => string | undefined) | undefined;
   appearance?: 'subtle' | 'outline' | 'secondary';
   primary?: C | undefined;
   quiet?: readonly C[] | undefined;
@@ -60,10 +65,13 @@ export function CommandButtons<S extends string, C extends string>({
   const reasonId = useId();
   if (options.length === 0) return <span className="pb-visually-hidden">No actions</span>;
   const blocked = options.map((o) => blockedTitle(o, notAllowedTitle?.(o)));
+  // Where the page says a blocked command's reason itself: nothing is repeated under its button.
+  const elsewhere = options.map((o, i) => (blocked[i] === null ? undefined : reasonAt?.(o)));
   const reasons = showBlockedReason
-    ? [...new Set(blocked.filter((b): b is string => b !== null))]
+    ? [...new Set(blocked.filter((b, i): b is string => b !== null && elsewhere[i] === undefined))]
     : [];
   const button = (o: CommandOption<S, C>, i: number): ReactNode => {
+    const at = elsewhere[i];
     const why = blocked[i] ?? null;
     const label = labelFor?.(o) ?? commandLabel(o.command);
     return (
@@ -79,9 +87,11 @@ export function CommandButtons<S extends string, C extends string>({
         }
         disabled={why !== null || busy}
         {...(why === null ? {} : { title: why })}
-        {...(why !== null && reasons.includes(why)
-          ? { 'aria-describedby': `${reasonId}-${reasons.indexOf(why)}` }
-          : {})}
+        {...(at !== undefined
+          ? { 'aria-describedby': at }
+          : why !== null && reasons.includes(why)
+            ? { 'aria-describedby': `${reasonId}-${reasons.indexOf(why)}` }
+            : {})}
         {...(context === undefined ? {} : { 'aria-label': `${label}, ${context}` })}
         onClick={() => onIssue(o)}
       >
@@ -99,7 +109,7 @@ export function CommandButtons<S extends string, C extends string>({
   const shown = new Set<number>();
   options.forEach((o, i) => {
     const why = blocked[i] ?? null;
-    const r = why === null ? -1 : reasons.indexOf(why);
+    const r = why === null || elsewhere[i] !== undefined ? -1 : reasons.indexOf(why);
     const last = runs[runs.length - 1];
     if (r >= 0 && last?.reason === r) last.buttons.push(button(o, i));
     else if (r >= 0 && !shown.has(r)) {

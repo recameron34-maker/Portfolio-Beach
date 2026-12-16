@@ -241,11 +241,16 @@ test('the packages journey: a failing package is started, overridden with a reas
 
       await switchTo(page, APPROVER, d);
       await page.goto('/reporting/disclosures');
-      // Approved while version 1 is still in effect on its days, it is refused in words.
-      await card.getByRole('button', { name: 'Approve version 2 of Classification' }).click();
-      await expect(said).toContainText(
-        'Approve: Blocked by a rule. Version 1 of this code is in effect on a day of this version',
-      );
+      // While version 1 has no last day the approval is not offered: Approve is disabled, and
+      // the sentence the API refuses it with sits under it and says who does what next.
+      const held = `Version 1 of this code has no last day, so it is in effect on ${shownDate(quarterStart)}, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before ${shownDate(quarterStart)}. This version can be approved after that.`;
+      const approveDraft = card.getByRole('button', {
+        name: 'Approve version 2 of Classification',
+      });
+      await expect(approveDraft).toBeDisabled();
+      await expect(approveDraft).toHaveAttribute('title', held);
+      await expect(card.getByTestId('disclosure-classification-v2-held')).toHaveText(held);
+      await expect(said).not.toContainText('Approve');
       // The dialog offers the day before version 2 starts as the last day of version 1.
       await card.getByRole('button', { name: 'Retire version 1 of Classification' }).click();
       const dialog = page.getByRole('dialog', { name: 'Retire version 1 of Classification' });
@@ -524,6 +529,26 @@ test('the packages journey: a failing package is started, overridden with a reas
       expect(
         set.overrides.map((o) => [o.elementId, o.value, o.reason, o.setBy.name, o.withdrawn]),
       ).toEqual([[`realization:${positionNumber}`, value, BOX_REASON, userName(PREPARER), null]]);
+
+      // Until the next generation the approver is not offered the override of the failed
+      // checks: the command is disabled and the page says why, the box by its position, and who
+      // generates the package again. Investor relations read no such notice.
+      const heldNotice = page.getByTestId('package-held-notice');
+      await expect(heldNotice).toHaveCount(0);
+      await switchTo(page, APPROVER, d);
+      await page.goto(`/reporting/packages/${id}`);
+      const heldWords = `The override of the realization box of ${about} was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.`;
+      await expect(heldNotice).toHaveText(heldWords);
+      const heldOverride = actions(page).getByRole('button', { name: 'Override QA' });
+      await expect(heldOverride).toBeDisabled();
+      await expect(heldOverride).toHaveAttribute('title', heldWords);
+      await expectNoSeriousViolations(page);
+      await switchTo(page, PREPARER, d);
+      await page.goto(`/reporting/packages/${id}`);
+      await expect(boxRow.getByRole('cell').nth(1)).toHaveText(
+        `${BOX_WORDS[value]}, from the next generation`,
+      );
+      await expect(heldNotice).toHaveCount(0);
 
       // Regenerate: a tie-out that failed with no explanation asks for one first, and the boxes
       // may be left empty.

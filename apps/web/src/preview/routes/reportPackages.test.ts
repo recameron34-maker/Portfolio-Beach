@@ -3160,10 +3160,18 @@ describe('reporting packages in the preview: overrides of a realization box (dec
     // It takes effect at the next generation: the content is as it was, and the failed checks
     // wait for that generation, in the words of the API.
     expect(contentOf(set).lines[0]?.realization).toEqual(line.realization);
+    // The box is named by its position as the package page names it: the number, then the company.
+    const company = contentOf(set).names?.lines[line.ref]?.company;
+    expect(company).toEqual(expect.any(String));
+    expect(set.state).toBe('QAFailed');
     if (set.state === 'QAFailed')
       expect(
         refusal(await command(f, 'head.one', d.id, { command: 'overrideQa', reason: SET })),
-      ).toMatchObject({ status: 422 });
+      ).toEqual({
+        status: 422,
+        code: 'workflow-precondition',
+        detail: `reporting_package: The override of the realization box of ${line.ref} ${company ?? ''} was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.`,
+      });
     expect(state.audit.at(-1)).toMatchObject({
       action: 'report_package.override_set',
       reason: SET,

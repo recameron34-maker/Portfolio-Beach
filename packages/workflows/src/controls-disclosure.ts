@@ -19,12 +19,20 @@ export interface DisclosureVersionDates {
   effectiveTo: string | null;
 }
 
+/** The days of a version in effect: its first day, and its last once it is retired (null while it has no end). */
+export interface DisclosureSpan {
+  effectiveFrom: string;
+  effectiveTo: string | null;
+}
+
 /** The record keys the disclosure machine reads (docs/18 section 20). */
 export interface DisclosureCommandRecord {
   origin: string;
   writtenBy: string | null;
   /** The first other version of the code in effect on a day of this one, or null. */
   clashingVersion: number | null;
+  /** The days of that version, for the sentence that refuses the approval; null with none. */
+  clashingSpan: DisclosureSpan | null;
   effectiveFrom: string;
   /** The end date a retirement names; null for any other command. */
   endDate: string | null;
@@ -53,14 +61,46 @@ const counts = (v: DisclosureVersionDates): boolean => v.state !== 'Draft';
  * Approved or Retired and in effect on one of the candidate's days; null when there is none. A
  * candidate with no end runs on, as a Draft does once it is approved.
  */
+export function disclosureClashingVersion<V extends DisclosureVersionDates>(
+  candidate: { id: string; effectiveFrom: string; effectiveTo: string | null },
+  versions: readonly V[],
+): V | null {
+  return versions
+    .filter((v) => v.id !== candidate.id && counts(v) && shareADay(v, candidate))
+    .reduce<V | null>(
+      (first, v) => (first === null || v.version < first.version ? v : first),
+      null,
+    );
+}
+
+/** The number of that version (disclosureClashingVersion), or null when there is none. */
 export function disclosureClash(
   candidate: { id: string; effectiveFrom: string; effectiveTo: string | null },
   versions: readonly DisclosureVersionDates[],
 ): number | null {
-  const clashing = versions
-    .filter((v) => v.id !== candidate.id && counts(v) && shareADay(v, candidate))
-    .map((v) => v.version);
-  return clashing.length === 0 ? null : Math.min(...clashing);
+  return disclosureClashingVersion(candidate, versions)?.version ?? null;
+}
+
+/**
+ * The sentences that refuse the approval of a Draft while another version of its code is in
+ * effect on one of its days, worded once for the machine (the API and the static preview) and for
+ * the page, which shows them beside the Approve it does not offer. They say which version is in
+ * the way and who can do what next. An Approved version that started before the Draft's first
+ * day is retired with a last day before it. No other clash can be cleared for this Draft, since
+ * a retired version's last day never changes and an end is never before a first day: a new
+ * version is written to start after the days in the way.
+ */
+export function disclosureClashRefusal(
+  clash: { version: number } & DisclosureSpan,
+  draftFrom: string,
+): string {
+  const lead = `Version ${clash.version} of this code is in effect`;
+  const rule = 'a code has one version in effect on any day';
+  if (clash.effectiveTo !== null)
+    return `${lead} to ${dateWords(clash.effectiveTo)}, on or after the first day of this version (${dateWords(draftFrom)}), and ${rule}. The last day of a retired version never changes, so this version cannot be approved. Investor relations can write a new version that starts after ${dateWords(clash.effectiveTo)}.`;
+  if (clash.effectiveFrom < draftFrom)
+    return `Version ${clash.version} of this code has no last day, so it is in effect on ${dateWords(draftFrom)}, the first day of this version, and ${rule}. An approver can retire version ${clash.version} with a last day before ${dateWords(draftFrom)}. This version can be approved after that.`;
+  return `${lead} from ${dateWords(clash.effectiveFrom)}, on or after the first day of this version (${dateWords(draftFrom)}), and ${rule}. No last day of version ${clash.version} makes room for this version, so it cannot be approved. Investor relations can write a new version that starts after ${dateWords(clash.effectiveFrom)}.`;
 }
 
 /** The version of a code in effect on a day: Approved or Retired, with the day within its dates. */
@@ -80,6 +120,17 @@ export function disclosurePlaceholders(text: string): string[] {
 }
 
 /**
+ * Whether a new wording keeps the fields of its code's latest version, each as often as that
+ * version holds it and no other: null when it does, else the fields it must hold, each once. The
+ * one check of a write, for the API, the static preview and the form that writes a version; the
+ * sentence that refuses is DISCLOSURE_REFUSALS.placeholders in @pb/contracts.
+ */
+export function disclosureFieldsToKeep(latestText: string, text: string): string[] | null {
+  const kept = disclosurePlaceholders(latestText);
+  return disclosurePlaceholders(text).join() === kept.join() ? null : [...new Set(kept)];
+}
+
+/**
  * The record of a version as the machine reads it for approve or retire: its origin and author,
  * the first other version of its code that would share a day with it once it is Approved with no
  * end (the versions of its code may include the version itself), its first day, and the end date
@@ -90,13 +141,18 @@ export function disclosureCommandRecord(
   versions: readonly DisclosureVersionDates[],
   endDate: string | null = null,
 ): DisclosureCommandRecord {
+  const clash = disclosureClashingVersion(
+    { id: target.id, effectiveFrom: target.effectiveFrom, effectiveTo: null },
+    versions,
+  );
   return {
     origin: target.origin,
     writtenBy: target.writtenBy,
-    clashingVersion: disclosureClash(
-      { id: target.id, effectiveFrom: target.effectiveFrom, effectiveTo: null },
-      versions,
-    ),
+    clashingVersion: clash?.version ?? null,
+    clashingSpan:
+      clash === null
+        ? null
+        : { effectiveFrom: clash.effectiveFrom, effectiveTo: clash.effectiveTo },
     effectiveFrom: target.effectiveFrom,
     endDate,
   };

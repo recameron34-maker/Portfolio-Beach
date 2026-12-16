@@ -26,6 +26,12 @@ export interface PackageCommandRecord {
   /** The elements whose override was set or withdrawn after its latest generation, each once. */
   overriddenSinceGeneration: string[];
   /**
+   * The company of each position the caller names, as pairs of position number and company, in
+   * the order of the numbers: what a refusal that names a position says beside its number, as
+   * the package page does. Empty when the caller names none.
+   */
+  positionNames: [string, string][];
+  /**
    * Whether the person generating reads every position the client holds on the period end:
    * false unless both counts were given and the read is exactly the count on record.
    */
@@ -77,6 +83,8 @@ export function packageCommandRecord(
     preparedBy: string;
     changeLog: readonly PackageLogEntry[];
     submittedBy: string | null;
+    /** The company of each position of the package's latest content, by position number. */
+    positionNames?: ReadonlyMap<string, string> | undefined;
   },
   positions?: PackagePositionCounts,
 ): PackageCommandRecord {
@@ -95,6 +103,7 @@ export function packageCommandRecord(
     overriddenSinceGeneration: unique(
       overrides(pkg.changeLog.slice(lastRun + 1)).map((entry) => entry.elementId ?? ''),
     ),
+    positionNames: [...(pkg.positionNames ?? [])].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     readsEveryPosition:
       positions !== undefined &&
       isCount(positions.onRecord) &&

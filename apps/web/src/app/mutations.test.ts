@@ -422,10 +422,19 @@ describe('describeActionError', () => {
     );
   });
 
-  it('keeps a placeholder in braces as the person types it', () => {
+  it('keeps a field in braces as the person types it', () => {
     const rule =
-      'The text of stale_valuation must hold {markDate} once each and no other placeholder, as its earlier versions do.';
+      'The wording of Stale valuation must hold the field {markDate} exactly once and no other field, as its earlier versions do. A report fills the field in.';
     expect(plainRule(rule)).toBe(rule);
+  });
+
+  it('shows a refusal written as sentences as it is, a position by its number and company and a day as a date', () => {
+    const held =
+      'The override of the realization box of INV-0001 Tidewater Analytics was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.';
+    expect(describeRefusal(422, `reporting_package: ${held}`)).toBe(`Blocked by a rule. ${held}`);
+    const clash =
+      'Version 1 of this code has no last day, so it is in effect on Jan 1, 2025, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before Jan 1, 2025. This version can be approved after that.';
+    expect(describeRefusal(422, `disclosure: ${clash}`)).toBe(`Blocked by a rule. ${clash}`);
   });
 
   it('reads a rule without the reference to the control or the document behind it', () => {

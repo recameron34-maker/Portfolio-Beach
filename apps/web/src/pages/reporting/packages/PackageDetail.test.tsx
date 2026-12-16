@@ -368,6 +368,68 @@ describe('a reporting package page', () => {
     expect(await block()).toHaveTextContent(/^Sent back to Draft\.When/);
   });
 
+  it('does not offer the override of the failed checks while an override of a box is newer than the latest generation: the button is disabled and the page says why and who does what next', async () => {
+    const detail = realizedDetailFixture();
+    const at = '2025-08-15T11:00:00.000Z';
+    const set = detail.overrides[0]!;
+    // The override was withdrawn after the run: no file shows the box as it now stands.
+    const waiting: ReportPackageDetail = {
+      ...detail,
+      overrides: [
+        {
+          ...set,
+          withdrawn: { by: PKG_PERSON.preparer, at, reason: 'The sale agreement was terminated.' },
+        },
+      ],
+      changeLog: [
+        ...detail.changeLog,
+        {
+          at,
+          by: PKG_PERSON.preparer,
+          override: 'withdraw',
+          elementId: set.elementId,
+          value: 'full',
+        },
+      ],
+    };
+    const sentence =
+      'The override of the realization box of INV-0002 Harbor Point Logistics was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.';
+    const command = (name: string): HTMLElement =>
+      within(screen.getByTestId('package-actions')).getByRole('button', { name });
+    open(waiting, { [ME]: ok(rolePrincipal(['approver'])) });
+    // The approver, who would otherwise be offered the override, reads the sentence of the refusal.
+    const notice = await screen.findByTestId('package-held-notice');
+    expect(notice).toHaveTextContent(sentence);
+    expect(notice).toBeVisible();
+    expect(command('Override QA')).toBeDisabled();
+    expect(command('Override QA')).toHaveAttribute('title', sentence);
+    expect(command('Override QA')).toHaveAccessibleDescription(sentence);
+    // The sentence is said once: nothing repeats it under the button, and the other command
+    // keeps the role it needs under its own.
+    expect(screen.getAllByText(sentence)).toHaveLength(1);
+    expect(command('Regenerate')).toHaveAccessibleDescription('Needs investor relations');
+    await userEvent.click(command('Override QA'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.body.textContent).not.toMatch(IDENTIFIER);
+    expect(document.body.textContent).not.toMatch(/realization:/);
+
+    // Investor relations, who generate it again, are offered that; the override names its role.
+    cleanup();
+    vi.restoreAllMocks();
+    open(waiting, { [ME]: ok(rolePrincipal(['investor_relations'])) });
+    await waitFor(() => expect(command('Regenerate')).toBeEnabled());
+    expect(screen.queryByTestId('package-held-notice')).toBeNull();
+    expect(command('Override QA')).toHaveAccessibleDescription('Needs approver');
+
+    // With the override as the latest run wrote it, the approver is offered the override.
+    cleanup();
+    vi.restoreAllMocks();
+    open(detail, { [ME]: ok(rolePrincipal(['approver'])) });
+    await waitFor(() => expect(command('Override QA')).toBeEnabled());
+    expect(command('Override QA')).not.toHaveAttribute('title');
+    expect(screen.queryByTestId('package-held-notice')).toBeNull();
+  });
+
   it('offers investor relations the corrected version of a released package, and nobody else', async () => {
     const released = generatedDetailFixture({
       id: PKG_ID.released,

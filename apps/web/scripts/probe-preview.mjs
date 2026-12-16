@@ -4657,11 +4657,24 @@ await switchTo('head.one');
 await page.goto(`${origin}/#/reporting/disclosures`);
 await writtenRow.waitFor();
 await settle();
-await classificationCard
-  .getByRole('button', { name: 'Approve version 2 of Classification' })
-  .click();
-await libraryStatus.filter({ hasText: 'Approve:' }).waitFor();
-const refusedFirst = await libraryStatus.innerText();
+// While version 1 has no last day the page does not offer the approval: Approve is disabled and
+// the sentence the session refuses it with sits under it, saying who does what next.
+const HELD_APPROVAL =
+  'Version 1 of this code has no last day, so it is in effect on Jan 1, 2025, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before Jan 1, 2025. This version can be approved after that.';
+const heldApprove = classificationCard.getByRole('button', {
+  name: 'Approve version 2 of Classification',
+});
+const heldShown = await page.getByTestId('disclosure-classification-v2-held').innerText();
+const heldOff =
+  (await heldApprove.isDisabled()) && (await heldApprove.getAttribute('title')) === HELD_APPROVAL;
+const heldVersion = (await classificationOf('head.one')).find((v) => v.version === 2);
+const refusedFirst = await api(
+  'head.one',
+  'POST',
+  `${LIBRARY}/${heldVersion?.id}/commands`,
+  { command: 'approve' },
+  { 'if-match': `"${heldVersion?.rowVersion}"` },
+);
 await classificationCard
   .getByRole('button', { name: 'Retire version 1 of Classification' })
   .click();
@@ -4678,10 +4691,11 @@ await libraryStatus.filter({ hasText: 'was approved' }).waitFor();
 const approvedSaid = await libraryStatus.innerText();
 await settle();
 check(
-  'disclosures: the approver is refused in words while version 1 is in effect, retires it on the day the dialog offers and approves version 2, in the session',
-  refusedFirst.includes(
-    'Approve: Blocked by a rule. Version 1 of this code is in effect on a day of this version',
-  ) &&
+  'disclosures: while version 1 has no last day the approver is not offered the approval and reads why and who does what next, in the sentence the session refuses it with; they retire version 1 on the day the dialog offers and approve version 2, in the session',
+  heldShown === HELD_APPROVAL &&
+    heldOff &&
+    refusedFirst.status === 422 &&
+    refusedFirst.json?.detail === `disclosure: ${HELD_APPROVAL}` &&
     offeredEnd === '2024-12-31' &&
     retiredSaid.includes(
       'Version 1 of Classification was retired: its last day in effect is Dec 31, 2024.',
@@ -4702,7 +4716,7 @@ check(
         [1, 'Retired', '2000-01-01', '2024-12-31'],
       ],
     ),
-  `${oneLine(refusedFirst)}; ${offeredEnd}; ${oneLine(approvedSaid)}`,
+  `${oneLine(heldShown)}; refused ${refusedFirst.status}; ${offeredEnd}; ${oneLine(approvedSaid)}`,
 );
 // ---- The approved statistics (decision 0031, S29): the section lists the seeded statistic,
 // investor relations propose one as of the quarter end, an approver approves it, and the next
@@ -4965,6 +4979,39 @@ check(
   [setTwice, approverSets, outsiderSets, staleWithdraw, offList, notHeld, qaTooSoon]
     .map((r) => r.status)
     .join(', '),
+);
+
+// The approver's page does not offer the override of the failed checks while the box waits for
+// the next generation: the command is disabled and the page says the sentence the session
+// refuses it with, the box by its position and who generates the package again.
+const boxCompany = setPackage?.content?.names?.lines?.[boxRef]?.company;
+const HELD_OVERRIDE = `The override of the realization box of ${boxRef} ${boxCompany} was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.`;
+await switchTo('head.one');
+await page.goto(`${origin}/#/reporting/packages/${boxedId}`);
+const heldNotice = page.getByTestId('package-held-notice');
+await heldNotice.waitFor();
+const heldNoticeSaid = await heldNotice.innerText();
+const heldOverride = packageActions.getByRole('button', { name: 'Override QA' });
+check(
+  'overrides: while the box waits for the next generation the approver is not offered the override of the failed checks: the command is disabled and the page says why and who does what next, in the sentence the session refuses it with',
+  typeof boxCompany === 'string' &&
+    heldNoticeSaid === HELD_OVERRIDE &&
+    (await heldOverride.isDisabled()) &&
+    (await heldOverride.getAttribute('title')) === HELD_OVERRIDE &&
+    (await heldOverride.getAttribute('aria-describedby')) ===
+      (await heldNotice.getAttribute('id')) &&
+    qaTooSoon.json?.detail === `reporting_package: ${HELD_OVERRIDE}`,
+  `${oneLine(heldNoticeSaid)}; refused ${qaTooSoon.status}`,
+);
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/packages/${boxedId}`);
+await boxRow.getByRole('button', { name: new RegExp(`^Withdraw, ${boxRef} `) }).waitFor();
+// The preparer reads no such notice: they are the one who generates it again.
+check(
+  'overrides: investor relations, who generate the package again, read no held step and are offered Regenerate',
+  (await heldNotice.count()) === 0 &&
+    (await packageActions.getByRole('button', { name: 'Regenerate' }).isEnabled()),
+  '',
 );
 
 // Withdrawn, then set again: the next generation shows the box of the override in force.
