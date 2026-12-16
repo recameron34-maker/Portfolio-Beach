@@ -2650,3 +2650,13 @@ An independent review of work already merged gave 22 findings. Each is checked o
 - **Records:** `docs/18` sections 18 and 21, `docs/04` M19, decision 0031 ("Amended: D26").
 - **Verified:** the new API tests were red on the old code (4 failed: the proposal as of today, the approval of a recounted statistic, the release of a withdrawn and of an expired statistic's package, the generation and approval of a recounted one).
 - **Left, for review:** (1) the brief's "out of date" mark on the register's list is not built (a contract field, OpenAPI and the page); the refusals cover every place the figure reaches a client. (2) No database check of the as-of date against the current date: the database's clock is not the product's (the fixed clock of the tests and the preview is in 2025). (3) The withdrawal's sentence does not name the packages already approved with the statistic.
+
+**Findings 2, 9, 12 to 15 and 22** (the report files' runbook and lint, the disclosure library, the documents). Each was checked on the code first.
+
+- **Finding 2.** `verify_report_files` narrows a content's recorded files (versions 4 and 5) to those whose template version is still in config before it renders, so the siblings of a retired template are made again and compared; `recorded-files.test.ts` (a version 5 content) was red first.
+- **Findings 9 and 22.** `lintTemplates` refuses a package template that prints `lock.contentHash` or `lock.approvedOn` other than once, and a document whose font is not Calibri, Arial or Helvetica (decision 0031, "Amended: D14 and the figure fit of a document").
+- **Finding 12.** A write is refused (422) when no approval could ever put the version in effect: a first day on or before the Approved version's first day or a Retired version's last day (`disclosureUnapprovableFrom`), in the API and the preview. The clash sentence by state was already built on `pb/48-walk-findings`.
+- **Finding 13.** Already built on `pb/48-walk-findings` (`approvalHeld`: Approve disabled with its sentence). No change.
+- **Finding 14.** The API's 403 is right (an approver reads every version, so the 403 hides nothing, SEC-5.3); `docs/18` section 20 and the route comment now say so, and the preview's unreachable 404 branch is gone.
+- **Finding 15.** `docs/18` section 23 and `docs/04` M12 state the read rule of migration 0033: listed sponsors, the pipeline roles for content version 2, and the sponsor and schedule refusals.
+- **Left, for review:** `review.test.ts` still compares template version 1 only (the lint now refuses any version without the lock cells); the write form on the Disclosures page does not check the first day against the library before it sends (the API and preview refuse it with the sentence).
