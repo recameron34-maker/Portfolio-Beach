@@ -279,6 +279,8 @@ describe('an address that is not a Dataverse organization is refused', () => {
     'https://synthetic-team.crm.microsoftdynamics.us',
     'https://synthetic-team.crm.dynamics.cn',
     'https://synthetic-team.crm.microsoftdynamics.de',
+    // crm9 is the government community cloud.
+    'https://synthetic-team.crm9.dynamics.com',
     // The reserved name ends the host, or the address is not a made-up one either.
     'https://synthetic-team.example.com',
     'https://synthetic-team.crm.dynamics.example/',
@@ -301,7 +303,6 @@ describe('an address that is not a Dataverse organization is refused', () => {
   it.each([
     'https://synthetic-team.crm.dynamics.com',
     'https://synthetic-team.crm4.dynamics.com',
-    'https://synthetic-team.crm9.dynamics.com',
     'https://synthetic-team.crm2.dynamics.com',
     'https://synthetic-team.crm22.dynamics.com',
     'https://synthetic-team.crm99.dynamics.com',
@@ -485,6 +486,15 @@ describe('duplicate columns are refused', () => {
     expect(refusalPaths(unread)).toEqual(['source.layout.import.keyColumns.1']);
     const none = changed(table, (c) => (at(c, 'source', 'layout', 'import').keyColumns = []));
     expect(accepts(none)).toBe(false);
+  });
+
+  it("a table's column name with a capital, which the Web API never writes", () => {
+    const config = changed(table, (c) => {
+      const columns = columnsOf(c);
+      const index = columns.findIndex((column) => column.name === 'synth_companyname');
+      columns[index]!.name = 'synth_CompanyName';
+    });
+    expect(refusalText(config)).toContain('logical name, in lower case');
   });
 
   it('a table that lists a column the read does not show, which a workbook may hold', () => {

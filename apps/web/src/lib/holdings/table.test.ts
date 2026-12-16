@@ -66,7 +66,7 @@ describe('readTeamTable', () => {
       const headers = new Headers(call.init.headers);
       expect(headers.get('Authorization')).toBe('Bearer made-up-token');
       expect(headers.get('Prefer')).toBe(`odata.maxpagesize=${LIMITS.pageSize}`);
-      expect(call.init.redirect).toBe('error');
+      expect(call.init.redirect).toBe('manual');
     }
   });
 
@@ -119,5 +119,63 @@ describe('readTeamTable', () => {
       ok: false,
       refusal: { reason: 'too_large' },
     });
+  });
+
+  it('refuses a service that keeps sending next pages, empty ones included, past what the ceiling needs', async () => {
+    let n = 0;
+    const calls: string[] = [];
+    const fetch: HoldingsFetch = (address) => {
+      calls.push(address);
+      n += 1;
+      if (n > 50) return Promise.reject(new TypeError('the read never stopped'));
+      return Promise.resolve(new Response(pageOf([], `${BASE}?$skiptoken=${n}`)));
+    };
+    const small = { ...LIMITS, maxRows: 10, pageSize: 5 };
+    expect(await readTeamTable(SOURCE, '2025-12-31', small, deps(fetch))).toMatchObject({
+      ok: false,
+      refusal: { reason: 'over_ceiling' },
+    });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('refuses an impossible date before asking anything', async () => {
+    const none = fake([]);
+    expect(await readTeamTable(SOURCE, '2025-02-30', LIMITS, deps(none.fetch))).toMatchObject({
+      ok: false,
+      refusal: { reason: 'bad_date' },
+    });
+    expect(none.calls).toHaveLength(0);
+  });
+
+  it('refuses a read the service denies', async () => {
+    const { fetch } = fake([new Response(null, { status: 403 })]);
+    expect(await readTeamTable(SOURCE, '2025-12-31', LIMITS, deps(fetch))).toMatchObject({
+      ok: false,
+      refusal: { reason: 'denied' },
+    });
+  });
+
+  it('refuses as a timeout a page that never comes', async () => {
+    const stalled: HoldingsFetch = (_address, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () =>
+          reject(new DOMException('aborted', 'AbortError')),
+        );
+      });
+    const quick = { ...LIMITS, requestTimeoutMs: 20 };
+    expect(await readTeamTable(SOURCE, '2025-12-31', quick, deps(stalled))).toMatchObject({
+      ok: false,
+      refusal: { reason: 'timeout' },
+    });
+  });
+
+  it('reports a row of another date and a repeated key from what the service sent', async () => {
+    const offDate = record(2, '2').replace('"2025-12-31"', '"2025-09-30"');
+    const { fetch } = fake([new Response(pageOf([record(1, '1'), offDate, record(1, '1')]))]);
+    const outcome = await readTeamTable(SOURCE, '2025-12-31', LIMITS, deps(fetch));
+    if (!outcome.ok) throw new Error(outcome.refusal.reason);
+    const fired = outcome.read.check.rows.map((r) => r.findings.map((f) => f.ruleId));
+    expect(fired[1]).toContain('TH-PERIOD-01');
+    expect(fired[2]).toContain('TH-DUP-01');
   });
 });

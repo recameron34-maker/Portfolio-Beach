@@ -1,3 +1,4 @@
+import { isCalendarDate } from '@pb/calc';
 import {
   checkHoldings,
   holdingsKeyFields,
@@ -30,16 +31,14 @@ export interface TableReadDeps extends HoldingsRequestDeps {
   now: () => string;
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
 export async function readTeamTable(
   source: TeamHoldingsTableSource,
   asOf: string,
   limits: HoldingsLimits,
   deps: TableReadDeps,
 ): Promise<HoldingsReadOutcome> {
-  if (!DATE.test(asOf) || Number.isNaN(Date.parse(`${asOf}T00:00:00Z`)))
-    return holdingsRefused('bad_date');
+  // A calendar date, checked before any request (2025-02-30 is none).
+  if (!isCalendarDate(asOf)) return holdingsRefused('bad_date');
   const bearer = await deps.dataverseToken();
   if (bearer === null) return holdingsRefused('sign_in');
   const headers = { ...tableHeaders(limits.pageSize), Authorization: `Bearer ${bearer}` };
@@ -48,7 +47,11 @@ export async function readTeamTable(
   const seen = new Set<string>();
   let address: string | null = tableQueryAddress(source, asOf);
   let pages = 0;
+  // A whole read needs no more pages than the ceiling's rows fill, and one more to end on: a
+  // service that keeps sending pages past that (empty ones included) is refused, never followed.
+  const maxPages = Math.ceil(limits.maxRows / limits.pageSize) + 1;
   while (address !== null) {
+    if (pages >= maxPages) return holdingsRefused('over_ceiling');
     // A next page's address seen before would loop for ever.
     if (seen.has(address)) return holdingsRefused('unexpected');
     seen.add(address);

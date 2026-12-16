@@ -103,7 +103,7 @@ const endsInSyntheticName = (labels: readonly string[]): boolean =>
 /**
  * What an organization address is: a Dataverse organization of Microsoft's public cloud
  * (https://<organization>.crm.dynamics.com, or crm2 to crm99 for another region, as Microsoft's
- * list of regions writes them), a made-up one under the reserved name, or neither. Another
+ * list of regions writes them, except crm9, the government community cloud), a made-up one under the reserved name, or neither. Another
  * cloud's address is "neither" until a reviewed change of this contract names it.
  */
 function organizationKind(address: string): 'dataverse' | 'synthetic' | null {
@@ -116,6 +116,8 @@ function organizationKind(address: string): 'dataverse' | 'synthetic' | null {
   const isDataverse =
     labels.length === 4 &&
     /^crm(?:[2-9]|[1-9][0-9])?$/.test(region ?? '') &&
+    // crm9 is the government community cloud, another cloud: refused like the others.
+    region !== 'crm9' &&
     product === 'dynamics' &&
     top === 'com';
   return isDataverse ? 'dataverse' : null;
@@ -225,6 +227,15 @@ function layoutProblems(layout: HoldingsLayout, unreadAllowed: boolean): Issue[]
             : `More than one column carries ${HOLDINGS_SOURCES[field]}`,
       });
   }
+  // A table's columns are Dataverse logical names, which the Web API always writes in lower
+  // case: a name with a capital would never match the answer's keys.
+  if (layout.export.format === 'table')
+    for (const [i, column] of columns.entries())
+      if (column.name !== column.name.toLowerCase())
+        problems.push({
+          path: ['export', 'columns', i, 'name'],
+          message: "A table's column is its logical name, in lower case",
+        });
   if (!unreadAllowed)
     for (const [i, column] of columns.entries())
       if (!known.has(column.source))

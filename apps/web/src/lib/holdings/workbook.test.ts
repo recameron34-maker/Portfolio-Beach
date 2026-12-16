@@ -127,7 +127,7 @@ describe('readTeamWorkbook', () => {
     expect(new Headers(calls[0]!.init.headers).get('Authorization')).toBe('Bearer made-up-token');
     expect(new Headers(calls[1]!.init.headers).has('Authorization')).toBe(false);
     for (const call of calls) {
-      expect(call.init.redirect).toBe('error');
+      expect(call.init.redirect).toBe('manual');
       expect(call.init.credentials).toBe('omit');
     }
   });
@@ -149,6 +149,26 @@ describe('readTeamWorkbook', () => {
     const { fetch } = fakeFetch({ graph: () => new Response(null, { status }) });
     const outcome = await readTeamWorkbook(SOURCE, '2025-12-31', LIMITS, deps(fetch));
     expect(outcome).toMatchObject({ ok: false, refusal: { reason } });
+  });
+
+  it('refuses an impossible date, and a Graph answer that never comes, before reading a file', async () => {
+    const none = fakeFetch({});
+    expect(await readTeamWorkbook(SOURCE, '2025-02-30', LIMITS, deps(none.fetch))).toMatchObject({
+      ok: false,
+      refusal: { reason: 'bad_date' },
+    });
+    expect(none.calls).toHaveLength(0);
+    const stalled: HoldingsFetch = (_address, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () =>
+          reject(new DOMException('aborted', 'AbortError')),
+        );
+      });
+    const quick = { ...LIMITS, requestTimeoutMs: 20 };
+    expect(await readTeamWorkbook(SOURCE, '2025-12-31', quick, deps(stalled))).toMatchObject({
+      ok: false,
+      refusal: { reason: 'timeout' },
+    });
   });
 
   it('asks a busy service again, then gives up after the limit', async () => {

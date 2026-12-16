@@ -39,10 +39,15 @@ export function reasonOfStatus(status: number): HoldingsRefusalReason | null {
   return 'unexpected';
 }
 
-/** The seconds a Retry-After header asks for, when it is a whole number of them; null otherwise. */
+/**
+ * The wait a Retry-After header asks for: null when there is none, the seconds when it is a
+ * whole number of them, and Infinity for any other form (an HTTP date among them), which is read
+ * as longer than the read allows, so the busy service is not asked again early.
+ */
 function retryAfterMs(response: Response): number | null {
   const value = response.headers.get('Retry-After');
-  return value !== null && /^\d{1,6}$/.test(value.trim()) ? Number(value.trim()) * 1000 : null;
+  if (value === null || value.trim() === '') return null;
+  return /^\d{1,6}$/.test(value.trim()) ? Number(value.trim()) * 1000 : Number.POSITIVE_INFINITY;
 }
 
 async function bodyOf(response: Response, maxBytes: number): Promise<Uint8Array> {
@@ -100,7 +105,7 @@ export async function holdingsRequest(
         response = await deps.fetch(address, {
           method: 'GET',
           headers,
-          redirect: 'error',
+          redirect: 'manual',
           credentials: 'omit',
           cache: 'no-store',
           referrerPolicy: 'no-referrer',
@@ -110,7 +115,9 @@ export async function holdingsRequest(
         if (aborted()) return { ok: false, reason: 'stopped' };
         return { ok: false, reason: timedOut ? 'timeout' : 'unreachable' };
       }
-      const reason = reasonOfStatus(response.status);
+      // A redirect is never followed: with 'manual' a browser hands back an opaque redirect.
+      const reason =
+        response.type === 'opaqueredirect' ? 'redirected' : reasonOfStatus(response.status);
       if (reason === 'busy') {
         const after = retryAfterMs(response) ?? 1000 * (attempt + 1);
         await response.body?.cancel();

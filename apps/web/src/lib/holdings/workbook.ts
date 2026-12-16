@@ -1,3 +1,4 @@
+import { isCalendarDate } from '@pb/calc';
 import {
   checkHoldings,
   holdingsKeyFields,
@@ -36,16 +37,14 @@ export interface WorkbookReadDeps extends HoldingsRequestDeps {
   now: () => string;
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
 export async function readTeamWorkbook(
   source: TeamHoldingsWorkbookSource,
   asOf: string,
   limits: HoldingsLimits,
   deps: WorkbookReadDeps,
 ): Promise<HoldingsReadOutcome> {
-  if (!DATE.test(asOf) || Number.isNaN(Date.parse(`${asOf}T00:00:00Z`)))
-    return holdingsRefused('bad_date');
+  // A calendar date, checked before any request (2025-02-30 is none).
+  if (!isCalendarDate(asOf)) return holdingsRefused('bad_date');
   const template = source.template;
   if (template === null) return holdingsRefused('no_template');
   if (deps.sha256Hex === null) return holdingsRefused('cannot_check');
