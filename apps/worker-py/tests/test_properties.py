@@ -1,5 +1,5 @@
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import Any, cast
 
@@ -7,7 +7,18 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from calc_check import attribution, bridge, credit, fund, marks, multiples, pacing, rollup
+from calc_check import (
+    CTX,
+    attribution,
+    bridge,
+    credit,
+    fund,
+    marks,
+    multiples,
+    pacing,
+    rollup,
+    securities,
+)
 from calc_check import suggestion as sg
 from calc_check import underwriting as uw
 from calc_check.irr import Flow, npv, xirr
@@ -1433,3 +1444,223 @@ def test_shares_of_one_base_sum_to_one_whatever_the_order(
         assert line["status"] == ("below" if below else "above" if above else "within")
         outside += below or above
     assert answer["outOfRange"] == outside
+
+
+# ---- Securities held in a company and their rights (docs/08 section 15) ----
+
+_QUARTER_ENDS = ("03-31", "06-30", "09-30", "12-31")
+_RATES = st.integers(0, 2500).map(lambda points: Fraction(points, 10_000))
+
+
+def _quarter_end(quarters: int) -> str:
+    """The quarter end a number of quarters after 2019-12-31."""
+    year, quarter = divmod(quarters - 1, 4)
+    return "2019-12-31" if quarters == 0 else f"{2020 + year}-{_QUARTER_ENDS[quarter]}"
+
+
+def _accreting(base: Decimal, rate: Fraction, as_of: str, cut: str | None = None) -> dict[str, Any]:
+    """A class that accretes each quarter from 2019-12-31, restated on a date when one is given."""
+    terms = {
+        "base": str(base),
+        "dividendRate": str(Decimal(rate.numerator) / Decimal(rate.denominator)),
+        "dividendForm": securities.ACCRETE,
+        "compounding": "compounding.quarterly",
+        "dayCount": "day_count.actual_365",
+        "accrualStartDate": "2019-12-31",
+        "firstCompoundingDate": "2020-03-31",
+    }
+    starts = ["2019-12-31"] if cut is None else ["2019-12-31", cut]
+    return {
+        "asOf": as_of,
+        "versions": [
+            securities.recorded({"effectiveFrom": start, **terms}, securities.ACCRUAL_KEYS)
+            for start in starts
+        ],
+        "events": [],
+    }
+
+
+@settings(max_examples=150, deadline=None)
+@given(cents(1, 5_000), _RATES, st.integers(0, 28))
+def test_whole_periods_accrete_as_the_roll_of_capitalized_interest_does(
+    base: Decimal, rate: Fraction, quarters: int
+) -> None:
+    answer = securities.security_accrual(_accreting(base, rate, _quarter_end(quarters)))
+    # The loan rule's own roll, one call a quarter, in the context every Decimal twin works in.
+    with localcontext(CTX):
+        rolled = base
+        for _ in range(quarters):
+            rolled = credit.capitalize_pik(
+                rolled, Decimal(rate.numerator) / Decimal(rate.denominator), "quarterly"
+            )
+    assert sg.travels(answer["accreted"]) == sg.travels(Fraction(rolled))
+    assert answer["accrued"] == answer["accreted"] - Fraction(base)
+    assert answer["accreted"] == Fraction(base) * (1 + rate / 4) ** quarters
+    assert (answer["unpaid"], answer["unissued"], answer["reason"]) == (0, 0, None)
+
+
+@settings(max_examples=150, deadline=None)
+@given(cents(1, 5_000), _RATES, st.integers(0, 2600), st.integers(0, 400))
+def test_an_accreted_amount_starts_at_its_base_and_never_falls(
+    base: Decimal, rate: Fraction, days: int, more: int
+) -> None:
+    start = date(2019, 12, 31)
+    first = securities.security_accrual(
+        _accreting(base, rate, (start + timedelta(days=days)).isoformat())
+    )
+    later = securities.security_accrual(
+        _accreting(base, rate, (start + timedelta(days=days + more)).isoformat())
+    )
+    assert Fraction(base) <= first["accreted"] <= later["accreted"]
+    if rate == 0:
+        assert later["accreted"] == Fraction(base)
+        assert later["accrued"] == 0
+
+
+@settings(max_examples=150, deadline=None)
+@given(cents(1, 5_000), _RATES, st.integers(1, 2600), st.integers(1, 2600))
+def test_a_version_that_changes_no_term_moves_no_figure(
+    base: Decimal, rate: Fraction, days: int, cut: int
+) -> None:
+    start = date(2019, 12, 31)
+    as_of = (start + timedelta(days=days)).isoformat()
+    restated = _accreting(base, rate, as_of, (start + timedelta(days=cut)).isoformat())
+    assert securities.security_accrual(restated) == securities.security_accrual(
+        _accreting(base, rate, as_of)
+    )
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    st.integers(1, 9_000_000),
+    cents(1, 5_000),
+    _RATES,
+    st.integers(1, 12),
+    cents(1, 5_000),
+    st.sampled_from(
+        [securities.ROUND_DOWN_CASH, securities.ROUND_HALF_UP, securities.KEEP_FRACTIONS]
+    ),
+    st.integers(0, 8),
+)
+def test_shares_paid_as_a_dividend_follow_the_rule_for_a_part_of_a_share(
+    held: int, base: Decimal, rate: Fraction, months: int, price: Decimal, rule: str, places: int
+) -> None:
+    answer = securities.pik_share_dividend(
+        {
+            "held": str(held),
+            "base": str(base),
+            "dividendRate": str(Decimal(rate.numerator) / Decimal(rate.denominator)),
+            "fraction": {"numerator": str(months), "denominator": "12"},
+            "pikIssuePrice": str(price),
+            "fractionalShareRule": rule,
+            "fractionalPlaces": places,
+        }
+    )
+    exact, issued, cash = answer["exact"], answer["issued"], answer["cashInLieu"]
+    assert answer["amount"] == held * Fraction(base) * rate * months / 12
+    assert exact * Fraction(price) == answer["amount"]
+    unit = Fraction(1, 10**places)
+    if rule == securities.KEEP_FRACTIONS:
+        assert (issued, cash) == (exact, 0)
+    elif rule == securities.ROUND_HALF_UP:
+        assert abs(issued - exact) <= unit / 2 and cash == 0
+    else:
+        # Nothing is issued beyond what was earned, and the cash is what was left, to the cent.
+        assert 0 <= exact - issued < unit
+        assert abs(issued * Fraction(price) + cash - answer["amount"]) <= Fraction(1, 200)
+    if rate == 0:
+        assert (answer["amount"], issued, cash) == (0, 0, 0)
+
+
+@settings(max_examples=200, deadline=None)
+@given(cents(1, 500), cents(1, 500), st.integers(0, 9_000_000))
+def test_a_conversion_ratio_is_its_numerator_over_its_price(
+    issue_price: Decimal, conversion_price: Decimal, shares: int
+) -> None:
+    answer = securities.conversion_ratio(
+        {
+            "asOf": "2026-09-30",
+            "versions": [
+                securities.recorded(
+                    {
+                        "effectiveFrom": "2024-12-31",
+                        "originalIssuePrice": str(issue_price),
+                        "preferenceBase": securities.ISSUE_PRICE,
+                        "dividendRate": "0",
+                        "conversionPrice": str(conversion_price),
+                        "conversionNumerator": securities.NUMERATOR_ISSUE_PRICE,
+                    },
+                    securities.CONVERSION_KEYS,
+                )
+            ],
+            "events": [],
+            "targetSecurityType": securities.COMMON,
+        }
+    )
+    assert answer["reason"] is None
+    assert answer["ratio"] * Fraction(conversion_price) == Fraction(issue_price)
+    converted = securities.as_converted_shares(str(shares), answer["ratio"])
+    assert converted * Fraction(conversion_price) == shares * Fraction(issue_price)
+    if issue_price == conversion_price:
+        assert securities.conversion_ratio_words(answer["ratio"]) == "1:1"
+
+
+@settings(max_examples=250, deadline=None)
+@given(
+    cents(1, 500),
+    cents(0, 600),
+    st.integers(0, 5_000_000),
+    st.integers(1, 9_000_000),
+    st.integers(0, 2_000_000),
+    st.booleans(),
+    st.one_of(st.none(), st.integers(2, 10)),
+)
+def test_a_proposed_conversion_price_never_rises_and_a_ratchet_is_the_lowest(
+    before: Decimal,
+    issue_price: Decimal,
+    issued: int,
+    common: int,
+    options: int,
+    counts_options: bool,
+    places: int | None,
+) -> None:
+    def proposed(kind: str) -> dict[str, Any]:
+        return securities.anti_dilution_adjustment(
+            {
+                "conversionPrice": str(before),
+                "numerator": str(before),
+                "issue": {"shares": str(issued), "price": str(issue_price)},
+                "antiDilution": kind,
+                "antiDilutionCountsPreferred": False,
+                "antiDilutionCountsOptions": counts_options,
+                "antiDilutionCountsPool": False,
+                "antiDilutionCountsWarrants": False,
+                "commonOutstanding": str(common),
+                "preferredAsConverted": None,
+                "optionsOutstanding": str(options),
+                "unissuedPool": None,
+                "warrantsOutstanding": None,
+                "conversionPricePlaces": places,
+            }
+        )
+
+    none = proposed(securities.NO_PROTECTION)
+    assert (none["priceAfter"], none["adjusted"]) == (Fraction(before), False)
+    average, ratchet = proposed(securities.WEIGHTED_AVERAGE), proposed(securities.FULL_RATCHET)
+    if issued == 0 or issue_price >= before:
+        for answer in (average, ratchet):
+            assert (answer["priceAfter"], answer["adjusted"]) == (Fraction(before), False)
+        return
+    if issue_price == 0:
+        assert ratchet["reason"] == securities.NOT_MODELED and ratchet["priceAfter"] is None
+    else:
+        assert ratchet["priceAfter"] == Fraction(issue_price) and ratchet["adjusted"] is True
+    if average["reason"] is not None:
+        # A price that rounds to nothing at its place prices nothing.
+        assert average["reason"] == securities.NOT_MODELED
+        return
+    half_a_unit = Fraction(5, 10 ** ((10 if places is None else places) + 1))
+    assert Fraction(issue_price) - half_a_unit <= average["priceAfter"] <= Fraction(before)
+    assert average["countedBefore"] == common + (options if counts_options else 0)
+    assert average["ratio"] * average["priceAfter"] == Fraction(before)
+    assert average["ratio"] >= 1

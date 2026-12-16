@@ -10,7 +10,16 @@ import { dirname } from 'node:path';
 import { CALC_VERSION } from '../version.js';
 import { D, toDecimalString } from '../decimal.js';
 import type { Decimal } from '../decimal.js';
-import { addDays, containingQuarterEnd, daysBetween, nextQuarterEnd } from '../dates.js';
+import {
+  addDays,
+  addMonths,
+  containingQuarterEnd,
+  daysBetween,
+  daysInMonth,
+  formatIso,
+  nextQuarterEnd,
+  parseIso,
+} from '../dates.js';
 import { xirr } from '../irr.js';
 import { dpi, rvpi, totalGain, tvpi, valueChange } from '../multiples.js';
 import { yieldToMaturity } from '../credit.js';
@@ -65,6 +74,23 @@ import type {
 } from '../fund.js';
 import { exposureAgainstRanges, pacingByVintage } from '../pacing.js';
 import type { ExposureLineInput, ExposureRange, PacingInput } from '../pacing.js';
+import {
+  antiDilutionAdjustment,
+  asConvertedShares,
+  conversionRatio,
+  conversionRatioWords,
+  figuresAsTheyTravel,
+  pikShareDividend,
+  securityAccrual,
+  securityPreference,
+} from '../securities.js';
+import type {
+  AntiDilutionInput,
+  ConversionTerms,
+  DividendTerms,
+  PikShareInput,
+  SecurityEvent,
+} from '../securities.js';
 import type { PerformanceScope, RecallablesBasis } from '../terms.js';
 import type { CashFlow, FlowKind, IndexPoint } from '../index.js';
 
@@ -1279,6 +1305,319 @@ function run(seed: number, perKind: number): Case[] {
       tolerance: '0',
       input: { pacing, lines, ranges },
       result: { pacing: pacingByVintage(pacing), exposure: exposureAgainstRanges(lines, ranges) },
+    });
+  }
+
+  // Securities held in a company (docs/08 section 15, rules 15.1 to 15.4), last again. A class
+  // with one to three versions of its terms (a missing term here and there, a change of rate, of
+  // form or of schedule), its dividend events in any order, and a date before, on or after its
+  // accrual start; a holding paid in shares for one period or several; a conversion ratio with
+  // and without an adjustment; and an issue priced by each kind of protection.
+  const monthEnd = (iso: string): string => {
+    const d = parseIso(iso);
+    return formatIso({ ...d, day: daysInMonth(d.year, d.month) });
+  };
+  const rateOf = (max: number): string =>
+    D(String(int(1, max)))
+      .div(10_000)
+      .toString();
+  const paidForms = [
+    'dividend_form.cash',
+    'dividend_form.pik_accrete',
+    'dividend_form.pik_shares',
+  ] as const;
+  const periodMonths: Record<string, number> = {
+    'compounding.none': 0,
+    'compounding.monthly': 1,
+    'compounding.quarterly': 3,
+    'compounding.semiannual': 6,
+    'compounding.annual': 12,
+  };
+  const dayCounts = ['day_count.actual_365', 'day_count.actual_360', 'day_count.thirty_360'];
+  /** One period on from a date, by the month-end rule when the date ends its month. */
+  const onePeriodOn = (from: string, months: number): string =>
+    from === monthEnd(from) ? monthEnd(addMonths(from, months)) : addMonths(from, months);
+  /** The dividend terms of a class over one to three versions, earliest first. */
+  const dividendVersions = (start: string, simpleOnly: boolean, gaps: number): DividendTerms[] => {
+    /** True now and then: a term the record does not hold. */
+    const gap = (chance: number): boolean => rnd() < chance * gaps;
+    const schedule = (
+      from: string,
+    ): Pick<DividendTerms, 'compounding' | 'firstCompoundingDate'> => {
+      const compounding = simpleOnly ? 'compounding.none' : pick(Object.keys(periodMonths));
+      const months = periodMonths[compounding] ?? 0;
+      const first =
+        months === 0 || gap(0.05)
+          ? null
+          : rnd() < 0.65
+            ? onePeriodOn(from, months)
+            : addDays(from, int(5, 250));
+      return { compounding: gap(0.03) ? null : compounding, firstCompoundingDate: first };
+    };
+    const terms = (effectiveFrom: string, from: DividendTerms | null): DividendTerms => ({
+      effectiveFrom,
+      dividendRate: gap(0.03) ? null : rnd() < 0.07 ? '0' : rateOf(2000),
+      dividendForm: gap(0.03) ? null : pick([...paidForms, 'dividend_form.election']),
+      dividendElectionDefault: gap(0.05) ? null : pick(paidForms),
+      dividendCumulative: gap(0.05) ? null : rnd() < 0.75,
+      // A later version keeps the schedule three times in four.
+      ...(from !== null && rnd() < 0.75
+        ? { compounding: from.compounding, firstCompoundingDate: from.firstCompoundingDate }
+        : schedule(from === null ? start : effectiveFrom)),
+      dayCount: from !== null && rnd() < 0.85 ? from.dayCount : gap(0.03) ? null : pick(dayCounts),
+      accrualStartDate: gap(0.03) ? null : start,
+    });
+    const versions = [terms(addDays(start, -int(0, 60)), null)];
+    let effective = start;
+    for (let n = int(0, 2); n > 0; n -= 1) {
+      effective = addDays(effective, int(1, 500));
+      versions.push(terms(effective, versions.at(-1) ?? null));
+    }
+    return versions;
+  };
+  /** The dividend events of a class around its accrual start, in no order. */
+  const dividendEvents = (start: string, adjustments: boolean): SecurityEvent[] => {
+    const events: SecurityEvent[] = [];
+    const add = (eventDate: string, kind: string, more: Partial<SecurityEvent> = {}): void => {
+      events.push({
+        key: `event-${String(events.length).padStart(2, '0')}`,
+        eventDate,
+        eventKind: `capital_event_kind.${kind}`,
+        ...(rnd() < 0.2 ? { sequence: int(1, 3) } : {}),
+        ...more,
+      });
+    };
+    if (rnd() < 0.85) add(addDays(start, -int(0, 30)), 'issuance');
+    const anyDate = (): string =>
+      rnd() < 0.5 ? monthEnd(addDays(start, int(0, 1300))) : addDays(start, int(-20, 1300));
+    for (let n = int(0, 10); n > 0; n -= 1) {
+      const how = rnd();
+      const perShare = { dividendPerShare: rnd() < 0.04 ? null : amount(0, 40) };
+      if (how < 0.35) add(anyDate(), 'dividend_paid', perShare);
+      else if (how < 0.5) add(anyDate(), 'dividend_declared', perShare);
+      else if (how < 0.75) {
+        add(anyDate(), 'dividend_election', {
+          election:
+            rnd() < 0.05 ? null : pick([...paidForms, ...paidForms, 'dividend_form.election']),
+        });
+      } else if (how < 0.9) add(anyDate(), 'pik_shares');
+      else if (adjustments) {
+        add(anyDate(), 'anti_dilution_adjustment', {
+          newConversionPrice: rnd() < 0.08 ? null : amount(1, 60),
+        });
+      } else add(anyDate(), 'transfer');
+    }
+    return shuffled(events);
+  };
+  const classBase = (): Pick<
+    ConversionTerms,
+    'originalIssuePrice' | 'preferenceBase' | 'preferenceStatedAmount'
+  > => {
+    const preferenceBase =
+      rnd() < 0.03
+        ? null
+        : pick([
+            'preference_base.issue_price',
+            'preference_base.issue_price',
+            'preference_base.issue_price_and_accrued',
+            'preference_base.stated_amount',
+          ]);
+    return {
+      originalIssuePrice: rnd() < 0.04 ? null : amount(1, 2000),
+      preferenceBase,
+      preferenceStatedAmount:
+        preferenceBase === 'preference_base.stated_amount' && rnd() < 0.95 ? amount(1, 2000) : null,
+    };
+  };
+  const startDate = (): string => {
+    const anyDay = addDays('2019-01-01', int(0, 1400));
+    return rnd() < 0.5 ? monthEnd(anyDay) : anyDay;
+  };
+  for (let i = 0; i < perKind; i++) {
+    const start = startDate();
+    const asOf = addDays(start, rnd() < 0.08 ? -int(0, 90) : int(0, 1500));
+    const dividends = dividendVersions(start, false, 1);
+    const events = dividendEvents(start, false);
+    if (rnd() < 0.25) {
+      const base = rnd() < 0.04 ? null : amount(1, 2000);
+      const versions = dividends.map((terms) => ({ ...terms, base }));
+      cases.push({
+        id: id++,
+        kind: 'accrual',
+        tolerance: '0',
+        input: { rule: 'accrual', asOf, versions, events },
+        result: figuresAsTheyTravel(securityAccrual({ asOf, versions, events })),
+      });
+      continue;
+    }
+    const base = classBase();
+    const preference = {
+      preferenceMultiple: rnd() < 0.03 ? null : pick(['1', '1.0', '1.5', '2', '0']),
+      accruedInPreference: rnd() < 0.05 ? null : rnd() < 0.7,
+      minimumMultiple: rnd() < 0.75 ? null : pick(['1.2', '1.5', '2.25']),
+      minimumReturnRate: rnd() < 0.75 ? null : rateOf(2500),
+    };
+    const versions = dividends.map((terms) => ({ ...terms, ...base, ...preference }));
+    cases.push({
+      id: id++,
+      kind: 'accrual',
+      tolerance: '0',
+      input: { rule: 'preference', asOf, versions, events },
+      result: figuresAsTheyTravel(securityPreference({ asOf, versions, events })),
+    });
+  }
+
+  for (let i = 0; i < perKind; i++) {
+    const rule =
+      rnd() < 0.04
+        ? null
+        : pick([
+            'fractional_rule.round_down_cash',
+            'fractional_rule.round_down_cash',
+            'fractional_rule.round_half_up',
+            'fractional_rule.keep_fractions',
+          ]);
+    const terms: PikShareInput = {
+      held: rnd() < 0.7 ? String(int(0, 5_000_000)) : `${int(0, 90_000)}.${String(int(0, 9999))}`,
+      base: rnd() < 0.04 ? null : amount(1, 2000),
+      dividendRate: rnd() < 0.04 ? null : rnd() < 0.05 ? '0' : rateOf(2000),
+      fraction: pick([
+        { numerator: '1', denominator: '4' },
+        { numerator: '1', denominator: '12' },
+        { numerator: '1', denominator: '2' },
+        { numerator: String(int(0, 366)), denominator: pick(['365', '360']) },
+      ]),
+      pikIssuePrice: rnd() < 0.04 ? null : amount(1, 2000),
+      fractionalShareRule: rule,
+      fractionalPlaces: rnd() < 0.06 ? null : pick([0, 0, 0, 2, 4, 8]),
+    };
+    const once = pikShareDividend(terms);
+    const repeat = once.reason === null && rnd() < 0.5 ? int(2, 12) : null;
+    let result: unknown = figuresAsTheyTravel(once);
+    if (repeat !== null) {
+      // Several periods in a row, each paid on the holding the one before left, kept exact.
+      let held = D(terms.held);
+      let cashInLieu = D('0');
+      const issued: Decimal[] = [];
+      for (let period = 0; period < repeat; period += 1) {
+        const answer = pikShareDividend({ ...terms, held });
+        if (answer.issued === null || answer.cashInLieu === null) {
+          throw new Error('a period paid in shares has no answer');
+        }
+        issued.push(answer.issued);
+        cashInLieu = cashInLieu.plus(answer.cashInLieu);
+        held = held.plus(answer.issued);
+      }
+      result = figuresAsTheyTravel({ issued, held, cashInLieu });
+    }
+    cases.push({
+      id: id++,
+      kind: 'pik_shares',
+      tolerance: '0',
+      input: { ...terms, repeat },
+      result,
+    });
+  }
+
+  for (let i = 0; i < perKind; i++) {
+    const start = startDate();
+    const asOf = addDays(start, int(0, 1500));
+    const base = classBase();
+    const stated = rnd() < 0.2;
+    const conversion = {
+      conversionPrice: stated || rnd() < 0.05 ? null : amount(1, 60),
+      conversionRatioStated: stated ? pick(['1', '2', '1.5', '0.3333333333']) : null,
+      conversionNumerator:
+        rnd() < 0.05
+          ? null
+          : pick([
+              'conversion_numerator.issue_price',
+              'conversion_numerator.issue_price',
+              'conversion_numerator.stated_amount',
+            ]),
+      accruedOnConversion:
+        rnd() < 0.05
+          ? null
+          : pick([
+              'accrued_on_conversion.forfeited',
+              'accrued_on_conversion.converts',
+              'accrued_on_conversion.converts',
+              'accrued_on_conversion.paid',
+            ]),
+    };
+    const versions: ConversionTerms[] = dividendVersions(start, rnd() < 0.3, 0.3).map((terms) => ({
+      ...terms,
+      ...base,
+      ...conversion,
+      ...(rnd() < 0.5 ? { dividendRate: '0' } : {}),
+    }));
+    const events = dividendEvents(start, rnd() < 0.5);
+    const targetSecurityType =
+      rnd() < 0.05 ? null : rnd() < 0.88 ? 'security_type.common' : 'security_type.preferred';
+    const shares = rnd() < 0.3 ? null : String(int(0, 9_000_000));
+    const converted = conversionRatio({ asOf, versions, events, targetSecurityType });
+    const count = (most: number): string | null => (rnd() < 0.04 ? null : String(int(0, most)));
+    const flag = (): boolean | null => (rnd() < 0.04 ? null : rnd() < 0.6);
+    const before = amount(1, 60);
+    const issue: AntiDilutionInput = {
+      conversionPrice: rnd() < 0.03 ? null : before,
+      numerator: rnd() < 0.03 ? null : rnd() < 0.6 ? before : amount(1, 60),
+      issue: {
+        shares: rnd() < 0.05 ? '0' : String(int(1, 5_000_000)),
+        // Below the price before most of the time: the issues a clause answers.
+        price:
+          rnd() < 0.04
+            ? '0'
+            : rnd() < 0.1
+              ? before
+              : rnd() < 0.2
+                ? amount(0, 70)
+                : D(before).times(int(10, 99)).div(100).toFixed(2),
+      },
+      antiDilution:
+        rnd() < 0.03
+          ? null
+          : pick([
+              'anti_dilution.none',
+              'anti_dilution.full_ratchet',
+              'anti_dilution.weighted_average',
+              'anti_dilution.weighted_average',
+              'anti_dilution.weighted_average',
+            ]),
+      antiDilutionCountsPreferred: flag(),
+      antiDilutionCountsOptions: flag(),
+      antiDilutionCountsPool: flag(),
+      antiDilutionCountsWarrants: flag(),
+      commonOutstanding: count(20_000_000),
+      preferredAsConverted: count(9_000_000),
+      optionsOutstanding: count(2_000_000),
+      unissuedPool: count(1_000_000),
+      warrantsOutstanding: count(500_000),
+      conversionPricePlaces: pick([null, null, 0, 2, 4, 4, 10]),
+    };
+    const proposed = antiDilutionAdjustment(issue);
+    cases.push({
+      id: id++,
+      kind: 'anti_dilution',
+      tolerance: '0',
+      input: {
+        conversion: { rule: 'conversion', asOf, versions, events, targetSecurityType, shares },
+        antiDilution: { rule: 'anti_dilution', ...issue },
+      },
+      result: {
+        conversion: figuresAsTheyTravel({
+          ...converted,
+          words: converted.ratio === null ? null : conversionRatioWords(converted.ratio),
+          asConverted:
+            converted.ratio === null || shares === null
+              ? null
+              : asConvertedShares(shares, converted.ratio),
+        }),
+        antiDilution: figuresAsTheyTravel({
+          ...proposed,
+          words: proposed.ratio === null ? null : conversionRatioWords(proposed.ratio),
+        }),
+      },
     });
   }
   return cases;
