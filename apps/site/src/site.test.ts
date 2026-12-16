@@ -16,7 +16,14 @@ import {
   stampSvg,
   standardStampInline,
 } from '../scripts/lib/stamp.mjs';
-import { contrast, tokenSets, tokensCss } from '../scripts/lib/tokens.mjs';
+import { COVER } from '../scripts/lib/demo-overlay.mjs';
+import {
+  contrast,
+  lightTokensCss,
+  motionTokensCss,
+  tokenSets,
+  tokensCss,
+} from '../scripts/lib/tokens.mjs';
 import * as content from './content/site.js';
 import { demoAddress, fragmentFiles, toFragment } from './render/artifact.js';
 import { renderFavicon } from './render/favicon.js';
@@ -1301,11 +1308,23 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
     }
   });
 
-  it("sets the recordings' title card as the site is set: flat, in the page colour, with the stamp", () => {
+  it("sets the recordings' cover as the brand's: the lake navy card, its two marks and the display face", () => {
     const overlay = readFileSync(join(site, 'scripts', 'lib', 'demo-overlay.mjs'), 'utf8');
-    // No scene behind the title, nothing that moves but by transition, no capitals.
-    expect(overlay).not.toMatch(/gradient|--pb-scene-|@keyframes|\banimation|text-transform/);
-    expect(overlay).toMatch(/#pbd-title \{[^}]*background: var\(--pb-bg\);/);
+    // No scene behind the title and no capitals; the card is the deep token to the frame's edges,
+    // the title in the display face in limestone, the label in light brass, the notice muted over
+    // a hairline, and the marks on a tile of the page colour (their ink is the card's navy).
+    expect(overlay).not.toMatch(/gradient|--pb-scene-|text-transform/);
+    expect(overlay).toMatch(
+      /#pbd-title \{ position: absolute; inset: 0;[^}]*background: var\(--pb-deep\);/,
+    );
+    expect(overlay).toMatch(
+      /\.pbd-heading \{[^}]*font-family: var\(--pb-font-display\);[^}]*color: var\(--pb-on-deep\);/,
+    );
+    expect(overlay).toMatch(/\.pbd-kicker \{[^}]*color: var\(--pb-deep-accent\);/);
+    expect(overlay).toMatch(
+      /\.pbd-note \{[^}]*border-top: 1px solid var\(--pb-deep-border\);[^}]*color: var\(--pb-on-deep-muted\);/,
+    );
+    expect(overlay).toMatch(/\n\.pbd-marks \{ [^\n]*background: var\(--pb-bg\); \}\n/);
     const tracking = [...overlay.matchAll(/letter-spacing\s*:\s*([^;]+);/g)].map((m) =>
       (m[1] ?? '').trim(),
     );
@@ -1314,17 +1333,101 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
       const em = /^(-?[\d.]+)em$/.exec(value);
       expect(value === '0' || (em !== null && Number(em[1]) <= 0.01), value).toBe(true);
     }
+    // The stamp presses in, then the postmark, then its lines draw: each once, with the tool's
+    // motion tokens, and nothing goes past its place.
+    expect(
+      [...overlay.matchAll(/@keyframes ([\w-]+) \{ (.*) \}\n/g)].map((m) => [m[1], m[2]]),
+    ).toEqual([
+      [
+        'pbd-press',
+        'from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: none; }',
+      ],
+      ['pbd-draw', 'from { stroke-dashoffset: 120; } to { stroke-dashoffset: 0; }'],
+    ]);
+    expect([...overlay.matchAll(/animation: ([^;]+);/g)].map((m) => m[1])).toEqual([
+      'pbd-press var(--pb-dur-enter) var(--pb-ease) both',
+      'pbd-draw var(--pb-dur-draw) var(--pb-ease-inout) calc(2 * var(--pb-dur-enter) + var(--pb-dur-slow)) both',
+    ]);
+    expect(overlay).toContain(
+      '#pbd-title.go .pbd-marks > svg:last-child { animation-delay: calc(var(--pb-dur-enter) + var(--pb-dur-slow)); }',
+    );
+    expect(overlay).not.toMatch(/infinite|iteration-count|alternate/);
+    // The tokens it is handed hold for the overlay alone, and they define every one it reads.
+    expect(overlay).toContain("${options.tokens.replaceAll(':root{', '#pbd-root{')}");
+    const handed = `${lightTokensCss()}\n${motionTokensCss()}`;
+    const defined = new Set([...handed.matchAll(/(--pb-[\w-]+):/g)].map((m) => m[1]));
+    const read = new Set([...overlay.matchAll(/var\((--pb-[\w-]+)\)/g)].map((m) => m[1]));
+    expect(read.size).toBeGreaterThan(10);
+    for (const name of read) expect(defined.has(name), name).toBe(true);
     // The card and the caption bar reach the frame's right edge: the page shows no scrollbar.
     expect(overlay).toContain('html { scrollbar-width: none; }');
-    // The stamp before the name, the same one, with an id of its own, drawn out by an eighth of
-    // the size the recorder asks for.
-    expect(overlay).toContain("parseFromString(options.stamp, 'image/svg+xml')");
-    expect(overlay).toContain(
-      '.pbd-wordmark > svg { flex: none; margin-inline: calc(32px / -8); }',
+    // The two marks, parsed as SVG, each with ids of its own, at the sizes the layout gives.
+    expect(overlay).toContain('for (const mark of [options.stamp, options.postmark])');
+    expect(overlay).toContain("parseFromString(mark, 'image/svg+xml')");
+    const recorder = readFileSync(join(site, 'scripts', 'record-demos.mjs'), 'utf8');
+    for (const line of [
+      'const tokens = `${lightTokensCss()}\\n${motionTokensCss()}`;',
+      "stamp: standardStampInline(COVER.stamp.size, 'cover'),",
+      "postmark: postmarkInline(COVER.postmark.width, 'cover'),",
+      'cover: COVER,',
+    ])
+      expect(recorder).toContain(line);
+  });
+
+  it("lays the cover's postmark over the stamp's corner with its date clear of the stamp, both on their tile", () => {
+    const { tile, stamp, postmark } = COVER;
+    // The stamp's paper is the first rectangle under its perforations, in a box of 64 units; the
+    // postmark's rings are its first two circles, in a box of 164 by 72.
+    const paperRect = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(
+      fileMarkSvg('stamp').split('</mask>')[1] ?? '',
     );
-    expect(readFileSync(join(site, 'scripts', 'record-demos.mjs'), 'utf8')).toContain(
-      "stamp: stampInline(32, 'title'),",
-    );
+    const rings = [
+      ...fileMarkSvg('postmark').matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"/g),
+    ].map((m) => m.slice(1).map(Number));
+    const [x = 0, y = 0, width = 0] = paperRect?.slice(1).map(Number) ?? [];
+    const [[cx = 0, cy = 0, outer = 0] = [], [, , inner = 0] = []] = rings;
+    expect(width).toBeGreaterThan(0);
+    expect(inner).toBeGreaterThan(0);
+    const k = stamp.size / FILE_MARKS.stamp.width;
+    const q = postmark.width / FILE_MARKS.postmark.width;
+    const corner = { x: stamp.left + (x + width) * k, y: stamp.top + y * k };
+    const ring = { x: postmark.left + cx * q, y: postmark.top + cy * q };
+    // Over the corner: the corner of the stamp's paper lies inside the postmark's outer ring.
+    expect(Math.hypot(ring.x - corner.x, ring.y - corner.y)).toBeLessThan(outer * q);
+    // The date, inside the inner ring, is clear of the stamp, whose paper is the postmark's ink.
+    expect(ring.x - inner * q).toBeGreaterThan(corner.x);
+    // Both marks lie on their tile.
+    for (const [left, top, right, bottom] of [
+      [stamp.left, stamp.top, stamp.left + stamp.size, stamp.top + stamp.size],
+      [
+        postmark.left,
+        postmark.top,
+        postmark.left + postmark.width,
+        postmark.top + FILE_MARKS.postmark.height * q,
+      ],
+    ] as const) {
+      expect(Math.min(left, top)).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(tile.width);
+      expect(bottom).toBeLessThanOrEqual(tile.height);
+    }
+  });
+
+  it("hands the cover the tool's motion tokens, read from the web app's stylesheet", () => {
+    const tool = readFileSync(join(site, '..', 'web', 'src', 'styles.css'), 'utf8');
+    const css = motionTokensCss();
+    expect(css).toMatch(/^:root\{[^{}]*\}$/);
+    for (const name of [
+      '--pb-ease',
+      '--pb-ease-inout',
+      '--pb-dur-enter',
+      '--pb-dur-slow',
+      '--pb-dur-draw',
+    ]) {
+      const value = new RegExp(`\\n\\s*${name}:\\s*([^;]+);`).exec(tool)?.[1];
+      expect(value, name).toBeDefined();
+      expect(css).toContain(`${name}:${value ?? ''}`);
+    }
+    expect(() => motionTokensCss(':root { --pb-space-1: 4px; }')).toThrow(/no motion tokens/);
   });
 
   it('fails the build when the web app has no stamp to read', () => {

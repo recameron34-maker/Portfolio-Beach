@@ -25,7 +25,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ffmpegPath, launchChromium } from './lib/browser.mjs';
-import { CAPTION_HEIGHT, director, installOverlay } from './lib/demo-overlay.mjs';
+import { CAPTION_HEIGHT, COVER, director, installOverlay } from './lib/demo-overlay.mjs';
 import { estimatedSeconds, openNarration } from './lib/narration.mjs';
 import {
   MEDIA_DIR,
@@ -36,8 +36,8 @@ import {
   shownDate,
 } from './lib/preview.mjs';
 import { serveStatic } from './lib/serve.mjs';
-import { stampInline } from './lib/stamp.mjs';
-import { lightTokensCss } from './lib/tokens.mjs';
+import { postmarkInline, standardStampInline } from './lib/stamp.mjs';
+import { lightTokensCss, motionTokensCss } from './lib/tokens.mjs';
 
 const OUT = join(MEDIA_DIR, 'videos');
 const SIZE = { width: 1280, height: 720 };
@@ -73,7 +73,7 @@ const log = (line) => process.stdout.write(`${line}\n`);
 
 const asOf = previewAsOf();
 const quarter = quarterEndOnOrBefore(asOf);
-const tokens = lightTokensCss();
+const tokens = `${lightTokensCss()}\n${motionTokensCss()}`;
 
 /**
  * @typedef {ReturnType<typeof director>} Director
@@ -918,7 +918,9 @@ async function take(demo, attempt) {
   });
   await context.addInitScript(installOverlay, {
     tokens,
-    stamp: stampInline(32, 'title'),
+    stamp: standardStampInline(COVER.stamp.size, 'cover'),
+    postmark: postmarkInline(COVER.postmark.width, 'cover'),
+    cover: COVER,
     title: demo.title,
     subtitle: demo.subtitle,
     captionHeight: CAPTION_HEIGHT,

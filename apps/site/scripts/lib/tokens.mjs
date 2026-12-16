@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const BRAND_FILE = resolve(here, '..', '..', '..', '..', 'config', 'brand.json');
+const TOOL_STYLES = resolve(here, '..', '..', '..', 'web', 'src', 'styles.css');
 
 /**
  * @typedef {{
@@ -234,4 +235,16 @@ export function tokensCss(brand = readBrand()) {
 export function lightTokensCss(brand = readBrand()) {
   const { light, fonts } = tokenSets(brand);
   return `:root{--pb-font-ui:${fonts.ui};--pb-font-display:${fonts.display};${declarations(light)}}`;
+}
+
+/**
+ * The tool's easings and durations (decision 0026), read from the first :root block of the web
+ * app's stylesheet, for the demo recordings' cover: its marks move as the tool's do.
+ * @param {string} [css] the stylesheet's text
+ */
+export function motionTokensCss(css = readFileSync(TOOL_STYLES, 'utf8')) {
+  const root = /:root\s*\{([^}]*)\}/.exec(css);
+  const found = [...(root?.[1] ?? '').matchAll(/(--pb-(?:ease|dur)[a-z-]*)\s*:\s*([^;]+);/g)];
+  if (found.length === 0) throw new Error("the web app's stylesheet names no motion tokens");
+  return `:root{${found.map((m) => `${m[1]}:${(m[2] ?? '').trim()}`).join(';')}}`;
 }

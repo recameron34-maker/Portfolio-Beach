@@ -4,22 +4,44 @@
 // target (Playwright's recordings carry no mouse pointer), a ripple on every click and a ring around
 // the part of the page a caption talks about. All of it is decorative, ignores the pointer and
 // lives outside the app's own root, so the app under it behaves exactly as it does in the demo.
-// The title card is the site's own look (decisions 0026 and 0030): a flat card in the page colour,
-// the stamp beside the name, labels in sentence case, and nothing here moves but by transition.
+// The title card is the brand's cover (decision 0036): a lake navy card to the frame's edges; the
+// stamp's standard drawing presses in, then the postmark presses in over its corner and its
+// cancellation lines draw, each once, with the tool's motion tokens; the title in the display face,
+// the label in light brass, the prototype notice at the foot over a hairline. The two marks keep
+// their own colours (decision 0029), and the postmark's ink is the card's navy, so they stand on a
+// limestone tile, the paper they are printed on. The card is flat, nothing overshoots and nothing
+// loops; everything else here moves by transition.
 
 export const CAPTION_HEIGHT = 92;
 
 /**
+ * Where the cover's two marks sit on their tile, in pixels: the stamp at its size, then the
+ * postmark at its width, its ring over the top right corner of the stamp's paper and its
+ * cancellation lines running out over the tile. record-demos.mjs draws the marks at these sizes
+ * and hands the layout to the page with them (an init script sees nothing of this module).
+ */
+export const COVER = {
+  tile: { width: 300, height: 172 },
+  stamp: { size: 112, left: 12, top: 42 },
+  postmark: { width: 184, left: 94, top: 22 },
+};
+
+/**
  * Runs in the page before any of its scripts (context.addInitScript).
- * @param {{ tokens: string, stamp: string, title: string, subtitle: string, captionHeight: number }} options
- *   `stamp` is the product's mark as inline SVG (stampInline in ./stamp.mjs).
+ * @param {{ tokens: string, stamp: string, postmark: string, cover: typeof COVER, title: string, subtitle: string, captionHeight: number }} options
+ *   `tokens` is the site's light tokens and the tool's motion tokens (./tokens.mjs), `stamp` the
+ *   stamp's standard drawing and `postmark` the postmark, both as inline SVG (standardStampInline
+ *   and postmarkInline in ./stamp.mjs), drawn at the sizes `cover` gives.
  */
 export function installOverlay(options) {
   const doc = globalThis.document;
-  // The page keeps no scrollbar in a recording: it would take 15px of the frame's right edge, so
-  // the title card and the caption bar would stop short of it. The page scrolls as before.
+  const { tile, stamp, postmark } = options.cover;
+  // The tokens hold for the overlay alone: on the page's own root they would stand in for the
+  // tool's values of the same names. The page keeps no scrollbar in a recording: it would take
+  // 15px of the frame's right edge, so the title card and the caption bar would stop short of it.
+  // The page scrolls as before.
   const css = `
-${options.tokens}
+${options.tokens.replaceAll(':root{', '#pbd-root{')}
 html { scrollbar-width: none; }
 #pbd-root, #pbd-root * { box-sizing: border-box; }
 #pbd-root { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; font-family: var(--pb-font-ui); }
@@ -33,14 +55,21 @@ html { scrollbar-width: none; }
 .pbd-ripple.out { transform: scale(1.5); opacity: 0; }
 #pbd-ring { position: absolute; border-radius: 12px; border: 3px solid var(--pb-accent); box-shadow: 0 0 0 6px rgba(var(--pb-accent-rgb), 0.18), 0 10px 30px -12px rgba(var(--pb-primary-rgb), 0.5); opacity: 0; transition: opacity 120ms ease; }
 #pbd-ring.on { opacity: 1; }
-#pbd-title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 150px; text-align: center; background: var(--pb-bg); opacity: 1; transition: opacity 320ms ease; }
+#pbd-title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 112px; text-align: center; background: var(--pb-deep); opacity: 1; transition: opacity 320ms ease; }
 #pbd-title.off { opacity: 0; }
-.pbd-wordmark { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; font-size: 22px; line-height: 1.2; font-weight: 600; color: var(--pb-text); }
-.pbd-wordmark > svg { flex: none; margin-inline: calc(32px / -8); }
-.pbd-kicker { margin: 0 0 44px; font-size: 16px; line-height: 1.4; font-weight: 500; color: var(--pb-muted); }
-.pbd-heading { margin: 0 0 16px; max-width: 980px; font-weight: 600; font-size: 62px; line-height: 1.08; letter-spacing: -0.02em; color: var(--pb-text); }
-.pbd-sub { margin: 0; max-width: 820px; font-size: 24px; line-height: 1.4; color: var(--pb-muted); text-wrap: balance; }
-.pbd-note { position: absolute; left: 56px; right: 56px; bottom: 0; margin: 0; padding: 20px 0 30px; border-top: 1px solid var(--pb-border); font-size: 16px; line-height: 1.4; color: var(--pb-muted); }
+.pbd-marks { position: relative; flex: none; width: ${tile.width}px; height: ${tile.height}px; margin: 0 0 40px; border-radius: 4px; background: var(--pb-bg); }
+.pbd-marks > svg { position: absolute; opacity: 0; transform-origin: 50% 50%; }
+.pbd-marks > svg:first-child { left: ${stamp.left}px; top: ${stamp.top}px; }
+.pbd-marks > svg:last-child { left: ${postmark.left}px; top: ${postmark.top}px; }
+#pbd-title.go .pbd-marks > svg { animation: pbd-press var(--pb-dur-enter) var(--pb-ease) both; }
+#pbd-title.go .pbd-marks > svg:last-child { animation-delay: calc(var(--pb-dur-enter) + var(--pb-dur-slow)); }
+#pbd-title.go .pb-postmark-line { stroke-dasharray: 120; animation: pbd-draw var(--pb-dur-draw) var(--pb-ease-inout) calc(2 * var(--pb-dur-enter) + var(--pb-dur-slow)) both; }
+@keyframes pbd-press { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: none; } }
+@keyframes pbd-draw { from { stroke-dashoffset: 120; } to { stroke-dashoffset: 0; } }
+.pbd-kicker { margin: 0 0 12px; font-size: 17px; line-height: 1.4; font-weight: 500; color: var(--pb-deep-accent); }
+.pbd-heading { margin: 0 0 18px; max-width: 1040px; font-family: var(--pb-font-display); font-weight: 600; font-variant-numeric: lining-nums; font-size: 70px; line-height: 1.06; letter-spacing: -0.005em; color: var(--pb-on-deep); text-wrap: balance; }
+.pbd-sub { margin: 0; max-width: 820px; font-size: 24px; line-height: 1.4; color: var(--pb-on-deep-muted); text-wrap: balance; }
+.pbd-note { position: absolute; left: 56px; right: 56px; bottom: 0; margin: 0; padding: 20px 0 30px; border-top: 1px solid var(--pb-deep-border); font-size: 16px; line-height: 1.4; color: var(--pb-on-deep-muted); }
 `;
   const root = doc.createElement('div');
   root.id = 'pbd-root';
@@ -56,14 +85,18 @@ html { scrollbar-width: none; }
     el.textContent = text;
     return el;
   };
-  // The product's stamp before its name, as the site's header sets it: parsed as SVG, never as HTML.
-  const name = line('pbd-wordmark', 'Portfolio Beach');
-  const stamp = new globalThis.DOMParser().parseFromString(options.stamp, 'image/svg+xml');
-  name.prepend(doc.importNode(stamp.documentElement, true));
+  // The two marks on their tile, the stamp first: parsed as SVG, never as HTML.
+  const marks = doc.createElement('div');
+  marks.className = 'pbd-marks';
+  for (const mark of [options.stamp, options.postmark]) {
+    const drawn = new globalThis.DOMParser().parseFromString(mark, 'image/svg+xml');
+    marks.append(doc.importNode(drawn.documentElement, true));
+  }
+  const heading = line('pbd-heading', options.title);
   title.append(
-    name,
+    marks,
     line('pbd-kicker', 'Demo video'),
-    line('pbd-heading', options.title),
+    heading,
     line('pbd-sub', options.subtitle),
     line(
       'pbd-note',
@@ -96,11 +129,29 @@ html { scrollbar-width: none; }
   caption.append(captionText);
 
   root.append(style, ring, cursor, caption, title);
+  // The cover's motion starts once a frame of the card has been painted in its faces (the title's
+  // face loaded, or a second gone by), so the first frames of a recording show it whole.
+  const unquoted = (family) => family.trim().replace(/^["']|["']$/g, '');
+  const faceLoaded = () => {
+    const family = unquoted(globalThis.getComputedStyle(heading).fontFamily.split(',')[0] ?? '');
+    return [...doc.fonts].some((f) => unquoted(f.family) === family && f.status === 'loaded');
+  };
+  const begun = globalThis.performance.now();
+  const go = () => {
+    if (!faceLoaded() && globalThis.performance.now() - begun < 1000) {
+      globalThis.requestAnimationFrame(go);
+      return;
+    }
+    globalThis.requestAnimationFrame(() =>
+      globalThis.requestAnimationFrame(() => title.classList.add('go')),
+    );
+  };
   // An init script runs before the document has its root element: mount as soon as it exists,
   // so the title card covers the app while it loads.
   const mount = () => {
     if (doc.documentElement === null) return false;
     doc.documentElement.append(root);
+    globalThis.requestAnimationFrame(go);
     return true;
   };
   if (!mount()) {
