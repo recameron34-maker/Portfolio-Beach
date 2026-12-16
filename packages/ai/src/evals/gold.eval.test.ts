@@ -636,6 +636,30 @@ describe('the interaction summary eval (docs/04 M6, docs/07 section 5)', () => {
     ).toEqual([]);
   });
 
+  it('fails the gate for a meeting note answered in three to five sentences, however they are written', () => {
+    const note = of('meeting_note');
+    const answers = [
+      // Five statements on five lines, with no stops.
+      'Kelpwood Capital will host our team\nThe visit is on 9 May\nNames are wanted by 2 May\nLunch follows\nThe call was Tuesday',
+      // Four sentences with no space after each stop.
+      'Kelpwood Capital will host our team on 9 May.Names are wanted by 2 May.Lunch follows.The call was Tuesday.',
+      // Three sentences, the first ending on a short form of a company name.
+      'Kelpwood Capital will host our team at Driftwood Foods Inc. Names are wanted by 2 May. The visit is on 9 May.',
+      // Three sentences, the first ending on the word no.
+      'Kelpwood Capital asked whether lunch was planned, and the answer was no. The visit is on 9 May. Names are wanted by 2 May.',
+    ];
+    for (const answer of answers) {
+      const long = fixtureSummarizer(
+        new Map(gold.map((c) => [c.messageKey, c === note ? answer : c.summary])),
+      );
+      const r = runSummaryEval(gold, long, summarySettings);
+      expect(r.misses, answer).toEqual([{ messageKey: note.messageKey, problem: 'over_limit' }]);
+      expect(checkThresholds({ summary: r }), answer).toContain(
+        "summary: 1 answers past the prompt's limit, at most 0 allowed",
+      );
+    }
+  });
+
   it('fails the gate for a model that summarizes the personal message or keeps a health or compensation aside', () => {
     const answering = (key: string, answer: string): SummarizeFn =>
       fixtureSummarizer(
