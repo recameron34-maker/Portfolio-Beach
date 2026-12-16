@@ -4,6 +4,28 @@ import { finding } from './types.js';
 import type { Finding } from './types.js';
 
 /**
+ * The form every layout takes, whatever it describes: one column is its name in the source and
+ * the `source` of the field it carries. The accounting layout is built from these parts, and so
+ * is the layout of the Team holdings read (holdings/config.ts; decision 0034, slice A1), so a
+ * column mapping has one form however its source is read (CLAUDE.md rule 7).
+ */
+export const LAYOUT_COLUMN_SHAPE = {
+  name: z.string().min(1),
+  source: z.string().min(1),
+  unit: z.string().optional(),
+  requires: z.string().optional(),
+  /** A column the file may leave out; every other column must be present. */
+  optional: z.boolean().optional(),
+};
+/** How a row is keyed, and whether a column the layout does not know refuses the file. */
+export const LAYOUT_IMPORT_SHAPE = {
+  keyColumns: z.array(z.string().min(1)).min(1),
+  rejectUnknownColumns: z.boolean(),
+};
+/** The one way a layout writes a date. */
+export const LAYOUT_DATE_FORMAT = z.literal('YYYY-MM-DD');
+
+/**
  * config/accounting_layout.json: the generic accounting export's columns, each mapped to the field
  * it carries (docs/04 M2 accounting-import). The layout is config, never code (CLAUDE.md rule 9):
  * the real system's layout replaces the sample after merge without a code change.
@@ -12,24 +34,10 @@ export const accountingLayout = z.object({
   _note: z.string().optional(),
   export: z.object({
     format: z.literal('csv'),
-    dateFormat: z.literal('YYYY-MM-DD'),
-    columns: z
-      .array(
-        z.object({
-          name: z.string().min(1),
-          source: z.string().min(1),
-          unit: z.string().optional(),
-          requires: z.string().optional(),
-          /** A column the file may leave out; every other column must be present. */
-          optional: z.boolean().optional(),
-        }),
-      )
-      .min(1),
+    dateFormat: LAYOUT_DATE_FORMAT,
+    columns: z.array(z.object(LAYOUT_COLUMN_SHAPE)).min(1),
   }),
-  import: z.object({
-    keyColumns: z.array(z.string().min(1)).min(1),
-    rejectUnknownColumns: z.boolean(),
-  }),
+  import: z.object(LAYOUT_IMPORT_SHAPE),
 });
 export type AccountingLayout = z.infer<typeof accountingLayout>;
 

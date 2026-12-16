@@ -330,6 +330,88 @@ describe('the committed connection registry', () => {
   });
 });
 
+describe('the two sources of the Team holdings read in the registry (decision 0034, slice A1)', () => {
+  const entryOf = (key: string): ConnectionsConfig['connections'][number] =>
+    registry().connections.find((entry) => entry.key === key)!;
+
+  it('carries each as an entry with nothing built: no slot, no switch, no check, no default', () => {
+    for (const key of ['team_workbooks', 'team_tables']) {
+      const entry = entryOf(key);
+      expect(entry, key).toMatchObject({
+        slot: null,
+        killSwitch: null,
+        critical: false,
+        gate: 'G3',
+        check: null,
+        whenOff: null,
+        default: null,
+        resilience: null,
+        delivery: null,
+      });
+      expect(entry.implementations, key).toHaveLength(1);
+      const [impl] = entry.implementations;
+      expect(impl!.kind, key).toBe('real');
+      expect(impl!.built, key).toBe(false);
+      // The reason is words for a person: a sentence, saying where the read happens, and citing
+      // no record of the build.
+      const reason = impl!.built ? '' : impl!.notBuiltReason;
+      expect(reason, key).toMatch(/^[A-Z].*\.$/);
+      expect(reason, key).toMatch(/in the reader's own browser/);
+      expect(reason, key).not.toMatch(/decision|docs\/|SEC-/);
+      expect(selectImplementation(entry, undefined), key).toEqual({
+        ok: false,
+        problem: 'nothing_built',
+        chosen: null,
+      });
+    }
+  });
+
+  it('asks for one delegated permission each, the narrowest that reaches the source', () => {
+    const permissionsOf = (key: string): unknown[] =>
+      entryOf(key).implementations.flatMap((impl) =>
+        impl.permissions.map((p) => [p.api, p.name, p.type, p.adminConsent]),
+      );
+    // Microsoft's permissions reference: the delegated permission to selected files needs an
+    // administrator's consent, and grants nothing until a role is granted on the item itself.
+    expect(permissionsOf('team_workbooks')).toEqual([
+      ['Microsoft Graph', 'Files.SelectedOperations.Selected', 'delegated', true],
+    ]);
+    // Microsoft's registration tutorial for Dataverse: the one delegated permission, with consent
+    // granted for the organization, or the app "will receive a consent error at run-time".
+    expect(permissionsOf('team_tables')).toEqual([
+      ['Dataverse', 'user_impersonation', 'delegated', true],
+    ]);
+  });
+
+  it('names only hosts every installation shares, never an organization or a file host', () => {
+    expect(entryOf('team_workbooks').implementations[0]!.hosts).toEqual([
+      'login.microsoftonline.com',
+      'graph.microsoft.com',
+    ]);
+    expect(entryOf('team_tables').implementations[0]!.hosts).toEqual(['login.microsoftonline.com']);
+  });
+
+  it('tells IT and the owner what each must do, and that identifiers stay out of the repository', () => {
+    for (const key of ['team_workbooks', 'team_tables']) {
+      const steps = entryOf(key).connectSteps;
+      expect(steps.filter((step) => step.who === 'it_admin').length, key).toBeGreaterThan(1);
+      const owner = steps.filter((step) => step.who === 'owner').map((step) => step.text);
+      expect(owner, key).toHaveLength(1);
+      expect(owner[0], key).toMatch(/never in the repository and never in a session/);
+      const all = steps.map((step) => step.text).join(' ');
+      expect(all, key).toMatch(/single-page application/);
+      expect(all, key).toMatch(/wall/);
+      expect(all, key).toMatch(/client/);
+    }
+    // A selected permission reads nothing until the item itself is granted: a step of its own.
+    expect(
+      entryOf('team_workbooks')
+        .connectSteps.map((step) => step.text)
+        .join(' '),
+    ).toMatch(/separate step from agreeing to the permission/);
+  });
+});
+
 describe('what the registry contract refuses', () => {
   it('accepts the small file the cases below change', () => {
     expect(connectionsConfig.safeParse(smallFile()).success).toBe(true);
@@ -742,8 +824,17 @@ describe('connectionState', () => {
     );
   });
 
-  it('reads the committed registry: the one entry with nothing built is not built yet', () => {
+  it('reads the committed registry: the entries with nothing built are not built yet', () => {
     const file = registry();
+    // Power BI, and the two sources the Team holdings page reads in the reader's own browser
+    // (decision 0034): the service has no implementation of any of the three.
+    const nothingBuilt = ['power_bi', 'team_workbooks', 'team_tables'];
+    expect(
+      file.connections
+        .filter((entry) => !entry.implementations.some((impl) => impl.built))
+        .map((entry) => entry.key)
+        .sort(),
+    ).toEqual([...nothingBuilt].sort());
     for (const entry of file.connections) {
       const selection = selectImplementation(entry, undefined);
       const state = connectionState({
@@ -754,7 +845,7 @@ describe('connectionState', () => {
         now: NOW,
         staleAfterMinutes: file.settings.staleAfterMinutes,
       });
-      expect(state, entry.key).toBe(entry.key === 'power_bi' ? 'not_built' : 'unchecked');
+      expect(state, entry.key).toBe(nothingBuilt.includes(entry.key) ? 'not_built' : 'unchecked');
     }
   });
 });

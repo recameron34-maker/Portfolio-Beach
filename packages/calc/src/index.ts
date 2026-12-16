@@ -9,6 +9,7 @@ export {
   toCents,
   toDecimalString,
   trimFractionZeros,
+  wide,
 } from './decimal.js';
 export type { DecimalInput } from './decimal.js';
 export type { Decimal as DecimalValue } from './decimal.js';

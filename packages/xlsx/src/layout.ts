@@ -40,6 +40,12 @@ export interface LayoutSheet {
 export interface WorkbookLayout {
   /** In workbook order; a chart sheet has no cells. */
   sheets: LayoutSheet[];
+  /**
+   * Whether the workbook counts the day numbers of its date cells from 1904 and not from 1900
+   * (`workbookPr date1904`). A date cell is a number cell under a date format: the day it shows
+   * depends on this.
+   */
+  date1904: boolean;
 }
 
 interface ReadStyles {
@@ -176,7 +182,7 @@ export async function readLayout(
   bytes: Uint8Array,
   options: ReadWorkbookOptions,
 ): Promise<WorkbookLayout> {
-  const { readPart, baseDir, related, sheetElements, openSheet } = await openWorkbook(
+  const { readPart, baseDir, related, sheetElements, date1904, openSheet } = await openWorkbook(
     bytes,
     options,
   );
@@ -202,5 +208,5 @@ export async function readLayout(
       cells: readCells(root, name, styles),
     });
   }
-  return { sheets };
+  return { sheets, date1904 };
 }

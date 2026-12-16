@@ -366,6 +366,8 @@ export interface OpenWorkbook {
   related: readonly { id: string; type: string; target: string }[];
   /** The `sheet` elements the workbook lists, in workbook order. */
   sheetElements: readonly XmlElement[];
+  /** Whether the workbook counts its day numbers from 1904 (`workbookPr date1904`); from 1900 otherwise. */
+  date1904: boolean;
   /** The name of a listed sheet and the root of its part; refuses a sheet the workbook does not place. */
   openSheet: (element: XmlElement) => Promise<{ name: string; root: XmlElement }>;
   limits: ReadLimits;
@@ -421,6 +423,9 @@ export async function openWorkbook(
       'too_large',
     );
   }
+  const properties = firstChild(workbook, 'workbookPr');
+  const dateSystem = properties ? attribute(properties, 'date1904') : undefined;
+  const date1904 = dateSystem === '1' || dateSystem === 'true';
   const baseDir = dirOf(workbookPath);
   const relationshipsPath = relationshipsPathOf(workbookPath);
   const relationships = await relationshipsOf(relationshipsPath);
@@ -456,7 +461,7 @@ export async function openWorkbook(
       );
     return { name, root };
   };
-  return { readPart, baseDir, related, sheetElements, openSheet, limits };
+  return { readPart, baseDir, related, sheetElements, date1904, openSheet, limits };
 }
 
 /**
