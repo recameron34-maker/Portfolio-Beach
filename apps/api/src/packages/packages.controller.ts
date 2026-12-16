@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
   Param,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -14,6 +16,8 @@ import {
 import type { Response } from 'express';
 import type { Principal } from '@pb/adapters';
 import {
+  reportOverrideSetBody,
+  reportOverrideWithdrawBody,
   reportPackageCommandBody,
   reportPackageCreateBody,
   reportPackageFileQuery,
@@ -24,6 +28,16 @@ import type { RequestWithPrincipal } from '../auth/principal.js';
 import { ifMatchVersions, withEtag } from '../common/row-version.js';
 import { parseOrProblem } from '../common/validate.js';
 import { PackagesService } from './packages.service.js';
+import type { KeptFile } from './packages.service.js';
+
+/** The bytes of a file as an attachment, under the name the file carries. */
+function attachment(made: KeptFile): StreamableFile {
+  return new StreamableFile(made.bytes, {
+    type: made.mediaType,
+    disposition: `attachment; filename="${made.fileName}"`,
+    length: made.bytes.length,
+  });
+}
 
 /**
  * Reporting packages (docs/04 M14, docs/18 section 5). The role lists mirror the contract's
@@ -94,11 +108,27 @@ export class PackagesController {
   ): Promise<StreamableFile> {
     const { vehicle } = parseOrProblem(reportPackageFileQuery, query, 'query');
     const kept = await this.service.file(principal, req.id ?? 'unknown', id, code, vehicle ?? null);
-    return new StreamableFile(kept.bytes, {
-      type: kept.mediaType,
-      disposition: `attachment; filename="${kept.fileName}"`,
-      length: kept.bytes.length,
-    });
+    return attachment(kept);
+  }
+
+  /**
+   * A review copy of a file the package will have at approval (decision 0031, D19): rendered on
+   * request from the stored content and never kept, as an attachment. The roles, the query and
+   * the 404 are the kept file's route's; outside QA passed and In review the service answers 422.
+   */
+  @Get(':id/files/:code/review')
+  @Roles(...READ_ROLES)
+  async reviewCopy(
+    @Param('id') id: string,
+    @Param('code') code: string,
+    @Query() query: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<StreamableFile> {
+    const { vehicle } = parseOrProblem(reportPackageFileQuery, query, 'query');
+    return attachment(
+      await this.service.reviewCopy(principal, req.id ?? 'unknown', id, code, vehicle ?? null),
+    );
   }
 
   @Post(':id/commands')
@@ -120,6 +150,65 @@ export class PackagesController {
         req.id ?? 'unknown',
         id,
         parsed,
+        ifMatchVersions(ifMatch),
+      ),
+    );
+  }
+
+  /**
+   * Sets the override of one element of a package (docs/18 section 19), named by the last part
+   * of the path ("realization:INV-0001"), with a value and a reason; it shows in the files from
+   * the next generation on. The service answers 404 for a package that is not the caller's to
+   * prepare, 422 in words for an element or a value the package does not take.
+   */
+  @Put(':id/overrides/:elementId')
+  @Roles('investor_relations')
+  @HttpCode(200)
+  async setOverride(
+    @Param('id') id: string,
+    @Param('elementId') elementId: string,
+    @Body() body: unknown,
+    @Headers('if-match') ifMatch: string | undefined,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ReportPackageDetail> {
+    const parsed = parseOrProblem(reportOverrideSetBody, body, 'body');
+    return withEtag(
+      res,
+      await this.service.override(
+        principal,
+        req.id ?? 'unknown',
+        id,
+        elementId,
+        { command: 'set', ...parsed },
+        ifMatchVersions(ifMatch),
+      ),
+    );
+  }
+
+  /** Withdraws the live override of an element of a package, with a reason; the override stays on record. */
+  @Delete(':id/overrides/:elementId')
+  @Roles('investor_relations')
+  @HttpCode(200)
+  async withdrawOverride(
+    @Param('id') id: string,
+    @Param('elementId') elementId: string,
+    @Body() body: unknown,
+    @Headers('if-match') ifMatch: string | undefined,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ReportPackageDetail> {
+    const parsed = parseOrProblem(reportOverrideWithdrawBody, body, 'body');
+    return withEtag(
+      res,
+      await this.service.override(
+        principal,
+        req.id ?? 'unknown',
+        id,
+        elementId,
+        { command: 'withdraw', ...parsed },
         ifMatchVersions(ifMatch),
       ),
     );

@@ -140,6 +140,61 @@ describe('workflow action pieces', () => {
     );
   });
 
+  it('points a blocked command at the reason the page gives elsewhere, and repeats nothing under it', () => {
+    const sentence =
+      'The package must be generated again first. An approver can override after that.';
+    render(
+      <>
+        <CommandButtons
+          options={[
+            option({ command: 'sendBack', to: 'Draft', roles: ['approver'], allowed: false }),
+            option({ command: 'reopen', to: 'Draft', roles: ['approver'], allowed: false }),
+            option(),
+          ]}
+          busy={false}
+          showBlockedReason
+          notAllowedTitle={(o) => (o.command === 'reopen' ? sentence : undefined)}
+          reasonAt={(o) => (o.command === 'reopen' ? 'page-notice' : undefined)}
+          onIssue={vi.fn()}
+        />
+        <p id="page-notice">{sentence}</p>
+      </>,
+    );
+    const held = screen.getByRole('button', { name: 'Reopen' });
+    expect(held).toBeDisabled();
+    expect(held).toHaveAttribute('title', sentence);
+    expect(held).toHaveAttribute('aria-describedby', 'page-notice');
+    expect(held).toHaveAccessibleDescription(sentence);
+    // The sentence is on the page once, where the page put it: no item of the group holds it.
+    expect(screen.getAllByText(sentence)).toHaveLength(1);
+    expect(screen.getByText(sentence).closest('.pb-command-item')).toBeNull();
+    expect(held.closest('.pb-command-item')).toBeNull();
+    // The other blocked command keeps its own reason under it, and a live one points nowhere.
+    const sendBack = screen.getByRole('button', { name: 'Send back' });
+    expect(sendBack).toHaveAccessibleDescription('Needs approver');
+    expect(screen.getByText('Needs approver').closest('.pb-command-item')).toContainElement(
+      sendBack,
+    );
+    expect(screen.getByRole('button', { name: 'Deal team approve' })).not.toHaveAttribute(
+      'aria-describedby',
+    );
+  });
+
+  it('asks a page for the place of a reason only for a command that is blocked', () => {
+    render(
+      <CommandButtons
+        options={[option()]}
+        busy={false}
+        showBlockedReason
+        reasonAt={() => 'page-notice'}
+        onIssue={vi.fn()}
+      />,
+    );
+    const live = screen.getByRole('button', { name: 'Deal team approve' });
+    expect(live).toBeEnabled();
+    expect(live).not.toHaveAttribute('aria-describedby');
+  });
+
   it("words a command by the page's label, in the size the page asks for", () => {
     render(
       <CommandButtons
@@ -223,6 +278,35 @@ describe('workflow action pieces', () => {
     expect(submit).toBeEnabled();
     await userEvent.click(submit);
     expect(onSubmit).toHaveBeenCalledWith('restated');
+  });
+
+  it('asks for a value from a closed list beside the reason when the step takes one, and sends both', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <ReasonDialog
+        title="Override"
+        subject="INV-0001 Meridian Data Partners"
+        choice={{
+          label: 'Realization',
+          options: [
+            { value: 'none', text: 'None expected' },
+            { value: 'full', text: 'Full' },
+          ],
+        }}
+        onCancel={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+    const dialog = await screen.findByRole('dialog');
+    const submit = within(dialog).getByRole('button', { name: 'Override' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Sale agreed');
+    // A reason alone is not enough: the value is chosen from the list, never typed.
+    expect(submit).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /Realization/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Full' }));
+    expect(submit).toBeEnabled();
+    await userEvent.click(submit);
+    expect(onSubmit).toHaveBeenCalledWith('Sale agreed', 'full');
   });
 
   it('draws the result of a command that ran with a neutral dot, so the words alone say how it went', () => {

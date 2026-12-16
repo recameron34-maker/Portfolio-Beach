@@ -1,11 +1,13 @@
 import { dateWords, quarterWords } from '@pb/calc';
+import { STATISTIC_NAMES } from '@pb/contracts';
 import type { StyledCell, StyledSheetInput, StyledWorkbookInput, TextStyleName } from '@pb/xlsx';
 import { MARK_DATE_PLACEHOLDER, STALE_NOTE } from './content.js';
-import type { PackageContent } from './content.js';
+import type { ContentStatistic, PackageContent } from './content.js';
 import type { QaLine, QaSnapshot } from './qa.js';
 import { NUMBER_STYLE, TEMPLATE_TOKENS, isTemplateToken } from './template.js';
 import type {
   ReportTemplate,
+  StatisticToken,
   TemplateBlock,
   TemplateColumn,
   TokenKind,
@@ -13,7 +15,13 @@ import type {
   TokensOf,
 } from './template.js';
 import { soleVehicle } from './vehicles.js';
-import { BASIS_WORDS, LABEL_WORDS, MARK_WORDS } from './words.js';
+import {
+  BASIS_WORDS,
+  LABEL_WORDS,
+  MARK_WORDS,
+  REALIZATION_WORDS,
+  REVIEW_COPY_WORDS,
+} from './words.js';
 import type { MarkState } from './words.js';
 
 /*
@@ -28,21 +36,39 @@ import type { MarkState } from './words.js';
  * What ties a kept file to the approval it was made at: the package's version, the hash of the
  * approved content and the day of the approval (UTC), as an ISO date.
  */
-export interface FileLock {
+export interface KeptLock {
   version: number;
   contentHash: string;
   approvedOn: string;
 }
+
+/**
+ * The lock of a review copy (decision 0031, D19): the package's version and nothing of an
+ * approval, for there is none. Where a kept file carries the content hash a review copy says
+ * `REVIEW_COPY_WORDS`, and where it carries the approval date the missing placeholder (rule 10).
+ */
+export interface ReviewLock {
+  version: number;
+  review: true;
+}
+
+/** The lock a file is made with: a kept file's approval, or a review copy's want of one. */
+export type FileLock = KeptLock | ReviewLock;
 
 /** The words a file takes from config: the missing-value placeholder (`missingValue` of config/brand.json). */
 export interface FileWords {
   missing: string;
 }
 
-/** Content a file can be made from: the snapshot with the names and the notes of version 2. */
+/**
+ * Content a file can be made from: the snapshot with the names and the notes of version 2 or
+ * later, each line's realization from version 4, and from version 5 the approved statistics the
+ * package cites.
+ */
 export interface FileContent extends QaSnapshot {
   names: PackageContent['names'];
   notes: readonly { code: string; text: string }[];
+  statistics?: readonly ContentStatistic[] | undefined;
 }
 
 /** A note about one line, as the notes table prints it. */
@@ -101,6 +127,20 @@ function nameOf(bound: Bound, ref: string, part: 'company' | 'vehicle' | 'sponso
   return Object.hasOwn(lines, ref) ? (lines[ref]?.[part] ?? null) : null;
 }
 
+/**
+ * An approved statistic as a file prints it (decision 0031, As built: Group E, decision 2): its
+ * value with its as-of date in words, "14 as of Mar 31, 2025". A statistic the content does not
+ * record is the missing placeholder, never a figure made up (rule 10).
+ */
+function statisticWords(content: FileContent, name: string): Value {
+  const cited = content.statistics?.find((s) => s.name === name);
+  return cited === undefined ? null : `${cited.value} as of ${dateWords(cited.asOf)}`;
+}
+
+const STATISTIC_FIELDS = Object.fromEntries(
+  STATISTIC_NAMES.map((name) => [`stat.${name}`, (b: Bound) => statisticWords(b.content, name)]),
+) as Record<StatisticToken, (bound: Bound) => Value>;
+
 const PACKAGE: Readonly<Record<TokensOf<'package'>, (bound: Bound) => Value>> = {
   'client.name': (b) => b.content.names.client,
   'file.vehicle': (b) => soleVehicle(b.content),
@@ -111,8 +151,9 @@ const PACKAGE: Readonly<Record<TokensOf<'package'>, (bound: Bound) => Value>> = 
   'package.status': (b) => (b.content.status === null ? null : LABEL_WORDS[b.content.status]),
   'package.version': (b) => String(b.lock.version),
   'package.positions': (b) => String(b.content.lines.length),
-  'lock.contentHash': (b) => b.lock.contentHash,
-  'lock.approvedOn': (b) => dateWords(b.lock.approvedOn),
+  'lock.contentHash': (b) => ('review' in b.lock ? REVIEW_COPY_WORDS : b.lock.contentHash),
+  'lock.approvedOn': (b) => ('review' in b.lock ? null : dateWords(b.lock.approvedOn)),
+  ...STATISTIC_FIELDS,
 };
 
 /**
@@ -143,6 +184,9 @@ const LINE: Readonly<Record<TokensOf<'lines'>, (line: QaLine, bound: Bound) => V
       .filter((n) => n.ref === line.ref)
       .map((n) => n.mark)
       .join(', '),
+  // No outlook on record and no override is the missing placeholder, never a guess (rule 10).
+  'line.realization': (line) =>
+    line.realization ? REALIZATION_WORDS[line.realization.value] : null,
 };
 
 type ClientLine = FileContent['clientLines'][number];

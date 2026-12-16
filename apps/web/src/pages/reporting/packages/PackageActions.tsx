@@ -34,13 +34,20 @@ import {
   personCommands,
   positionWords,
   regenerateBody,
+  sendBackSubject,
   tieOutWords,
   unexplainedTieOuts,
 } from './packages.js';
-import type { PositionNames } from './packages.js';
+import type { HeldStep, PositionNames } from './packages.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../../components/motion.js';
 
 type PackageOption = CommandOption<ReportPackageState, ReportingPackageCommand>;
+
+/**
+ * The commands that step back: never where focus lands after a move. They are drawn as the other
+ * commands are, bordered, since a quiet one beside them read as a label.
+ */
+const STEPS_BACK: readonly ReportingPackageCommand[] = ['sendBack'];
 
 /**
  * Asks, before a regeneration, why a begin NAV differs from the last released package: one
@@ -92,7 +99,7 @@ function ExplanationsDialog({
                   ? 'The begin NAV of 1 position does'
                   : `The begin NAVs of ${gaps.length} positions do`}{' '}
                 not tie to the last released package. Explain a difference that is expected; leave a
-                box empty where the record is to be fixed instead. An explanation stays on the
+                field empty where the record is to be fixed instead. An explanation stays on the
                 package and cannot be removed.
               </p>
               {gaps.map((gap) => {
@@ -144,17 +151,23 @@ function ExplanationsDialog({
  * package as the page shows it, so one that somebody moved meanwhile is refused instead of
  * being moved twice. What the API alone can judge is left to it and its refusal is shown: an
  * approver is offered Approve whoever prepared the package (SEC-5.6). An override asks for its
- * reason first; a regeneration asks for explanations only when a tie-out failed unexplained.
+ * reason first; a regeneration asks for explanations only when a tie-out failed unexplained. The
+ * send back (decision 0031, D18) is shown only to whoever may take it, after the step that moves
+ * the package on and drawn quiet, and asks for its reason in the same dialog as an override.
+ * The one precondition the page judges is the one it holds the whole answer to: a step held back
+ * while an override is newer than the latest generation (`held`, heldStep) is disabled, and its
+ * button points to the page's notice of it, which says the sentence of the refusal.
  *
  * Keyboard focus follows the package. A command that moves it replaces the button that sent it,
- * so focus goes to the first command the person may take from the new state, or to the page's
- * result line (`statusId`) when there is none; a dialog that is cancelled gives focus back to
- * the button that opened it. Focus never falls to the document.
+ * so focus goes to the first command the person may take from the new state (a step back is not
+ * one to land on), or to the page's result line (`statusId`) when there is none; a dialog that
+ * is cancelled gives focus back to the button that opened it. Focus never falls to the document.
  */
 export function PackageActions({
   detail,
   roles,
   names,
+  held = null,
   statusId,
   onLog,
 }: {
@@ -162,6 +175,8 @@ export function PackageActions({
   /** The roles of the signed-in person; none while they are not known. */
   roles: readonly string[];
   names: PositionNames;
+  /** The step not offered to this person, with the id of the notice that says why; null with none. */
+  held?: (HeldStep & { id: string }) | null;
   /** The id of the page's result line: where focus goes when no command is left to land on. */
   statusId: string;
   onLog: ActionLog;
@@ -169,7 +184,10 @@ export function PackageActions({
   const command = usePackageCommand();
   const [overriding, setOverriding] = useState(false);
   const [explaining, setExplaining] = useState(false);
-  const options = personCommands(detail.state, roles);
+  const [sendingBack, setSendingBack] = useState(false);
+  const options = personCommands(detail.state, roles).map((option) =>
+    option.command === held?.command ? { ...option, allowed: false } : option,
+  );
   const gaps = unexplainedTieOuts(detail);
 
   const group = useRef<HTMLDivElement | null>(null);
@@ -183,13 +201,16 @@ export function PackageActions({
     if (from === null || busy) return;
     if (from.state === state && from.rowVersion === rowVersion) return;
     sentFrom.current = null;
-    const next = group.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    const back = new Set(STEPS_BACK.map(commandLabel));
+    const next = [
+      ...(group.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []),
+    ].find((button) => !back.has(button.textContent ?? ''));
     (next ?? document.getElementById(statusId))?.focus();
   }, [state, rowVersion, busy, statusId]);
   // The command whose dialog was closed without sending: its button takes focus back once the
   // dialog has left the page (a dialog opened from here has no trigger of its own to return to).
   const reopen = useRef<ReportingPackageCommand | null>(null);
-  const dialogOpen = overriding || explaining;
+  const dialogOpen = overriding || explaining || sendingBack;
   useEffect(() => {
     const back = reopen.current;
     if (dialogOpen || back === null) return;
@@ -227,6 +248,9 @@ export function PackageActions({
         if (gaps.length > 0) setExplaining(true);
         else send({ command: 'regenerate' });
         return;
+      case 'sendBack':
+        setSendingBack(true);
+        return;
       case 'generate':
       case 'submit':
       case 'approve':
@@ -247,6 +271,8 @@ export function PackageActions({
           busy={command.isPending}
           appearance="secondary"
           showBlockedReason
+          notAllowedTitle={(option) => (option.command === held?.command ? held.words : undefined)}
+          reasonAt={(option) => (option.command === held?.command ? held.id : undefined)}
           onIssue={issue}
         />
         <SimulatedBadge />
@@ -262,6 +288,20 @@ export function PackageActions({
           onSubmit={(reason) => {
             send({ command: 'overrideQa', reason });
             setOverriding(false);
+          }}
+        />
+      ) : null}
+      {sendingBack ? (
+        <ReasonDialog
+          title={commandLabel('sendBack')}
+          subject={sendBackSubject(detail.state)}
+          onCancel={() => {
+            reopen.current = 'sendBack';
+            setSendingBack(false);
+          }}
+          onSubmit={(reason) => {
+            send({ command: 'sendBack', reason });
+            setSendingBack(false);
           }}
         />
       ) : null}

@@ -12,6 +12,7 @@ import { DOCX_MEDIA_TYPE, documentGeometry } from './document.js';
 import {
   CHANGED_CONTENT,
   CHANGED_LOCK,
+  CITED_CONTENT,
   FIXED_CONTENT,
   FIXED_LOCK,
 } from './fixtures/package-content.js';
@@ -345,6 +346,61 @@ describe('the files of a package', () => {
       [content: StoredContent, templates: ReportTemplateFile, lock: FileLock]
     >();
     expect(render).toHaveLength(3);
+  });
+});
+
+describe('version 2 of the document: the approved statistic it cites (decision 0031 S29)', () => {
+  const V2 = TEMPLATES.templates.find((t) => t.code === CODE && t.version === 2)!;
+  const recorded = (name: string): string =>
+    readFileSync(
+      new URL(`./__snapshots__/vehicle_quarterly_document.v2.${name}`, import.meta.url),
+      'utf8',
+    );
+  const LABEL = 'Firm co-investments completed';
+  /** The fixture of version 5 without the deck among its files, whose own tests hold it (deck.test.ts). */
+  const CITED: StoredContent = {
+    ...CITED_CONTENT,
+    files: CITED_CONTENT.files.filter((f) => f.code !== 'client_summary_deck'),
+  };
+  /** The value beside a label in a document's run of fields. */
+  async function fieldOf(bytes: Uint8Array, label: string): Promise<string | undefined> {
+    for (const block of await gridOf(bytes))
+      if (typeof block !== 'string') for (const row of block) if (row[0] === label) return row[1];
+    return undefined;
+  }
+
+  it('is made of a content of version 5, one per vehicle, and the first has the hash on record', () => {
+    const made = documents(CITED);
+    expect(made.map((f) => [f.templateVersion, f.fileName])).toEqual([
+      [2, '2025-q2-gross-v1-vehicle-1.docx'],
+      [2, '2025-q2-gross-v1-vehicle-2.docx'],
+    ]);
+    expect(sha256(made[0]!.bytes)).toBe(recorded('sha256').trim());
+    const again = documents(structuredClone(CITED));
+    expect(again.map((f) => sha256(f.bytes))).toEqual(made.map((f) => sha256(f.bytes)));
+  });
+
+  it('geometry and token-fill snapshots: the layout and the blocks read back equal those of version 2', async () => {
+    const bytes = documents(CITED)[0]!.bytes;
+    expect(documentGeometry(await layoutOf(bytes), V2)).toEqual(
+      JSON.parse(recorded('geometry.json')),
+    );
+    expect(await gridOf(bytes)).toEqual(JSON.parse(recorded('grid.json')));
+  });
+
+  it('prints the value with its as-of date in words in every vehicle, and the placeholder when the content records none', async () => {
+    for (const file of documents(CITED))
+      expect(await fieldOf(file.bytes, LABEL), file.fileName).toBe('14 as of Mar 31, 2025');
+    // Never a number made up, never another statistic: the missing-value placeholder.
+    const none = { ...CITED, statistics: [] };
+    expect(await fieldOf(documents(none)[0]!.bytes, LABEL)).toBe(MISSING);
+    const other = {
+      ...CITED,
+      statistics: [{ ...CITED_CONTENT.statistics[0]!, name: 'deals_closed' }],
+    };
+    expect(await fieldOf(documents(other)[0]!.bytes, LABEL)).toBe(MISSING);
+    // Version 1, made of a content of version 3, prints no statistic.
+    expect(await fieldOf(first().bytes, LABEL)).toBeUndefined();
   });
 });
 

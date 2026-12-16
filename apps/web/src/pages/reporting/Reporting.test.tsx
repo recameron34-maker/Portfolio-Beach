@@ -10,7 +10,7 @@ import {
   weeklyReportFixture,
   withQueries,
 } from '../assistants/test-support.js';
-import { ClientsPage, DisclosuresPage, WeeklyReportPage } from './Reporting.js';
+import { ClientsPage, WeeklyReportPage } from './Reporting.js';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: unknown; to: string }) => (
@@ -35,10 +35,11 @@ describe('weekly report page', () => {
     await screen.findByTestId('weekly-tiles');
     const header = screen.getByTestId('weekly-header');
     expect(header).toHaveTextContent('Weekly portfolio report');
-    // The meta line is three items with a dot between each, not one sentence.
+    // The meta line is items with a dot between each, not one sentence; a period that ends on
+    // the as-of date says the date once.
     expect(
       [...header.querySelectorAll('.pb-meta-list > span')].map((item) => item.textContent),
-    ).toEqual(['Period Jun 30, 2025', 'As of Jun 30, 2025', 'Prepared for Viewer One']);
+    ).toEqual(['Period and as-of date Jun 30, 2025', 'Prepared for Viewer One']);
     expect(within(header).getByRole('button', { name: 'Print' })).toBeVisible();
     // What output is built and what is not is said once, with the footnotes, and never printed.
     expect(header).not.toHaveTextContent('PowerPoint');
@@ -75,7 +76,11 @@ describe('weekly report page', () => {
       expect(direction.querySelector('.pb-direction-mark')).toHaveAttribute('aria-hidden', 'true');
     }
 
-    expect(screen.getByTestId('stale-list')).toHaveTextContent('PB-0015');
+    // The footnote names the latest Locked date, so the line does not say it again.
+    expect(screen.getByTestId('stale-list')).toHaveTextContent(
+      'PB-0015 Tidewater Foods: Carried at the latest Locked valuation of Mar 31, 2025; no Locked mark for Jun 30, 2025.',
+    );
+    expect(screen.getByTestId('stale-list')).not.toHaveTextContent('Latest Locked');
     const capital = screen.getByRole('table', { name: 'Capital activity' });
     expect(capital).toHaveTextContent('Capital call');
     expect(within(capital).getByText('Reviewed')).toBeVisible();
@@ -91,12 +96,20 @@ describe('weekly report page', () => {
         /An issued report keeps a workbook and a PDF\. Word and PowerPoint files are made for a client package once it is approved\./,
       ),
     ).toHaveClass('pb-no-print');
+    // The rules version reads as the other pages say it, not as a build number.
+    expect(
+      screen.getByText(
+        /^Figures use calculation rules version 0\.1\.0 and cover the positions you are entitled to see\./,
+      ),
+    ).toHaveClass('pb-report-source');
 
     const order = [
       'By vehicle',
       'Movers',
       'Stale valuations',
       'Capital activity',
+      'Pipeline',
+      'Schedule of investments',
       'Commentary',
       'Footnotes',
     ].map((name) => screen.getByRole('heading', { name: new RegExp(`^${name}`) }));
@@ -105,6 +118,29 @@ describe('weekly report page', () => {
         order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     }
+  });
+
+  it('gives the period end and the as-of date apart when they differ, and the latest Locked date when the footnote does not name it', async () => {
+    const base = weeklyReportFixture();
+    const stale = base.staleValuations[0]!;
+    mockApi({
+      '/api/v1/reports/weekly': {
+        body: weeklyReportFixture({
+          asOf: '2025-07-04',
+          staleValuations: [{ ...stale, footnote: 'Carried at an earlier Locked valuation.' }],
+        }),
+      },
+    });
+    render(withQueries(<WeeklyReportPage />));
+    await screen.findByTestId('weekly-tiles');
+    expect(
+      [...screen.getByTestId('weekly-header').querySelectorAll('.pb-meta-list > span')].map(
+        (item) => item.textContent,
+      ),
+    ).toEqual(['Period Jun 30, 2025', 'As of Jul 4, 2025', 'Prepared for Viewer One']);
+    expect(screen.getByTestId('stale-list')).toHaveTextContent(
+      'PB-0015 Tidewater Foods: Carried at an earlier Locked valuation. Latest Locked Mar 31, 2025.',
+    );
   });
 
   it('shows empty states for no movers and no capital activity, and the AI draft badge when flagged', async () => {
@@ -256,25 +292,5 @@ describe('clients page and client look-through', () => {
     mockApi({ '/api/v1/clients': { status: 403, title: 'Forbidden' } });
     render(withQueries(<ClientLookThrough />));
     expect(await screen.findByText('No entitled clients')).toBeVisible();
-  });
-});
-
-describe('disclosures page', () => {
-  afterEach(cleanup);
-
-  it('says the page is not built yet and what it will hold', () => {
-    render(withQueries(<DisclosuresPage />));
-    // A state: a neutral dot and its word, then the plan as a short list.
-    expect(screen.getByText('Not built yet')).toHaveClass('pb-badge', 'pb-badge-neutral');
-    expect(screen.getByText('This page will hold:')).toBeVisible();
-    expect(
-      screen
-        .getAllByRole('listitem')
-        .map((li) => li.textContent)
-        .join(' '),
-    ).toMatch(
-      /^The disclosure library.*register of approved statistics.*A log of every report sent\.$/,
-    );
-    expect(screen.getByRole('navigation', { name: 'Reporting' })).toBeVisible();
   });
 });

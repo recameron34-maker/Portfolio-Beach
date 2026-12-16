@@ -52,11 +52,24 @@ export const reportPackageLine = z.object({
   endNavMarkDate: s.isoDate.nullable(),
   recordedQuarterStartNav: s.decimalString.nullable(),
   latestFigureDate: s.isoDate.nullable(),
+  /**
+   * From content version 4 (decision 0031, D23): the realization the line shows, the override
+   * in force at generation or else the outlook on record then, by its value and where it came
+   * from; null when neither was. Never an override's reason. A line of an earlier version has none.
+   */
+  realization: z
+    .object({ value: s.realizationOutlookCode, source: z.enum(['record', 'override']) })
+    .strict()
+    .nullable()
+    .optional(),
 });
 export type ReportPackageLine = z.infer<typeof reportPackageLine>;
 
-/** The snapshot a package shows (QaSnapshot of @pb/report-engine), stored on the package. */
-export const reportPackageContent = z.object({
+/** The fields of a stored content, before the rule that ties a note's version to the content's. */
+/** A template a content names, by its code and version (config/report_templates.json). */
+const reportContentFile = z.object({ code: z.string(), version: z.number().int() });
+
+const reportPackageContentFields = z.object({
   periodEnd: s.isoDate,
   asOf: s.isoDate,
   status: reportPackageLabel.nullable(),
@@ -82,10 +95,13 @@ export const reportPackageContent = z.object({
   /**
    * From version 2 (decision 0031, D5) the content carries every word a file prints, written at
    * generation and never read from a live record after: the names below and the sentences of
-   * the notes the package cites. Content stored before that has none of the three and is
-   * version 1 (contentVersionOf); it is read as it is, never rewritten.
+   * the notes the package cites. Version 3 (Group E) adds to each note the version of the
+   * disclosure library it was cited at, version 4 (S24, S25) to each line its realization and
+   * to the content the files the package becomes, and version 5 (Group E, S29) the approved
+   * statistics the package cites. Content stored before version 2 has none of these and is
+   * version 1 (contentVersionOf); each is read as it is, never rewritten.
    */
-  contentVersion: z.literal(2).optional(),
+  contentVersion: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).optional(),
   names: z
     .object({
       client: z.string(),
@@ -96,19 +112,102 @@ export const reportPackageContent = z.object({
       ),
     })
     .optional(),
-  /** One sentence per code; the stale footnote's keeps its mark date placeholder. */
-  notes: z.array(z.object({ code: z.string(), text: z.string() })).optional(),
   /**
-   * The template the package's file is made from, by code and version (decision 0031, D6),
-   * chosen at generation: the highest version that serves the basis. Null when none does (a net
-   * package); absent on content generated before templates, which names none either.
+   * One sentence per code; the stale footnote's keeps its mark date placeholder. From version 3
+   * on each names the version of the library it was cited at; on version 2 none does.
    */
-  template: z.object({ code: z.string(), version: z.number().int() }).nullable().optional(),
+  notes: z
+    .array(
+      z.object({ code: z.string(), version: z.number().int().min(1).optional(), text: z.string() }),
+    )
+    .optional(),
+  /**
+   * The template the package's first file is made from, by code and version (decision 0031,
+   * D6), chosen at generation. On versions 2 and 3 the one template the content names, the
+   * highest version that serves the basis, beside which its other files were made; from
+   * version 4 the first of `files`. Null when there is none (a net package); absent on content
+   * generated before templates, which names none either.
+   */
+  template: reportContentFile.nullable().optional(),
+  /**
+   * From version 4 (S25 decision 7): the files the package becomes, each a template by code and
+   * version, in the order they are made, chosen at generation by the client's spec
+   * (config/client_reports.json); the approval makes exactly these, whatever versions the
+   * templates hold later. Empty when the spec lists none for the basis, as for every net
+   * package. An earlier version records none and becomes the files it became before.
+   */
+  files: z.array(reportContentFile).optional(),
+  /**
+   * From version 5 (decision 0031, As built: Group E, decision 4): each approved statistic the
+   * package's files cite, as it was cited at generation, by id, name, value, unit, as-of date and
+   * expiry; an empty list when they cite none. Absent before version 5.
+   */
+  statistics: z
+    .array(
+      z.object({
+        id: s.uuid,
+        name: z.string(),
+        value: s.decimalString,
+        unit: z.string(),
+        asOf: s.isoDate,
+        expiresAt: s.isoDate,
+      }),
+    )
+    .optional(),
+});
+
+/**
+ * The snapshot a package shows (QaSnapshot of @pb/report-engine), stored on the package. A note
+ * names the version of the library it was cited at from content version 3 on, a line its
+ * realization and the content its files from version 4 on, and the content the statistics it
+ * cites from version 5 on; content of an earlier version carries none of them.
+ */
+export const reportPackageContent = reportPackageContentFields.superRefine((content, ctx) => {
+  const version = content.contentVersion ?? 1;
+  const cited = version >= 3;
+  for (const [i, note] of (content.notes ?? []).entries())
+    if ((note.version !== undefined) !== cited)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['notes', i, 'version'],
+        message: cited
+          ? 'A note of content version 3 or later names the version of the library it was cited at'
+          : 'Only a note of content version 3 or later names a version of the library',
+      });
+  const realized = version >= 4;
+  for (const [i, line] of content.lines.entries())
+    if ((line.realization !== undefined) !== realized)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['lines', i, 'realization'],
+        message: realized
+          ? 'A line of content version 4 or later records its realization, or null for none'
+          : 'Only a line of content version 4 or later records a realization',
+      });
+  if ((content.files !== undefined) !== realized)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['files'],
+      message: realized
+        ? 'Content of version 4 or later records the files the package becomes, or none'
+        : 'Only content of version 4 or later records the files the package becomes',
+    });
+  if ((content.statistics !== undefined) !== version >= 5)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['statistics'],
+      message:
+        version >= 5
+          ? 'Content of version 5 records the statistics it cites, if only as an empty list'
+          : 'Only content of version 5 or later records statistics',
+    });
 });
 export type ReportPackageContent = z.infer<typeof reportPackageContent>;
 
 /** The version of a stored content: 1 when it names none (content from before names and notes). */
-export function contentVersionOf(content: Pick<ReportPackageContent, 'contentVersion'>): 1 | 2 {
+export function contentVersionOf(
+  content: Pick<ReportPackageContent, 'contentVersion'>,
+): 1 | 2 | 3 | 4 | 5 {
   return content.contentVersion ?? 1;
 }
 
@@ -155,8 +254,8 @@ export type ReportPackageList = z.infer<typeof reportPackageList>;
 
 /**
  * One generation run of a package, as its change log lists it (rpt.package.change_log): when it
- * ran, who ran it and what it counted. A generate and every regenerate is a run; the override,
- * the submission, the approval and the release are in the audit trail, not here.
+ * ran, who ran it and what it counted. A generate and every regenerate is a run; the override of
+ * failed checks, the submission, the approval and the release are in the audit trail, not here.
  */
 export const reportPackageRun = z.object({
   at: z.string(),
@@ -169,6 +268,68 @@ export const reportPackageRun = z.object({
   failed: z.number().int(),
 });
 export type ReportPackageRun = z.infer<typeof reportPackageRun>;
+
+/**
+ * An element of a package a person may override (decision 0031 D23): the kind a template of the
+ * package's files marks and the position it names by number, as the content keys its lines
+ * ("realization:INV-0001"). The same shape as rpt.override.element_id.
+ */
+export const reportOverrideElement = z.string().regex(/^[a-z][a-z_]*:[^\s/]{1,64}$/);
+
+/** A value of an element's closed list as config names it: a word, such as an outlook. */
+export const reportOverrideValue = z.string().regex(/^[a-z][a-z_]{0,31}$/);
+
+/**
+ * An override set or withdrawn, as the package's change log lists it beside its runs (docs/18
+ * section 19, decision 0031 D23): when, who by name, the element and the value. Whoever set or
+ * withdrew one prepared the package (SEC-5.6), and one newer than the latest run takes effect
+ * at the next. Its reason is on the override itself.
+ */
+export const reportPackageOverrideEntry = z.object({
+  at: z.string(),
+  by: s.person,
+  override: z.enum(['set', 'withdraw']),
+  elementId: reportOverrideElement,
+  value: reportOverrideValue,
+});
+export type ReportPackageOverrideEntry = z.infer<typeof reportPackageOverrideEntry>;
+
+/** One entry of a package's change log: a generation run, or an override set or withdrawn. */
+export const reportPackageLogEntry = z.union([reportPackageRun, reportPackageOverrideEntry]);
+export type ReportPackageLogEntry = z.infer<typeof reportPackageLogEntry>;
+
+/** Whether an entry of a package's change log is a generation run. */
+export function isPackageRun(entry: ReportPackageLogEntry): entry is ReportPackageRun {
+  return 'runNo' in entry;
+}
+
+/**
+ * An override of one element of a package (rpt.override, docs/18 section 19): its value and its
+ * reason, who set it and when, and its withdrawal with a reason of its own. Everyone who reads
+ * the package reads the reasons, as a send back's; no file ever shows one.
+ */
+export const reportPackageOverride = z.object({
+  elementId: reportOverrideElement,
+  value: reportOverrideValue,
+  reason: z.string(),
+  setBy: s.person,
+  setAt: z.string(),
+  withdrawn: z.object({ by: s.person, at: z.string(), reason: z.string() }).nullable(),
+});
+export type ReportPackageOverride = z.infer<typeof reportPackageOverride>;
+
+/**
+ * One send back of a package to Draft (docs/18 section 5, decision 0031 D18), as its detail
+ * lists it (rpt.package.send_backs): when, who by name, the state it left and the reason. The
+ * page shows the reason to everyone who reads the package; the audit trail keeps it as well.
+ */
+export const reportPackageSendBack = z.object({
+  at: z.string(),
+  by: s.person,
+  from: z.enum(['QAPassed', 'InReview', 'Approved']),
+  reason: z.string(),
+});
+export type ReportPackageSendBack = z.infer<typeof reportPackageSendBack>;
 
 /**
  * Why a package has no file (docs/18 section 18): its basis is one no template serves, its
@@ -201,6 +362,30 @@ export const reportPackageFile = s.reportFile.extend({
 });
 export type ReportPackageFile = z.infer<typeof reportPackageFile>;
 
+/**
+ * A file a package in review will have at its approval (decision 0031, D19), named before any
+ * bytes are made. Its review copy comes from the review route, rendered on request from the
+ * package's stored content by the renderer of the kept file; it is never kept, so it has no size
+ * and no hash on record.
+ */
+export const reportPackageReviewCopy = reportPackageFile.omit({ bytes: true, sha256: true });
+export type ReportPackageReviewCopy = z.infer<typeof reportPackageReviewCopy>;
+
+/**
+ * A file a package will become at its approval, as its page names it before then (decision 0031,
+ * S25 decision 8): the template, its version and format, its title and the vehicle of a file
+ * made for one, from the package's latest content. A name comes with the approval's lock and a
+ * size with the bytes, so neither is told.
+ */
+export const reportPackagePlannedFile = reportPackageFile.pick({
+  code: true,
+  templateVersion: true,
+  format: true,
+  title: true,
+  vehicleRef: true,
+});
+export type ReportPackagePlannedFile = z.infer<typeof reportPackagePlannedFile>;
+
 /** The query of a package's file route: the vehicle of a file made for one, and nothing for a file of the whole package. */
 export const reportPackageFileQuery = z
   .object({ vehicle: reportFileVehicleRef.optional() })
@@ -215,6 +400,47 @@ export const reportFileBytes = z
   .instanceof(Uint8Array)
   .meta({ contentMediaType: WORKBOOK_MEDIA_TYPE });
 
+/**
+ * A person's record that a kept file of a Released package was sent to someone on a day
+ * (rpt.distribution_log, decision 0031 D27): the file by its template code and vehicle, its
+ * format and name, the package's version and the file's SHA-256 as the record keeps them, who it
+ * was sent to as the recorder wrote it (personal data, never in an event or a log line), the day,
+ * a note, and who recorded it and when. The product sends nothing.
+ */
+export const reportPackageDistribution = z
+  .object({
+    id: s.uuid,
+    code: z.string(),
+    vehicleRef: reportFileVehicleRef.nullable(),
+    format: s.reportFile.shape.format,
+    fileName: z.string(),
+    version: z.number().int(),
+    sha256: s.reportFile.shape.sha256,
+    recipient: z.string(),
+    sentOn: s.isoDate,
+    note: z.string().nullable(),
+    recordedBy: s.person,
+    recordedAt: z.string(),
+  })
+  .strict();
+export type ReportPackageDistribution = z.infer<typeof reportPackageDistribution>;
+
+/**
+ * Recording a distribution: the file sent, named as its file route names it (the template's code
+ * and, for a file of one vehicle, the vehicle's place), who it was sent to, the day and a note.
+ * The server takes the package's version and the file's hash from the records, never from here.
+ */
+export const reportDistributionBody = z
+  .object({
+    code: s.filterText,
+    vehicle: reportFileVehicleRef.optional(),
+    recipient: s.trimmedText(120).min(1),
+    sentOn: s.isoDate,
+    note: s.trimmedText(500).min(1).optional(),
+  })
+  .strict();
+export type ReportDistributionBody = z.infer<typeof reportDistributionBody>;
+
 export const reportPackageDetail = reportPackageRow.extend({
   correctionReason: z.string().nullable(),
   /** SHA-256 of the approved content, hex. */
@@ -224,12 +450,26 @@ export const reportPackageDetail = reportPackageRow.extend({
   /** The findings of the latest run, failed first. */
   findings: z.array(qaFindingRow),
   tieOutExplanations: z.record(z.string(), z.string()),
-  /** The generation runs, in run order. */
-  changeLog: z.array(reportPackageRun),
+  /** The generation runs and the overrides set or withdrawn, in the order they happened. */
+  changeLog: z.array(reportPackageLogEntry),
+  /** The send backs to Draft, in the order they happened. */
+  sendBacks: z.array(reportPackageSendBack),
+  /** The overrides of the package's elements, live and withdrawn, in the order they were set. */
+  overrides: z.array(reportPackageOverride),
   /** The files of the package's approval, by code and then by vehicle; none before it is Approved. */
   files: z.array(reportPackageFile),
+  /** Who was sent which file of a Released package and when, in the order they were sent; none before it is Released. */
+  distributions: z.array(reportPackageDistribution),
   /** Why the package has no file and can have none as it stands; null when it has or may have one. */
   fileRefusal: reportFileRefusal.nullable(),
+  /** The files the package will have at approval, each with a review copy: at QA passed and In review only, by code and then by vehicle. */
+  reviewCopies: z.array(reportPackageReviewCopy),
+  /**
+   * The files the package will become at its approval, from Generated to In review, by code and
+   * then by vehicle: none in Draft, none from Approved on and none for a content that can have no
+   * file (S25 decision 8).
+   */
+  plannedFiles: z.array(reportPackagePlannedFile),
 });
 export type ReportPackageDetail = z.infer<typeof reportPackageDetail>;
 
@@ -254,7 +494,8 @@ const explanations = z.record(positionRef, written);
 /**
  * The commands of docs/18 section 5. generate and regenerate build the snapshot and run the QA
  * rules in one step (the QA outcome is the system's, never the caller's to state); overrideQa is
- * the approver's, with a reason; approve is refused to the preparer (SEC-5.6).
+ * the approver's, with a reason; approve is refused to the preparer (SEC-5.6); sendBack returns
+ * the package to Draft, with a reason under the override's rule.
  */
 export const reportPackageCommandBody = z.discriminatedUnion('command', [
   z.object({ command: z.literal('generate'), explanations: explanations.optional() }).strict(),
@@ -263,5 +504,18 @@ export const reportPackageCommandBody = z.discriminatedUnion('command', [
   z.object({ command: z.literal('submit') }).strict(),
   z.object({ command: z.literal('approve') }).strict(),
   z.object({ command: z.literal('release') }).strict(),
+  z.object({ command: z.literal('sendBack'), reason }).strict(),
 ]);
 export type ReportPackageCommandBody = z.infer<typeof reportPackageCommandBody>;
+
+/**
+ * Setting an override of an element of a package (docs/18 section 19): a value of the closed
+ * list a template of the package's files gives the element's kind, and the reason. It shows in
+ * the files from the next generation on.
+ */
+export const reportOverrideSetBody = z.object({ value: reportOverrideValue, reason }).strict();
+export type ReportOverrideSetBody = z.infer<typeof reportOverrideSetBody>;
+
+/** Withdrawing the live override of an element: the reason. */
+export const reportOverrideWithdrawBody = z.object({ reason }).strict();
+export type ReportOverrideWithdrawBody = z.infer<typeof reportOverrideWithdrawBody>;

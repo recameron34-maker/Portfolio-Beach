@@ -33,8 +33,10 @@ import type { AppRole } from '../roles.js';
  * package (migration 0027): the two packages each hold the open position, a third of client
  * Alpha holds the walled position too, with one finding, and a Draft has no content; the kept
  * file (migration 0028): two Approved packages of client Alpha, one holding the open position
- * and one the walled position too, each with the file kept at its approval. Loaded as the owner,
- * outside RLS.
+ * and one the walled position too, each with the file kept at its approval; the distribution log
+ * (migration 0038): two Released packages of client Alpha, one holding the open position and
+ * one the walled position too, each with its served file and one record of its sending. Loaded
+ * as the owner, outside RLS.
  */
 export const ids = {
   users: {
@@ -143,6 +145,10 @@ export const ids = {
   packageApprovedWalledA: 'c0000000-0000-4000-8000-00000000000a',
   reportFileA: 'c0000000-0000-4000-8000-00000000000b',
   reportFileWalledA: 'c0000000-0000-4000-8000-00000000000c',
+  // A send back (migration 0032): the first Approved package was approved once before, sent
+  // back and approved again with the same content. The file of that first approval stays as a
+  // record that no person reads.
+  reportFileSentBackA: 'c0000000-0000-4000-8000-000000000010',
   // The weekly issue (the weekly issue migration): two issues of one date, the second holding the walled
   // position too.
   weeklyIssueOpen: 'c0000000-0000-4000-8000-00000000000d',
@@ -150,6 +156,15 @@ export const ids = {
   // A third, of an earlier date: it lists the separate account commitment of Client Beta, which
   // a notice in it is read through, and holds the open position alone.
   weeklyIssueClient: 'c0000000-0000-4000-8000-00000000000f',
+  // A fourth, of content version 2 (decision 0031, As built: S38): it holds the open position
+  // alone and its pipeline names the walled opportunity, which it lists.
+  weeklyIssuePipeline: 'c0000000-0000-4000-8000-000000000010',
+  // A fifth, of content version 2: its pipeline names the open opportunity under the sponsor
+  // behind the wall, whose name its issuer read, so it lists that sponsor.
+  weeklyIssueSponsor: 'c0000000-0000-4000-8000-000000000011',
+  // A sixth, of content version 2: its pipeline names the open opportunity under the open
+  // sponsor, so it is read by the roles that read the pipeline, and by no other (SEC-5.4).
+  weeklyIssueRoles: 'c0000000-0000-4000-8000-000000000012',
   /** A second notice on the open investment with no ticket yet, so a ticket can be drafted on it. */
   capitalNoticeOpenDistribution: 'b0000000-0000-4000-8000-00000000001a',
   // The review fixes (migration 0014): a quarter-end exception about each change request (CR-QE-01),
@@ -198,7 +213,44 @@ export const ids = {
   commitmentFundWalled: 'f0000000-0000-4000-8000-000000000004',
   capitalNoticeFundWalled: 'f0000000-0000-4000-8000-000000000005',
   cashFlowFundWalled: 'f0000000-0000-4000-8000-000000000006',
+  // The disclosure library (migration 0034, decision 0031 D25). The migration seeds version 1
+  // of each code, of origin reference; the fixture retires that of basis_gross at the end of
+  // June 2024 and adds its version 2, written by investor relations and approved by the
+  // approver from the next day, and a Draft of version 2 of classification.
+  disclosureBasisGrossV2: 'f1000000-0000-4000-8000-000000000001',
+  disclosureClassificationDraft: 'f1000000-0000-4000-8000-000000000002',
+  // Report overrides (migration 0036, docs/18 section 19, decision 0031 D23). On the
+  // package of client Alpha that failed QA, investor relations (A) set the realization of the
+  // open position to full and withdrew it, then set it to partial, which is live.
+  overrideWithdrawnA: 'f2000000-0000-4000-8000-000000000001',
+  overrideLiveA: 'f2000000-0000-4000-8000-000000000002',
+  // The approved statistics register (migration 0037, decision 0031 S29), each statistic
+  // proposed by investor relations: one approved by the approver as of the end of March 2024,
+  // one still Proposed as of the end of June 2024 and one withdrawn by the approver as of the
+  // end of December 2023. Each counts the one co-investment on no wall.
+  statisticApproved: 'f4000000-0000-4000-8000-000000000001',
+  statisticProposed: 'f4000000-0000-4000-8000-000000000002',
+  statisticWithdrawn: 'f4000000-0000-4000-8000-000000000003',
+  // The distribution log (migration 0038, decision 0031 D27): two Released packages of client
+  // Alpha, the first holding the open position and the second the walled position too, each
+  // with the file served for it and one record of its sending. The first was approved once
+  // before, sent back and approved again, so it also keeps the file of that first approval,
+  // which is not served.
+  packageReleasedA: 'f3000000-0000-4000-8000-000000000001',
+  packageReleasedWalledA: 'f3000000-0000-4000-8000-000000000002',
+  reportFileReleasedA: 'f3000000-0000-4000-8000-000000000003',
+  reportFileReleasedSentBackA: 'f3000000-0000-4000-8000-000000000004',
+  reportFileReleasedWalledA: 'f3000000-0000-4000-8000-000000000005',
+  distributionReleasedA: 'f3000000-0000-4000-8000-000000000006',
+  distributionReleasedWalledA: 'f3000000-0000-4000-8000-000000000007',
 } as const;
+
+/** What a package note may be cited for, as the reference wording of a package note says. */
+export const PACKAGE_NOTE_SCOPE = JSON.stringify({
+  reports: ['package'],
+  bases: ['gross', 'net'],
+  formats: ['xlsx', 'docx', 'pptx'],
+});
 
 /** The synthetic bank details every fixture wire instruction carries, encrypted with the prototype key. */
 export const FIXTURE_BANK_DETAILS: BankDetails = {
@@ -250,6 +302,33 @@ export async function countAs(handle: DbHandle, actor: Actor, table: string): Pr
   );
 }
 
+/** What pb.client_position_counts answers an actor about each client on a date (migration 0035). */
+export async function positionCountsAs(
+  handle: DbHandle,
+  actor: Actor,
+  onDate: string,
+  clients: readonly string[],
+): Promise<(number | null)[]> {
+  return withUserContext(
+    handle.db,
+    {
+      userId: actor.userId,
+      roles: actor.roles,
+      ...(actor.clientIds ? { clientIds: actor.clientIds } : {}),
+    },
+    async (tx) => {
+      const answers: (number | null)[] = [];
+      for (const client of clients) {
+        const r = await tx.execute<{ n: number | null }>(
+          sql`select pb.client_position_counts(${client}::uuid, ${onDate}::date) as n`,
+        );
+        answers.push(r.rows[0]?.n ?? null);
+      }
+      return answers;
+    },
+  );
+}
+
 /**
  * The kept file of the fixture (migration 0028): the 22 bytes of an empty zip stand for a
  * workbook, with the SHA-256 of those bytes, and one hash and one approval time stand for the
@@ -262,7 +341,21 @@ export const FIXTURE_FILE = {
   sha256: createHash('sha256').update(FIXTURE_FILE_BYTES).digest('hex'),
   contentHash: createHash('sha256').update('fixture package content').digest('hex'),
   lockedAt: '2023-11-14T10:00:00Z',
+  /** The approval of the first Approved package before it was sent back (migration 0032). */
+  sentBackAt: '2023-11-13T10:00:00Z',
   mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+} as const;
+
+/**
+ * The dates of the fixture's two Released packages (migration 0038): the first approval of the
+ * one that was sent back, the approval both hold, their release, and the day of that release
+ * (UTC), the first day a distribution may be sent on.
+ */
+export const FIXTURE_RELEASE = {
+  firstApprovedAt: '2023-05-10T10:00:00Z',
+  approvedAt: '2023-05-11T10:00:00Z',
+  releasedAt: '2023-05-12T15:00:00Z',
+  releasedOn: '2023-05-12',
 } as const;
 
 /** The columns of rpt.report_file after id and package_id, as SQL values, for one file name. */
@@ -274,7 +367,12 @@ export function fixtureFileValues(
   return `'${f.code}', 1, 'xlsx', '${fileName}', '${f.mediaType}', ${f.byteSize}, '${f.sha256}', '${f.contentHash}', '\\x${f.hex}', '${f.lockedAt}'`;
 }
 
-/** What the fixture's weekly issues share (the weekly issue migration): their dates and the hash the guard reads. */
+/**
+ * What the fixture's weekly issues share (the weekly issue migration): their dates and the hash
+ * the guard reads. Each stands for an issue made before migration 0039: it keeps a count of the
+ * positions on record, which only the owner of the database may write (`loadFixture` runs as the
+ * owner; the role every request runs as is refused a count, decision 0031, D29 as amended).
+ */
 export const FIXTURE_ISSUE = {
   asOf: '2024-08-09',
   periodEnd: '2024-06-30',
@@ -283,6 +381,15 @@ export const FIXTURE_ISSUE = {
   /** The date and the issue time of the issue that lists a client's commitment. */
   clientAsOf: '2024-08-02',
   clientIssuedAt: '2024-08-02T16:00:00Z',
+  /** The date and the issue time of the issue whose pipeline names the walled opportunity. */
+  pipelineAsOf: '2024-07-26',
+  pipelineIssuedAt: '2024-07-26T16:00:00Z',
+  /** The date and the issue time of the issue whose pipeline names the walled sponsor. */
+  sponsorAsOf: '2024-07-19',
+  sponsorIssuedAt: '2024-07-19T16:00:00Z',
+  /** The date and the issue time of the issue whose pipeline names open records alone. */
+  rolesAsOf: '2024-07-12',
+  rolesIssuedAt: '2024-07-12T16:00:00Z',
 } as const;
 
 /**
@@ -299,6 +406,39 @@ export function fixtureIssueContent(
     lines: refs.map((ref) => ({ ref, held: true })),
     commitments,
     report: { asOf: FIXTURE_ISSUE.asOf, periodEnd: FIXTURE_ISSUE.periodEnd, ...over },
+  });
+}
+
+/**
+ * The content of a weekly issue of version 2 (decision 0031, As built: S38), as JSON text for
+ * SQL: the positions named as its lines and as the lines of its schedule, a pipeline section
+ * whose live deals are those named, each under one sponsor (the open one unless given; none for
+ * a sponsor its issuer may not read), and the opportunities and the sponsors it lists (the same
+ * deals and that sponsor unless given).
+ */
+export function fixturePipelineContent(
+  refs: readonly string[],
+  deals: readonly string[],
+  listed: readonly string[] = deals,
+  over: Partial<Record<'asOf' | 'periodEnd', string>> = {},
+  sponsor: string | null = ids.sponsor,
+): string {
+  return JSON.stringify({
+    contentVersion: 2,
+    lines: refs.map((ref) => ({ ref, held: true })),
+    commitments: [],
+    opportunities: listed,
+    sponsors: sponsor === null ? [] : [sponsor],
+    report: {
+      asOf: FIXTURE_ISSUE.asOf,
+      periodEnd: FIXTURE_ISSUE.periodEnd,
+      ...over,
+      pipeline: {
+        opportunities: deals.map((opportunityId) => ({ opportunityId, sponsorId: sponsor })),
+        moves: [],
+      },
+      schedule: [{ lines: refs.map((investmentNumber) => ({ investmentNumber })) }],
+    },
   });
 }
 
@@ -455,15 +595,21 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.qaResultB}', '${ids.packageB}', 1, 'QA-RDY-01', 'INV-0001', null, '80.5', true, 'The position has an end NAV.'),
       ('${ids.qaResultWalledA}', '${ids.packageWalledA}', 1, 'QA-RDY-01', 'INV-0002', null, '64.25', true, 'The position has an end NAV.');
     insert into rpt.package (id, client_id, period_end, as_of, basis, label, state, prepared_by, reviewer_id, approved_at, content_hash, content) values
-      ('${ids.packageApprovedA}', '${ids.clientA}', '2023-09-30', '2023-11-10', 'gross', 'final', 'Approved', '${u.investorRelationsA}', '${u.approver}', '${FIXTURE_FILE.lockedAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}]}'),
+      ('${ids.packageApprovedA}', '${ids.clientA}', '2023-09-30', '2023-11-10', 'gross', 'final', 'Approved', '${u.investorRelationsA}', '${u.approver}', '${FIXTURE_FILE.sentBackAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}]}'),
       ('${ids.packageApprovedWalledA}', '${ids.clientA}', '2023-06-30', '2023-08-11', 'gross', 'final', 'Approved', '${u.wallMember}', '${u.approver}', '${FIXTURE_FILE.lockedAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}, {"ref": "INV-0002"}]}');
+    insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
+      ('${ids.reportFileSentBackA}', '${ids.packageApprovedA}', ${fixtureFileValues('2023-q3-gross-v1.xlsx', { lockedAt: FIXTURE_FILE.sentBackAt })});
+    update rpt.package set approved_at = '${FIXTURE_FILE.lockedAt}' where id = '${ids.packageApprovedA}';
     insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
       ('${ids.reportFileA}', '${ids.packageApprovedA}', ${fixtureFileValues('2023-q3-gross-v1.xlsx')}),
       ('${ids.reportFileWalledA}', '${ids.packageApprovedWalledA}', ${fixtureFileValues('2023-q2-gross-v1.xlsx')});
     insert into rpt.weekly_issue (id, as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values
       ('${ids.weeklyIssueOpen}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.issuedAt}'),
       ('${ids.weeklyIssueWalled}', '${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 2, '${fixtureIssueContent(['INV-0001', 'INV-0002'])}', '${FIXTURE_ISSUE.contentHash}', 2, 2, '${u.operations2}', '2024-08-09T17:00:00Z'),
-      ('${ids.weeklyIssueClient}', '${FIXTURE_ISSUE.clientAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'], { asOf: FIXTURE_ISSUE.clientAsOf }, [ids.commitmentSmaB])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.clientIssuedAt}');
+      ('${ids.weeklyIssueClient}', '${FIXTURE_ISSUE.clientAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixtureIssueContent(['INV-0001'], { asOf: FIXTURE_ISSUE.clientAsOf }, [ids.commitmentSmaB])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.clientIssuedAt}'),
+      ('${ids.weeklyIssuePipeline}', '${FIXTURE_ISSUE.pipelineAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityWalled], undefined, { asOf: FIXTURE_ISSUE.pipelineAsOf })}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.pipelineIssuedAt}'),
+      ('${ids.weeklyIssueSponsor}', '${FIXTURE_ISSUE.sponsorAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityOpen], undefined, { asOf: FIXTURE_ISSUE.sponsorAsOf }, ids.sponsorWalled)}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.sponsorIssuedAt}'),
+      ('${ids.weeklyIssueRoles}', '${FIXTURE_ISSUE.rolesAsOf}', '${FIXTURE_ISSUE.periodEnd}', 1, '${fixturePipelineContent(['INV-0001'], [ids.opportunityOpen], undefined, { asOf: FIXTURE_ISSUE.rolesAsOf })}', '${FIXTURE_ISSUE.contentHash}', 1, 2, '${u.operations}', '${FIXTURE_ISSUE.rolesIssuedAt}');
     insert into ops.data_exception (id, source, entity, entity_id, rule_id, expected, actual, severity, state) values
       ('${ids.exceptionOpenChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestOpen}', 'CR-QE-01', 'Applied by 2024-09-30', 'Submitted', 'exception_severity.medium', 'open'),
       ('${ids.exceptionWalledChangeRequest}', 'change_request', 'mon.deal_change_request', '${ids.changeRequestWalled}', 'CR-QE-01', 'Applied by 2024-09-30', 'Routed', 'exception_severity.medium', 'open');
@@ -563,5 +709,53 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.interactionOpen}', '${ids.sponsor}', null, '${u.dealTeam}'),
       ('${ids.interactionWalled}', '${ids.sponsorWalled}', '${ids.contactWalled}', null),
       ('${ids.interactionWalled}', '${ids.sponsorWalled}', null, '${u.wallMember}');
+  `);
+  // The disclosure library (migration 0034): the reference version of basis_gross ends on 30
+  // June 2024 and a version 2 written by investor relations and approved by the approver takes
+  // effect the next day; investor relations have written a Draft of version 2 of classification.
+  await handle.exec(`
+    update rpt.disclosure set state = 'Retired', effective_to = '2024-06-30' where code = 'basis_gross' and version = 1;
+    insert into rpt.disclosure (id, code, version, text, effective_from, applies_to, state, written_by, approved_by, approved_at) values
+      ('${ids.disclosureBasisGrossV2}', 'basis_gross', 2, 'These figures are gross of management fees and carried interest.', '2024-07-01', '{"reports": ["package"], "bases": ["gross"], "formats": ["xlsx", "docx", "pptx"]}', 'Approved', '${u.investorRelationsA}', '${u.approver}', '2024-06-20T10:00:00Z'),
+      ('${ids.disclosureClassificationDraft}', 'classification', 2, 'Highly Confidential: client data, prepared only for the client named in this package.', '2024-07-01', '${PACKAGE_NOTE_SCOPE}', 'Draft', '${u.investorRelationsA}', null, null);
+  `);
+  // Report overrides (migration 0036): investor relations (A) set the realization of the open
+  // position on the package of client Alpha that failed QA to full, withdrew it with a reason,
+  // and set it again to partial, a new row that is live.
+  await handle.exec(`
+    insert into rpt.override (id, package_id, element_id, value, reason, set_by, set_at) values
+      ('${ids.overrideWithdrawnA}', '${ids.packageA}', 'realization:INV-0001', 'full', 'The sponsor signed the sale of the company after the quarter end.', '${u.investorRelationsA}', '2024-08-12T09:00:00Z');
+    update rpt.override set withdrawn_by = '${u.investorRelationsA}', withdrawn_at = '2024-08-12T10:00:00Z', withdraw_reason = 'The sale still waits for the regulator.' where id = '${ids.overrideWithdrawnA}';
+    insert into rpt.override (id, package_id, element_id, value, reason, set_by, set_at) values
+      ('${ids.overrideLiveA}', '${ids.packageA}', 'realization:INV-0001', 'partial', 'The sponsor sold part of the holding in the quarter.', '${u.investorRelationsA}', '2024-08-12T10:05:00Z');
+  `);
+  // The approved statistics register (migration 0037): an Approved, a Proposed and a Withdrawn
+  // statistic, each proposed by investor relations.
+  await handle.exec(`
+    insert into rpt.approved_statistic (id, name, query_code, value, unit, as_of, expires_at, state, proposed_by, proposed_at, approver_id, approved_at, withdrawn_by, withdrawn_at, withdraw_reason) values
+      ('${ids.statisticApproved}', 'co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-03-31', '2030-03-31', 'Approved', '${u.investorRelationsA}', '2024-04-10T12:00:00Z', '${u.approver}', '2024-04-11T15:00:00Z', null, null, null),
+      ('${ids.statisticProposed}', 'co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-06-30', '2030-06-30', 'Proposed', '${u.investorRelationsA}', '2024-07-10T12:00:00Z', null, null, null, null, null),
+      ('${ids.statisticWithdrawn}', 'co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2023-12-31', '2024-12-31', 'Withdrawn', '${u.investorRelationsA}', '2024-01-10T12:00:00Z', null, null, '${u.approver}', '2024-01-12T09:00:00Z', 'The expiry was set a year too short.');
+  `);
+  // The distribution log (migration 0038): each package keeps its file while Approved, as the
+  // approval's system step keeps it, and is then released; the first was approved twice, so the
+  // file of its first approval stays as a record nobody is served. Investor relations recorded
+  // the sending of the first, and operations that of the second.
+  const r = FIXTURE_RELEASE;
+  await handle.exec(`
+    insert into rpt.package (id, client_id, period_end, as_of, basis, label, state, prepared_by, reviewer_id, approved_at, content_hash, content) values
+      ('${ids.packageReleasedA}', '${ids.clientA}', '2023-03-31', '2023-05-05', 'gross', 'final', 'Approved', '${u.investorRelationsA}', '${u.approver}', '${r.firstApprovedAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}]}'),
+      ('${ids.packageReleasedWalledA}', '${ids.clientA}', '2022-12-31', '2023-05-05', 'gross', 'final', 'Approved', '${u.wallMember}', '${u.approver}', '${r.approvedAt}', '${FIXTURE_FILE.contentHash}', '{"lines": [{"ref": "INV-0001"}, {"ref": "INV-0002"}]}');
+    insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
+      ('${ids.reportFileReleasedSentBackA}', '${ids.packageReleasedA}', ${fixtureFileValues('2023-q1-gross-v1.xlsx', { lockedAt: r.firstApprovedAt })});
+    update rpt.package set approved_at = '${r.approvedAt}' where id = '${ids.packageReleasedA}';
+    insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values
+      ('${ids.reportFileReleasedA}', '${ids.packageReleasedA}', ${fixtureFileValues('2023-q1-gross-v1.xlsx', { lockedAt: r.approvedAt })}),
+      ('${ids.reportFileReleasedWalledA}', '${ids.packageReleasedWalledA}', ${fixtureFileValues('2022-q4-gross-v1.xlsx', { lockedAt: r.approvedAt })});
+    update rpt.package set state = 'Released', released_at = '${r.releasedAt}', released_by = '${u.investorRelationsA}'
+      where id in ('${ids.packageReleasedA}', '${ids.packageReleasedWalledA}');
+    insert into rpt.distribution_log (id, package_id, file_id, version, file_sha256, recipient, sent_on, note, recorded_by, recorded_at) values
+      ('${ids.distributionReleasedA}', '${ids.packageReleasedA}', '${ids.reportFileReleasedA}', 1, '${FIXTURE_FILE.sha256}', 'Avery Lindqvist', '2023-05-15', 'Sent with the cover letter.', '${u.investorRelationsA}', '2023-05-15T16:00:00Z'),
+      ('${ids.distributionReleasedWalledA}', '${ids.packageReleasedWalledA}', '${ids.reportFileReleasedWalledA}', 1, '${FIXTURE_FILE.sha256}', 'Rowan Castellanos', '2023-05-16', null, '${u.operations}', '2023-05-16T16:00:00Z');
   `);
 }

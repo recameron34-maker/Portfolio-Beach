@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -240,7 +240,7 @@ function ReceiveDialog({
                 {...(id !== '' && !ok
                   ? {
                       validationState: 'error' as const,
-                      validationMessage: 'A document id is a UUID as the document hub shows it.',
+                      validationMessage: 'That is not a document id from the document hub.',
                     }
                   : { hint: 'The hub document that evidences the item (visible to you).' })}
               >
@@ -550,8 +550,15 @@ function RecordCard({
           { label: 'Confirmed by', value: personName(closing.opsConfirmedBy) },
           {
             label: 'Confirmed at',
+            // The day reads like every other date on the page; the time stays on its title.
             value:
-              closing.opsConfirmedAt === null ? MISSING : formatDateTime(closing.opsConfirmedAt),
+              closing.opsConfirmedAt === null ? (
+                MISSING
+              ) : (
+                <span title={formatDateTime(closing.opsConfirmedAt)}>
+                  {formatDate(closing.opsConfirmedAt.slice(0, 10))}
+                </span>
+              ),
           },
         ]}
       />
@@ -734,6 +741,7 @@ function LegalTermForm({
     allowed: mayUse(roles, PIPELINE_ROLES.legalTerm),
     roles: PIPELINE_ROLES.legalTerm,
   });
+  const reasonId = useId();
   const setField = (index: number, patch: Partial<TermField>): void =>
     setFields((fs) => fs.map((f, i) => (i === index ? { ...f, ...patch } : f)));
   const submit = (): void => {
@@ -782,10 +790,13 @@ function LegalTermForm({
       <FluentField
         label="Source document (optional)"
         {...(sourceOk
-          ? { hint: 'The id of the hub document the term is read from.' }
+          ? {
+              // The document page shows no id; its web address ends in it.
+              hint: "The id of the hub document the term is read from: the last part of its page's web address.",
+            }
           : {
               validationState: 'error' as const,
-              validationMessage: 'A document id is a UUID as the document hub shows it.',
+              validationMessage: 'That is not a document id from the document hub.',
             })}
       >
         <Input
@@ -821,10 +832,16 @@ function LegalTermForm({
           appearance="secondary"
           type="submit"
           disabled={blocked !== null || !ready || create.isPending}
-          {...(blocked === null ? {} : { title: blocked })}
+          {...(blocked === null ? {} : { title: blocked, 'aria-describedby': reasonId })}
         >
           Add term
         </Button>
+        {/* A touch screen shows no title: the reason is in words beside the button too. */}
+        {blocked === null ? null : (
+          <span className="pb-meta" id={reasonId}>
+            {blocked}
+          </span>
+        )}
       </div>
     </form>
   );
@@ -892,7 +909,7 @@ function LegalTermsCard({
                   </td>
                   <td className="pb-col-fit">
                     {t.sourceDocumentId === null ? (
-                      MISSING
+                      <span className="pb-meta">None recorded</span>
                     ) : (
                       <Link to="/documents/$id" params={{ id: t.sourceDocumentId }}>
                         Document
@@ -973,8 +990,8 @@ export function ClosingPanel({
   const q = useQuery(closingQuery(closingId));
   if (q.isPending) return <PageSkeleton tiles={3} rows={6} />;
   if (q.isError) {
-    const hidden =
-      q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 403);
+    // A wall answers 404, never 403: a 403 is the role, and says so.
+    const hidden = q.error instanceof ApiError && q.error.status === 404;
     return hidden ? (
       <ErrorState
         title="Closing not found or not visible to you"
@@ -985,6 +1002,10 @@ export function ClosingPanel({
         card
         error={q.error}
         subject="This closing record"
+        forbidden={{
+          title: 'Closing: not visible to your role',
+          detail: 'Closing records come from the pipeline, which your role does not read.',
+        }}
         errorTitle="Closing record unavailable"
         testId="closing-unavailable"
       />

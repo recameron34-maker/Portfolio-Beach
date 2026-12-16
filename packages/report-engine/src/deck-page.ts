@@ -21,6 +21,16 @@ export const DECK_OPENING_ROWS = 2;
 /** The side of a status marker: a tenth of an inch. */
 export const DECK_MARKER = 91_440;
 
+/**
+ * The token whose cell a deck draws as a box: the realization of a line, which an override may
+ * change (decision 0031, D23). The box is drawn in every row, whatever the line holds, so a
+ * change of its words moves nothing.
+ */
+export const DECK_BOX_TOKEN = 'line.realization';
+
+/** How far a box sits inside its column on each side: half a text inset. */
+export const DECK_BOX_INSET = TEXT_INSET.x / 2;
+
 /** A deck's slide as its template states it, in English Metric Units. */
 export interface DeckSlide {
   width: number;
@@ -60,7 +70,7 @@ export const DECK_COLOR_ROLES = [
   'text',
   /** Labels and notes, on the slide's background only. */
   'muted',
-  /** The band under a table's header. */
+  /** The band under a table's header, and a line's box. */
   'panel',
   /** The frame of a bar: what a full bar would cover. */
   'track',

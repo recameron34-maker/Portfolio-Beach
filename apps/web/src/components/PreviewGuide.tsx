@@ -226,8 +226,9 @@ function walkthroughs(p: GuidePeople): Walkthrough[] {
       title: 'Monitoring board',
       steps: [
         <>
-          Open <Link to="/portfolio/monitoring">Monitoring</Link> under Portfolio: one row per
-          position held at the quarter end, with its expected report, its latest run and its
+          After generating the latest quarter on Expected documents (Documents and classification,
+          above), open <Link to="/portfolio/monitoring">Monitoring</Link> under Portfolio: one row
+          per position held at the quarter end, with its expected report, its latest run and its
           approval; move As of past the due date to see the absent report turn late.
         </>,
         <>Choose Export CSV: the download holds the same rows the board shows you.</>,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STALE_FOOTNOTE, qaPassed, runReportQa } from './qa.js';
 import type { QaFinding } from './qa.js';
-import { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
+import { buildPackageSnapshot, packagePositionCount, snapshotRequestOf } from './snapshot.js';
 import type {
   PositionRecord,
   PositionSource,
@@ -836,5 +836,68 @@ describe('snapshot request: read from the record', () => {
     );
     expect(request.priorRelease).toEqual({ endNav: { 'INV-A': '100' }, explanations: {} });
     expect(failed(runReportQa(buildPackageSnapshot(request), SETTINGS))).toEqual([]);
+  });
+});
+
+/*
+ * How many positions a package holds (decision 0031 S11): the snapshot's own rule, counted
+ * without building the lines, so the generate step compares the count of the preparer's read
+ * with the count on record (pb.client_position_counts counts the book by the same rule).
+ */
+describe('packagePositionCount: the positions a package generated from a source holds', () => {
+  const book = [
+    stored('INV-A'),
+    // Entered on the quarter end, and after it.
+    stored('INV-B', { entryDate: PERIOD }),
+    stored('INV-C', { entryDate: '2025-07-01' }),
+    // Exited in the quarter, on the end of the quarter before, and before that.
+    stored('INV-D', { exitDate: '2025-04-01' }),
+    stored('INV-E', { exitDate: START }),
+    stored('INV-F', { exitDate: '2024-11-30' }),
+    // A position of a vehicle the client is not committed to.
+    stored('INV-X', { vehicleRef: 'VEH-9' }),
+  ];
+
+  it('counts the lines the snapshot gives: the vehicles the client is committed to, entered by the quarter end and not exited before the quarter', () => {
+    const s = source({ positions: book });
+    expect(packagePositionCount(s)).toBe(3);
+    expect(buildPackageSnapshot(snapshotRequestOf(s)).lines.map((l) => l.ref)).toEqual([
+      'INV-A',
+      'INV-B',
+      'INV-D',
+    ]);
+  });
+
+  it('counts a vehicle once whatever number of commitments name it, and nothing without a commitment', () => {
+    const twice = [
+      { vehicleRef: 'VEH-1', ownershipPct: '0.25' },
+      { vehicleRef: 'VEH-1', ownershipPct: null },
+    ];
+    expect(packagePositionCount(source({ positions: book, commitments: twice }))).toBe(3);
+    expect(packagePositionCount(source({ positions: book, commitments: [] }))).toBe(0);
+    expect(
+      packagePositionCount(
+        source({ positions: book, commitments: [{ vehicleRef: 'VEH-9', ownershipPct: null }] }),
+      ),
+    ).toBe(1);
+  });
+
+  it('agrees with the snapshot on every quarter end, whatever the commitments', () => {
+    const quarters = ['2024-09-30', '2024-12-31', START, PERIOD];
+    const commitments = [
+      [{ vehicleRef: 'VEH-1', ownershipPct: '0.25' }],
+      [{ vehicleRef: 'VEH-9', ownershipPct: '0.5' }],
+      [
+        { vehicleRef: 'VEH-1', ownershipPct: '0.25' },
+        { vehicleRef: 'VEH-9', ownershipPct: null },
+      ],
+    ];
+    for (const periodEnd of quarters)
+      for (const held of commitments) {
+        const s = source({ periodEnd, commitments: held, positions: book });
+        expect(packagePositionCount(s), `${periodEnd} ${held.length}`).toBe(
+          buildPackageSnapshot(snapshotRequestOf(s)).lines.length,
+        );
+      }
   });
 });

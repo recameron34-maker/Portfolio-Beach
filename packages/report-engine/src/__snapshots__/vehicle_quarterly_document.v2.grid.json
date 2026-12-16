@@ -1,0 +1,75 @@
+[
+  "Quarterly report",
+  [
+    ["Client", "Harbor Light Pension Plan"],
+    ["Vehicle", "Harbor Co-Invest Fund I"],
+    ["Period", "Q2 2025"],
+    ["Period end", "Jun 30, 2025"],
+    ["As of", "Aug 9, 2025"],
+    ["Basis", "Gross"],
+    ["Status", "Final"],
+    ["Version", "1"],
+    ["Positions", "2"],
+    ["Firm co-investments completed", "14 as of Mar 31, 2025"]
+  ],
+  "",
+  [
+    ["Content hash (SHA-256)", "5b1f0c6e9a4d27f3880e1c5a7d92b64f0e3a1c8d7b6f5e4d3c2b1a0f9e8d7c6b"],
+    ["Approved on", "Aug 12, 2025"]
+  ],
+  "",
+  "Highly Confidential: client data, prepared for the client named in this package.",
+  "These figures are gross of fees and carry.",
+  "Positions",
+  [
+    [
+      "Investment number",
+      "Company",
+      "Sponsor",
+      "Begin NAV (USD)",
+      "Contributions (USD)",
+      "Distributions (USD)",
+      "Gain or loss (USD)",
+      "End NAV (USD)",
+      "Notes"
+    ],
+    [
+      "INV-0101",
+      "Cobalt Reef Holdings",
+      "Tidewater Capital",
+      "12,450,950.25",
+      "250,000.00",
+      "0.00",
+      "1,310,499.75",
+      "14,011,450.00",
+      ""
+    ],
+    [
+      "INV-0102",
+      "Juniper Vale Group",
+      "Longshore Partners",
+      "8,300,000.00",
+      "0.00",
+      "125,000.50",
+      "0.00",
+      "8,174,999.50",
+      "1"
+    ]
+  ],
+  "Client share",
+  [
+    ["Investment number", "Company", "Ownership (share of vehicle)", "Share of NAV (USD)"],
+    ["INV-0101", "Cobalt Reef Holdings", "25.00%", "3,502,862.50"],
+    ["INV-0102", "Juniper Vale Group", "25.00%", "2,043,749.88"]
+  ],
+  "Notes",
+  [
+    ["Mark", "Investment number", "Company", "Note"],
+    [
+      "1",
+      "INV-0102",
+      "Juniper Vale Group",
+      "Carried at the mark of Mar 28, 2025, rolled forward for cash flows since."
+    ]
+  ]
+]

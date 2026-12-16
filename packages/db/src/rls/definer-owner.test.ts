@@ -3,8 +3,8 @@ import { sql } from 'drizzle-orm';
 import { createTestDb } from '../testing.js';
 import type { DbHandle } from '../client.js';
 import { withUserContext } from '../context.js';
-import { actors, countAs, ids, loadFixture } from './fixture.js';
-import { ACTOR_NAMES, READ_MATRIX } from './matrix.js';
+import { actors, countAs, ids, loadFixture, positionCountsAs } from './fixture.js';
+import { ACTOR_NAMES, POSITION_COUNT_CLIENTS, POSITION_COUNTS, READ_MATRIX } from './matrix.js';
 import type { ActorName } from './matrix.js';
 
 /**
@@ -13,7 +13,9 @@ import type { ActorName } from './matrix.js';
  * bypasses row-level security, so the matrix alone cannot tell whether walls hold for the owner a
  * deployment has (an administrator that is neither SUPERUSER nor BYPASSRLS). This file makes such a
  * role the owner of the wall tables and of the function, then reruns the whole read matrix
- * (migration 0009, SEC-5.3).
+ * (migration 0009, SEC-5.3). pb.client_position_counts reads core.investment and
+ * core.lp_commitment the same way (migration 0035): the same role owns them and the function, and
+ * the count must still take in the walled positions.
  */
 describe('walls with a definer owner that is neither superuser nor bypassrls', () => {
   let handle: DbHandle;
@@ -28,6 +30,9 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       alter table core.wall_member owner to pb_migrator;
       alter function pb.can_see_walled(text, uuid) owner to pb_migrator;
       alter function pb.user_inside_wall(text, uuid, uuid) owner to pb_migrator;
+      alter table core.investment owner to pb_migrator;
+      alter table core.lp_commitment owner to pb_migrator;
+      alter function pb.client_position_counts(uuid, date) owner to pb_migrator;
     `);
   });
   afterAll(async () => {
@@ -40,24 +45,41 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     return a;
   };
 
-  it('keeps the function a definer with its pinned search_path and the new owner', async () => {
-    const rows = await handle.query<{ owner: string; secdef: boolean; config: string[] | null }>(
-      `select pg_get_userbyid(p.proowner) as owner, p.prosecdef as secdef, p.proconfig as config
+  it('keeps each function a definer with its pinned search_path and the new owner', async () => {
+    const rows = await handle.query<{
+      name: string;
+      owner: string;
+      secdef: boolean;
+      config: string[] | null;
+    }>(
+      `select p.proname as name, pg_get_userbyid(p.proowner) as owner, p.prosecdef as secdef, p.proconfig as config
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'pb' and p.proname = 'can_see_walled'`,
+       where n.nspname = 'pb' and p.proname in ('can_see_walled', 'user_inside_wall', 'client_position_counts')
+       order by 1`,
     );
+    const definer = {
+      owner: 'pb_migrator',
+      secdef: true,
+      config: ['search_path=pg_catalog, public'],
+    };
     expect(rows).toEqual([
-      { owner: 'pb_migrator', secdef: true, config: ['search_path=pg_catalog, public'] },
+      { name: 'can_see_walled', ...definer },
+      { name: 'client_position_counts', ...definer },
+      { name: 'user_inside_wall', ...definer },
     ]);
   });
 
-  it('binds the application role to the wall tables through enable, not force', async () => {
+  it('binds the application role to the tables a definer reads through enable, not force', async () => {
     const rows = await handle.query<{ table: string; enabled: boolean; forced: boolean }>(
       `select c.relname as "table", c.relrowsecurity as enabled, c.relforcerowsecurity as forced
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
-       where n.nspname = 'core' and c.relname in ('wall', 'wall_member', 'walled_record') order by 1`,
+       where n.nspname = 'core'
+         and c.relname in ('wall', 'wall_member', 'walled_record', 'investment', 'lp_commitment')
+       order by 1`,
     );
     expect(rows).toEqual([
+      { table: 'investment', enabled: true, forced: false },
+      { table: 'lp_commitment', enabled: true, forced: false },
       { table: 'wall', enabled: true, forced: true },
       { table: 'wall_member', enabled: true, forced: false },
       { table: 'walled_record', enabled: true, forced: false },
@@ -69,6 +91,18 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       for (const actor of ACTOR_NAMES) {
         it(`${actor} sees ${expected[actor]} row(s) of ${table}`, async () => {
           expect(await countAs(handle, actorByName(actor), table)).toBe(expected[actor]);
+        });
+      }
+    }
+  });
+
+  describe("the count of a client's positions still takes in every position (migration 0035)", () => {
+    for (const name of ACTOR_NAMES) {
+      for (const [onDate, expected] of Object.entries(POSITION_COUNTS[name])) {
+        it(`${name} is answered ${expected.map(String).join(', ')} on ${onDate}`, async () => {
+          expect(
+            await positionCountsAs(handle, actorByName(name), onDate, POSITION_COUNT_CLIENTS),
+          ).toEqual(expected);
         });
       }
     }

@@ -3,7 +3,7 @@ import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb
 import { generateDataset } from './generate.js';
 import type { GeneratedDataset } from './generate.js';
 import { latestLockedMark } from './marks.js';
-import { FAILING_PACKAGE_SCENARIOS, failingPackageCase } from './package-case.js';
+import { FAILING_PACKAGE_SCENARIOS, failingPackageCase, packagePreparers } from './package-case.js';
 
 const small = generateDataset({ profile: 'small', seed: 42 });
 const period = latestQuarterEndOnOrBefore(small.asOf);
@@ -21,6 +21,39 @@ const lockedAt = (dataset: GeneratedDataset, investmentId: string, periodEnd: st
   dataset.valuations.some(
     (v) => v.investmentId === investmentId && v.periodEnd === periodEnd && v.state === 'Locked',
   );
+
+describe('a preparer for every client (decision 0031 S11, docs/14 section 3)', () => {
+  it('seats an investor relations user of each client that holds the walled position on its wall, so every client has a preparer who reads every position, in every profile and seed the stacks and tests use', () => {
+    for (const [profile, seed] of [
+      ['small', 42],
+      ['small', 7],
+      ['small', 1],
+      ['small', 2026],
+      ['default', 42],
+      ['default', 7],
+    ] as const) {
+      const dataset = generateDataset({ profile, seed });
+      const walled = tagged(dataset, 'walled_deal');
+      const wall = dataset.walls.find((w) => w.records.some((r) => r.entityId === walled.id));
+      for (const client of dataset.clients) {
+        const said = `${profile} ${seed} ${client.name}`;
+        const preparers = packagePreparers(dataset, client.id);
+        expect(preparers.length, said).toBeGreaterThan(0);
+        // The one added to the wall is the first investor relations user entitled to the client.
+        const holds = dataset.lpCommitments.some(
+          (l) => l.clientId === client.id && l.vehicleId === walled.vehicleId,
+        );
+        if (holds) expect(wall?.memberUserIds, said).toContain(preparers[0]?.id);
+      }
+      // The deal team member and the approver who run the deal stay its first two members.
+      expect(
+        wall?.memberUserIds
+          .slice(0, 2)
+          .map((id) => dataset.users.find((u) => u.id === id)?.externalId),
+      ).toEqual(['deal.three', 'head.one']);
+    }
+  });
+});
 
 describe('the package that fails its checks (docs/14 section 3, docs/08 section 7)', () => {
   it('exists for seed 42, small: the first client with a share of the vehicle of the roll_forward_break position', () => {
@@ -113,12 +146,21 @@ describe('the package that fails its checks (docs/14 section 3, docs/08 section 
   it('never names a user outside the information wall of the position', () => {
     const changed = copyOf(small);
     const broken = tagged(changed, 'roll_forward_break');
-    const wall = changed.walls[0];
-    if (wall === undefined) throw new Error('the dataset has no wall');
-    // The break position goes behind the wall, which no investor relations user is on.
-    wall.records.push({ entity: 'investment', entityId: broken.id });
+    // The break position goes behind a wall of its own, which nobody is on. No client that holds
+    // it has a preparer (decision 0031 S11), so the case is never the break: at most the stale
+    // position, for a client whose every position an investor relations user reads.
+    const wall = {
+      id: '00000000-0000-4000-8000-0000000000aa',
+      name: 'Test wall',
+      description: 'Nobody is on it',
+      memberUserIds: [] as string[],
+      records: [{ entity: 'investment' as const, entityId: broken.id }],
+    };
+    changed.walls.push(wall);
     const found = failingPackageCase(changed);
-    expect(found?.scenario).toBe('stale_valuation');
+    expect(found?.scenario).not.toBe('roll_forward_break');
+    if (found !== null)
+      expect(packagePreparers(changed, found.client.id)).toContainEqual(found.user);
     // Once an entitled investor relations user is on the wall, the break is the case again.
     const ir = changed.users.find((u) => u.externalId === 'ir.one');
     if (ir === undefined) throw new Error('no ir.one');
@@ -128,6 +170,29 @@ describe('the package that fails its checks (docs/14 section 3, docs/08 section 
       positionNumber: broken.investmentNumber,
       user: { externalId: 'ir.one' },
     });
+  });
+
+  it('never names a user who does not read every position of the client (decision 0031 S11)', () => {
+    const changed = copyOf(small);
+    const first = failingPackageCase(changed);
+    if (first === null) throw new Error('no case to start from');
+    const wall = changed.walls[0];
+    if (wall === undefined) throw new Error('the dataset has no wall');
+    // Another position of a vehicle the client is committed to goes behind the wall, which no
+    // investor relations user is on: the user would be refused the package, so the client is
+    // passed over, though the failing position itself is open.
+    const vehicles = new Set(
+      changed.lpCommitments.filter((l) => l.clientId === first.client.id).map((l) => l.vehicleId),
+    );
+    const other = changed.investments.find(
+      (i) => vehicles.has(i.vehicleId) && i.investmentNumber !== first.positionNumber,
+    );
+    if (other === undefined) throw new Error('the client holds one position only');
+    wall.records.push({ entity: 'investment', entityId: other.id });
+    expect(failingPackageCase(changed)?.client.id).not.toBe(first.client.id);
+    // Once the user is on the wall, the client is the case again.
+    wall.memberUserIds.push(first.user.id);
+    expect(failingPackageCase(changed)).toEqual(first);
   });
 
   it('answers null when the book has no such position, no share or no preparer', () => {
@@ -153,12 +218,13 @@ describe('the package that fails its checks (docs/14 section 3, docs/08 section 
     expect(failingPackageCase(dangling)).toBeNull();
   });
 
-  it('exists in other seeds of the small profile, always the break position', () => {
+  it('exists in other seeds of the small profile, always the break position: the walled position has a preparer on its wall', () => {
     for (const seed of [1, 7, 2026]) {
       const dataset = generateDataset({ profile: 'small', seed });
       const found = failingPackageCase(dataset);
-      expect(found?.scenario, `seed ${seed}`).toBe('roll_forward_break');
-      expect(found?.positionNumber, `seed ${seed}`).toBe(
+      if (found === null) throw new Error(`seed ${seed}, small has no failing package case`);
+      expect(found.scenario, `seed ${seed}`).toBe('roll_forward_break');
+      expect(found.positionNumber, `seed ${seed}`).toBe(
         tagged(dataset, 'roll_forward_break').investmentNumber,
       );
     }

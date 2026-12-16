@@ -12,9 +12,11 @@ import {
   opsDropTemplates,
   pacingConfig,
   pacingPlansOffRecord,
+  readClientReports,
   reportTemplates,
 } from '@pb/contracts';
 import type {
+  ClientReports,
   ClosingChecklist,
   DiligenceTemplates,
   LookthroughMapping,
@@ -35,9 +37,7 @@ import type { DbHandle, FieldCipher } from '@pb/db';
 import {
   lintTemplates,
   packageFilesRenderer,
-  parseBrandColors,
-  parseFileMaxBytes,
-  parseWeeklyNotes,
+  renderSettingsOf,
   weeklyFileRenderer,
 } from '@pb/report-engine';
 import type {
@@ -92,6 +92,8 @@ export interface Runtime {
   pacing: PacingConfig;
   /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
   reportTemplates: ReportTemplates;
+  /** config/client_reports.json, checked against the templates at startup: which files a client's package becomes (decision 0031 D24). */
+  clientReports: ClientReports;
   /** The renderer of a package's files, with its size limit and its missing-value placeholder from config (decision 0031, D5). */
   packageFileRenderer: PackageFilesRenderer;
   /** The renderer of a weekly issue's files, with the same two settings (decision 0031, D29). */
@@ -263,28 +265,33 @@ export function loadReportTemplates(configDir: string): ReportTemplates {
 }
 
 /**
+ * config/client_reports.json: which files a client's package becomes, by default and by client
+ * (docs/04 M14, decision 0031 D24), read by `readClientReports`, the one reading the static
+ * preview's build runs too: a code that names no template of a package, or that no version
+ * serving the basis it is listed under has, stops the process naming the code and its place,
+ * and so does a missing file. No default in code stands in for one (rule 9).
+ */
+export function loadClientReports(configDir: string, templates: ReportTemplates): ClientReports {
+  const fileName = 'client_reports.json';
+  const path = join(configDir, fileName);
+  if (!existsSync(path)) throw new Error(`config file is missing: ${fileName}`);
+  return readClientReports(JSON.parse(readFileSync(path, 'utf8')), templates);
+}
+
+/**
  * The three things a renderer takes from config and never from what it renders: the size limit
- * (`reporting.fileMaxBytes` of definitions.json), the missing-value placeholder
- * (`missingValue` of brand.json, the one home of that character, docs/06) and the brand's
- * colours (`colors` of brand.json), the only colours a deck is drawn in. Any one missing stops
- * the process, naming the key.
+ * of definitions.json, and the missing-value placeholder and the colours of brand.json, read by
+ * `renderSettingsOf`, the one reading the static preview and the runbook that verifies kept
+ * files share. Any one missing stops the process, naming the key.
  */
 function loadRenderSettings(
   configDir: string,
   definitions: Record<string, unknown>,
 ): PackageRenderSettings {
-  const reporting = definitions.reporting as { fileMaxBytes?: unknown } | undefined;
-  const maxBytes = parseFileMaxBytes(reporting?.fileMaxBytes);
   const fileName = 'brand.json';
   const path = join(configDir, fileName);
   if (!existsSync(path)) throw new Error(`config file is missing: ${fileName}`);
-  const brand = JSON.parse(readFileSync(path, 'utf8')) as {
-    missingValue?: unknown;
-    colors?: unknown;
-  };
-  if (typeof brand.missingValue !== 'string' || brand.missingValue.trim() === '')
-    throw new Error(`config file is not valid (${fileName}): missingValue is missing or empty`);
-  return { maxBytes, missing: brand.missingValue, brand: parseBrandColors(brand.colors) };
+  return renderSettingsOf(definitions, JSON.parse(readFileSync(path, 'utf8')) as unknown);
 }
 
 /**
@@ -300,14 +307,12 @@ export function loadPackageFileRenderer(
 
 /**
  * The renderer a weekly issue's files are made with (decision 0031, D29). The sentence an issue
- * copies into its content (`reporting.weeklyNotes`) is read here once too, so a missing block
- * stops the process, naming the key, before any report is issued without it.
+ * copies into its content is the disclosure library's on its as-of date, read when it is issued.
  */
 export function loadWeeklyFileRenderer(
   configDir: string,
   definitions: Record<string, unknown>,
 ): WeeklyFileRenderer {
-  parseWeeklyNotes((definitions.reporting as { weeklyNotes?: unknown } | undefined)?.weeklyNotes);
   return weeklyFileRenderer(loadRenderSettings(configDir, definitions));
 }
 
@@ -448,6 +453,7 @@ export async function buildRuntime(
   icConditionTaskConfigOf(definitions);
   const extractionSchemas = loadExtractionSchemaConfig(config.PB_CONFIG_DIR);
   suggestionSchemasOf(extractionSchemas);
+  const templates = loadReportTemplates(config.PB_CONFIG_DIR);
   return {
     config,
     db,
@@ -463,7 +469,8 @@ export async function buildRuntime(
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
     pacing: await loadPacingConfigOnRecord(config.PB_CONFIG_DIR, db, logger),
-    reportTemplates: loadReportTemplates(config.PB_CONFIG_DIR),
+    reportTemplates: templates,
+    clientReports: loadClientReports(config.PB_CONFIG_DIR, templates),
     packageFileRenderer: loadPackageFileRenderer(config.PB_CONFIG_DIR, definitions),
     weeklyFileRenderer: loadWeeklyFileRenderer(config.PB_CONFIG_DIR, definitions),
     truths,

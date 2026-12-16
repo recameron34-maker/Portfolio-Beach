@@ -11,6 +11,7 @@ import {
 } from '@pb/contracts';
 import type {
   AllocationRow,
+  ApprovedStatistic,
   BankDetails,
   CapitalNoticeDetail,
   CapitalNoticeRow,
@@ -20,6 +21,7 @@ import type {
   ClosingState,
   DataExceptionState,
   DiligenceTask,
+  DisclosureVersion,
   DocumentReviewStatus,
   ExtractionBatchState,
   ExtractionDecision,
@@ -459,7 +461,10 @@ export interface SimAuditEvent {
     | 'underwriting_case'
     | 'valuation_suggestion'
     | 'report_package'
-    | 'weekly_issue';
+    | 'weekly_issue'
+    | 'disclosure'
+    | 'approved_statistic'
+    | 'distribution_log';
   entityId: string;
   reason: string | null;
   from: string | null;
@@ -694,7 +699,7 @@ export interface SimSuggestion {
  * when it was issued (rpt.report_file, decision 0031 D29), each with its bytes, held as a
  * package's are.
  */
-export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files'> & {
+export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files' | 'positionsReadable'> & {
   content: WeeklyIssueContent;
   files: SimReportFile[];
 };
@@ -707,11 +712,16 @@ export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files'> & {
  * relations start it here. submittedBy is who sent it to review (rpt.package.submitted_by):
  * the machine reads it and no answer carries it. files are the files kept at its approval
  * (rpt.report_file, decision 0031 D10), each with its bytes: held in the page's memory and gone
- * with the session, never recorded.
+ * with the session, never recorded. records are the files of an approval that was sent back
+ * (D18): kept as the API keeps them, and never listed or served.
  */
-export type SimReportPackage = Omit<ReportPackageDetail, 'qa' | 'files' | 'fileRefusal'> & {
+export type SimReportPackage = Omit<
+  ReportPackageDetail,
+  'qa' | 'files' | 'fileRefusal' | 'reviewCopies' | 'plannedFiles'
+> & {
   submittedBy: string | null;
   files: SimPackageFile[];
+  records: SimPackageFile[];
 };
 
 /** A kept file as an issue lists it, with the bytes the file route answers. */
@@ -810,6 +820,18 @@ export interface PreviewState {
    * issue is first asked for in the session and again after a reset.
    */
   openingIssue: Promise<void> | null;
+  /**
+   * The disclosure library, by version id (rpt.disclosure, decision 0031 D25): seeded lazily from
+   * the recorded library, with every version written, approved or retired this session; null
+   * until then and again after a reset.
+   */
+  disclosures: Map<string, DisclosureVersion> | null;
+  /**
+   * The approved statistics register, by id (rpt.approved_statistic, decision 0031 D26): seeded
+   * lazily from the recorded register, with every statistic proposed, approved or withdrawn this
+   * session; null until then and again after a reset.
+   */
+  statistics: Map<string, ApprovedStatistic> | null;
   audit: SimAuditEvent[];
   idempotency: Map<string, StoredResponse>;
 }
@@ -867,6 +889,8 @@ export function createPreviewState(): PreviewState {
     weeklyIssues: new Map(),
     openingPackage: null,
     openingIssue: null,
+    disclosures: null,
+    statistics: null,
     audit: [],
     idempotency: new Map(),
   };
@@ -900,6 +924,8 @@ export function resetPreviewState(state: PreviewState): void {
   state.weeklyIssues.clear();
   state.openingPackage = null;
   state.openingIssue = null;
+  state.disclosures = null;
+  state.statistics = null;
   state.audit.length = 0;
   state.idempotency.clear();
 }

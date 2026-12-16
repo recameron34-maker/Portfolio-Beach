@@ -3,9 +3,10 @@ import { eq, inArray } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import { CALC_VERSION, D, moic } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
-import { seesAllClients } from '@pb/contracts';
+import { clientReportsOffRecord, seesAllClients } from '@pb/contracts';
 import type {
   ClientList,
+  ClientReports,
   ClientSummary,
   CommitmentList,
   PooledMetrics,
@@ -14,7 +15,8 @@ import type {
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { configInteger } from '../common/definitions.js';
-import { DEFINITIONS } from '../common/tokens.js';
+import type { Logger } from '../common/logging.js';
+import { CLIENT_REPORTS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { loadCommitmentRows } from '../portfolio/commitments.js';
@@ -135,9 +137,14 @@ async function loadLpCommitments(tx: Tx, vehicleId: string): Promise<LpCommitmen
 
 @Injectable()
 export class VehiclesService {
+  /** The places of config/client_reports.json already reported as naming no client on record. */
+  private readonly reported = new Set<string>();
+
   constructor(
     private readonly db: DbService,
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
+    @Inject(CLIENT_REPORTS) private readonly clientReports: ClientReports,
+    @Inject(LOGGER) private readonly logger: Logger,
   ) {}
 
   /**
@@ -265,6 +272,9 @@ export class VehiclesService {
           .from(schema.client)
       ).sort((a, b) => compareText(a.name, b.name) || compareText(a.id, b.id));
       if (clients.length === 0) return { asOf, items: [], calcVersion: CALC_VERSION };
+      // A reader entitled to every client reads them all, so the clients the report specs name
+      // are checked here: the system actor that starts the API reads no client (SEC-5.2).
+      if (seesAllClients(principal.roles)) this.reportSpecsOffRecord(clients.map((c) => c.name));
 
       const l = schema.lpCommitment;
       const lpRows = await tx
@@ -325,5 +335,22 @@ export class VehiclesService {
       });
       return { asOf, items, calcVersion: CALC_VERSION };
     });
+  }
+
+  /**
+   * The clients of config/client_reports.json the record does not hold, said once a process at
+   * error level by their place and never by the name (clientReportsOffRecord): such a key leaves
+   * the client it was meant for on the default files (decision 0031, S25). The API keeps serving.
+   * Over a record with no client at all, nothing is read and nothing is said.
+   */
+  private reportSpecsOffRecord(names: readonly string[]): void {
+    for (const problem of clientReportsOffRecord(this.clientReports, new Set(names))) {
+      if (this.reported.has(problem.path)) continue;
+      this.reported.add(problem.path);
+      this.logger.error(
+        { file: 'client_reports.json', path: problem.path },
+        'a client report spec names a client that is not on record, so the client it was meant for gets the default files',
+      );
+    }
   }
 }

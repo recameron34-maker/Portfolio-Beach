@@ -100,7 +100,7 @@ const CONTRACT: readonly RouteDefinition[] = [...ROUTES, ...SIMULATED_ROUTES];
  * route file may repeat the flag for the reader, and one that contradicts it does not load.
  */
 export function defineSimRoute<B, Q = undefined>(spec: {
-  method: 'GET' | 'POST' | 'PATCH' | 'PUT';
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   path: string;
   what: string;
   body: z.ZodType<B> | null;
@@ -262,6 +262,16 @@ export function canOpen(ctx: SimContext, credential: string, investmentId: strin
     200
   );
 }
+
+/** Whether a wall covers a position of the book: the detail of someone in the recordings answered 404. */
+export const walledPosition = (ctx: SimContext, investmentId: string): boolean =>
+  ctx.recordings.users.some(
+    (u) =>
+      ctx.recordings.status(
+        u.externalId,
+        `/api/v1/investments/${encodeURIComponent(investmentId)}`,
+      ) === 404,
+  );
 
 /** The name shown for a record the caller may not read; the id still travels (apps/api/src/pipeline/rows.ts). */
 export const NOT_VISIBLE = 'Not visible';

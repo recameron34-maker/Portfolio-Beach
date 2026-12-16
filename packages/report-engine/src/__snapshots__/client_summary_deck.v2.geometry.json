@@ -1,0 +1,848 @@
+{
+  "template": "client_summary_deck.v2",
+  "size": {
+    "width": 12192000,
+    "height": 6858000
+  },
+  "font": "Calibri",
+  "slides": [
+    {
+      "name": "Summary",
+      "fixed": [
+        {
+          "id": 2,
+          "name": "slide.1.title",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 457200
+          },
+          "extent": {
+            "width": 10972800,
+            "height": 640080
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 3,
+          "name": "field.2.label",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 2311400,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 4,
+          "name": "field.2.value",
+          "kind": "textBox",
+          "offset": {
+            "x": 2921000,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 5956300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 5,
+          "name": "field.3.label",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 1417320
+          },
+          "extent": {
+            "width": 2311400,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 6,
+          "name": "field.3.value",
+          "kind": "textBox",
+          "offset": {
+            "x": 2921000,
+            "y": 1417320
+          },
+          "extent": {
+            "width": 5956300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 7,
+          "name": "field.4.label",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 1737360
+          },
+          "extent": {
+            "width": 2311400,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 8,
+          "name": "field.4.value",
+          "kind": "textBox",
+          "offset": {
+            "x": 2921000,
+            "y": 1737360
+          },
+          "extent": {
+            "width": 5956300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 9,
+          "name": "field.5.label",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 2057400
+          },
+          "extent": {
+            "width": 2311400,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 10,
+          "name": "field.5.value",
+          "kind": "textBox",
+          "offset": {
+            "x": 2921000,
+            "y": 2057400
+          },
+          "extent": {
+            "width": 5956300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 11,
+          "name": "field.6.label",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 2377440
+          },
+          "extent": {
+            "width": 2311400,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 12,
+          "name": "field.6.value",
+          "kind": "textBox",
+          "offset": {
+            "x": 2921000,
+            "y": 2377440
+          },
+          "extent": {
+            "width": 5956300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 13,
+          "name": "field.7.label",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 2697480
+          },
+          "extent": {
+            "width": 2311400,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 14,
+          "name": "field.7.value",
+          "kind": "textBox",
+          "offset": {
+            "x": 2921000,
+            "y": 2697480
+          },
+          "extent": {
+            "width": 5956300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 15,
+          "name": "field.8.label",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 3017520
+          },
+          "extent": {
+            "width": 2311400,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 16,
+          "name": "field.8.value",
+          "kind": "textBox",
+          "offset": {
+            "x": 2921000,
+            "y": 3017520
+          },
+          "extent": {
+            "width": 5956300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 17,
+          "name": "field.9.label",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 3337560
+          },
+          "extent": {
+            "width": 2311400,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 18,
+          "name": "field.9.value",
+          "kind": "textBox",
+          "offset": {
+            "x": 2921000,
+            "y": 3337560
+          },
+          "extent": {
+            "width": 5956300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 19,
+          "name": "field.11.label",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 3977640
+          },
+          "extent": {
+            "width": 2311400,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 20,
+          "name": "field.11.value",
+          "kind": "textBox",
+          "offset": {
+            "x": 2921000,
+            "y": 3977640
+          },
+          "extent": {
+            "width": 5956300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 21,
+          "name": "field.12.label",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 4297680
+          },
+          "extent": {
+            "width": 2311400,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 22,
+          "name": "field.12.value",
+          "kind": "textBox",
+          "offset": {
+            "x": 2921000,
+            "y": 4297680
+          },
+          "extent": {
+            "width": 5956300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 23,
+          "name": "note.14",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 4937760
+          },
+          "extent": {
+            "width": 10972800,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 24,
+          "name": "note.15",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 5257800
+          },
+          "extent": {
+            "width": 10972800,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        }
+      ],
+      "rows": null
+    },
+    {
+      "name": "End NAV by position",
+      "fixed": [
+        {
+          "id": 2,
+          "name": "slide.2.heading",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 457200
+          },
+          "extent": {
+            "width": 10972800,
+            "height": 640080
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 3,
+          "name": "table.band",
+          "kind": "rectangle",
+          "offset": {
+            "x": 609600,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 10934700,
+            "height": 320040
+          },
+          "fill": "EEF0F3",
+          "anchor": null
+        },
+        {
+          "id": 4,
+          "name": "table.head.1",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 1511300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 5,
+          "name": "table.head.2",
+          "kind": "textBox",
+          "offset": {
+            "x": 2120900,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 2667000,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 6,
+          "name": "table.head.3",
+          "kind": "textBox",
+          "offset": {
+            "x": 4787900,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 2667000,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 7,
+          "name": "table.head.4",
+          "kind": "textBox",
+          "offset": {
+            "x": 7454900,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 1600200,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 8,
+          "name": "table.head.bar",
+          "kind": "textBox",
+          "offset": {
+            "x": 9055100,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 2489200,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        }
+      ],
+      "rows": {
+        "perSlide": 15,
+        "pitch": 320040,
+        "shapes": [
+          {
+            "name": "row.1.1",
+            "kind": "textBox",
+            "offset": {
+              "x": 609600,
+              "y": 1417320
+            },
+            "extent": {
+              "width": 1511300,
+              "height": 320040
+            },
+            "fill": null,
+            "anchor": "middle",
+            "varies": null
+          },
+          {
+            "name": "row.1.2",
+            "kind": "textBox",
+            "offset": {
+              "x": 2120900,
+              "y": 1417320
+            },
+            "extent": {
+              "width": 2667000,
+              "height": 320040
+            },
+            "fill": null,
+            "anchor": "middle",
+            "varies": null
+          },
+          {
+            "name": "row.1.3",
+            "kind": "textBox",
+            "offset": {
+              "x": 4787900,
+              "y": 1417320
+            },
+            "extent": {
+              "width": 2667000,
+              "height": 320040
+            },
+            "fill": null,
+            "anchor": "middle",
+            "varies": null
+          },
+          {
+            "name": "row.1.4",
+            "kind": "textBox",
+            "offset": {
+              "x": 7454900,
+              "y": 1417320
+            },
+            "extent": {
+              "width": 1600200,
+              "height": 320040
+            },
+            "fill": null,
+            "anchor": "middle",
+            "varies": null
+          },
+          {
+            "name": "row.1.track",
+            "kind": "rectangle",
+            "offset": {
+              "x": 9146540,
+              "y": 1497330
+            },
+            "extent": {
+              "width": 2306320,
+              "height": 160020
+            },
+            "fill": "EEF0F3",
+            "anchor": null,
+            "varies": "width"
+          },
+          {
+            "name": "row.1.bar",
+            "kind": "rectangle",
+            "offset": {
+              "x": 9146540,
+              "y": 1497330
+            },
+            "extent": {
+              "width": 2306320,
+              "height": 160020
+            },
+            "fill": "4C72D9",
+            "anchor": null,
+            "varies": "width"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Position status",
+      "fixed": [
+        {
+          "id": 2,
+          "name": "slide.3.heading",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 457200
+          },
+          "extent": {
+            "width": 10972800,
+            "height": 640080
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 3,
+          "name": "table.band",
+          "kind": "rectangle",
+          "offset": {
+            "x": 609600,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 10934700,
+            "height": 320040
+          },
+          "fill": "EEF0F3",
+          "anchor": null
+        },
+        {
+          "id": 4,
+          "name": "table.head.1",
+          "kind": "textBox",
+          "offset": {
+            "x": 609600,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 1511300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 5,
+          "name": "table.head.2",
+          "kind": "textBox",
+          "offset": {
+            "x": 2120900,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 2133600,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 6,
+          "name": "table.head.3",
+          "kind": "textBox",
+          "offset": {
+            "x": 4254500,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 1778000,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 7,
+          "name": "table.head.4",
+          "kind": "textBox",
+          "offset": {
+            "x": 6032500,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 1600200,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 8,
+          "name": "table.head.5",
+          "kind": "textBox",
+          "offset": {
+            "x": 7632700,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 1511300,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 9,
+          "name": "table.head.6",
+          "kind": "textBox",
+          "offset": {
+            "x": 9144000,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 1155700,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        },
+        {
+          "id": 10,
+          "name": "table.head.7",
+          "kind": "textBox",
+          "offset": {
+            "x": 10299700,
+            "y": 1097280
+          },
+          "extent": {
+            "width": 1244600,
+            "height": 320040
+          },
+          "fill": null,
+          "anchor": "middle"
+        }
+      ],
+      "rows": {
+        "perSlide": 15,
+        "pitch": 320040,
+        "shapes": [
+          {
+            "name": "row.1.1",
+            "kind": "textBox",
+            "offset": {
+              "x": 609600,
+              "y": 1417320
+            },
+            "extent": {
+              "width": 1511300,
+              "height": 320040
+            },
+            "fill": null,
+            "anchor": "middle",
+            "varies": null
+          },
+          {
+            "name": "row.1.2",
+            "kind": "textBox",
+            "offset": {
+              "x": 2120900,
+              "y": 1417320
+            },
+            "extent": {
+              "width": 2133600,
+              "height": 320040
+            },
+            "fill": null,
+            "anchor": "middle",
+            "varies": null
+          },
+          {
+            "name": "row.1.3",
+            "kind": "textBox",
+            "offset": {
+              "x": 4254500,
+              "y": 1417320
+            },
+            "extent": {
+              "width": 1778000,
+              "height": 320040
+            },
+            "fill": null,
+            "anchor": "middle",
+            "varies": null
+          },
+          {
+            "name": "row.1.4",
+            "kind": "textBox",
+            "offset": {
+              "x": 6032500,
+              "y": 1417320
+            },
+            "extent": {
+              "width": 1600200,
+              "height": 320040
+            },
+            "fill": null,
+            "anchor": "middle",
+            "varies": null
+          },
+          {
+            "name": "row.1.marker",
+            "kind": "rectangle",
+            "offset": {
+              "x": 7724140,
+              "y": 1531620
+            },
+            "extent": {
+              "width": 91440,
+              "height": 91440
+            },
+            "fill": "2E7D32",
+            "anchor": null,
+            "varies": "fill"
+          },
+          {
+            "name": "row.1.5",
+            "kind": "textBox",
+            "offset": {
+              "x": 7769860,
+              "y": 1417320
+            },
+            "extent": {
+              "width": 1374140,
+              "height": 320040
+            },
+            "fill": null,
+            "anchor": "middle",
+            "varies": null
+          },
+          {
+            "name": "row.1.6",
+            "kind": "textBox",
+            "offset": {
+              "x": 9144000,
+              "y": 1417320
+            },
+            "extent": {
+              "width": 1155700,
+              "height": 320040
+            },
+            "fill": null,
+            "anchor": "middle",
+            "varies": null
+          },
+          {
+            "name": "row.1.box",
+            "kind": "rectangle",
+            "offset": {
+              "x": 10345420,
+              "y": 1457325
+            },
+            "extent": {
+              "width": 1153160,
+              "height": 240030
+            },
+            "fill": "EEF0F3",
+            "anchor": null,
+            "varies": null
+          },
+          {
+            "name": "row.1.7",
+            "kind": "textBox",
+            "offset": {
+              "x": 10345420,
+              "y": 1417320
+            },
+            "extent": {
+              "width": 1153160,
+              "height": 320040
+            },
+            "fill": null,
+            "anchor": "middle",
+            "varies": null
+          }
+        ]
+      }
+    }
+  ]
+}

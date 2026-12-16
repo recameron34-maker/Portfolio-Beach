@@ -3,12 +3,16 @@ import { canonicalJson } from './lock.js';
 import { buildOpenApi } from './openapi.js';
 import {
   contentVersionOf,
+  isPackageRun,
+  reportOverrideSetBody,
+  reportOverrideWithdrawBody,
   reportPackageCommandBody,
   reportPackageContent,
   reportPackageCreateBody,
   reportPackageDetail,
   reportPackageFileQuery,
   reportPackageRun,
+  reportPackageSendBack,
 } from './reporting.js';
 import { REPORTING_ROUTES } from './routes-reporting.js';
 import type { ReportPackageDetail } from './reporting.js';
@@ -43,8 +47,13 @@ const draft: ReportPackageDetail = {
   findings: [],
   tieOutExplanations: {},
   changeLog: [],
+  sendBacks: [],
+  overrides: [],
   files: [],
+  distributions: [],
   fileRefusal: null,
+  reviewCopies: [],
+  plannedFiles: [],
 };
 
 const run = {
@@ -75,6 +84,45 @@ describe('the reporting package detail: its change log', () => {
       expect(reportPackageRun.safeParse({ ...run, [key]: 1.5 }).success, key).toBe(false);
   });
 
+  it('names each override set or withdrawn beside the runs, and lists the overrides with their reasons (decision 0031 D23)', () => {
+    const element = 'realization:INV-0001';
+    const entry = { at: run.at, by: PREPARER, override: 'set', elementId: element, value: 'full' };
+    const override = {
+      elementId: element,
+      value: 'full',
+      reason: 'The sale is signed',
+      setBy: PREPARER,
+      setAt: run.at,
+      withdrawn: { by: PREPARER, at: run.at, reason: 'The sale fell through' },
+    };
+    const parsed = reportPackageDetail.parse({
+      ...draft,
+      changeLog: [run, entry],
+      overrides: [override],
+    });
+    expect(parsed.changeLog.map(isPackageRun)).toEqual([true, false]);
+    expect(parsed.overrides).toEqual([override]);
+    // An element names its kind and a position; the list is always there.
+    for (const elementId of ['INV-0001', 'Realization:INV-0001', 'realization:INV/1'])
+      expect(
+        reportPackageDetail.safeParse({ ...draft, changeLog: [{ ...entry, elementId }] }).success,
+        elementId,
+      ).toBe(false);
+    const { overrides: _overrides, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+    // Setting takes a value of one word and a reason; withdrawing, a reason; nothing else.
+    expect(reportOverrideSetBody.safeParse({ value: 'full', reason: 'Signed' }).success).toBe(true);
+    for (const body of [
+      { value: 'full' },
+      { value: 'Full', reason: 'Signed' },
+      { value: 'full', reason: '  ' },
+      { value: 'full', reason: 'Signed', elementId: element },
+    ])
+      expect(reportOverrideSetBody.safeParse(body).success, JSON.stringify(body)).toBe(false);
+    expect(reportOverrideWithdrawBody.safeParse({ reason: 'Fell through' }).success).toBe(true);
+    expect(reportOverrideWithdrawBody.safeParse({}).success).toBe(false);
+  });
+
   it('is in the OpenAPI document of the read, the start and the command', () => {
     const doc = buildOpenApi('0.1.0');
     const answers = [
@@ -98,12 +146,71 @@ describe('the reporting package detail: its change log', () => {
     for (const [i, operation] of answers.entries()) {
       const status = i === 1 ? '201' : '200';
       const schema = operation?.responses[status]?.content['application/json']?.schema;
-      expect(schema?.required, String(i)).toContain('changeLog');
+      expect(schema?.required, String(i)).toEqual(
+        expect.arrayContaining(['changeLog', 'overrides']),
+      );
       expect(schema?.properties?.changeLog, String(i)).toMatchObject({
         type: 'array',
-        items: { required: ['at', 'by', 'runNo', 'lines', 'findings', 'failed'] },
+        items: {
+          anyOf: [
+            { required: ['at', 'by', 'runNo', 'lines', 'findings', 'failed'] },
+            { required: ['at', 'by', 'override', 'elementId', 'value'] },
+          ],
+        },
       });
     }
+  });
+});
+
+/*
+ * A send back (docs/18 section 5, decision 0031 D18) returns a package to Draft with a reason.
+ * The detail lists each one, so the page shows the reason to everyone who reads the package:
+ * the audit trail is not theirs to read.
+ */
+const APPROVER = { id: '44444444-4444-4444-8444-444444444444', name: 'Ada Two' };
+const sentBack = {
+  at: '2025-08-12T09:30:00.000Z',
+  by: APPROVER,
+  from: 'Approved',
+  reason: 'The cover letter names the wrong quarter',
+};
+
+describe('the reporting package detail: its send backs', () => {
+  it('lists each send back with when, who by name, the state it left and the reason, in order', () => {
+    expect(reportPackageDetail.parse(draft).sendBacks).toEqual([]);
+    const second = { ...sentBack, at: '2025-08-13T09:00:00.000Z', from: 'QAPassed' };
+    expect(
+      reportPackageDetail.parse({ ...draft, sendBacks: [sentBack, second] }).sendBacks,
+    ).toEqual([sentBack, second]);
+    expect(reportPackageSendBack.parse(sentBack)).toEqual(sentBack);
+  });
+
+  it('is always there, never names a person by a bare id, and leaves only QA passed, In review or Approved', () => {
+    const { sendBacks: _sent, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+    expect(reportPackageSendBack.safeParse({ ...sentBack, by: APPROVER.id }).success).toBe(false);
+    for (const from of ['QAPassed', 'InReview', 'Approved'])
+      expect(reportPackageSendBack.safeParse({ ...sentBack, from }).success, from).toBe(true);
+    for (const from of ['Draft', 'Generated', 'QAFailed', 'Released'])
+      expect(reportPackageSendBack.safeParse({ ...sentBack, from }).success, from).toBe(false);
+  });
+
+  it('is a command of the command route, and its send backs are in the OpenAPI document of the read', () => {
+    const doc = buildOpenApi('0.1.0');
+    const commands = doc.paths['/api/v1/report-packages/{id}/commands']?.post as
+      { requestBody?: unknown } | undefined;
+    expect(JSON.stringify(commands?.requestBody)).toContain('"sendBack"');
+    const read = doc.paths['/api/v1/report-packages/{id}']?.get as
+      | {
+          responses: Record<
+            string,
+            { content: Record<string, { schema: { required?: string[] } }> }
+          >;
+        }
+      | undefined;
+    expect(read?.responses['200']?.content['application/json']?.schema.required).toContain(
+      'sendBacks',
+    );
   });
 });
 
@@ -144,6 +251,26 @@ describe('reasons and explanations on a package: measured and kept without the s
     expect(
       reportPackageCommandBody.parse({ command: 'overrideQa', reason: '  agreed with ops  ' }),
     ).toEqual({ command: 'overrideQa', reason: 'agreed with ops' });
+  });
+
+  it('refuses a send back with no reason, or one that is spaces, short or too long, and keeps a real one trimmed', () => {
+    expect(reportPackageCommandBody.safeParse({ command: 'sendBack' }).success).toBe(false);
+    for (const reason of ['     ', ' ok ', 'a'.repeat(501), 'wrong\u0000 quarter'])
+      expect(
+        reportPackageCommandBody.safeParse({ command: 'sendBack', reason }).success,
+        JSON.stringify(reason),
+      ).toBe(false);
+    expect(
+      reportPackageCommandBody.parse({ command: 'sendBack', reason: '  the wrong quarter  ' }),
+    ).toEqual({ command: 'sendBack', reason: 'the wrong quarter' });
+    // The command names no state: a send back always goes to Draft.
+    expect(
+      reportPackageCommandBody.safeParse({
+        command: 'sendBack',
+        reason: 'the wrong quarter',
+        to: 'Generated',
+      }).success,
+    ).toBe(false);
   });
 
   it('refuses an explanation that is spaces, and keeps a real one trimmed', () => {
@@ -247,11 +374,11 @@ describe('the content of a package: read by version', () => {
     ).toBe(false);
   });
 
-  it('content of version 2 keeps its names and its notes, and no other version is read', () => {
+  it('content of version 2 keeps its names and its notes, and no version it does not know is read', () => {
     const content = reportPackageContent.parse(named);
     expect(content).toEqual(named);
     expect(contentVersionOf(content)).toBe(2);
-    expect(reportPackageContent.safeParse({ ...named, contentVersion: 3 }).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 6 }).success).toBe(false);
     expect(reportPackageContent.safeParse({ ...named, contentVersion: 1 }).success).toBe(false);
     const { sponsor: _sponsor, ...unnamed } = named.names.lines['INV-0007'];
     expect(
@@ -260,6 +387,157 @@ describe('the content of a package: read by version', () => {
         names: { ...named.names, lines: { 'INV-0007': unnamed } },
       }).success,
     ).toBe(false);
+  });
+
+  it('content of version 3 carries the version of the library each note was cited at, and version 2 none', () => {
+    const cited = {
+      ...named,
+      contentVersion: 3,
+      notes: [{ code: 'stale_valuation', version: 2, text: 'Carried at the mark of {markDate}.' }],
+    };
+    const content = reportPackageContent.parse(cited);
+    expect(content).toEqual(cited);
+    expect(contentVersionOf(content)).toBe(3);
+    // A note of version 3 names its version; a note of version 2 never does.
+    const unversioned = { ...cited, notes: named.notes };
+    expect(reportPackageContent.safeParse(unversioned).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...named, notes: cited.notes }).success).toBe(false);
+    expect(
+      reportPackageContent.safeParse({
+        ...cited,
+        notes: [{ ...cited.notes[0], version: 0 }],
+      }).success,
+    ).toBe(false);
+    // The version of a note is part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    expect(text({ ...cited, notes: [{ ...cited.notes[0], version: 3 }] })).not.toBe(text(cited));
+    // Version 2 reads back with no version on its notes, so its hash is the one on record.
+    const [note] = reportPackageContent.parse(named).notes ?? [];
+    expect(note).toEqual(named.notes[0]);
+    expect(note !== undefined && 'version' in note).toBe(false);
+  });
+
+  it('content of version 4 records the realization of each line, its value and its source, and no earlier version does', () => {
+    const cited = {
+      ...named,
+      contentVersion: 3,
+      notes: [{ code: 'stale_valuation', version: 1, text: 'Carried at the mark of {markDate}.' }],
+    };
+    const realized = (realization: unknown) => ({
+      ...cited,
+      contentVersion: 4,
+      lines: cited.lines.map((line) => ({ ...line, realization })),
+      files: [],
+    });
+    const override = { value: 'partial', source: 'override' };
+    const content = reportPackageContent.parse(realized(override));
+    expect(content).toEqual(realized(override));
+    expect(contentVersionOf(content)).toBe(4);
+    // None on record is said as such, and is never left out.
+    expect(reportPackageContent.parse(realized(null)).lines[0]?.realization).toBeNull();
+    expect(reportPackageContent.safeParse({ ...cited, contentVersion: 4 }).success).toBe(false);
+    // A value from the closed list, from the record or an override, and nothing else beside them.
+    for (const wrong of [
+      { value: 'most', source: 'record' },
+      { value: 'full', source: 'guess' },
+      { ...override, reason: 'The sponsor said so.' },
+    ])
+      expect(reportPackageContent.safeParse(realized(wrong)).success).toBe(false);
+    // A line of an earlier version never carries one.
+    const early = { ...cited, lines: cited.lines.map((line) => ({ ...line, realization: null })) };
+    expect(reportPackageContent.safeParse(early).success).toBe(false);
+    // The realization is part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    expect(text(realized({ value: 'full', source: 'override' }))).not.toBe(
+      text(realized(override)),
+    );
+  });
+
+  it('content of version 4 records the files the package becomes, by code and version, and no earlier version does', () => {
+    const cited = {
+      ...named,
+      contentVersion: 3,
+      notes: [{ code: 'stale_valuation', version: 1, text: 'Carried at the mark of {markDate}.' }],
+    };
+    const files = [
+      { code: 'client_quarterly_workbook', version: 1 },
+      { code: 'client_summary_deck', version: 2 },
+    ];
+    const generated = (listed: unknown) => ({
+      ...cited,
+      contentVersion: 4,
+      lines: cited.lines.map((line) => ({ ...line, realization: null })),
+      files: listed,
+      template: files[0],
+    });
+    expect(reportPackageContent.parse(generated(files))).toEqual(generated(files));
+    // A package whose spec lists no file for its basis records none, and says so.
+    expect(reportPackageContent.parse(generated([])).files).toEqual([]);
+    const { files: _none, ...unlisted } = generated(files);
+    expect(reportPackageContent.safeParse(unlisted).success).toBe(false);
+    expect(
+      reportPackageContent.safeParse(generated([{ code: 'client_summary_deck' }])).success,
+    ).toBe(false);
+    // An earlier version records none: it becomes the files it became before (S25 decision 6).
+    expect(reportPackageContent.safeParse({ ...cited, files }).success).toBe(false);
+    // The files are part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    expect(text(generated(files.slice(0, 1)))).not.toBe(text(generated(files)));
+  });
+
+  it('content of version 5 records each statistic it cites, and an earlier version none', () => {
+    const statistic = {
+      id: '5a000000-0000-4000-8000-000000000001',
+      name: 'co_investments_completed',
+      value: '12',
+      unit: 'count',
+      asOf: '2025-03-31',
+      expiresAt: '2030-06-30',
+    };
+    const notes = [
+      { code: 'stale_valuation', version: 2, text: 'Carried at the mark of {markDate}.' },
+    ];
+    // Everything version 4 records beside it: each line's realization and the files it becomes.
+    const recorded = {
+      ...named,
+      contentVersion: 5,
+      notes,
+      lines: named.lines.map((line) => ({ ...line, realization: null })),
+      files: [{ code: 'vehicle_quarterly_document', version: 2 }],
+      statistics: [statistic],
+    };
+    const content = reportPackageContent.parse(recorded);
+    expect(content).toEqual(recorded);
+    expect(contentVersionOf(content)).toBe(5);
+    // A package that cites none still says so on version 5.
+    expect(reportPackageContent.parse({ ...recorded, statistics: [] }).statistics).toEqual([]);
+    const { statistics: _statistics, ...unrecorded } = recorded;
+    expect(reportPackageContent.safeParse(unrecorded).success).toBe(false);
+    // Neither version 3 nor version 4 has statistics.
+    expect(
+      reportPackageContent.safeParse({ ...named, contentVersion: 3, notes, statistics: [] })
+        .success,
+    ).toBe(false);
+    expect(reportPackageContent.safeParse({ ...recorded, contentVersion: 4 }).success).toBe(false);
+    // Version 5 records what version 4 does: no line without its realization, and its files.
+    expect(reportPackageContent.safeParse({ ...recorded, lines: named.lines }).success).toBe(false);
+    const { files: _files, ...unlisted } = recorded;
+    expect(reportPackageContent.safeParse(unlisted).success).toBe(false);
+    // Version 5 notes name their library version, as version 3's do.
+    expect(reportPackageContent.safeParse({ ...recorded, notes: named.notes }).success).toBe(false);
+    for (const bad of [
+      { ...statistic, value: 'twelve' },
+      { ...statistic, asOf: 'March 31, 2025' },
+      { ...statistic, id: 'not-an-id' },
+    ])
+      expect(reportPackageContent.safeParse({ ...recorded, statistics: [bad] }).success).toBe(
+        false,
+      );
+    // The statistic is part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    expect(text({ ...recorded, statistics: [{ ...statistic, value: '13' }] })).not.toBe(
+      text(recorded),
+    );
   });
 
   it('the canonical text, which the content hash is taken over, changes when a name or the sentence of a note changes', () => {
@@ -362,6 +640,57 @@ describe('the reporting package detail: its files', () => {
     expect(route?.idempotent).toBeUndefined();
   });
 
+  it('lists each file a package in review will have, named and typed, with no size and no hash: a review copy is never kept', () => {
+    const { bytes: _bytes, sha256: _sha, ...copy } = file;
+    const review = { ...copy, fileName: '2025-q2-gross-v1-review.xlsx' };
+    expect(reportPackageDetail.parse({ ...draft, reviewCopies: [review] }).reviewCopies).toEqual([
+      review,
+    ]);
+    // What only a kept file has is not carried, and nothing a file must say is left out.
+    expect(
+      reportPackageDetail.parse({ ...draft, reviewCopies: [{ ...review, sha256: 'a'.repeat(64) }] })
+        .reviewCopies[0],
+    ).not.toHaveProperty('sha256');
+    const { vehicleRef: _ref, ...unsaid } = review;
+    expect(reportPackageDetail.safeParse({ ...draft, reviewCopies: [unsaid] }).success).toBe(false);
+    const { reviewCopies: _copies, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+  });
+
+  it('names each file a package will become before its approval by its title, format and vehicle, with no name, size or hash (S25 decision 8)', () => {
+    const { bytes: _bytes, sha256: _sha, fileName: _name, mediaType: _type, ...planned } = file;
+    const deck = {
+      ...planned,
+      code: 'client_summary_deck',
+      format: 'pptx',
+      title: 'Quarterly summary',
+    };
+    expect(
+      reportPackageDetail.parse({ ...draft, plannedFiles: [planned, deck] }).plannedFiles,
+    ).toEqual([planned, deck]);
+    // A name comes with a lock and a size with the bytes: neither is known before the approval.
+    expect(
+      reportPackageDetail.parse({ ...draft, plannedFiles: [{ ...planned, fileName: 'a.xlsx' }] })
+        .plannedFiles[0],
+    ).not.toHaveProperty('fileName');
+    const { vehicleRef: _ref, ...unsaid } = planned;
+    expect(reportPackageDetail.safeParse({ ...draft, plannedFiles: [unsaid] }).success).toBe(false);
+    const { plannedFiles: _planned, ...without } = draft;
+    expect(reportPackageDetail.safeParse(without).success).toBe(false);
+  });
+
+  it('the review route is read by the roles of the file route, takes its query and answers the same media types', () => {
+    const kept = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}'));
+    const route = REPORTING_ROUTES.find((r) => r.path.endsWith('/files/{code}/review'));
+    expect(route?.method).toBe('GET');
+    expect(route?.path).toBe('/api/v1/report-packages/{id}/files/{code}/review');
+    expect(route?.roles).toEqual(kept?.roles);
+    expect(route?.query).toBe(reportPackageFileQuery);
+    expect(route?.response).toBe(kept?.response);
+    expect(route?.responseContentType).toEqual([file.mediaType, DOCUMENT, DECK]);
+    expect(route?.idempotent).toBeUndefined();
+  });
+
   it('OpenAPI describes the file as a raw binary body: its media type and a schema with no type', () => {
     const doc = buildOpenApi('test') as unknown as {
       paths: Record<
@@ -379,6 +708,10 @@ describe('the reporting package detail: its files', () => {
     const content =
       doc.paths['/api/v1/report-packages/{id}/files/{code}']?.get?.responses['200']?.content;
     expect(Object.keys(content ?? {})).toEqual([file.mediaType, DOCUMENT, DECK]);
+    // A review copy is the same kind of body as the kept file.
+    expect(
+      doc.paths['/api/v1/report-packages/{id}/files/{code}/review']?.get?.responses['200']?.content,
+    ).toEqual(content);
     // OpenAPI 3.1.1, section 4.4.2: raw binary has no `type`; the media type says what it is.
     for (const type of [file.mediaType, DOCUMENT, DECK]) {
       const schema = content?.[type]?.schema;

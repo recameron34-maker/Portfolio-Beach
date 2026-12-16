@@ -1,0 +1,284 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createHandler } from './routes.mjs';
+import { configuration, sample } from './config.mjs';
+const file = (name) => readFile(new URL(name, import.meta.url), 'utf8');
+const protocol = await file('protocol.txt');
+// The source is the checked-in browser module at the fixed path above.
+// eslint-disable-next-line no-unsanitized/method
+const { readHoldings, query } = await import(
+  'data:text/javascript;base64,' + Buffer.from(protocol).toString('base64')
+);
+const pair = generateKeyPairSync('ed25519');
+const key = pair.privateKey.export({ format: 'jwk' }).d;
+const verifier = pair.publicKey.export({ format: 'jwk' }).x;
+const fixture = JSON.parse(await file('../lab/secret/portal_fixture.json'));
+const files = {
+  protocol,
+  verifier,
+  fixture,
+  series: JSON.parse(await file('../../config/brand.json')).colors.chartSeries[0],
+  styles: (await file('ledger.txt')) + (await file('portal-styles.txt')),
+  comparison: JSON.parse(await file('../../config/brand.json')).colors.chartSeries[1],
+  portals: await file('portals.txt'),
+  finance: await file('finance.txt'),
+  outlook: await file('outlook.txt'),
+  financeStyles: await file('finance-styles.txt'),
+  lake: await file('lake.txt'),
+  stamp: await file('stamp.txt'),
+  close: JSON.parse(await file('close.json')),
+  workflow: await file('workflow.txt'),
+  workspaceScript: await file('workspace.txt'),
+  book: await file('../previews/Finance.html'),
+  onboarding: await file('../previews/Onboarding.html'),
+  client: await file('client.txt'),
+};
+const origin = 'https://cameroncastle.com',
+  pe = '/secret/pe-portal',
+  endpoint = origin + pe + '/rehearsal';
+
+const handle = createHandler(() => new Response('public'), files);
+function get(path, headers = {}, env = {}) {
+  return handle(new Request(origin + path, { headers }), env);
+}
+function post(path, data, headers = {}, type = 'application/x-www-form-urlencoded') {
+  return handle(
+    new Request(origin + path, {
+      method: 'POST',
+      body: data,
+      headers: { origin, 'content-type': type, ...headers },
+    }),
+    {},
+  );
+}
+const login = await post('/secret/unlock', new URLSearchParams({ code: key }).toString());
+const cookie = login.headers.get('set-cookie').split(';')[0];
+const cfg = {
+  ...sample,
+  tenant: 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb',
+  client: 'bbbbbbbb-1111-2222-3333-cccccccccccc',
+  origin: 'https://sample.crm4.dynamics.com',
+};
+test('public routing and locked endpoints', async () => {
+  for (const p of ['/', '/secretary', '/demo/'])
+    assert.equal(await (await get(p)).text(), 'public');
+  for (const p of [
+    '/secret',
+    '/secret/',
+    pe,
+    pe + '/config',
+    pe + '/client.js',
+    '/secret/onboarding',
+    '/secret/close.json',
+    '/secret/workflow.js',
+    '/secret/workspace.js',
+    '/secret/portals.js',
+    '/secret/finance.js',
+    '/secret/outlook.js',
+    '/secret/walkthrough',
+  ]) {
+    const r = await get(p);
+    assert.equal(r.status, 401);
+    assert.match(r.headers.get('cache-control'), /no-store/);
+    assert.doesNotMatch(await r.text(), /Slate Harbor/);
+  }
+  assert.equal(
+    (await handle(new Request('https://alternate.example/secret', { headers: { cookie } }), {}))
+      .status,
+    404,
+  );
+});
+test('unlock, destination, wrong key, origin, expiry, key rotation', async () => {
+  const form = new URLSearchParams({ code: key, next: pe }).toString();
+  assert.equal(
+    (await post('/secret/unlock', form, { origin: 'https://another.example' })).status,
+    403,
+  );
+  assert.equal((await post('/secret/unlock', 'code=wrong')).status, 401);
+  assert.equal(
+    (await post('/secret/unlock', 'code=' + randomBytes(32).toString('base64url'))).status,
+    401,
+  );
+  assert.ok(!cookie.includes(key));
+  assert.equal(
+    (await get('/secret', { cookie: cookie.replace(/=\d+/, '=1000000000000') })).status,
+    401,
+  );
+  assert.equal((await get('/secret', { cookie: cookie.slice(0, -5) + 'badxx' })).status, 401);
+  assert.equal((await post('/secret/unlock', 'z'.repeat(520))).status, 400);
+  const r = await post('/secret/unlock', form);
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.get('location'), pe);
+  assert.match(r.headers.get('set-cookie'), /Secure; HttpOnly; SameSite=Lax/);
+  assert.equal(
+    (
+      await post(
+        '/secret/unlock',
+        new URLSearchParams({ code: key, next: '//outside.example' }).toString(),
+      )
+    ).headers.get('location'),
+    '/secret',
+  );
+  assert.match(
+    (await post('/secret/logout', '', { cookie })).headers.get('set-cookie'),
+    /Max-Age=0/,
+  );
+  assert.equal((await get('/secret', { cookie }, { PE_OWNER_PUBLIC_KEY: 'invalid' })).status, 401);
+});
+test('book links, onboarding, HEAD and company configuration', async () => {
+  assert.match(await (await get('/secret', { cookie })).text(), /href="\/secret\/pe-portal"/);
+  assert.match(
+    await (await get('/secret/onboarding', { cookie })).text(),
+    /Onboarding walkthrough/,
+  );
+  const head = await handle(new Request(origin + pe, { method: 'HEAD', headers: { cookie } }), {});
+  assert.equal(await head.text(), '');
+  assert.equal(head.status, 200);
+  assert.equal((await (await get(pe + '/config', { cookie })).json()).company, null);
+  assert.match(
+    await (await get(pe, { cookie }, { PE_DATAVERSE_CONFIG: 'bad' })).text(),
+    /configuration needs correction/,
+  );
+  const live = await get(pe, { cookie }, { PE_DATAVERSE_CONFIG: JSON.stringify(cfg) });
+  assert.match(live.headers.get('content-security-policy'), /https:\/\/sample.crm4.dynamics.com/);
+  assert.match(await live.text(), /Configured. Sign in/);
+});
+test('mapping rejects untrusted origins, bad IDs and injected identifiers', () => {
+  assert.deepEqual(configuration(JSON.stringify(cfg)), cfg);
+  for (const change of [
+    { tenant: [] },
+    { client: 'common' },
+    { origin: cfg.origin + '@other.example' },
+    { origin: cfg.origin + '/x' },
+    { table: 'holding; SELECT' },
+    { columns: { ...sample.columns, id: 'lab_name' } },
+  ])
+    assert.throws(() => configuration(JSON.stringify({ ...cfg, ...change })));
+  assert.throws(() => query(sample, '2026-02-30'));
+  assert.throws(() => query(sample, "2026-01-01' OR 1=1"));
+});
+test('real HTTP rehearsal negotiates tools, reads the sample and rejects a write', async () => {
+  const methods = [];
+  const fetcher = async (url, options) => {
+    methods.push(JSON.parse(options.body).method);
+    return handle(
+      new Request(url, { ...options, headers: { ...options.headers, cookie, origin } }),
+      {},
+    );
+  };
+  const rows = await readHoldings({ endpoint, mapping: sample, day: fixture.as_of, fetcher });
+  assert.deepEqual(methods, [
+    'initialize',
+    'notifications/initialized',
+    'tools/list',
+    'tools/call',
+  ]);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].fairValue, 9600000);
+  assert.equal(rows[0].currency, 'USD');
+  const bad = await post(
+    pe + '/rehearsal',
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'create_record', arguments: {} },
+    }),
+    { cookie },
+    'application/json',
+  );
+  assert.ok((await bad.json()).error);
+});
+function remote(mode) {
+  const calls = [];
+  const fetcher = async (url, options) => {
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.headers.Authorization, 'Bearer synthetic-token');
+    if (options.method === 'DELETE') {
+      calls.push('delete');
+      return new Response(null, { status: 204 });
+    }
+    const { id, method, params } = JSON.parse(options.body);
+    calls.push(method);
+    if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+    let result;
+    const headers = { 'content-type': 'application/json' };
+    if (method === 'initialize') {
+      result = { protocolVersion: '2025-06-18', capabilities: { tools: {} } };
+      headers['mcp-session-id'] = 'sample';
+    } else if (method === 'tools/list') {
+      assert.equal(options.headers['Mcp-Session-Id'], 'sample');
+      assert.equal(options.headers['MCP-Protocol-Version'], '2025-06-18');
+      const tool = {
+        name: 'read_query',
+        inputSchema: { type: 'object', properties: { sql: { type: 'string' } }, required: ['sql'] },
+      };
+      result = params.cursor
+        ? { tools: mode === 'missing' ? [] : [tool] }
+        : { tools: [], nextCursor: 'second' };
+    } else {
+      assert.equal(params.name, 'read_query');
+      assert.equal(params.arguments.sql, query(sample, fixture.as_of));
+      if (mode === 'denied') return new Response(null, { status: 403 });
+      let rows = fixture.records.map((row) => ({
+        ...row,
+        lab_currency: 'USD',
+        lab_asof: fixture.as_of,
+      }));
+      if (mode === 'duplicate') rows.push(rows[0]);
+      if (mode === 'null') rows[0].lab_fairvalueusd = null;
+      if (mode === 'overflow') rows = Array(101).fill(rows[0]);
+      if (mode === 'wrong-date') rows[0].lab_asof = '2025-09-30';
+      result = { structuredContent: { rows } };
+      if (mode === 'sse')
+        return new Response(
+          'data: ' +
+            JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress' }) +
+            '\r\n\r\ndata: ' +
+            JSON.stringify({ jsonrpc: '2.0', id, result }) +
+            '\r\n\r\n',
+          { headers: { 'content-type': 'text/event-stream' } },
+        );
+    }
+    return Response.json(
+      { jsonrpc: '2.0', id: mode === 'wrong-id' ? 999 : id, result },
+      { headers },
+    );
+  };
+  return {
+    calls,
+    run: () =>
+      readHoldings({
+        endpoint: cfg.origin + '/api/mcp',
+        token: 'synthetic-token',
+        mapping: cfg,
+        day: fixture.as_of,
+        fetcher,
+      }),
+  };
+}
+test('delegated transport handles SSE, sessions, pagination and structured rows', async () => {
+  for (const mode of ['json', 'sse']) {
+    const r = remote(mode);
+    assert.equal((await r.run()).length, 3);
+    assert.equal(r.calls.at(-1), 'delete');
+  }
+});
+test('denial, drift, bad RPC ids and unsafe rows stop the import', async () => {
+  for (const mode of [
+    'denied',
+    'missing',
+    'wrong-id',
+    'duplicate',
+    'null',
+    'overflow',
+    'wrong-date',
+  ]) {
+    const r = remote(mode);
+    await assert.rejects(r.run());
+    assert.equal(r.calls.at(-1), 'delete');
+  }
+});

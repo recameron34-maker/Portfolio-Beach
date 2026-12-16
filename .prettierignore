@@ -17,3 +17,6 @@ apps/site/dist-artifact
 .tools
 # golden snapshots are written by `bicep snapshot` and stay as the tool wrote them
 infra/**/*.snapshot.json
+# the files the Python readers open are written by packages/report-engine/src/python-samples.test.ts
+# and stay as it wrote them (decision 0031, S26)
+apps/worker-py/tests/samples

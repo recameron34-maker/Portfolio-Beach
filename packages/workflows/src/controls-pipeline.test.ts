@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
+import { dealStageMachine } from './machines.js';
 import {
   fitFlagApplies,
   fundFitFlags,
+  isLiveStage,
   DILIGENCE_TASK_TITLE_MAX,
   icConditionTasks,
   opportunityMatches,
@@ -69,6 +71,20 @@ describe('the fund-fit flag (docs/08 section 8, decision 0033)', () => {
     expect(fitFlagApplies('Closing')).toBe(true);
     expect(fitFlagApplies('Closed')).toBe(false);
     expect(fitFlagApplies('Passed')).toBe(false);
+  });
+});
+
+describe('a live deal: the stages the weekly report counts and ages', () => {
+  it('is every stage of the machine but the settled two, in pipeline order', () => {
+    expect(dealStageMachine.states.filter(isLiveStage)).toEqual([
+      'Sourced',
+      'Screening',
+      'Prescreen',
+      'Diligence',
+      'IC',
+      'Approved',
+      'Closing',
+    ]);
   });
 });
 

@@ -111,6 +111,15 @@ export function buildPlan(dataset, { dealTypes }) {
           '/api/v1/walls',
           '/api/v1/data-health',
           '/api/v1/data-dictionary',
+          // The disclosure library (decision 0031 D25): recorded for every user, so the session's
+          // library starts from the reference wording the database seeds; the shim answers the
+          // reads and the writes from then on (src/preview/routes/disclosures.ts).
+          '/api/v1/disclosures',
+          // The approved statistics register (decision 0031 D26): recorded for every user, so
+          // the session's register starts from the statistic the seed approves (a 404 for
+          // whoever may not read it); the shim answers from then on
+          // (src/preview/routes/statistics.ts).
+          '/api/v1/approved-statistics',
         ],
       },
       {

@@ -1,0 +1,1205 @@
+import { teamPortals } from '/secret/portals.js';
+import {
+  openDesk,
+  roles,
+  commands,
+  reasons,
+  money,
+  exact,
+  dayLabel,
+  totals,
+  csv,
+} from '/secret/workflow.js';
+
+const $ = (q) => document.querySelector(q);
+const all = (q) => document.querySelectorAll(q);
+const main = $('main');
+function el(tag, attrs = {}, ...children) {
+  const n = document.createElement(tag);
+  for (const [key, v] of Object.entries(attrs)) {
+    if (key.startsWith('on')) n.addEventListener(key.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(key, v);
+  }
+  for (const item of children.flat(Infinity)) if (item != null && item !== false) n.append(item);
+  return n;
+}
+const div = (cls, ...items) => el('div', { class: cls }, ...items);
+const a = (href, label) => el('a', { href }, label);
+const link = (key, label) => a('/secret#' + key, label);
+const button = (label, onclick, cls = 'quiet', attrs = {}) =>
+  el('button', { type: 'button', class: cls, onclick, ...attrs }, label);
+const status = (text, tone = '') => el('span', { class: 'status ' + tone }, text);
+const row = (...items) => div('row', ...items);
+const actions = (...items) => div('actions', ...items);
+const hint = (...items) => el('p', { class: 'intro' }, ...items);
+const small = (text) => el('small', {}, text);
+const h2 = (title) => el('h2', {}, title);
+const section = (title, ...items) =>
+  el('section', {}, typeof title === 'string' ? h2(title) : title, ...items);
+const trail = (...items) => div('trail', ...items);
+const pair = (label, detail) => el('div', {}, el('dt', {}, label), el('dd', {}, detail));
+const info = (...pairs) =>
+  el(
+    'dl',
+    { class: 'info' },
+    pairs.map(([key, val]) => pair(key, val)),
+  );
+const field = (name, input) => div('field', el('label', { for: input.id }, name), input);
+const choice = (id, label, items, value) =>
+  el(
+    'select',
+    { id, 'aria-label': label },
+    items.map(([v, name]) => el('option', { value: v, selected: v === value }, name)),
+  );
+const asPct = (n) => (100 * n).toFixed(1) + '%';
+const stamp = (event) =>
+  new Date(event.at).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+function figures(items) {
+  return el(
+    'dl',
+    { class: 'figures', style: '--count:' + items.length },
+    items.map(([label, note, hint, title], i) =>
+      el(
+        'div',
+        { title: title ?? hint, style: '--delay:' + i * 30 + 'ms' },
+        el('dt', {}, label),
+        el('dd', {}, note),
+        el('dd', { class: 'hint' }, hint),
+      ),
+    ),
+  );
+}
+function grid(cols, rows, numeric = [], footer, cls = '') {
+  const line = (cells, tag = 'td') =>
+    el(
+      'tr',
+      {},
+      cells.map((cell, i) =>
+        el(
+          tag,
+          { class: numeric.includes(i) ? 'num' : null, scope: tag === 'th' ? 'col' : null },
+          cell,
+        ),
+      ),
+    );
+  return div(
+    'scroll',
+    el(
+      'table',
+      { class: cls },
+      el('thead', {}, line(cols, 'th')),
+      el(
+        'tbody',
+        {},
+        rows.map((r) => line(r)),
+      ),
+      footer && el('tfoot', {}, line(footer)),
+    ),
+  );
+}
+function fit(box) {
+  if (box.classList.contains('tabs')) {
+    box.classList.toggle('left', box.scrollLeft > 1);
+    box.classList.toggle('right', box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+    return;
+  }
+  const wide = box.scrollWidth > box.clientWidth + 1;
+  box.classList.toggle('overflow', wide);
+  box.classList.toggle('more', wide && box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+  if (wide) box.tabIndex = 0;
+  else box.removeAttribute('tabindex');
+}
+const observer = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target)));
+function fitTables() {
+  observer.disconnect();
+  for (const box of all('.scroll,.tabs')) {
+    observer.observe(box);
+    box.onscroll = () => fit(box);
+    fit(box);
+  }
+}
+function drawer(open) {
+  document.body.classList.toggle('open', open);
+  $('#menu').setAttribute('aria-expanded', open);
+  $('.shade').hidden = !open;
+  $('.app').inert = open;
+  if (open) ($('.rail a[aria-current]') ?? $('.rail a')).focus();
+  else $('#menu').focus({ preventScroll: true });
+}
+$('#menu').onclick = () => drawer(true);
+$('.shade').onclick = () => drawer(false);
+$('.rail').onclick = (e) => {
+  if (e.target.closest('a') && !$('.shade').hidden) drawer(false);
+};
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('.shade').hidden) drawer(false);
+});
+matchMedia('(max-width:759px)').addEventListener('change', () => {
+  if (!$('.shade').hidden) drawer(false);
+});
+$('.skip').onclick = (e) => {
+  e.preventDefault();
+  main.focus();
+};
+const connector = location.pathname === '/secret/pe-portal';
+let portals,
+  finance,
+  desk,
+  book,
+  day,
+  refreshStage,
+  notice = '',
+  group = 'asset_class',
+  showTable = false;
+let query = '',
+  filter = '',
+  vehicle = '';
+function identity() {
+  const [name] = roles[desk.role];
+  all('.username').forEach((n) => (n.textContent = name));
+  $('.avatar').textContent = name
+    .split(' ')
+    .map((part) => part[0])
+    .join('');
+  for (const menu of all('.role')) {
+    menu.hidden = false;
+    menu.replaceChildren(
+      ...Object.entries(roles).map(([key, [who, title]]) =>
+        el(
+          'optgroup',
+          { label: who },
+          el('option', { value: key, selected: key === desk.role }, title),
+        ),
+      ),
+    );
+    menu.onchange = () => switchRole(menu.value);
+  }
+}
+function switchRole(key) {
+  desk.switchRole(key);
+  identity();
+  if (connector) refreshStage?.();
+  else render();
+}
+function as(role, body) {
+  return desk.role === role
+    ? body
+    : actions(
+        button('Switch to ' + roles[role][1], () => switchRole(role)),
+        small(roles[role][0] + ' handles this step.'),
+      );
+}
+function highlight(key) {
+  for (const n of all('[data-route]')) {
+    if (n.dataset.route === key) n.setAttribute('aria-current', 'page');
+    else n.removeAttribute('aria-current');
+  }
+}
+function problem(e) {
+  const out = $('#problem');
+  if (out) {
+    out.textContent = e.message;
+    out.focus();
+  } else
+    main.replaceChildren(
+      el('p', { role: 'alert' }, e.message),
+      actions(a('/secret', 'Reopen the Lab')),
+    );
+}
+function change(action, key, fields = {}, next) {
+  try {
+    desk.apply(action, key, fields);
+    notice = commands[action][1] + '.';
+    if (next && location.hash !== '#' + next) location.hash = next;
+    else render();
+  } catch (e) {
+    problem(e);
+  }
+}
+function heading(title, meta, extra) {
+  document.title = title + ' | Portfolio Beach';
+  return [
+    row(el('h1', {}, title), extra),
+    meta && hint(meta),
+    el('p', { role: 'alert', id: 'problem', class: 'notice', tabindex: -1 }),
+    el('p', { role: 'status', class: 'notice' }, notice),
+  ];
+}
+function reasonForm(name, action, key) {
+  const select = choice(
+    'reason-' + action + key,
+    'Reason for ' + name.toLowerCase(),
+    reasons.map((r) => [r, r]),
+    reasons[0],
+  );
+  return el(
+    'details',
+    {},
+    el('summary', {}, name),
+    actions(
+      select,
+      button(name, () => change(action, key, { reason: select.value })),
+    ),
+  );
+}
+const sourceName = (p) => (p.asset_class === 'pe' ? 'Dataverse sample · ' + p.id : p.source);
+const getTeam = (key) => book.teams.find((t) => t.key === key);
+const getCheck = (id) => book.checks.find((c) => c.id === id);
+const owner = (p) => getTeam(p.asset_class);
+const included = (t) => book.contributed(t).length > 0;
+const locked = () => book.report?.state === 'Released';
+const teamLink = (t) => link('team-' + t.key, t.team);
+const holdingLink = (p) => link('holding-' + p.id, p.name);
+const version = (t) =>
+  book.approved(t) ? 'Version ' + book.approved(t).version : included(t) ? 'Close pack' : '-';
+function teamState(t) {
+  if (book.pending(t)) return status('In review', 'watch');
+  if (t.batches.at(-1)?.state === 'Returned') return status('Returned', 'watch');
+  if (!included(t)) return status('Awaiting data', 'watch');
+  if (!book.controlOK(t)) return status('Variance', 'bad');
+  return status(book.approved(t) ? 'Approved' : 'Reconciled', 'good');
+}
+function summary(rows = book.positions()) {
+  const [count, cost, value] = totals(rows),
+    open = book.blockers().length;
+  return figures([
+    ['Positions', count, 'In the book'],
+    ['Cost', money(cost), 'Invested capital', exact(cost)],
+    ['Fair value', money(value), 'Approved marks', exact(value)],
+    ['Unrealized change', money(value - cost), 'Fair value less cost', exact(value - cost)],
+    [
+      'Teams reporting',
+      book.teams.filter(included).length + ' of ' + book.teams.length,
+      'Included in totals',
+    ],
+    [open ? status('Open items', 'watch') : 'Open items', open, 'Before release'],
+  ]);
+}
+function teamGrid() {
+  const rows = book.teams.map((t) => {
+    const [count, cost, value] = totals(book.contributed(t));
+    return [
+      teamLink(t),
+      t.label,
+      count || '-',
+      money(count ? cost : null),
+      money(count ? value : null),
+      version(t),
+      teamState(t),
+    ];
+  });
+  const [count, cost, value] = book.totals();
+  return grid(
+    ['Team portal', 'Asset class', 'Positions', 'Cost', 'Fair value', 'Source', 'State'],
+    rows,
+    [2, 3, 4],
+    ['Total', '', count, money(cost), money(value), '', ''],
+  );
+}
+function attention() {
+  const open = book.blockers();
+  return section(
+    row(
+      h2('Needs attention'),
+      open.length ? status(open.length + ' open', 'watch') : status('Clear', 'good'),
+    ),
+    open.length
+      ? grid(
+          ['Review', 'Next step'],
+          open.map((b) => [link(b.target, b.label), b.detail]),
+          [],
+          null,
+          'short',
+        )
+      : hint(
+          locked()
+            ? 'The report is released.'
+            : 'All six schedules match and all findings are confirmed.',
+        ),
+    div('foot', link('reporting', locked() ? 'Open released report' : 'Review quarter end')),
+  );
+}
+function breakdown() {
+  const positions = book.positions(),
+    total = book.totals()[2];
+  const groups = Object.entries(Object.groupBy(positions, (p) => p[group]))
+    .map(([key, rows]) => {
+      const [n, cost, value] = totals(rows);
+      const byClass = group === 'asset_class';
+      const label = byClass ? getTeam(key).label : key;
+      const to = link(
+        'positions?' + (byClass ? 'team' : 'vehicle') + '=' + encodeURIComponent(key),
+        label,
+      );
+      return { to, n, cost, value };
+    })
+    .sort((a, b) => b.value - a.value);
+  const max = Math.max(...groups.map((g) => g.value));
+  const scale = Math.max(4000000, Math.ceil(max / 4000000) * 4000000);
+  const chart = div(
+    'bars',
+    groups.map(({ to, value }) =>
+      div(
+        'barline',
+        to,
+        div('measure', el('i', { style: 'width:' + (value / scale) * 100 + '%' })),
+        el('span', { class: 'num', title: total ? asPct(value / total) : '-' }, money(value)),
+      ),
+    ),
+    div(
+      'axis',
+      '$0',
+      ...[1, 2, 3, 4].map((n) =>
+        el('span', { class: n === 4 ? '' : 'wide' }, '$' + (n * scale) / 4000000 + 'M'),
+      ),
+    ),
+  );
+  const toggle = (key, label) =>
+    button(
+      label,
+      () => {
+        group = key;
+        redraw();
+      },
+      'quiet compact',
+      { 'aria-pressed': String(group === key) },
+    );
+  function redraw() {
+    const next = breakdown();
+    box.replaceWith(next);
+    fitTables();
+    next.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+  }
+  const box = section(
+    row(
+      h2('Fair value'),
+      div('switch', toggle('asset_class', 'Asset class'), toggle('vehicle', 'Vehicle')),
+    ),
+    showTable
+      ? grid(
+          [group === 'vehicle' ? 'Vehicle' : 'Asset class', 'Positions', 'Fair value', 'Weight'],
+          groups.map((g) => [g.to, g.n, money(g.value), total ? asPct(g.value / total) : '-']),
+          [1, 2, 3],
+          null,
+          'short',
+        )
+      : chart,
+    div(
+      'foot',
+      button(
+        showTable ? 'Show chart' : 'Show table',
+        () => {
+          showTable = !showTable;
+          redraw();
+        },
+        'link',
+      ),
+    ),
+  );
+  return box;
+}
+function home() {
+  const risks = book.checks.filter((c) => c.state === 'Confirmed');
+  return [
+    ...heading(
+      'CFO book',
+      'As of ' + day + '. Figures cover the positions contributed by each team, in USD.',
+      actions(finance.headline(), link('reporting', 'Quarter-end report')),
+    ),
+    finance.tabs('home'),
+    summary(),
+    div('split', breakdown(), attention()),
+    section(row(h2('Team contributions'), link('teams', 'Open team portals')), teamGrid()),
+    finance.summary(),
+    portals.companyReviews(),
+    risks.length > 0 &&
+      section(row(h2('Confirmed findings'), link('checks', 'Open surveillance')), caseGrid(risks)),
+  ];
+}
+function teams() {
+  const [count, , current] = book.totals();
+  const plan = book.teams.reduce((sum, t) => sum + t.control[2], 0);
+  const schedules = book.teams.map((t) => {
+    const rows = book.contributed(t),
+      amount = totals(rows)[2];
+    const pending = book.pending(t);
+    const cases = book.checks.filter(
+      (c) => rows.some((p) => p.id === c.id) && c.state !== 'Confirmed',
+    );
+    const next = pending
+      ? link('reviews', 'Sponsor decision')
+      : !included(t)
+        ? a('/secret/pe-portal', 'Read PE holdings')
+        : !book.controlOK(t)
+          ? link('team-' + t.key + '/handoff', 'Resolve variance')
+          : cases.length
+            ? link('check-' + cases[0].id, cases[0].title)
+            : status('Complete', 'good');
+    return [
+      el('div', {}, teamLink(t), small(t.label)),
+      next,
+      exact(t.control[2]),
+      exact(rows.length ? amount : null),
+      exact(amount - t.control[2]),
+      pending ? exact(totals(pending.rows)[2]) : '-',
+    ];
+  });
+  return [
+    ...heading(
+      'Team portals',
+      'Track each team’s contribution against the controller schedule for ' + day + '.',
+      link('reviews', 'Review submissions'),
+    ),
+    figures([
+      ['Positions expected', desk.fixture.positions.length, 'Controller schedule'],
+      ['Positions received', count, 'In the book'],
+      ['Fair value expected', money(plan), 'Controller schedule'],
+      ['Fair value received', money(current), 'In the book'],
+      ['Difference', money(current - plan), 'Book less schedule', exact(current - plan)],
+    ]),
+    section(
+      'Team reconciliation',
+      hint(
+        'The difference includes missing schedules. Staged values replace a team’s contribution only after a sponsor approves them.',
+      ),
+      grid(
+        ['Team portal', 'Next step', 'Expected', 'In the book', 'Difference', 'Staged'],
+        schedules,
+        [2, 3, 4, 5],
+        ['Total', '', exact(plan), exact(current), exact(current - plan), ''],
+      ),
+    ),
+    portals.directory(),
+    section(
+      'Onboarding',
+      hint(
+        'Five teams start with a reconciled close pack. The private equity team uses a Dataverse sample. Open a team to trace the source or submit a new schedule.',
+      ),
+      actions(
+        link('team-pe', 'Open private equity'),
+        a('/secret/onboarding', 'Onboarding walkthrough'),
+      ),
+    ),
+  ];
+}
+
+function holdings(rows, detail = false) {
+  const [count, cost, value] = totals(rows);
+  const fmt = detail ? exact : money;
+  return count
+    ? grid(
+        [
+          'Holding',
+          'Cost',
+          'Fair value',
+          'Change',
+          'Vehicle',
+          detail ? 'Valuation source' : 'Team portal',
+        ],
+        rows.map((p) => [
+          el('div', {}, holdingLink(p), small(p.id)),
+          fmt(p.cost),
+          fmt(p.fair_value),
+          fmt(p.fair_value - p.cost),
+          p.vehicle,
+          detail ? sourceName(p) : teamLink(owner(p)),
+        ]),
+        [1, 2, 3],
+        ['Total', fmt(cost), fmt(value), fmt(value - cost), '', ''],
+      )
+    : hint('No positions match these filters.');
+}
+function positions(params) {
+  const source = book.positions(),
+    result = div('foot'),
+    counter = div('hint');
+  filter = params.get('team') ?? '';
+  vehicle = params.get('vehicle') ?? '';
+  query = params.get('q') ?? '';
+  const search = el('input', {
+    type: 'search',
+    'aria-label': 'Find a position',
+    placeholder: 'Find holding or ID',
+    value: query,
+  });
+  const classes = choice(
+    'classes',
+    'Asset class',
+    [['', 'All asset classes'], ...book.teams.map((t) => [t.key, t.label])],
+    filter,
+  );
+  const vehicles = choice(
+    'vehicles',
+    'Vehicle',
+    [
+      ['', 'All vehicles'],
+      ...Array.from(new Set(source.map((p) => p.vehicle)))
+        .sort()
+        .map((v) => [v, v]),
+    ],
+    vehicle,
+  );
+  function update() {
+    const filters = new URLSearchParams();
+    if (search.value) filters.set('q', search.value);
+    if (classes.value) filters.set('team', classes.value);
+    if (vehicles.value) filters.set('vehicle', vehicles.value);
+    history.replaceState(null, '', '#positions' + (filters.size ? '?' + filters : ''));
+    const rows = source.filter(
+      (p) =>
+        (!classes.value || p.asset_class === classes.value) &&
+        (!vehicles.value || p.vehicle === vehicles.value) &&
+        (p.name + ' ' + p.id).toLowerCase().includes(search.value.trim().toLowerCase()),
+    );
+    result.replaceChildren(holdings(rows));
+    counter.textContent = rows.length + ' of ' + source.length + ' positions';
+    fitTables();
+  }
+  search.oninput = classes.onchange = vehicles.onchange = update;
+  const reset = button(
+    'Clear',
+    () => {
+      search.value = classes.value = vehicles.value = '';
+      update();
+      search.focus();
+    },
+    'link',
+  );
+  update();
+  return [
+    ...heading(
+      'Positions',
+      'As of ' + day + '. Open a holding to trace its value to the original schedule.',
+    ),
+    actions(search, classes, vehicles, reset, counter),
+    result,
+  ];
+}
+function holding(p) {
+  const team = owner(p),
+    batch = book.approved(team),
+    check = getCheck(p.id);
+  const source = batch
+    ? team.key === 'pe'
+      ? 'Dataverse sample'
+      : 'Team submission'
+    : 'September close pack';
+  return [
+    trail(link('positions', 'Positions'), ' / ', p.vehicle),
+    ...heading(p.name, p.id + ' · ' + team.label + ' · ' + day, teamState(team)),
+    figures([
+      ['Cost', money(p.cost), 'Invested capital', exact(p.cost)],
+      ['Fair value', money(p.fair_value), 'Current mark', exact(p.fair_value)],
+      ['Unrealized change', money(p.fair_value - p.cost), 'Fair value less cost'],
+      [
+        'Share of book',
+        book.totals()[2] ? asPct(p.fair_value / book.totals()[2]) : '-',
+        'By fair value',
+      ],
+    ]),
+    section(
+      'Valuation history',
+      grid(
+        ['Source', 'Version', 'Cost', 'Fair value', 'State'],
+        [
+          ...(team.key === 'pe'
+            ? []
+            : [
+                [
+                  'Close pack',
+                  'Baseline',
+                  exact(p.cost),
+                  exact(team.roster.find((r) => r.id === p.id).fair_value),
+                  'Reconciled',
+                ],
+              ]),
+          ...team.batches.map((b) => [
+            team.key === 'pe' ? 'Dataverse sample' : team.team,
+            b.version,
+            exact(p.cost),
+            exact(b.rows.find((r) => r.id === p.id).fair_value),
+            b.state,
+          ]),
+        ],
+        [1, 2, 3],
+      ),
+    ),
+    section(
+      'Source record',
+      info(
+        ['Team portal', teamLink(team)],
+        ['Schedule', source],
+        ['Record', sourceName(p)],
+        ['Approved fair value', exact(p.fair_value)],
+        [
+          'Decision',
+          batch
+            ? roles[batch.decision.role][0] + ' · ' + stamp(batch.decision)
+            : 'Reconciled close pack',
+        ],
+        ...(check
+          ? [['Surveillance', link('check-' + check.id, check.title + ' · ' + check.state)]]
+          : []),
+      ),
+    ),
+  ];
+}
+function reconcile(t, rows) {
+  const actual = totals(rows);
+  const cols = ['Positions', 'Cost', 'Fair value'];
+  return grid(
+    ['Measure', 'Schedule', 'Submitted', 'Difference'],
+    cols.map((label, i) => {
+      const fmt = i ? exact : String;
+      return [
+        label,
+        fmt(t.control[i]),
+        rows.length ? fmt(actual[i]) : '-',
+        rows.length ? fmt(actual[i] - t.control[i]) : '-',
+      ];
+    }),
+    [1, 2, 3],
+  );
+}
+function intake(t) {
+  if (locked())
+    return section(
+      'Submission',
+      hint('The quarter is locked. Open Reporting for the released book.'),
+    );
+  if (book.pending(t))
+    return section(
+      'Submission',
+      hint('The submission is awaiting a sponsor decision.'),
+      actions(link('reviews', 'Review submission')),
+    );
+  const last = t.batches.at(-1);
+  const feedback =
+    last?.state === 'Returned' ? hint('Returned by Finance · ' + last.decision.reason) : null;
+  if (t.key === 'pe')
+    return section(
+      'Dataverse holdings',
+      feedback,
+      hint(
+        included(t)
+          ? 'The approved sample is included in the CFO book.'
+          : 'Read and stage the full September sample for sponsor review. Company reads remain separate.',
+      ),
+      actions(
+        a('/secret/pe-portal', 'PE data connection'),
+        a('/secret/pe-portal#setup', 'Microsoft setup'),
+      ),
+    );
+  const inputs = t.roster.map((p, i) =>
+    el('input', {
+      type: 'number',
+      id: 'value-' + p.id,
+      min: 0,
+      max: 999999999999,
+      step: 1,
+      required: true,
+      value: last?.rows[i].fair_value ?? p.fair_value,
+      'aria-label': 'Fair value for ' + p.name,
+    }),
+  );
+  const amount = () => inputs.map((x) => x.valueAsNumber);
+  const variance = el('span', { role: 'status' });
+  const update = () => {
+    const delta = amount().reduce((a, b) => a + b, 0) - t.control[2];
+    variance.textContent = Number.isFinite(delta)
+      ? 'Difference from schedule · ' + exact(delta)
+      : 'Enter each value.';
+  };
+  inputs.forEach((input) => (input.oninput = update));
+  update();
+  const reset = button('Use schedule', () => {
+    inputs.forEach((input, i) => (input.value = t.roster[i].fair_value));
+    update();
+  });
+  const form = el(
+    'form',
+    {
+      onsubmit: (e) => {
+        e.preventDefault();
+        change('stage', t.key, { values: amount() }, 'reviews');
+      },
+    },
+    grid(
+      ['Holding', 'Schedule', 'Fair value in USD'],
+      t.roster.map((p, i) => [p.name, exact(p.fair_value), inputs[i]]),
+      [1, 2],
+    ),
+    actions(el('button', {}, 'Stage for review'), reset, variance),
+  );
+  return section(
+    'Submit a valuation',
+    feedback,
+    hint(
+      'Enter a whole USD value for each holding. A difference from the controller schedule blocks report release.',
+    ),
+    as('team', form),
+  );
+}
+function pastBatches(teams) {
+  const rows = teams
+    .flatMap((t) => t.batches.map((b) => ({ t, b })))
+    .sort((x, y) => book.events.indexOf(y.b.submitted) - book.events.indexOf(x.b.submitted));
+  return rows.length
+    ? grid(
+        ['Team', 'Version', 'Submitted', 'Fair value', 'State', 'Reason'],
+        rows.map(({ t, b }) => [
+          teamLink(t),
+          b.version,
+          stamp(b.submitted),
+          exact(totals(b.rows)[2]),
+          b.state,
+          b.decision?.reason ?? '-',
+        ]),
+        [1, 3],
+      )
+    : hint('No submissions yet.');
+}
+function reviews() {
+  const pending = book.teams.filter((t) => book.pending(t));
+  return [
+    ...heading(
+      'Submissions',
+      'Only approved positions enter the CFO book. A new version replaces the team’s full contribution.',
+    ),
+    ...pending.map((t) => {
+      const batch = book.pending(t),
+        current = book.contributed(t);
+      const [beforeCount, beforeCost, beforeValue] = book.totals();
+      const [afterCount, afterCost, afterValue] = book.preview(t);
+      const variance = totals(batch.rows)[2] - t.control[2];
+      return section(
+        row(teamLink(t), status('In review', 'watch')),
+        hint(
+          'Version ' +
+            batch.version +
+            ' · ' +
+            roles[batch.submitted.role][0] +
+            ' · ' +
+            stamp(batch.submitted),
+        ),
+        grid(
+          ['Holding', 'Cost', 'In the book', 'Proposed fair value', 'Source'],
+          batch.rows.map((p) => [
+            p.name,
+            exact(p.cost),
+            exact(current.find((v) => v.id === p.id)?.fair_value),
+            exact(p.fair_value),
+            sourceName(p),
+          ]),
+          [1, 2, 3],
+        ),
+        reconcile(t, batch.rows),
+        section(
+          'Effect on the CFO book',
+          hint('Projected totals include only this submission and the current book.'),
+          grid(
+            ['Measure', 'Current book', 'After approval', 'Change'],
+            [
+              ['Positions', beforeCount, afterCount, afterCount - beforeCount],
+              ['Cost', exact(beforeCost), exact(afterCost), exact(afterCost - beforeCost)],
+              [
+                'Fair value',
+                exact(beforeValue),
+                exact(afterValue),
+                exact(afterValue - beforeValue),
+              ],
+            ],
+            [1, 2, 3],
+          ),
+          variance !== 0 &&
+            div(
+              'foot',
+              status('Variance', 'bad'),
+              ' Approval will block release until the team reconciles ' + exact(variance) + '.',
+            ),
+        ),
+        as(
+          'sponsor',
+          div(
+            '',
+            actions(button('Approve submission', () => change('approve', t.key, {}, 'home'), '')),
+            reasonForm('Return submission', 'return', t.key),
+          ),
+        ),
+      );
+    }),
+    !pending.length &&
+      section(
+        'Sponsor review',
+        hint('No submissions are waiting for a decision.'),
+        actions(
+          link('teams', 'Open team portals'),
+          !included(getTeam('pe')) && a('/secret/pe-portal', 'Read PE holdings'),
+        ),
+      ),
+    section('Submission history', pastBatches(book.teams)),
+  ];
+}
+const checkState = (c) =>
+  status(c.state, c.state === 'Confirmed' ? 'good' : c.state === 'Query open' ? 'bad' : 'watch');
+function caseGrid(cases) {
+  return grid(
+    ['Check', 'Position', 'Finding', 'Review'],
+    cases.map((c) => [
+      link('check-' + c.id, c.title),
+      holdingLink(book.positions().find((p) => p.id === c.id)),
+      c.finding,
+      checkState(c),
+    ]),
+  );
+}
+function checks() {
+  return [
+    ...heading(
+      'Surveillance',
+      'Review each finding against its source before the report goes to Finance. Confirming the calculation keeps the risk visible.',
+    ),
+    section('September findings', caseGrid(book.checks)),
+    actions(link('reporting', 'Quarter-end report')),
+  ];
+}
+function checkDetail(c) {
+  const p = book.positions().find((p) => p.id === c.id);
+  return [
+    trail(link('checks', 'Surveillance'), ' / ', teamLink(owner(p))),
+    ...heading(c.title, p.name + ' · ' + day, checkState(c)),
+    ...checkSections(c, true),
+  ];
+}
+function checkSections(c, standalone = false) {
+  const p = book.positions().find((row) => row.id === c.id);
+  const answer = el('input', { type: 'number', id: 'answer', required: true, step: 'any' });
+  const form = el(
+    'form',
+    {
+      onsubmit: (e) => {
+        e.preventDefault();
+        change('confirm', c.id, { answer: answer.valueAsNumber }, 'checks');
+      },
+    },
+    field(c.question, answer),
+    actions(el('button', {}, 'Confirm finding')),
+  );
+  const numeric = c.columns.flatMap((_, i) => (typeof c.rows[0][i] === 'number' ? [i] : []));
+  return [
+    section(standalone ? 'Review rule' : row(h2(c.title), checkState(c)), hint(c.rule)),
+    section(
+      'Evidence',
+      hint(c.source),
+      grid(
+        c.columns,
+        c.rows.map((r) =>
+          r.map((v) =>
+            typeof v === 'number' ? v.toLocaleString('en-US') : /^\d{4}-/.test(v) ? dayLabel(v) : v,
+          ),
+        ),
+        numeric,
+      ),
+    ),
+    section(
+      c.finding,
+      c.state === 'Confirmed'
+        ? info(
+            [c.question, answerText(c)],
+            ['Calculation', c.detail],
+            ['Confirmed by', roles[c.decision.role][0]],
+          )
+        : div(
+            '',
+            c.decision && hint('Evidence requested · ' + c.decision.reason),
+            as(
+              'team',
+              div(
+                '',
+                form,
+                el('details', {}, el('summary', {}, 'Calculation guide'), hint(c.detail)),
+                reasonForm('Request evidence', 'query', c.id),
+              ),
+            ),
+          ),
+      actions(link('holding-' + p.id, 'Open holding'), link('checks', 'All findings')),
+    ),
+  ];
+}
+const answerText = (c) => (c.unit.trim() === 'USD' ? exact(Number(c.value)) : c.value + c.unit);
+
+function download() {
+  const url = URL.createObjectURL(new Blob([csv(book)], { type: 'text/csv;charset=utf-8' }));
+  const node = el('a', {
+    download: 'Portfolio-Beach-sample-' + book.period + '-v' + book.report.version + '.csv',
+    href: url,
+  });
+  node.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+function reporting() {
+  const open = book.blockers(),
+    report = book.report;
+  let controls;
+  if (locked()) {
+    controls = section(
+      'Released book',
+      hint(
+        'Finance approved version ' +
+          report.version +
+          ' for ' +
+          day +
+          '. Positions are locked in this rehearsal.',
+      ),
+      actions(
+        button('Download positions CSV', download, ''),
+        button('Print report', () => window.print()),
+      ),
+    );
+  } else if (report?.state === 'Submitted') {
+    const stale = report.revision !== book.revision;
+    controls = section(
+      'Sponsor decision',
+      hint(
+        stale
+          ? 'Sources changed after submission. Return this report and reconcile the new version.'
+          : 'Check the submitted positions and confirmed findings below before locking the quarter.',
+      ),
+      as(
+        'sponsor',
+        div(
+          '',
+          actions(button('Release report', () => change('release'), '', { disabled: stale })),
+          reasonForm('Return report', 'revise', ''),
+        ),
+      ),
+    );
+  } else
+    controls = section(
+      'Report preparation',
+      report?.decision && hint('Returned by Finance · ' + report.decision.reason),
+      open.length
+        ? hint('Resolve the open items before submitting this report.')
+        : as('reporting', actions(button('Submit report', () => change('submit'), ''))),
+    );
+  return [
+    ...heading(
+      'Quarter-end report',
+      day + ' · USD · Synthetic positions',
+      status(
+        report ? 'Version ' + report.version + ' · ' + report.state : 'In preparation',
+        locked() ? 'good' : 'watch',
+      ),
+    ),
+    summary(report?.state === 'Submitted' ? report.rows : book.positions()),
+    controls,
+    open.length > 0 && attention(),
+    section(
+      report?.state === 'Submitted' ? 'Submitted positions' : 'Book positions',
+      holdings(report?.state === 'Submitted' ? report.rows : book.positions(), true),
+    ),
+    section(
+      'Surveillance findings',
+      grid(
+        ['Review', 'Finding', 'Confirmed result', 'State'],
+        book.checks.map((c) => [
+          link('check-' + c.id, c.title),
+          c.finding,
+          c.state === 'Confirmed' ? answerText(c) : '-',
+          checkState(c),
+        ]),
+        [2],
+      ),
+    ),
+    book.reports.length > 0 &&
+      section(
+        'Report versions',
+        grid(
+          ['Version', 'Submitted', 'Fair value', 'State', 'Decision'],
+          book.reports.map((r) => [
+            r.version,
+            stamp(r.submitted),
+            exact(totals(r.rows)[2]),
+            r.state,
+            r.decision?.reason ?? (r.decision ? stamp(r.decision) : '-'),
+          ]),
+          [0, 2],
+        ),
+      ),
+  ];
+}
+function activity() {
+  return [
+    ...heading(
+      'Activity',
+      'Decisions in this rehearsal are saved only in this tab. Times are local.',
+    ),
+    section(
+      'Review history',
+      book.events.length
+        ? grid(
+            ['Action', 'Time', 'Reviewer', 'Subject', 'Detail'],
+            book.events
+              .toReversed()
+              .map((e) => [
+                commands[e.action][1],
+                stamp(e),
+                roles[e.role][0],
+                portals.eventSubject(e.key) ??
+                  getTeam(e.key)?.team ??
+                  getCheck(e.key)?.title ??
+                  'Quarter-end report',
+                e.reason ??
+                  (typeof e.answer === 'string' ? e.answer : null) ??
+                  (e.action === 'confirm' ? answerText(getCheck(e.key)) : '-'),
+              ]),
+          )
+        : hint('No decisions recorded yet. Start with the PE data connection.'),
+    ),
+    finance.activity(),
+    el(
+      'details',
+      {},
+      el('summary', {}, 'Restart rehearsal'),
+      hint(
+        'Clear this tab’s planning estimates, submissions, decisions and reports and restore the original September schedule.',
+      ),
+      actions(
+        button('Clear and restart', () => {
+          finance.reset();
+          desk.reset();
+          history.replaceState(null, '', '/secret');
+          location.reload();
+        }),
+      ),
+    ),
+  ];
+}
+function render() {
+  const [key, params] = location.hash.slice(1).split('?');
+  let active = key || 'home',
+    view;
+  if (/^(before|after|guide|report|review|portal)(-|$)/.test(key)) {
+    location.replace('/secret/walkthrough' + location.hash);
+    return;
+  }
+  const pages = {
+    home,
+    teams,
+    findings: portals.queue,
+    positions,
+    reviews,
+    checks,
+    reporting,
+    history: activity,
+  };
+  if (Object.hasOwn(pages, active)) view = pages[active](new URLSearchParams(params));
+  else if (key.startsWith('team-')) {
+    const [id, tab, record] = key.slice(5).split('/');
+    active = 'team-' + id;
+    view = portals.view(id, tab, record);
+  } else if (key.startsWith('holding-')) {
+    const p = book.positions().find((p) => p.id === key.slice(8));
+    if (p) {
+      active = 'positions';
+      view = holding(p);
+    }
+  } else if (key.startsWith('check-') && getCheck(key.slice(6))) {
+    active = 'checks';
+    view = checkDetail(getCheck(key.slice(6)));
+  }
+  if (!view) {
+    view = finance.view(key);
+    if (view) active = 'home';
+  }
+  if (!view) {
+    active = 'home';
+    view = home();
+  }
+  highlight(active);
+  main.classList.toggle('portal', active.startsWith('team-'));
+  main.classList.toggle('finance', active === 'home' || key.endsWith('/outlook'));
+  main.replaceChildren(...view.flat(Infinity).filter((x) => x !== false && x != null));
+  main.classList.add('arrive');
+  setTimeout(() => main.classList.remove('arrive'), 550);
+  notice = '';
+  const tab = $('.tabs a[aria-current]');
+  if (tab)
+    tab.parentElement.scrollLeft =
+      tab.offsetLeft - (tab.parentElement.clientWidth - tab.clientWidth) / 2;
+  fitTables();
+  window.scrollTo(0, 0);
+  main.focus({ preventScroll: true });
+}
+try {
+  desk = await openDesk();
+  book = desk.ledger;
+  day = dayLabel(book.period);
+  const ui = {
+    render,
+    problem,
+    el,
+    div,
+    link,
+    a,
+    h2,
+    row,
+    section,
+    small,
+    trail,
+    heading,
+    actions,
+    status,
+    hint,
+    figures,
+    info,
+    grid,
+    button,
+    as,
+    change,
+    reasonForm,
+    choice,
+    field,
+    teamState,
+    checkState,
+    checkSections,
+    answerText,
+    fitTables,
+    intake,
+    reconcile,
+    pastBatches,
+    stamp,
+    sourceName,
+  };
+  if (!connector) {
+    const { financeDesk } = await import('/secret/finance.js');
+    finance = financeDesk(desk, ui);
+    ui.finance = finance;
+  }
+  portals = teamPortals(desk, ui);
+  identity();
+  $('.bar form').onsubmit = () => {
+    desk.reset();
+    sessionStorage.removeItem('pb-lab-outlook-v1');
+    sessionStorage.removeItem('pb-pe-pkce-v1');
+  };
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) location.reload();
+  });
+  if (connector) {
+    highlight('pe');
+    const { connect } = await import('/secret/pe-portal/client.js');
+    refreshStage = await connect(desk, identity);
+    new MutationObserver(fitTables).observe($('#results'), { childList: true });
+  } else {
+    render();
+    window.addEventListener('hashchange', render);
+  }
+} catch (error) {
+  problem(error);
+}

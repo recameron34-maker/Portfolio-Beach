@@ -6,7 +6,13 @@ import { Button } from '@fluentui/react-components';
 import { ChevronRight16Regular } from '@fluentui/react-icons';
 import type { QaFindingRow, ReportPackageContent, ReportPackageDetail } from '@pb/contracts';
 import { ApiError } from '../../../api/client.js';
-import { fetchPackageFile, investmentsQuery, LIST_LIMIT, meQuery } from '../../../app/queries.js';
+import {
+  fetchPackageFile,
+  fetchPackageReviewCopy,
+  investmentsQuery,
+  LIST_LIMIT,
+  meQuery,
+} from '../../../app/queries.js';
 import { LockedSeal } from '../../../components/marks/Seal.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
 import { StepStrip } from '../../../components/StepStrip.js';
@@ -36,7 +42,9 @@ import {
 import { useActionLog } from '../../../lib/workflow.js';
 import type { ActionLog } from '../../../lib/workflow.js';
 import { reportPackageQuery } from './api.js';
+import { DistributionCard } from './Distributions.js';
 import { KeptFiles } from './KeptFiles.js';
+import { OverridesCard } from './OverridesCard.js';
 import { PackageActions } from './PackageActions.js';
 import {
   BASIS_WORDS,
@@ -54,16 +62,23 @@ import {
   gainLossCell,
   gateSteps,
   generatedBy,
+  heldStep,
   LABEL_WORDS,
   markCell,
   NET_NOTICE,
   NEXT_STEP_WORDS,
   noFileWords,
+  overrideLogRows,
   overridesOf,
   packagePositionNames,
+  plannedFileWords,
+  plannedFilesLead,
   positionNames,
   RESULT_WORDS,
+  REVIEW_COPIES_NOTE,
   ruleWords,
+  sendBackNote,
+  sendBackRows,
   splitFindings,
   START_ROLES,
   WHO_READS_PACKAGES,
@@ -87,20 +102,30 @@ function byAt(person: { name: string } | null, at: string | null, notYet: string
 /**
  * The row header of a position: its number, written as the app writes an identifier everywhere
  * and never broken across lines, then the company when the reader's own positions list has it.
+ * In a row headed by something else (a time) it is a plain cell.
  */
 function PositionTh({
   positionRef,
   names,
+  header = true,
 }: {
   positionRef: string;
   names: PositionNames;
+  header?: boolean;
 }): ReactNode {
   const name = names.get(positionRef);
-  return (
-    <th scope="row" className="pb-col-text">
+  const words = (
+    <>
       <span className="pb-key pb-nowrap">{positionRef}</span>
       {name === undefined ? null : ` ${name}`}
+    </>
+  );
+  return header ? (
+    <th scope="row" className="pb-col-text">
+      {words}
     </th>
+  ) : (
+    <td className="pb-col-text">{words}</td>
   );
 }
 
@@ -110,13 +135,77 @@ function NotGenerated(): ReactNode {
 }
 
 /**
- * The release gate (docs/18 section 5): where the package stands among the six steps, what
- * happens next and who does it, who prepared, approved and released it, and once it is approved
- * the hash its content was locked with (SEC-9.3), with the seal engraved from that hash before
- * it (decision 0031, D14: the seal's seventh placement). The seal lands still: no command of
- * this page is the reader's own lock of a figure. The commands that move the package sit in the
- * header. A released package is moved by nothing; whoever may start a package is linked to the
- * start of its corrected version.
+ * Every send back of the package (decision 0031, D18), newest first: when, by whom, from which
+ * step and why, under a sentence that stays true once the package has moved on. The files of an
+ * approval that was sent back are records the page no longer lists.
+ */
+function SendBacks({ detail }: { detail: ReportPackageDetail }): ReactNode {
+  const rows = sendBackRows(detail.sendBacks);
+  if (rows.length === 0) return null;
+  return (
+    <div data-testid="package-send-backs">
+      <p className="pb-meta pb-pkg-note">{sendBackNote(detail.state, detail.sendBacks)}</p>
+      <TableWrap label="Sent back">
+        <table className="pb-table" aria-label="Sent back">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>By</th>
+              <th>From</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={`${row.at} ${row.from}`}>
+                <th scope="row" className="pb-nowrap">
+                  {row.at}
+                </th>
+                <td>{row.by}</td>
+                <td className="pb-nowrap">{row.from}</td>
+                {/* A reason keeps a readable measure: on a phone the table scrolls in its frame. */}
+                <td className="pb-pkg-detail">{row.reason}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </div>
+  );
+}
+
+/**
+ * The files the package will become at its approval, in plain words beside the gate (decision
+ * 0031, S25 decision 8): what its latest content records of its client's report spec, from
+ * Generated to In review. Nothing for a package that can have none, whose Files card says why,
+ * and nothing from Approved on, when the Files card lists the files themselves.
+ */
+function PlannedFiles({ detail }: { detail: ReportPackageDetail }): ReactNode {
+  const planned = detail.plannedFiles;
+  if (planned.length === 0) return null;
+  return (
+    <div className="pb-pkg-planned" data-testid="package-planned-files">
+      <p className="pb-pkg-note">{plannedFilesLead(planned.length)}</p>
+      <ul className="pb-list" aria-label="Files once approved">
+        {planned.map((file) => (
+          <li key={`${file.code} ${file.vehicleRef ?? ''}`}>
+            {plannedFileWords(file, fileVehicleName(detail.content, file.vehicleRef))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The release gate (docs/18 section 5): where the package stands among the six steps, what happens
+ * next and who does it, the files an approval will make of it while it waits for one, who prepared,
+ * approved and released it, every send back with its reason, and once it is approved the hash its
+ * content was locked with (SEC-9.3), with the seal engraved from that hash before it (decision
+ * 0031, D14: the seal's seventh placement). The seal lands still: no command of this page is the
+ * reader's own lock of a figure. The commands that move the package sit in the header. A released
+ * package is moved by nothing; whoever may start a package is linked to the start of its corrected
+ * version.
  */
 function ReleaseGateCard({
   detail,
@@ -133,6 +222,7 @@ function ReleaseGateCard({
       <p className="pb-pkg-next" data-testid="package-next">
         {NEXT_STEP_WORDS[detail.state]}
       </p>
+      <PlannedFiles detail={detail} />
       {/* Nothing moves a released package: its correction is a new version, started from the list. */}
       {detail.state === 'Released' && canStart ? (
         <p className="pb-pkg-correct" data-testid="package-correct">
@@ -159,6 +249,7 @@ function ReleaseGateCard({
             : [{ label: 'Reason for this version', value: detail.correctionReason }]),
         ]}
       />
+      <SendBacks detail={detail} />
       {detail.contentHash === null ? null : (
         <div className="pb-pkg-sealed">
           <LockedSeal hash={detail.contentHash} size={96} />
@@ -175,25 +266,42 @@ function ReleaseGateCard({
 
 /**
  * The files of the package's approval (decision 0031, D10): made once, when it is approved, and
- * never changed: its workbook, and a Word document for each vehicle, named by the vehicle as the
- * package's own content names it. Before that the card says when the file is made; for a package
- * that can have none it says why.
+ * never changed: its workbook, its summary deck and a Word document for each vehicle, named by
+ * the vehicle as the package's own content names it. At QA passed and In review the card lists
+ * the files it will have, each as a review copy made on request from its content (D19); in any
+ * other state it says when the files are made, or for a package that can have none, why.
  */
 function FilesCard({ detail, log }: { detail: ReportPackageDetail; log: ActionLog }): ReactNode {
   const none = noFileWords(detail);
+  const about = (file: { vehicleRef: string | null }): string | null =>
+    fileVehicleName(detail.content, file.vehicleRef);
   return (
     <Card testId="package-files">
       <SectionHeader>Files</SectionHeader>
-      {detail.files.length === 0 ? (
-        <EmptyLine title={none.title} detail={none.detail} />
-      ) : (
+      {detail.files.length > 0 ? (
         <KeptFiles
           ownerId={detail.id}
           files={detail.files}
-          about={(file) => fileVehicleName(detail.content, file.vehicleRef)}
+          about={about}
           read={(file) => fetchPackageFile(detail.id, file)}
           log={log}
         />
+      ) : detail.reviewCopies.length > 0 ? (
+        <>
+          <p className="pb-meta" data-testid="package-review-note">
+            {REVIEW_COPIES_NOTE}
+          </p>
+          <KeptFiles
+            ownerId={detail.id}
+            files={detail.reviewCopies}
+            about={about}
+            reviewStamp={String(detail.rowVersion)}
+            read={(file) => fetchPackageReviewCopy(detail.id, file)}
+            log={log}
+          />
+        </>
+      ) : (
+        <EmptyLine title={none.title} detail={none.detail} />
       )}
     </Card>
   );
@@ -376,9 +484,9 @@ function FigureTd({
 /**
  * The positions of the package for the quarter, as stored (docs/08 section 7). The page adds
  * nothing up: there is no totals row. The figures are the reading of whoever generated the
- * package, so a position behind an information wall that person is not on is not among them,
- * and the card says so instead of calling the package complete. Each reason a figure is missing
- * is said once under the table, lettered, and the figure carries its letter.
+ * package, and a package is generated only by someone who reads every position of its client
+ * (decision 0031 S11), so the card says the package holds them all and why. Each reason a figure
+ * is missing is said once under the table, lettered, and the figure carries its letter.
  */
 function PositionsCard({
   detail,
@@ -418,8 +526,9 @@ function PositionsCard({
       ) : (
         <>
           <p className="pb-meta pb-pkg-note" data-testid="package-positions-note">
-            Built from the positions {generatedBy(detail)} could read when it was generated. A
-            position behind an information wall that person is not on is not included.
+            Every position the client held in the quarter, as the record stood when{' '}
+            {generatedBy(detail)} generated it. A package is only generated by someone who can read
+            every one of the client&apos;s positions.
           </p>
           {content.lines.length === 0 ? (
             <EmptyLine title="No positions in this package" />
@@ -634,8 +743,19 @@ function ExplanationsCard({
   );
 }
 
-function ChangeLogCard({ detail }: { detail: ReportPackageDetail }): ReactNode {
+/**
+ * The generation runs of a package, and the overrides set or withdrawn (decision 0031, S24),
+ * each with the reason given for it, newest first.
+ */
+function ChangeLogCard({
+  detail,
+  names,
+}: {
+  detail: ReportPackageDetail;
+  names: PositionNames;
+}): ReactNode {
   const rows = changeLogRows(detail.changeLog);
+  const overrides = overrideLogRows(detail);
   return (
     <Card testId="package-change-log">
       <SectionHeader aside={rows.length > 1 ? 'Newest first' : undefined}>Change log</SectionHeader>
@@ -644,7 +764,9 @@ function ChangeLogCard({ detail }: { detail: ReportPackageDetail }): ReactNode {
       ) : (
         <>
           <p className="pb-meta pb-pkg-note">
-            Generation runs. Every other step is in the audit trail.
+            {overrides.length === 0
+              ? 'Generation runs. Every other step is in the audit trail.'
+              : 'Generation runs and the overrides set or withdrawn. Every other step is in the audit trail.'}
           </p>
           <TableWrap label="Change log">
             <table className="pb-table" aria-label="Change log">
@@ -674,6 +796,40 @@ function ChangeLogCard({ detail }: { detail: ReportPackageDetail }): ReactNode {
               </tbody>
             </table>
           </TableWrap>
+          {overrides.length === 0 ? null : (
+            <>
+              <p className="pb-meta pb-pkg-note">
+                The overrides set or withdrawn, newest first, each with its reason.
+              </p>
+              <TableWrap label="Overrides set or withdrawn">
+                <table className="pb-table" aria-label="Overrides set or withdrawn">
+                  <thead>
+                    <tr>
+                      <th>When</th>
+                      <th>By</th>
+                      <th>Position</th>
+                      <th>Change</th>
+                      <th>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {overrides.map((row, i) => (
+                      // Two changes may share a second: the row's place keeps each its own key.
+                      <tr key={`${row.at} ${i}`}>
+                        <th scope="row" className="pb-nowrap">
+                          {row.at}
+                        </th>
+                        <td className="pb-col-text">{row.by}</td>
+                        <PositionTh positionRef={row.ref} names={names} header={false} />
+                        <td className="pb-nowrap">{row.change}</td>
+                        <td className="pb-pkg-detail">{row.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </>
+          )}
         </>
       )}
     </Card>
@@ -694,6 +850,9 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
   );
   // The result line can take focus: a command that leaves the person no button lands there.
   const statusId = useId();
+  // A step the package holds back from this person: its button is disabled and points here.
+  const held = heldStep(detail, me.data?.roles ?? [], names);
+  const heldId = useId();
   return (
     <div data-testid="package-detail">
       <PageHeader
@@ -723,11 +882,17 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
             detail={detail}
             roles={me.data?.roles ?? []}
             names={names}
+            held={held === null ? null : { ...held, id: heldId }}
             statusId={statusId}
             onLog={log}
           />
         }
       />
+      {held === null ? null : (
+        <p className="pb-notice pb-pkg-standing" id={heldId} data-testid="package-held-notice">
+          {held.words}
+        </p>
+      )}
       {detail.basis === 'net' ? (
         <p className="pb-notice pb-pkg-standing" data-testid="package-net-notice">
           {NET_NOTICE}
@@ -739,12 +904,19 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
         canStart={(me.data?.roles ?? []).some((role) => START_ROLES.includes(role))}
       />
       <FilesCard detail={detail} log={log} />
+      <DistributionCard
+        detail={detail}
+        roles={me.data?.roles ?? []}
+        clientIds={me.data?.clientIds ?? []}
+        log={log}
+      />
       <ChecksCard detail={detail} names={names} />
       <PositionsCard detail={detail} content={content} names={names} />
+      <OverridesCard detail={detail} names={names} me={me.data} statusId={statusId} log={log} />
       <FootnotesCard content={content} names={names} />
       <ClientShareCard content={content} names={names} />
       <ExplanationsCard detail={detail} content={content} names={names} />
-      <ChangeLogCard detail={detail} />
+      <ChangeLogCard detail={detail} names={names} />
       <ActionLogCard entries={log.entries} />
     </div>
   );
@@ -752,9 +924,10 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
 
 /**
  * One reporting package (docs/04 M14): its header with the commands that move it, its release
- * gate, its files, the checks of its latest run with what each expected and found, its positions, footnotes
- * and client share as stored, the tie-out explanations and the generation runs. A package of a
- * client the reader does not read answers 404 and reads as not found, so nothing says it exists.
+ * gate, its files and, once it is released, who was sent each of them, the checks of its latest
+ * run with what each expected and found, its positions, footnotes and client share as stored, the
+ * tie-out explanations and the generation runs. A package of a client the reader does not read
+ * answers 404 and reads as not found, so nothing says it exists.
  */
 export function PackageDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/reporting/packages/$id' });
@@ -768,7 +941,7 @@ export function PackageDetailPage(): ReactNode {
         {missing ? (
           <ErrorState
             title="Package not found"
-            detail="There is no package at this address among the clients you read."
+            detail="There is no package at this address that you can open."
           />
         ) : (
           <UnavailableState

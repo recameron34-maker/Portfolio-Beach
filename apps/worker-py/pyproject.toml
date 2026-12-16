@@ -11,6 +11,12 @@ dev = [
   "hypothesis>=6.168",
   "ruff>=0.16",
   "mypy>=2.4",
+  # The independent readers of a report file (decision 0031, D2): development only and pinned, their
+  # licences read by hand ("As built: S11 and S26"). Python checks a file; it never makes one.
+  "openpyxl==3.1.5",
+  "python-docx==1.2.0",
+  "python-pptx==1.0.2",
+  "types-openpyxl==3.1.5.20261204",
 ]
 
 [build-system]

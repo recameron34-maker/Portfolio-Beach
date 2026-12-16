@@ -352,15 +352,11 @@ export async function fetchMonitoringExport(filters: MonitoringBoardFilters = {}
   return res.text();
 }
 
-/**
- * GET /api/v1/report-packages/{id}/files/{code}: the kept file of a package's approval, as the
- * bytes it was made of (decision 0031, D11). A file of one vehicle is asked for with the
- * vehicle's place in the query. 404 for a package, a file or a position that is not the
- * reader's.
- */
-export async function fetchPackageFile(
+/** The bytes of a file of a package, from its route: the kept file's, or the review route under it. */
+async function packageFileBytes(
   id: string,
   file: Pick<ReportPackageFile, 'code' | 'format' | 'vehicleRef'>,
+  review: boolean,
 ): Promise<Uint8Array> {
   // The query of the contract (reportPackageFileQuery): the vehicle, for a file of one.
   const query =
@@ -368,7 +364,7 @@ export async function fetchPackageFile(
       ? ''
       : `?${new URLSearchParams({ vehicle: file.vehicleRef }).toString()}`;
   const res = await fetchRaw(
-    `/api/v1/report-packages/${encodeURIComponent(id)}/files/${encodeURIComponent(file.code)}${query}`,
+    `/api/v1/report-packages/${encodeURIComponent(id)}/files/${encodeURIComponent(file.code)}${review ? '/review' : ''}${query}`,
     file.format === 'docx'
       ? DOCUMENT_MEDIA_TYPE
       : file.format === 'pptx'
@@ -376,6 +372,31 @@ export async function fetchPackageFile(
         : WORKBOOK_MEDIA_TYPE,
   );
   return reportFileBytes.parse(new Uint8Array(await res.arrayBuffer()));
+}
+
+/**
+ * GET /api/v1/report-packages/{id}/files/{code}: the kept file of a package's approval, as the
+ * bytes it was made of (decision 0031, D11). A file of one vehicle is asked for with the
+ * vehicle's place in the query. 404 for a package, a file or a position that is not the
+ * reader's.
+ */
+export function fetchPackageFile(
+  id: string,
+  file: Pick<ReportPackageFile, 'code' | 'format' | 'vehicleRef'>,
+): Promise<Uint8Array> {
+  return packageFileBytes(id, file, false);
+}
+
+/**
+ * GET /api/v1/report-packages/{id}/files/{code}/review: a review copy of a file the package will
+ * have at approval, rendered now from its content and never kept (decision 0031, D19). The same
+ * query and 404 as the kept file's route; 422 outside QA passed and In review.
+ */
+export function fetchPackageReviewCopy(
+  id: string,
+  file: Pick<ReportPackageFile, 'code' | 'format' | 'vehicleRef'>,
+): Promise<Uint8Array> {
+  return packageFileBytes(id, file, true);
 }
 
 /**

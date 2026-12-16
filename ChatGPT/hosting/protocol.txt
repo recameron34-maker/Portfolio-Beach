@@ -1,0 +1,245 @@
+// Browser module shared by the synthetic and Microsoft Streamable HTTP sessions.
+export function query(mapping, day) {
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+    !Number.isFinite(Date.parse(day)) ||
+    new Date(day).toISOString().slice(0, 10) !== day
+  )
+    throw Error('Enter a valid reporting date.');
+  const c = mapping.columns;
+  return (
+    'SELECT TOP 101 ' +
+    [c.id, c.name, c.vehicle, c.cost, c.fairValue, c.currency, c.asOf].join(', ') +
+    ' FROM ' +
+    mapping.table +
+    ' WHERE ' +
+    c.asOf +
+    " = '" +
+    day +
+    "' ORDER BY " +
+    c.id
+  );
+}
+function envelope(value, id) {
+  if (
+    value?.jsonrpc !== '2.0' ||
+    value.id !== id ||
+    !value.result ||
+    typeof value.result !== 'object' ||
+    Array.isArray(value.result) ||
+    'error' in value
+  )
+    throw Error('The MCP server did not accept this request.');
+  return value.result;
+}
+async function readReply(response, id) {
+  const mime = response.headers.get('content-type')?.split(';')[0].trim();
+  if (!['application/json', 'text/event-stream'].includes(mime) || !response.body)
+    throw Error('Unsupported MCP response.');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '',
+    bytes = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.value) {
+        bytes += part.value.byteLength;
+        if (bytes > 1024 * 1024) throw Error('Response exceeds the review limit.');
+        text += decoder.decode(part.value, { stream: true });
+      }
+      if (part.done) text += decoder.decode();
+      if (mime === 'text/event-stream') {
+        let separator;
+        while ((separator = /\r?\n\r?\n/.exec(text))) {
+          const event = text.slice(0, separator.index);
+          text = text.slice(separator.index + separator[0].length);
+          const data = event
+            .split(/\r?\n/)
+            .filter((s) => s.startsWith('data:'))
+            .map((s) => s.slice(5).trimStart())
+            .join('\n');
+          if (!data) continue;
+          const message = JSON.parse(data);
+          if (message.id === id) return envelope(message, id);
+        }
+      }
+      if (part.done) break;
+    }
+    if (mime === 'application/json') return envelope(JSON.parse(text), id);
+    throw Error('The MCP stream closed before it returned a result.');
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+async function withTool({ endpoint, token, fetcher = fetch }, toolName, run) {
+  const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
+  let id = 0,
+    version,
+    session;
+  const headers = () => ({
+    Accept: 'application/json, text/event-stream',
+    'Content-Type': 'application/json',
+    ...(token && { Authorization: 'Bearer ' + token }),
+    ...(session && { 'Mcp-Session-Id': session }),
+    ...(version && { 'MCP-Protocol-Version': version }),
+  });
+  const signal = AbortSignal.timeout(30000);
+  const options = {
+    redirect: 'error',
+    cache: 'no-store',
+    credentials: token ? 'omit' : 'same-origin',
+  };
+  async function send(method, params, notification = false) {
+    const message = { jsonrpc: '2.0', method, params };
+    if (!notification) message.id = ++id;
+    const r = await fetcher(endpoint, {
+      ...options,
+      signal,
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify(message),
+    });
+    if (r.status === 401 || r.status === 403)
+      throw Error('Access was denied. Check your sign-in, app consent and Dataverse role.');
+    if (!r.ok) throw Error('The MCP endpoint returned HTTP ' + r.status + '.');
+    if (method === 'initialize') session = r.headers.get('Mcp-Session-Id');
+    if (notification) return;
+    return readReply(r, message.id);
+  }
+  try {
+    const hello = await send('initialize', {
+      protocolVersion: versions[0],
+      capabilities: {},
+      clientInfo: { name: 'portfolio-beach-pe', version: '1.0' },
+    });
+    if (
+      !versions.includes(hello.protocolVersion) ||
+      !hello.capabilities?.tools ||
+      typeof hello.capabilities.tools !== 'object' ||
+      Array.isArray(hello.capabilities.tools)
+    )
+      throw Error('Server tool discovery is unavailable.');
+    version = hello.protocolVersion;
+    await send('notifications/initialized', {}, true);
+    const found = [],
+      seen = new Set();
+    let cursor;
+    do {
+      const page = await send('tools/list', cursor ? { cursor } : {});
+      if (!Array.isArray(page.tools)) throw Error('Invalid MCP tool list.');
+      found.push(...page.tools.filter((t) => t?.name === toolName));
+      cursor = page.nextCursor;
+      if (
+        cursor !== undefined &&
+        (typeof cursor !== 'string' || !cursor || seen.has(cursor) || seen.size >= 12)
+      )
+        throw Error('Invalid discovery cursor.');
+      seen.add(cursor);
+    } while (cursor);
+    if (found.length !== 1)
+      throw Error('The approved ' + toolName + ' tool is unavailable or ambiguous.');
+    return await run(found[0].inputSchema, send);
+  } finally {
+    if (session)
+      await fetcher(endpoint, {
+        ...options,
+        method: 'DELETE',
+        headers: headers(),
+        signal: AbortSignal.timeout(2500),
+      }).catch(() => {});
+  }
+}
+
+export function readHoldings(options) {
+  const { mapping, day } = options;
+  const sql = query(mapping, day);
+  return withTool(options, 'read_query', async (schema, send) => {
+    const candidates = Object.keys(schema?.properties ?? {}).filter(
+      (k) =>
+        /^(sql_?query|query|sql|query_?text)$/i.test(k) && schema.properties[k]?.type === 'string',
+    );
+    if (
+      schema?.type !== 'object' ||
+      !Array.isArray(schema.required ?? []) ||
+      candidates.length !== 1 ||
+      (schema.required ?? []).some((k) => k !== candidates[0])
+    )
+      throw Error('The read_query input schema needs administrator review.');
+    const result = await send('tools/call', {
+      name: 'read_query',
+      arguments: { [candidates[0]]: sql },
+    });
+    if (result.isError !== undefined && result.isError !== false)
+      throw Error(
+        'Dataverse could not complete the read. Check the approved table, columns and permissions.',
+      );
+    let data = result.structuredContent;
+    if (!data) {
+      if (result.content?.length !== 1 || result.content[0]?.type !== 'text')
+        throw Error('Unsupported query output. Ask the administrator to review the schema.');
+      try {
+        data = JSON.parse(result.content[0].text);
+      } catch {
+        throw Error('The query returned a format this portal cannot review.');
+      }
+    }
+    const rows = Array.isArray(data) ? data : (data?.rows ?? data?.value ?? data?.records);
+    if (
+      data?.nextLink ||
+      data?.['@odata.nextLink'] ||
+      data?.hasMore ||
+      data?.hasMoreRecords ||
+      data?.moreRecords ||
+      data?.nextCursor ||
+      !Array.isArray(rows) ||
+      rows.length > 100
+    )
+      throw Error('Expected a complete extract of up to 100 holdings.');
+    const c = mapping.columns,
+      ids = new Set();
+    return rows.map((row) => {
+      const texts = [c.id, c.name, c.vehicle, c.currency, c.asOf];
+      const amounts = [c.cost, c.fairValue];
+      if (
+        !row ||
+        texts.some((k) => typeof row[k] !== 'string' || !row[k].trim() || row[k].length > 500) ||
+        !/^[A-Z]{3}$/.test(row[c.currency]) ||
+        (row[c.asOf] !== day &&
+          ![day + 'T00:00:00Z', day + 'T00:00:00.000Z'].includes(row[c.asOf])) ||
+        ids.has(row[c.id].trim().toLowerCase()) ||
+        amounts.some(
+          (k) =>
+            !(
+              typeof row[k] === 'number' ||
+              (typeof row[k] === 'string' && /^-?\d+(\.\d+)?$/.test(row[k]))
+            ) ||
+            !Number.isFinite(Number(row[k])) ||
+            Math.abs(Number(row[k])) > Number.MAX_SAFE_INTEGER,
+        )
+      )
+        throw Error('Review stopped. A record has missing, duplicate or unexpected values.');
+      ids.add(row[c.id].trim().toLowerCase());
+      return Object.fromEntries(Object.entries(c).map(([field, key]) => [field, row[key]]));
+    });
+  });
+}
+
+// This separate, fixed Lab endpoint can only simulate a review of the sample batch.
+// It never receives a Dataverse token, the returned rows or a user-supplied URL.
+export function rehearsePowerApps(submit, fetcher = fetch) {
+  return withTool(
+    { endpoint: '/secret/pe-portal/powerapps-rehearsal', fetcher },
+    'request_assistance',
+    async (schema, send) => {
+      if (schema?.type !== 'object' || schema.required?.length)
+        throw Error('Unexpected assistance tool schema.');
+      if (!submit)
+        return 'Review tool available. Send a sample request to the simulated Needs Attention feed.';
+      const reply = await send('tools/call', { name: 'request_assistance', arguments: {} });
+      if (reply.isError || reply.structuredContent?.feed !== 'Needs Attention')
+        throw Error('The sample request failed.');
+      return 'Needs Attention · Review September PE holdings · Simulated request sent.';
+    },
+  );
+}

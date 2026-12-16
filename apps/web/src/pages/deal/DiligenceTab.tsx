@@ -12,12 +12,17 @@ import './deal.css';
 
 const NO_RECORD = 'No diligence record: this position predates the pipeline';
 
+/** A role that does not read the pipeline is refused for its role: a wall answers 404, never 403. */
+const NOT_YOUR_ROLE = {
+  title: 'Diligence: not visible to your role',
+  detail: 'Diligence records come from the pipeline, which your role does not read.',
+};
+
 function DiligenceRecord({ opportunityId }: { opportunityId: string }): ReactNode {
   const q = useQuery(opportunityQuery(opportunityId));
   if (q.isPending) return <PageSkeleton rows={6} />;
   if (q.isError) {
-    const hidden =
-      q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 403);
+    const hidden = q.error instanceof ApiError && q.error.status === 404;
     return hidden ? (
       <ErrorState
         title="Diligence record not visible to you"
@@ -28,6 +33,7 @@ function DiligenceRecord({ opportunityId }: { opportunityId: string }): ReactNod
         card
         error={q.error}
         subject="The diligence record"
+        forbidden={NOT_YOUR_ROLE}
         errorTitle="Diligence record could not load"
         testId="deal-diligence-unavailable"
       />

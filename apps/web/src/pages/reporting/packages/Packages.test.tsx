@@ -218,6 +218,26 @@ describe('the client packages list', () => {
     expect(screen.queryByRole('table', { name: 'Client packages' })).not.toBeInTheDocument();
   });
 
+  it('says plainly when every package the reader can see is released, and counts one waiting in the singular', async () => {
+    const released = packageRowFixture({
+      id: PKG_ID.released,
+      state: 'Released',
+      releasedAt: '2025-08-20T16:00:00.000Z',
+    });
+    // The list holds only the packages of the clients the reader reads (SEC-5.2), so the line
+    // claims no more than those: a package the reader cannot see may still be waiting.
+    open(['deal_team'], { [PACKAGES]: ok(packageListFixture([released])) });
+    expect(await screen.findByTestId('package-count', {}, TIMEOUT)).toHaveTextContent(
+      /^1 package shown; every package you can see is released\.$/,
+    );
+    cleanup();
+    vi.restoreAllMocks();
+    open(['deal_team'], { [PACKAGES]: ok(packageListFixture([released, packageRowFixture()])) });
+    expect(await screen.findByTestId('package-count', {}, TIMEOUT)).toHaveTextContent(
+      /^2 packages shown; 1 package not yet released\.$/,
+    );
+  });
+
   it.each([['viewer'], ['platform_admin']] as const)(
     'tells a %s the list is not visible to the role, and who reads it',
     async (role) => {
@@ -339,7 +359,17 @@ describe('starting a package', () => {
     });
     await pick(form, 'Client', 'Client Beta Endowment');
     await pick(form, 'Quarter', 'Q1 2025');
+    // Nothing is said of files until a basis is chosen, and nothing for a gross package.
+    const NO_NET_FILE = 'Net figures are not worked out yet, so a net package has no file.';
+    expect(within(form).queryByText(NO_NET_FILE)).not.toBeInTheDocument();
+    await pick(form, 'Basis', 'Gross');
+    expect(within(form).queryByText(NO_NET_FILE)).not.toBeInTheDocument();
     await pick(form, 'Basis', 'Net');
+    // Under the Net choice, in the words the package page says it with once it is started.
+    expect(within(form).getByText(NO_NET_FILE)).toBeVisible();
+    expect(within(form).getByRole('combobox', { name: 'Basis' })).toHaveAccessibleDescription(
+      NO_NET_FILE,
+    );
     await pick(form, 'Label', 'Preliminary');
     expect(within(form).queryByText("Not on this client's record")).not.toBeInTheDocument();
     expect(within(form).queryByRole('textbox')).not.toBeInTheDocument();

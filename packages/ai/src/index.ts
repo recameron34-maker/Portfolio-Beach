@@ -79,6 +79,7 @@ export {
 export {
   EXTRACTION_RULE_IDS,
   EXTRACTION_RULES,
+  bannedPhraseIn,
   boundsFrom,
   extractionSettingsFrom,
   highlightStyleFrom,

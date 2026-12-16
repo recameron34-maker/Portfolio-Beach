@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { issuedWeeklyReport } from '@pb/contracts';
 import { buildWeeklyIssueContent } from '@pb/report-engine';
 import { weeklyReportFixture } from '../pages/assistants/test-support.js';
 import { Recordings } from './fixtures.js';
@@ -237,17 +238,19 @@ describe('seeding from the recordings', () => {
       version: 1,
       contentHash: 'a'.repeat(64),
       positionsHeld: 0,
-      positionsOnRecord: 0,
       files: [],
       issuedBy: 'Test Operator',
       issuedAt: '2025-07-01T00:00:00.000Z',
       content: buildWeeklyIssueContent(
-        weeklyReportFixture({
-          positions: [],
-          movers: [],
-          staleValuations: [],
-          capitalActivity: [],
-        }),
+        issuedWeeklyReport.parse(
+          weeklyReportFixture({
+            positions: [],
+            movers: [],
+            staleValuations: [],
+            capitalActivity: [],
+            schedule: [],
+          }),
+        ),
         {
           notes: { classification: 'Highly Confidential: a test sentence of no real report.' },
           words: { irrNotMeaningful: 'NM' },
@@ -276,8 +279,12 @@ describe('seeding from the recordings', () => {
       findings: [],
       tieOutExplanations: {},
       changeLog: [],
+      sendBacks: [],
+      overrides: [],
       submittedBy: null,
       files: [],
+      distributions: [],
+      records: [],
     });
     resetPreviewState(state);
     expect(state.reportPackages.size).toBe(0);

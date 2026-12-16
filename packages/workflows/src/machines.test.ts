@@ -9,9 +9,10 @@ import {
   requireReason,
 } from './machine.js';
 import type { Check, Machine, TransitionContext, TransitionResult } from './machine.js';
-import type { ClosingState, DealStage } from './machines.js';
+import type { ClosingState, DealStage, ReportingPackageState } from './machines.js';
 import {
   MACHINES,
+  PACKAGE_POSITIONS_UNREAD,
   SUPERSEDED_REASONS,
   capitalNoticeMachine,
   closingMachine,
@@ -19,6 +20,7 @@ import {
   documentClassificationMachine,
   exceptionMachine,
   extractionRunMachine,
+  reportOverrideMachine,
   reportingPackageMachine,
   underwritingCaseMachine,
   valuationMachine,
@@ -86,6 +88,29 @@ const happyRecord = {
   versionInProgress: false,
   draftOpen: true,
   supersededReason: 'better_source',
+  // The preparer of a package reads every position of its client (decision 0031 S11).
+  readsEveryPosition: true,
+  // A disclosure version another person wrote, clashing with no other version, retired in June.
+  origin: 'written',
+  writtenBy: OPS,
+  clashingVersion: null,
+  clashingSpan: null,
+  effectiveFrom: '2025-01-01',
+  endDate: '2025-06-30',
+  // An override, on a package in Draft, of an element a template of its files marks, naming a
+  // position its content holds; nobody acting set one before, and none is newer than the
+  // latest generation (docs/18 sections 5 and 19).
+  packageState: 'Draft',
+  positionHeld: true,
+  allowedValues: ['none', 'partial', 'full'],
+  overrideValue: 'partial',
+  elementWords: 'the realization of INV-0001',
+  overriddenBy: [],
+  overriddenSinceGeneration: [],
+  // A statistic another person proposed as of March 2025, read in June 2025, expiring in 2030.
+  asOf: '2025-03-31',
+  expiresAt: '2030-06-30',
+  today: '2025-06-30',
 };
 
 interface CtxOverrides {
@@ -694,6 +719,160 @@ describe('reporting package, documents and extraction (docs/18 sections 5 to 7)'
       code: 'precondition',
       message: 'reporting_package: a reason is required',
     });
+  });
+  it('sends a package back to Draft with a reason: from QA passed by investor relations or an approver, from In review and Approved by an approver (D18)', () => {
+    const sendBack = (
+      from: ReportingPackageState,
+      roles: string[],
+      reason: string | null = 'The cover letter names the wrong quarter',
+    ) => attempt(reportingPackageMachine, from, 'sendBack', ctx(roles, { reason }));
+    expect(sendBack('QAPassed', ['investor_relations'])).toEqual({ ok: true, to: 'Draft' });
+    expect(sendBack('QAPassed', ['approver'])).toEqual({ ok: true, to: 'Draft' });
+    for (const from of ['InReview', 'Approved'] as const) {
+      expect(sendBack(from, ['approver'])).toEqual({ ok: true, to: 'Draft' });
+      for (const role of ['investor_relations', 'operations', 'deal_team', 'auditor', 'service'])
+        expect(sendBack(from, [role]), `${from} ${role}`).toEqual({
+          ok: false,
+          code: 'role',
+          message: `reporting_package: sendBack from ${from} requires one of: approver`,
+        });
+    }
+    // The override's blank rule: no reason, an empty one or spaces alone are refused.
+    for (const from of ['QAPassed', 'InReview', 'Approved'] as const)
+      for (const reason of [null, '', '   '])
+        expect(sendBack(from, ['approver', 'investor_relations'], reason)).toEqual({
+          ok: false,
+          code: 'precondition',
+          message: 'reporting_package: a reason is required',
+        });
+    // Sending back takes no second person: the approver who found it wrong may approve it later.
+    const record = { preparedBy: OPS, generatedBy: [OPS2], submittedBy: DEAL };
+    expect(
+      attempt(reportingPackageMachine, 'Approved', 'sendBack', ctx(['approver'], { record })),
+    ).toEqual({ ok: true, to: 'Draft' });
+  });
+  it('refuses the override and the approval of whoever set or withdrew an override of the package (SEC-5.6, decision 0031 D23)', () => {
+    const record = { preparedBy: OPS, generatedBy: [OPS2], overriddenBy: [DEAL], submittedBy: OPS };
+    const as = (actorId: string, from: ReportingPackageState, command: 'overrideQa' | 'approve') =>
+      attempt(reportingPackageMachine, from, command, ctx(['approver'], { actorId, record }));
+    expect(as(DEAL, 'QAFailed', 'overrideQa')).toEqual({
+      ok: false,
+      code: 'precondition',
+      message:
+        'reporting_package: whoever set or withdrew an override of the package cannot override its failed checks (SEC-5.6)',
+    });
+    expect(as(DEAL, 'InReview', 'approve')).toEqual({
+      ok: false,
+      code: 'precondition',
+      message:
+        'reporting_package: whoever set or withdrew an override of the package cannot approve it (SEC-5.6)',
+    });
+    expect(as(HEAD, 'QAFailed', 'overrideQa')).toEqual({ ok: true, to: 'QAPassed' });
+    expect(as(HEAD, 'InReview', 'approve')).toEqual({ ok: true, to: 'Approved' });
+  });
+  it('refuses the override of failed checks and the submission while an override is newer than the latest generation, naming it', () => {
+    const newer = (overriddenSinceGeneration: unknown) => ({
+      preparedBy: OPS,
+      generatedBy: [OPS2],
+      overriddenBy: [DEAL],
+      overriddenSinceGeneration,
+    });
+    const step = (from: ReportingPackageState, command: 'overrideQa' | 'submit', since: unknown) =>
+      attempt(
+        reportingPackageMachine,
+        from,
+        command,
+        ctx(['approver', 'investor_relations'], { record: newer(since) }),
+      );
+    expect(step('QAFailed', 'overrideQa', ['realization:INV-0001'])).toEqual({
+      ok: false,
+      code: 'precondition',
+      message:
+        'reporting_package: The override of the realization box of INV-0001 was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.',
+    });
+    expect(step('QAPassed', 'submit', ['realization:INV-0001', 'realization:INV-0002'])).toEqual({
+      ok: false,
+      code: 'precondition',
+      message:
+        'reporting_package: The overrides of the realization box of INV-0001 and the realization box of INV-0002 were set or withdrawn after the package was last generated, so no file shows the change yet. The package must be sent back to Draft and generated again by investor relations entitled to this client. It can be submitted after that.',
+    });
+    // A record that names the companies of its positions names each box as the page does; a
+    // list of names that cannot be read names none, and the refusal stands.
+    const named = (positionNames: unknown) =>
+      attempt(
+        reportingPackageMachine,
+        'QAFailed',
+        'overrideQa',
+        ctx(['approver'], {
+          record: { ...newer(['realization:INV-0001']), positionNames },
+        }),
+      );
+    expect(named([['INV-0001', 'Tidewater Analytics']])).toMatchObject({
+      ok: false,
+      message: expect.stringContaining(
+        'The override of the realization box of INV-0001 Tidewater Analytics was set or withdrawn',
+      ) as unknown,
+    });
+    for (const unreadable of ['INV-0001', [['INV-0001', 7]], [null], { 'INV-0001': 'A' }])
+      expect(named(unreadable), JSON.stringify(unreadable)).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('the realization box of INV-0001 was set') as unknown,
+      });
+    // Generated again, no override is newer; a list that cannot be read is refused.
+    expect(step('QAFailed', 'overrideQa', [])).toEqual({ ok: true, to: 'QAPassed' });
+    expect(step('QAPassed', 'submit', [])).toEqual({ ok: true, to: 'InReview' });
+    expect(step('QAPassed', 'submit', 'realization:INV-0001')).toMatchObject({
+      ok: false,
+      code: 'precondition',
+    });
+  });
+  it('never sends back from Draft, Generated, QA failed (which has regenerate) or Released (a correction is a new version)', () => {
+    for (const from of ['Draft', 'Generated', 'QAFailed', 'Released'] as const)
+      expect(attempt(reportingPackageMachine, from, 'sendBack', ctx(EVERY_ROLE))).toEqual({
+        ok: false,
+        code: 'forbidden',
+        message: `reporting_package: sendBack is not allowed from ${from}`,
+      });
+  });
+  it('generates a package only for a preparer who reads every position of its client on the period end (decision 0031 S11)', () => {
+    const generation = (
+      from: 'Draft' | 'QAFailed',
+      record: Record<string, unknown>,
+      roles: string[] = ['investor_relations'],
+    ) =>
+      attempt(
+        reportingPackageMachine,
+        from,
+        from === 'Draft' ? 'generate' : 'regenerate',
+        ctx(roles, { record }),
+      );
+    for (const from of ['Draft', 'QAFailed'] as const) {
+      expect(generation(from, { readsEveryPosition: true })).toEqual({
+        ok: true,
+        to: 'Generated',
+      });
+      // Fewer positions read than are on record, and a record that does not say so: refused,
+      // so the control never passes by default.
+      for (const record of [{ readsEveryPosition: false }, {}, { readsEveryPosition: 'yes' }])
+        expect(generation(from, record), `${from} ${JSON.stringify(record)}`).toEqual({
+          ok: false,
+          code: 'precondition',
+          message: `reporting_package: ${PACKAGE_POSITIONS_UNREAD}`,
+        });
+      // The system actor is held to the same rule.
+      expect(generation(from, {}, ['service']).ok).toBe(false);
+      // Whoever may not generate at all is told that first.
+      expect(generation(from, { readsEveryPosition: false }, ['approver'])).toMatchObject({
+        ok: false,
+        code: 'role',
+      });
+    }
+    // The sentence says who must prepare the package. It names no position, company, deal or
+    // wall, and gives no count.
+    expect(PACKAGE_POSITIONS_UNREAD).toBe(
+      "Some of this client's positions are behind a deal wall you are not on. The package must be prepared by someone who can read every one of them (a member of each wall on them).",
+    );
+    expect(PACKAGE_POSITIONS_UNREAD).not.toMatch(/\d/);
   });
   it('auto-classification needs confidence above the threshold; duplicates need a matching hash', () => {
     expect(
@@ -1572,6 +1751,110 @@ describe('weekly issue (docs/18 section 23)', () => {
         ok: false,
         code: 'forbidden',
         message: 'weekly_issue: issue is not allowed from Issued',
+      });
+  });
+});
+
+describe('report override (docs/18 section 19, decision 0031 D23)', () => {
+  const record = {
+    packageState: 'QAFailed',
+    positionHeld: true,
+    allowedValues: ['none', 'partial', 'full'],
+    overrideValue: 'full',
+    elementWords: 'the realization of INV-0001',
+  };
+  const step = (
+    from: 'NotSet' | 'Set' | 'Withdrawn',
+    command: 'set' | 'withdraw',
+    over: Record<string, unknown> = {},
+    reason: string | null = 'The sponsor signed the sale of the company',
+  ) =>
+    attempt(
+      reportOverrideMachine,
+      from,
+      command,
+      ctx(['investor_relations'], { record: { ...record, ...over }, reason }),
+    );
+  const refused = (message: string) => ({
+    ok: false,
+    code: 'precondition',
+    message: `report_override: ${message}`,
+  });
+
+  it('investor relations set an override and withdraw it while the package is Draft or QA failed, each with a reason', () => {
+    for (const packageState of ['Draft', 'QAFailed']) {
+      expect(step('NotSet', 'set', { packageState })).toEqual({ ok: true, to: 'Set' });
+      expect(step('Set', 'withdraw', { packageState })).toEqual({ ok: true, to: 'Withdrawn' });
+    }
+    for (const reason of [null, '', '   ']) {
+      expect(step('NotSet', 'set', {}, reason)).toEqual(refused('a reason is required'));
+      expect(step('Set', 'withdraw', {}, reason)).toEqual(refused('a reason is required'));
+    }
+    for (const role of EVERY_ROLE.filter((r) => r !== 'investor_relations'))
+      expect(
+        attempt(reportOverrideMachine, 'NotSet', 'set', ctx([role], { record })),
+        role,
+      ).toMatchObject({ ok: false, code: 'role' });
+  });
+
+  it('changes nothing while the package is in any other state', () => {
+    const closed = refused(
+      'an override is set or withdrawn only while the package is Draft or QA failed',
+    );
+    for (const packageState of [
+      'Generated',
+      'QAPassed',
+      'InReview',
+      'Approved',
+      'Released',
+      null,
+    ]) {
+      expect(step('NotSet', 'set', { packageState }), String(packageState)).toEqual(closed);
+      expect(step('Set', 'withdraw', { packageState }), String(packageState)).toEqual(closed);
+    }
+  });
+
+  it('refuses, in words, a position the content does not hold, an element no template marks and a value outside its list', () => {
+    expect(step('NotSet', 'set', { positionHeld: false })).toEqual(
+      refused(
+        "the realization of INV-0001 names a position the package's latest content does not hold",
+      ),
+    );
+    expect(step('NotSet', 'set', { allowedValues: null })).toEqual(
+      refused('the templates of this package do not let the realization of INV-0001 be overridden'),
+    );
+    expect(step('NotSet', 'set', { overrideValue: 'sold' })).toEqual(
+      refused(
+        'sold is not a value of the realization of INV-0001, which takes none, partial or full',
+      ),
+    );
+    // The package's state first, then the position, the mark, the value and the reason.
+    const row = reportOverrideMachine.transitions.find((t) => t.command === 'set');
+    const failing = { packageState: 'Generated', positionHeld: false, allowedValues: null };
+    expect(
+      checksOf(row?.precondition).map((c) =>
+        c(ctx(['investor_relations'], { record: { ...record, ...failing }, reason: null })),
+      ),
+    ).toEqual([
+      'an override is set or withdrawn only while the package is Draft or QA failed',
+      "the realization of INV-0001 names a position the package's latest content does not hold",
+      'the templates of this package do not let the realization of INV-0001 be overridden',
+      'the templates of this package do not let the realization of INV-0001 be overridden',
+      'a reason is required',
+    ]);
+  });
+
+  it('refuses a second live override of one element and a withdrawn override set again: a new override is a new row', () => {
+    for (const [from, command] of [
+      ['Set', 'set'],
+      ['Withdrawn', 'set'],
+      ['Withdrawn', 'withdraw'],
+      ['NotSet', 'withdraw'],
+    ] as const)
+      expect(step(from, command)).toEqual({
+        ok: false,
+        code: 'forbidden',
+        message: `report_override: ${command} is not allowed from ${from}`,
       });
   });
 });

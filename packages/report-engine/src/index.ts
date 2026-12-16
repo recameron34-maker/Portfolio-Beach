@@ -1,29 +1,55 @@
 export { QA_RULES, STALE_FOOTNOTE, moversKey, qaPassed, rankMovers, runReportQa } from './qa.js';
-export type { MoverLine, QaFinding, QaLine, QaRule, QaSettings, QaSnapshot } from './qa.js';
+export type {
+  LineRealization,
+  MoverLine,
+  QaFinding,
+  QaLine,
+  QaOverrides,
+  QaRule,
+  QaSettings,
+  QaSnapshot,
+} from './qa.js';
 export {
   WEEKLY_CONTENT_VERSION,
   WEEKLY_NOTE_CODES,
   buildWeeklyIssueContent,
-  parseWeeklyNotes,
+  buildWeeklyPipeline,
+  buildWeeklySchedule,
+  heldOnDate,
   parseWeeklyWords,
   positionsHeld,
+  positionsReadableOf,
+  stageOnDate,
   weeklyReportOf,
 } from './weekly.js';
 export type {
+  PipelineMove,
+  PipelineRecord,
+  PipelineSettings,
+  ReadablePosition,
   WeeklyContentSettings,
   WeeklyIssueContent,
+  WeeklyIssueContentV1,
+  WeeklyIssueContentV2,
   WeeklyNoteCode,
   WeeklyNotes,
+  WeeklyPipeline,
+  WeeklyPipelineLine,
+  WeeklyPipelineMove,
+  WeeklyPipelineStage,
   WeeklyPosition,
   WeeklyReportSource,
+  WeeklyReportSourceV2,
   WeeklyWords,
 } from './weekly.js';
 export { WEEKLY_TOKENS, isWeeklyToken } from './weekly-tokens.js';
 export type { WeeklyRows, WeeklyToken, WeeklyTokensOf } from './weekly-tokens.js';
 export {
   bindWeeklyTemplate,
+  irrShownAsWord,
   issueLockOf,
   weeklyFileRenderer,
+  weeklyIrrFootnotes,
   weeklyTemplatesOf,
 } from './weekly-file.js';
 export type {
@@ -31,18 +57,42 @@ export type {
   WeeklyFileContent,
   WeeklyFileRenderer,
   WeeklyFileReport,
+  WeeklyFileReportV2,
   WeeklyRenderResult,
 } from './weekly-file.js';
 export {
   CONTENT_VERSION,
   MARK_DATE_PLACEHOLDER,
-  PACKAGE_FILE_TEMPLATE,
+  NoteRefusedError,
   PACKAGE_NOTE_CODES,
   buildPackageContent,
-  parsePackageNotes,
 } from './content.js';
-export type { ContentSettings, PackageContent, PackageNoteCode, PackageNotes } from './content.js';
-export { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
+export type {
+  ClientReportFiles,
+  ClientReportSpecs,
+  ContentFile,
+  ContentSettings,
+  ContentStatistic,
+  LiveOverride,
+  NoteCitation,
+  PackageContent,
+  PackageLine,
+  PackageNoteCiter,
+  PackageNoteCode,
+  PackageStatisticCiter,
+} from './content.js';
+export { packageStatisticCiter, packageStatisticNames } from './statistics.js';
+export type { RegisterCiter } from './statistics.js';
+export {
+  WEEKLY_NOTE_LIBRARY_CODES,
+  confirmPackageNotes,
+  packageNoteCiter,
+  packageNoteUse,
+  weeklyNoteUse,
+  weeklyNotesOf,
+} from './notes.js';
+export type { CitedNotes, LibraryCiter, NoteUse } from './notes.js';
+export { buildPackageSnapshot, packagePositionCount, snapshotRequestOf } from './snapshot.js';
 export type {
   PositionRecord,
   PositionSource,
@@ -54,12 +104,15 @@ export {
   TEMPLATE_TOKENS,
   isTemplateToken,
   lintTemplates,
+  statisticsOf,
   templateContentOf,
+  templateContentVersion,
   templateKey,
 } from './template.js';
 export type {
   ReportTemplate,
   ReportTemplateFile,
+  StatisticToken,
   TemplateBlock,
   TemplateContent,
   TemplateColumn,
@@ -79,15 +132,19 @@ export { BRAND_COLOR_KEYS, PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page
 export type { BrandColors, DeckSlide } from './deck-page.js';
 export { deckGeometry } from './deck-geometry.js';
 export type { DeckGeometry } from './deck-geometry.js';
-export type { FileContent, FileLock, FileNote, FileWords } from './bind.js';
+export type { FileContent, FileLock, FileNote, FileWords, KeptLock, ReviewLock } from './bind.js';
 export {
   BASIS_WORDS,
   HELD_WORDS,
   LABEL_WORDS,
   MARK_WORDS,
+  REALIZATION_WORDS,
+  REVIEW_COPY_WORDS,
   codeWords,
+  isRealization,
   listCodeWords,
 } from './words.js';
+export type { Realization } from './words.js';
 export { PDF_MEDIA_TYPE, PDF_PAGE, PDF_PLACES, pdfFigure } from './pdf-page.js';
 export { pdfGeometry, pdfSections } from './pdf-geometry.js';
 export type { PdfGeometry, PdfSectionGeometry, PdfSectionRuns, PlacedRun } from './pdf-geometry.js';
@@ -99,16 +156,29 @@ export {
   XLSX_MEDIA_TYPE,
   fileLockOf,
   fileRefusalOf,
+  listedFileOrder,
+  overrideMarksOf,
+  packageFileFormats,
   packageFileRenderer,
+  packageFilesAhead,
+  packageFilesFor,
   packageFilesRenderer,
   parseFileMaxBytes,
+  plannedPackageFiles,
+  qaOverridesOf,
+  renderSettingsOf,
+  reviewLockOf,
 } from './render.js';
 export type {
+  ContentFiles,
   FileRefusal,
   PackageFile,
+  PackageFileAhead,
   PackageFileRenderer,
   PackageFilesRenderer,
   PackageFilesResult,
+  PlannedPackageFile,
+  PlannedPackageFiles,
   RenderResult,
   PackageRenderSettings,
   RenderSettings,

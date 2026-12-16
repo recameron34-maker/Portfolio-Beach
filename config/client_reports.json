@@ -1,0 +1,13 @@
+{
+  "_note": "Which files a client's package becomes (docs/04 M14, decision 0031 D24, rule 9): by default and by client, the codes of the package templates of report_templates.json for each basis, in the order the files are made. A client is keyed by its name as the record holds it; synthetic names only. At generation the highest version of each code that serves the basis is recorded in the package's content, and the approval makes exactly those files.",
+  "default": {
+    "gross": ["client_quarterly_workbook", "vehicle_quarterly_document", "client_summary_deck"],
+    "net": []
+  },
+  "clients": {
+    "Client Gamma Insurance": {
+      "gross": ["client_quarterly_workbook", "client_summary_deck"],
+      "net": []
+    }
+  }
+}

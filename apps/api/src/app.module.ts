@@ -36,10 +36,17 @@ import {
   PACKAGE_FILE_RENDERER,
   WEEKLY_FILE_RENDERER,
   REPORT_TEMPLATES,
+  CLIENT_REPORTS,
 } from './common/tokens.js';
 import type { Runtime } from './composition.js';
 import { DataController } from './data/data.controller.js';
 import { DbService } from './db/db.service.js';
+import { DisclosuresController } from './disclosures/disclosures.controller.js';
+import { DisclosuresService } from './disclosures/disclosures.service.js';
+import { StatisticsController } from './statistics/statistics.controller.js';
+import { StatisticsService } from './statistics/statistics.service.js';
+import { DistributionsController } from './distributions/distributions.controller.js';
+import { DistributionsService } from './distributions/distributions.service.js';
 import { DocumentsController } from './documents/documents.controller.js';
 import { DocumentsService } from './documents/documents.service.js';
 import { ExpectedDocumentsService } from './documents/expected.service.js';
@@ -99,6 +106,9 @@ export const CONTROLLERS = [
   DataController,
   PerformanceController,
   UnderwritingController,
+  DisclosuresController,
+  StatisticsController,
+  DistributionsController,
   VehiclesController,
   SponsorsController,
   RelationshipsController,
@@ -143,6 +153,7 @@ export class AppModule implements NestModule {
         { provide: DILIGENCE_TEMPLATES, useValue: runtime.diligenceTemplates },
         { provide: PACING_CONFIG, useValue: runtime.pacing },
         { provide: REPORT_TEMPLATES, useValue: runtime.reportTemplates },
+        { provide: CLIENT_REPORTS, useValue: runtime.clientReports },
         { provide: PACKAGE_FILE_RENDERER, useValue: runtime.packageFileRenderer },
         { provide: WEEKLY_FILE_RENDERER, useValue: runtime.weeklyFileRenderer },
         { provide: EXTRACTION_SCHEMAS, useValue: runtime.extractionSchemas },
@@ -153,6 +164,9 @@ export class AppModule implements NestModule {
         PortfolioService,
         PerformanceService,
         UnderwritingService,
+        DisclosuresService,
+        StatisticsService,
+        DistributionsService,
         VehiclesService,
         SponsorsService,
         CaptureService,

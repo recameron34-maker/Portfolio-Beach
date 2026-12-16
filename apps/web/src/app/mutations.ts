@@ -43,6 +43,7 @@ import type {
 } from '@pb/contracts';
 import type { z as zod } from 'zod';
 import { api, ApiError } from '../api/client.js';
+import { MACHINES } from '@pb/workflows';
 import { commandLabel, humanizeState } from '../lib/states.js';
 import { withoutReferences } from '../lib/references.js';
 
@@ -151,15 +152,28 @@ export { withoutReferences };
 const lowerFirst = (words: string): string =>
   /^[A-Z][a-z]/.test(words) ? words.charAt(0).toLowerCase() + words.slice(1) : words;
 
+/**
+ * Every state of every transition table: the closed list of the words a refusal spells out as a
+ * state. A company or a product whose name runs capitals together the same way is a name, and
+ * stays as it is written.
+ */
+const STATE_NAMES: ReadonlySet<string> = new Set(
+  Object.values(MACHINES).flatMap((machine): readonly string[] => machine.states),
+);
+
 export function plainRule(detail: string): string {
   const rule = withoutReferences(detail)
     .replace(/^[a-z_]+: /, '')
-    // A state name: words run together ("TicketDrafted"), or led by an acronym ("QAFailed").
-    .replace(/\b(?:[A-Z][a-z]+(?:[A-Z][a-z]+)+|[A-Z]{2,}[a-z]{2,})\b/g, (state) =>
-      humanizeState(state),
+    // A state name: words run together ("TicketDrafted"), or led by an acronym ("QAFailed"),
+    // and a state of a transition table. Any other word of that shape is left alone.
+    .replace(/\b(?:[A-Z][a-z]+(?:[A-Z][a-z]+)+|[A-Z]{2,}[a-z]{2,})\b/g, (word) =>
+      STATE_NAMES.has(word) ? humanizeState(word) : word,
     )
     // A command name in the middle of the sentence: its acronym keeps its capitals ("override QA").
-    .replace(/\b[a-z]+(?:[A-Z][a-z]+)+\b/g, (command) => lowerFirst(commandLabel(command)));
+    // A placeholder in braces ("{markDate}") is what the person types, so it stays as written.
+    .replace(/(?<!\{)\b[a-z]+(?:[A-Z][a-z]+)+\b(?!\})/g, (command) =>
+      lowerFirst(commandLabel(command)),
+    );
   return rule.charAt(0).toUpperCase() + rule.slice(1);
 }
 

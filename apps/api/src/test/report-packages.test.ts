@@ -3,19 +3,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
   canonicalJson,
+  disclosureLibrary,
   investmentPage,
+  isPackageRun,
   problemDetails,
   reportPackageDetail,
   reportPackageList,
 } from '@pb/contracts';
 import type { ReportPackageDetail } from '@pb/contracts';
-import {
-  QA_RULES,
-  STALE_FOOTNOTE,
-  parsePackageNotes,
-  qaPassed,
-  runReportQa,
-} from '@pb/report-engine';
+import { QA_RULES, STALE_FOOTNOTE, qaPassed, runReportQa } from '@pb/report-engine';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -52,10 +48,6 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
   afterAll(async () => {
     await h.close();
   });
-
-  /** The reporting block of config/definitions.json as the running API holds it. */
-  const reportingConfig = (): Record<string, unknown> =>
-    (h.runtime.definitions as { reporting: Record<string, unknown> }).reporting;
 
   let keys = 0;
   const get = (who: string, path: string) =>
@@ -241,11 +233,22 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     expect(content.clientLines.length).toBeGreaterThan(0);
     expect(content.clientLines.every((c) => c.clientRef === clientA)).toBe(true);
 
-    // The content is version 2 (decision 0031, D5 and D7): it names its client and every line
-    // as the record names them today, and carries the sentence of each note it cites as config
-    // words it, so a file reads nothing from a live record.
-    expect(content.contentVersion).toBe(2);
-    // The template its file is made from, chosen at generation (D6): the gross workbook.
+    // The content is version 5 (decision 0031, D5 and D7, Group E, S24 and S29): it names its
+    // client and every line as the record names them today, carries the code, version and
+    // sentence of each note it cites as the disclosure library holds it, records each line's
+    // realization as generation found it, and carries the approved statistic its vehicle document
+    // cites (the seeded one, as of the quarter before), so a file reads nothing live.
+    expect(content.contentVersion).toBe(5);
+    expect(content.statistics?.map((s) => [s.name, s.asOf])).toEqual([
+      ['co_investments_completed', prior],
+    ]);
+    // The files it becomes, chosen at generation by its client's spec (S25): the default's for a
+    // gross package, each at the version that serves it, the first named as its template (D6).
+    expect(content.files).toEqual([
+      { code: 'client_quarterly_workbook', version: 1 },
+      { code: 'vehicle_quarterly_document', version: 2 },
+      { code: 'client_summary_deck', version: 2 },
+    ]);
     expect(content.template).toEqual({ code: 'client_quarterly_workbook', version: 1 });
     expect(content.names?.client).toBe(h.dataset.clients.find((c) => c.id === clientA)?.name);
     expect(Object.keys(content.names?.lines ?? {}).sort()).toEqual(
@@ -259,38 +262,23 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
         sponsor: position?.sponsorName,
       });
     }
-    const sentences = parsePackageNotes(reportingConfig().packageNotes);
+    // No version of the seeded library has moved here: each note is its reference version 1.
+    const library = disclosureLibrary.parse(
+      (await get('ir.one', '/api/v1/disclosures').expect(200)).body,
+    );
+    const reference = (code: string) =>
+      library.codes.find((c) => c.code === code)?.versions.find((v) => v.version === 1);
     const cited = content.notes ?? [];
     expect(cited.map((n) => n.code).slice(0, 2)).toEqual(['classification', 'basis_gross']);
     for (const note of cited)
-      expect(note.text, note.code).toBe(sentences[note.code as keyof typeof sentences]);
+      expect(note, note.code).toEqual({
+        code: note.code,
+        version: 1,
+        text: reference(note.code)?.text,
+      });
     expect(cited.some((n) => n.code === STALE_FOOTNOTE)).toBe(
       content.footnotes.some((f) => f.code === STALE_FOOTNOTE),
     );
-  });
-
-  it('reads the sentence of each note from config: a block that is not usable is a 500 naming the key, and nothing is written', async () => {
-    // Client A, two quarters back, net: no other test starts this one.
-    const draft = await started('ir.one', clientA, containingQuarterEnd(addMonths(prior, -3)), {
-      basis: 'net',
-    });
-    const reporting = reportingConfig();
-    const kept = reporting.packageNotes;
-    try {
-      for (const broken of [undefined, { ...(kept as object), no_mark: '' }]) {
-        reporting.packageNotes = broken;
-        const res = await command('ir.one', draft.id, { command: 'generate' }).expect(500);
-        const refused = problemDetails.parse(res.body);
-        expect(refused.type).toBe('https://portfolio-beach.example/problems/configuration');
-        expect(refused.detail).toBe(
-          'config/definitions.json is missing a usable reporting.packageNotes',
-        );
-      }
-    } finally {
-      reporting.packageNotes = kept;
-    }
-    const after = detailOf((await get('ir.one', `${BASE}/${draft.id}`).expect(200)).body);
-    expect(after).toMatchObject({ state: 'Draft', content: null, rowVersion: 1, findings: [] });
   });
 
   it('catches the reporting scenarios of the synthetic book', async () => {
@@ -404,7 +392,7 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     expect(d.releasedBy?.id).toBe(h.dataset.users.find((u) => u.externalId === 'ops.one')?.id);
     // The override, the submission, the approval and the release are in the audit trail: the
     // change log lists generation runs only, and this package was generated once.
-    expect(d.changeLog.map((run) => run.runNo)).toEqual([1]);
+    expect(d.changeLog.filter(isPackageRun).map((run) => run.runNo)).toEqual([1]);
 
     // Released is the end: nothing moves it, and the database refuses a change outright.
     for (const body of [{ command: 'regenerate' }, { command: 'submit' }, { command: 'release' }])
@@ -543,7 +531,7 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     expect(hashOf({ ...content, asOf: content.periodEnd })).not.toBe(d.contentHash);
 
     const hash = d.contentHash;
-    d = await stepped('ops.one', d, { command: 'release' }, 1);
+    d = await stepped('ir.two', d, { command: 'release' }, 1);
     // Releasing changes nothing the hash covers.
     expect(d.contentHash).toBe(hash);
     expect(d.content).toEqual(content);
@@ -558,7 +546,7 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     const preparer = externalIdOf(again.preparedBy.id);
     const runNo = again.qa.runNo ?? 0;
     const before = again.changeLog;
-    expect(before.map((run) => run.runNo)).toEqual([runNo]);
+    expect(before.filter(isPackageRun).map((run) => run.runNo)).toEqual([runNo]);
     again = await stepped(preparer, again, { command: 'regenerate' }, 2);
     expect(again.qa.runNo).toBe(runNo + 1);
     expect(again.state).toBe('QAFailed');

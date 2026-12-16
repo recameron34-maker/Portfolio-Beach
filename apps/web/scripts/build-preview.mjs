@@ -16,6 +16,7 @@ import {
   previewOpsDropWorkbooks,
   previewWeeklyFiles,
 } from '@pb/synthetic';
+import { clientReportsOffRecord } from '@pb/contracts';
 import { createDb, loadSyntheticDataset, maskBankDetails, migrate } from '@pb/db';
 import { FixedClock } from '@pb/adapters';
 import { buildRuntime } from '../../api/dist/composition.js';
@@ -143,6 +144,19 @@ const runtime = await buildRuntime(config, {
   db,
   clock: new FixedClock(`${dataset.asOf}T12:00:00Z`),
 });
+// The client report specs, read at start by the one parser (readClientReports), against the
+// clients the preview is built over: a key that names none would leave the client it was meant
+// for on the default files unseen, so the build stops, naming the key by its place only.
+const specsOffRecord = clientReportsOffRecord(
+  runtime.clientReports,
+  new Set(dataset.clients.map((client) => client.name)),
+);
+if (specsOffRecord.length > 0) {
+  process.stderr.write(
+    `preview: config file is not valid (client_reports.json): ${specsOffRecord.map((p) => `${p.path}: ${p.message}`).join('; ')}\n`,
+  );
+  process.exit(1);
+}
 const app = await createApp(runtime);
 await app.listen(0, '127.0.0.1');
 const base = (await app.getUrl()).replace('[::1]', '127.0.0.1');

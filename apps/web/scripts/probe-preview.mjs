@@ -17,7 +17,7 @@ import {
   toDollars,
   valueCreationRollup,
 } from '@pb/calc';
-import { canonicalJson } from '@pb/contracts';
+import { canonicalJson, readsPipeline } from '@pb/contracts';
 import { readDocumentLayout } from '@pb/docx';
 import { contentVehicles, pdfFigure, runReportQa } from '@pb/report-engine';
 import { accountingExports, failingPackageCase, generateDataset } from '@pb/synthetic';
@@ -193,6 +193,33 @@ check(
 await page.goto(`${origin}/#/data/health`);
 await page.getByTestId('data-health-checks').waitFor();
 check('viewer: data health renders', true);
+{
+  // One rule for the two pages (issue 48, F2): Data health counts the Locked valuations of the
+  // latest quarter as the valuation board does, the sponsor that closes its books a few days
+  // early (period_end_shift) in the quarter it reports for.
+  const health = recorded('viewer.one', '/api/v1/data-health').json;
+  const board = recorded('viewer.one', '/api/v1/valuations?limit=200').json;
+  const latest = board?.periods?.[0];
+  const locked = (board?.items ?? []).filter(
+    (row) => row.quarterEnd === latest && row.state === 'Locked',
+  );
+  check(
+    "data health: the Locked valuations of the latest quarter are the valuation board's count, the early reporter among them",
+    latest !== undefined &&
+      health?.latestValuationQuarter === latest &&
+      health?.lockedValuationsLatestQuarter === locked.length &&
+      locked.some((row) => row.periodEnd !== row.quarterEnd),
+    `data health ${health?.lockedValuationsLatestQuarter} for ${health?.latestValuationQuarter}, board ${locked.length} for ${latest}`,
+  );
+  const row = page
+    .getByTestId('data-health-checks')
+    .getByRole('row', { name: /Locked valuations, latest quarter/ });
+  check(
+    'data health: the row names the quarter it counts and shows the count',
+    new RegExp(`\\b${locked.length}\\b[\\s\\S]*Quarter to `).test(await row.innerText()),
+    await row.innerText(),
+  );
+}
 await page.goto(`${origin}/#/data/dictionary`);
 await page.getByRole('table', { name: 'Definitions' }).waitFor();
 check('viewer: data dictionary renders', true);
@@ -3890,6 +3917,152 @@ check(
     ),
   `${issueRowText.replace(/\s+/g, ' ')}; ${new URL(page.url()).hash}; ${(await pdfRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}; ${(await bookRow.getByTestId('file-inside').getByRole('tab').allInnerTexts()).join(', ')}`,
 );
+// The pipeline section and the schedule of investments (decision 0031, As built: S38): the live
+// report the build recorded for each reader carries both, under the reader's walls, but a role
+// that does not read the pipeline has no pipeline section (SEC-5.4); the opening issue holds its
+// issuer's as recorded; the issue page and the live page lay them out.
+const WEEKLY = '/api/v1/reports/weekly';
+const LIVE_STAGES = ['Sourced', 'Screening', 'Prescreen', 'Diligence', 'IC', 'Approved', 'Closing'];
+const walledDeal = d.scenarios.walled_opportunity?.[0];
+const liveOf = (externalId) => recorded(externalId, WEEKLY).json;
+const dealsIn = (report) =>
+  [...(report?.pipeline?.opportunities ?? []), ...(report?.pipeline?.moves ?? [])].map(
+    (o) => o.opportunityId,
+  );
+const linesIn = (report) => (report?.schedule ?? []).flatMap((v) => v.lines);
+/**
+ * The sections are there: a line per position under byVehicle's vehicles and, for a role that
+ * reads the pipeline, the seven live stages; for any other role, no pipeline section at all.
+ */
+const sectionsOf = (user, report) =>
+  (readsPipeline(user.roles)
+    ? isDeepStrictEqual(
+        report?.pipeline?.stages?.map((s) => s.stage),
+        LIVE_STAGES,
+      )
+    : report?.pipeline === null) &&
+  isDeepStrictEqual(
+    report?.schedule?.map((v) => v.vehicleId),
+    report?.byVehicle?.map((v) => v.vehicleId),
+  ) &&
+  linesIn(report).length === report?.summary?.activeInvestments;
+const withoutSections = d.users.filter((u) => !sectionsOf(u, liveOf(u.externalId)));
+const noPipeline = d.users.filter((u) => !readsPipeline(u.roles));
+check(
+  "weekly report: every reader's live report carries the schedule of investments (a line per position held, under the vehicles of byVehicle) and, for a role that reads the pipeline, the pipeline (the seven live stages); a platform admin's has no pipeline section; the walled deal is in a wall member's pipeline and not in an outsider's",
+  withoutSections.length === 0 &&
+    noPipeline.some((u) => u.roles.includes('platform_admin')) &&
+    walledDeal !== undefined &&
+    dealsIn(liveOf('deal.three')).includes(walledDeal) &&
+    !dealsIn(liveOf('ops.one')).includes(walledDeal) &&
+    !dealsIn(liveOf('viewer.one')).includes(walledDeal),
+  `sections not as the role reads them: ${withoutSections.map((u) => u.externalId).join(', ') || 'none'}; no pipeline for ${noPipeline.map((u) => u.externalId).join(', ') || 'nobody'}; ${dealsIn(liveOf('ops.one')).length} deals for ops.one, ${dealsIn(liveOf('deal.three')).length} for deal.three`,
+);
+const issuerLive = liveOf(d.users.find((u) => u.displayName === shownIssue?.issuedBy)?.externalId);
+check(
+  "weekly report: the opening issue holds its issuer's pipeline and schedule as the build recorded them, so it names no deal behind the wall and a viewer reads it, and a platform admin, who reads no pipeline, gets 404 for it",
+  issuerLive !== undefined &&
+    isDeepStrictEqual(shownIssue?.report?.pipeline, issuerLive.pipeline) &&
+    isDeepStrictEqual(shownIssue?.report?.schedule, issuerLive.schedule) &&
+    !dealsIn(shownIssue?.report).includes(walledDeal) &&
+    (await api('viewer.one', 'GET', `${ISSUES}/${shownIssue?.id}`)).status === 200 &&
+    (await api('admin.one', 'GET', `${ISSUES}/${shownIssue?.id}`)).status === 404,
+  `${dealsIn(shownIssue?.report).length} deals, ${linesIn(shownIssue?.report).length} schedule lines`,
+);
+/** The rows each section shows on the page against what the report holds. */
+async function sectionsShown(report) {
+  const pipeline = page.getByTestId('weekly-pipeline');
+  const schedule = page.getByTestId('weekly-schedule');
+  await schedule.waitFor();
+  const rows = (card, name) => card.getByRole('table', { name }).locator('tbody tr').count();
+  const live = report.pipeline.opportunities.length;
+  const moves = report.pipeline.moves.length;
+  const shown = {
+    stages: live === 0 ? 0 : await rows(pipeline, 'Pipeline by stage'),
+    deals: live === 0 ? 0 : await rows(pipeline, 'Live deals'),
+    liveEmpty: await pipeline.getByTestId('pipeline-live-empty').count(),
+    moves: moves === 0 ? 0 : await rows(pipeline, 'Closed or passed'),
+    movesEmpty: await pipeline.getByTestId('pipeline-moves-empty').count(),
+    vehicles: await schedule.locator('tbody tr.pb-group-row').count(),
+    lines: await schedule.locator('tbody tr:not(.pb-group-row)').count(),
+  };
+  const expected = {
+    stages: live === 0 ? 0 : LIVE_STAGES.length,
+    deals: live,
+    liveEmpty: live === 0 ? 1 : 0,
+    moves,
+    movesEmpty: moves === 0 ? 1 : 0,
+    vehicles: report.schedule.length,
+    lines: linesIn(report).length,
+  };
+  return { ok: isDeepStrictEqual(shown, expected), detail: JSON.stringify(shown) };
+}
+const issueSections = await sectionsShown(shownIssue.report);
+check(
+  'weekly report: the issue page lays out the pipeline (a row a stage, a row a live deal, the closes and passes or a line saying there were none) and the schedule (a heading row a vehicle, a row a position)',
+  issueSections.ok,
+  issueSections.detail,
+);
+await page.goto(`${origin}/#/reporting`);
+const liveSections = await sectionsShown(liveOf('ops.one'));
+check(
+  "weekly report: the live page lays out ops.one's pipeline and schedule of investments the same way",
+  liveSections.ok,
+  liveSections.detail,
+);
+// Each reader is told how many of the positions they can read on the as-of date the issue holds,
+// counted for them, and nothing says how many are on record (decision 0031, D29 as amended;
+// SEC-5.3): ops.one, outside the wall, is told the opening issue holds all they can read, and a
+// member of the wall, that it holds one fewer than they can read, and why.
+await page.goto(`${origin}/#/reporting/issues/${shownIssue?.id}`);
+const opsRecord = await page.getByTestId('weekly-issue-record').innerText();
+const held = shownIssue?.positionsHeld;
+const summaryRows = issueBook.sheets.find((sheet) => sheet.name === 'Summary')?.rows ?? [];
+check(
+  'weekly report: ops.one, outside the wall, is told the opening issue holds all the positions they can read, on its row and its page, and no answer, row, page or file of it says how many are on record (decision 0031, D29 as amended)',
+  Number.isInteger(held) &&
+    shownIssue?.positionsReadable === held &&
+    !('positionsOnRecord' in shownIssue) &&
+    !('positionsOnRecord' in (openingIssues[0] ?? {})) &&
+    issueRowText.includes(`All ${held} you can read`) &&
+    opsRecord.includes(`It holds all ${held} positions you can read as of `) &&
+    ![issueRowText, opsRecord].some((text) => /of the|on record/.test(text)) &&
+    !summaryRows.some((row) => row.some((cell) => /on record/i.test(String(cell)))) &&
+    !pdfTexts.some((text) => /on record/i.test(text)),
+  `${issueRowText.replace(/\s+/g, ' ')}; ${opsRecord.replace(/\s+/g, ' ')}`,
+);
+let wallMember;
+let memberIssue;
+for (const user of d.users.filter((u) => d.walls[0]?.memberUserIds.includes(u.id))) {
+  const answer = await api(user.externalId, 'GET', `${ISSUES}/${shownIssue?.id}`);
+  if (answer.status !== 200) continue;
+  [wallMember, memberIssue] = [user, answer.json];
+  break;
+}
+let memberRecord = '';
+let memberRow = '';
+if (wallMember !== undefined) {
+  await switchTo(wallMember.externalId);
+  await page.goto(`${origin}/#/reporting/issues/${shownIssue?.id}`);
+  memberRecord = await page.getByTestId('weekly-issue-record').innerText();
+  await page.goto(`${origin}/#/reporting`);
+  await page.getByRole('table', { name: 'Issued reports' }).waitFor();
+  memberRow = await page
+    .getByRole('table', { name: 'Issued reports' })
+    .getByRole('row')
+    .nth(1)
+    .innerText();
+}
+check(
+  'weekly report: a member of the wall is told the opening issue, made outside it, holds one position fewer than they can read, in words on its row and its page, with why',
+  wallMember !== undefined &&
+    memberIssue?.positionsHeld === held &&
+    memberIssue?.positionsReadable === held + 1 &&
+    memberRow.includes(`${held} of the ${held + 1} you can read`) &&
+    memberRecord.includes(`It holds ${held} of the ${held + 1} positions you can read as of `) &&
+    memberRecord.includes('An issue holds the positions its issuer could read when it was issued.'),
+  `${wallMember?.externalId}: ${memberRow.replace(/\s+/g, ' ')}; ${memberRecord.replace(/\s+/g, ' ')}`,
+);
 await switchTo(preparer);
 await page.goto(`${origin}/#/reporting/packages`);
 await page.getByRole('table', { name: 'Client packages' }).waitFor();
@@ -4076,13 +4249,84 @@ check(
   await packageStatus.innerText(),
 );
 
+// The review copies (decision 0031, D19): until the approval the Files card lists a review copy
+// of each file the package will have, made when it is asked for from the stored content with the
+// review lock, and never kept. Read back, it is the file the approval will keep with the words
+// below where the hash goes and no approval date.
+const REVIEW_WORDS = 'Review copy, not approved';
+const filesCard = page.getByTestId('package-files');
+const listedFiles = filesCard.getByTestId('package-file');
+const reviewCopies = overriddenPackage?.reviewCopies ?? [];
+const reviewWorkbook = reviewCopies[0];
+const reviewPath = `${PACKAGES}/${packageId}/files/${reviewWorkbook?.code}/review`;
+const keptPath = `${PACKAGES}/${packageId}/files/${reviewWorkbook?.code}`;
+await filesCard.getByTestId('package-file-review').first().waitFor();
+const reviewAnswer = await fileOf('head.one', reviewPath, WORKBOOK);
+const { sheets: reviewSheets, problem: reviewProblem } = await sheetsOf(reviewAnswer.bytes);
+const reviewCover = (label) => rowsOf(reviewSheets, 'Cover').find((r) => r[0] === label)?.[1];
+const keptTooEarly = await fileOf('head.one', keptPath, WORKBOOK);
+check(
+  'packages: at QA passed the Files card lists a review copy of each file the package will have, each marked as not approved, and the review route answers the workbook under a name that says review, with every figure the package stores, the review words where the hash goes and no approval date; nothing is kept',
+  overriddenPackage?.files.length === 0 &&
+    reviewCopies.length >= 3 &&
+    reviewWorkbook.format === 'xlsx' &&
+    reviewWorkbook.vehicleRef === null &&
+    reviewCopies[1].format === 'pptx' &&
+    reviewCopies.slice(2).every((c) => c.format === 'docx' && c.vehicleRef !== null) &&
+    reviewCopies.every((c) => c.fileName.endsWith(`-review.${c.format}`)) &&
+    (await listedFiles.count()) === reviewCopies.length &&
+    isDeepStrictEqual(
+      await filesCard.getByTestId('package-file-review').allInnerTexts(),
+      reviewCopies.map(() => REVIEW_WORDS),
+    ) &&
+    (await filesCard.getByTestId('package-file-hash').count()) === 0 &&
+    reviewAnswer.status === 200 &&
+    reviewAnswer.simulated &&
+    reviewAnswer.mediaType === WORKBOOK &&
+    reviewAnswer.disposition === `attachment; filename="${reviewWorkbook.fileName}"` &&
+    reviewProblem === '' &&
+    wrongFiguresOf(overriddenPackage.content, reviewSheets).length === 0 &&
+    reviewCover('Content hash (SHA-256)') === REVIEW_WORDS &&
+    reviewCover('Approved on') === missingValue &&
+    !reviewSheets.some((s) => s.rows.some((r) => r.some((cell) => /[0-9a-f]{64}/.test(cell)))) &&
+    keptTooEarly.status === 404 &&
+    (await packageOf('head.one', packageId))?.files.length === 0,
+  `${reviewCopies.map((c) => c.fileName).join(', ')}; review ${reviewAnswer.status}, kept ${keptTooEarly.status}; ${reviewProblem}`,
+);
+await listedFiles.first().getByRole('button', { name: 'Look inside' }).click();
+const reviewInside = listedFiles.first().getByTestId('file-inside');
+await reviewInside.waitFor();
+const reviewTabs = await reviewInside.getByRole('tab').allInnerTexts();
+await reviewInside.getByRole('tab', { name: 'Cover' }).click();
+const reviewCoverShown = await reviewInside.getByRole('tabpanel').innerText();
+check(
+  'packages: Look inside a review copy draws the sheets of the review route on the page, its cover with the review words and no hash',
+  isDeepStrictEqual(
+    reviewTabs,
+    reviewSheets.map((s) => s.name),
+  ) &&
+    reviewCoverShown.includes(REVIEW_WORDS) &&
+    !/[0-9a-f]{64}/.test(reviewCoverShown),
+  `${reviewTabs.join(', ')}; ${oneLine(reviewCoverShown)}`,
+);
+
 await switchTo(preparer);
 await page.goto(`${origin}/#${packageHash}`);
 await packageActions.getByRole('button', { name: 'Submit' }).click();
 await packageStatus.filter({ hasText: 'is now In review' }).waitFor();
 const preparerApproves = await packageCommand(preparer, packageId, { command: 'approve' });
+// At In review investor relations reads the same review copy: the same content, the same lock.
+const reviewInReview = await fileOf(preparer, reviewPath, WORKBOOK);
 await switchTo('head.one');
 await page.goto(`${origin}/#${packageHash}`);
+await filesCard.getByTestId('package-file-review').first().waitFor();
+check(
+  'packages: at In review the Files card still lists the review copies, and the review route answers the same bytes as at QA passed, to investor relations as to the approver',
+  reviewInReview.status === 200 &&
+    Buffer.compare(reviewInReview.bytes, reviewAnswer.bytes) === 0 &&
+    (await filesCard.getByTestId('package-file-review').count()) === reviewCopies.length,
+  `${reviewInReview.status}; ${reviewInReview.bytes.length} bytes against ${reviewAnswer.bytes.length}`,
+);
 await packageActions.getByRole('button', { name: 'Approve' }).click();
 await packageStatus.filter({ hasText: 'is now Approved' }).waitFor();
 const approvedPackage = await packageOf('head.one', packageId);
@@ -4144,7 +4388,6 @@ check(
     ? fileProblem
     : `${fileSheets.map((s) => `${s.name} ${s.rows.length}`).join(', ')}; wrong: ${oneLine(JSON.stringify(wrongFigures.slice(0, 2)))}`,
 );
-const filesCard = page.getByTestId('package-files');
 // The workbook is the first file listed; the deck and the documents of the vehicles follow it.
 await filesCard.getByRole('button', { name: 'Look inside' }).first().click();
 const fileInside = filesCard.getByTestId('file-inside');
@@ -4169,6 +4412,82 @@ check(
       sheetRows('Positions').map((row) => row.filter((cell) => cell !== '')),
     ),
   `${sheetTabs.join(', ')}; ${insideRows.length} rows`,
+);
+
+// Send back (decision 0031, D18): an approver who finds the approved package wrong sends it back
+// to Draft with a reason, in the dialog an override uses. The files of that approval stay as
+// records and are no longer listed or served; the reason stays in the package's history.
+const sendBackReason = 'probe: the cover letter is to be redone';
+const reviewWhenApproved = await fileOf('head.one', reviewPath, WORKBOOK);
+await packageActions.getByRole('button', { name: 'Send back' }).click();
+const sendBackDialog = page.getByRole('dialog');
+const sendBackSubject = await sendBackDialog.innerText();
+await sendBackDialog.getByRole('textbox', { name: /Reason/ }).fill(sendBackReason);
+await sendBackDialog.getByRole('button', { name: 'Send back' }).click();
+await packageStatus.filter({ hasText: 'is now Draft' }).waitFor();
+const sentBackPackage = await packageOf('head.one', packageId);
+const sentBackTable = page.getByRole('table', { name: 'Sent back' });
+await sentBackTable.waitFor();
+const oldFile = await fileOf('head.one', keptPath, WORKBOOK);
+const reviewWhenDraft = await fileOf('head.one', reviewPath, WORKBOOK);
+check(
+  'packages: an approver sends the approved package back to Draft with a reason; the reason is in its history with their name and the step, the files of that approval are gone from the Files card and the file route, and there is no review copy until it is QA passed again',
+  (approvedPackage?.reviewCopies?.length ?? -1) === 0 &&
+    reviewWhenApproved.status === 422 &&
+    sendBackSubject.includes(
+      'The files of this approval are kept as records and can no longer be downloaded.',
+    ) &&
+    sentBackPackage?.state === 'Draft' &&
+    sentBackPackage.contentHash === null &&
+    sentBackPackage.reviewer === null &&
+    sentBackPackage.files.length === 0 &&
+    sentBackPackage.reviewCopies.length === 0 &&
+    isDeepStrictEqual(
+      sentBackPackage.sendBacks.map((b) => [b.by.name, b.from, b.reason]),
+      [[by('head.one').displayName, 'Approved', sendBackReason]],
+    ) &&
+    (await sentBackTable.innerText()).includes(sendBackReason) &&
+    (await sentBackTable.innerText()).includes(by('head.one').displayName) &&
+    (await listedFiles.count()) === 0 &&
+    oldFile.status === 404 &&
+    reviewWhenDraft.status === 422,
+  `${sentBackPackage?.state}; old file ${oldFile.status}; review copy ${reviewWhenApproved.status} then ${reviewWhenDraft.status}`,
+);
+
+// Generated, overridden, submitted and approved again: the new approval keeps its own files.
+await switchTo(preparer);
+await page.goto(`${origin}/#${packageHash}`);
+await packageActions.getByRole('button', { name: 'Generate' }).click();
+await packageStatus.filter({ hasText: 'is now QA failed' }).waitFor();
+const overrideAgain = await packageCommand('head.one', packageId, {
+  command: 'overrideQa',
+  reason: overrideReason,
+});
+const submitAgain = await packageCommand(preparer, packageId, { command: 'submit' });
+await switchTo('head.one');
+await page.goto(`${origin}/#${packageHash}`);
+await packageActions.getByRole('button', { name: 'Approve' }).click();
+await packageStatus.filter({ hasText: 'is now Approved' }).waitFor();
+await listedFiles.first().waitFor();
+const approvedAgain = await packageOf('head.one', packageId);
+const fileAgain = await fileOf('head.one', keptPath, WORKBOOK);
+check(
+  'packages: generated, overridden, submitted and approved again, the package lists the files of the new approval, of the same content under the same hash, and the send back stays in its history',
+  overrideAgain.status === 200 &&
+    submitAgain.status === 200 &&
+    approvedAgain?.state === 'Approved' &&
+    approvedAgain.contentHash === approvedPackage.contentHash &&
+    isDeepStrictEqual(
+      approvedAgain.files.map((f) => f.fileName),
+      approvedPackage.files.map((f) => f.fileName),
+    ) &&
+    (await listedFiles.count()) === approvedAgain.files.length &&
+    (await filesCard.getByTestId('package-file-review').count()) === 0 &&
+    approvedAgain.sendBacks.length === 1 &&
+    (await sentBackTable.innerText()).includes(sendBackReason) &&
+    fileAgain.status === 200 &&
+    createHash('sha256').update(fileAgain.bytes).digest('hex') === approvedAgain.files[0].sha256,
+  `override ${overrideAgain.status}, submit ${submitAgain.status}; ${approvedAgain?.state}; file ${fileAgain.status}`,
 );
 
 await switchTo(preparer);
@@ -4198,6 +4517,44 @@ check(
     unexplainedVersion.status === 422,
   `${releasedPackage?.state}; regenerate ${lateRegenerate.status}; start again ${unexplainedVersion.status}`,
 );
+// The distribution log (decision 0031 D27, S30): investor relations of the client record in the
+// session, through the card, that a kept file was sent; the package lists it with the version and
+// the hash of the file it names, and the shared rule refuses a day after the session's clock.
+const distributionsCard = page.getByTestId('package-distributions');
+await distributionsCard.getByRole('button', { name: 'Record a distribution' }).click();
+const distributionForm = page.getByTestId('package-distribution-form');
+await distributionForm.getByRole('combobox', { name: 'File' }).click();
+await page.getByRole('option').first().click();
+await distributionForm.getByRole('textbox', { name: 'Sent to' }).fill('Avery Lindqvist');
+await distributionForm.getByRole('button', { name: 'Record', exact: true }).click();
+await packageStatus.filter({ hasText: 'was recorded as sent on' }).waitFor();
+const listedDistribution = distributionsCard.getByTestId('package-distribution');
+await listedDistribution.waitFor();
+const distributed = await packageOf(preparer, packageId);
+const sentRecord = distributed?.distributions?.[0];
+const sentFile = distributed?.files?.find(
+  (f) => f.code === sentRecord?.code && f.vehicleRef === sentRecord?.vehicleRef,
+);
+const lateRecord = await api(preparer, 'POST', `${PACKAGES}/${packageId}/distributions`, {
+  code: sentRecord?.code ?? '',
+  recipient: 'Rowan Castellanos',
+  sentOn: '2999-01-01',
+});
+check(
+  'packages: investor relations of the client record through the card that a kept file was sent, the package lists it with the version and hash of that file, and a day after today is refused',
+  distributed?.distributions?.length === 1 &&
+    sentRecord?.recipient === 'Avery Lindqvist' &&
+    sentRecord.version === distributed.version &&
+    sentFile !== undefined &&
+    sentRecord.sha256 === sentFile.sha256 &&
+    sentRecord.recordedBy.name === by(preparer).displayName &&
+    (await listedDistribution.innerText()).includes('Avery Lindqvist') &&
+    (await distributionForm.count()) === 0 &&
+    !(await packageStatus.innerText()).includes('Avery Lindqvist') &&
+    lateRecord.status === 422 &&
+    String(lateRecord.json?.detail ?? '').includes('is after today'),
+  `${distributed?.distributions?.length} listed; late ${lateRecord.status} ${oneLine(String(lateRecord.json?.detail ?? ''))}`,
+);
 // The way to the corrected version: a link on the released package, for whoever may start one.
 await page.getByTestId('package-correct').getByRole('link').click();
 await startForm.getByRole('textbox', { name: 'Reason for the new version' }).waitFor();
@@ -4224,7 +4581,9 @@ check(
   'packages: the list shows the package Released, its checks as failed and overridden',
   (await packageListRow.innerText()).includes('Released') &&
     (await packageListRow.innerText()).includes('5 failed, overridden') &&
-    (await page.getByTestId('package-count').innerText()).includes('0 packages not yet released'),
+    (await page.getByTestId('package-count').innerText()).includes(
+      'every package you can see is released',
+    ),
   oneLine(await packageListRow.innerText()),
 );
 // Who else opens the package: the other investor relations user finds none, a viewer is told
@@ -4240,13 +4599,487 @@ await switchTo('deal.one');
 await page.goto(`${origin}/#${packageHash}`);
 await page.getByTestId('package-hash').waitFor();
 check(
-  'packages: not found for investor relations of another client, not visible to a viewer, read only for the deal team',
+  'packages: not found for investor relations of another client, not visible to a viewer, read only for the deal team, who read the distribution log and record nothing',
   viewerPackage.includes('not visible to your role') &&
     (await page.getByTestId('package-banner').innerText()).includes('Released') &&
     (await packageActions.count()) === 0 &&
-    (await page.getByTestId('package-correct').count()) === 0,
+    (await page.getByTestId('package-correct').count()) === 0 &&
+    (await page.getByTestId('package-distribution').count()) === 1 &&
+    (await page.getByRole('button', { name: 'Record a distribution' }).count()) === 0,
   oneLine(viewerPackage),
 );
+// ---- The disclosure library (decision 0031, S28): the page lists it, and a version is written,
+// approved and retired in the session by the same rules as the API ----
+const LIBRARY = '/api/v1/disclosures';
+const classificationOf = async (who) =>
+  ((await api(who, 'GET', LIBRARY)).json?.codes ?? []).find((c) => c.code === 'classification')
+    ?.versions ?? [];
+const referenceWording = (await classificationOf(preparer))[0]?.text ?? '';
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/disclosures`);
+const classificationCard = page.getByTestId('disclosure-classification');
+const libraryStatus = page.getByTestId('disclosure-action-status');
+await classificationCard.waitFor();
+await settle();
+check(
+  'disclosures: the library lists each code with its version, origin and wording in full, and the page promises nothing still to come',
+  (await page.locator('[data-testid^="disclosure-"][data-testid$="-v1"]').count()) === 6 &&
+    referenceWording !== '' &&
+    (await classificationCard.innerText()).includes(referenceWording) &&
+    (await classificationCard.innerText()).includes('Reference wording') &&
+    (await page.getByTestId('disclosures-to-come').count()) === 0 &&
+    (await page.getByText('Not built yet').count()) === 0 &&
+    (await classificationCard.getByRole('button').count()) === 0,
+  oneLine(await classificationCard.innerText()),
+);
+await page.getByRole('button', { name: 'Write a new version' }).click();
+const writeForm = page.getByTestId('disclosure-write-form');
+await writeForm.getByRole('combobox', { name: 'Code' }).click();
+await page.getByRole('option', { name: 'Classification', exact: true }).click();
+await writeForm
+  .getByRole('textbox', { name: 'Wording' })
+  .fill('Highly Confidential: prepared for the client named in this package, and for no one else.');
+await writeForm.getByLabel('In effect from').fill('2025-01-01');
+await writeForm.getByRole('button', { name: 'Save as a draft' }).click();
+await libraryStatus.filter({ hasText: 'saved as a draft' }).waitFor();
+await settle();
+const writtenRow = page.getByTestId('disclosure-classification-v2');
+check(
+  'disclosures: investor relations write version 2 as a Draft in the session, which a viewer does not read and its author is offered no approval of',
+  (await libraryStatus.innerText()).includes('Version 2 of Classification was saved as a draft') &&
+    (await writtenRow.innerText()).includes('Draft') &&
+    (await writtenRow.innerText()).includes(`Written by ${by(preparer).displayName}`) &&
+    (await classificationCard.getByRole('button').count()) === 0 &&
+    (await classificationOf('viewer.one')).length === 1,
+  oneLine(await writtenRow.innerText()),
+);
+await switchTo('head.one');
+await page.goto(`${origin}/#/reporting/disclosures`);
+await writtenRow.waitFor();
+await settle();
+// While version 1 has no last day the page does not offer the approval: Approve is disabled and
+// the sentence the session refuses it with sits under it, saying who does what next.
+const HELD_APPROVAL =
+  'Version 1 of this code has no last day, so it is in effect on Jan 1, 2025, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before Jan 1, 2025. This version can be approved after that.';
+const heldApprove = classificationCard.getByRole('button', {
+  name: 'Approve version 2 of Classification',
+});
+const heldShown = await page.getByTestId('disclosure-classification-v2-held').innerText();
+const heldOff =
+  (await heldApprove.isDisabled()) && (await heldApprove.getAttribute('title')) === HELD_APPROVAL;
+const heldVersion = (await classificationOf('head.one')).find((v) => v.version === 2);
+const refusedFirst = await api(
+  'head.one',
+  'POST',
+  `${LIBRARY}/${heldVersion?.id}/commands`,
+  { command: 'approve' },
+  { 'if-match': `"${heldVersion?.rowVersion}"` },
+);
+await classificationCard
+  .getByRole('button', { name: 'Retire version 1 of Classification' })
+  .click();
+const retireDialog = page.getByRole('dialog', { name: 'Retire version 1 of Classification' });
+const offeredEnd = await retireDialog.getByLabel('Last day in effect').inputValue();
+await retireDialog.getByRole('button', { name: 'Retire version' }).click();
+await libraryStatus.filter({ hasText: 'was retired' }).waitFor();
+const retiredSaid = await libraryStatus.innerText();
+await settle();
+await classificationCard
+  .getByRole('button', { name: 'Approve version 2 of Classification' })
+  .click();
+await libraryStatus.filter({ hasText: 'was approved' }).waitFor();
+const approvedSaid = await libraryStatus.innerText();
+await settle();
+check(
+  'disclosures: while version 1 has no last day the approver is not offered the approval and reads why and who does what next, in the sentence the session refuses it with; they retire version 1 on the day the dialog offers and approve version 2, in the session',
+  heldShown === HELD_APPROVAL &&
+    heldOff &&
+    refusedFirst.status === 422 &&
+    refusedFirst.json?.detail === `disclosure: ${HELD_APPROVAL}` &&
+    offeredEnd === '2024-12-31' &&
+    retiredSaid.includes(
+      'Version 1 of Classification was retired: its last day in effect is Dec 31, 2024.',
+    ) &&
+    approvedSaid.includes(
+      'Version 2 of Classification was approved: it is in effect from Jan 1, 2025.',
+    ) &&
+    (await writtenRow.innerText()).includes(`Approved by ${by('head.one').displayName}`) &&
+    isDeepStrictEqual(
+      (await classificationOf('head.one')).map((v) => [
+        v.version,
+        v.state,
+        v.effectiveFrom,
+        v.effectiveTo,
+      ]),
+      [
+        [2, 'Approved', '2025-01-01', null],
+        [1, 'Retired', '2000-01-01', '2024-12-31'],
+      ],
+    ),
+  `${oneLine(heldShown)}; refused ${refusedFirst.status}; ${offeredEnd}; ${oneLine(approvedSaid)}`,
+);
+// ---- The approved statistics (decision 0031, S29): the section lists the seeded statistic,
+// investor relations propose one as of the quarter end, an approver approves it, and the next
+// generation cites it (the corrected version of the realization boxes below, generated after
+// the approval), in the session by the same rules as the API ----
+const STATISTICS = '/api/v1/approved-statistics';
+const registerOf = async (who) => (await api(who, 'GET', STATISTICS)).json?.statistics ?? [];
+const statisticsSection = page.getByTestId('statistics');
+const [seededStatistic] = await registerOf(preparer);
+const seededRow = statisticsSection.getByTestId(`statistic-${seededStatistic?.id}`);
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/disclosures`);
+await seededRow.waitFor();
+await settle();
+const seededText = await seededRow.innerText();
+check(
+  'statistics: the section lists the seeded statistic with its value, as-of date, state, people and expiry, and offers investor relations a proposal and nothing else',
+  (await registerOf(preparer)).length === 1 &&
+    seededStatistic.state === 'Approved' &&
+    [
+      'Co-investments completed',
+      seededStatistic.value,
+      'As of Mar 31, 2025',
+      `Proposed by ${by('ir.one').displayName}`,
+      `Approved by ${by('head.one').displayName}`,
+      'Expires Jun 30, 2030',
+    ].every((words) => seededText.includes(words)) &&
+    (await seededRow.getByRole('button').count()) === 0 &&
+    (await statisticsSection.getByRole('button').allInnerTexts()).join() ===
+      'Propose a statistic' &&
+    (await api('viewer.one', 'GET', STATISTICS)).status === 404,
+  oneLine(seededText),
+);
+await statisticsSection.getByRole('button', { name: 'Propose a statistic' }).click();
+const proposeForm = page.getByTestId('statistic-propose-form');
+const offeredAsOf = await proposeForm.getByRole('combobox', { name: 'As of' }).innerText();
+const offeredExpiry = await proposeForm.getByLabel('Expires').inputValue();
+await proposeForm.getByRole('button', { name: 'Propose' }).click();
+await libraryStatus.filter({ hasText: 'was proposed' }).waitFor();
+const proposedSaid = await libraryStatus.innerText();
+const proposedStatistic = (await registerOf(preparer)).find((x) => x.state === 'Proposed');
+const proposedRow = statisticsSection.getByTestId(`statistic-${proposedStatistic?.id}`);
+await proposedRow.waitFor();
+await settle();
+// The rule's count at the quarter end, made here by hand from the dataset: the co-investments
+// entered by then that no wall covers.
+const walledIds = new Set(
+  d.walls.flatMap((w) => w.records.filter((r) => r.entity === 'investment').map((r) => r.entityId)),
+);
+const countedByHand = d.investments.filter(
+  (i) =>
+    i.dealType === 'deal_type.co_invest_equity' &&
+    !walledIds.has(i.id) &&
+    i.entryDate <= quarterEnd,
+).length;
+check(
+  'statistics: investor relations propose one as of the quarter end the form offers, with the configured expiry; the session counts its value by the rule, and its proposer approves nothing',
+  offeredAsOf === 'Jun 30, 2025' &&
+    offeredExpiry === addDays(asOf, definitions.reporting.statisticExpiryDays) &&
+    proposedStatistic?.asOf === quarterEnd &&
+    proposedStatistic.expiresAt === offeredExpiry &&
+    proposedStatistic.value === String(countedByHand) &&
+    proposedSaid.includes(
+      `Co-investments completed as of Jun 30, 2025 was proposed with the value ${countedByHand}.`,
+    ) &&
+    proposedStatistic.proposedBy.name === by(preparer).displayName &&
+    (await proposedRow.getByRole('button').count()) === 0,
+  `${offeredAsOf}; ${offeredExpiry}; ${oneLine(proposedSaid)}; by hand ${countedByHand}`,
+);
+await switchTo('head.one');
+await page.goto(`${origin}/#/reporting/disclosures`);
+await proposedRow.waitFor();
+await settle();
+await proposedRow
+  .getByRole('button', { name: 'Approve Co-investments completed as of Jun 30, 2025' })
+  .click();
+await libraryStatus.filter({ hasText: 'was approved' }).waitFor();
+const statisticApprovedSaid = await libraryStatus.innerText();
+await settle();
+// The row's words now, on this page: the next generation is the corrected version below.
+const statisticApprovedRow = await proposedRow.innerText();
+// ---- The realization boxes and their overrides (decision 0031, S24): on a corrected version of
+// the journey's package, generation writes each position's box from the outlook on record;
+// investor relations override one in the Overrides card with a value of the closed list and a
+// reason, withdraw it and set it again; the session refuses what the API refuses; and only the
+// next generation shows a change, never with its reason. Its first generation comes after the
+// statistic's approval above, so it also cites that statistic (S29) ----
+const boxReason = 'probe: a signed sale agreement was announced after the quarter end';
+const corrected = await api(preparer, 'POST', PACKAGES, {
+  ...startBody,
+  correctionReason: 'probe: a corrected version for the realization boxes',
+});
+const boxedId = corrected.json?.id;
+// A position the deal team may open, so the outlook it sets now is the box on record.
+const boxRef = approvedPackage?.content?.lines?.find(
+  (l) => d.investments.find((i) => i.investmentNumber === l.ref)?.id !== walledId,
+)?.ref;
+const boxInvestmentId = d.investments.find((i) => i.investmentNumber === boxRef)?.id;
+const boxPath = `${PACKAGES}/${boxedId}/overrides/${encodeURIComponent(`realization:${boxRef}`)}`;
+const overridesCard = page.getByTestId('package-overrides');
+const boxesTable = overridesCard.getByRole('table', { name: 'Realization boxes' });
+const boxRow = boxesTable.getByRole('row').filter({ hasText: boxRef });
+const boxCells = () => boxRow.getByRole('cell').allInnerTexts();
+const boxDialog = page.getByRole('dialog');
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/packages/${boxedId}`);
+await overridesCard.getByText('Not generated yet').waitFor();
+const cardBeforeRun = await overridesCard.innerText();
+const outlookForBox = await api(
+  'deal.one',
+  'PUT',
+  `/api/v1/monitoring/outlook/${boxInvestmentId}`,
+  { outlook: 'partial', horizonMonths: 12, note: null, reason: 'probe: a sale process started' },
+);
+await packageActions.getByRole('button', { name: 'Generate' }).click();
+await packageStatus.filter({ hasText: 'version 2 is now QA failed' }).waitFor();
+const boxedRun = await packageOf(preparer, boxedId);
+const boxedLines = boxedRun?.content?.lines ?? [];
+// The outlook on record of each position as investor relations read it, as generation reads it.
+const onRecord = [];
+for (const l of boxedLines) {
+  const id = d.investments.find((i) => i.investmentNumber === l.ref)?.id;
+  const answer = await api(preparer, 'GET', `/api/v1/monitoring/outlook/${id}`);
+  onRecord.push(
+    answer.status === 200 && typeof answer.json?.setAt === 'string'
+      ? { value: answer.json.outlook, source: 'record' }
+      : null,
+  );
+}
+const firstCells = await boxCells();
+check(
+  'overrides: before the first generation the card says the boxes are those the generation finds; generated, each line holds the outlook on record as investor relations read it (none where there is none), and the card lists each position with its box and an Override button',
+  corrected.status === 201 &&
+    corrected.json?.version === 2 &&
+    cardBeforeRun.includes('The boxes are those of the positions the generation finds') &&
+    outlookForBox.status === 200 &&
+    boxedRun?.state === 'QAFailed' &&
+    boxedRun.content?.contentVersion === 5 &&
+    boxedLines.length > 0 &&
+    boxedLines.every((l, i) => isDeepStrictEqual(l.realization, onRecord[i])) &&
+    isDeepStrictEqual(boxedLines.find((l) => l.ref === boxRef)?.realization, {
+      value: 'partial',
+      source: 'record',
+    }) &&
+    boxedRun.findings.some(
+      (f) => f.rule === 'QA-OVR-01' && f.entityRef === 'package' && f.passed,
+    ) &&
+    (await boxesTable.locator('tbody tr').count()) === boxedLines.length &&
+    (await overridesCard.getByRole('button', { name: /^Override, / }).count()) ===
+      boxedLines.length &&
+    isDeepStrictEqual(firstCells.slice(0, 4), ['Partial, outlook on record', 'None', '', '']),
+  `${corrected.status} version ${corrected.json?.version}; ${onRecord.filter((b) => b !== null).length} of ${boxedLines.length} boxes on record; ${firstCells.join(' | ')}`,
+);
+const approvedStatisticNow = (await registerOf('head.one')).find(
+  (x) => x.id === proposedStatistic?.id,
+);
+check(
+  'statistics: an approver approves it in the session, and the next generation of a package for the quarter cites it',
+  statisticApprovedSaid.includes(
+    'Co-investments completed as of Jun 30, 2025 was approved. Reports cite it from that quarter end',
+  ) &&
+    statisticApprovedRow.includes(`Approved by ${by('head.one').displayName}`) &&
+    approvedStatisticNow?.state === 'Approved' &&
+    corrected.status === 201 &&
+    boxedRun?.qa?.runNo === 1 &&
+    isDeepStrictEqual(boxedRun.content?.statistics, [
+      {
+        id: approvedStatisticNow.id,
+        name: 'co_investments_completed',
+        value: approvedStatisticNow.value,
+        unit: 'count',
+        asOf: quarterEnd,
+        expiresAt: approvedStatisticNow.expiresAt,
+      },
+    ]),
+  `${oneLine(statisticApprovedSaid)}; start ${corrected.status}, generated in run ${boxedRun?.qa?.runNo}; ${JSON.stringify(boxedRun?.content?.statistics)}`,
+);
+
+await boxRow.getByRole('button', { name: new RegExp(`^Override, ${boxRef} `) }).click();
+const boxSubject = await boxDialog.innerText();
+await boxDialog.getByRole('combobox', { name: /Realization/ }).click();
+await page.getByRole('option', { name: 'Full', exact: true }).click();
+await boxDialog.getByRole('textbox', { name: /Reason/ }).fill(boxReason);
+await boxDialog.getByRole('button', { name: 'Override' }).click();
+await packageStatus.filter({ hasText: 'the realization box shows Full from the next' }).waitFor();
+await boxRow.getByText('from the next generation').waitFor();
+const setPackage = await packageOf(preparer, boxedId);
+const setCells = await boxCells();
+check(
+  'overrides: investor relations override the box with Full and a reason in the reason dialog; it is recorded with their name and listed in the change log, and the line keeps its box until the next generation, as the card says',
+  boxSubject.includes(
+    'the box shows Partial, the outlook on record when the package was generated',
+  ) &&
+    boxSubject.includes('no file shows it') &&
+    (await packageStatus.innerText()).endsWith(`from the next generation ${SIMULATED}`) &&
+    setPackage?.rowVersion === boxedRun.rowVersion + 1 &&
+    isDeepStrictEqual(setPackage.content, boxedRun.content) &&
+    isDeepStrictEqual(
+      setPackage.overrides.map((o) => [o.elementId, o.value, o.reason, o.setBy.name, o.withdrawn]),
+      [[`realization:${boxRef}`, 'full', boxReason, by(preparer).displayName, null]],
+    ) &&
+    setPackage.changeLog.some(
+      (e) => e.override === 'set' && e.elementId === `realization:${boxRef}` && e.value === 'full',
+    ) &&
+    setCells[0] === 'Partial, outlook on record' &&
+    setCells[1] === 'Full, from the next generation' &&
+    setCells[2].startsWith(by(preparer).displayName) &&
+    setCells[3] === boxReason &&
+    (await overridesCard.innerText()).includes(
+      'Until the package is generated again, its failed checks cannot be overridden and it cannot be submitted.',
+    ),
+  `${oneLine(await packageStatus.innerText())}; ${setCells.join(' | ')}`,
+);
+
+// What the session refuses, in the API's own statuses, and nothing changes.
+const sendBox = (who, method, path, body, version = setPackage?.rowVersion) =>
+  api(who, method, path, body, { 'if-match': `"${version}"` });
+const setTwice = await sendBox(preparer, 'PUT', boxPath, { value: 'none', reason: 'probe: twice' });
+const approverSets = await sendBox('head.one', 'PUT', boxPath, {
+  value: 'none',
+  reason: 'probe: an approver',
+});
+const outsiderSets = await sendBox(outsiderIr.externalId, 'PUT', boxPath, {
+  value: 'none',
+  reason: 'probe: another client',
+});
+const staleWithdraw = await sendBox(
+  preparer,
+  'DELETE',
+  boxPath,
+  { reason: 'probe: a stale page' },
+  boxedRun?.rowVersion,
+);
+const offList = await sendBox(
+  preparer,
+  'PUT',
+  `${PACKAGES}/${boxedId}/overrides/${encodeURIComponent(`realization:${breakRef}`)}`,
+  { value: 'sometime', reason: 'probe: not on the closed list' },
+);
+const notHeld = await sendBox(
+  preparer,
+  'PUT',
+  `${PACKAGES}/${boxedId}/overrides/${encodeURIComponent('realization:INV-9999')}`,
+  { value: 'full', reason: 'probe: a position the package does not hold' },
+);
+const qaTooSoon = await packageCommand('head.one', boxedId, {
+  command: 'overrideQa',
+  reason: 'probe: before the next generation',
+});
+check(
+  'overrides: a second override of the box, an approver, investor relations of another client, a stale page, a value off the closed list, a position the package does not hold, and the override of the failed checks before the next generation are each refused, and nothing changes',
+  setTwice.status === 409 &&
+    approverSets.status === 403 &&
+    outsiderSets.status === 404 &&
+    staleWithdraw.status === 412 &&
+    offList.status === 422 &&
+    notHeld.status === 422 &&
+    qaTooSoon.status === 422 &&
+    (await packageOf(preparer, boxedId))?.rowVersion === setPackage?.rowVersion,
+  [setTwice, approverSets, outsiderSets, staleWithdraw, offList, notHeld, qaTooSoon]
+    .map((r) => r.status)
+    .join(', '),
+);
+
+// The approver's page does not offer the override of the failed checks while the box waits for
+// the next generation: the command is disabled and the page says the sentence the session
+// refuses it with, the box by its position and who generates the package again.
+const boxCompany = setPackage?.content?.names?.lines?.[boxRef]?.company;
+const HELD_OVERRIDE = `The override of the realization box of ${boxRef} ${boxCompany} was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.`;
+await switchTo('head.one');
+await page.goto(`${origin}/#/reporting/packages/${boxedId}`);
+const heldNotice = page.getByTestId('package-held-notice');
+await heldNotice.waitFor();
+const heldNoticeSaid = await heldNotice.innerText();
+const heldOverride = packageActions.getByRole('button', { name: 'Override QA' });
+check(
+  'overrides: while the box waits for the next generation the approver is not offered the override of the failed checks: the command is disabled and the page says why and who does what next, in the sentence the session refuses it with',
+  typeof boxCompany === 'string' &&
+    heldNoticeSaid === HELD_OVERRIDE &&
+    (await heldOverride.isDisabled()) &&
+    (await heldOverride.getAttribute('title')) === HELD_OVERRIDE &&
+    (await heldOverride.getAttribute('aria-describedby')) ===
+      (await heldNotice.getAttribute('id')) &&
+    qaTooSoon.json?.detail === `reporting_package: ${HELD_OVERRIDE}`,
+  `${oneLine(heldNoticeSaid)}; refused ${qaTooSoon.status}`,
+);
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/packages/${boxedId}`);
+await boxRow.getByRole('button', { name: new RegExp(`^Withdraw, ${boxRef} `) }).waitFor();
+// The preparer reads no such notice: they are the one who generates it again.
+check(
+  'overrides: investor relations, who generate the package again, read no held step and are offered Regenerate',
+  (await heldNotice.count()) === 0 &&
+    (await packageActions.getByRole('button', { name: 'Regenerate' }).isEnabled()),
+  '',
+);
+
+// Withdrawn, then set again: the next generation shows the box of the override in force.
+await boxRow.getByRole('button', { name: new RegExp(`^Withdraw, ${boxRef} `) }).click();
+await boxDialog.getByRole('textbox', { name: /Reason/ }).fill('probe: the agreement fell through');
+await boxDialog.getByRole('button', { name: 'Withdraw' }).click();
+await packageStatus.filter({ hasText: 'the override is withdrawn' }).waitFor();
+await boxRow.getByRole('button', { name: new RegExp(`^Override, ${boxRef} `) }).waitFor();
+const withdrawnPackage = await packageOf(preparer, boxedId);
+const withdrawnCells = await boxCells();
+await boxRow.getByRole('button', { name: new RegExp(`^Override, ${boxRef} `) }).click();
+await boxDialog.getByRole('combobox', { name: /Realization/ }).click();
+await page.getByRole('option', { name: 'Full', exact: true }).click();
+await boxDialog.getByRole('textbox', { name: /Reason/ }).fill(boxReason);
+await boxDialog.getByRole('button', { name: 'Override' }).click();
+await boxRow.getByRole('button', { name: new RegExp(`^Withdraw, ${boxRef} `) }).waitFor();
+await packageActions.getByRole('button', { name: 'Regenerate' }).click();
+// A tie-out that failed with no explanation on record asks for one first, and may be left empty.
+const explanationsForm = page.getByTestId('package-explanations-form');
+const runTwo = packageStatus.filter({ hasText: 'in run 2' });
+await runTwo.or(explanationsForm).first().waitFor();
+if (await explanationsForm.isVisible())
+  await explanationsForm.getByRole('button', { name: 'Regenerate' }).click();
+await runTwo.waitFor();
+await boxRow.getByText('Full, override').waitFor();
+const regenerated = await packageOf(preparer, boxedId);
+const nextCells = await boxCells();
+const qaAfterRun = await packageCommand(
+  'head.one',
+  boxedId,
+  { command: 'overrideQa', reason: 'probe: the breaks are disclosed in the cover letter' },
+  { 'if-match': `"${regenerated?.rowVersion}"` },
+);
+check(
+  'overrides: withdrawn with a reason and set again, the next generation shows the box of the override in force as the only change to the content, never its reason; the check that each override shows passes, the failed checks may then be overridden, and the change log lists all three',
+  isDeepStrictEqual(
+    withdrawnPackage?.overrides?.[0]?.withdrawn?.by?.name,
+    by(preparer).displayName,
+  ) &&
+    withdrawnPackage.overrides[0].withdrawn.reason === 'probe: the agreement fell through' &&
+    isDeepStrictEqual(withdrawnCells.slice(0, 4), [
+      'Partial, outlook on record',
+      'None, from the next generation',
+      '',
+      '',
+    ]) &&
+    regenerated?.state === 'QAFailed' &&
+    regenerated.qa.runNo === 2 &&
+    isDeepStrictEqual(regenerated.content, {
+      ...boxedRun.content,
+      lines: boxedLines.map((l) =>
+        l.ref === boxRef ? { ...l, realization: { value: 'full', source: 'override' } } : l,
+      ),
+    }) &&
+    !JSON.stringify(regenerated.content).includes(boxReason) &&
+    regenerated.findings.some(
+      (f) => f.rule === 'QA-OVR-01' && f.entityRef === boxRef && f.passed,
+    ) &&
+    isDeepStrictEqual(nextCells.slice(0, 4), ['Full, override', 'Full', nextCells[2], boxReason]) &&
+    nextCells[2].startsWith(by(preparer).displayName) &&
+    (await page
+      .getByRole('table', { name: 'Overrides set or withdrawn' })
+      .locator('tbody tr')
+      .count()) === 3 &&
+    qaAfterRun.status === 200,
+  `${regenerated?.state} run ${regenerated?.qa?.runNo}; ${nextCells.join(' | ')}; override of the checks ${qaAfterRun.status}`,
+);
+
 await api('viewer.one', 'POST', '/api/v1/preview/reset');
 const afterReset = (await api(preparer, 'GET', PACKAGES)).json?.items ?? [];
 const openingAgain = await packageOf(preparer, openingId);
@@ -4261,6 +5094,22 @@ check(
     (openingAgain.approvedAt.slice(0, 10) !== openingPackage.approvedAt.slice(0, 10) ||
       openingAgain.files?.[0]?.sha256 === openingFile.sha256),
   `${afterReset.length} listed; ${openingAgain?.contentHash}; file ${openingAgain?.files?.[0]?.sha256}`,
+);
+check(
+  'statistics: a reset forgets the statistics of the session, and the register holds the seeded one again',
+  isDeepStrictEqual(
+    (await registerOf(preparer)).map((x) => [x.id, x.state, x.value]),
+    [[seededStatistic.id, 'Approved', seededStatistic.value]],
+  ),
+  JSON.stringify((await registerOf(preparer)).map((x) => [x.asOf, x.state])),
+);
+check(
+  'disclosures: a reset forgets the versions of the session, and the classification line is the reference wording again',
+  isDeepStrictEqual(
+    (await classificationOf(preparer)).map((v) => [v.version, v.state, v.origin, v.text]),
+    [[1, 'Approved', 'reference', referenceWording]],
+  ),
+  JSON.stringify((await classificationOf(preparer)).map((v) => [v.version, v.state])),
 );
 
 check(

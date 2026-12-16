@@ -56,7 +56,6 @@ import {
   commandLabel,
   commandOptions,
   humanizeState,
-  rolesLabel,
 } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -72,7 +71,6 @@ import {
   isChangeRequestState,
   ownerCandidates,
   QUARTER_END_CHECK_ROLES,
-  QUEUE_ROLES,
   recentQuarterEnds,
   requestCounts,
   requestLabel,
@@ -88,7 +86,7 @@ const META = 'Changes to a position, routed to operations and applied in a quart
 /** What a role the queue refuses is told (the API answers 403). */
 const FORBIDDEN = {
   title: 'Change requests are for the deal team, operations, approvers and auditors',
-  detail: `The queue is read by ${rolesLabel(QUEUE_ROLES)}. Ask a platform administrator if you need access.`,
+  detail: 'Your role does not read this queue. Ask a platform administrator if you need access.',
 };
 
 /** How many recent quarter ends the check offers. */

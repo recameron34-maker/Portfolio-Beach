@@ -8,14 +8,21 @@ export * from './routes-controls.js';
 export * from './reporting.js';
 export * from './routes-reporting.js';
 export * from './report-templates.js';
+export * from './client-reports.js';
 export * from './underwriting.js';
 export * from './routes-underwriting.js';
+export * from './disclosures.js';
+export * from './routes-disclosures.js';
+export * from './routes-statistics.js';
+export * from './routes-distributions.js';
 export * from './lock.js';
 export * from './row-version.js';
 export * from './idempotency.js';
 export * from './connections.js';
 export * from './clearance.js';
 export * from './pacing.js';
+export * from './securities.js';
+export * from './statistics.js';
 export {
   routePathMatcher,
   DECK_MEDIA_TYPE,

@@ -231,7 +231,13 @@ function charLength(text: string): number {
   return Array.from(text).length;
 }
 
-function containsBanned(text: string, phrases: readonly string[]): string | null {
+/**
+ * The first phrase of the house style's banned list (`highlights.bannedPhrases`) that a text
+ * holds, matched without regard to case, as config spells it; null when it holds none. The
+ * validator flags generated highlights and commentary with it, and the disclosure library refuses
+ * a Draft with it (decision 0031, "As built: Group E, S29 and S30").
+ */
+export function bannedPhraseIn(text: string, phrases: readonly string[]): string | null {
   const lower = text.toLowerCase();
   for (const phrase of phrases) if (lower.includes(phrase.toLowerCase())) return phrase;
   return null;
@@ -344,7 +350,7 @@ export function validateExtraction(
     const opening = style.requiredOpenings[String(n)];
     if (opening !== undefined && !text.trimStart().startsWith(opening))
       highlights.push(finding('EXT-STYLE-01', `Highlight ${n} does not open with "${opening}"`));
-    const banned = containsBanned(text, style.bannedPhrases);
+    const banned = bannedPhraseIn(text, style.bannedPhrases);
     if (banned !== null)
       highlights.push(
         finding('EXT-STYLE-01', `Highlight ${n} contains the banned phrase "${banned}"`),
@@ -355,7 +361,7 @@ export function validateExtraction(
 
   const commentary: ValidationFinding[] = [];
   if (output.commentary !== null) {
-    const banned = containsBanned(output.commentary, style.bannedPhrases);
+    const banned = bannedPhraseIn(output.commentary, style.bannedPhrases);
     if (banned !== null)
       commentary.push(
         finding('EXT-STYLE-01', `The commentary contains the banned phrase "${banned}"`),

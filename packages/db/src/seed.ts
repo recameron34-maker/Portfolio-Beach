@@ -606,6 +606,37 @@ export const syntheticDatasetSchema = z.object({
       }),
     )
     .default([]),
+  /**
+   * The approved statistics register (migration 0037, docs/04 M19); [] for a dataset made before
+   * it. Each statistic is loaded as it stands: the value its rule gave at its as-of date, who
+   * proposed it and, once Approved, who approved it and when (never its proposer: the table
+   * refuses that).
+   */
+  approvedStatistics: z
+    .array(
+      z
+        .object({
+          id: uuid,
+          name: z.string().regex(/^[a-z][a-z0-9_]*$/),
+          queryCode: z.string().regex(/^[a-z][a-z0-9_]*$/),
+          value: money,
+          unit: z.string().regex(/^[a-z][a-z0-9_]*$/),
+          asOf: isoDate,
+          expiresAt: isoDate,
+          state: z.enum(['Proposed', 'Approved']),
+          proposedBy: uuid,
+          proposedAt: instant,
+          approverId: uuid.nullable(),
+          approvedAt: instant.nullable(),
+        })
+        .refine(
+          (s) =>
+            (s.state === 'Approved') === (s.approverId !== null) &&
+            (s.approverId === null) === (s.approvedAt === null),
+          'an Approved statistic names its approver and when, and a Proposed one neither',
+        ),
+    )
+    .default([]),
 });
 
 /** The dataset after parse: every array present (the later arrays fill in as []). */
@@ -626,7 +657,13 @@ type Phase3Array =
   | 'changeRequests';
 
 /** The arrays added after the first contract; a dataset made before one of them has none of it. */
-type LaterArray = Phase3Array | 'underwritingCases' | 'contacts' | 'captureOptins' | 'interactions';
+type LaterArray =
+  | Phase3Array
+  | 'underwritingCases'
+  | 'contacts'
+  | 'captureOptins'
+  | 'interactions'
+  | 'approvedStatistics';
 
 /**
  * The dataset as a producer builds it (tools/synthetic) and a reader receives it: the Phase 3 arrays
@@ -841,6 +878,16 @@ export async function loadSyntheticDataset(
     data.interactions.flatMap((i) =>
       i.attendees.map((a) => ({ interactionId: i.id, sponsorId: i.sponsorId, ...a })),
     ),
+  );
+  // The approved statistics register (migration 0037), each statistic as it stands.
+  await insert(
+    'approvedStatistics',
+    schema.approvedStatistic,
+    data.approvedStatistics.map(({ proposedAt, approvedAt, ...row }) => ({
+      ...row,
+      proposedAt: toDate(proposedAt),
+      approvedAt: toDateOrNull(approvedAt),
+    })),
   );
   return counts;
 }

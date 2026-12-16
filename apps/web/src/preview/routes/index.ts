@@ -30,6 +30,17 @@ import {
 import { actorFor, invalidIfMatch } from './common.js';
 import type { SimContext, SimRoute } from './common.js';
 import {
+  disclosureCommandRoute,
+  disclosureLibraryRoute,
+  writeDisclosureRoute,
+} from './disclosures.js';
+import {
+  proposeStatisticRoute,
+  statisticCommandRoute,
+  statisticRegisterRoute,
+} from './statistics.js';
+import { recordDistributionRoute } from './distributions.js';
+import {
   documentCommandRoute,
   documentPagesRoute,
   documentRoute,
@@ -75,8 +86,11 @@ import {
   createReportPackageRoute,
   reportPackageCommandRoute,
   reportPackageFileRoute,
+  reportPackageReviewRoute,
   reportPackageRoute,
   reportPackagesRoute,
+  setOverrideRoute,
+  withdrawOverrideRoute,
 } from './reportPackages.js';
 import { resetRoute } from './reset.js';
 import { tradeTicketRoute, tradeTicketsRoute } from './tickets.js';
@@ -127,7 +141,8 @@ export type { SimContext, SimRoute } from './common.js';
  * (the valuation detail, the wire register, the trade tickets, the change requests, the pipeline,
  * the closings, the one-pager of a position a simulated close created, the base case of a
  * position, whose comparison is worked out here on every read, the valuation suggestions, the
- * reporting packages and the weekly issues, which are never recorded). A literal path is listed
+ * reporting packages and the weekly issues, which are never recorded, and the disclosure library,
+ * seeded from the recorded one). A literal path is listed
  * before the parameterized path it would also match (the review queue before the document, the
  * batch commands before a version's commands, the quarter-end check before a request's commands).
  * Anything else that is not a GET is a miss.
@@ -211,11 +226,21 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   createReportPackageRoute,
   reportPackageRoute,
   reportPackageFileRoute,
+  reportPackageReviewRoute,
   reportPackageCommandRoute,
+  setOverrideRoute,
+  withdrawOverrideRoute,
   issueWeeklyReportRoute,
   weeklyIssuesRoute,
   weeklyIssueRoute,
   weeklyIssueFileRoute,
+  disclosureLibraryRoute,
+  writeDisclosureRoute,
+  disclosureCommandRoute,
+  statisticRegisterRoute,
+  proposeStatisticRoute,
+  statisticCommandRoute,
+  recordDistributionRoute,
   resetRoute,
 ];
 

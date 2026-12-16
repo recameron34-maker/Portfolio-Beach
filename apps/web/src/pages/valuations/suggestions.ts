@@ -23,6 +23,7 @@ import {
 } from '../../lib/format.js';
 import { formatDollars } from '../deal/underwriting-form.js';
 import { VARIANCE_FLAG } from './board.js';
+import { isSuggestionBasis, SOURCE_LABEL } from './source-labels.js';
 
 /*
  * Pure helpers of the valuation suggestions (docs/04 M10, docs/08 section 12, docs/18 section 14,
@@ -146,11 +147,8 @@ export function supersededText(
 
 /* ---- The source, its rule and its reasons (docs/08 section 12) ---- */
 
-export const SOURCE_LABEL: Readonly<Record<SuggestionBasis, string>> = {
-  capital_account_balance: 'Capital account statement',
-  sponsor_equity_value: 'Sponsor report',
-  held_multiple: 'Sponsor report, multiple held',
-};
+/** A source in words (source-labels.ts, its one home; the data dictionary reads it there too). */
+export { SOURCE_LABEL };
 
 /** The suggested value's own source inside a sentence: "above the statement". */
 const SOURCE_NOUN: Readonly<Record<SuggestionBasis, string>> = {
@@ -577,8 +575,6 @@ export interface SuggestionFact {
   value: string;
 }
 
-const isBasis = (value: string): value is SuggestionBasis => value in SOURCE_LABEL;
-
 /**
  * What the keys a suggestion wrote on a version say, in words and in a fixed order: the source,
  * the suggested mark, its quarter, each input its rule read and what each other source gave. The
@@ -603,7 +599,10 @@ export function suggestionFacts(inputs: ValuationStoredInputs): SuggestionFact[]
     ...(basis === null
       ? []
       : [
-          { label: 'Suggested from', value: isBasis(basis) ? SOURCE_LABEL[basis] : labelOf(basis) },
+          {
+            label: 'Suggested from',
+            value: isSuggestionBasis(basis) ? SOURCE_LABEL[basis] : labelOf(basis),
+          },
         ]),
     ...(value === null
       ? []
@@ -614,7 +613,7 @@ export function suggestionFacts(inputs: ValuationStoredInputs): SuggestionFact[]
       value: inputValueText({ key, value: figure }),
     })),
     ...under('crossCheck').map(([key, figure]) => ({
-      label: `${isBasis(key) ? SOURCE_LABEL[key] : labelOf(key)}, beside it`,
+      label: `${isSuggestionBasis(key) ? SOURCE_LABEL[key] : labelOf(key)}, beside it`,
       value: formatDollars(figure) ?? MISSING,
     })),
   ];

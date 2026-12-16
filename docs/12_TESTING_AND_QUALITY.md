@@ -13,6 +13,7 @@
 | End to end | Playwright | Critical journeys (section 3) | CI |
 | Accessibility | axe-core in Playwright | WCAG 2.1 AA, zero critical issues | CI |
 | Report snapshots | Three tests on every template version (decision 0031, D8). Geometry is what the layout reader reads back from a produced file: sheet order and names, column widths, the frozen pane, the cell and style of every fixed block, and each table's header row with each column's style and number format; not how many rows a table has. **Geometry snapshot:** the geometry of a file made from a fixed fixture equals a committed snapshot. **Layout lock:** a second fixture with changed figures, an added line and a removed line gives the same geometry. **Token-fill snapshot:** the grid of cells read back for the fixed fixture equals a committed grid. Beside them: the same content gives the same bytes twice, and their hash equals a committed value | Layouts never move between runs | CI |
+| Report files, second reader | openpyxl, python-docx and python-pptx under pytest (development only); Vitest keeps the samples | A workbook, a document and a deck the engine makes from its fixture open in an independent implementation and read back every figure as an exact decimal, every missing figure as the placeholder and every text (decision 0031, D2); the samples test fails when the engine's output moves | Session + CI |
 | Performance | k6 or autocannon on seeded data | Budgets in `docs/17` | Nightly |
 | Mutation (calc, validation, auth) | Stryker | Tests actually catch defects (score at least 80%) | Weekly |
 

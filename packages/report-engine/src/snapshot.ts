@@ -14,6 +14,7 @@ import {
 import type { Decimal, TypedCashFlow } from '@pb/calc';
 import { STALE_FOOTNOTE, rankMovers } from './qa.js';
 import type { QaLine, QaSnapshot } from './qa.js';
+import type { Realization } from './words.js';
 
 /*
  * The package snapshot (docs/08 section 7): the lines of a reporting package for one quarter,
@@ -77,6 +78,12 @@ export interface PositionSource {
   valuations: readonly { periodEnd: string; state: string; fairValue: string }[];
   /** Its approved cash flows, each with the stored flow type (the taxonomy code). */
   flows: readonly { date: string; flowType: string; amount: string }[];
+  /**
+   * Its realization outlook on record at generation (`mon.realization_outlook`), read under the
+   * preparer's rights as the rest is; null or absent when none is on record. The snapshot's
+   * figures never read it; buildPackageContent writes it into the line (decision 0031, D23).
+   */
+  outlook?: Realization | null | undefined;
 }
 
 /**
@@ -302,6 +309,44 @@ function lineOf(
   };
 }
 
+/** The end of the quarter before the one that ends on periodEnd: where a package's quarter starts. */
+const quarterStartOf = (periodEnd: string): string =>
+  containingQuarterEnd(addMonths(periodEnd, -3));
+
+/**
+ * Whether a package of the quarter holds a position: entered on or before the quarter end and
+ * not exited on or before the end of the quarter before. pb.client_position_counts (migration
+ * 0035) counts the book by this rule.
+ */
+const heldInQuarter = (
+  position: { entryDate: string; exitDate: string | null },
+  periodEnd: string,
+  quarterStart: string,
+): boolean =>
+  position.entryDate <= periodEnd &&
+  (position.exitDate === null || position.exitDate > quarterStart);
+
+/**
+ * How many positions a package generated from a source holds (decision 0031 S11): the positions
+ * of the vehicles the client is committed to that it holds in its quarter, the lines
+ * buildPackageSnapshot gives from snapshotRequestOf, counted without building them. The generate
+ * step compares the count of the preparer's own read with pb.client_position_counts, which
+ * counts the whole book by the same rule: unless the two are equal, the preparer is refused.
+ */
+export function packagePositionCount(source: {
+  periodEnd: string;
+  commitments: readonly { vehicleRef: string }[];
+  /** What the rule reads of a position: a source's positions, or the book's own rows. */
+  positions: readonly Pick<PositionSource, 'ref' | 'vehicleRef' | 'entryDate' | 'exitDate'>[];
+}): number {
+  const vehicles = new Set(source.commitments.map((c) => c.vehicleRef));
+  const quarterStart = quarterStartOf(source.periodEnd);
+  const held = source.positions.filter(
+    (p) => vehicles.has(p.vehicleRef) && heldInQuarter(p, source.periodEnd, quarterStart),
+  );
+  return new Set(held.map((p) => p.ref)).size;
+}
+
 /** The snapshot of one package: its lines, movers, footnotes and client lines, ready for the QA rules. */
 export function buildPackageSnapshot(request: SnapshotRequest): QaSnapshot {
   const { periodEnd, asOf } = request;
@@ -312,7 +357,7 @@ export function buildPackageSnapshot(request: SnapshotRequest): QaSnapshot {
   const { toleranceDays } = request;
   if (!Number.isInteger(toleranceDays) || toleranceDays < 0)
     throw new Error(`the period end tolerance is a whole number of days, not ${toleranceDays}`);
-  const quarterStart = containingQuarterEnd(addMonths(periodEnd, -3));
+  const quarterStart = quarterStartOf(periodEnd);
 
   const seen = new Set<string>();
   for (const p of request.positions) {
@@ -321,7 +366,7 @@ export function buildPackageSnapshot(request: SnapshotRequest): QaSnapshot {
   }
 
   const held = request.positions
-    .filter((p) => p.entryDate <= periodEnd && (p.exitDate === null || p.exitDate > quarterStart))
+    .filter((p) => heldInQuarter(p, periodEnd, quarterStart))
     .sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
   const lines = held.map((p) => lineOf(p, periodEnd, quarterStart, toleranceDays));
 

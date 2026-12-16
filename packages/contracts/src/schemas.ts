@@ -348,6 +348,15 @@ export const dataHealth = z.object({
   vehiclesWithOwnershipGap: z.array(
     z.object({ vehicleName: z.string(), ownershipTotal: decimalString }),
   ),
+  /**
+   * The latest quarter end a valuation version the reader reads, dated on or before the as-of
+   * date, reports for: the period the valuation board opens on. Null with no such version.
+   */
+  latestValuationQuarter: isoDate.nullable(),
+  /**
+   * The Locked versions that report for that quarter, counted by the board's own rule
+   * (latestQuarterMarks in @pb/workflows): a mark dated a few days off the quarter end counts in it.
+   */
   lockedValuationsLatestQuarter: z.number().int(),
   activeInvestments: z.number().int(),
 });
@@ -1146,6 +1155,22 @@ export const wallList = z.object({
 });
 export type WallList = z.infer<typeof wallList>;
 
+/* ---- Deal stages (docs/18 section 4) ---- */
+
+/** The stages of a deal in pipeline order: Sourced to Closing while live, then Closed or Passed. */
+export const dealStage = z.enum([
+  'Sourced',
+  'Screening',
+  'Prescreen',
+  'Diligence',
+  'IC',
+  'Approved',
+  'Closing',
+  'Closed',
+  'Passed',
+]);
+export type DealStage = z.infer<typeof dealStage>;
+
 /* ---- Weekly report (M12) ---- */
 
 /** A position the weekly report names, by its number (decision 0031 D29). */
@@ -1161,7 +1186,8 @@ export const weeklyPosition = z.object({
 });
 export type WeeklyPosition = z.infer<typeof weeklyPosition>;
 
-export const weeklyReport = z.object({
+/** The weekly report as an issue of content version 1 kept it: no pipeline and no schedule. */
+const weeklyReportV1 = z.object({
   asOf: isoDate,
   /** Latest quarter end on or before the as-of date. */
   periodEnd: isoDate,
@@ -1212,7 +1238,122 @@ export const weeklyReport = z.object({
   footnotes: z.array(z.string()),
   calcVersion: z.string(),
 });
+
+/** A live stage of the pipeline section: its deals, their recorded targets and how many have none. */
+export const weeklyPipelineStage = z.object({
+  stage: dealStage,
+  count: z.number().int().min(0),
+  /** The recorded target commitments added up, one total per currency, by currency. */
+  totals: z.array(z.object({ currency: z.string(), total: decimalString })),
+  /** The deals of the stage with no target commitment recorded: in no total. */
+  unrecorded: z.number().int().min(0),
+});
+
+/** A live deal on the as-of date, on one line. */
+export const weeklyPipelineLine = z.object({
+  opportunityId: uuid,
+  name: z.string(),
+  companyName: z.string(),
+  /** The sponsor's name as the reader read it; "Not visible" for one they may not read. */
+  sponsorName: z.string(),
+  /** The sponsor the line names; null for one the reader may not read, whose name says so. */
+  sponsorId: uuid.nullable(),
+  /** The deal type's label, never its code. */
+  dealTypeLabel: z.string(),
+  /** The stage it was in on the as-of date, read from its stage history. */
+  stage: dealStage,
+  /** Null when no target commitment is recorded: the missing placeholder, never a zero. */
+  targetCommitment: decimalString.nullable(),
+  currency: z.string(),
+  stageEnteredOn: isoDate,
+  /** Days from the day it entered its stage to the as-of date. */
+  daysInStage: z.number().int().min(0),
+  /** The days config pipeline.stageAgingDays gives its stage, and whether it has sat there longer. */
+  agingDays: z.number().int().min(0),
+  aging: z.boolean(),
+});
+
+/** A deal that closed or was passed in the days of the section's window. */
+export const weeklyPipelineMove = z.object({
+  opportunityId: uuid,
+  name: z.string(),
+  companyName: z.string(),
+  sponsorName: z.string(),
+  sponsorId: uuid.nullable(),
+  fromStage: dealStage.nullable(),
+  /** The stage it settled in: Closed or Passed. */
+  toStage: dealStage,
+  movedOn: isoDate,
+  /** The pass reason's label; null for a close, and for a pass the deal has moved on from since. */
+  passReason: z.string().nullable(),
+});
+
+/**
+ * The roles that read the pipeline: those of its read routes (GET /opportunities and GET
+ * /opportunities/{id}; a contract test holds them equal). The weekly report's pipeline section
+ * is theirs and the system actor's, so a platform admin reads none of it (SEC-5.4): their live
+ * report leaves it out and row-level security keeps from them every issue that holds it
+ * (pb.content_opportunities_visible, packages/db).
+ */
+export const PIPELINE_READ_ROLES = [
+  'viewer',
+  'deal_team',
+  'operations',
+  'approver',
+  'investor_relations',
+  'auditor',
+] as const;
+
+/** True when one of the roles reads the pipeline (PIPELINE_READ_ROLES). */
+export const readsPipeline = (roles: readonly string[]): boolean =>
+  roles.some((r) => (PIPELINE_READ_ROLES as readonly string[]).includes(r));
+
+/** The pipeline as the reader reads it on the as-of date (decision 0031, As built: S38). */
+export const weeklyPipeline = z.object({
+  /** config reporting.pipelineActivityDays: the moves are those of the days ending on the as-of date. */
+  activityDays: z.number().int().min(0),
+  /** Every live stage, Sourced to Closing, in pipeline order. */
+  stages: z.array(weeklyPipelineStage),
+  /** Every live deal, by stage in pipeline order, then by name. */
+  opportunities: z.array(weeklyPipelineLine),
+  /** The deals closed or passed in the window, by day, then by name. */
+  moves: z.array(weeklyPipelineMove),
+});
+export type WeeklyPipeline = z.infer<typeof weeklyPipeline>;
+
+/** A position held on the as-of date, with its own results as the portfolio grid gives them. */
+export const weeklyScheduleLine = z.object({
+  investmentId: uuid,
+  investmentNumber: z.string(),
+  companyName: z.string(),
+  invested: decimalString.nullable(),
+  distributions: decimalString.nullable(),
+  nav: decimalString.nullable(),
+  grossMoic: decimalString.nullable(),
+  grossIrr: decimalString.nullable(),
+  /** Why the gross IRR is not shown as a figure; the report's footnote names the word shown. */
+  irrFlag,
+});
+
+/** The positions one vehicle holds on the as-of date, by number. */
+export const weeklyScheduleVehicle = z.object({
+  vehicleId: uuid,
+  vehicleName: z.string(),
+  lines: z.array(weeklyScheduleLine),
+});
+export type WeeklyScheduleVehicle = z.infer<typeof weeklyScheduleVehicle>;
+
+export const weeklyReport = weeklyReportV1.extend({
+  /** Null for a reader whose role does not read the pipeline (PIPELINE_READ_ROLES). */
+  pipeline: weeklyPipeline.nullable(),
+  /** The schedule of investments: every vehicle of byVehicle, in its order, with its positions. */
+  schedule: z.array(weeklyScheduleVehicle),
+});
 export type WeeklyReport = z.infer<typeof weeklyReport>;
+
+/** The report of an issue of content version 2: issued by operations, who read the pipeline. */
+export const issuedWeeklyReport = weeklyReport.extend({ pipeline: weeklyPipeline });
+export type IssuedWeeklyReport = z.infer<typeof issuedWeeklyReport>;
 
 /* ---- Kept report files (rpt.report_file, decision 0031 D10 and D29) ---- */
 
@@ -1239,9 +1380,8 @@ export type ReportFile = z.infer<typeof reportFile>;
 
 /* ---- Weekly issue (M12, docs/18 section 23, decision 0031 D29) ---- */
 
-/** `rpt.weekly_issue.content`: the report as its issuer read it, its positions under `lines`. */
-export const weeklyIssueContent = z.object({
-  contentVersion: z.literal(1),
+/** What an issue's content holds beside the report, in every version. */
+const weeklyIssueContentFields = {
   lines: z.array(weeklyPosition),
   /**
    * Every commitment a notice of the report is read through, or names the fund of: whoever
@@ -1252,9 +1392,40 @@ export const weeklyIssueContent = z.object({
   notes: z.array(z.object({ code: z.enum(['classification']), text: z.string() })),
   /** The words the files print in place of a figure, as config worded them at the issue. */
   words: z.object({ irrNotMeaningful: z.string().min(1) }),
-  report: weeklyReport.omit({ positions: true }),
-});
+};
+
+/**
+ * `rpt.weekly_issue.content`: the report as its issuer read it, its positions under `lines`.
+ * Version 1 is read as it was kept; version 2 adds the pipeline and the schedule to the report
+ * and lists every opportunity and every sponsor its pipeline names, which whoever reads the
+ * issue must read (the wall on a deal and the wall on a sponsor, SEC-5.3).
+ */
+export const weeklyIssueContent = z.discriminatedUnion('contentVersion', [
+  z.object({
+    contentVersion: z.literal(1),
+    ...weeklyIssueContentFields,
+    report: weeklyReportV1.omit({ positions: true }),
+  }),
+  z.object({
+    contentVersion: z.literal(2),
+    ...weeklyIssueContentFields,
+    opportunities: z.array(uuid),
+    sponsors: z.array(uuid),
+    report: issuedWeeklyReport.omit({ positions: true }),
+  }),
+]);
 export type WeeklyIssueContent = z.infer<typeof weeklyIssueContent>;
+
+/**
+ * What an issue's count is read from: the number of each line of its content and whether the
+ * as-of date holds it, which the insert guard of the table checks on every row. The list of the
+ * issues reads no more of a row than this, so a row whose content no longer parses in whole
+ * fails its own page alone, and the list still answers.
+ */
+export const weeklyIssueLines = z.object({
+  lines: z.array(z.object({ ref: z.string().min(1), held: z.boolean() })),
+});
+export type WeeklyIssueLines = z.infer<typeof weeklyIssueLines>;
 
 /** Issue the report as the caller reads it for a date; today when none is given. */
 export const weeklyIssueBody = z.object({ asOf: isoDate.optional() }).strict();
@@ -1268,9 +1439,15 @@ export const weeklyIssueSummary = z.object({
   version: z.number().int().min(1),
   /** SHA-256 of the content's canonical JSON, hex (SEC-9.3). */
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),
-  /** The positions the issue holds, of those held on the as-of date on record. */
+  /** The positions the issue holds: its lines held on the as-of date. */
   positionsHeld: z.number().int().min(0),
-  positionsOnRecord: z.number().int().min(0),
+  /**
+   * How many positions held on the as-of date the caller can read, the issue's own among them:
+   * counted when they read it, under their own row-level security, so it is never fewer than
+   * positionsHeld and never counts a position they cannot read. Nothing says how many positions
+   * are on record (decision 0031, D29 as amended; SEC-5.3).
+   */
+  positionsReadable: z.number().int().min(0),
   issuedBy: z.string(),
   issuedAt: z.string(),
   /** The files made at the issue, by template code; each is read from the file route by its format. */
@@ -1282,7 +1459,10 @@ export type WeeklyIssueSummary = z.infer<typeof weeklyIssueSummary>;
 export const weeklyIssueList = z.object({ items: z.array(weeklyIssueSummary) });
 export type WeeklyIssueList = z.infer<typeof weeklyIssueList>;
 
-export const weeklyIssueDetail = weeklyIssueSummary.extend({ report: weeklyReport });
+export const weeklyIssueDetail = weeklyIssueSummary.extend({
+  /** The report as issued; an issue of content version 1 has no pipeline and no schedule. */
+  report: issuedWeeklyReport.partial({ pipeline: true, schedule: true }),
+});
 export type WeeklyIssueDetail = z.infer<typeof weeklyIssueDetail>;
 
 /* ---- Intake: staging, validation, approval, then production (M2, SEC-9.1) ---- */
@@ -1742,11 +1922,104 @@ export type LookthroughMapping = z.infer<typeof lookthroughMapping>;
 /** The unit separator the header cells are joined by before hashing (U+001F). */
 export const TEMPLATE_HEADER_SEPARATOR = '\u001f';
 
+/** A currency as a total names it: the three capital letters of its ISO 4217 code. */
+const totalCurrency = z.string().regex(/^[A-Z]{3}$/);
+
+/** A cell by its address in a sheet, as a spreadsheet writes it: the column's letters, then the row. */
+const cellAddress = z.string().regex(/^[A-Z]{1,3}[1-9][0-9]{0,6}$/);
+
 /**
- * config/ops_drop_templates.json: each operations workbook template by its signature, the sheet
- * names plus the SHA-256 of the header cells joined by TEMPLATE_HEADER_SEPARATOR, and the
- * accounting layout column each header maps onto, so a known workbook stages through the
- * accounting rules. A workbook whose signature matches no template is refused.
+ * Where a workbook holds the totals its rows must add up to (decision 0034, slice A1), one per
+ * currency and never across currencies. Either total rows: a row of the header sheet whose cell
+ * under `labelHeader` reads a `label` (the spaces around it aside, capitals as written) holds,
+ * under each header of `totals`, the total of that currency's rows. Or cells: one cell, named by
+ * its sheet and address, per currency and summed header. The template only points: the rule that
+ * compares, and shows a difference as a finding without correcting it, is TH-TIE-01 of
+ * packages/validation/src/holdings/rules.ts (slice A2), and a total row is never a holding.
+ */
+export const templateControlTotal = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('total_row'),
+      labelHeader: z.string().min(1),
+      rows: z
+        .array(z.object({ currency: totalCurrency, label: z.string().min(1) }).strict())
+        .min(1),
+      totals: z.array(z.string().min(1)).min(1),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('cells'),
+      cells: z
+        .array(
+          z
+            .object({
+              currency: totalCurrency,
+              header: z.string().min(1),
+              sheet: z.string().min(1),
+              cell: cellAddress,
+            })
+            .strict(),
+        )
+        .min(1),
+    })
+    .strict(),
+]);
+export type TemplateControlTotal = z.infer<typeof templateControlTotal>;
+
+/** What is wrong with a control total against the template it belongs to, each with its path. */
+function controlTotalProblems(
+  total: TemplateControlTotal,
+  template: { sheets: readonly string[]; header: readonly string[] },
+): { path: (string | number)[]; message: string }[] {
+  const problems: { path: (string | number)[]; message: string }[] = [];
+  const say = (path: (string | number)[], message: string): void =>
+    void problems.push({ path: ['controlTotal', ...path], message });
+  const distinct = (values: readonly string[]): boolean => new Set(values).size === values.length;
+  if (total.kind === 'total_row') {
+    if (!template.header.includes(total.labelHeader))
+      say(['labelHeader'], 'The label column must be one of the header cells');
+    for (const [i, header] of total.totals.entries()) {
+      if (!template.header.includes(header))
+        say(['totals', i], 'A totalled column must be one of the header cells');
+      if (header === total.labelHeader)
+        say(['totals', i], 'The label column cannot also hold a total');
+    }
+    if (!distinct(total.totals)) say(['totals'], 'A column is totalled once');
+    if (!distinct(total.rows.map((row) => row.currency)))
+      say(['rows'], 'Each currency has one total row');
+    // A label is compared with the spaces around it left out, as the cell it names is read.
+    const labels = total.rows.map((row) => row.label.trim());
+    if (!distinct(labels)) say(['rows'], 'Each total row has a label of its own');
+    for (const [i, label] of labels.entries())
+      if (label === '') say(['rows', i, 'label'], 'A label is more than spaces');
+    return problems;
+  }
+  for (const [i, cell] of total.cells.entries()) {
+    if (!template.header.includes(cell.header))
+      say(['cells', i, 'header'], 'A totalled column must be one of the header cells');
+    if (!template.sheets.includes(cell.sheet))
+      say(['cells', i, 'sheet'], 'The sheet of a total must be one of the sheets');
+  }
+  if (
+    !distinct(
+      total.cells.map((cell) => `${cell.currency}${TEMPLATE_HEADER_SEPARATOR}${cell.header}`),
+    )
+  )
+    say(['cells'], 'Each currency and column has one total');
+  if (!distinct(total.cells.map((cell) => `${cell.sheet}${TEMPLATE_HEADER_SEPARATOR}${cell.cell}`)))
+    say(['cells'], 'A cell holds one total');
+  return problems;
+}
+
+/**
+ * A workbook template by its signature: the sheet names plus the SHA-256 of the header cells
+ * joined by TEMPLATE_HEADER_SEPARATOR, and the layout column each header maps onto, so a known
+ * workbook is read through the layout's rules. A workbook whose signature matches no template is
+ * refused. config/ops_drop_templates.json holds the operations workbook templates, whose columns
+ * are the accounting layout's (config/accounting_layout.json); the Team holdings read of decision
+ * 0034 takes the same format, with the control total it may name.
  */
 export const opsDropTemplate = z
   .object({
@@ -1755,11 +2028,16 @@ export const opsDropTemplate = z
     headerSheet: z.string().min(1),
     header: z.array(z.string().min(1)).min(1),
     headerHash: z.string().regex(/^[0-9a-f]{64}$/),
-    /** Header cell to the accounting layout column name (config/accounting_layout.json). */
+    /** Header cell to the layout column name (for the operations drop, config/accounting_layout.json). */
     columns: z.record(z.string().min(1), z.string().min(1)),
+    /** Where the workbook holds the totals its rows must add up to; left out when it holds none. */
+    controlTotal: templateControlTotal.optional(),
   })
   .strict()
   .superRefine((template, ctx) => {
+    if (template.controlTotal !== undefined)
+      for (const problem of controlTotalProblems(template.controlTotal, template))
+        ctx.addIssue({ code: 'custom', path: problem.path, message: problem.message });
     if (!template.sheets.includes(template.headerSheet))
       ctx.addIssue({
         code: 'custom',
@@ -1800,6 +2078,16 @@ export const opsDropTemplates = z
         path: ['templates'],
         message: 'Template names must be distinct',
       });
+    // The operations workbook intake stages every row below the header and compares no total.
+    // A template that names one would have its total row staged as a figure, so it is refused
+    // here until that intake reads a control total as the Team holdings read does.
+    for (const [i, template] of file.templates.entries())
+      if (template.controlTotal !== undefined)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['templates', i, 'controlTotal'],
+          message: 'The operations workbook intake does not read a control total yet',
+        });
   });
 export type OpsDropTemplates = z.infer<typeof opsDropTemplates>;
 

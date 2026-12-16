@@ -89,7 +89,7 @@ export function filterNotices(
     );
 }
 
-/** Needs attention: the most urgent due date first. */
+/** In flight or due soon: the most urgent due date first. */
 export function byDueDate(items: readonly CapitalNoticeRow[]): CapitalNoticeRow[] {
   return [...items].sort((a, b) => compareText(a.dueDate, b.dueDate) || compareText(a.id, b.id));
 }

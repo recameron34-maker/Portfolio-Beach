@@ -3,6 +3,7 @@ packages:
   - 'packages/*'
   - 'tools/*'
   - 'infra'
+  - 'ops/runbooks'
 
 # Versions forced on a dependency of a dependency, where the package that asks for it pins a
 # version with a known advisory and no release of that package asks for a fixed one. Each entry

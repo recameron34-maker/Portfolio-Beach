@@ -2,7 +2,15 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    projects: ['packages/*', 'apps/api', 'apps/web', 'apps/site', 'tools/*', 'infra'],
+    projects: [
+      'packages/*',
+      'apps/api',
+      'apps/web',
+      'apps/site',
+      'tools/*',
+      'infra',
+      'ops/runbooks',
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],

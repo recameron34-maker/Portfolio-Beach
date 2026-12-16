@@ -110,7 +110,7 @@ describe('an explanation of a tie-out', () => {
     expect(explanationProblem('abc')).toBeNull();
     expect(explanationProblem('x'.repeat(500))).toBeNull();
     expect(explanationProblem('x'.repeat(501))).toBe(EXPLANATION_PROBLEM);
-    expect(EXPLANATION_PROBLEM).toBe('Give 3 to 500 characters, or leave the box empty.');
+    expect(EXPLANATION_PROBLEM).toBe('Give 3 to 500 characters, or leave the field empty.');
   });
 
   it('goes into the command by position, trimmed, and an empty box is left out', () => {
@@ -154,14 +154,14 @@ describe('the override of the failed checks', () => {
 describe('the result of a command in words', () => {
   it('says what a generation found and where the package stands', () => {
     expect(commandResultWords('generate', generatedDetailFixture())).toBe(
-      'Client Alpha Pension, Q2 2025, gross, version 1 is now QA failed: 1 of 26 checks failed in run 1',
+      'Client Alpha Pension, Q2 2025, gross, version 1 is now QA failed: 1 of 27 checks failed in run 1',
     );
     const passed = generatedDetailFixture(
       { label: 'preliminary' },
       packageContentFixture({ status: 'preliminary' }),
     );
     expect(commandResultWords('regenerate', { ...passed, qa: { ...passed.qa, runNo: 2 } })).toBe(
-      'Client Alpha Pension, Q2 2025, gross, version 1 is now QA passed: all 26 checks passed in run 2',
+      'Client Alpha Pension, Q2 2025, gross, version 1 is now QA passed: all 27 checks passed in run 2',
     );
   });
 

@@ -3,6 +3,8 @@ import { TEXT_INSET } from '@pb/pptx';
 import type { DeckInput, ShapeInput, TextSizeName } from '@pb/pptx';
 import type { StyledCell, StyledWorkbookInput } from '@pb/xlsx';
 import {
+  DECK_BOX_INSET,
+  DECK_BOX_TOKEN,
   DECK_CHARACTER,
   DECK_COLOR_ROLES,
   DECK_CUT_MARK,
@@ -26,7 +28,9 @@ import type { MarkState } from './words.js';
  * boxes for each line, and the lines a slide cannot hold go on to a further slide that is laid
  * out as the first. A table may draw a bar beside each row: a frame that never changes and,
  * in it, a bar as long as the row's share of the largest figure. The mark status of a line is
- * a small square of the state's colour before the state's word, always in the same place.
+ * a small square of the state's colour before the state's word, always in the same place. The
+ * realization of a line is its words in a box that never moves (S24): an override changes the
+ * words and nothing's place.
  *
  * No font is embedded and no box sizes itself to its text, so nothing is measured. The one
  * rule of what fits is a count of characters (`boxCharacters`): words longer than their box
@@ -293,8 +297,25 @@ export function rowShapes(plan: SheetPlan, n: number, data: RowData | null): Pla
         place: place(c),
         varies: 'fill',
       });
-    const shift = marked ? DECK_MARKER + TEXT_INSET.x / 2 : 0;
-    const box = { x: frame.x + shift, y, width: frame.width - shift, height };
+    const boxed = column.token === DECK_BOX_TOKEN;
+    if (boxed) {
+      // The box sits inside its column and an eighth of the row inside its height, on every row.
+      const pad = Math.floor(height / 8);
+      out.push({
+        shape: {
+          kind: 'rectangle',
+          name: `row.${n}.box`,
+          offset: { x: frame.x + DECK_BOX_INSET, y: y + pad },
+          extent: { width: frame.width - 2 * DECK_BOX_INSET, height: height - 2 * pad },
+          fill: 'panel',
+        },
+        place: place(c),
+      });
+    }
+    // A marked cell's words follow its marker; a boxed cell's sit within its box.
+    const shift = marked ? DECK_MARKER + TEXT_INSET.x / 2 : boxed ? DECK_BOX_INSET : 0;
+    const width = frame.width - shift - (boxed ? DECK_BOX_INSET : 0);
+    const box = { x: frame.x + shift, y, width, height };
     const said = data === null ? '' : fitted(data.cells[c], box.width, 'small', place(c));
     const style: TextStyle = { size: 'small', color: 'text', align: alignOf(column) };
     out.push({ shape: textBox(`row.${n}.${c + 1}`, box, said, style), place: place(c) });

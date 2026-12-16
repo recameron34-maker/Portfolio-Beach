@@ -399,3 +399,99 @@ describe('report QA: the release gate', () => {
     expect(of(findings, 'QA-RF-01', 'INV-A').detail).toContain('not a number');
   });
 });
+
+describe('report QA: the overrides of a package (QA-OVR-01, decision 0031 D23)', () => {
+  /** What the summary deck of version 2 marks: the realization of a line, from its closed list. */
+  const MARKS = { realization: ['none', 'partial', 'full'] };
+  const shown = (ref: string, value: 'none' | 'partial' | 'full'): QaSnapshot =>
+    withLine(ref, { realization: { value, source: 'override' } });
+
+  it('with no override in force, the package passes it once', () => {
+    const findings = runReportQa(clean(), SETTINGS);
+    expect(findings.filter((f) => f.rule === 'QA-OVR-01')).toEqual([
+      {
+        rule: 'QA-OVR-01',
+        entityRef: 'package',
+        expected: null,
+        actual: null,
+        passed: true,
+        detail: 'No override is in force on the package.',
+      },
+    ]);
+    const none = runReportQa(clean(), SETTINGS, { live: [], marks: MARKS, companies: {} });
+    expect(none.filter((f) => f.rule === 'QA-OVR-01')).toHaveLength(1);
+  });
+
+  it('an override its line shows passes, saying the value it shows', () => {
+    const live = [{ elementId: 'realization:INV-B', value: 'partial' }];
+    const findings = runReportQa(shown('INV-B', 'partial'), SETTINGS, {
+      live,
+      marks: MARKS,
+      companies: {},
+    });
+    expect(of(findings, 'QA-OVR-01', 'INV-B')).toMatchObject({
+      passed: true,
+      expected: 'partial',
+      actual: 'partial',
+      detail: 'The realization of the position shows its override.',
+    });
+    expect(findings.filter((f) => f.rule === 'QA-OVR-01')).toHaveLength(1);
+    expect(failed(findings)).toEqual([]);
+  });
+
+  it('an override of a position this generation does not hold fails, naming the position by its number and its company', () => {
+    const live = [{ elementId: 'realization:INV-0105', value: 'full' }];
+    const findings = runReportQa(clean(), SETTINGS, {
+      live,
+      marks: MARKS,
+      companies: { 'INV-0105': 'Marlow Street Foods' },
+    });
+    expect(of(findings, 'QA-OVR-01', 'INV-0105')).toMatchObject({
+      passed: false,
+      expected: 'full',
+      actual: null,
+      detail:
+        'The realization of INV-0105 Marlow Street Foods is overridden, and this generation does not hold the position: withdraw the override or bring the position back.',
+    });
+    expect(failed(findings)).toEqual(['QA-OVR-01 INV-0105']);
+    // With no company on record for it, the number alone names it: no name is made up.
+    const unnamed = runReportQa(clean(), SETTINGS, { live, marks: MARKS, companies: {} });
+    expect(of(unnamed, 'QA-OVR-01', 'INV-0105').detail).toBe(
+      'The realization of INV-0105 is overridden, and this generation does not hold the position: withdraw the override or bring the position back.',
+    );
+  });
+
+  it('an override the files of the package do not take fails: a kind none marks, or a value outside its list', () => {
+    const narrow = { realization: ['none', 'full'] };
+    const value = runReportQa(shown('INV-A', 'partial'), SETTINGS, {
+      live: [{ elementId: 'realization:INV-A', value: 'partial' }],
+      marks: narrow,
+      companies: {},
+    });
+    expect(of(value, 'QA-OVR-01', 'INV-A')).toMatchObject({
+      passed: false,
+      expected: 'partial',
+      actual: 'partial',
+      detail: 'The files of the package do not take this override: withdraw it.',
+    });
+    const kind = runReportQa(clean(), SETTINGS, {
+      live: [{ elementId: 'realization:INV-A', value: 'full' }],
+      marks: {},
+      companies: {},
+    });
+    expect(of(kind, 'QA-OVR-01', 'INV-A').passed).toBe(false);
+  });
+
+  it('a line that does not show the override in force fails, and says what it shows', () => {
+    const live = [{ elementId: 'realization:INV-C', value: 'full' }];
+    const record = withLine('INV-C', { realization: { value: 'none', source: 'record' } });
+    const findings = runReportQa(record, SETTINGS, { live, marks: MARKS, companies: {} });
+    expect(of(findings, 'QA-OVR-01', 'INV-C')).toMatchObject({
+      passed: false,
+      expected: 'full',
+      actual: 'none',
+      detail:
+        'The realization of the position does not show its override: generate the package again.',
+    });
+  });
+});

@@ -11,6 +11,7 @@ import {
   FIXTURE_ISSUE,
   fixtureFileValues,
   fixtureIssueContent,
+  fixturePipelineContent,
   ids,
   loadFixture,
 } from './fixture.js';
@@ -19,9 +20,11 @@ import type { ActorName } from './matrix.js';
 
 /**
  * The weekly issue (the weekly issue migration, docs/18 section 23, decision 0031 D29): the weekly report as
- * its issuer read it, frozen with its hash and the count of positions it holds of those on
- * record; issued by operations alone; never changed or deleted; read by whoever reads every
- * position in it. Its files are kept in rpt.report_file, by the system step alone.
+ * its issuer read it, frozen with its hash and the count of positions it holds; issued by
+ * operations alone; never changed or deleted; read by whoever reads every position in it. An
+ * issue made before migration 0039 also keeps the count of the positions on record, which the
+ * files it kept print; one made since keeps none (D29 as amended). Its files are kept in
+ * rpt.report_file, by the system step alone.
  */
 describe('rpt.weekly_issue', () => {
   let handle: DbHandle;
@@ -40,12 +43,13 @@ describe('rpt.weekly_issue', () => {
     version?: number;
     content?: string;
     held?: number;
-    onRecord?: number;
+    /** The count of the positions on record, which only an issue made before migration 0039 kept. */
+    onRecord?: number | null;
     issuedBy?: string;
   }
-  /** A third issue for the fixture's date, as its issuer would write it. */
+  /** A third issue for the fixture's date, as its issuer would write it: no count on record. */
   const insert = (over: Over = {}): string =>
-    `insert into rpt.weekly_issue (${COLUMNS}) values ('${over.asOf ?? FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', ${over.version ?? 3}, '${over.content ?? fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', ${over.held ?? 1}, ${over.onRecord ?? 2}, ${over.issuedBy ?? 'pb.current_user_id()'}, '2024-08-09T18:00:00Z')`;
+    `insert into rpt.weekly_issue (${COLUMNS}) values ('${over.asOf ?? FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', ${over.version ?? 3}, '${over.content ?? fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', ${over.held ?? 1}, ${over.onRecord ?? 'null'}, ${over.issuedBy ?? 'pb.current_user_id()'}, '2024-08-09T18:00:00Z')`;
   const contextOf = (name: ActorName) => {
     const actor = actors.find((a) => a.name === name);
     if (actor === undefined) throw new Error(`no actor ${name}`);
@@ -88,9 +92,8 @@ describe('rpt.weekly_issue', () => {
     );
   });
 
-  it('says how many positions it holds of how many on record, and the count is its held lines', async () => {
+  it('says how many positions it holds, and the count is its held lines', async () => {
     await refused('operations', insert({ held: 2 }), /holds as many positions as its content/);
-    await refused('operations', insert({ held: 1, onRecord: 0 }), /check constraint/);
     const notHeld = JSON.stringify({
       contentVersion: 1,
       commitments: [],
@@ -105,6 +108,36 @@ describe('rpt.weekly_issue', () => {
       await tx.execute(sql.raw(insert({ content: notHeld, held: 1 })));
     });
     await refused('operations', insert({ content: '{"report": {}}' }), /lists its positions/);
+  });
+
+  it('keeps no count of the positions on record since migration 0039, and an issue made before keeps its own (decision 0031, D29 as amended)', async () => {
+    // Made since: the count is left out, and the row is kept and read back with none.
+    await rolledBack('operations', async (tx) => {
+      const made = await tx.execute<{ positions_on_record: number | null }>(
+        sql.raw(`${insert()} returning positions_on_record`),
+      );
+      expect(made.rows.map((r) => r.positions_on_record)).toEqual([null]);
+    });
+    // Made before: the fixture's issues keep the count their files print, unchanged.
+    const kept = await handle.query<{ positions_on_record: number | null }>(
+      `select positions_on_record from rpt.weekly_issue where id = '${ids.weeklyIssueOpen}'`,
+    );
+    expect(kept[0]?.positions_on_record).toEqual(expect.any(Number));
+    // The data layer keeps the rule (SEC-5.1): the role every request runs as, a sign-in's or the
+    // system actor's, cannot keep a count on a new issue, whatever the count.
+    for (const onRecord of [1, 2, 16])
+      await refused(
+        'operations',
+        insert({ onRecord }),
+        /keeps no count of the positions on record/,
+      );
+    // Only the owner of the database writes a row with one, as the fixture does for the issues
+    // that stand for those made before the migration, and a count kept is still never fewer than
+    // the positions the issue holds.
+    await expectDbRejection(
+      handle.exec(insert({ held: 1, onRecord: 0, issuedBy: `'${ids.users.operations}'` })),
+      /check constraint/,
+    );
   });
 
   it('is the report of its own dates: the content names the as-of date and the period end of the row', async () => {
@@ -208,6 +241,117 @@ describe('rpt.weekly_issue', () => {
     );
   });
 
+  it('lists every deal its pipeline names, and holds only deals its issuer reads (decision 0031, As built: S38)', async () => {
+    const open = [ids.opportunityOpen];
+    /** A content of version 2 naming the open deal, with the keys and the report's keys given. */
+    const content = (over: object, report: object = {}): string => {
+      const base = JSON.parse(fixturePipelineContent(['INV-0001'], open)) as { report: object };
+      return JSON.stringify({ ...base, ...over, report: { ...base.report, ...report } });
+    };
+    await rolledBack('operations', async (tx) => {
+      await tx.execute(sql.raw(insert({ content: content({}) })));
+    });
+    // A deal its pipeline names, as a line or as a move, is listed; so is the list itself.
+    await refused('operations', insert({ content: content({ opportunities: [] }) }), /not listed/);
+    const moved = { opportunities: [], moves: [{ opportunityId: ids.opportunityWalled }] };
+    await refused(
+      'operations',
+      insert({ content: content({}, { pipeline: moved }) }),
+      /not listed/,
+    );
+    for (const opportunities of [undefined, null, 'none'])
+      await refused(
+        'operations',
+        insert({ content: content({ opportunities }) }),
+        /no opportunities/,
+      );
+    // A content of version 1 never named a deal: one that does is held to the same rule.
+    await refused(
+      'operations',
+      insert({ content: content({ contentVersion: 1, opportunities: undefined }) }),
+      /no opportunities/,
+    );
+    // Version 2 holds its pipeline section, and a version no reader is written for is refused.
+    await refused(
+      'operations',
+      insert({ content: content({}, { pipeline: null }) }),
+      /holds its pipeline section/,
+    );
+    await refused(
+      'operations',
+      insert({ content: content({ contentVersion: 3 }) }),
+      /content version 1 or 2/,
+    );
+    // The walled deal is not its issuer's, and an id that is no deal is no one's.
+    for (const deal of [ids.opportunityWalled, ids.investment1])
+      await refused(
+        'operations',
+        insert({ content: fixturePipelineContent(['INV-0001'], [deal]) }),
+        /row-level security/,
+      );
+  });
+
+  it('lists every sponsor its pipeline names, and holds only sponsors its issuer reads (decision 0031, As built: S38)', async () => {
+    const open = [ids.opportunityOpen];
+    /** A content of version 2 naming the open deal, with the keys and the report's keys given. */
+    const content = (over: object, report: object = {}): string => {
+      const base = JSON.parse(fixturePipelineContent(['INV-0001'], open)) as { report: object };
+      return JSON.stringify({ ...base, ...over, report: { ...base.report, ...report } });
+    };
+    // A deal whose sponsor its issuer may not read names none, and lists none.
+    await rolledBack('operations', async (tx) => {
+      await tx.execute(
+        sql.raw(insert({ content: fixturePipelineContent(['INV-0001'], open, open, {}, null) })),
+      );
+    });
+    // A sponsor a live deal or a move names is listed; so is the list itself, and every deal
+    // says which sponsor it names, if any.
+    await refused('operations', insert({ content: content({ sponsors: [] }) }), /not listed/);
+    const moved = {
+      opportunities: [{ opportunityId: ids.opportunityOpen, sponsorId: null }],
+      moves: [{ opportunityId: ids.opportunityOpen, sponsorId: ids.sponsorWalled }],
+    };
+    await refused(
+      'operations',
+      insert({ content: content({ sponsors: [] }, { pipeline: moved }) }),
+      /sponsor in the pipeline is not listed/,
+    );
+    const unsaid = { opportunities: [{ opportunityId: ids.opportunityOpen }], moves: [] };
+    await refused(
+      'operations',
+      insert({ content: content({ sponsors: [] }, { pipeline: unsaid }) }),
+      /sponsor in the pipeline is not listed/,
+    );
+    for (const sponsors of [undefined, null, 'none'])
+      await refused('operations', insert({ content: content({ sponsors }) }), /no sponsors/);
+    // The walled sponsor is not its issuer's, and an id that is no sponsor is no one's.
+    for (const sponsor of [ids.sponsorWalled, ids.investment1])
+      await refused(
+        'operations',
+        insert({ content: fixturePipelineContent(['INV-0001'], open, open, {}, sponsor) }),
+        /row-level security/,
+      );
+  });
+
+  it('lists every position its schedule names among its lines (decision 0031, As built: S38)', async () => {
+    const base = JSON.parse(fixturePipelineContent(['INV-0001'], [ids.opportunityOpen])) as {
+      report: object;
+    };
+    const content = (schedule: unknown): string =>
+      JSON.stringify({ ...base, report: { ...base.report, schedule } });
+    await rolledBack('operations', async (tx) => {
+      await tx.execute(sql.raw(insert({ content: content([]) })));
+    });
+    // A line of the schedule names a position the content lists, so the wall on it is asked.
+    for (const schedule of [
+      [{ lines: [{ investmentNumber: 'INV-0002' }] }],
+      [{ lines: [{ investmentNumber: 'INV-0001' }, {}] }],
+    ])
+      await refused('operations', insert({ content: content(schedule) }), /schedule names/);
+    for (const schedule of [undefined, null, 'none', [{ lines: 'none' }], [{}]])
+      await refused('operations', insert({ content: content(schedule) }), /holds its schedule/);
+  });
+
   /** Who reads the separate account commitment of Client Beta: every client's readers, and the system step. */
   const READS_CLIENT: readonly ActorName[] = [
     'deal_team',
@@ -220,7 +364,8 @@ describe('rpt.weekly_issue', () => {
   for (const name of ACTOR_NAMES) {
     const inside = name === 'wall_member(deal_team)' || name === 'service';
     const entitled = READS_CLIENT.includes(name);
-    it(`${name} reads the issue of open positions, ${inside ? 'reads' : 'does not read'} the one that holds a walled position and ${entitled ? 'reads' : 'does not read'} the one that lists a commitment of Client Beta`, async () => {
+    const pipeline = name !== 'platform_admin';
+    it(`${name} reads the issue of open positions, ${inside ? 'reads' : 'does not read'} the ones that hold a walled position or name a walled deal or a walled sponsor, ${entitled ? 'reads' : 'does not read'} the one that lists a commitment of Client Beta and ${pipeline ? 'reads' : 'does not read'} the one whose pipeline names open records alone`, async () => {
       const seen = await withUserContext(handle.db, contextOf(name), (tx) =>
         tx.select({ id: weeklyIssue.id }).from(weeklyIssue).orderBy(weeklyIssue.id),
       );
@@ -228,6 +373,8 @@ describe('rpt.weekly_issue', () => {
         ids.weeklyIssueOpen,
         ...(inside ? [ids.weeklyIssueWalled] : []),
         ...(entitled ? [ids.weeklyIssueClient] : []),
+        ...(inside ? [ids.weeklyIssuePipeline, ids.weeklyIssueSponsor] : []),
+        ...(pipeline ? [ids.weeklyIssueRoles] : []),
       ]);
     });
   }
@@ -311,7 +458,22 @@ describe('rpt.weekly_issue', () => {
     // Planted by the owner connection, as the fixture plants the issue itself.
     let walledFile = '';
     let clientFile = '';
+    let pipelineFile = '';
+    let sponsorFile = '';
+    let rolesFile = '';
     beforeAll(async () => {
+      const roles = await handle.query<{ id: string }>(
+        `${file(ids.weeklyIssueRoles, { lockedAt: FIXTURE_ISSUE.rolesIssuedAt })} returning id`,
+      );
+      rolesFile = roles[0]?.id ?? '';
+      const pipeline = await handle.query<{ id: string }>(
+        `${file(ids.weeklyIssuePipeline, { lockedAt: FIXTURE_ISSUE.pipelineIssuedAt })} returning id`,
+      );
+      pipelineFile = pipeline[0]?.id ?? '';
+      const sponsor = await handle.query<{ id: string }>(
+        `${file(ids.weeklyIssueSponsor, { lockedAt: FIXTURE_ISSUE.sponsorIssuedAt })} returning id`,
+      );
+      sponsorFile = sponsor[0]?.id ?? '';
       const planted = await handle.query<{ id: string }>(
         `${file(ids.weeklyIssueWalled, { lockedAt: '2024-08-09T17:00:00Z' })} returning id`,
       );
@@ -332,6 +494,45 @@ describe('rpt.weekly_issue', () => {
         );
         expect(clientFile).not.toBe('');
         expect(seen.map((row) => row.id)).toEqual(entitled ? [clientFile] : []);
+      });
+    }
+    for (const name of ACTOR_NAMES) {
+      const inside = name === 'wall_member(deal_team)' || name === 'service';
+      it(`${name} ${inside ? 'reads' : 'does not read'} the file of the issue whose pipeline names a walled deal`, async () => {
+        const seen = await withUserContext(handle.db, contextOf(name), (tx) =>
+          tx
+            .select({ id: reportFile.id })
+            .from(reportFile)
+            .where(eq(reportFile.weeklyIssueId, ids.weeklyIssuePipeline)),
+        );
+        expect(pipelineFile).not.toBe('');
+        expect(seen.map((row) => row.id)).toEqual(inside ? [pipelineFile] : []);
+      });
+    }
+    for (const name of ACTOR_NAMES) {
+      const inside = name === 'wall_member(deal_team)' || name === 'service';
+      it(`${name} ${inside ? 'reads' : 'does not read'} the file of the issue whose pipeline names a walled sponsor`, async () => {
+        const seen = await withUserContext(handle.db, contextOf(name), (tx) =>
+          tx
+            .select({ id: reportFile.id })
+            .from(reportFile)
+            .where(eq(reportFile.weeklyIssueId, ids.weeklyIssueSponsor)),
+        );
+        expect(sponsorFile).not.toBe('');
+        expect(seen.map((row) => row.id)).toEqual(inside ? [sponsorFile] : []);
+      });
+    }
+    for (const name of ACTOR_NAMES) {
+      const pipeline = name !== 'platform_admin';
+      it(`${name} ${pipeline ? 'reads' : 'does not read'} the file of the issue whose pipeline names open records alone`, async () => {
+        const seen = await withUserContext(handle.db, contextOf(name), (tx) =>
+          tx
+            .select({ id: reportFile.id })
+            .from(reportFile)
+            .where(eq(reportFile.weeklyIssueId, ids.weeklyIssueRoles)),
+        );
+        expect(rolesFile).not.toBe('');
+        expect(seen.map((row) => row.id)).toEqual(pipeline ? [rolesFile] : []);
       });
     }
     for (const name of ACTOR_NAMES) {

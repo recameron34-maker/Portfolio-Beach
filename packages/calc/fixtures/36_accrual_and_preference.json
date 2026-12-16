@@ -1,0 +1,4347 @@
+{
+  "id": "36_accrual_and_preference",
+  "function": "security_accrual_and_preference",
+  "note": "What a class of shares has accrued and what it is owed first in a sale, by hand (docs/08 section 15, rule 15.1). Every answer is compared as it travels, to the letter. A case of rule \"accrual\" states its base; a case of rule \"preference\" is a class as the record holds it, and a term a version does not state is not recorded. Worked example 1: 1,000.00 at 8.00% compounded quarterly is 1218.9944199948 after ten whole quarters and 1231.1843641947 with 46 of the next quarter's 92 days. Example 2: 10.00 at 6.00% simple over 623 days accrues 1.024109589 on actual/365 and 1.025 on 30/360. Example 3, the structured preferred: steps of 106, 112.36, 119.1016 and 126.247696, an accreted amount of 130.03512688 on 2026-09-30 and a preference of 150, the minimum multiple; a minimum return of 15.00% from an issue on 2024-06-30 would be 136.9918915631. Example 4, Series A: 13.6048896, a preference of 18.6048896, and 20.4073344 were the multiple on the issue price and accrued together. Then: cash dividends all paid (0), half paid (104.0808032) and unpaid (218.9944199948); an election with the fifth quarter in cash (1195.0925686223); the mix of cash paid, cash unpaid, PIK in shares and PIK accreting (1020.4, 40.4, 1040.4); a declared and unpaid dividend the unpaid balance already holds (10.8); the strip's preferred 46 days after its last issue of shares (10 a share); a date before the start; a rate of zero and no rate at all; a change of rate within a period (12.7140795616, then 13.9854875178 and a preference of 18.9854875178) and a version not yet in effect; a version that changes no term, which moves no figure even where 30/360 crosses a 31st; a change of schedule; an irregular first period; the month-end rule; a loan note in units of face amount (1.2706657534); an election on a class that does not compound; a minimum return with and without an issue on record; every missing term; and the reasons in their order. The refused cases are inputs no record can hold.",
+  "tolerance": "0",
+  "input": {
+    "cases": [
+      {
+        "name": "example 1: ten whole quarters",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "example 1: 46 of the quarter's 92 days",
+        "rule": "accrual",
+        "asOf": "2026-11-15",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "example 2: simple, actual/365",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-01-15",
+            "base": "10.00",
+            "dividendRate": "0.06",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-01-15"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "example 2: simple, 30/360",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-01-15",
+            "base": "10.00",
+            "dividendRate": "0.06",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.thirty_360",
+            "accrualStartDate": "2025-01-15"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "example 3: the step on 2024-12-31",
+        "rule": "preference",
+        "asOf": "2024-12-31",
+        "versions": [
+          {
+            "effectiveFrom": "2024-06-30",
+            "originalIssuePrice": "100.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "minimumMultiple": "1.5",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.semiannual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-06-30",
+            "firstCompoundingDate": "2024-12-31"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "example 3: the step on 2025-06-30",
+        "rule": "preference",
+        "asOf": "2025-06-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-06-30",
+            "originalIssuePrice": "100.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "minimumMultiple": "1.5",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.semiannual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-06-30",
+            "firstCompoundingDate": "2024-12-31"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "example 3: the step on 2025-12-31",
+        "rule": "preference",
+        "asOf": "2025-12-31",
+        "versions": [
+          {
+            "effectiveFrom": "2024-06-30",
+            "originalIssuePrice": "100.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "minimumMultiple": "1.5",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.semiannual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-06-30",
+            "firstCompoundingDate": "2024-12-31"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "example 3: the step on 2026-06-30",
+        "rule": "preference",
+        "asOf": "2026-06-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-06-30",
+            "originalIssuePrice": "100.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "minimumMultiple": "1.5",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.semiannual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-06-30",
+            "firstCompoundingDate": "2024-12-31"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "example 3: the minimum multiple binds",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-06-30",
+            "originalIssuePrice": "100.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "minimumMultiple": "1.5",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.semiannual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-06-30",
+            "firstCompoundingDate": "2024-12-31"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "example 3: a minimum return beside the minimum multiple",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-06-30",
+            "originalIssuePrice": "100.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "minimumMultiple": "1.5",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.semiannual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-06-30",
+            "firstCompoundingDate": "2024-12-31",
+            "minimumReturnRate": "0.15"
+          }
+        ],
+        "events": [
+          {
+            "key": "issue-1",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.issuance"
+          }
+        ]
+      },
+      {
+        "name": "example 3: a minimum return alone binds",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-06-30",
+            "originalIssuePrice": "100.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.semiannual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-06-30",
+            "firstCompoundingDate": "2024-12-31",
+            "minimumReturnRate": "0.15"
+          }
+        ],
+        "events": [
+          {
+            "key": "issue-2",
+            "eventDate": "2025-01-15",
+            "eventKind": "capital_event_kind.issuance"
+          },
+          {
+            "key": "issue-1",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.issuance"
+          }
+        ]
+      },
+      {
+        "name": "a minimum return over two whole years is exact",
+        "rule": "preference",
+        "asOf": "2026-06-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-06-30",
+            "originalIssuePrice": "100.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.semiannual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-06-30",
+            "firstCompoundingDate": "2024-12-31",
+            "minimumReturnRate": "0.15"
+          }
+        ],
+        "events": [
+          {
+            "key": "issue-1",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.issuance"
+          }
+        ]
+      },
+      {
+        "name": "example 4: Series A",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2022-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "example 4: the multiple on the issue price and accrued together",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2022-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price_and_accrued",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "cumulative cash, all ten quarters paid",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-02",
+            "eventDate": "2024-09-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-03",
+            "eventDate": "2024-12-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-04",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-06",
+            "eventDate": "2025-09-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-07",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-08",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-09",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-10",
+            "eventDate": "2026-09-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          }
+        ]
+      },
+      {
+        "name": "cumulative cash, the first five paid",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-02",
+            "eventDate": "2024-09-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-03",
+            "eventDate": "2024-12-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-04",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          }
+        ]
+      },
+      {
+        "name": "cumulative cash, none paid",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "cash that is not cumulative accrues nothing",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": false,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "an election, the fifth quarter in cash and paid",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30",
+            "dividendElectionDefault": "dividend_form.pik_accrete"
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          },
+          {
+            "key": "paid-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "21.6486432"
+          }
+        ]
+      },
+      {
+        "name": "a mix: cash paid, cash unpaid, PIK in shares, PIK accreting",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "firstCompoundingDate": "2025-12-31",
+            "dividendElectionDefault": "dividend_form.pik_accrete"
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-1",
+            "eventDate": "2025-12-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          },
+          {
+            "key": "paid-1",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "elect-2",
+            "eventDate": "2026-03-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          },
+          {
+            "key": "elect-3",
+            "eventDate": "2026-06-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.pik_shares"
+          },
+          {
+            "key": "pik-3",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          }
+        ]
+      },
+      {
+        "name": "the mix read a quarter earlier: the election of a later date is not read",
+        "rule": "preference",
+        "asOf": "2026-06-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "firstCompoundingDate": "2025-12-31",
+            "dividendElectionDefault": "dividend_form.pik_accrete"
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-1",
+            "eventDate": "2025-12-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          },
+          {
+            "key": "paid-1",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "elect-2",
+            "eventDate": "2026-03-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          },
+          {
+            "key": "elect-3",
+            "eventDate": "2026-06-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.pik_shares"
+          },
+          {
+            "key": "pik-3",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          }
+        ]
+      },
+      {
+        "name": "the mix with its third quarter's shares not yet issued",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "firstCompoundingDate": "2025-12-31",
+            "dividendElectionDefault": "dividend_form.pik_accrete"
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-1",
+            "eventDate": "2025-12-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          },
+          {
+            "key": "paid-1",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "elect-2",
+            "eventDate": "2026-03-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          },
+          {
+            "key": "elect-3",
+            "eventDate": "2026-06-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.pik_shares"
+          }
+        ]
+      },
+      {
+        "name": "two elections in one quarter: the later one stands, by sequence within a date",
+        "rule": "preference",
+        "asOf": "2025-12-31",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "firstCompoundingDate": "2025-12-31",
+            "dividendElectionDefault": "dividend_form.pik_accrete"
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-b",
+            "eventDate": "2025-12-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.pik_shares"
+          },
+          {
+            "key": "elect-a",
+            "eventDate": "2025-12-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash",
+            "sequence": 2
+          },
+          {
+            "key": "elect-c",
+            "eventDate": "2025-12-15",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.pik_accrete",
+            "sequence": 1
+          }
+        ]
+      },
+      {
+        "name": "an election dated on the accrual start is read by the first period",
+        "rule": "preference",
+        "asOf": "2025-12-31",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "firstCompoundingDate": "2025-12-31",
+            "dividendElectionDefault": "dividend_form.pik_accrete"
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-0",
+            "eventDate": "2025-09-30",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          }
+        ]
+      },
+      {
+        "name": "an election event on a class with no election is not read",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.pik_accrete"
+          }
+        ]
+      },
+      {
+        "name": "simple cumulative cash with 0.80 declared and unpaid",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "declared-1",
+            "eventDate": "2026-09-30",
+            "eventKind": "capital_event_kind.dividend_declared",
+            "dividendPerShare": "0.80"
+          }
+        ]
+      },
+      {
+        "name": "the same with nothing declared",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "the same with 0.30 of it paid",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "declared-1",
+            "eventDate": "2026-09-30",
+            "eventKind": "capital_event_kind.dividend_declared",
+            "dividendPerShare": "0.80"
+          },
+          {
+            "key": "paid-1",
+            "eventDate": "2026-09-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "0.30"
+          }
+        ]
+      },
+      {
+        "name": "accrued outside the preference: a declared dividend is added, less what was paid",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": false,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "declared-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.dividend_declared",
+            "dividendPerShare": "0.80"
+          },
+          {
+            "key": "paid-1",
+            "eventDate": "2026-07-15",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "0.30"
+          }
+        ]
+      },
+      {
+        "name": "a dividend declared before the accrual start belongs to no period",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "declared-0",
+            "eventDate": "2025-09-29",
+            "eventKind": "capital_event_kind.dividend_declared",
+            "dividendPerShare": "0.25"
+          }
+        ]
+      },
+      {
+        "name": "the strip's preferred on 2026-11-15: 46 of 92 days since the last issue",
+        "rule": "preference",
+        "asOf": "2026-11-15",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_shares",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "pik-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-02",
+            "eventDate": "2024-09-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-03",
+            "eventDate": "2024-12-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-04",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-06",
+            "eventDate": "2025-09-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-07",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-08",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-09",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-10",
+            "eventDate": "2026-09-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          }
+        ]
+      },
+      {
+        "name": "the strip's preferred on 2026-09-30, the tenth issue made",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_shares",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "pik-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-02",
+            "eventDate": "2024-09-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-03",
+            "eventDate": "2024-12-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-04",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-06",
+            "eventDate": "2025-09-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-07",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-08",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-09",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-10",
+            "eventDate": "2026-09-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          }
+        ]
+      },
+      {
+        "name": "the strip's preferred on 2026-09-30, the tenth issue not yet made",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_shares",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "pik-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-02",
+            "eventDate": "2024-09-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-03",
+            "eventDate": "2024-12-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-04",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-06",
+            "eventDate": "2025-09-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-07",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-08",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-09",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          }
+        ]
+      },
+      {
+        "name": "paid in shares and not cumulative: nothing is owed for shares not issued",
+        "rule": "preference",
+        "asOf": "2026-11-15",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_shares",
+            "dividendCumulative": false,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "pik-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-02",
+            "eventDate": "2024-09-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-03",
+            "eventDate": "2024-12-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-04",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-06",
+            "eventDate": "2025-09-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-07",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-08",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          },
+          {
+            "key": "pik-09",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.pik_shares"
+          }
+        ]
+      },
+      {
+        "name": "paid in shares on a class that does not compound, no issue on record",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_shares",
+            "dividendCumulative": true,
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "paid in shares on a class that does not compound, with an issue on record",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_shares",
+            "dividendCumulative": true,
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "pik-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.pik_shares"
+          }
+        ]
+      },
+      {
+        "name": "an as-of date before the accrual start",
+        "rule": "preference",
+        "asOf": "2024-03-15",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-01",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "the accrual start itself",
+        "rule": "accrual",
+        "asOf": "2024-03-31",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "no version in effect on the date",
+        "rule": "preference",
+        "asOf": "2024-03-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a rate of zero and no other dividend term",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a rate of zero with a dividend declared and half paid",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0"
+          }
+        ],
+        "events": [
+          {
+            "key": "declared-1",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.dividend_declared",
+            "dividendPerShare": "0.50"
+          },
+          {
+            "key": "paid-1",
+            "eventDate": "2026-07-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "0.25"
+          }
+        ]
+      },
+      {
+        "name": "no rate at all",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "no rate, and no word on whether accrued counts in the preference",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "no rate, with accrued outside the preference: the preference needs no accrual",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "originalIssuePrice": "15.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": false
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "no rate on a stated base",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": null,
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a rate of zero on a stated base",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1.00",
+            "dividendRate": "0"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a rate of zero and no base",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "dividendRate": "0"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "example 2 as an election with one election on record",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-01-15",
+            "base": "10.00",
+            "dividendRate": "0.06",
+            "dividendForm": "dividend_form.election",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-01-15",
+            "dividendElectionDefault": "dividend_form.pik_accrete",
+            "dividendCumulative": true
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          }
+        ]
+      },
+      {
+        "name": "example 2 as an election with none on record: the default accrues",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-01-15",
+            "base": "10.00",
+            "dividendRate": "0.06",
+            "dividendForm": "dividend_form.election",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-01-15",
+            "dividendElectionDefault": "dividend_form.pik_accrete",
+            "dividendCumulative": true
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a minimum return with no issuance on record",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-06-30",
+            "originalIssuePrice": "100.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "minimumMultiple": "1.5",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.semiannual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-06-30",
+            "firstCompoundingDate": "2024-12-31",
+            "minimumReturnRate": "0.15"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "Series A at 10.00% from 2025-03-31, read on 2025-09-30",
+        "rule": "preference",
+        "asOf": "2025-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2022-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          },
+          {
+            "effectiveFrom": "2025-03-31",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.10",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "Series A at 10.00% from 2025-03-31, read on 2026-09-30",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-03-31",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.10",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          },
+          {
+            "effectiveFrom": "2022-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "Series A with a version effective 2027-01-01: not yet in effect",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2022-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          },
+          {
+            "effectiveFrom": "2027-01-01",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.10",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a version that changes no term moves no figure, 30/360 across a 31st",
+        "rule": "accrual",
+        "asOf": "2026-09-15",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-15",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.thirty_360",
+            "accrualStartDate": "2024-03-15",
+            "firstCompoundingDate": "2024-06-15"
+          },
+          {
+            "effectiveFrom": "2026-07-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.thirty_360",
+            "accrualStartDate": "2024-03-15",
+            "firstCompoundingDate": "2024-06-15"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "the same class with one version",
+        "rule": "accrual",
+        "asOf": "2026-09-15",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-15",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.thirty_360",
+            "accrualStartDate": "2024-03-15",
+            "firstCompoundingDate": "2024-06-15"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "Series A paying nothing from 2025-03-31",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2022-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          },
+          {
+            "effectiveFrom": "2025-03-31",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "Series A compounding quarterly from 2025-03-31: the annual schedule closes that day",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2022-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          },
+          {
+            "effectiveFrom": "2025-03-31",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2025-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a class that paid nothing until 2024-03-31: the accrual starts with the version that accrues",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2023-01-01",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "dividendRate": "0"
+          },
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a later version in cash within a period: each part's form decides where its growth goes",
+        "rule": "preference",
+        "asOf": "2025-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2022-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          },
+          {
+            "effectiveFrom": "2025-03-31",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30",
+            "dividendCumulative": true
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a version before the accrual start changes the schedule: the first schedule never runs",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-01-01",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          },
+          {
+            "effectiveFrom": "2024-02-01",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2025-03-31"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a version that stops the compounding on the date itself: its schedule has not begun",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          },
+          {
+            "effectiveFrom": "2026-09-30",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": null
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a version that stops the compounding a quarter earlier: simple from there",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          },
+          {
+            "effectiveFrom": "2026-06-30",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": null
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a version that changes the compounding on the date itself: its schedule has not begun",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          },
+          {
+            "effectiveFrom": "2026-09-30",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2027-09-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a later version in cash within a period, a dividend declared in the first part and one paid in the second",
+        "rule": "preference",
+        "asOf": "2025-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2022-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          },
+          {
+            "effectiveFrom": "2025-03-31",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30",
+            "dividendCumulative": true
+          }
+        ],
+        "events": [
+          {
+            "key": "declared-1",
+            "eventDate": "2024-12-31",
+            "eventKind": "capital_event_kind.dividend_declared",
+            "dividendPerShare": "0.10"
+          },
+          {
+            "key": "paid-1",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "0.20"
+          }
+        ]
+      },
+      {
+        "name": "a stated amount with no issue price recorded: none is read",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-12-31",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.stated_amount",
+            "dividendRate": "0",
+            "preferenceStatedAmount": "12.00"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a class that does not compound, read on its accrual start",
+        "rule": "accrual",
+        "asOf": "2025-01-15",
+        "versions": [
+          {
+            "effectiveFrom": "2025-01-15",
+            "base": "10.00",
+            "dividendRate": "0.06",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-01-15"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a loan note in units of face amount: 1.1, 1.21 and 183 of 365 days",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1",
+            "dividendRate": "0.10",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2025-03-31"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "an irregular first period: 76 days to the first compounding date",
+        "rule": "accrual",
+        "asOf": "2024-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-04-15",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-04-15",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "inside an irregular first period",
+        "rule": "accrual",
+        "asOf": "2024-05-15",
+        "versions": [
+          {
+            "effectiveFrom": "2024-04-15",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-04-15",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "monthly from a month end: every date the last day of its month",
+        "rule": "accrual",
+        "asOf": "2024-03-15",
+        "versions": [
+          {
+            "effectiveFrom": "2023-12-31",
+            "base": "1000.00",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.monthly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2023-12-31",
+            "firstCompoundingDate": "2024-01-31"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "monthly from the 30th: February ends the short month, March returns to the 30th",
+        "rule": "accrual",
+        "asOf": "2024-03-30",
+        "versions": [
+          {
+            "effectiveFrom": "2023-12-30",
+            "base": "1000.00",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.monthly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2023-12-30",
+            "firstCompoundingDate": "2024-01-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "monthly from the 28th of January to the last day of February: the next date is the last day of March",
+        "rule": "accrual",
+        "asOf": "2021-03-30",
+        "versions": [
+          {
+            "effectiveFrom": "2021-01-28",
+            "base": "1000.00",
+            "dividendRate": "0.12",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.monthly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2021-01-28",
+            "firstCompoundingDate": "2021-02-28"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "simple, actual/360",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-01-15",
+            "base": "10.00",
+            "dividendRate": "0.06",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_360",
+            "accrualStartDate": "2025-01-15"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a stated amount is the base",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2022-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.5",
+            "preferenceBase": "preference_base.stated_amount",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30",
+            "preferenceStatedAmount": "12.00"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a dividend paid after the date is not read",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-02",
+            "eventDate": "2024-09-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-03",
+            "eventDate": "2024-12-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-04",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-late",
+            "eventDate": "2026-10-15",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "104.0808032"
+          }
+        ]
+      },
+      {
+        "name": "term missing: the base of the accrual",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": null,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "term missing: every dividend term but the rate",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "dividendRate": "0.08"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "term missing: the first compounding date of a class that compounds",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": null
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "term missing: a first compounding date on or before the accrual start",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-03-31"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "term missing: whether a cash dividend is cumulative",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "term missing: the default of an election, and whether it is cumulative",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "term missing: a later version that compounds differently states no first compounding date",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          },
+          {
+            "effectiveFrom": "2025-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2025-03-31"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "term missing: a later version that records no compounding and no day count",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          },
+          {
+            "effectiveFrom": "2025-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.10",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": null,
+            "dayCount": null,
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "term missing: the first version that accrues records no compounding, whatever a later one records",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": null,
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          },
+          {
+            "effectiveFrom": "2025-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.10",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "term missing: an election event that names no form",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30",
+            "dividendElectionDefault": "dividend_form.pik_accrete"
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.dividend_election"
+          }
+        ]
+      },
+      {
+        "name": "term missing: a dividend paid with no amount",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.dividend_paid"
+          }
+        ]
+      },
+      {
+        "name": "term missing: the preference's multiple, its base and whether accrued counts in it",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2022-09-30",
+            "originalIssuePrice": "10.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.annual",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2022-09-30",
+            "firstCompoundingDate": "2023-09-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "term missing: a stated amount, and the issue price a minimum is measured on",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2022-09-30",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.stated_amount",
+            "minimumMultiple": "1.5",
+            "dividendRate": "0"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "term missing comes first: an election on a simple class, a minimum after cash, and no multiple",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "dividendCumulative": true,
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "dividendElectionDefault": "dividend_form.cash",
+            "minimumMultiple": "1.2"
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          },
+          {
+            "key": "paid-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "0.40"
+          }
+        ]
+      },
+      {
+        "name": "not modeled comes before the minimum after cash",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "dividendCumulative": true,
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "dividendElectionDefault": "dividend_form.cash",
+            "minimumMultiple": "1.2"
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          },
+          {
+            "key": "paid-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "0.40"
+          }
+        ]
+      },
+      {
+        "name": "the same election with accrued outside the preference: the preference stands without the accrual",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2025-09-30",
+            "originalIssuePrice": "10.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": false,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "dividendCumulative": true,
+            "compounding": "compounding.none",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2025-09-30",
+            "dividendElectionDefault": "dividend_form.cash"
+          }
+        ],
+        "events": [
+          {
+            "key": "elect-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_election",
+            "election": "dividend_form.cash"
+          }
+        ]
+      },
+      {
+        "name": "a minimum multiple on a class that has paid cash dividends",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30",
+            "minimumMultiple": "1.2"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-02",
+            "eventDate": "2024-09-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-03",
+            "eventDate": "2024-12-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-04",
+            "eventDate": "2025-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-05",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-06",
+            "eventDate": "2025-09-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-07",
+            "eventDate": "2025-12-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-08",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-09",
+            "eventDate": "2026-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "paid-10",
+            "eventDate": "2026-09-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          }
+        ]
+      },
+      {
+        "name": "a minimum return on a class that has paid cash dividends",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30",
+            "minimumReturnRate": "0.10"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "20.00"
+          },
+          {
+            "key": "issue-1",
+            "eventDate": "2024-03-31",
+            "eventKind": "capital_event_kind.issuance"
+          }
+        ]
+      },
+      {
+        "name": "a minimum multiple with a dividend paid of zero: nothing was paid in cash",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30",
+            "minimumMultiple": "1.2"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "0"
+          }
+        ]
+      }
+    ],
+    "refused": [
+      {
+        "name": "a rate below zero",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "-0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a base below zero",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "-1",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "two versions effective on one date",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          },
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.10",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a compounding code outside its domain",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.weekly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a day count outside its domain",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.pik_accrete",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_actual",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a form outside its domain",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.scrip",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "an election whose default is an election",
+        "rule": "accrual",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "base": "1000.00",
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.election",
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30",
+            "dividendElectionDefault": "dividend_form.election"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a dividend per share below zero",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "paid-01",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.dividend_paid",
+            "dividendPerShare": "-20.00"
+          }
+        ]
+      },
+      {
+        "name": "an event kind outside its domain",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": [
+          {
+            "key": "x-1",
+            "eventDate": "2024-06-30",
+            "eventKind": "capital_event_kind.bonus_issue"
+          }
+        ]
+      },
+      {
+        "name": "a preference base outside its domain",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "1.0",
+            "preferenceBase": "preference_base.par",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      },
+      {
+        "name": "a preference multiple below zero",
+        "rule": "preference",
+        "asOf": "2026-09-30",
+        "versions": [
+          {
+            "effectiveFrom": "2024-03-31",
+            "originalIssuePrice": "1000.00",
+            "preferenceMultiple": "-1",
+            "preferenceBase": "preference_base.issue_price",
+            "accruedInPreference": true,
+            "dividendRate": "0.08",
+            "dividendForm": "dividend_form.cash",
+            "dividendCumulative": true,
+            "compounding": "compounding.quarterly",
+            "dayCount": "day_count.actual_365",
+            "accrualStartDate": "2024-03-31",
+            "firstCompoundingDate": "2024-06-30"
+          }
+        ],
+        "events": []
+      }
+    ]
+  },
+  "expected": {
+    "results": [
+      {
+        "accreted": "1218.9944199948",
+        "accrued": "218.9944199948",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "1231.1843641947",
+        "accrued": "231.1843641947",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "11.024109589",
+        "accrued": "1.024109589",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "11.025",
+        "accrued": "1.025",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "value": "150",
+        "unfloored": "106",
+        "accruedCounted": "6",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": "150",
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "106",
+          "accrued": "6",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "150",
+        "unfloored": "112.36",
+        "accruedCounted": "12.36",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": "150",
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "112.36",
+          "accrued": "12.36",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "150",
+        "unfloored": "119.1016",
+        "accruedCounted": "19.1016",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": "150",
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "119.1016",
+          "accrued": "19.1016",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "150",
+        "unfloored": "126.247696",
+        "accruedCounted": "26.247696",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": "150",
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "126.247696",
+          "accrued": "26.247696",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "150",
+        "unfloored": "130.03512688",
+        "accruedCounted": "30.03512688",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": "150",
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "130.03512688",
+          "accrued": "30.03512688",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "150",
+        "unfloored": "130.03512688",
+        "accruedCounted": "30.03512688",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": "150",
+        "minimumReturnAmount": "136.9918915631",
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "130.03512688",
+          "accrued": "30.03512688",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "136.9918915631",
+        "unfloored": "130.03512688",
+        "accruedCounted": "30.03512688",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": "136.9918915631",
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "130.03512688",
+          "accrued": "30.03512688",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "132.25",
+        "unfloored": "100",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": "132.25",
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "100",
+          "accrued": "0",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "18.6048896",
+        "unfloored": "18.6048896",
+        "accruedCounted": "3.6048896",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "13.6048896",
+          "accrued": "3.6048896",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "20.4073344",
+        "unfloored": "20.4073344",
+        "accruedCounted": "3.6048896",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "13.6048896",
+          "accrued": "3.6048896",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1000",
+        "unfloored": "1000",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "0",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1104.0808032",
+        "unfloored": "1104.0808032",
+        "accruedCounted": "104.0808032",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "104.0808032",
+          "unpaid": "104.0808032",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1218.9944199948",
+        "unfloored": "1218.9944199948",
+        "accruedCounted": "218.9944199948",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "218.9944199948",
+          "unpaid": "218.9944199948",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1000",
+        "unfloored": "1000",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "0",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1195.0925686223",
+        "unfloored": "1195.0925686223",
+        "accruedCounted": "195.0925686223",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1195.0925686223",
+          "accrued": "195.0925686223",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1040.4",
+        "unfloored": "1040.4",
+        "accruedCounted": "40.4",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1020.4",
+          "accrued": "40.4",
+          "unpaid": "20",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1020",
+        "unfloored": "1020",
+        "accruedCounted": "20",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "20",
+          "unpaid": "20",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1060.4",
+        "unfloored": "1060.4",
+        "accruedCounted": "60.4",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1020.4",
+          "accrued": "60.4",
+          "unpaid": "20",
+          "unissued": "20",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1020",
+        "unfloored": "1020",
+        "accruedCounted": "20",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "20",
+          "unpaid": "0",
+          "unissued": "20",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1020",
+        "unfloored": "1020",
+        "accruedCounted": "20",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "20",
+          "unpaid": "20",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1218.9944199948",
+        "unfloored": "1218.9944199948",
+        "accruedCounted": "218.9944199948",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "218.9944199948",
+          "unpaid": "218.9944199948",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "10.8",
+        "unfloored": "10.8",
+        "accruedCounted": "0.8",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "10",
+          "accrued": "0.8",
+          "unpaid": "0.8",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "10.8",
+        "unfloored": "10.8",
+        "accruedCounted": "0.8",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "10",
+          "accrued": "0.8",
+          "unpaid": "0.8",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "10.5",
+        "unfloored": "10.5",
+        "accruedCounted": "0.5",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "10",
+          "accrued": "0.5",
+          "unpaid": "0.5",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "10.5",
+        "unfloored": "10.5",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0.5",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "10",
+          "accrued": "0.5",
+          "unpaid": "0.5",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "11.05",
+        "unfloored": "11.05",
+        "accruedCounted": "0.8",
+        "declaredUnpaid": "0.25",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "10",
+          "accrued": "0.8",
+          "unpaid": "0.8",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1010",
+        "unfloored": "1010",
+        "accruedCounted": "10",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "10",
+          "unpaid": "0",
+          "unissued": "10",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1000",
+        "unfloored": "1000",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "0",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1020",
+        "unfloored": "1020",
+        "accruedCounted": "20",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "20",
+          "unpaid": "0",
+          "unissued": "20",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1000",
+        "unfloored": "1000",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "0",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "10.8",
+        "unfloored": "10.8",
+        "accruedCounted": "0.8",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "10",
+          "accrued": "0.8",
+          "unpaid": "0",
+          "unissued": "0.8",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "instrument_not_modeled",
+        "missing": [],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "instrument_not_modeled",
+          "missing": []
+        }
+      },
+      {
+        "value": "1000",
+        "unfloored": "1000",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "0",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "accreted": "1000",
+        "accrued": "0",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "term_missing",
+        "missing": ["terms"],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "term_missing",
+          "missing": ["terms"]
+        }
+      },
+      {
+        "value": "15",
+        "unfloored": "15",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "15",
+          "accrued": "0",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "15.25",
+        "unfloored": "15.25",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0.25",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "15",
+          "accrued": "0",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "term_missing",
+        "missing": ["dividendRate"],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "term_missing",
+          "missing": ["dividendRate"]
+        }
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "term_missing",
+        "missing": ["accruedInPreference"],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "term_missing",
+          "missing": ["dividendRate"]
+        }
+      },
+      {
+        "value": "15",
+        "unfloored": "15",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "term_missing",
+          "missing": ["dividendRate"]
+        }
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "term_missing",
+        "missing": ["dividendRate"]
+      },
+      {
+        "accreted": "1",
+        "accrued": "0",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "term_missing",
+        "missing": ["base"]
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "instrument_not_modeled",
+        "missing": []
+      },
+      {
+        "accreted": "11.024109589",
+        "accrued": "1.024109589",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "term_missing",
+        "missing": ["firstIssue"],
+        "accrual": {
+          "accreted": "130.03512688",
+          "accrued": "30.03512688",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "17.7140795616",
+        "unfloored": "17.7140795616",
+        "accruedCounted": "2.7140795616",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "12.7140795616",
+          "accrued": "2.7140795616",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "18.9854875178",
+        "unfloored": "18.9854875178",
+        "accruedCounted": "3.9854875178",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "13.9854875178",
+          "accrued": "3.9854875178",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "18.6048896",
+        "unfloored": "18.6048896",
+        "accruedCounted": "3.6048896",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "13.6048896",
+          "accrued": "3.6048896",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "accreted": "1218.9944199948",
+        "accrued": "218.9944199948",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "1218.9944199948",
+        "accrued": "218.9944199948",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "value": "17.1292817534",
+        "unfloored": "17.1292817534",
+        "accruedCounted": "2.1292817534",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "12.1292817534",
+          "accrued": "2.1292817534",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "18.6595412834",
+        "unfloored": "18.6595412834",
+        "accruedCounted": "3.6595412834",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "13.6595412834",
+          "accrued": "3.6595412834",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1218.9944199948",
+        "unfloored": "1218.9944199948",
+        "accruedCounted": "218.9944199948",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1218.9944199948",
+          "accrued": "218.9944199948",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "17.59712",
+        "unfloored": "17.59712",
+        "accruedCounted": "2.59712",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "12.1292817534",
+          "accrued": "2.59712",
+          "unpaid": "0.4678382466",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "accreted": "1213.1838246575",
+        "accrued": "213.1838246575",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "1218.9944199948",
+        "accrued": "218.9944199948",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "1219.1908735677",
+        "accrued": "219.1908735677",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "1218.9944199948",
+        "accrued": "218.9944199948",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "value": "17.49712",
+        "unfloored": "17.49712",
+        "accruedCounted": "2.39712",
+        "declaredUnpaid": "0.1",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "12.1292817534",
+          "accrued": "2.39712",
+          "unpaid": "0.2678382466",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "12",
+        "unfloored": "12",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "12",
+          "accrued": "0",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "accreted": "10",
+        "accrued": "0",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "1.2706657534",
+        "accrued": "0.2706657534",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "1036.9906849315",
+        "accrued": "36.9906849315",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "1006.5753424658",
+        "accrued": "6.5753424658",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "1025.0359677419",
+        "accrued": "25.0359677419",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "1030.301",
+        "accrued": "30.301",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "1019.7741935484",
+        "accrued": "19.7741935484",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "accreted": "11.0383333333",
+        "accrued": "1.0383333333",
+        "unpaid": "0",
+        "unissued": "0",
+        "reason": null,
+        "missing": []
+      },
+      {
+        "value": "22.32586752",
+        "unfloored": "22.32586752",
+        "accruedCounted": "4.32586752",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "16.32586752",
+          "accrued": "4.32586752",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1104.0808032",
+        "unfloored": "1104.0808032",
+        "accruedCounted": "104.0808032",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "104.0808032",
+          "unpaid": "104.0808032",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "term_missing",
+        "missing": ["base"]
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "term_missing",
+        "missing": ["base", "dividendForm", "compounding", "dayCount", "accrualStartDate"]
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "term_missing",
+        "missing": ["firstCompoundingDate"]
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "term_missing",
+        "missing": ["firstCompoundingDate"]
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "term_missing",
+        "missing": ["dividendCumulative"]
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "term_missing",
+        "missing": ["dividendCumulative", "dividendElectionDefault"]
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "term_missing",
+        "missing": ["firstCompoundingDate"]
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "term_missing",
+        "missing": ["compounding", "dayCount"]
+      },
+      {
+        "accreted": null,
+        "accrued": null,
+        "unpaid": null,
+        "unissued": null,
+        "reason": "term_missing",
+        "missing": ["compounding"]
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "term_missing",
+        "missing": ["election"],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "term_missing",
+          "missing": ["election"]
+        }
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "term_missing",
+        "missing": ["dividendPerShare"],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "term_missing",
+          "missing": ["dividendPerShare"]
+        }
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "term_missing",
+        "missing": ["preferenceBase", "preferenceMultiple", "accruedInPreference"],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "term_missing",
+          "missing": ["preferenceBase"]
+        }
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "term_missing",
+        "missing": ["originalIssuePrice", "preferenceStatedAmount"],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "term_missing",
+          "missing": ["preferenceStatedAmount"]
+        }
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "term_missing",
+        "missing": ["preferenceMultiple"],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "instrument_not_modeled",
+          "missing": []
+        }
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "instrument_not_modeled",
+        "missing": [],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "instrument_not_modeled",
+          "missing": []
+        }
+      },
+      {
+        "value": "10",
+        "unfloored": "10",
+        "accruedCounted": "0",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": null,
+          "accrued": null,
+          "unpaid": null,
+          "unissued": null,
+          "reason": "instrument_not_modeled",
+          "missing": []
+        }
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "minimum_after_cash",
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "0",
+          "unpaid": "0",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": null,
+        "unfloored": null,
+        "accruedCounted": null,
+        "declaredUnpaid": null,
+        "minimumMultipleAmount": null,
+        "minimumReturnAmount": null,
+        "reason": "minimum_after_cash",
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "195.0925686223",
+          "unpaid": "195.0925686223",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      },
+      {
+        "value": "1218.9944199948",
+        "unfloored": "1218.9944199948",
+        "accruedCounted": "218.9944199948",
+        "declaredUnpaid": "0",
+        "minimumMultipleAmount": "1200",
+        "minimumReturnAmount": null,
+        "reason": null,
+        "missing": [],
+        "accrual": {
+          "accreted": "1000",
+          "accrued": "218.9944199948",
+          "unpaid": "218.9944199948",
+          "unissued": "0",
+          "reason": null,
+          "missing": []
+        }
+      }
+    ],
+    "refused": [
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input"
+    ]
+  }
+}

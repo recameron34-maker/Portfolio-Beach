@@ -16,7 +16,7 @@ import {
 } from '@pb/contracts';
 import type { ReportPackageDetail } from '@pb/contracts';
 import type { SyntheticDataset } from '@pb/db';
-import { startHarness } from './harness.js';
+import { approveStatistic, startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 const BASE = '/api/v1/report-packages';
@@ -78,6 +78,8 @@ describe('reporting packages: what the boundary and the gate refuse', () => {
     period = latestQuarterEndOnOrBefore(h.dataset.asOf);
     prior = containingQuarterEnd(addMonths(period, -3));
     earlier = containingQuarterEnd(addMonths(prior, -3));
+    // The vehicle document cites a statistic of the register: one as of the oldest quarter here.
+    await approveStatistic(h, earlier);
     const clients = h.dataset.users.find((u) => u.externalId === 'ir.one')?.clientIds ?? [];
     const [a, b] = clients;
     if (a === undefined || b === undefined) throw new Error('ir.one has two clients');

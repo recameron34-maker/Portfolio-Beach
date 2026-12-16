@@ -1,11 +1,14 @@
 import { encryptBankDetails, maskBankDetails } from '../fieldCrypto.js';
 import {
   FIXTURE_BANK_DETAILS,
+  FIXTURE_FILE,
   FIXTURE_ISSUE,
+  FIXTURE_RELEASE,
   fixtureCipher,
   fixtureFileValues,
   fixtureIssueContent,
   ids,
+  PACKAGE_NOTE_SCOPE,
 } from './fixture.js';
 
 /**
@@ -162,32 +165,47 @@ export const READ_MATRIX: Record<string, Row> = {
   // all four. A viewer and a platform admin read none. Findings follow their package. Two more
   // packages are Approved and have no finding (migration 0028): one holds the open position and
   // is read as Alpha's first; the other holds the walled position too and stays inside the wall.
-  'rpt.package': row(0, 4, 4, 4, 3, 0, 4, 6, 6),
+  // Two more are Released and have no finding (migration 0038), read the same way: one holds
+  // the open position and the other the walled position too.
+  'rpt.package': row(0, 5, 5, 5, 4, 0, 5, 8, 8),
   'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 4, 4),
   // The kept file of an approved package (migration 0028, decision 0031 D10 and D11): read as
   // its package and no wider. One file on each Approved package: whoever reads client Alpha
   // reads the first, and only the wall member and the system actor read the file of the
   // package that holds the walled position. A file of one vehicle (migration 0031) is read as
   // its package too: the column adds no reader. It has no history table: a row never changes.
-  'rpt.report_file': row(0, 1, 1, 1, 1, 0, 1, 2, 2),
+  // A person reads only the files of the package's current approval (migration 0032): the file
+  // of the first package's approval before its send back is a record only the system actor reads.
+  // Each Released package (migration 0038) serves the file of its approval, read as the package;
+  // the first also keeps the file of an approval it was sent back from, which only the system
+  // actor reads.
+  'rpt.report_file': row(0, 2, 2, 2, 2, 0, 2, 4, 6),
   // The weekly issue (the weekly issue migration, decision 0031 D29): the weekly report as its issuer read
   // it, read by whoever reads every position in it and by no role in particular. Two issues of
   // one date: every actor reads the open position, so every actor reads the first; the second
   // holds the walled position too and stays inside the wall. A third lists the separate account
   // commitment of Client Beta, which a notice in it is read through: whoever reads that
   // commitment reads it (SEC-5.2, SEC-5.4), so a viewer, investor relations (A) and a platform
-  // admin do not; the system actor, which keeps the files, reads every issue. No history
-  // table: a row never changes. No issue has a file in the fixture, so rpt.report_file counts
-  // as before.
-  'rpt.weekly_issue': row(1, 2, 2, 2, 1, 1, 2, 3, 3),
+  // admin do not; the system actor, which keeps the files, reads every issue. A fourth's
+  // pipeline names the walled opportunity: whoever reads every deal it lists reads it (decision
+  // 0031, As built: S38), so the wall member and the system actor alone. A fifth's names the
+  // open opportunity under the walled sponsor, whose name its issuer read: whoever reads every
+  // sponsor it lists reads it, so the same two. A sixth's names the open opportunity under the
+  // open sponsor: the pipeline section is read by the roles that read the pipeline and by the
+  // system actor, so every actor reads it but a platform admin (SEC-5.4). No history table: a
+  // row never changes. No issue has a file in the fixture, so rpt.report_file counts as before.
+  'rpt.weekly_issue': row(2, 3, 3, 3, 2, 1, 3, 6, 6),
   // Their history is read by operations, approvers and the auditor, and nobody else. A
   // package's history holds every snapshot it ever showed, so investor relations entitled to
   // the client, who read the package itself, do not read its past images, and neither does the
   // deal team. One image per insert: four packages and four findings. The history is no wider
   // than the table (migration 0027): the image of the package with the walled line, and of its
   // finding, stay inside the wall, and none of the three history readers is inside it.
-  // The Approved package with no walled line adds one image the three history readers read.
-  'rpt.package_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  // The Approved package with no walled line adds one image the three history readers read,
+  // and a second when it is approved again after its send back (migration 0032). The Released
+  // package with no walled line (migration 0038) adds three: its insert, its approval again
+  // after a send back and its release.
+  'rpt.package_history': row(0, 0, 8, 8, 0, 0, 8, 0, 0),
   'rpt.qa_result_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The underwritten base cases (migration 0021) follow their position: everyone reads the case
   // of the open investment and its two plan points; the two cases of the walled investment (one
@@ -216,6 +234,64 @@ export const READ_MATRIX: Record<string, Row> = {
   'rel.interaction': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
   'rel.interaction_attendee': row(0, 2, 2, 2, 0, 0, 2, 4, 4),
   'rel.capture_optin': row(0, 1, 0, 0, 0, 0, 2, 1, 2),
+  // The disclosure library (migration 0034, decision 0031 D25, SEC-5.6): every signed-in role
+  // reads the Approved and Retired versions, the published wording (Public in docs/05); a
+  // Draft is read by investor relations and approvers alone. Six reference versions seeded by
+  // the migration (one retired by the fixture), a written version 2 of basis_gross and a Draft.
+  // The history reads like every history table, except that the image of a Draft is read by
+  // approvers alone: six seeded images, the retirement and the two inserts.
+  'rpt.disclosure': row(7, 7, 7, 8, 8, 7, 7, 7, 7),
+  'rpt.disclosure_history': row(0, 0, 8, 9, 0, 0, 8, 0, 0),
+  // Report overrides (migration 0036, decision 0031 D23, SEC-5.2, SEC-5.3): read with
+  // their package and no wider. Two on the package of client Alpha that failed QA, one withdrawn
+  // and one live, so whoever reads that package reads both. The history reads like the
+  // package's: two inserts and the withdrawal.
+  'rpt.override': row(0, 2, 2, 2, 2, 0, 2, 2, 2),
+  'rpt.override_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // The approved statistics register (migration 0037, decision 0031 S29, SEC-5.6): read by
+  // investor relations, who propose, approvers, who approve and withdraw, operations and the
+  // auditor; by nobody else, the system actor neither. Three fixture statistics, one Approved,
+  // one Proposed and one Withdrawn. The history reads like every history table: the three inserts.
+  'rpt.approved_statistic': row(0, 0, 3, 3, 3, 0, 3, 0, 0),
+  'rpt.approved_statistic_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // The distribution log (migration 0038, decision 0031 D27): read as its package and no wider
+  // (pb.package_visible). One record on each Released package: whoever reads client Alpha reads
+  // the first, and only the wall member and the system actor read the record of the package
+  // that holds the walled position. No history table: a record never changes.
+  'rpt.distribution_log': row(0, 1, 1, 1, 1, 0, 1, 2, 2),
+};
+
+/** The clients the count is asked about, in order: Alpha and Beta, committed to the vehicle, and Delta, committed to nothing. */
+export const POSITION_COUNT_CLIENTS: readonly string[] = [ids.clientA, ids.clientB, ids.clientC];
+
+const countsOf = (june: readonly (number | null)[], december: readonly (number | null)[]) => ({
+  '2024-06-30': june,
+  '2023-12-31': december,
+});
+const ENTITLED = countsOf([3, 3, 0], [2, 2, 0]);
+const NOT_ENTITLED = countsOf([null, null, null], [null, null, null]);
+
+/**
+ * What pb.client_position_counts answers each actor (migration 0035, decision 0031 S11), for the
+ * clients of POSITION_COUNT_CLIENTS on two quarter ends: the positions held on the date in the
+ * vehicles the client is committed to, counted as the function's owner reads the book, so the
+ * walled positions are counted for a caller outside their walls too (three on 2024-06-30, two of
+ * them walled; two on 2023-12-31, before the third was entered). Only a caller entitled to the
+ * client, as a package's own read policy decides it, gets a number; anyone else gets null.
+ */
+export const POSITION_COUNTS: Record<
+  ActorName,
+  Readonly<Record<'2024-06-30' | '2023-12-31', readonly (number | null)[]>>
+> = {
+  viewer: NOT_ENTITLED,
+  deal_team: ENTITLED,
+  operations: ENTITLED,
+  approver: ENTITLED,
+  'investor_relations(A)': countsOf([3, null, null], [2, null, null]),
+  platform_admin: NOT_ENTITLED,
+  auditor: ENTITLED,
+  'wall_member(deal_team)': ENTITLED,
+  service: ENTITLED,
 };
 
 export interface WriteCase {
@@ -237,6 +313,13 @@ const CLAIM_WALLED_DRAFT =
 
 /** A decision on a valuation suggestion names whoever takes it, and when. */
 const SUGGESTION_DECIDED = 'decided_by = pb.current_user_id(), decided_at = now()';
+
+/**
+ * A record that a Released package's file was sent (migration 0038), by the person named, on the
+ * day the fixture's packages were released.
+ */
+const distributionOf = (packageId: string, fileId: string, recordedBy: string): string =>
+  `insert into rpt.distribution_log (package_id, file_id, version, file_sha256, recipient, sent_on, recorded_by, recorded_at) values ('${packageId}', '${fileId}', 1, '${FIXTURE_FILE.sha256}', 'Morgan Ellery', '${FIXTURE_RELEASE.releasedOn}', ${recordedBy}, now())`;
 
 /** Representative writes. Everyone not listed must be rejected by RLS or a missing grant. */
 export const WRITE_MATRIX: WriteCase[] = [
@@ -712,10 +795,11 @@ export const WRITE_MATRIX: WriteCase[] = [
     allowed: [],
   },
   // The weekly issue (the weekly issue migration, docs/18 section 23): issued by operations, in the
-  // issuer's own name, and never changed or deleted by anyone.
+  // issuer's own name, with no count of the positions on record (migration 0039 refuses one from
+  // every request's role), and never changed or deleted by anyone.
   {
     name: 'issue the weekly report',
-    sql: `insert into rpt.weekly_issue (as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values ('${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 3, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, pb.current_user_id(), now())`,
+    sql: `insert into rpt.weekly_issue (as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values ('${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 3, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, null, pb.current_user_id(), now())`,
     allowed: ['operations'],
   },
   {
@@ -946,6 +1030,192 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'delete an interaction',
     sql: "delete from rel.interaction where id = 'e1000000-0000-4000-8000-000000000004'",
     // Removal is an update that keeps the message id, so nobody holds the delete grant.
+    allowed: [],
+  },
+  // The disclosure library (migration 0034, docs/18 section 20, SEC-5.6, SEC-9.1). Investor
+  // relations write a Draft in their own name; an approver approves another person's Draft or
+  // retires an Approved version. Nobody writes a version of origin reference or an Approved
+  // version, changes the wording or the origin of a version, moves a Retired one or deletes one.
+  {
+    name: 'write a Draft disclosure version in their own name',
+    sql: `insert into rpt.disclosure (code, version, text, effective_from, applies_to, written_by) values ('no_mark', 2, 'Not calculable: no locked mark on or before the quarter end.', '2025-01-01', '${PACKAGE_NOTE_SCOPE}', pb.current_user_id())`,
+    allowed: ['investor_relations(A)'],
+  },
+  {
+    name: "write a Draft disclosure version in the approver's name",
+    sql: `insert into rpt.disclosure (code, version, text, effective_from, applies_to, written_by) values ('no_mark', 2, 'Not calculable: no locked mark on or before the quarter end.', '2025-01-01', '${PACKAGE_NOTE_SCOPE}', '10000000-0000-4000-8000-000000000004')`,
+    allowed: [],
+  },
+  {
+    name: 'write a disclosure version of origin reference',
+    sql: `insert into rpt.disclosure (code, version, text, effective_from, applies_to, state, origin) values ('no_mark', 2, 'Not calculable: no locked mark on or before the quarter end.', '2025-01-01', '${PACKAGE_NOTE_SCOPE}', 'Approved', 'reference')`,
+    allowed: [],
+  },
+  {
+    name: 'write an Approved disclosure version',
+    sql: `insert into rpt.disclosure (code, version, text, effective_from, applies_to, state, written_by, approved_by, approved_at) values ('no_mark', 2, 'Not calculable: no locked mark on or before the quarter end.', '2025-01-01', '${PACKAGE_NOTE_SCOPE}', 'Approved', pb.current_user_id(), '10000000-0000-4000-8000-000000000004', now())`,
+    allowed: [],
+  },
+  {
+    name: 'approve the Draft of classification once its reference version is retired',
+    before:
+      "update rpt.disclosure set state = 'Retired', effective_to = '2024-06-30' where code = 'classification' and version = 1",
+    sql: `update rpt.disclosure set state = 'Approved', approved_by = pb.current_user_id(), approved_at = now() where id = '${ids.disclosureClassificationDraft}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'retire a reference disclosure version with an end date',
+    sql: "update rpt.disclosure set state = 'Retired', effective_to = '2030-12-31' where code = 'no_mark' and version = 1",
+    allowed: ['approver'],
+  },
+  {
+    name: 'change the text of a disclosure version',
+    sql: "update rpt.disclosure set text = 'Not calculable this quarter.' where code = 'no_mark' and version = 1",
+    allowed: [],
+  },
+  {
+    name: 'make a written disclosure version one of origin reference',
+    sql: `update rpt.disclosure set origin = 'reference', written_by = null where id = '${ids.disclosureBasisGrossV2}'`,
+    allowed: [],
+  },
+  {
+    name: 'move a Retired disclosure version',
+    sql: "update rpt.disclosure set state = 'Approved', effective_to = null where code = 'basis_gross' and version = 1",
+    allowed: [],
+  },
+  {
+    name: 'delete a disclosure version',
+    sql: `delete from rpt.disclosure where id = '${ids.disclosureClassificationDraft}'`,
+    allowed: [],
+  },
+  // Report overrides (migration 0036, docs/18 section 19, SEC-5.2, SEC-5.6): set and withdrawn
+  // by investor relations entitled to the client, in their own name, on a package they read.
+  // Nobody else writes one, nobody sets a withdrawn one again or changes what was set, and
+  // nobody deletes one.
+  {
+    name: 'set an override on the Draft package of client Alpha in their own name',
+    sql: `insert into rpt.override (package_id, element_id, value, reason, set_by) values ('${ids.packageDraftA}', 'realization:INV-0001', 'partial', 'The sponsor sold part of the holding in the quarter.', pb.current_user_id())`,
+    allowed: ['investor_relations(A)'],
+  },
+  {
+    name: "set an override on the Draft package of client Alpha in the approver's name",
+    sql: `insert into rpt.override (package_id, element_id, value, reason, set_by) values ('${ids.packageDraftA}', 'realization:INV-0001', 'partial', 'The sponsor sold part of the holding in the quarter.', '${ids.users.approver}')`,
+    allowed: [],
+  },
+  {
+    name: 'set an override on the package of client Beta',
+    sql: `insert into rpt.override (package_id, element_id, value, reason, set_by) values ('${ids.packageB}', 'realization:INV-0001', 'full', 'The company was sold after the quarter end.', pb.current_user_id())`,
+    // Investor relations (A) is not entitled to Beta.
+    allowed: [],
+  },
+  {
+    name: 'set an override on the package that holds a walled position',
+    sql: `insert into rpt.override (package_id, element_id, value, reason, set_by) values ('${ids.packageWalledA}', 'realization:INV-0002', 'full', 'The company was sold after the quarter end.', pb.current_user_id())`,
+    // Investor relations (A) does not read the package (migration 0027), so it writes nothing on it.
+    allowed: [],
+  },
+  {
+    name: 'withdraw the live override on the package of client Alpha in their own name',
+    sql: `update rpt.override set withdrawn_by = pb.current_user_id(), withdrawn_at = now(), withdraw_reason = 'The sale still waits for the regulator.' where id = '${ids.overrideLiveA}'`,
+    allowed: ['investor_relations(A)'],
+  },
+  {
+    name: "withdraw the live override on the package of client Alpha in the approver's name",
+    sql: `update rpt.override set withdrawn_by = '${ids.users.approver}', withdrawn_at = now(), withdraw_reason = 'The sale still waits for the regulator.' where id = '${ids.overrideLiveA}'`,
+    allowed: [],
+  },
+  {
+    name: 'set a withdrawn override again',
+    sql: `update rpt.override set withdrawn_by = null, withdrawn_at = null, withdraw_reason = null where id = '${ids.overrideWithdrawnA}'`,
+    // A new override is a new row.
+    allowed: [],
+  },
+  {
+    name: 'change the value of a live override',
+    sql: `update rpt.override set value = 'full' where id = '${ids.overrideLiveA}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete an override',
+    sql: `delete from rpt.override where id = '${ids.overrideWithdrawnA}'`,
+    allowed: [],
+  },
+  // The approved statistics register (migration 0037, docs/18 section 21, SEC-5.6, SEC-9.1).
+  // Investor relations propose a statistic in their own name; an approver who did not propose it
+  // approves it, or withdraws a Proposed or Approved one with a reason, in their own name. Nobody
+  // writes one in another state, changes a figure, moves a Withdrawn one or deletes one.
+  {
+    name: 'propose a statistic in their own name',
+    sql: `insert into rpt.approved_statistic (name, query_code, value, unit, as_of, expires_at, proposed_by, proposed_at) values ('co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-09-30', '2030-09-30', pb.current_user_id(), now())`,
+    allowed: ['investor_relations(A)'],
+  },
+  {
+    name: "propose a statistic in the approver's name",
+    sql: `insert into rpt.approved_statistic (name, query_code, value, unit, as_of, expires_at, proposed_by, proposed_at) values ('co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-09-30', '2030-09-30', '10000000-0000-4000-8000-000000000004', now())`,
+    allowed: [],
+  },
+  {
+    name: 'write an Approved statistic',
+    sql: `insert into rpt.approved_statistic (name, query_code, value, unit, as_of, expires_at, state, proposed_by, proposed_at, approver_id, approved_at) values ('co_investments_completed', 'co_investments_completed_v1', 1, 'count', '2024-09-30', '2030-09-30', 'Approved', pb.current_user_id(), now(), '10000000-0000-4000-8000-000000000004', now())`,
+    allowed: [],
+  },
+  {
+    name: 'approve the Proposed statistic in their own name',
+    sql: `update rpt.approved_statistic set state = 'Approved', approver_id = pb.current_user_id(), approved_at = now() where id = '${ids.statisticProposed}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'withdraw the Approved statistic with a reason',
+    sql: `update rpt.approved_statistic set state = 'Withdrawn', withdrawn_by = pb.current_user_id(), withdrawn_at = now(), withdraw_reason = 'The count was read before a late entry.' where id = '${ids.statisticApproved}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'change the value of a statistic',
+    sql: `update rpt.approved_statistic set value = 2 where id = '${ids.statisticApproved}'`,
+    allowed: [],
+  },
+  {
+    name: 'move a Withdrawn statistic',
+    sql: `update rpt.approved_statistic set state = 'Approved', withdrawn_by = null, withdrawn_at = null, withdraw_reason = null, approver_id = pb.current_user_id(), approved_at = now() where id = '${ids.statisticWithdrawn}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a statistic',
+    sql: `delete from rpt.approved_statistic where id = '${ids.statisticProposed}'`,
+    allowed: [],
+  },
+  // The distribution log (migration 0038, docs/18 section 18, decision 0031 D27). Investor
+  // relations entitled to the client, or operations, record in their own name that the file a
+  // Released package serves was sent; nobody records one for a package they do not read, or in
+  // another person's name, and nobody changes or deletes one.
+  {
+    name: 'record a distribution of the Released package of client Alpha',
+    sql: distributionOf(ids.packageReleasedA, ids.reportFileReleasedA, 'pb.current_user_id()'),
+    allowed: ['operations', 'investor_relations(A)'],
+  },
+  {
+    name: "record a distribution in the approver's name",
+    sql: distributionOf(ids.packageReleasedA, ids.reportFileReleasedA, `'${ids.users.approver}'`),
+    allowed: [],
+  },
+  {
+    name: 'record a distribution of the Released package that holds a walled position',
+    // The wall member and the system actor read it, and neither records a distribution.
+    sql: distributionOf(
+      ids.packageReleasedWalledA,
+      ids.reportFileReleasedWalledA,
+      'pb.current_user_id()',
+    ),
+    allowed: [],
+  },
+  {
+    name: 'change a recorded distribution',
+    sql: `update rpt.distribution_log set recipient = 'Someone Else' where id = '${ids.distributionReleasedA}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a recorded distribution',
+    sql: `delete from rpt.distribution_log where id = '${ids.distributionReleasedA}'`,
     allowed: [],
   },
 ];

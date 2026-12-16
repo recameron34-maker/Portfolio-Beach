@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import {
   PDF_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
+  issuedWeeklyReport,
   weeklyIssueDetail,
   weeklyIssueList,
 } from '@pb/contracts';
@@ -17,6 +18,7 @@ import { refusalFixture, rolePrincipal, sentPosts } from '../../test/fixtures-va
 import { renderWithQuery } from '../../test/render.js';
 import { uuid, weeklyReportFixture } from '../assistants/test-support.js';
 import { WeeklyIssuePage, WeeklyReportPage } from './Reporting.js';
+import { positionsCell, positionsSentence, positionsWords } from './weekly-issues.js';
 
 const ISSUE_ID = uuid(901);
 
@@ -51,7 +53,7 @@ const summary = (over: Partial<WeeklyIssueSummary> = {}): WeeklyIssueSummary => 
   version: 1,
   contentHash: HASH,
   positionsHeld: 3,
-  positionsOnRecord: 5,
+  positionsReadable: 5,
   issuedBy: 'Ops One',
   issuedAt: '2025-07-01T15:30:00.000Z',
   files: [],
@@ -60,7 +62,7 @@ const summary = (over: Partial<WeeklyIssueSummary> = {}): WeeklyIssueSummary => 
 
 const detail = (over: Partial<WeeklyIssueSummary> = {}): WeeklyIssueDetail => ({
   ...summary(over),
-  report: weeklyReportFixture({ preparedFor: 'Ops One' }),
+  report: issuedWeeklyReport.parse(weeklyReportFixture({ preparedFor: 'Ops One' })),
 });
 
 /** The list for a read and `created` for the POST that issues at the same address. */
@@ -106,9 +108,12 @@ describe('the issued reports of the weekly report page', () => {
     expect(first).toHaveTextContent('Excel workbook');
     expect(second).toHaveTextContent('None');
     expect(first).toHaveTextContent('Jun 30, 2025');
-    expect(first).toHaveTextContent('3 of 5');
+    // Each row says in words how many of the positions its reader can read the issue holds.
+    expect(first).toHaveTextContent('3 of the 5 you can read');
     expect(first).toHaveTextContent('Ops One');
-    expect(second).toHaveTextContent('5 of 5');
+    expect(second).toHaveTextContent('All 5 you can read');
+    expect(second).not.toHaveTextContent('of the');
+    expect(table).not.toHaveTextContent('on record');
     // Each issue opens at its own address; the link names the date and the version.
     expect(within(first!).getByRole('link', { name: 'Jun 30, 2025, version 2' })).toHaveAttribute(
       'href',
@@ -141,7 +146,7 @@ describe('the issued reports of the weekly report page', () => {
     issued.push(summary());
     await userEvent.click(button);
     expect(await screen.findByTestId('issue-status')).toHaveTextContent(
-      'Issued version 1 of the report as of Jun 30, 2025. It holds 3 of the 5 positions on record.',
+      'Issued version 1 of the report as of Jun 30, 2025. It holds 3 of the 5 positions you can read.',
     );
     // The as-of date sent is the one of the report on the page: what was read is what is issued.
     expect(sentPosts()).toEqual([[ISSUES, { asOf: '2025-06-30' }]]);
@@ -184,15 +189,16 @@ describe('an issued weekly report', () => {
     expect(header).toHaveTextContent('Issued weekly report');
     expect(
       [...header.querySelectorAll('.pb-meta-list > span')].map((item) => item.textContent),
-    ).toEqual(['Period Jun 30, 2025', 'As of Jun 30, 2025', 'Version 2', 'Issued by Ops One']);
+    ).toEqual(['Period and as-of date Jun 30, 2025', 'Version 2', 'Issued by Ops One']);
     expect(within(header).getByRole('link', { name: 'Weekly report' })).toHaveAttribute(
       'href',
       '/reporting',
     );
     const record = screen.getByTestId('weekly-issue-record');
     expect(record).toHaveTextContent(
-      'It holds 3 of the 5 positions on record on that date: the positions its issuer was entitled to see.',
+      'It holds 3 of the 5 positions you can read as of Jun 30, 2025. An issue holds the positions its issuer could read when it was issued.',
     );
+    expect(record).not.toHaveTextContent('on record');
     expect(within(record).getByTestId('weekly-issue-hash')).toHaveTextContent(HASH);
     expect(record.closest('.pb-no-print')).toBeNull();
     // The same sections as the live page, from the stored content.
@@ -201,7 +207,12 @@ describe('an issued weekly report', () => {
     ).toHaveTextContent('$40.0M');
     expect(screen.getByRole('table', { name: 'By vehicle' })).toBeVisible();
     expect(screen.getByTestId('footnotes').querySelectorAll('li')).toHaveLength(2);
-    expect(screen.getByText(/Figures cover the positions its issuer was entitled/)).toBeVisible();
+    // The footer words what an issue covers as the record card does, by the amended rule: never
+    // "entitled to see on the as-of date", which a position recorded later makes untrue.
+    expect(
+      screen.getByText(/and cover the positions its issuer could read when it was issued\./),
+    ).toBeVisible();
+    expect(screen.queryByText(/its issuer was entitled to see/)).toBeNull();
     // An issue never changes: nothing here issues, and no list of the others.
     expect(screen.queryByRole('button', { name: 'Issue this report' })).toBeNull();
     expect(screen.queryByTestId('weekly-issues')).toBeNull();
@@ -328,6 +339,8 @@ describe('an issued weekly report', () => {
       name: 'Page 1 of weekly-report-2025-06-30-v1.pdf',
     });
     expect(page.getAttribute('viewBox')).toBe('0 0 792 612');
+    // Its full size, which a phone draws it at (and scrolls sideways) so its type reads.
+    expect(page.style.getPropertyValue('--pb-page-full')).toBe('1056px');
     const figure = within(page).getByText('40,000,000.00');
     expect(figure.getAttribute('x')).toBe('36');
     expect(figure.getAttribute('y')).toBe('92');
@@ -358,23 +371,57 @@ describe('an issued weekly report', () => {
     );
   });
 
-  it('says a whole portfolio is whole', async () => {
+  it('tells a reader who reads nothing the issue does not hold that it holds all they can read, and nothing more', async () => {
     mockApi({ [at]: ok(detail({ positionsHeld: 5 })) });
     renderWithQuery(<WeeklyIssuePage />);
-    expect(await screen.findByTestId('weekly-issue-record')).toHaveTextContent(
-      'It holds all 5 positions on record on that date.',
-    );
+    const record = await screen.findByTestId('weekly-issue-record');
+    expect(record).toHaveTextContent('It holds all 5 positions you can read as of Jun 30, 2025.');
+    // No word of a position the reader cannot read: no "of the", no other count.
+    expect(record).not.toHaveTextContent('of the');
+    expect(record).not.toHaveTextContent('issuer could read');
   });
 
-  it('reads as not found when the reader cannot read every position in it', async () => {
+  it('reads as not found when the reader cannot read every position and deal in it', async () => {
     mockApi({});
     renderWithQuery(<WeeklyIssuePage />);
     expect(await screen.findByText('Issued report not found')).toBeVisible();
     expect(
       screen.getByText(
-        'There is no issued report at this address among the positions you are entitled to see.',
+        'There is no issued report at this address among the positions and deals you are entitled to see.',
       ),
     ).toBeVisible();
     expect(screen.queryByTestId('weekly-tiles')).toBeNull();
+  });
+});
+
+describe("the words of an issue's count (decision 0031, D29 as amended; SEC-5.3)", () => {
+  const counted = (positionsHeld: number, positionsReadable: number) => ({
+    positionsHeld,
+    positionsReadable,
+    asOf: '2025-06-30',
+  });
+
+  it('says all, or how many of the positions its reader can read, and never a count on record', () => {
+    expect(positionsWords(counted(15, 15))).toBe('all 15 positions you can read');
+    expect(positionsWords(counted(15, 16))).toBe('15 of the 16 positions you can read');
+    expect(positionsCell(counted(15, 15))).toBe('All 15 you can read');
+    expect(positionsCell(counted(15, 16))).toBe('15 of the 16 you can read');
+    expect(positionsSentence(counted(15, 15))).toBe(
+      'It holds all 15 positions you can read as of Jun 30, 2025.',
+    );
+    expect(positionsSentence(counted(15, 16))).toBe(
+      'It holds 15 of the 16 positions you can read as of Jun 30, 2025. An issue holds the positions its issuer could read when it was issued.',
+    );
+  });
+
+  it('reads plainly for one position and for none', () => {
+    expect(positionsWords(counted(1, 1))).toBe('the one position you can read');
+    expect(positionsCell(counted(1, 1))).toBe('The one you can read');
+    expect(positionsWords(counted(0, 0))).toBe('no positions');
+    expect(positionsCell(counted(0, 0))).toBe('None');
+    expect(positionsWords(counted(0, 1))).toBe('not the one position you can read');
+    expect(positionsCell(counted(0, 1))).toBe('Not the one you can read');
+    expect(positionsWords(counted(0, 4))).toBe('none of the 4 positions you can read');
+    expect(positionsCell(counted(0, 4))).toBe('None of the 4 you can read');
   });
 });

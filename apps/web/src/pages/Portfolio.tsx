@@ -117,6 +117,10 @@ const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: narrow ? 150 : 220,
     minWidth: narrow ? 140 : 200,
     tooltipField: 'companyName',
+    // On a phone the name wraps to a second line rather than end in an ellipsis: it is the column
+    // that says which position a row is.
+    wrapText: narrow,
+    autoHeight: narrow,
   },
   {
     field: 'invested',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isQuarterEnd } from '@pb/calc';
 import { API_PREFIX, REPORT_PACKAGE_STATES, ROUTES } from '@pb/contracts';
-import type { ReportPackageRow, ReportPackageState } from '@pb/contracts';
+import type { ReportPackageDetail, ReportPackageRow, ReportPackageState } from '@pb/contracts';
 import { QA_RULES, STALE_FOOTNOTE } from '@pb/report-engine';
 import { reportingPackageMachine } from '@pb/workflows';
 import definitions from '../../../../../../config/definitions.json';
@@ -9,8 +9,10 @@ import { MISSING } from '../../../lib/format.js';
 import {
   CLIENT,
   CLIENT_ID,
+  generatedDetailFixture,
   PKG_ID,
   PKG_PERIOD,
+  PKG_PERSON,
   PKG_PRIOR_PERIOD,
   packageRowFixture,
   packageRows,
@@ -38,12 +40,15 @@ import {
   parsedStartBody,
   parsePackagesSearch,
   packagePositionNames,
+  heldStep,
   personCommands,
   positionNames,
   positionWords,
   quarterChoices,
   RULE_WORDS,
   ruleWords,
+  sendBackRows,
+  sendBackSubject,
   START_ROLES,
   startBody,
   startFormFor,
@@ -78,6 +83,7 @@ describe('the words for a check', () => {
       'Movers list',
       'Preliminary or final, gross or net',
       'Client share of NAV',
+      'Overrides shown in the files',
     ]);
     const names = QA_RULES.map((rule) => RULE_WORDS[rule].name);
     expect(new Set(names).size).toBe(names.length);
@@ -107,6 +113,10 @@ describe('the words for a check', () => {
     expect(findingValue('QA-LBL-01', 'final')).toBe('Final');
     expect(findingValue('QA-LBL-01', 'gross')).toBe('Gross');
     expect(findingValue('QA-LBL-01', 'net')).toBe('Net');
+    // A realization as its box says it.
+    expect(findingValue('QA-OVR-01', 'none')).toBe('None expected');
+    expect(findingValue('QA-OVR-01', 'partial')).toBe('Partial');
+    expect(findingValue('QA-OVR-01', 'full')).toBe('Full');
   });
 
   it('lists the movers by position, in the order the check gives, and says when there are none', () => {
@@ -366,15 +376,21 @@ describe('the release gate as steps', () => {
     }
   });
 
-  it('says what happens next from every state, and that there is no way back once the checks passed', () => {
+  it('says what happens next from every state, and who may send a package back once the checks passed', () => {
     expect(Object.keys(NEXT_STEP_WORDS).sort()).toEqual([...REPORT_PACKAGE_STATES].sort());
     for (const state of REPORT_PACKAGE_STATES) {
       expect(NEXT_STEP_WORDS[state], state).toMatch(/^[A-Z].*\.$/);
       expect(NEXT_STEP_WORDS[state], state).not.toMatch(IDENTIFIER);
+      expect(NEXT_STEP_WORDS[state], state).not.toContain('no way back');
     }
-    expect(NEXT_STEP_WORDS.QAPassed).toContain('no way back');
-    expect(NEXT_STEP_WORDS.InReview).toContain('no way back');
+    // The way back (D18): from QA passed, In review and Approved, with a reason; never once released.
+    expect(NEXT_STEP_WORDS.QAPassed).toContain(
+      'investor relations or an approver sends it back to Draft with a reason',
+    );
+    for (const state of ['InReview', 'Approved'] as const)
+      expect(NEXT_STEP_WORDS[state], state).toContain('back to Draft with a reason');
     expect(NEXT_STEP_WORDS.Released).toContain('new version');
+    expect(NEXT_STEP_WORDS.Released).not.toContain('back');
   });
 
   it('says who may not override the failed checks or approve: whoever prepared the package', () => {
@@ -383,7 +399,7 @@ describe('the release gate as steps', () => {
       'Investor relations regenerates the package once the record is fixed, or an approver who did not start or generate it overrides the failed checks with a reason.',
     );
     expect(NEXT_STEP_WORDS.InReview).toBe(
-      'An approver who did not start, generate or submit the package approves it. There is no way back from here: a correction is a new version, started once this one is released.',
+      'An approver who did not start, generate or submit the package approves it, or sends it back to Draft with a reason.',
     );
   });
 });
@@ -445,13 +461,87 @@ describe('the commands a person may be offered', () => {
       'overrideQa:no',
     ]);
     expect(commands('QAFailed', ['approver'])).toEqual(['regenerate:no', 'overrideQa:yes']);
-    expect(commands('QAPassed', ['investor_relations'])).toEqual(['submit:yes']);
-    expect(commands('InReview', ['approver'])).toEqual(['approve:yes']);
+    expect(commands('QAPassed', ['investor_relations'])).toEqual(['submit:yes', 'sendBack:yes']);
+    expect(commands('QAPassed', ['approver'])).toEqual(['submit:no', 'sendBack:yes']);
+    expect(commands('InReview', ['approver'])).toEqual(['approve:yes', 'sendBack:yes']);
     expect(commands('InReview', ['investor_relations'])).toEqual(['approve:no']);
     expect(commands('Approved', ['operations'])).toEqual(['release:yes']);
     expect(commands('Approved', ['investor_relations'])).toEqual(['release:yes']);
-    expect(commands('Approved', ['approver'])).toEqual(['release:no']);
+    expect(commands('Approved', ['approver'])).toEqual(['release:no', 'sendBack:yes']);
     expect(commands('Released', ['investor_relations'])).toEqual([]);
+  });
+
+  it('offers the send back only to whoever may take it, with a reason, and never names the role it needs (D18)', () => {
+    // A step back is never the package's next step: it is not shown to anyone it would refuse.
+    for (const state of reportingPackageMachine.states)
+      for (const roles of [['deal_team'], ['auditor'], ['operations'], ['viewer']])
+        expect(
+          commands(state, roles).filter((c) => c.startsWith('sendBack')),
+          `${state} ${roles.join()}`,
+        ).toEqual([]);
+    for (const state of ['Draft', 'Generated', 'QAFailed', 'Released'] as const)
+      expect(
+        commands(state, ['investor_relations', 'approver', 'operations']).some((c) =>
+          c.startsWith('sendBack'),
+        ),
+        state,
+      ).toBe(false);
+    expect(personCommands('QAPassed', ['investor_relations'])[1]).toMatchObject({
+      command: 'sendBack',
+      to: 'Draft',
+      needsReason: true,
+      roles: ['investor_relations', 'approver'],
+      allowed: true,
+    });
+    expect(personCommands('Approved', ['approver'])[1]).toMatchObject({
+      command: 'sendBack',
+      to: 'Draft',
+      needsReason: true,
+      roles: ['approver'],
+    });
+  });
+
+  it('says in the dialog where a package sent back goes, and that the files of an approval are kept but no longer downloaded', () => {
+    const base = 'The package goes back to Draft, to be generated and checked again.';
+    const named = 'The reason is kept on the package with your name.';
+    for (const state of ['QAPassed', 'InReview'] as const)
+      expect(sendBackSubject(state), state).toBe(`${base} ${named}`);
+    expect(sendBackSubject('Approved')).toBe(
+      `${base} The files of this approval are kept as records and can no longer be downloaded. ${named}`,
+    );
+  });
+
+  it('lists the send backs of a package newest first: when, by whom, from which step and why', () => {
+    expect(sendBackRows([])).toEqual([]);
+    expect(
+      sendBackRows([
+        {
+          at: '2025-08-16T10:00:00.000Z',
+          by: PKG_PERSON.preparer,
+          from: 'QAPassed',
+          reason: 'A position is missing its sponsor note',
+        },
+        {
+          at: '2025-08-18T15:00:00.000Z',
+          by: PKG_PERSON.approver,
+          from: 'Approved',
+          reason: 'The fee line of one vehicle is wrong',
+        },
+      ]),
+    ).toEqual([
+      {
+        at: 'Aug 18, 2025 15:00:00 UTC',
+        by: PKG_PERSON.approver.name,
+        from: 'Approved',
+        reason: 'The fee line of one vehicle is wrong',
+      },
+      {
+        at: 'Aug 16, 2025 10:00:00 UTC',
+        by: PKG_PERSON.preparer.name,
+        from: 'QA passed',
+        reason: 'A position is missing its sponsor note',
+      },
+    ]);
   });
 
   it('never offers the steps the system takes, and never names the service account', () => {
@@ -476,6 +566,68 @@ describe('the commands a person may be offered', () => {
     expect(regenerate?.roles).toEqual(['investor_relations']);
     expect(override).toMatchObject({ to: 'QAPassed', needsReason: true, roles: ['approver'] });
     expect(personCommands('Approved', [])[0]?.roles).toEqual(['investor_relations', 'operations']);
+  });
+});
+
+describe('the step a package holds back while an override is newer than its latest generation', () => {
+  type Entry = ReportPackageDetail['changeLog'][number];
+  // The one run of the fixtures' generated package, and an override set at a given time.
+  const run = generatedDetailFixture().changeLog[0]!;
+  const change = (elementId: string, at: string): Entry => ({
+    at,
+    by: PKG_PERSON.preparer,
+    override: 'set',
+    elementId,
+    value: 'full',
+  });
+  const NAMES = new Map([['INV-0002', 'Harbor Point Logistics']]);
+  const log = (...entries: Entry[]): Entry[] => entries;
+
+  it('holds the override of the failed checks from an approver, in the sentence of the refusal, each box by its position', () => {
+    const since = log(run, change('realization:INV-0002', '2025-08-15T11:00:00.000Z'));
+    expect(heldStep({ state: 'QAFailed', changeLog: since }, ['approver'], NAMES)).toEqual({
+      command: 'overrideQa',
+      words:
+        'The override of the realization box of INV-0002 Harbor Point Logistics was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.',
+    });
+    // A position the reader cannot name is said by its number; two boxes are both named.
+    const two = log(
+      run,
+      change('realization:INV-0002', '2025-08-15T11:00:00.000Z'),
+      change('realization:INV-0009', '2025-08-15T11:05:00.000Z'),
+    );
+    expect(heldStep({ state: 'QAFailed', changeLog: two }, ['approver'], NAMES)?.words).toBe(
+      'The overrides of the realization box of INV-0002 Harbor Point Logistics and the realization box of INV-0009 were set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.',
+    );
+  });
+
+  it('holds the submission from investor relations the same way', () => {
+    const since = log(run, change('realization:INV-0002', '2025-08-15T11:00:00.000Z'));
+    expect(
+      heldStep({ state: 'QAPassed', changeLog: since }, ['investor_relations'], NAMES),
+    ).toEqual({
+      command: 'submit',
+      words:
+        'The override of the realization box of INV-0002 Harbor Point Logistics was set or withdrawn after the package was last generated, so no file shows the change yet. The package must be sent back to Draft and generated again by investor relations entitled to this client. It can be submitted after that.',
+    });
+  });
+
+  it('holds nothing from whoever could not take the step, in any other state, or once a generation followed the change', () => {
+    const since = log(run, change('realization:INV-0002', '2025-08-15T11:00:00.000Z'));
+    // The role the step needs is what the button says to anyone else.
+    expect(
+      heldStep({ state: 'QAFailed', changeLog: since }, ['investor_relations'], NAMES),
+    ).toBeNull();
+    expect(heldStep({ state: 'QAPassed', changeLog: since }, ['approver'], NAMES)).toBeNull();
+    expect(heldStep({ state: 'QAFailed', changeLog: since }, [], NAMES)).toBeNull();
+    // A Draft is generated next, which is what the change waits for.
+    expect(
+      heldStep({ state: 'Draft', changeLog: since }, ['investor_relations'], NAMES),
+    ).toBeNull();
+    expect(heldStep({ state: 'InReview', changeLog: since }, ['approver'], NAMES)).toBeNull();
+    const before = log(change('realization:INV-0002', '2025-08-15T09:00:00.000Z'), run);
+    expect(heldStep({ state: 'QAFailed', changeLog: before }, ['approver'], NAMES)).toBeNull();
+    expect(heldStep({ state: 'QAFailed', changeLog: log(run) }, ['approver'], NAMES)).toBeNull();
   });
 });
 

@@ -1,40 +1,160 @@
+import type { TransitionResult } from './machine.js';
 import type { ReportingPackageCommand, ReportingPackageState } from './machines.js';
-import { reportingPackageMachine } from './machines.js';
+import { PACKAGE_POSITIONS_UNREAD, reportingPackageMachine } from './machines.js';
 
 /*
  * What the reporting package machine reads beyond the state and the roles (docs/18 section 5),
  * written once for the API and the static preview: who prepared a package, for the segregation
- * of duties (SEC-5.6), and which steps are investor relations' own, for the entitlement to the
- * client (SEC-5.2).
+ * of duties (SEC-5.6), whether its preparer reads every position of its client (decision 0031
+ * S11, SEC-5.3), and which steps are investor relations' own, for the entitlement to the client
+ * (SEC-5.2).
  */
 
-/** The record keys the package machine reads for overrideQa and approve. */
+/**
+ * The record keys the package machine reads for generate, regenerate, overrideQa, submit and
+ * approve.
+ */
 export interface PackageCommandRecord {
   /** Whoever started the package. */
   preparedBy: string;
   /** Everyone who ran one of its generations, each once. */
   generatedBy: string[];
+  /** Everyone who set or withdrew one of its overrides, each once (decision 0031 D23). */
+  overriddenBy: string[];
   /** Whoever submitted it for review; null until it is submitted. */
   submittedBy: string | null;
+  /** The elements whose override was set or withdrawn after its latest generation, each once. */
+  overriddenSinceGeneration: string[];
+  /**
+   * The company of each position the caller names, as pairs of position number and company, in
+   * the order of the numbers: what a refusal that names a position says beside its number, as
+   * the package page does. Empty when the caller names none.
+   */
+  positionNames: [string, string][];
+  /**
+   * Whether the person generating reads every position the client holds on the period end:
+   * false unless both counts were given and the read is exactly the count on record.
+   */
+  readsEveryPosition: boolean;
 }
 
 /**
- * The record of a package as the machine reads it. A package's figures are the reading of
- * whoever generated it, so every person in its generation runs is named beside whoever started
- * it and whoever submitted it; the machine refuses each of them where the table says so.
+ * One entry of a package's change log as the rules read it: a generation run, or an override
+ * set or withdrawn, which names its element.
  */
-export function packageCommandRecord(pkg: {
-  preparedBy: string;
-  /** The generation runs of the package (its change log), in any order. */
-  runs: readonly { by: string }[];
-  submittedBy: string | null;
-}): PackageCommandRecord {
+export interface PackageLogEntry {
+  by: string;
+  elementId?: string | undefined;
+}
+
+/**
+ * The two counts of a generation (decision 0031 S11), taken from one snapshot of the book in the
+ * transaction that reads it for the package: how many positions a package of the client holds
+ * on the period end, counted as the book is (pb.client_position_counts, walled positions too),
+ * and how many of them the preparer's own read returned, by the snapshot's rule
+ * (packagePositionCount in @pb/report-engine).
+ */
+export interface PackagePositionCounts {
+  /** Null when the count was not answered: the caller is not entitled to the client. */
+  onRecord: number | null;
+  read: number;
+}
+
+const unique = (values: readonly string[]): string[] => [...new Set(values)].sort();
+
+const isCount = (value: number | null): value is number =>
+  value !== null && Number.isInteger(value) && value >= 0;
+
+/**
+ * The record of a package as the machine reads it, from its change log in the order it was
+ * written. A package's figures are the reading of whoever generated it and of whoever set or
+ * withdrew an override of it, so each of those people is named beside whoever started it and
+ * whoever submitted it; the machine refuses each of them where the table says so. An override
+ * written after the latest run takes effect only at the next one, so the elements it is on are
+ * named too. The order of the log, not the clock, tells which came last.
+ * For a generation the caller gives the two counts, and the machine refuses it unless they are
+ * equal: a preparer who read fewer positions than are on record would leave some out, and a read
+ * longer than the count means the count went wrong (a definer that reads no row answers zero),
+ * so it is refused too, as is a count that is missing or is no count: the control never passes
+ * by default.
+ */
+export function packageCommandRecord(
+  pkg: {
+    preparedBy: string;
+    changeLog: readonly PackageLogEntry[];
+    submittedBy: string | null;
+    /** The company of each position of the package's latest content, by position number. */
+    positionNames?: ReadonlyMap<string, string> | undefined;
+  },
+  positions?: PackagePositionCounts,
+): PackageCommandRecord {
+  const runs = pkg.changeLog.filter((entry) => entry.elementId === undefined);
+  const lastRun = pkg.changeLog.reduce(
+    (last, entry, i) => (entry.elementId === undefined ? i : last),
+    -1,
+  );
+  const overrides = (entries: readonly PackageLogEntry[]) =>
+    entries.flatMap((entry) => (entry.elementId === undefined ? [] : [entry]));
   return {
     preparedBy: pkg.preparedBy,
-    generatedBy: [...new Set(pkg.runs.map((run) => run.by))].sort(),
+    generatedBy: unique(runs.map((run) => run.by)),
+    overriddenBy: unique(overrides(pkg.changeLog).map((entry) => entry.by)),
     submittedBy: pkg.submittedBy,
+    overriddenSinceGeneration: unique(
+      overrides(pkg.changeLog.slice(lastRun + 1)).map((entry) => entry.elementId ?? ''),
+    ),
+    positionNames: [...(pkg.positionNames ?? [])].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    readsEveryPosition:
+      positions !== undefined &&
+      isCount(positions.onRecord) &&
+      isCount(positions.read) &&
+      positions.read === positions.onRecord,
   };
 }
+
+/** The problem code of a generation refused because its preparer does not read every position. */
+export const PACKAGE_POSITIONS_PROBLEM = 'package-positions-unread';
+
+/**
+ * How the API and the static preview answer a refusal of the package machine that is "every
+ * position or no package" (decision 0031 S11): 422 with a problem code of its own beside the
+ * package's other refusals, and the sentence alone, which names no position, company, deal or
+ * wall and gives no count. Null for every other result: the machine's own mapping answers it.
+ */
+export function packagePositionsRefusal(
+  result: TransitionResult<string>,
+): { status: 422; code: string; detail: string } | null {
+  return !result.ok &&
+    result.code === 'precondition' &&
+    result.message === `${reportingPackageMachine.name}: ${PACKAGE_POSITIONS_UNREAD}`
+    ? { status: 422, code: PACKAGE_POSITIONS_PROBLEM, detail: PACKAGE_POSITIONS_UNREAD }
+    : null;
+}
+
+/**
+ * Whether a package in a state has review copies (docs/18 section 18, decision 0031 D19): its
+ * content is generated and passed or had its failures overridden, and it is not yet approved, so
+ * the content is the one an approval would lock. From Approved on a package has its kept files.
+ */
+export function packageHasReviewCopies(state: ReportingPackageState): boolean {
+  return state === 'QAPassed' || state === 'InReview';
+}
+
+/**
+ * Whether a package's page names the files it will become (decision 0031, S25 decision 8): its
+ * content is generated and not yet approved, so an approval would make the files that content
+ * records. In Draft a content kept from before a send back is about to be built anew; from
+ * Approved on the package has the files themselves.
+ */
+export function packagePlansFiles(state: ReportingPackageState): boolean {
+  return (
+    state === 'Generated' || state === 'QAFailed' || state === 'QAPassed' || state === 'InReview'
+  );
+}
+
+/** The sentence of the 422 workflow-precondition a review copy answers in any other state. */
+export const REVIEW_COPY_REFUSAL =
+  'A review copy is made only while the package is QA passed or In review.';
 
 const INVESTOR_RELATIONS = 'investor_relations';
 

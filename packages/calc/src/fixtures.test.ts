@@ -7,10 +7,16 @@ import {
   FIT_MEASURES,
   accountChecks,
   allInCoupon,
+  allocateWaterfall,
+  antiDilutionAdjustment,
+  asConvertedShares,
   bandIndexOf,
   capitalizePik,
   cashOnCash,
   commitmentAccount,
+  conversionRatio,
+  conversionRatioWords,
+  costPerShare,
   currentYield,
   dealFit,
   directAlpha,
@@ -22,9 +28,13 @@ import {
   entryStake,
   evToEbitda,
   exposureAgainstRanges,
+  figuresAsTheyTravel,
   gainByDriver,
   hasFlowBetween,
   heldMultipleMark,
+  holdingFindings,
+  holdingsOnDate,
+  impliedCompanyValue,
   impliedStakeMark,
   incomeYield,
   indexedLevel,
@@ -34,25 +44,37 @@ import {
   latestPeriod,
   lockedForOrAfter,
   markComparison,
+  markOnDate,
   median,
   leverageThroughTranche,
   loanToValue,
   navRollForward,
   netDebtToEbitda,
   netValueChange,
+  ownershipOnDate,
   pacingByVintage,
   parRollForward,
+  payoffCurve,
+  payoffCurveOnDate,
+  pikShareDividend,
   planHeadline,
   planMetrics,
   previousQuarterEnd,
   quartersBetween,
   reportedBesideOurs,
   reportedChange,
+  reportedCompanyValue,
+  restatedForSplits,
   sameQuarterPriorYear,
+  securityAccrual,
+  securityPreference,
+  sharesOutstanding,
   sinceEntryMeasures,
   sourceCrossCheck,
+  splitFindings,
   statementMark,
   statementTieTolerance,
+  tableTieOut,
   takahashiAlexander,
   toDecimalString,
   toDollars,
@@ -64,14 +86,19 @@ import {
   valueCreationAttribution,
   valueCreationBridge,
   valueCreationRollup,
+  waterfallOnDate,
   weightedAverage,
   xirr,
   yieldToMaturity,
 } from './index.js';
 import type {
   AccountRecord,
+  AccrualTerms,
+  AntiDilutionInput,
   BridgePoint,
   CashFlow,
+  ConversionTerms,
+  CostInput,
   Decimal,
   DistributionPart,
   ExposureLineInput,
@@ -79,25 +106,42 @@ import type {
   FundFlow,
   FundMark,
   HeldMultipleInput,
+  HoldingsInput,
+  ImpliedValueInput,
   IndexPoint,
   MarkComparisonInput,
+  MarkInput,
   NetValueChangeInput,
   OperatingFigures,
   OurReturns,
+  OwnershipInput,
+  OwnershipTerms,
   PacingInput,
   PaymentFrequency,
+  PayoffCurveInput,
+  PayoffCurveOnDateInput,
   PeriodRow,
+  PikShareInput,
   PlanFigures,
+  PreferenceTerms,
   ReportedFigure,
   ReportedReturns,
   ReportedTolerance,
   RollupPosition,
+  SecurityEvent,
+  SharesOutstandingInput,
+  SplitFindingsInput,
   StakeMarkInput,
   StatementLines,
+  TieOutInput,
   TieTolerances,
   UnderwritingCase,
   UnderwritingInputs,
   UnderwritingTolerances,
+  WaterfallAllocationInput,
+  WaterfallInput,
+  WaterfallStackInput,
+  WaterfallTerms,
 } from './index.js';
 
 /**
@@ -132,6 +176,143 @@ function expectClose(actual: Decimal | null, expected: unknown, tolerance: strin
 }
 
 const flowsOf = (v: unknown): CashFlow[] => v as CashFlow[];
+
+/** The codes a rule refuses a list of cases with; null for a case it answered. */
+function refusals<T>(cases: readonly T[], run: (c: T) => unknown): (string | null)[] {
+  return cases.map((c) => {
+    try {
+      run(c);
+    } catch (error) {
+      if (error instanceof CalcError) return error.code;
+      throw error;
+    }
+    return null;
+  });
+}
+
+/*
+ * The terms a version of a class can record, by the rule that reads them (docs/08 section 15). A
+ * fixture states the terms a case records and no others, so a term it does not state is not
+ * recorded (null), and a key no rule knows is a mistake in the fixture, never a silent null.
+ */
+const DIVIDEND_TERM_KEYS = [
+  'dividendRate',
+  'dividendForm',
+  'dividendElectionDefault',
+  'dividendCumulative',
+  'compounding',
+  'dayCount',
+  'accrualStartDate',
+  'firstCompoundingDate',
+] as const;
+const CLASS_BASE_KEYS = ['originalIssuePrice', 'preferenceBase', 'preferenceStatedAmount'] as const;
+const ACCRUAL_KEYS = ['base', ...DIVIDEND_TERM_KEYS] as const;
+const PREFERENCE_KEYS = [
+  ...CLASS_BASE_KEYS,
+  'preferenceMultiple',
+  'accruedInPreference',
+  'minimumMultiple',
+  'minimumReturnRate',
+  ...DIVIDEND_TERM_KEYS,
+] as const;
+const CONVERSION_KEYS = [
+  ...CLASS_BASE_KEYS,
+  ...DIVIDEND_TERM_KEYS,
+  'conversionPrice',
+  'conversionRatioStated',
+  'conversionNumerator',
+  'accruedOnConversion',
+] as const;
+
+type StatedVersion = { effectiveFrom: string } & Record<string, unknown>;
+
+function recorded<T>(version: StatedVersion, keys: readonly string[]): T {
+  const unknown = Object.keys(version).filter((k) => k !== 'effectiveFrom' && !keys.includes(k));
+  if (unknown.length > 0) throw new Error(`a fixture states an unknown term: ${unknown.join()}`);
+  // The fixture is the record: its codes and figures are what a version would hold.
+  return { ...Object.fromEntries(keys.map((k) => [k, null])), ...version } as T;
+}
+
+interface SecuritiesCase {
+  name: string;
+  rule: string;
+  asOf: string;
+  versions: StatedVersion[];
+  events: SecurityEvent[];
+}
+const OWNERSHIP_KEYS = [
+  ...CONVERSION_KEYS,
+  'convertible',
+  'underlyingClassId',
+  'saleConversionPrice',
+] as const;
+const WATERFALL_KEYS = [
+  ...OWNERSHIP_KEYS,
+  'preferenceMultiple',
+  'accruedInPreference',
+  'minimumMultiple',
+  'minimumReturnRate',
+  'seniorityRank',
+  'participation',
+  'participationCapMultiple',
+  'participationCapBasis',
+  'exercisePrice',
+  'participationThreshold',
+  'saleRepaymentMultiple',
+  'rights',
+] as const;
+
+/** A class as a file states it: its versions state the terms they record and no others. */
+interface StatedClass {
+  id: string;
+  securityType: string;
+  versions: StatedVersion[];
+}
+
+/** A case of a file that names its records once: the record it starts from and what differs. */
+type RecordCase = { name: string; record?: string } & Record<string, unknown>;
+
+/**
+ * A case as it states a company's record. A list the case states takes the place of the record's;
+ * "moreEvents" and "moreMovements" follow the record's own; and a class under "changedClasses"
+ * takes the place of the record's class of the same id, or is added.
+ */
+function statedCase(
+  c: RecordCase,
+  records: Record<string, Record<string, unknown>>,
+): Record<string, unknown> {
+  if (c.record === undefined) return c;
+  const full: Record<string, unknown> = { ...records[c.record] };
+  for (const [key, value] of Object.entries(c)) {
+    if (key === 'changedClasses') {
+      const changed = new Map((value as StatedClass[]).map((cls) => [cls.id, cls]));
+      const kept = (full.classes as StatedClass[]).map((cls) => {
+        const mine = changed.get(cls.id);
+        changed.delete(cls.id);
+        return mine ?? cls;
+      });
+      full.classes = [...kept, ...changed.values()];
+    } else if (key === 'moreEvents') {
+      full.events = [...(full.events as unknown[]), ...(value as unknown[])];
+    } else if (key === 'moreMovements') {
+      full.movements = [...(full.movements as unknown[]), ...(value as unknown[])];
+    } else if (key !== 'record') {
+      full[key] = value;
+    }
+  }
+  return full;
+}
+
+/** The classes of a stack as rules 15.7 to 15.9 read them; a version states its rights when it has any. */
+function waterfallClasses(classes: readonly StatedClass[]): WaterfallStackInput['classes'] {
+  return classes.map((cls) => ({
+    ...cls,
+    versions: cls.versions.map((v) => ({
+      ...recorded<WaterfallTerms>(v, WATERFALL_KEYS),
+      rights: (v.rights ?? []) as WaterfallTerms['rights'],
+    })),
+  }));
+}
 
 describe('golden fixtures', () => {
   it('has at least the 16 cases docs/08 requires', () => {
@@ -937,6 +1118,292 @@ describe('golden fixtures', () => {
             return null;
           });
           expect(codes).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'security_accrual_and_preference': {
+          const input = fx.input as { cases: SecuritiesCase[]; refused: SecuritiesCase[] };
+          const run = (c: SecuritiesCase): unknown =>
+            figuresAsTheyTravel(
+              c.rule === 'accrual'
+                ? securityAccrual({
+                    asOf: c.asOf,
+                    versions: c.versions.map((v) => recorded<AccrualTerms>(v, ACCRUAL_KEYS)),
+                    events: c.events,
+                  })
+                : securityPreference({
+                    asOf: c.asOf,
+                    versions: c.versions.map((v) => recorded<PreferenceTerms>(v, PREFERENCE_KEYS)),
+                    events: c.events,
+                  }),
+            );
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          // Each answer as it travels: the golden strings, to the letter.
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'pik_share_dividend': {
+          type PikCase = PikShareInput & { name: string; repeat?: number };
+          const input = fx.input as { cases: PikCase[]; refused: PikCase[] };
+          const run = ({ name: _name, repeat, ...terms }: PikCase): unknown => {
+            if (repeat === undefined) return figuresAsTheyTravel(pikShareDividend(terms));
+            // A holding paid in shares period after period: each period is paid on the holding
+            // the one before left, kept exact.
+            let held = D(terms.held);
+            let cashInLieu = D('0');
+            const issued: Decimal[] = [];
+            for (let period = 0; period < repeat; period += 1) {
+              const answer = pikShareDividend({ ...terms, held });
+              if (answer.issued === null || answer.cashInLieu === null) {
+                throw new Error(`fixture ${fx.id} repeats a case that has no answer`);
+              }
+              issued.push(answer.issued);
+              cashInLieu = cashInLieu.plus(answer.cashInLieu);
+              held = held.plus(answer.issued);
+            }
+            return figuresAsTheyTravel({ issued, held, cashInLieu });
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'conversion_and_anti_dilution': {
+          type ConversionCase = SecuritiesCase & {
+            rule: 'conversion';
+            targetSecurityType: string | null;
+            shares: string | null;
+          };
+          type AntiDilutionCase = AntiDilutionInput & { name: string; rule: 'anti_dilution' };
+          type Case = ConversionCase | AntiDilutionCase;
+          const input = fx.input as { cases: Case[]; refused: Case[] };
+          const run = (c: Case): unknown => {
+            if (c.rule === 'conversion') {
+              const answer = conversionRatio({
+                asOf: c.asOf,
+                versions: c.versions.map((v) => recorded<ConversionTerms>(v, CONVERSION_KEYS)),
+                events: c.events,
+                targetSecurityType: c.targetSecurityType,
+              });
+              const { ratio } = answer;
+              return figuresAsTheyTravel({
+                ...answer,
+                words: ratio === null ? null : conversionRatioWords(ratio),
+                asConverted:
+                  ratio === null || c.shares === null ? null : asConvertedShares(c.shares, ratio),
+              });
+            }
+            const { name: _name, rule: _rule, ...terms } = c;
+            const answer = antiDilutionAdjustment(terms);
+            return figuresAsTheyTravel({
+              ...answer,
+              words: answer.ratio === null ? null : conversionRatioWords(answer.ratio),
+            });
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'shares_on_a_date': {
+          type Records = Record<string, Record<string, unknown>>;
+          const input = fx.input as {
+            records: Records;
+            cases: RecordCase[];
+            refused: RecordCase[];
+          };
+          // The file is the record: each case states the inputs of the rule it names.
+          const run = (stated: RecordCase): unknown => {
+            const c = statedCase(stated, input.records);
+            switch (c.rule) {
+              case 'outstanding':
+                return figuresAsTheyTravel(
+                  sharesOutstanding(c as unknown as SharesOutstandingInput),
+                );
+              case 'tie_out':
+                return figuresAsTheyTravel(tableTieOut(c as unknown as TieOutInput));
+              case 'holdings': {
+                const holdings = holdingsOnDate(c as unknown as HoldingsInput);
+                const outstanding =
+                  c.tables === null
+                    ? null
+                    : sharesOutstanding(c as unknown as SharesOutstandingInput);
+                return figuresAsTheyTravel({
+                  ...holdings,
+                  findings: holdingFindings(holdings, outstanding),
+                });
+              }
+              case 'restated':
+                return figuresAsTheyTravel(
+                  restatedForSplits(c as unknown as Parameters<typeof restatedForSplits>[0]),
+                );
+              case 'split_findings': {
+                const { classes, events } = c as unknown as {
+                  classes: StatedClass[];
+                  events: SplitFindingsInput['events'];
+                };
+                return figuresAsTheyTravel(
+                  splitFindings({
+                    classes: classes.map((cls) => ({
+                      ...cls,
+                      versions: cls.versions.map((v) =>
+                        recorded<{ effectiveFrom: string; underlyingClassId: string | null }>(v, [
+                          'underlyingClassId',
+                        ]),
+                      ),
+                    })),
+                    events,
+                  }),
+                );
+              }
+              default:
+                throw new Error(`a case of rule 15.5 names an unknown rule: ${String(c.rule)}`);
+            }
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'ownership': {
+          type Records = Record<string, Record<string, unknown>>;
+          const input = fx.input as {
+            records: Records;
+            cases: RecordCase[];
+            refused: RecordCase[];
+          };
+          const run = (stated: RecordCase): unknown => {
+            const c = statedCase(stated, input.records) as unknown as Omit<
+              OwnershipInput,
+              'classes'
+            > & { classes: StatedClass[] };
+            return figuresAsTheyTravel(
+              ownershipOnDate({
+                ...c,
+                classes: c.classes.map((cls) => ({
+                  ...cls,
+                  versions: cls.versions.map((v) => recorded<OwnershipTerms>(v, OWNERSHIP_KEYS)),
+                })),
+              }),
+            );
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'waterfall': {
+          type Records = Record<string, Record<string, unknown>>;
+          const input = fx.input as {
+            records: Records;
+            cases: RecordCase[];
+            refused: RecordCase[];
+          };
+          const run = (stated: RecordCase): unknown => {
+            if (stated.rule === 'allocation') {
+              return figuresAsTheyTravel(
+                allocateWaterfall(stated as unknown as WaterfallAllocationInput),
+              );
+            }
+            const c = statedCase(stated, input.records) as unknown as Omit<
+              WaterfallInput,
+              'classes' | 'value'
+            > & { classes: StatedClass[]; values: WaterfallInput['value'][] };
+            const classes = waterfallClasses(c.classes);
+            return c.values.map((value) =>
+              figuresAsTheyTravel(waterfallOnDate({ ...c, classes, value })),
+            );
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'payoff_curve': {
+          type Records = Record<string, Record<string, unknown>>;
+          const input = fx.input as {
+            records: Records;
+            cases: RecordCase[];
+            refused: RecordCase[];
+          };
+          const run = (stated: RecordCase): unknown => {
+            if (stated.rule === 'prepared') {
+              return figuresAsTheyTravel(payoffCurve(stated as unknown as PayoffCurveInput));
+            }
+            const c = statedCase(stated, input.records) as unknown as Omit<
+              PayoffCurveOnDateInput,
+              'classes'
+            > & { classes: StatedClass[] };
+            return figuresAsTheyTravel(
+              payoffCurveOnDate({ ...c, classes: waterfallClasses(c.classes) }),
+            );
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'mark_and_tie_out': {
+          type Records = Record<string, Record<string, unknown>>;
+          const input = fx.input as {
+            records: Records;
+            cases: RecordCase[];
+            refused: RecordCase[];
+          };
+          const run = (stated: RecordCase): unknown => {
+            if (stated.rule === 'implied') {
+              return figuresAsTheyTravel(
+                impliedCompanyValue(stated as unknown as ImpliedValueInput),
+              );
+            }
+            if (stated.rule === 'reported') {
+              const { ev, netDebt } = stated as unknown as Pick<MarkInput, 'ev' | 'netDebt'>;
+              return figuresAsTheyTravel({ reportedValue: reportedCompanyValue(ev, netDebt) });
+            }
+            const c = statedCase(stated, input.records) as unknown as Omit<MarkInput, 'classes'> & {
+              classes: StatedClass[];
+            };
+            return figuresAsTheyTravel(markOnDate({ ...c, classes: waterfallClasses(c.classes) }));
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'cost_per_share': {
+          type CostCase = CostInput<string> & { name: string };
+          const input = fx.input as { cases: CostCase[]; refused: CostCase[] };
+          const run = (c: CostCase): unknown => figuresAsTheyTravel(costPerShare(c));
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
           break;
         }
         case 'takahashi_alexander': {

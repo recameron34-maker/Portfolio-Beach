@@ -36,11 +36,12 @@ import type {
   ValuationPage,
   ValuationRow,
 } from '@pb/contracts';
+import { latestQuarterMarks } from '@pb/workflows';
 import type { z } from 'zod';
 import type { Recordings } from './fixtures.js';
 import { controlDetailOf, controlsTouched, recordedNoticeDetail } from './routes/register.js';
 import type { RecordedNoticeDetail } from './routes/register.js';
-import { QUARTERLY_FIGURE_KEYS, createdInvestmentVisible } from './state.js';
+import { QUARTERLY_FIGURE_KEYS, VALUATIONS_PATH, createdInvestmentVisible } from './state.js';
 import type {
   PreviewState,
   SimException,
@@ -292,6 +293,35 @@ export function overlayDataHealth(health: DataHealth, sims: Iterable<SimExceptio
   return open === 0 ? health : { ...health, openExceptions: health.openExceptions + open };
 }
 
+/**
+ * Data Health's Locked valuations of the latest quarter after a valuation changed this session,
+ * counted again from the reader's own board as it now stands by the rule the API counts with
+ * (latestQuarterMarks: a mark dated a few days off a quarter end counts in that quarter). The
+ * recorded board is one page, newest period first, so the count is taken only when that page
+ * holds every version of the latest quarter; otherwise the recorded count stands.
+ */
+export function overlayLatestQuarter(
+  health: DataHealth,
+  recorded: ValuationPage,
+  now: ValuationPage,
+  toleranceDays: number,
+): DataHealth {
+  const marks = latestQuarterMarks(now.items, health.asOf, toleranceDays);
+  if (marks.quarterEnd === null) return health;
+  const earliest = addDays(marks.quarterEnd, -toleranceDays);
+  const whole =
+    recorded.nextCursor === null || recorded.items.some((row) => row.periodEnd < earliest);
+  if (!whole) return health;
+  return marks.quarterEnd === health.latestValuationQuarter &&
+    marks.locked === health.lockedValuationsLatestQuarter
+    ? health
+    : {
+        ...health,
+        latestValuationQuarter: marks.quarterEnd,
+        lockedValuationsLatestQuarter: marks.locked,
+      };
+}
+
 /* ---- The Performance tab: the quarters an approved extraction run promoted ---- */
 
 const str = toDecimalString;
@@ -480,10 +510,23 @@ export function overlayRecordedBody(url: URL, text: string, ctx: OverlayContext)
   if (path === '/api/v1/flags' && state.flags.size > 0)
     return write(parse(featureFlagList), (list) => overlayFlags(list, state.flags));
 
-  if (path === '/api/v1/data-health' && state.exceptions.size > 0)
-    return write(parse(dataHealth), (health) =>
-      overlayDataHealth(health, state.exceptions.values()),
-    );
+  if (path === '/api/v1/data-health') {
+    const sims = state.valuations;
+    const moved = sims !== null && [...sims.values()].some((sim) => sim.changed);
+    if (state.exceptions.size > 0 || moved)
+      return write(parse(dataHealth), (health) => {
+        const counted = overlayDataHealth(health, state.exceptions.values());
+        const board = moved
+          ? ctx.recordings.read(ctx.credential, VALUATIONS_PATH, valuationPage)
+          : undefined;
+        if (sims === null || board === undefined) return counted;
+        // The reader's own board with this session's versions laid over it, walls included.
+        const now = overlayValuationPage(board, sims.values(), {}, canSee, (investmentId) =>
+          versionsNow(ctx, sims, investmentId),
+        );
+        return overlayLatestQuarter(counted, board, now, priorYearTolerance());
+      });
+  }
 
   if (state.promotedQuarters.size > 0 && PERFORMANCE.test(path))
     return write(parse(investmentPerformance), (perf) =>

@@ -1,0 +1,1101 @@
+{
+  "placeholder": "-",
+  "workbook": {
+    "file": "client_quarterly_workbook.xlsx",
+    "sheets": [
+      "Cover",
+      "Positions",
+      "Client share",
+      "Notes"
+    ],
+    "figures": [
+      {
+        "sheet": "Cover",
+        "cell": "B9",
+        "decimal": "1",
+        "format": "#,##0"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "B10",
+        "decimal": "4",
+        "format": "#,##0"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "E2",
+        "decimal": "12450950.25",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "F2",
+        "decimal": "250000.00",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "G2",
+        "decimal": "0",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "H2",
+        "decimal": "1310499.75",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "I2",
+        "decimal": "14011450.00",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "E3",
+        "decimal": "8300000.00",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "F3",
+        "decimal": "0",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "G3",
+        "decimal": "125000.50",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "H3",
+        "decimal": "0",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "I3",
+        "decimal": "8174999.50",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "F4",
+        "decimal": "5000000.00",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "G4",
+        "decimal": "0",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "H4",
+        "decimal": "150000.00",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "I4",
+        "decimal": "5150000.00",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "E5",
+        "decimal": "2750000.00",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "F5",
+        "decimal": "0",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "G5",
+        "decimal": "0",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "C2",
+        "decimal": "0.25",
+        "format": "0.00%"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "D2",
+        "decimal": "3502862.5",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "C3",
+        "decimal": "0.25",
+        "format": "0.00%"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "D3",
+        "decimal": "2043749.88",
+        "format": "#,##0.00"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "C4",
+        "decimal": "0.1",
+        "format": "0.00%"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "D4",
+        "decimal": "515000",
+        "format": "#,##0.00"
+      }
+    ],
+    "missing": [
+      {
+        "sheet": "Positions",
+        "cell": "E4"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "H5"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "I5"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "J5"
+      }
+    ],
+    "texts": [
+      {
+        "sheet": "Cover",
+        "cell": "A1",
+        "text": "Quarterly report"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A3",
+        "text": "Client"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "B3",
+        "text": "Harbor Light Pension Plan"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A4",
+        "text": "Period"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "B4",
+        "text": "Q2 2025"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A5",
+        "text": "Period end"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "B5",
+        "text": "Jun 30, 2025"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A6",
+        "text": "As of"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "B6",
+        "text": "Aug 9, 2025"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A7",
+        "text": "Basis"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "B7",
+        "text": "Gross"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A8",
+        "text": "Status"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "B8",
+        "text": "Final"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A9",
+        "text": "Version"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A10",
+        "text": "Positions"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A12",
+        "text": "Content hash (SHA-256)"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "B12",
+        "text": "5b1f0c6e9a4d27f3880e1c5a7d92b64f0e3a1c8d7b6f5e4d3c2b1a0f9e8d7c6b"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A13",
+        "text": "Approved on"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "B13",
+        "text": "Aug 12, 2025"
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A15",
+        "text": "Highly Confidential: client data, prepared for the client named in this package."
+      },
+      {
+        "sheet": "Cover",
+        "cell": "A16",
+        "text": "These figures are gross of fees and carry."
+      },
+      {
+        "sheet": "Positions",
+        "cell": "A1",
+        "text": "Investment number"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "B1",
+        "text": "Company"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "C1",
+        "text": "Vehicle"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "D1",
+        "text": "Sponsor"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "E1",
+        "text": "Begin NAV (USD)"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "F1",
+        "text": "Contributions (USD)"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "G1",
+        "text": "Distributions (USD)"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "H1",
+        "text": "Gain or loss (USD)"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "I1",
+        "text": "End NAV (USD)"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "J1",
+        "text": "Mark date"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "K1",
+        "text": "Notes"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "A2",
+        "text": "INV-0101"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "B2",
+        "text": "Cobalt Reef Holdings"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "C2",
+        "text": "Harbor Co-Invest Fund I"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "D2",
+        "text": "Tidewater Capital"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "J2",
+        "text": "Jun 30, 2025"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "A3",
+        "text": "INV-0102"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "B3",
+        "text": "Juniper Vale Group"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "C3",
+        "text": "Harbor Co-Invest Fund I"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "D3",
+        "text": "Longshore Partners"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "J3",
+        "text": "Mar 28, 2025"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "K3",
+        "text": "1"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "A4",
+        "text": "INV-0103"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "B4",
+        "text": "Saltmarsh Logistics"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "C4",
+        "text": "Harbor Continuation Fund II"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "D4",
+        "text": "Tidewater Capital"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "J4",
+        "text": "Jun 30, 2025"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "K4",
+        "text": "2"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "A5",
+        "text": "INV-0104"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "B5",
+        "text": "Pinecrest Diagnostics"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "C5",
+        "text": "Harbor Continuation Fund II"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "D5",
+        "text": "Longshore Partners"
+      },
+      {
+        "sheet": "Positions",
+        "cell": "K5",
+        "text": "3"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "A1",
+        "text": "Investment number"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "B1",
+        "text": "Company"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "C1",
+        "text": "Ownership (share of vehicle)"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "D1",
+        "text": "Share of NAV (USD)"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "A2",
+        "text": "INV-0101"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "B2",
+        "text": "Cobalt Reef Holdings"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "A3",
+        "text": "INV-0102"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "B3",
+        "text": "Juniper Vale Group"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "A4",
+        "text": "INV-0103"
+      },
+      {
+        "sheet": "Client share",
+        "cell": "B4",
+        "text": "Saltmarsh Logistics"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "A1",
+        "text": "Mark"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "B1",
+        "text": "Investment number"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "C1",
+        "text": "Company"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "D1",
+        "text": "Note"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "A2",
+        "text": "1"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "B2",
+        "text": "INV-0102"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "C2",
+        "text": "Juniper Vale Group"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "D2",
+        "text": "Carried at the mark of Mar 28, 2025, rolled forward for cash flows since."
+      },
+      {
+        "sheet": "Notes",
+        "cell": "A3",
+        "text": "2"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "B3",
+        "text": "INV-0103"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "C3",
+        "text": "Saltmarsh Logistics"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "D3",
+        "text": "New this quarter: the position was entered in the quarter, so it has no begin NAV."
+      },
+      {
+        "sheet": "Notes",
+        "cell": "A4",
+        "text": "3"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "B4",
+        "text": "INV-0104"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "C4",
+        "text": "Pinecrest Diagnostics"
+      },
+      {
+        "sheet": "Notes",
+        "cell": "D4",
+        "text": "Not calculable: no locked mark on or before the end of the quarter."
+      }
+    ]
+  },
+  "document": {
+    "file": "vehicle_quarterly_document.docx",
+    "blocks": [
+      {
+        "paragraph": "Quarterly report"
+      },
+      {
+        "table": [
+          [
+            "Client",
+            "Harbor Light Pension Plan"
+          ],
+          [
+            "Vehicle",
+            "Harbor Continuation Fund II"
+          ],
+          [
+            "Period",
+            "Q2 2025"
+          ],
+          [
+            "Period end",
+            "Jun 30, 2025"
+          ],
+          [
+            "As of",
+            "Aug 9, 2025"
+          ],
+          [
+            "Basis",
+            "Gross"
+          ],
+          [
+            "Status",
+            "Final"
+          ],
+          [
+            "Version",
+            "1"
+          ],
+          [
+            "Positions",
+            "2"
+          ]
+        ]
+      },
+      {
+        "paragraph": ""
+      },
+      {
+        "table": [
+          [
+            "Content hash (SHA-256)",
+            "5b1f0c6e9a4d27f3880e1c5a7d92b64f0e3a1c8d7b6f5e4d3c2b1a0f9e8d7c6b"
+          ],
+          [
+            "Approved on",
+            "Aug 12, 2025"
+          ]
+        ]
+      },
+      {
+        "paragraph": ""
+      },
+      {
+        "paragraph": "Highly Confidential: client data, prepared for the client named in this package."
+      },
+      {
+        "paragraph": "These figures are gross of fees and carry."
+      },
+      {
+        "paragraph": "Positions"
+      },
+      {
+        "table": [
+          [
+            "Investment number",
+            "Company",
+            "Sponsor",
+            "Begin NAV (USD)",
+            "Contributions (USD)",
+            "Distributions (USD)",
+            "Gain or loss (USD)",
+            "End NAV (USD)",
+            "Notes"
+          ],
+          [
+            "INV-0103",
+            "Saltmarsh Logistics",
+            "Tidewater Capital",
+            "-",
+            "5,000,000.00",
+            "0.00",
+            "150,000.00",
+            "5,150,000.00",
+            "1"
+          ],
+          [
+            "INV-0104",
+            "Pinecrest Diagnostics",
+            "Longshore Partners",
+            "2,750,000.00",
+            "0.00",
+            "0.00",
+            "-",
+            "-",
+            "2"
+          ]
+        ]
+      },
+      {
+        "paragraph": "Client share"
+      },
+      {
+        "table": [
+          [
+            "Investment number",
+            "Company",
+            "Ownership (share of vehicle)",
+            "Share of NAV (USD)"
+          ],
+          [
+            "INV-0103",
+            "Saltmarsh Logistics",
+            "10.00%",
+            "515,000.00"
+          ]
+        ]
+      },
+      {
+        "paragraph": "Notes"
+      },
+      {
+        "table": [
+          [
+            "Mark",
+            "Investment number",
+            "Company",
+            "Note"
+          ],
+          [
+            "1",
+            "INV-0103",
+            "Saltmarsh Logistics",
+            "New this quarter: the position was entered in the quarter, so it has no begin NAV."
+          ],
+          [
+            "2",
+            "INV-0104",
+            "Pinecrest Diagnostics",
+            "Not calculable: no locked mark on or before the end of the quarter."
+          ]
+        ]
+      }
+    ],
+    "figures": [
+      {
+        "decimal": "1",
+        "style": "integer"
+      },
+      {
+        "decimal": "2",
+        "style": "integer"
+      },
+      {
+        "decimal": "5000000.00",
+        "style": "money"
+      },
+      {
+        "decimal": "0",
+        "style": "money"
+      },
+      {
+        "decimal": "150000.00",
+        "style": "money"
+      },
+      {
+        "decimal": "5150000.00",
+        "style": "money"
+      },
+      {
+        "decimal": "2750000.00",
+        "style": "money"
+      },
+      {
+        "decimal": "0",
+        "style": "money"
+      },
+      {
+        "decimal": "0",
+        "style": "money"
+      },
+      {
+        "decimal": "0.1",
+        "style": "percent"
+      },
+      {
+        "decimal": "515000",
+        "style": "money"
+      }
+    ]
+  },
+  "deck": {
+    "file": "client_summary_deck.pptx",
+    "slides": [
+      [
+        {
+          "name": "slide.1.title",
+          "text": "Quarterly summary"
+        },
+        {
+          "name": "field.2.label",
+          "text": "Client"
+        },
+        {
+          "name": "field.2.value",
+          "text": "Harbor Light Pension Plan"
+        },
+        {
+          "name": "field.3.label",
+          "text": "Period"
+        },
+        {
+          "name": "field.3.value",
+          "text": "Q2 2025"
+        },
+        {
+          "name": "field.4.label",
+          "text": "Period end"
+        },
+        {
+          "name": "field.4.value",
+          "text": "Jun 30, 2025"
+        },
+        {
+          "name": "field.5.label",
+          "text": "As of"
+        },
+        {
+          "name": "field.5.value",
+          "text": "Aug 9, 2025"
+        },
+        {
+          "name": "field.6.label",
+          "text": "Basis"
+        },
+        {
+          "name": "field.6.value",
+          "text": "Gross"
+        },
+        {
+          "name": "field.7.label",
+          "text": "Status"
+        },
+        {
+          "name": "field.7.value",
+          "text": "Final"
+        },
+        {
+          "name": "field.8.label",
+          "text": "Version"
+        },
+        {
+          "name": "field.8.value",
+          "text": "1"
+        },
+        {
+          "name": "field.9.label",
+          "text": "Positions"
+        },
+        {
+          "name": "field.9.value",
+          "text": "4"
+        },
+        {
+          "name": "field.11.label",
+          "text": "Content hash (SHA-256)"
+        },
+        {
+          "name": "field.11.value",
+          "text": "5b1f0c6e9a4d27f3880e1c5a7d92b64f0e3a1c8d7b6f5e4d3c2b1a0f9e8d7c6b"
+        },
+        {
+          "name": "field.12.label",
+          "text": "Approved on"
+        },
+        {
+          "name": "field.12.value",
+          "text": "Aug 12, 2025"
+        },
+        {
+          "name": "note.14",
+          "text": "Highly Confidential: client data, prepared for the client named in this package."
+        },
+        {
+          "name": "note.15",
+          "text": "These figures are gross of fees and carry."
+        }
+      ],
+      [
+        {
+          "name": "slide.2.heading",
+          "text": "End NAV by position"
+        },
+        {
+          "name": "table.head.1",
+          "text": "Investment number"
+        },
+        {
+          "name": "table.head.2",
+          "text": "Company"
+        },
+        {
+          "name": "table.head.3",
+          "text": "Vehicle"
+        },
+        {
+          "name": "table.head.4",
+          "text": "End NAV (USD)"
+        },
+        {
+          "name": "table.head.bar",
+          "text": "Share of the largest"
+        },
+        {
+          "name": "row.1.1",
+          "text": "INV-0101"
+        },
+        {
+          "name": "row.1.2",
+          "text": "Cobalt Reef Holdings"
+        },
+        {
+          "name": "row.1.3",
+          "text": "Harbor Co-Invest Fund I"
+        },
+        {
+          "name": "row.1.4",
+          "text": "14,011,450.00"
+        },
+        {
+          "name": "row.2.1",
+          "text": "INV-0102"
+        },
+        {
+          "name": "row.2.2",
+          "text": "Juniper Vale Group"
+        },
+        {
+          "name": "row.2.3",
+          "text": "Harbor Co-Invest Fund I"
+        },
+        {
+          "name": "row.2.4",
+          "text": "8,174,999.50"
+        },
+        {
+          "name": "row.3.1",
+          "text": "INV-0103"
+        },
+        {
+          "name": "row.3.2",
+          "text": "Saltmarsh Logistics"
+        },
+        {
+          "name": "row.3.3",
+          "text": "Harbor Continuation Fund II"
+        },
+        {
+          "name": "row.3.4",
+          "text": "5,150,000.00"
+        },
+        {
+          "name": "row.4.1",
+          "text": "INV-0104"
+        },
+        {
+          "name": "row.4.2",
+          "text": "Pinecrest Diagnostics"
+        },
+        {
+          "name": "row.4.3",
+          "text": "Harbor Continuation Fund II"
+        },
+        {
+          "name": "row.4.4",
+          "text": "-"
+        }
+      ],
+      [
+        {
+          "name": "slide.3.heading",
+          "text": "Position status"
+        },
+        {
+          "name": "table.head.1",
+          "text": "Investment number"
+        },
+        {
+          "name": "table.head.2",
+          "text": "Company"
+        },
+        {
+          "name": "table.head.3",
+          "text": "Sponsor"
+        },
+        {
+          "name": "table.head.4",
+          "text": "Gain or loss (USD)"
+        },
+        {
+          "name": "table.head.5",
+          "text": "Mark"
+        },
+        {
+          "name": "table.head.6",
+          "text": "Mark date"
+        },
+        {
+          "name": "row.1.1",
+          "text": "INV-0101"
+        },
+        {
+          "name": "row.1.2",
+          "text": "Cobalt Reef Holdings"
+        },
+        {
+          "name": "row.1.3",
+          "text": "Tidewater Capital"
+        },
+        {
+          "name": "row.1.4",
+          "text": "1,310,499.75"
+        },
+        {
+          "name": "row.1.5",
+          "text": "Current mark"
+        },
+        {
+          "name": "row.1.6",
+          "text": "Jun 30, 2025"
+        },
+        {
+          "name": "row.2.1",
+          "text": "INV-0102"
+        },
+        {
+          "name": "row.2.2",
+          "text": "Juniper Vale Group"
+        },
+        {
+          "name": "row.2.3",
+          "text": "Longshore Partners"
+        },
+        {
+          "name": "row.2.4",
+          "text": "0.00"
+        },
+        {
+          "name": "row.2.5",
+          "text": "Carried forward"
+        },
+        {
+          "name": "row.2.6",
+          "text": "Mar 28, 2025"
+        },
+        {
+          "name": "row.3.1",
+          "text": "INV-0103"
+        },
+        {
+          "name": "row.3.2",
+          "text": "Saltmarsh Logistics"
+        },
+        {
+          "name": "row.3.3",
+          "text": "Tidewater Capital"
+        },
+        {
+          "name": "row.3.4",
+          "text": "150,000.00"
+        },
+        {
+          "name": "row.3.5",
+          "text": "Current mark"
+        },
+        {
+          "name": "row.3.6",
+          "text": "Jun 30, 2025"
+        },
+        {
+          "name": "row.4.1",
+          "text": "INV-0104"
+        },
+        {
+          "name": "row.4.2",
+          "text": "Pinecrest Diagnostics"
+        },
+        {
+          "name": "row.4.3",
+          "text": "Longshore Partners"
+        },
+        {
+          "name": "row.4.4",
+          "text": "-"
+        },
+        {
+          "name": "row.4.5",
+          "text": "No mark"
+        },
+        {
+          "name": "row.4.6",
+          "text": "-"
+        }
+      ]
+    ]
+  }
+}

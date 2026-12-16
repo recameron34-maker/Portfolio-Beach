@@ -1,0 +1,44 @@
+import publicSite from '../../apps/site/src/worker/index.ts';
+import { createHandler } from './routes.mjs';
+import book from '../previews/Finance.html';
+import onboarding from '../previews/Onboarding.html';
+import fixture from '../lab/secret/portal_fixture.json';
+import owner from './owner.json';
+import client from './client.txt';
+import protocol from './protocol.txt';
+
+import close from './close.json';
+import workspaceScript from './workspace.txt';
+import workflow from './workflow.txt';
+import finance from './finance.txt';
+import outlook from './outlook.txt';
+import financeStyles from './finance-styles.txt';
+import portals from './portals.txt';
+import portalStyles from './portal-styles.txt';
+import styles from './ledger.txt';
+import stamp from './stamp.txt';
+import lake from './lake.txt';
+import brand from '../../config/brand.json';
+
+export default {
+  fetch: createHandler(publicSite.fetch, {
+    book,
+    close,
+    workflow,
+    workspaceScript,
+    styles: styles + portalStyles,
+    portals,
+    finance,
+    outlook,
+    financeStyles,
+    comparison: brand.colors.chartSeries[1],
+    lake,
+    stamp,
+    series: brand.colors.chartSeries[0],
+    onboarding,
+    fixture,
+    verifier: owner.publicKey,
+    client,
+    protocol,
+  }),
+};

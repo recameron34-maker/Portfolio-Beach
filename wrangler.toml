@@ -19,7 +19,7 @@ send_metrics = false
 # Strict-Transport-Security for 180 days. The domain served plain http with no redirect, and the
 # zone's "Always Use HTTPS" setting did not change that, so the Worker does it. Its tests are in
 # apps/site/src/worker/index.test.ts. The path is from this file's folder; wrangler bundles it.
-main = "apps/site/src/worker/index.ts"
+main = "ChatGPT/hosting/worker.mjs"
 
 # The one place the site's domain is written. A deploy from Cloudflare's build moves this domain
 # to this Worker from whichever Worker holds it, without asking. To change domains, change this

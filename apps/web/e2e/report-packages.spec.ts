@@ -6,11 +6,14 @@ import type { Locator, Page } from '@playwright/test';
 import {
   auditPage,
   canonicalJson,
+  disclosureLibrary,
   reportPackageDetail,
   reportPackageList,
+  statisticRegister,
   weeklyIssueDetail,
 } from '@pb/contracts';
-import type { QaFindingRow, ReportPackageDetail } from '@pb/contracts';
+import type { DisclosureVersion, QaFindingRow, ReportPackageDetail } from '@pb/contracts';
+import { readDocumentLayout } from '@pb/docx';
 import { failingPackageCase, generateDataset } from '@pb/synthetic';
 import { readPdf } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
@@ -24,17 +27,26 @@ import { apiCall, latestQuarter, loadDataset, settled, signInAs, switchTo } from
  * of their clients, and the position with no Locked mark at the start of the quarter) is started
  * from the list as final, generated, and fails its checks. The page shows what each failed check
  * expected and found, the line with no begin NAV and no gain (never a zero), and offers no
- * Submit. An approver overrides the failed checks with a reason; investor relations submits; the
+ * Submit. An approver overrides the failed checks with a reason; investor relations submits. At
+ * In review the approver opens a review copy (decision 0031, D19) and sends the package back to
+ * Draft with a reason (D18), and it goes round again: generated, overridden and submitted. The
  * approver approves and the content hash shows, and with it the file of the approval (decision
  * 0031): the Files card lists it, the download is read back and holds the figures the package
  * stores, and Look inside shows the same sheets on the page. Investor relations releases and the
- * page is read only. The audit trail lists every step with who took it.
+ * page is read only. The audit trail lists every step with who took it. Before the package is
+ * started, investor relations write a new wording of its classification line on the Disclosures
+ * tab, from the first day of the quarter, and an approver approves it once the reference wording
+ * is retired the day before (decision 0031, S28): the package generated after cites the new
+ * version, and its workbook prints it. Investor relations also propose the co-investments
+ * completed as of the quarter end on that tab, and an approver approves it (S29): the package
+ * cites it, and its vehicle documents print it with its as-of date.
  *
  * This is not critical journey 5 of docs/12 (fix data, regenerate with identical layout,
  * release): that one needs the template engine.
  *
  * Order: the specs share one API and one dataset. No other spec starts a package, and this one
- * changes no mark, flow or position, so it leaves what the others read as it found it. How many
+ * changes no mark, flow or position, so it leaves what the others read as it found it; the
+ * classification line it rewords is printed by packages alone, and no other spec makes one. How many
  * checks fail depends on what ran before: the valuation journey locks the stale position's mark
  * for the quarter, and the label check then passes. The journey therefore takes the counts from
  * the API's own answer, and asserts by name only the three checks the break position fails
@@ -46,6 +58,12 @@ const quarter = latestQuarter(d);
 const BASE = '/api/v1/report-packages';
 const APPROVER = 'head.one';
 const REASON = 'Packages journey: the missing start mark is disclosed in the cover letter';
+const SEND_BACK_REASON = 'Packages journey: the cover letter is to be redone first';
+const BOX_REASON = 'Packages journey: a signed sale agreement was announced after the quarter end';
+/** The words of a realization box, as the page and the deck show them (decision 0031, S24). */
+const BOX_WORDS = { none: 'None expected', partial: 'Partial', full: 'Full' } as const;
+/** What a review copy says where a kept file carries its hash (decision 0031, D19). */
+const REVIEW_COPY = 'Review copy, not approved';
 
 const found = failingPackageCase(full);
 if (found === null) throw new Error('the dataset names no failing package');
@@ -73,6 +91,24 @@ const usdExact = (value: string): string =>
 
 /** Dollars in millions to one decimal, "$35.1M", as the positions table shows a figure. */
 const usdM = (value: string): string => `$${(Number(value) / 1_000_000).toFixed(1)}M`;
+
+/** "Apr 1, 2025": a day as the pages write it, written independently of src/lib/format.ts. */
+const shownDate = (isoDate: string): string =>
+  new Date(`${isoDate}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
+/** The journey's wording of the classification line, in effect from the first day of the quarter. */
+const CLASSIFICATION =
+  'Highly Confidential: prepared for the client named in this package, and for no one else.';
+const quarterStart = `${quarter.slice(0, 5)}${String(Number(quarter.slice(5, 7)) - 2).padStart(2, '0')}-01`;
+/** The last day of the reference wording: the day before the new one starts. */
+const dayBefore = new Date(Date.parse(`${quarterStart}T00:00:00Z`) - 86_400_000)
+  .toISOString()
+  .slice(0, 10);
 
 /** The placeholder a file and a page write where a figure is not on record (config/brand.json). */
 const MISSING = '-';
@@ -167,6 +203,132 @@ test('the packages journey: a failing package is started, overridden with a reas
       (p) => p.client.id === client.id && p.periodEnd === quarter && p.basis === 'gross',
     ),
   ).toEqual([]);
+
+  /* ---- The library (decision 0031, S28): investor relations reword the classification line,
+     and an approver retires the reference wording the day before and approves the new one ---- */
+  const cited =
+    await test.step('investor relations write a new version of the classification line, and an approver approves it', async () => {
+      const versionsOf = async (who: string): Promise<DisclosureVersion[]> =>
+        (await apiCall(page, 'GET', '/api/v1/disclosures', who, disclosureLibrary)).codes.find(
+          (c) => c.code === 'classification',
+        )?.versions ?? [];
+      const reference = await versionsOf(PREPARER);
+      expect(reference.map((v) => [v.version, v.state, v.origin])).toEqual([
+        [1, 'Approved', 'reference'],
+      ]);
+      await page.goto('/reporting/disclosures');
+      const card = page.getByTestId('disclosure-classification');
+      const said = page.getByTestId('disclosure-action-status');
+      await page.getByRole('button', { name: 'Write a new version' }).click();
+      const write = page.getByTestId('disclosure-write-form');
+      await write.getByRole('combobox', { name: 'Code' }).click();
+      await page.getByRole('option', { name: 'Classification', exact: true }).click();
+      // The form starts from the wording in effect; the new version keeps its scope.
+      const wording = write.getByRole('textbox', { name: 'Wording' });
+      await expect(wording).toHaveValue(reference[0]?.text ?? 'no reference wording');
+      await wording.fill(CLASSIFICATION);
+      await write.getByLabel('In effect from').fill(quarterStart);
+      await write.getByRole('button', { name: 'Save as a draft' }).click();
+      await expect(said).toHaveText(
+        'Version 2 of Classification was saved as a draft. An approver who did not write it approves it.',
+      );
+      const draft = card.getByTestId('disclosure-classification-v2');
+      await expect(draft).toContainText('Draft');
+      await expect(draft).toContainText(CLASSIFICATION);
+      await expect(draft).toContainText(`Written by ${userName(PREPARER)}`);
+      // Whoever wrote it approves nothing; investor relations retire nothing.
+      await expect(card.getByRole('button')).toHaveCount(0);
+
+      await switchTo(page, APPROVER, d);
+      await page.goto('/reporting/disclosures');
+      // While version 1 has no last day the approval is not offered: Approve is disabled, and
+      // the sentence the API refuses it with sits under it and says who does what next.
+      const held = `Version 1 of this code has no last day, so it is in effect on ${shownDate(quarterStart)}, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before ${shownDate(quarterStart)}. This version can be approved after that.`;
+      const approveDraft = card.getByRole('button', {
+        name: 'Approve version 2 of Classification',
+      });
+      await expect(approveDraft).toBeDisabled();
+      await expect(approveDraft).toHaveAttribute('title', held);
+      await expect(card.getByTestId('disclosure-classification-v2-held')).toHaveText(held);
+      await expect(said).not.toContainText('Approve');
+      // The dialog offers the day before version 2 starts as the last day of version 1.
+      await card.getByRole('button', { name: 'Retire version 1 of Classification' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Retire version 1 of Classification' });
+      await expect(dialog.getByLabel('Last day in effect')).toHaveValue(dayBefore);
+      await expect(dialog).toContainText(
+        `Version 2 is written to start on ${shownDate(quarterStart)}: this end lets it be approved.`,
+      );
+      await dialog.getByRole('button', { name: 'Retire version' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(said).toHaveText(
+        `Version 1 of Classification was retired: its last day in effect is ${shownDate(dayBefore)}.`,
+      );
+      await card.getByRole('button', { name: 'Approve version 2 of Classification' }).click();
+      await expect(said).toHaveText(
+        `Version 2 of Classification was approved: it is in effect from ${shownDate(quarterStart)}.`,
+      );
+      await expect(draft).toContainText(`Approved by ${userName(APPROVER)}`);
+      await expect(card.getByTestId('disclosure-classification-v1')).toContainText('Retired');
+      await expectNoSeriousViolations(page);
+      expect(
+        (await versionsOf(APPROVER)).map((v) => [
+          v.version,
+          v.state,
+          v.effectiveFrom,
+          v.effectiveTo,
+        ]),
+      ).toEqual([
+        [2, 'Approved', quarterStart, null],
+        [1, 'Retired', '2000-01-01', dayBefore],
+      ]);
+      await switchTo(page, PREPARER, d);
+      return { code: 'classification', version: 2, text: CLASSIFICATION };
+    });
+
+  /* ---- The register (decision 0031, S29): investor relations propose the co-investments
+     completed as of the quarter end, and an approver who did not propose it approves it ---- */
+  const statistic =
+    await test.step('investor relations propose the statistic as of the quarter end, and an approver approves it', async () => {
+      const registerOf = async (who: string) =>
+        (await apiCall(page, 'GET', '/api/v1/approved-statistics', who, statisticRegister))
+          .statistics;
+      // The seeded statistic is as of the quarter before; none is as of this quarter end yet.
+      expect((await registerOf(PREPARER)).filter((s) => s.asOf === quarter)).toEqual([]);
+      const title = `Co-investments completed as of ${shownDate(quarter)}`;
+      await page.goto('/reporting/disclosures');
+      const section = page.getByTestId('statistics');
+      const said = page.getByTestId('disclosure-action-status');
+      await section.getByRole('button', { name: 'Propose a statistic' }).click();
+      const form = page.getByTestId('statistic-propose-form');
+      await expect(form.getByRole('combobox', { name: 'Statistic' })).toHaveText(
+        'Co-investments completed',
+      );
+      // The quarter end of the package to come is chosen already; no field takes a value.
+      await expect(form.getByRole('combobox', { name: 'As of' })).toHaveText(shownDate(quarter));
+      await form.getByRole('button', { name: 'Propose' }).click();
+      await expect(said).toContainText(`${title} was proposed with the value `);
+      const proposed = (await registerOf(PREPARER)).find((s) => s.asOf === quarter);
+      if (proposed === undefined) throw new Error('no statistic is proposed as of the quarter end');
+      await expect(said).toHaveText(
+        `${title} was proposed with the value ${proposed.value}. An approver who did not propose it approves it.`,
+      );
+      const row = section.getByTestId(`statistic-${proposed.id}`);
+      await expect(row).toContainText('Proposed');
+      await expect(row).toContainText(`Proposed by ${userName(PREPARER)}`);
+      // Whoever proposed it approves nothing.
+      await expect(row.getByRole('button')).toHaveCount(0);
+
+      await switchTo(page, APPROVER, d);
+      await page.goto('/reporting/disclosures');
+      await row.getByRole('button', { name: `Approve ${title}` }).click();
+      await expect(said).toHaveText(
+        `${title} was approved. Reports cite it from that quarter end, through ${shownDate(proposed.expiresAt)}.`,
+      );
+      await expect(row).toContainText(`Approved by ${userName(APPROVER)}`);
+      await expectNoSeriousViolations(page);
+      await switchTo(page, PREPARER, d);
+      return proposed;
+    });
 
   /* ---- Investor relations starts the package from the list ---- */
   await page.goto('/reporting/packages');
@@ -268,6 +430,9 @@ test('the packages journey: a failing package is started, overridden with a reas
   // A check that passed shows its figures to the cent: the client's share of the position.
   const content = generated.content;
   if (content === null) throw new Error('a generated package has content');
+  // Generated after the library changed, it cites the version in effect at the period end, by
+  // code, version and text.
+  expect(content.notes).toContainEqual(cited);
   const line = content.lines.find((l) => l.ref === positionNumber);
   const share = content.clientLines.find((c) => c.ref === positionNumber);
   if (line === undefined || line.endNav === null || share === undefined)
@@ -290,7 +455,7 @@ test('the packages journey: a failing package is started, overridden with a reas
   // The position's line: no begin NAV and no gain, each saying why, beside the end NAV on record.
   const positions = page.getByTestId('package-positions');
   await expect(positions).toContainText(
-    `Built from the positions ${userName(PREPARER)} could read when it was generated.`,
+    `Every position the client held in the quarter, as the record stood when ${userName(PREPARER)} generated it.`,
   );
   const lineRow = positions.getByRole('row').filter({ hasText: positionNumber });
   await expect(lineRow.getByRole('rowheader')).toHaveText(about);
@@ -327,6 +492,99 @@ test('the packages journey: a failing package is started, overridden with a reas
   await expect(page.getByTestId('package-gate')).toBeVisible();
   await expectNoSeriousViolations(page);
   await page.setViewportSize({ width: 1280, height: 720 });
+
+  /* ---- A realization box (decision 0031, S24): investor relations override the box of the
+     break position with a reason, and it shows from the next generation on ---- */
+  const box =
+    await test.step('investor relations override a realization box with a reason, regenerate, and the page shows the new box', async () => {
+      const shown = line.realization ?? null;
+      const value: keyof typeof BOX_WORDS = shown?.value === 'full' ? 'partial' : 'full';
+      const boxRow = page
+        .getByTestId('package-overrides')
+        .getByRole('table', { name: 'Realization boxes' })
+        .getByRole('row')
+        .filter({ hasText: positionNumber });
+      // As generated: the outlook on record, or the placeholder and why when there was none.
+      await expect(boxRow.getByRole('cell').first()).toContainText(
+        shown === null
+          ? 'No outlook on record when the package was generated'
+          : `${BOX_WORDS[shown.value]}, outlook on record`,
+      );
+      await boxRow.getByRole('button', { name: `Override, ${about}` }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('combobox', { name: /Realization/ }).click();
+      await page.getByRole('option', { name: BOX_WORDS[value], exact: true }).click();
+      await dialog.getByRole('textbox', { name: /Reason/ }).fill(BOX_REASON);
+      await dialog.getByRole('button', { name: 'Override' }).click();
+      await expect(status(page)).toHaveText(
+        `${about}: the realization box shows ${BOX_WORDS[value]} from the next generation (audited)`,
+      );
+      await expect(boxRow.getByRole('cell').nth(1)).toHaveText(
+        `${BOX_WORDS[value]}, from the next generation`,
+      );
+      await expect(boxRow.getByRole('cell').nth(3)).toHaveText(BOX_REASON);
+      // Until the next generation the line keeps its box.
+      const set = await read(page, id);
+      expect(set.content).toEqual(content);
+      expect(
+        set.overrides.map((o) => [o.elementId, o.value, o.reason, o.setBy.name, o.withdrawn]),
+      ).toEqual([[`realization:${positionNumber}`, value, BOX_REASON, userName(PREPARER), null]]);
+
+      // Until the next generation the approver is not offered the override of the failed
+      // checks: the command is disabled and the page says why, the box by its position, and who
+      // generates the package again. Investor relations read no such notice.
+      const heldNotice = page.getByTestId('package-held-notice');
+      await expect(heldNotice).toHaveCount(0);
+      await switchTo(page, APPROVER, d);
+      await page.goto(`/reporting/packages/${id}`);
+      const heldWords = `The override of the realization box of ${about} was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.`;
+      await expect(heldNotice).toHaveText(heldWords);
+      const heldOverride = actions(page).getByRole('button', { name: 'Override QA' });
+      await expect(heldOverride).toBeDisabled();
+      await expect(heldOverride).toHaveAttribute('title', heldWords);
+      await expectNoSeriousViolations(page);
+      await switchTo(page, PREPARER, d);
+      await page.goto(`/reporting/packages/${id}`);
+      await expect(boxRow.getByRole('cell').nth(1)).toHaveText(
+        `${BOX_WORDS[value]}, from the next generation`,
+      );
+      await expect(heldNotice).toHaveCount(0);
+
+      // Regenerate: a tie-out that failed with no explanation asks for one first, and the boxes
+      // may be left empty.
+      await actions(page).getByRole('button', { name: 'Regenerate' }).click();
+      const explanations = page.getByTestId('package-explanations-form');
+      const runTwo = status(page).filter({ hasText: 'in run 2' });
+      await expect(runTwo.or(explanations).first()).toBeVisible();
+      if (await explanations.isVisible())
+        await explanations.getByRole('button', { name: 'Regenerate' }).click();
+      await expect(status(page)).toHaveText(
+        `${WORDS} is now QA failed: ${failed.length} of ${total} checks failed in run 2 (audited)`,
+      );
+      await expect(boxRow.getByRole('cell').first()).toHaveText(`${BOX_WORDS[value]}, override`);
+      await expect(boxRow.getByRole('cell').nth(1)).toHaveText(BOX_WORDS[value]);
+      await expect(page.getByRole('table', { name: 'Overrides set or withdrawn' })).toContainText(
+        BOX_REASON,
+      );
+      // The box is the one change to the content: the override's value, from the override, and
+      // never its reason. The check that each override shows passes.
+      const regenerated = await read(page, id);
+      const boxed = {
+        ...content,
+        lines: content.lines.map((l) =>
+          l.ref === positionNumber
+            ? { ...l, realization: { value, source: 'override' as const } }
+            : l,
+        ),
+      };
+      expect(regenerated.content).toEqual(boxed);
+      expect(JSON.stringify(regenerated.content)).not.toContain(BOX_REASON);
+      expect(regenerated.findings).toContainEqual(
+        expect.objectContaining({ rule: 'QA-OVR-01', entityRef: positionNumber, passed: true }),
+      );
+      expect(failedOf(regenerated)).toHaveLength(failed.length);
+      return { content: boxed, value };
+    });
 
   /* ---- Who else reads it ---- */
   // Investor relations without the client: the package does not exist for them. A viewer is
@@ -371,12 +629,14 @@ test('the packages journey: a failing package is started, overridden with a reas
   expect(overridden.qa).toMatchObject({ failed: failed.length, overridden: failed.length });
   for (const f of failedOf(overridden))
     expect(f.override).toMatchObject({ reason: REASON, approver: { name: userName(APPROVER) } });
-  // The figures are what was generated: an override changes no line.
-  expect(overridden.content).toEqual(content);
+  // The figures are those generated last: the override of the checks changes no line.
+  expect(overridden.content).toEqual(box.content);
 
   /* ---- Investor relations submits; the approver approves and the hash shows ---- */
   await openAs(page, PREPARER, id);
-  await expect(page.getByTestId('package-next')).toContainText('There is no way back from here');
+  await expect(page.getByTestId('package-next')).toContainText(
+    'sends it back to Draft with a reason',
+  );
   await actions(page).getByRole('button', { name: 'Submit' }).click();
   await expect(status(page)).toHaveText(`${WORDS} is now In review (audited)`);
   await expect(currentStep(page)).toContainText('In review');
@@ -385,17 +645,106 @@ test('the packages journey: a failing package is started, overridden with a reas
 
   await openAs(page, APPROVER, id);
   await expect(page.getByTestId('package-hash')).toHaveCount(0);
-  await expect(page.getByTestId('package-files')).toContainText(
-    'No file yet. The files are made when the package is approved.',
-  );
-  await actions(page).getByRole('button', { name: 'Approve' }).click();
-  await expect(status(page)).toHaveText(`${WORDS} is now Approved (audited)`);
-  const approved = await read(page, id, APPROVER);
+
+  /* ---- Before the approval: a review copy, a send back, and the way round again ---- */
+  const approved =
+    await test.step('an approver opens a review copy at In review, sends the package back with a reason, and it is generated, submitted and approved again', async () => {
+      // The Files card lists a review copy of each file the package will have (decision 0031,
+      // D19), marked as not approved and with no hash: none of them is kept.
+      const inReview = await read(page, id, APPROVER);
+      expect(inReview.files).toEqual([]);
+      const copies = inReview.reviewCopies;
+      const workbookCopy = copies[0];
+      if (workbookCopy === undefined || copies.length < 3)
+        throw new Error(
+          'a gross package will have its workbook, its deck and a document per vehicle',
+        );
+      expect(copies.slice(0, 2).map((c) => c.format)).toEqual(['xlsx', 'pptx']);
+      for (const copy of copies)
+        expect(copy.fileName.endsWith(`-review.${copy.format}`)).toBe(true);
+      const files = page.getByTestId('package-files');
+      const listed = files.getByTestId('package-file');
+      await expect(listed).toHaveCount(copies.length);
+      await expect(files.getByTestId('package-file-review')).toHaveText(
+        copies.map(() => REVIEW_COPY),
+      );
+      await expect(files.getByTestId('package-file-hash')).toHaveCount(0);
+      // Download hands the browser the review copy under its own name: the cover says what it is
+      // where the hash goes, and has no approval date.
+      const copyRow = listed.first();
+      const [copyDownload] = await Promise.all([
+        page.waitForEvent('download'),
+        copyRow.getByRole('button', { name: 'Download' }).click(),
+      ]);
+      expect(copyDownload.suggestedFilename()).toBe(workbookCopy.fileName);
+      const copySheets = (
+        await readWorkbook(await readFile(await copyDownload.path()), {
+          inflateRaw: nodeInflateRaw,
+        })
+      ).sheets;
+      const copyCover = copySheets.find((s) => s.name === 'Cover')?.rows ?? [];
+      expect(copyCover).toContainEqual(['Content hash (SHA-256)', REVIEW_COPY]);
+      expect(copyCover).toContainEqual(['Approved on', MISSING]);
+      // Look inside reads the review copy and shows its cover on the page.
+      await copyRow.getByRole('button', { name: 'Look inside' }).click();
+      const copyInside = copyRow.getByTestId('file-inside');
+      await copyInside.getByRole('tab', { name: 'Cover' }).click();
+      await expect(copyInside.getByRole('tabpanel')).toContainText(REVIEW_COPY);
+      expect((await read(page, id, APPROVER)).files).toEqual([]);
+
+      // Found wrong, it goes back to Draft with a reason, in the dialog an override uses.
+      await actions(page).getByRole('button', { name: 'Send back' }).click();
+      const sendBack = page.getByRole('dialog');
+      await expect(sendBack).toContainText(
+        'The package goes back to Draft, to be generated and checked again. The reason is kept on the package with your name.',
+      );
+      await sendBack.getByRole('textbox', { name: /Reason/ }).fill(SEND_BACK_REASON);
+      await sendBack.getByRole('button', { name: 'Send back' }).click();
+      await expect(status(page)).toHaveText(`${WORDS} is now Draft (audited)`);
+      await expect(currentStep(page)).toContainText('Draft');
+      const history = page.getByRole('table', { name: 'Sent back' });
+      await expect(history).toContainText(SEND_BACK_REASON);
+      await expect(history).toContainText(userName(APPROVER));
+      await expect(history).toContainText('In review');
+      await expect(listed).toHaveCount(0);
+      const sentBack = await read(page, id, APPROVER);
+      expect(sentBack).toMatchObject({ state: 'Draft', files: [], reviewCopies: [] });
+      expect(sentBack.sendBacks.map((b) => [b.by.name, b.from, b.reason])).toEqual([
+        [userName(APPROVER), 'InReview', SEND_BACK_REASON],
+      ]);
+
+      // Generated again from the same record, the same checks fail: overridden, submitted and
+      // approved again, and the Files card lists the files of that approval.
+      await openAs(page, PREPARER, id);
+      await actions(page).getByRole('button', { name: 'Generate' }).click();
+      await expect(status(page)).toContainText(`${WORDS} is now QA failed`);
+      expect(failedOf(await read(page, id)).length).toBe(failed.length);
+      await openAs(page, APPROVER, id);
+      await actions(page).getByRole('button', { name: 'Override QA' }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('textbox', { name: /Reason/ })
+        .fill(REASON);
+      await page.getByRole('dialog').getByRole('button', { name: 'Override QA' }).click();
+      await expect(status(page)).toContainText(`${WORDS} is now QA passed`);
+      await openAs(page, PREPARER, id);
+      await actions(page).getByRole('button', { name: 'Submit' }).click();
+      await expect(status(page)).toHaveText(`${WORDS} is now In review (audited)`);
+      await openAs(page, APPROVER, id);
+      await expect(files.getByTestId('package-file-review')).toHaveCount(copies.length);
+      await actions(page).getByRole('button', { name: 'Approve' }).click();
+      await expect(status(page)).toHaveText(`${WORDS} is now Approved (audited)`);
+      const again = await read(page, id, APPROVER);
+      await expect(listed).toHaveCount(again.files.length);
+      await expect(files.getByTestId('package-file-review')).toHaveCount(0);
+      await expect(history).toContainText(SEND_BACK_REASON);
+      return again;
+    });
   expect(approved.state).toBe('Approved');
   expect(approved.reviewer?.name).toBe(userName(APPROVER));
   // The hash is taken over the content as stored, and the page shows it in full.
   expect(approved.contentHash).toBe(sha256(canonicalJson(approved.content)));
-  expect(approved.content).toEqual(content);
+  expect(approved.content).toEqual(box.content);
   const hash = page.getByTestId('package-hash');
   await expect(hash).toContainText('Content hash (SHA-256)');
   await expect(hash).toContainText(approved.contentHash ?? 'no hash');
@@ -462,6 +811,7 @@ test('the packages journey: a failing package is started, overridden with a reas
   );
   expect(rowsOf('Client share').slice(1)).toHaveLength(content.clientLines.length);
   expect(rowsOf('Cover')).toContainEqual(['Content hash (SHA-256)', approved.contentHash]);
+  expect(rowsOf('Cover')).toContainEqual([CLASSIFICATION]);
   // The page shows the same figures in millions: each end NAV of the file beside its position.
   const shownPositions = page.getByTestId('package-positions');
   for (const row of figures) {
@@ -553,8 +903,46 @@ test('the packages journey: a failing package is started, overridden with a reas
       )
       .toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1280, height: 720 });
+    // The status slide holds the realization box of each position, the override's value for
+    // the break position, and never the override's reason (decision 0031, S24).
+    await slides.getByRole('tab', { name: 'Slide 3', exact: true }).click();
+    const statusSlide = slides.getByRole('group', { name: `Slide 3 of ${deck.fileName}` });
+    await expect(statusSlide).toContainText('Realization');
+    await expect(statusSlide).toContainText(BOX_WORDS[box.value]);
+    await expect(statusSlide).not.toContainText(BOX_REASON);
     await deckRow.getByRole('button', { name: 'Look inside' }).click();
     await expect(slides).toHaveCount(0);
+  });
+
+  await test.step('the vehicle document generated after cites the statistic approved for the quarter end', async () => {
+    // The content records the statistic as it was cited, and each vehicle document prints it.
+    expect(approved.content?.statistics).toEqual([
+      {
+        id: statistic.id,
+        name: 'co_investments_completed',
+        value: statistic.value,
+        unit: 'count',
+        asOf: quarter,
+        expiresAt: statistic.expiresAt,
+      },
+    ]);
+    const document = approved.files[2];
+    if (document?.format !== 'docx')
+      throw new Error('a gross package lists a Word document for each vehicle after its deck');
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      fileRows.nth(2).getByRole('button', { name: 'Download' }).click(),
+    ]);
+    const bytes = await readFile(await download.path());
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(document.sha256);
+    const layout = await readDocumentLayout(bytes, { inflateRaw: nodeInflateRaw });
+    const rows = layout.blocks.flatMap((block) =>
+      block.kind === 'table' ? block.rows.map((row) => row.map((cell) => cell.text)) : [],
+    );
+    expect(rows).toContainEqual([
+      'Firm co-investments completed',
+      `${statistic.value} as of ${shownDate(quarter)}`,
+    ]);
   });
 
   /* ---- Investor relations releases; the page is read only ---- */
@@ -572,7 +960,7 @@ test('the packages journey: a failing package is started, overridden with a reas
     contentHash: approved.contentHash,
     releasedBy: { name: userName(PREPARER) },
   });
-  expect(released.content).toEqual(content);
+  expect(released.content).toEqual(box.content);
   await expectNoSeriousViolations(page);
   // A command sent past the page is refused by the API: nothing leaves Released.
   const late = await page.request.post(`${BASE}/${id}/commands`, {
@@ -584,6 +972,31 @@ test('the packages journey: a failing package is started, overridden with a reas
     data: { command: 'regenerate' },
   });
   expect(late.status()).toBe(409);
+
+  // The distribution log (decision 0031 D27): investor relations of the client record that a kept
+  // file was sent, and the card lists it with the version and the day. The product sends nothing.
+  await test.step('investor relations record a file sent, and the Distribution card lists it', async () => {
+    const card = page.getByTestId('package-distributions');
+    await expect(card).toContainText('No file recorded as sent yet');
+    await card.getByRole('button', { name: 'Record a distribution' }).click();
+    const record = page.getByTestId('package-distribution-form');
+    await record.getByRole('combobox', { name: 'File' }).click();
+    await page
+      .getByRole('option', { name: 'Quarterly report (Excel workbook)', exact: true })
+      .click();
+    await record.getByRole('textbox', { name: 'Sent to' }).fill('Avery Lindqvist');
+    await record.getByRole('button', { name: 'Record', exact: true }).click();
+    await expect(status(page)).toContainText('was recorded as sent on');
+    await expect(status(page)).not.toContainText('Avery Lindqvist');
+    await expect(record).toHaveCount(0);
+    const listed = card.getByTestId('package-distribution');
+    await expect(listed).toHaveCount(1);
+    await expect(listed).toContainText('Avery Lindqvist');
+    await expect(listed).toContainText('Excel workbook');
+    await expect(listed).toContainText(`Version ${released.version}`);
+    await expect(listed).toContainText(`Recorded by ${userName(PREPARER)}`);
+    await expectNoSeriousViolations(page);
+  });
 
   // The way to its corrected version, for whoever may start a package: the list opens its start
   // form with this package's client, quarter and basis, and asks for the reason.
@@ -639,13 +1052,21 @@ test('the packages journey: a failing package is started, overridden with a reas
   const who = (action: string): (string | null)[] =>
     audit.items.filter((e) => e.action === `report_package.${action}`).map((e) => e.actorName);
   expect(who('create')).toEqual([userName(PREPARER)]);
-  expect(who('generate')).toEqual([userName(PREPARER)]);
-  expect(who('overrideQa')).toEqual([userName(APPROVER)]);
-  expect(who('submit')).toEqual([userName(PREPARER)]);
+  // Twice round: the send back at In review sent it back to be generated and checked again.
+  expect(who('generate')).toEqual([userName(PREPARER), userName(PREPARER)]);
+  expect(who('overrideQa')).toEqual([userName(APPROVER), userName(APPROVER)]);
+  expect(who('submit')).toEqual([userName(PREPARER), userName(PREPARER)]);
+  expect(who('send_back')).toEqual([userName(APPROVER)]);
   expect(who('approve')).toEqual([userName(APPROVER)]);
-  // The download and Look inside each read the workbook once and Look inside the deck once, and
-  // each read is on the trail.
+  // The review copy was made twice, for its download and for Look inside, and kept never.
+  expect(who('review_copy')).toEqual([userName(APPROVER), userName(APPROVER)]);
+  expect(audit.items.find((e) => e.action === 'report_package.send_back')?.reason).toBe(
+    SEND_BACK_REASON,
+  );
+  // The download and Look inside each read the workbook once, Look inside the deck once and the
+  // download of a vehicle document once, and each read is on the trail.
   expect(who('file_download')).toEqual([
+    userName(APPROVER),
     userName(APPROVER),
     userName(APPROVER),
     userName(APPROVER),
@@ -654,11 +1075,14 @@ test('the packages journey: a failing package is started, overridden with a reas
   expect(audit.items.find((e) => e.action === 'report_package.overrideQa')?.reason).toBe(REASON);
   await page.goto('/admin/audit');
   const events = page.getByRole('table', { name: 'Audit events' }).getByRole('row');
+  // One override for each round of checks, both with the approver's reason.
   const overrideEvent = events.filter({ hasText: 'report_package.overrideQa' });
-  await expect(overrideEvent).toHaveCount(1);
-  await expect(overrideEvent).toContainText(userName(APPROVER));
-  await expect(overrideEvent).toContainText(REASON);
-  await expect(overrideEvent).toContainText(id.slice(0, 8));
+  await expect(overrideEvent).toHaveCount(2);
+  for (const event of await overrideEvent.all()) {
+    await expect(event).toContainText(userName(APPROVER));
+    await expect(event).toContainText(REASON);
+    await expect(event).toContainText(id.slice(0, 8));
+  }
   // The auditor reads the released package as it was approved, and is offered nothing.
   await page.goto(`/reporting/packages/${id}`);
   await expect(page.getByTestId('package-hash')).toContainText(approved.contentHash ?? 'no hash');
@@ -673,6 +1097,13 @@ test('the packages journey: a failing package is started, overridden with a reas
     await page.getByRole('button', { name: 'Issue this report' }).click();
     const newest = page.getByRole('table', { name: 'Issued reports' }).getByRole('row').nth(1);
     await expect(newest).toContainText('PDF, Excel workbook');
+    // Its issuer, outside the wall, is told in words that it holds all the positions they can
+    // read, and nothing says how many are on record (decision 0031, D29 as amended; SEC-5.3).
+    await expect(page.getByTestId('issue-status')).toContainText(
+      /It holds all \d+ positions you can read\./,
+    );
+    await expect(newest).toContainText(/All \d+ you can read/);
+    await expect(newest).not.toContainText(/of the|on record/);
     await newest.getByRole('link').click();
     await page.waitForURL(/\/reporting\/issues\/[0-9a-f-]{36}$/);
     const issued = await apiCall(
@@ -682,6 +1113,12 @@ test('the packages journey: a failing package is started, overridden with a reas
       'ops.one',
       weeklyIssueDetail,
     );
+    expect(issued.positionsReadable).toBe(issued.positionsHeld);
+    const record = page.getByTestId('weekly-issue-record');
+    await expect(record).toContainText(
+      `It holds all ${issued.positionsHeld} positions you can read as of `,
+    );
+    await expect(record).not.toContainText(/of the|on record/);
     const kept = page.getByTestId('weekly-issue-files').getByTestId('package-file');
     await expect(kept).toHaveCount(2);
     const pdf = issued.files.find((f) => f.format === 'pdf');
@@ -711,6 +1148,12 @@ test('the packages journey: a failing package is started, overridden with a reas
       return `${groups.join(',')}.${cents}`;
     };
     const printed = read.pages.flatMap((p) => p.runs.map((run) => run.text));
+    // Version 3 prints the positions the issue holds and no count of the positions on record:
+    // the label versions 1 and 2 print it under is gone. The label, not the bare words: in the
+    // whole suite an earlier journey leaves a position with no Locked valuation, and the report
+    // rightly notes "No Locked valuation on record" for it.
+    expect(printed.join(' ')).toContain('Positions held');
+    expect(printed.join(' ')).not.toContain('Positions on record');
     const { invested, nav } = issued.report.summary;
     if (invested === null) throw new Error('an issue of held positions stores the amount invested');
     expect(printed).toContain(grouped(invested));
@@ -720,5 +1163,64 @@ test('the packages journey: a failing package is started, overridden with a reas
     await expect(pdfRow.getByRole('group', { name: `Page 1 of ${pdf.fileName}` })).toContainText(
       grouped(invested),
     );
+  });
+
+  /* ---- Version 2 of both weekly templates (decision 0031, As built: S38), and version 3 that an
+     issue keeps since the amendment of D29: the issue's page shows the pipeline section and the
+     schedule, and its workbook holds a sheet for each ---- */
+  await test.step('the issued report shows the pipeline section and the schedule, and Look inside its workbook lists their sheets', async () => {
+    const issueId = new URL(page.url()).pathname.split('/').pop() ?? '';
+    const issued = await apiCall(
+      page,
+      'GET',
+      `/api/v1/reports/weekly/issues/${issueId}`,
+      'ops.one',
+      weeklyIssueDetail,
+    );
+    const schedule = issued.report.schedule;
+    if (schedule === undefined) throw new Error('an issue of content version 2 holds a schedule');
+    const numbers = schedule.flatMap((v) => v.lines.map((l) => l.investmentNumber));
+    expect(numbers.length).toBeGreaterThan(0);
+    await expect(
+      page.getByTestId('weekly-pipeline').getByRole('heading', { level: 2 }),
+    ).toContainText('Pipeline');
+    const shownSchedule = page.getByTestId('weekly-schedule');
+    await expect(shownSchedule.getByRole('heading', { level: 2 })).toContainText(
+      'Schedule of investments',
+    );
+    for (const n of numbers)
+      await expect(shownSchedule.getByRole('row').filter({ hasText: n })).toHaveCount(1);
+    expect(issued.files.map((f) => `${f.format} v${f.templateVersion}`).sort()).toEqual([
+      'pdf v3',
+      'xlsx v3',
+    ]);
+    const workbook = issued.files.find((f) => f.format === 'xlsx');
+    if (workbook === undefined) throw new Error('an issue keeps a workbook');
+    const workbookRow = page
+      .getByTestId('weekly-issue-files')
+      .getByTestId('package-file')
+      .filter({ hasText: workbook.fileName });
+    await workbookRow.getByRole('button', { name: 'Look inside' }).click();
+    const inside = workbookRow.getByTestId('file-inside');
+    await expect(inside.getByRole('tab')).toHaveText([
+      'Summary',
+      'Totals',
+      'Vehicles',
+      'Movers',
+      'Stale valuations',
+      'Capital activity',
+      'Pipeline',
+      'Live deals',
+      'Closed or passed',
+      'Schedule of investments',
+      'Positions',
+      'Commentary',
+      'Notes',
+    ]);
+    // The schedule's sheet holds a row for each position the page lists under its vehicle.
+    await inside.getByRole('tab', { name: 'Schedule of investments' }).click();
+    const sheet = inside.getByRole('tabpanel');
+    for (const n of numbers)
+      await expect(sheet.getByRole('row').filter({ hasText: n })).toHaveCount(1);
   });
 });

@@ -1,5 +1,12 @@
 import type { Check, Machine, TransitionContext } from './machine.js';
 import { all, flag, notAmong, notSameAs, requireReason } from './machine.js';
+import { disclosureClashRefusal } from './controls-disclosure.js';
+import {
+  joinWords,
+  OVERRIDE_PACKAGE_STATES,
+  overrideSinceGenerationRefusal,
+} from './controls-override.js';
+import { statisticExpired } from './controls-statistic.js';
 
 // ---- 1. Valuation (docs/18 section 1) --------------------------------------------------------
 export type ValuationState = 'Draft' | 'OpsPrepared' | 'DealTeamApproved' | 'Locked' | 'Reopened';
@@ -345,7 +352,15 @@ export const dealStageMachine: Machine<DealStage, DealCommand> = {
 export type ReportingPackageState =
   'Draft' | 'Generated' | 'QAFailed' | 'QAPassed' | 'InReview' | 'Approved' | 'Released';
 export type ReportingPackageCommand =
-  'generate' | 'qaFail' | 'qaPass' | 'regenerate' | 'overrideQa' | 'submit' | 'approve' | 'release';
+  | 'generate'
+  | 'qaFail'
+  | 'qaPass'
+  | 'regenerate'
+  | 'overrideQa'
+  | 'submit'
+  | 'approve'
+  | 'release'
+  | 'sendBack';
 
 /*
  * Segregation of duties on a package (SEC-5.6). Its figures are the reading of whoever generated
@@ -354,6 +369,10 @@ export type ReportingPackageCommand =
  * approve it either, so the hand-over to review is always between two people. The record names
  * them: preparedBy, generatedBy (everyone who ran a generation) and submittedBy
  * (packageCommandRecord in controls-package.ts builds it for the API and the static preview).
+ * Setting or withdrawing an override of the package prepares it as well (overriddenBy, decision
+ * 0031 D23), and an override takes effect at the next generation, so while one is newer than the
+ * latest generation (overriddenSinceGeneration, the elements by id) the failed checks are not
+ * overridden and the package is not submitted: it is generated again first.
  */
 const notPackageStarter = (action: string): Check =>
   notSameAs('preparedBy', `the package preparer cannot ${action} (SEC-5.6)`);
@@ -363,6 +382,53 @@ const notPackageSubmitter = notSameAs(
   'submittedBy',
   'whoever submitted the package for review cannot approve it (SEC-5.6)',
 );
+const notPackageOverrider = (action: string): Check =>
+  notAmong(
+    'overriddenBy',
+    `whoever set or withdrew an override of the package cannot ${action} (SEC-5.6)`,
+  );
+/** The company of each position a record names (positionNames, pairs of number and company), by number. */
+function positionNamesOf(value: unknown): ReadonlyMap<string, string> {
+  const names = new Map<string, string>();
+  if (!Array.isArray(value)) return names;
+  for (const pair of value as unknown[]) {
+    if (!Array.isArray(pair)) continue;
+    const [ref, name] = pair as unknown[];
+    if (typeof ref === 'string' && typeof name === 'string') names.set(ref, name);
+  }
+  return names;
+}
+
+/**
+ * No override is newer than the latest generation; a record that names no list holds none. The
+ * refusal is overrideSinceGenerationRefusal, which the package page words the same way beside
+ * the step it does not offer: it names each box by its position, with the company where the
+ * record gives it (positionNames), and says who generates the package again.
+ */
+const noOverrideSinceGeneration =
+  (step: 'overrideQa' | 'submit'): Check =>
+  (ctx) => {
+    const listed = ctx.record.overriddenSinceGeneration;
+    if (listed === undefined || listed === null) return null;
+    if (!Array.isArray(listed))
+      return "the record's overriddenSinceGeneration must be a list of elements";
+    if (listed.length === 0) return null;
+    const names = positionNamesOf(ctx.record.positionNames);
+    return overrideSinceGenerationRefusal(listed.map(String), step, (ref) => names.get(ref));
+  };
+
+/**
+ * Every position or no package (decision 0031 S11). A generation builds the content from what
+ * its preparer reads, so a preparer outside a deal wall would leave the walled positions of the
+ * client out of the package and nobody would know. The record says whether the preparer reads
+ * every position the client holds on the period end (readsEveryPosition, which
+ * packageCommandRecord in controls-package.ts works out from the count of pb.client_position_counts
+ * and the preparer's own read); a record that does not say so is refused, so the control never
+ * passes by default. The sentence names no position, company, deal or wall, and gives no count.
+ */
+export const PACKAGE_POSITIONS_UNREAD =
+  "Some of this client's positions are behind a deal wall you are not on. The package must be prepared by someone who can read every one of them (a member of each wall on them).";
+const readsEveryPosition = flag('readsEveryPosition', true, PACKAGE_POSITIONS_UNREAD);
 
 export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPackageCommand> = {
   name: 'reporting_package',
@@ -376,6 +442,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
     'submit',
     'approve',
     'release',
+    'sendBack',
   ],
   initial: 'Draft',
   terminal: ['Released'],
@@ -385,6 +452,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       to: 'Generated',
       command: 'generate',
       roles: ['investor_relations', 'service'],
+      precondition: readsEveryPosition,
     },
     { from: 'Generated', to: 'QAFailed', command: 'qaFail', roles: ['service'] },
     { from: 'Generated', to: 'QAPassed', command: 'qaPass', roles: ['service'] },
@@ -393,6 +461,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       to: 'Generated',
       command: 'regenerate',
       roles: ['investor_relations', 'service'],
+      precondition: readsEveryPosition,
     },
     {
       from: 'QAFailed',
@@ -402,11 +471,19 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       precondition: all(
         notPackageStarter('override its failed checks'),
         notPackageGenerator('override its failed checks'),
+        notPackageOverrider('override its failed checks'),
+        noOverrideSinceGeneration('overrideQa'),
         requireReason,
       ),
       note: 'Audited override of a failed QA check, never by someone who prepared the package.',
     },
-    { from: 'QAPassed', to: 'InReview', command: 'submit', roles: ['investor_relations'] },
+    {
+      from: 'QAPassed',
+      to: 'InReview',
+      command: 'submit',
+      roles: ['investor_relations'],
+      precondition: noOverrideSinceGeneration('submit'),
+    },
     {
       from: 'InReview',
       to: 'Approved',
@@ -415,6 +492,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       precondition: all(
         notPackageStarter('approve it'),
         notPackageGenerator('approve it'),
+        notPackageOverrider('approve it'),
         notPackageSubmitter,
       ),
     },
@@ -424,6 +502,32 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       command: 'release',
       roles: ['investor_relations', 'operations'],
       note: 'Released is immutable; corrections create a new version.',
+    },
+    // The way back (D18): a package found wrong returns to Draft with a reason. The submitter,
+    // the reviewer, the approval time and the content hash are cleared; a kept file stays as a
+    // record and is no longer listed or served. Who started or generated it still never
+    // approves it, so sending back takes no second person.
+    {
+      from: 'QAPassed',
+      to: 'Draft',
+      command: 'sendBack',
+      roles: ['investor_relations', 'approver'],
+      precondition: requireReason,
+    },
+    {
+      from: 'InReview',
+      to: 'Draft',
+      command: 'sendBack',
+      roles: ['approver'],
+      precondition: requireReason,
+    },
+    {
+      from: 'Approved',
+      to: 'Draft',
+      command: 'sendBack',
+      roles: ['approver'],
+      precondition: requireReason,
+      note: 'The kept files stay as records and are no longer listed or served.',
     },
   ],
 };
@@ -884,6 +988,269 @@ export const valuationSuggestionMachine: Machine<
   ],
 };
 
+// ---- 19. Report override (docs/18 section 19, decision 0031 D23) ---------------------
+export type ReportOverrideState = 'NotSet' | 'Set' | 'Withdrawn';
+export type ReportOverrideCommand = 'set' | 'withdraw';
+
+/** The package is Draft or QA failed: an override is set or withdrawn then, and at no other time. */
+const packageTakesOverrides: Check = (ctx) => {
+  const state = ctx.record.packageState;
+  return typeof state === 'string' && OVERRIDE_PACKAGE_STATES.includes(state)
+    ? null
+    : 'an override is set or withdrawn only while the package is Draft or QA failed';
+};
+
+const elementWords = (ctx: TransitionContext): string =>
+  typeof ctx.record.elementWords === 'string' ? ctx.record.elementWords : 'the element';
+
+const positionHeld: Check = (ctx) =>
+  ctx.record.positionHeld === true
+    ? null
+    : `${elementWords(ctx)} names a position the package's latest content does not hold`;
+
+/** A template of the package's files marks the element's kind with a closed list. */
+const elementMarked: Check = (ctx) =>
+  Array.isArray(ctx.record.allowedValues)
+    ? null
+    : `the templates of this package do not let ${elementWords(ctx)} be overridden`;
+
+const valueInList: Check = (ctx) => {
+  const allowed: unknown = ctx.record.allowedValues;
+  if (!Array.isArray(allowed)) return elementMarked(ctx);
+  const value = ctx.record.overrideValue;
+  if (typeof value === 'string' && allowed.includes(value)) return null;
+  return `${String(value)} is not a value of ${elementWords(ctx)}, which takes ${joinWords(allowed.map(String), 'or')}`;
+};
+
+/**
+ * rpt.override: a person's decision on one element of a package its template lets be overridden.
+ * Investor relations entitled to the client set it while the package is Draft or QA failed, with
+ * a reason, naming a position the package's latest content holds, an element kind a template of
+ * its files marks (packageState, positionHeld, allowedValues) and a value of that kind's closed
+ * list (overrideValue). NotSet is the element before its row exists (the table's "(none)"). The
+ * same people withdraw it while the package is Draft or QA failed, with a reason; the row stays,
+ * withdrawn, and nothing leaves Withdrawn. One element has one live override: a second is
+ * refused, and a new override after a withdrawal is a new row. It takes effect at the next
+ * generation (section 5).
+ */
+export const reportOverrideMachine: Machine<ReportOverrideState, ReportOverrideCommand> = {
+  name: 'report_override',
+  states: ['NotSet', 'Set', 'Withdrawn'],
+  commands: ['set', 'withdraw'],
+  initial: 'NotSet',
+  terminal: ['Withdrawn'],
+  transitions: [
+    {
+      from: 'NotSet',
+      to: 'Set',
+      command: 'set',
+      roles: ['investor_relations'],
+      precondition: all(
+        packageTakesOverrides,
+        positionHeld,
+        elementMarked,
+        valueInList,
+        requireReason,
+      ),
+      note: "In the setter's own name; it takes effect at the next generation.",
+    },
+    {
+      from: 'Set',
+      to: 'Withdrawn',
+      command: 'withdraw',
+      roles: ['investor_relations'],
+      precondition: all(packageTakesOverrides, requireReason),
+      note: 'The row stays, withdrawn; a new override is a new row.',
+    },
+  ],
+};
+
+// ---- 20. Disclosure (docs/18 section 20, decision 0031 D25) -----------------------------------
+export type DisclosureState = 'NotWritten' | 'Draft' | 'Approved' | 'Retired';
+export type DisclosureCommand = 'write' | 'approve' | 'retire' | 'edit';
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The days of a version as a record names them: a first day, and a last day or null. */
+function spanOf(value: unknown): { effectiveFrom: string; effectiveTo: string | null } | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { effectiveFrom, effectiveTo } = value as Record<string, unknown>;
+  if (typeof effectiveFrom !== 'string' || !ISO_DATE.test(effectiveFrom)) return null;
+  if (effectiveTo === null) return { effectiveFrom, effectiveTo };
+  return typeof effectiveTo === 'string' && ISO_DATE.test(effectiveTo)
+    ? { effectiveFrom, effectiveTo }
+    : null;
+}
+
+/**
+ * No other Approved or Retired version of the code is in effect on a day of this one. The
+ * refusal is disclosureClashRefusal, which the page words the same way before it offers Approve:
+ * it names the version in the way and says who can do what next, so it reads the days of that
+ * version (clashingSpan) and this version's first day. A record that names a clashing version
+ * without its days, or without the first day, is refused all the same.
+ */
+const noOtherVersionInEffect: Check = (ctx) => {
+  const clash = ctx.record.clashingVersion;
+  if (clash === null) return null;
+  if (typeof clash !== 'number') return "the record's clashingVersion must be a version or null";
+  const span = spanOf(ctx.record.clashingSpan);
+  const from = ctx.record.effectiveFrom;
+  if (span === null || typeof from !== 'string' || !ISO_DATE.test(from))
+    return "the record's clashingSpan and effectiveFrom must be the days of the two versions";
+  return disclosureClashRefusal({ version: clash, ...span }, from);
+};
+
+/** The end date of a retirement is a date on or after the version's first day; ISO dates order as text. */
+const endOnOrAfterStart: Check = (ctx) => {
+  const end = ctx.record.endDate;
+  const start = ctx.record.effectiveFrom;
+  const dates = typeof end === 'string' && typeof start === 'string';
+  return dates && ISO_DATE.test(end) && ISO_DATE.test(start) && end >= start
+    ? null
+    : 'a version is retired with an end date on or after its first day';
+};
+
+/**
+ * rpt.disclosure.state: one version of a sentence a report prints by code. Investor relations
+ * write it as a Draft (NotWritten is the version before its row exists, the table's "(none)"),
+ * of origin written: the reference wording is seeded by the migration, and no command writes that
+ * origin (record key origin). An approver who did not write it (writtenBy) approves it, unless
+ * another Approved or Retired version of its code is in effect on one of its days
+ * (clashingVersion: the first such version, or null). An approver retires an Approved version
+ * with an end date on or after its first day (endDate, effectiveFrom); it stays in effect to that
+ * day. Nothing leaves Retired, and no version is edited in any state: a change of wording is a new
+ * version, and edit is named so the table refuses it.
+ */
+export const disclosureMachine: Machine<DisclosureState, DisclosureCommand> = {
+  name: 'disclosure',
+  states: ['NotWritten', 'Draft', 'Approved', 'Retired'],
+  commands: ['write', 'approve', 'retire', 'edit'],
+  initial: 'NotWritten',
+  terminal: ['Retired'],
+  transitions: [
+    {
+      from: 'NotWritten',
+      to: 'Draft',
+      command: 'write',
+      roles: ['investor_relations'],
+      precondition: (ctx) =>
+        ctx.record.origin === 'written'
+          ? null
+          : 'no command writes a version of origin reference: the reference wording is seeded by the migration',
+      note: "In the writer's own name, with the next version number of its code.",
+    },
+    {
+      from: 'Draft',
+      to: 'Approved',
+      command: 'approve',
+      roles: ['approver'],
+      precondition: all(
+        notSameAs('writtenBy', 'whoever wrote a version does not approve it (SEC-5.6)'),
+        noOtherVersionInEffect,
+      ),
+      note: 'Its text never changes from here: a change of wording is a new version.',
+    },
+    {
+      from: 'Approved',
+      to: 'Retired',
+      command: 'retire',
+      roles: ['approver'],
+      precondition: endOnOrAfterStart,
+      note: 'It stays in effect to its end date, both days included.',
+    },
+  ],
+};
+
+// ---- 21. Approved statistic (docs/18 section 21, decision 0031 D26) ---------------------------
+export type ApprovedStatisticState = 'NotProposed' | 'Proposed' | 'Approved' | 'Withdrawn';
+export type ApprovedStatisticCommand = 'propose' | 'approve' | 'withdraw' | 'edit';
+
+/** The date a record holds under a key, or null when it holds none. */
+const dateAt = (ctx: TransitionContext, key: string): string | null => {
+  const value = ctx.record[key];
+  return typeof value === 'string' && ISO_DATE.test(value) ? value : null;
+};
+
+/** A proposal is as of today or an earlier day, and expires after that day and not before today. */
+const proposalDates: Check = (ctx) => {
+  const asOf = dateAt(ctx, 'asOf');
+  const expiresAt = dateAt(ctx, 'expiresAt');
+  const today = dateAt(ctx, 'today');
+  if (asOf === null || expiresAt === null || today === null)
+    return 'a statistic is proposed as of today or an earlier day, and expires after that day and not before today';
+  if (asOf > today)
+    return 'a statistic is proposed as of today or an earlier day, never a day still to come';
+  if (expiresAt <= asOf) return 'a statistic expires after its as-of date';
+  return statisticExpired(expiresAt, today)
+    ? 'a statistic is proposed with an expiry of today or later'
+    : null;
+};
+
+/** Its expiry date has not passed on the clock's day (decision 0031 D26: the expiry is judged at approval). */
+const notExpired: Check = (ctx) => {
+  const expiresAt = dateAt(ctx, 'expiresAt');
+  const today = dateAt(ctx, 'today');
+  return expiresAt !== null && today !== null && !statisticExpired(expiresAt, today)
+    ? null
+    : 'a statistic is not approved once its expiry date has passed: withdraw it and propose it again with a later expiry';
+};
+
+/**
+ * rpt.approved_statistic.state: a number a client document states about the firm, from the
+ * closed register (packages/contracts statistics.ts). Investor relations propose one in their own
+ * name (NotProposed is the statistic before its row exists, the table's "(none)"), as of today or
+ * an earlier day and expiring after it and not before today (asOf, expiresAt, today: the clock's
+ * day); its value is the register's rule at the as-of date, computed then. An approver who did
+ * not propose it (proposedBy) approves it while its expiry has not passed, and an approver
+ * withdraws a Proposed or Approved one with a reason. Nothing leaves Withdrawn, and no statistic
+ * is edited in any state: a new figure is a new statistic, and edit is named so the table
+ * refuses it.
+ */
+export const approvedStatisticMachine: Machine<ApprovedStatisticState, ApprovedStatisticCommand> = {
+  name: 'approved_statistic',
+  states: ['NotProposed', 'Proposed', 'Approved', 'Withdrawn'],
+  commands: ['propose', 'approve', 'withdraw', 'edit'],
+  initial: 'NotProposed',
+  terminal: ['Withdrawn'],
+  transitions: [
+    {
+      from: 'NotProposed',
+      to: 'Proposed',
+      command: 'propose',
+      roles: ['investor_relations'],
+      precondition: proposalDates,
+      note: "In the proposer's own name; the value is the register's rule at the as-of date, never typed.",
+    },
+    {
+      from: 'Proposed',
+      to: 'Approved',
+      command: 'approve',
+      roles: ['approver'],
+      precondition: all(
+        notSameAs('proposedBy', 'whoever proposed a statistic does not approve it (SEC-5.6)'),
+        notExpired,
+      ),
+      note: 'Never by whoever proposed it; its figures never change from here.',
+    },
+    {
+      from: 'Proposed',
+      to: 'Withdrawn',
+      command: 'withdraw',
+      roles: ['approver'],
+      precondition: requireReason,
+      note: "In the approver's own name; the row stays as the record of it.",
+    },
+    {
+      from: 'Approved',
+      to: 'Withdrawn',
+      command: 'withdraw',
+      roles: ['approver'],
+      precondition: requireReason,
+      note: "In the approver's own name; the row stays as the record of it.",
+    },
+  ],
+};
+
 // ---- 23. Weekly issue (docs/18 section 23, decision 0031 D29) --------------------------------
 export type WeeklyIssueState = 'NotIssued' | 'Issued';
 export type WeeklyIssueCommand = 'issue';
@@ -918,6 +1285,7 @@ export const MACHINES = {
   capitalNotice: capitalNoticeMachine,
   dealStage: dealStageMachine,
   reportingPackage: reportingPackageMachine,
+  reportOverride: reportOverrideMachine,
   documentClassification: documentClassificationMachine,
   extractionRun: extractionRunMachine,
   dealChangeRequest: dealChangeRequestMachine,
@@ -926,5 +1294,7 @@ export const MACHINES = {
   closing: closingMachine,
   underwritingCase: underwritingCaseMachine,
   valuationSuggestion: valuationSuggestionMachine,
+  disclosure: disclosureMachine,
+  approvedStatistic: approvedStatisticMachine,
   weeklyIssue: weeklyIssueMachine,
 } as const;

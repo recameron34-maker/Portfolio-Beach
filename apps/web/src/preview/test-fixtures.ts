@@ -9,6 +9,8 @@ import type {
   ClosingItem,
   DataHealth,
   DiligenceTask,
+  DisclosureLibrary,
+  DisclosureScope,
   FitMeasureKey,
   InvestmentDetail,
   InvestmentPerformance,
@@ -20,6 +22,7 @@ import type {
   Principal,
   QuarterRow,
   RealizationOutlookDetail,
+  StatisticRegister,
   TradeTicketRow,
   ValuationApproval,
   ValuationDetail,
@@ -28,14 +31,16 @@ import type {
   WireInstructionRow,
 } from '@pb/contracts';
 import {
+  STATISTIC_READERS,
   closingChecklist,
   diligenceTemplateFor,
   diligenceTemplates,
   investmentSummary,
   problemDetails,
+  statisticUnit,
   valuationLockText,
 } from '@pb/contracts';
-import { allocationTotals, totalsForReader } from '@pb/workflows';
+import { allocationTotals, latestQuarterMarks, totalsForReader } from '@pb/workflows';
 import checklistConfig from '../../../../config/closing_checklist.json';
 import templatesConfig from '../../../../config/diligence_templates.json';
 import { parseBook } from './book.js';
@@ -49,6 +54,8 @@ import {
   VALUATIONS_PATH,
   WIRES_PATH,
 } from './state.js';
+import { DISCLOSURES_PATH } from './routes/disclosures.js';
+import { STATISTICS_PATH } from './routes/statistics.js';
 import {
   DUE_SOON_BUSINESS_DAYS,
   HOLD_DAYS,
@@ -59,6 +66,9 @@ import {
   releaseOf,
 } from './routes/register.js';
 import type { RegisterView } from './routes/register.js';
+
+/** `priorYearPeriodEndToleranceDays` of config/definitions.json, the tolerance of every quarter match. */
+const QUARTER_TOLERANCE_DAYS = 7;
 
 export interface Answer {
   status: number;
@@ -339,20 +349,23 @@ export function generatedWorld(
   b.add('', '/api/v1/auth/mock-users', {
     users: users.map(({ externalId, displayName, roles }) => ({ externalId, displayName, roles })),
   });
-  const health: DataHealth = {
-    asOf: book.asOf,
-    orphanInvestments: 0,
-    openExceptions: 0,
-    staleInvestments: 0,
-    staleAfterDays: 75,
-    vehiclesWithOwnershipGap: [],
-    lockedValuationsLatestQuarter: 0,
-    activeInvestments: book.investments.filter((i) => i.isActive).length,
-  };
   const versions = record.valuations ?? [];
   for (const user of users) {
     const c = user.externalId;
     const seen = versions.filter((v) => v.investmentId !== walledId || WALL_MEMBERS.includes(c));
+    // The latest quarter's Locked marks as the API counts them for this reader (latestQuarterMarks).
+    const marks = latestQuarterMarks(seen, book.asOf, QUARTER_TOLERANCE_DAYS);
+    const health: DataHealth = {
+      asOf: book.asOf,
+      orphanInvestments: 0,
+      openExceptions: 0,
+      staleInvestments: 0,
+      staleAfterDays: 75,
+      vehiclesWithOwnershipGap: [],
+      latestValuationQuarter: marks.quarterEnd,
+      lockedValuationsLatestQuarter: marks.locked,
+      activeInvestments: book.investments.filter((i) => i.isActive).length,
+    };
     const board: ValuationPage = {
       items: seen,
       nextCursor: null,
@@ -369,6 +382,8 @@ export function generatedWorld(
     });
     b.add(c, '/api/v1/data-health', health);
     b.add(c, VALUATIONS_PATH, board);
+    b.add(c, DISCLOSURES_PATH, disclosureLibraryFixture());
+    recordStatistics(b, user, statisticRegisterFixture());
     b.add(c, '/api/v1/flags', {
       flags: [
         { key: 'ai.classifier', enabled: true, description: 'Classifier switch' },
@@ -755,6 +770,161 @@ const legalTerm = (id: string, status: LegalTerm['status']): LegalTerm => ({
   status,
   confirmedBy: status === 'confirmed' ? personOf(USERS.deal) : null,
 });
+
+/**
+ * The disclosure library as migration 0034 seeds it and the build records it for every user
+ * (GET /api/v1/disclosures): version 1 of each code, Approved, of origin reference, with no
+ * author, in the order of the codes, with the reference wording the migration carries.
+ */
+export function disclosureLibraryFixture(): DisclosureLibrary {
+  const scope = (
+    reports: DisclosureScope['reports'],
+    bases: DisclosureScope['bases'],
+    formats: DisclosureScope['formats'],
+  ): DisclosureScope => ({ reports, bases, formats });
+  const pkg = scope(['package'], ['gross', 'net'], ['xlsx', 'docx', 'pptx']);
+  const seed: [string, string, DisclosureScope][] = [
+    [
+      'basis_gross',
+      'These figures are gross of fees and carry.',
+      scope(['package'], ['gross'], ['xlsx', 'docx', 'pptx']),
+    ],
+    [
+      'classification',
+      'Highly Confidential: client data, prepared for the client named in this package.',
+      pkg,
+    ],
+    [
+      'entered_in_period',
+      'New this quarter: the position was entered in the quarter, so it has no begin NAV.',
+      pkg,
+    ],
+    ['no_mark', 'Not calculable: no locked mark on or before the end of the quarter.', pkg],
+    [
+      'stale_valuation',
+      'Carried at the mark of {markDate}, rolled forward for cash flows since.',
+      pkg,
+    ],
+    [
+      'weekly_classification',
+      'Highly Confidential: internal report, prepared for the investment team.',
+      scope(['weekly'], ['gross'], ['xlsx', 'pdf']),
+    ],
+  ];
+  return {
+    codes: seed.map(([code, text, appliesTo], i) => ({
+      code,
+      versions: [
+        {
+          id: uuid(1001 + i),
+          code,
+          version: 1,
+          text,
+          effectiveFrom: '2000-01-01',
+          effectiveTo: null,
+          appliesTo,
+          state: 'Approved',
+          origin: 'reference',
+          writtenBy: null,
+          approvedBy: null,
+          approvedAt: null,
+          rowVersion: 1,
+        },
+      ],
+    })),
+  };
+}
+
+/** A statistic of a synthetic dataset's register, as the seed loads it (migration 0037). */
+export interface DatasetStatistic {
+  id: string;
+  name: string;
+  queryCode: string;
+  value: string;
+  unit: string;
+  asOf: string;
+  expiresAt: string;
+  state: 'Proposed' | 'Approved';
+  proposedBy: string;
+  proposedAt: string;
+  approverId: string | null;
+  approvedAt: string | null;
+}
+
+/**
+ * The approved statistics register as the API lists it (GET /api/v1/approved-statistics, decision
+ * 0031 D26): each statistic of a dataset, named for the people who proposed and approved it, the
+ * newest as-of date first.
+ */
+export function statisticRegisterOf(
+  asOf: string,
+  statistics: readonly DatasetStatistic[],
+  nameOf: (userId: string) => string,
+): StatisticRegister {
+  return {
+    asOf,
+    statistics: [...statistics]
+      .sort((a, b) => (a.asOf < b.asOf ? 1 : a.asOf > b.asOf ? -1 : 0))
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        queryCode: s.queryCode,
+        value: s.value,
+        unit: statisticUnit.parse(s.unit),
+        asOf: s.asOf,
+        expiresAt: s.expiresAt,
+        state: s.state,
+        proposedBy: { id: s.proposedBy, name: nameOf(s.proposedBy) },
+        proposedAt: s.proposedAt,
+        approvedBy: s.approverId === null ? null : { id: s.approverId, name: nameOf(s.approverId) },
+        approvedAt: s.approvedAt,
+        withdrawnBy: null,
+        withdrawnAt: null,
+        withdrawReason: null,
+        rowVersion: 1,
+      })),
+  };
+}
+
+/**
+ * The register of the hand-built worlds as the build records it: the one statistic the seed
+ * approves, as of the quarter end before the recordings' date, proposed by investor relations
+ * (the user holding every role) and approved by another person. Its figure is recorded, as the
+ * API computed it, never worked out here.
+ */
+export function statisticRegisterFixture(): StatisticRegister {
+  return statisticRegisterOf(
+    AS_OF,
+    [
+      {
+        id: uuid(2001),
+        name: 'co_investments_completed',
+        queryCode: 'co_investments_completed_v1',
+        value: '2',
+        unit: 'count',
+        asOf: '2025-03-31',
+        expiresAt: '2030-06-30',
+        state: 'Approved',
+        proposedBy: USERS.all.userId,
+        proposedAt: '2025-04-10T14:00:00.000Z',
+        approverId: USERS.head.userId,
+        approvedAt: '2025-04-12T10:00:00.000Z',
+      },
+    ],
+    (id) => Object.values(USERS).find((u) => u.userId === id)?.displayName ?? '',
+  );
+}
+
+/** The register recorded for a user: the list for its readers, the 404 for anyone else. */
+export function recordStatistics(
+  b: FixtureBuilder,
+  user: Pick<PreviewUser, 'externalId' | 'roles'>,
+  register: StatisticRegister,
+): void {
+  if (user.roles.some((r) => (STATISTIC_READERS as readonly string[]).includes(r)))
+    b.add(user.externalId, STATISTICS_PATH, register);
+  else b.notFound(user.externalId, STATISTICS_PATH);
+}
 
 /** Builds fixtures in the recorder's format: bodies stored once, responses point at them. */
 export class FixtureBuilder {
@@ -1565,6 +1735,8 @@ export function buildWorld(
     b.add(c, '/api/v1/flags', {
       flags: [{ key: 'ai.extraction', enabled: false, description: 'Extraction kill switch' }],
     });
+    b.add(c, DISCLOSURES_PATH, disclosureLibraryFixture());
+    recordStatistics(b, user, statisticRegisterFixture());
     for (const inv of Object.values(investments)) {
       const path = `/api/v1/investments/${inv.id}`;
       if (canSee(inv.id)) b.add(c, path, inv);

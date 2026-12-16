@@ -227,11 +227,13 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'rel.interaction_attendee': { default: 'confidential_personal', retention: 'operational_2y' },
   // A reporting package is client data (migration 0019): which client, which period and what the
   // QA engine found on its positions. Who prepared, submitted (migration 0024), reviewed and
-  // released it is personal; the workflow columns say nothing about a client.
+  // released it is personal; the workflow columns say nothing about a client. Its send backs
+  // (migration 0032) carry the reasons a client's report was found wrong: client data too.
   'rpt.package': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',
     columns: {
+      send_backs: 'restricted_mnpi',
       prepared_by: 'confidential_personal',
       submitted_by: 'confidential_personal',
       reviewer_id: 'confidential_personal',
@@ -252,6 +254,63 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       run_no: 'internal',
       rule: 'internal',
       passed: 'internal',
+    },
+  },
+  // Report overrides (migration 0036, SEC-2.1): a person's decision on one element of a
+  // client's package and the reasons for setting and withdrawing it, the client's restricted
+  // data as the package's send backs are. Who set and who withdrew it is personal; when is
+  // workflow metadata, as the package's own times.
+  'rpt.override': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: {
+      set_by: 'confidential_personal',
+      withdrawn_by: 'confidential_personal',
+      set_at: 'internal',
+      withdrawn_at: 'internal',
+    },
+  },
+  // The disclosure library (migration 0034, SEC-2.1): the firm's own wording, by code, with no
+  // client or position in it. An Approved version is published (Public in docs/05) once a report
+  // prints it, but the same columns hold Drafts, so they take the stricter class. Who wrote and
+  // who approved a version is personal.
+  'rpt.disclosure': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: {
+      written_by: 'confidential_personal',
+      approved_by: 'confidential_personal',
+    },
+  },
+  // The approved statistics register (migration 0037, SEC-2.1): a number about the firm, counted
+  // over the positions on no wall, with no client, company or position in it; printed in client
+  // documents once approved, but the same columns hold proposals and withdrawn figures, so they
+  // take the class of the firm's internal records. Who proposed, approved and withdrew a
+  // statistic is personal; the reason for a withdrawal is the firm's own note.
+  'rpt.approved_statistic': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: {
+      proposed_by: 'confidential_personal',
+      approver_id: 'confidential_personal',
+      withdrawn_by: 'confidential_personal',
+    },
+  },
+  // The distribution log (migration 0038, SEC-2.1): which file of a client's Released package
+  // was sent, when, and with a note, is client data, as the package is. The recipient is a
+  // person's name, and so is who recorded it: personal. The ids, the version, the file's hash
+  // and the times say nothing of a client, as the package's own workflow columns.
+  'rpt.distribution_log': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: {
+      package_id: 'internal',
+      file_id: 'internal',
+      version: 'internal',
+      file_sha256: 'internal',
+      recipient: 'confidential_personal',
+      recorded_by: 'confidential_personal',
+      recorded_at: 'internal',
     },
   },
   // The kept file of an approved package (migration 0028, SEC-2.1): its bytes are the client's
@@ -275,8 +334,10 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     },
   },
   // An issue of the weekly report (the weekly issue migration, SEC-2.1): its content is the portfolio's
-  // figures and names its positions and its issuer; the dates, the version, the counts and the
-  // hash say nothing of a position. Who issued it is personal.
+  // figures and names its positions and its issuer; the dates, the version, the count it holds
+  // and the hash say nothing of a position it does not hold. The count of the positions on
+  // record that an issue made before migration 0039 keeps counts positions behind a wall, so it
+  // takes the table's class (decision 0031, D29 as amended; SEC-5.3). Who issued it is personal.
   'rpt.weekly_issue': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',
@@ -286,7 +347,6 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       version: 'internal',
       content_hash: 'internal',
       positions_held: 'internal',
-      positions_on_record: 'internal',
       issued_by: 'confidential_personal',
       issued_at: 'internal',
     },

@@ -1,11 +1,32 @@
-import type { FileLock } from '../bind.js';
+import type { KeptLock } from '../bind.js';
 import type { PackageContent, PackageNoteCode } from '../content.js';
+import type { LineRealization, QaLine } from '../qa.js';
 
 /*
- * Two hand-built contents of version 2 for the file tests (decision 0031, D8), with fictional
- * names. Every figure is a decimal string as a package stores it, and each line rolls forward:
- * begin NAV plus contributions, less distributions, plus the gain or loss, is the end NAV.
+ * Two hand-built contents of version 3 for the file tests (decision 0031, D8), with fictional
+ * names, the two as version 4 stores them, each line with its realization (S24) and the files
+ * the default client spec gave a gross package on version 4 (S25), and the first as version 5
+ * stores it, citing an approved statistic (S29). Every figure is a decimal string as a package
+ * stores it, and each line rolls forward: begin NAV plus contributions, less distributions, plus
+ * the gain or loss, is the end NAV.
  */
+
+/**
+ * A content of version 3: what version 5 stores, but no line carries its realization and it
+ * records no files and no statistics.
+ */
+export type StoredContentV3 = Omit<
+  PackageContent,
+  'contentVersion' | 'lines' | 'files' | 'statistics'
+> & {
+  contentVersion: 3;
+  lines: QaLine[];
+};
+
+/** A content of version 4: what version 5 stores, but with no statistics. */
+export type StoredContentV4 = Omit<PackageContent, 'contentVersion' | 'statistics'> & {
+  contentVersion: 4;
+};
 
 const NOTES: Readonly<Record<PackageNoteCode, string>> = {
   classification:
@@ -17,7 +38,7 @@ const NOTES: Readonly<Record<PackageNoteCode, string>> = {
   no_mark: 'Not calculable: no locked mark on or before the end of the quarter.',
 };
 const notes = (...codes: PackageNoteCode[]): PackageContent['notes'] =>
-  codes.map((code) => ({ code, text: NOTES[code] }));
+  codes.map((code) => ({ code, version: 1, text: NOTES[code] }));
 
 const FUND_ONE = 'Harbor Co-Invest Fund I';
 const FUND_TWO = 'Harbor Continuation Fund II';
@@ -26,7 +47,7 @@ const FUND_TWO = 'Harbor Continuation Fund II';
  * The fixed fixture: a held line marked at the quarter end, a line carried at an earlier mark,
  * a line entered in the quarter and a line with no mark to report.
  */
-export const FIXED_CONTENT: PackageContent = {
+export const FIXED_CONTENT: StoredContentV3 = {
   periodEnd: '2025-06-30',
   asOf: '2025-08-09',
   status: 'final',
@@ -94,7 +115,7 @@ export const FIXED_CONTENT: PackageContent = {
     { clientRef: 'CLIENT-HL', ref: 'INV-0103', ownershipPct: '0.1', nav: '515000' },
   ],
   priorRelease: null,
-  contentVersion: 2,
+  contentVersion: 3,
   names: {
     client: 'Harbor Light Pension Plan',
     lines: {
@@ -125,7 +146,7 @@ export const FIXED_CONTENT: PackageContent = {
 };
 
 /** The lock of the fixed fixture's kept file: the package's version, its content hash and the day it was approved. */
-export const FIXED_LOCK: FileLock = {
+export const FIXED_LOCK: KeptLock = {
   version: 1,
   contentHash: '5b1f0c6e9a4d27f3880e1c5a7d92b64f0e3a1c8d7b6f5e4d3c2b1a0f9e8d7c6b',
   approvedOn: '2025-08-12',
@@ -135,7 +156,7 @@ export const FIXED_LOCK: FileLock = {
  * The fixed fixture a quarter on, as a corrected version: every figure changed, the line entered
  * last quarter gone, a new line added, and no line carried at an earlier mark.
  */
-export const CHANGED_CONTENT: PackageContent = {
+export const CHANGED_CONTENT: StoredContentV3 = {
   ...FIXED_CONTENT,
   periodEnd: '2025-09-30',
   asOf: '2025-11-07',
@@ -230,8 +251,70 @@ export const CHANGED_CONTENT: PackageContent = {
   notes: notes('classification', 'basis_gross', 'entered_in_period'),
 };
 
-export const CHANGED_LOCK: FileLock = {
+export const CHANGED_LOCK: KeptLock = {
   version: 2,
   contentHash: 'c04e7a2196d35f8b0a1e4d7c9b2f6a3e8d5c1b0f7e4a9d6c3b2f1e0a8d7c5b4e',
   approvedOn: '2025-11-14',
+};
+
+/**
+ * The fixed fixture as version 4 stores it: a realization on record, one an override set, an
+ * outlook of none on record, and a line with none on record at all, which a file prints as missing.
+ */
+/** The files of the default spec for a gross package, as generation recorded them on version 4 (S25). */
+const DEFAULT_FILES: PackageContent['files'] = [
+  { code: 'client_quarterly_workbook', version: 1 },
+  { code: 'vehicle_quarterly_document', version: 1 },
+  { code: 'client_summary_deck', version: 2 },
+];
+const REALIZATIONS: readonly (LineRealization | null)[] = [
+  { value: 'partial', source: 'record' },
+  { value: 'full', source: 'override' },
+  { value: 'none', source: 'record' },
+  null,
+];
+export const REALIZED_CONTENT: StoredContentV4 = {
+  ...FIXED_CONTENT,
+  contentVersion: 4,
+  files: DEFAULT_FILES,
+  lines: FIXED_CONTENT.lines.map((line, index) => ({
+    ...line,
+    realization: REALIZATIONS[index] ?? null,
+  })),
+};
+
+/** The changed fixture as version 4 stores it: no realization on record but one override. */
+export const REALIZED_CHANGED: StoredContentV4 = {
+  ...CHANGED_CONTENT,
+  contentVersion: 4,
+  files: DEFAULT_FILES,
+  lines: CHANGED_CONTENT.lines.map((line) => ({
+    ...line,
+    realization: line.ref === 'INV-0105' ? { value: 'partial', source: 'override' } : null,
+  })),
+};
+
+/**
+ * The fixed fixture as version 5 stores it: everything version 4 records, the files the default
+ * spec gives a gross package now (the document of version 2, which cites the statistic), and the
+ * approved statistic its documents cite, a count as of the quarter end before its period end.
+ */
+export const CITED_CONTENT: PackageContent = {
+  ...REALIZED_CONTENT,
+  contentVersion: 5,
+  files: [
+    { code: 'client_quarterly_workbook', version: 1 },
+    { code: 'vehicle_quarterly_document', version: 2 },
+    { code: 'client_summary_deck', version: 2 },
+  ],
+  statistics: [
+    {
+      id: '5a000000-0000-4000-8000-000000000001',
+      name: 'co_investments_completed',
+      value: '14',
+      unit: 'count',
+      asOf: '2025-03-31',
+      expiresAt: '2030-06-30',
+    },
+  ],
 };

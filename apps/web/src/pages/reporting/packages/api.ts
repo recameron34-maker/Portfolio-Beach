@@ -1,7 +1,9 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { QueryKey, UseMutationResult } from '@tanstack/react-query';
+import type { QueryClient, QueryKey, UseMutationResult } from '@tanstack/react-query';
 import { reportPackageDetail, reportPackageList, rowVersionEtag } from '@pb/contracts';
 import type {
+  ReportOverrideSetBody,
+  ReportOverrideWithdrawBody,
   ReportPackageCommandBody,
   ReportPackageCreateBody,
   ReportPackageDetail,
@@ -70,6 +72,20 @@ export const PACKAGE_READS: QueryKey[] = [['report-packages'], ['report-package'
 export const PACKAGE_KEYS: QueryKey[] = [...PACKAGE_READS, ['audit']];
 
 /**
+ * What a write that answers the package does: the answer becomes the package the page shows, so
+ * the next write carries its row version, and a refusal reads the package and the list again.
+ */
+function packageWrite(queryClient: QueryClient) {
+  return {
+    onSuccess: (detail: ReportPackageDetail) => {
+      queryClient.setQueryData(['report-package', detail.id], detail);
+      invalidate(queryClient, PACKAGE_KEYS);
+    },
+    onError: () => invalidate(queryClient, PACKAGE_READS),
+  };
+}
+
+/**
  * Starts a package. A refusal reads the list again, as a refused command does: what refuses a
  * start is most often what somebody else did meanwhile (the same package started, or the one in
  * progress released), and the form works out from the list whether to link to the package in the
@@ -80,15 +96,10 @@ export function useStartPackage(): UseMutationResult<
   Error,
   ReportPackageCreateBody
 > {
-  const queryClient = useQueryClient();
+  // The package page opens on the answer instead of a second read.
   return useMutation({
     mutationFn: (body: ReportPackageCreateBody) => postStartPackage(body),
-    onSuccess: (detail) => {
-      // The package page opens on the answer instead of a second read.
-      queryClient.setQueryData(['report-package', detail.id], detail);
-      invalidate(queryClient, PACKAGE_KEYS);
-    },
-    onError: () => invalidate(queryClient, PACKAGE_READS),
+    ...packageWrite(useQueryClient()),
   });
 }
 
@@ -110,16 +121,57 @@ export function usePackageCommand(): UseMutationResult<
   Error,
   PackageCommandVariables
 > {
-  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, rowVersion, body }: PackageCommandVariables) =>
       postPackageCommand(id, body, rowVersion),
-    onSuccess: (detail) => {
-      queryClient.setQueryData(['report-package', detail.id], detail);
-      invalidate(queryClient, PACKAGE_KEYS);
-    },
-    onError: () => invalidate(queryClient, PACKAGE_READS),
+    ...packageWrite(useQueryClient()),
   });
+}
+
+/** An override of one element of a package set with a value, or withdrawn; each with its reason. */
+export type OverrideMove =
+  | ({ command: 'set' } & ReportOverrideSetBody)
+  | ({ command: 'withdraw' } & ReportOverrideWithdrawBody);
+
+export interface PackageOverrideVariables {
+  id: string;
+  /** The row version of the package as the person was shown it. */
+  rowVersion: number;
+  /** The element, "realization:INV-0001": one segment of the address, encoded. */
+  elementId: string;
+  move: OverrideMove;
+}
+
+/**
+ * PUT or DELETE /report-packages/{id}/overrides/{elementId} (docs/18 section 19, decision 0031
+ * S24): an override set with its value and reason, or withdrawn with a reason, under the row
+ * version the person was shown.
+ */
+export function sendPackageOverride({
+  id,
+  rowVersion,
+  elementId,
+  move,
+}: PackageOverrideVariables): Promise<ReportPackageDetail> {
+  const { command, ...body } = move;
+  return api(
+    `${BASE}/${encodeURIComponent(id)}/overrides/${encodeURIComponent(elementId)}`,
+    reportPackageDetail,
+    {
+      method: command === 'set' ? 'PUT' : 'DELETE',
+      headers: { 'if-match': rowVersionEtag(rowVersion) },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+/** Sets or withdraws an override, as a command moves a package: the answer is the package. */
+export function usePackageOverride(): UseMutationResult<
+  ReportPackageDetail,
+  Error,
+  PackageOverrideVariables
+> {
+  return useMutation({ mutationFn: sendPackageOverride, ...packageWrite(useQueryClient()) });
 }
 
 /**
@@ -131,4 +183,17 @@ export function describePackageError(error: unknown): string {
   if (error instanceof ApiError && error.status === 412)
     return 'Someone changed this package first, so nothing was done. The page now shows it as it stands.';
   return describeActionError(error);
+}
+
+/**
+ * The sentence for a refused override. The table refuses a second override of a box and the
+ * withdrawal of one that is not in force (409): said of the box. Anything else is worded as a
+ * refused command.
+ */
+export function describeOverrideError(error: unknown, command: OverrideMove['command']): string {
+  if (error instanceof ApiError && error.status === 409)
+    return command === 'set'
+      ? 'This box already has an override in force, so nothing was done. Withdraw it first to set another.'
+      : 'This box has no override in force, so nothing was withdrawn.';
+  return describePackageError(error);
 }

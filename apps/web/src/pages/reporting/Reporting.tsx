@@ -42,10 +42,18 @@ import { changeBadge } from './report-ui.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { IssuedReports } from './IssuedReports.js';
 import { KeptFiles } from './packages/KeptFiles.js';
-import { positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
+import { ISSUE_COVERS, positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
+import { PipelineSection, ScheduleSection } from './WeeklySections.js';
 import './reporting.css';
 
-function SummaryTiles({ report }: { report: WeeklyReport }): ReactNode {
+/**
+ * The report a section shows: the live one, or an issue's as it was issued. An issue of content
+ * version 1 was issued before the pipeline section and the schedule existed, so it has neither;
+ * the live report of a role that does not read the pipeline has no pipeline section (null).
+ */
+type ShownReport = WeeklyReport | WeeklyIssueDetail['report'];
+
+function SummaryTiles({ report }: { report: ShownReport }): ReactNode {
   const s = report.summary;
   return (
     <div ref={balanceTiles} className="pb-tiles" data-testid="weekly-tiles">
@@ -65,7 +73,7 @@ function SummaryTiles({ report }: { report: WeeklyReport }): ReactNode {
   );
 }
 
-function ByVehicle({ report }: { report: WeeklyReport }): ReactNode {
+function ByVehicle({ report }: { report: ShownReport }): ReactNode {
   const s = report.summary;
   return (
     <Card>
@@ -145,7 +153,7 @@ function Direction({ word }: { word: string }): ReactNode {
   );
 }
 
-function Movers({ report }: { report: WeeklyReport }): ReactNode {
+function Movers({ report }: { report: ShownReport }): ReactNode {
   return (
     <Card>
       <SectionHeader aside="Locked fair value against the prior quarter end">Movers</SectionHeader>
@@ -198,7 +206,12 @@ function Movers({ report }: { report: WeeklyReport }): ReactNode {
   );
 }
 
-function StaleValuations({ report }: { report: WeeklyReport }): ReactNode {
+/** Whether a footnote already names a date, as the page writes it or as stored: it is said once. */
+function namesDate(text: string, date: string): boolean {
+  return text.includes(formatDate(date)) || text.includes(date);
+}
+
+function StaleValuations({ report }: { report: ShownReport }): ReactNode {
   const items = report.staleValuations;
   return (
     <Card>
@@ -219,7 +232,8 @@ function StaleValuations({ report }: { report: WeeklyReport }): ReactNode {
           {items.map((s) => (
             <li key={s.investmentId}>
               <span className="pb-key">{s.investmentNumber}</span> {s.companyName}: {s.footnote}
-              {s.latestLockedPeriodEnd === null ? null : (
+              {s.latestLockedPeriodEnd === null ||
+              namesDate(s.footnote, s.latestLockedPeriodEnd) ? null : (
                 <span className="pb-meta">
                   {' '}
                   Latest Locked {formatDate(s.latestLockedPeriodEnd)}.
@@ -233,7 +247,7 @@ function StaleValuations({ report }: { report: WeeklyReport }): ReactNode {
   );
 }
 
-function CapitalActivity({ report }: { report: WeeklyReport }): ReactNode {
+function CapitalActivity({ report }: { report: ShownReport }): ReactNode {
   const rows = report.capitalActivity;
   return (
     <Card>
@@ -288,7 +302,7 @@ function CapitalActivity({ report }: { report: WeeklyReport }): ReactNode {
   );
 }
 
-function Commentary({ report }: { report: WeeklyReport }): ReactNode {
+function Commentary({ report }: { report: ShownReport }): ReactNode {
   const c = report.commentary;
   return (
     <Card>
@@ -311,8 +325,19 @@ function Commentary({ report }: { report: WeeklyReport }): ReactNode {
   );
 }
 
+/** The period end and the as-of date of a header, said once when they are the same day. */
+function PeriodItems({ periodEnd, asOf }: { periodEnd: string; asOf: string }): ReactNode {
+  if (periodEnd === asOf) return <span>Period and as-of date {formatDate(periodEnd)}</span>;
+  return (
+    <>
+      <span>Period {formatDate(periodEnd)}</span>
+      <span>As of {formatDate(asOf)}</span>
+    </>
+  );
+}
+
 /** The footnotes and whose positions the figures cover: the reader's on the live page, the issuer's in an issue. */
-function Footnotes({ report, issued }: { report: WeeklyReport; issued: boolean }): ReactNode {
+function Footnotes({ report, issued }: { report: ShownReport; issued: boolean }): ReactNode {
   return (
     <Card>
       <SectionHeader>Footnotes</SectionHeader>
@@ -326,10 +351,8 @@ function Footnotes({ report, issued }: { report: WeeklyReport; issued: boolean }
         </ol>
       )}
       <p className="pb-meta pb-report-source">
-        Calculation version {report.calcVersion}.{' '}
-        {issued
-          ? 'Figures cover the positions its issuer was entitled to see on the as-of date.'
-          : 'Figures cover the positions you are entitled to see.'}
+        Figures use calculation rules version {report.calcVersion} and cover{' '}
+        {issued ? `${ISSUE_COVERS}.` : 'the positions you are entitled to see.'}
         <span className="pb-no-print">
           {' '}
           An issued report keeps a workbook and a PDF. Word and PowerPoint files are made for a
@@ -341,7 +364,7 @@ function Footnotes({ report, issued }: { report: WeeklyReport; issued: boolean }
 }
 
 /** The report's sections in their order, for the live page and for an issue alike. */
-function ReportSections({ report, issued }: { report: WeeklyReport; issued: boolean }): ReactNode {
+function ReportSections({ report, issued }: { report: ShownReport; issued: boolean }): ReactNode {
   return (
     <>
       <SummaryTiles report={report} />
@@ -349,6 +372,8 @@ function ReportSections({ report, issued }: { report: WeeklyReport; issued: bool
       <Movers report={report} />
       <StaleValuations report={report} />
       <CapitalActivity report={report} />
+      <PipelineSection report={report} />
+      <ScheduleSection report={report} />
       <Commentary report={report} />
       <Footnotes report={report} issued={issued} />
     </>
@@ -405,8 +430,7 @@ export function WeeklyReportPage(): ReactNode {
         testId="weekly-header"
         meta={
           <span className="pb-meta-list">
-            <span>Period {formatDate(r.periodEnd)}</span>
-            <span>As of {formatDate(r.asOf)}</span>
+            <PeriodItems periodEnd={r.periodEnd} asOf={r.asOf} />
             <span>Prepared for {r.preparedFor}</span>
           </span>
         }
@@ -421,18 +445,24 @@ export function WeeklyReportPage(): ReactNode {
 
 const ISSUE_TRAIL = [{ label: 'Weekly report', to: '/reporting' }];
 
-/** What an issue is: how much of the portfolio it holds, when it was issued and its content hash. */
+/**
+ * What an issue is: how many of the positions its reader can read it holds (counted for them,
+ * never a count on record: decision 0031, D29 as amended), when it was issued and its content
+ * hash. An issue of content version 1 was made before the pipeline and the schedule, and says so.
+ */
 function IssueRecord({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
   return (
     <Card testId="weekly-issue-record">
       <SectionHeader>This issue</SectionHeader>
       <p className="pb-issue-holds">
-        Issued {formatDateTime(issue.issuedAt)} and unchanged since. It holds{' '}
-        {positionsSentence(issue)} on that date
-        {issue.positionsHeld === issue.positionsOnRecord
-          ? '.'
-          : ': the positions its issuer was entitled to see.'}
+        Issued {formatDateTime(issue.issuedAt)} and unchanged since. {positionsSentence(issue)}
       </p>
+      {issue.report.pipeline === undefined ? (
+        <p className="pb-issue-holds" data-testid="issue-before-sections">
+          The pipeline and the schedule of investments were added to the weekly report after this
+          issue, so it holds neither.
+        </p>
+      ) : null}
       <p className="pb-issue-hash">
         <span className="pb-issue-hash-label">Content hash (SHA-256)</span>
         <span className="pb-key pb-issue-hash-value" data-testid="weekly-issue-hash">
@@ -475,8 +505,8 @@ function IssueFiles({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
 
 /**
  * One issued weekly report (docs/04 M12): the stored content laid out by the sections of the live
- * page, under who issued it and its hash. An issue naming a position the reader cannot read
- * answers 404 and reads as not found, so nothing says it exists.
+ * page, under who issued it and its hash. An issue naming a position or a deal the reader cannot
+ * read answers 404 and reads as not found, so nothing says it exists.
  */
 export function WeeklyIssuePage(): ReactNode {
   const { id } = useParams({ from: '/app/reporting/issues/$id' });
@@ -495,7 +525,7 @@ export function WeeklyIssuePage(): ReactNode {
         ) : missing ? (
           <ErrorState
             title="Issued report not found"
-            detail="There is no issued report at this address among the positions you are entitled to see."
+            detail="There is no issued report at this address among the positions and deals you are entitled to see."
           />
         ) : (
           <UnavailableState
@@ -517,8 +547,7 @@ export function WeeklyIssuePage(): ReactNode {
         testId="weekly-issue-header"
         meta={
           <span className="pb-meta-list">
-            <span>Period {formatDate(issue.periodEnd)}</span>
-            <span>As of {formatDate(issue.asOf)}</span>
+            <PeriodItems periodEnd={issue.periodEnd} asOf={issue.asOf} />
             <span>Version {issue.version}</span>
             <span>Issued by {issue.issuedBy}</span>
           </span>
@@ -541,42 +570,6 @@ export function ClientsPage(): ReactNode {
       <ClientLookThrough
         note={"Shares are the vehicle's pooled figures times the client's ownership percentage."}
       />
-    </>
-  );
-}
-
-/** What the Disclosures page will hold once it is built (M19). */
-const DISCLOSURES_PLANNED = [
-  'The disclosure library: the approved wording that reports insert, with its versions.',
-  'The register of approved statistics: each value with its as-of date, source, approver and expiry.',
-  'Footnotes added on their own when a valuation is stale.',
-  'Consents from affiliated parties, which block a closing until they are recorded.',
-  'A log of every report sent.',
-];
-
-/** Disclosures arrive with M19; the page says so and what the module will hold. */
-export function DisclosuresPage(): ReactNode {
-  return (
-    <>
-      <PageHeader
-        title="Disclosures and statistics"
-        meta="The disclosure library and the register of approved statistics"
-      />
-      <TabNav label="Reporting" items={REPORTING_TABS} />
-      <Card>
-        <p className="pb-disclosures-state">
-          <Badge>Not built yet</Badge>
-          <span className="pb-meta">
-            Disclosures and statistics is planned for a later release.
-          </span>
-        </p>
-        <p className="pb-disclosures-lead">This page will hold:</p>
-        <ul className="pb-list pb-disclosures-list">
-          {DISCLOSURES_PLANNED.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      </Card>
     </>
   );
 }

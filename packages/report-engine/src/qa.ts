@@ -1,5 +1,6 @@
 import { D, ZERO, navRollForward, toCents, toDecimalString, valueChange } from '@pb/calc';
 import type { Decimal, DecimalInput } from '@pb/calc';
+import type { Realization } from './words.js';
 
 /*
  * The report QA engine (docs/04 M14, docs/08 section 7): the release gate of a reporting package.
@@ -20,11 +21,21 @@ export const QA_RULES = [
   'QA-MOV-01',
   'QA-LBL-01',
   'QA-CLI-01',
+  'QA-OVR-01',
 ] as const;
 export type QaRule = (typeof QA_RULES)[number];
 
 /** The footnote a position carries when its mark is for an earlier period than the package. */
 export const STALE_FOOTNOTE = 'stale_valuation';
+
+/**
+ * The realization a line shows (content version 4, decision 0031 D23): the override in force on
+ * its element at generation, or else the outlook on record then.
+ */
+export interface LineRealization {
+  value: Realization;
+  source: 'record' | 'override';
+}
 
 /** One position of a package for one quarter: what the package shows, beside what is on record. */
 export interface QaLine {
@@ -54,6 +65,11 @@ export interface QaLine {
   recordedQuarterStartNav: string | null;
   /** The latest date of any figure the line uses (a mark, a flow, an entry snapshot). */
   latestFigureDate: string | null;
+  /**
+   * From content version 4: the realization the line shows, or null when no outlook was on
+   * record and no override was in force. A line of an earlier version has none.
+   */
+  realization?: LineRealization | null | undefined;
 }
 
 export interface QaSnapshot {
@@ -82,6 +98,26 @@ export interface QaSettings {
   /** `reporting.weeklyMoversCount`. */
   moversCount: number;
 }
+
+/**
+ * What QA-OVR-01 reads beside the snapshot (decision 0031, D23): the overrides in force on the
+ * package at generation, by element and value and never with their reasons, and what the files
+ * of the package take.
+ */
+export interface QaOverrides {
+  /** Each override in force: its element (`<kind>:<position number>`) and its value. */
+  live: readonly { elementId: string; value: string }[];
+  /** The kinds the templates of the package's files mark, each with the values they take (`overrideMarksOf`). */
+  marks: Readonly<Record<string, readonly string[]>>;
+  /** A position's company by its number, as the package last named it: for a position the snapshot does not hold. */
+  companies: Readonly<Record<string, string>>;
+}
+
+const NO_OVERRIDES: QaOverrides = { live: [], marks: {}, companies: {} };
+
+/** A key of a record of the caller's, and never one of every object's own. */
+const ownValue = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined =>
+  Object.hasOwn(record, key) ? record[key] : undefined;
 
 export interface QaFinding {
   rule: QaRule;
@@ -134,8 +170,15 @@ export function qaPassed(findings: readonly QaFinding[]): boolean {
   return findings.every((f) => f.passed);
 }
 
-/** Every finding of one snapshot, rule by rule in the order of QA_RULES, line by line within a rule. */
-export function runReportQa(snapshot: QaSnapshot, settings: QaSettings): QaFinding[] {
+/**
+ * Every finding of one snapshot, rule by rule in the order of QA_RULES, line by line within a
+ * rule. With no overrides given, none is in force on the package.
+ */
+export function runReportQa(
+  snapshot: QaSnapshot,
+  settings: QaSettings,
+  overrides: QaOverrides = NO_OVERRIDES,
+): QaFinding[] {
   const tolerance = D(settings.toleranceUsd);
   const within = (difference: Decimal): boolean => difference.abs().lte(tolerance);
   const out: QaFinding[] = [];
@@ -546,6 +589,50 @@ export function runReportQa(snapshot: QaSnapshot, settings: QaSettings): QaFindi
           : "The client line is not the client's share of the position.",
         text(expected),
         text(nav),
+      );
+    }
+  }
+
+  // QA-OVR-01: each override in force is on a position the package holds, is one its files take, and its line shows it.
+  if (overrides.live.length === 0)
+    add('QA-OVR-01', 'package', true, 'No override is in force on the package.');
+  for (const override of overrides.live) {
+    const colon = override.elementId.indexOf(':');
+    const kind = override.elementId.slice(0, colon);
+    const ref = override.elementId.slice(colon + 1);
+    const line = snapshot.lines.find((l) => l.ref === ref);
+    const shown = line?.realization ?? null;
+    const taken = ownValue(overrides.marks, kind)?.includes(override.value) === true;
+    if (line === undefined) {
+      const company = ownValue(overrides.companies, ref);
+      const named = company === undefined ? ref : `${ref} ${company}`;
+      add(
+        'QA-OVR-01',
+        ref,
+        false,
+        `The ${kind} of ${named} is overridden, and this generation does not hold the position: withdraw the override or bring the position back.`,
+        override.value,
+      );
+    } else if (!taken) {
+      add(
+        'QA-OVR-01',
+        ref,
+        false,
+        'The files of the package do not take this override: withdraw it.',
+        override.value,
+        shown?.value ?? null,
+      );
+    } else {
+      const ok = shown?.source === 'override' && shown.value === override.value;
+      add(
+        'QA-OVR-01',
+        ref,
+        ok,
+        ok
+          ? `The ${kind} of the position shows its override.`
+          : `The ${kind} of the position does not show its override: generate the package again.`,
+        override.value,
+        shown?.value ?? null,
       );
     }
   }
