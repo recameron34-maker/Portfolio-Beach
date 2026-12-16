@@ -570,6 +570,46 @@ export const WATERFALL_REASONS = [
   'no_residual_holder',
 ] as const;
 export type WaterfallReason = (typeof WATERFALL_REASONS)[number];
+/** What changes at a breakpoint of the payoff curve (15.8), in the order a point lists them. */
+export const PAYOFF_CHANGES = [
+  'start',
+  'rank_whole',
+  'residual_starts',
+  'takes_above',
+  'cap_reached',
+  'converts_above',
+  'end',
+] as const;
+export type PayoffChangeCode = (typeof PAYOFF_CHANGES)[number];
+/**
+ * Why a Locked mark gives no implied company value (15.9), in the order the rule decides: the
+ * mark, our holding, the stack, our share of a vehicle, and last a mark no company value pays.
+ */
+export const MARK_REASONS = [
+  'no_locked_mark',
+  'no_shares_held',
+  ...WATERFALL_REASONS,
+  'no_vehicle_share',
+  'mark_above_payoff',
+] as const;
+export type MarkReason = (typeof MARK_REASONS)[number];
+/** The reasons of 15.9 a prepared stack can give: it has a mark, and its holding is stated. */
+export type ImpliedValueReason = Extract<
+  MarkReason,
+  'no_residual_holder' | 'no_vehicle_share' | 'mark_above_payoff'
+>;
+/**
+ * Why the mark is not set against the waterfall at the reported company value (15.9), in the
+ * order the rule decides. A mark no company value pays is still set against it.
+ */
+export const TIE_OUT_REASONS = [
+  'no_locked_mark',
+  'no_shares_held',
+  ...WATERFALL_REASONS,
+  'no_vehicle_share',
+  'no_reported_value',
+] as const;
+export type TieOutReason = (typeof TIE_OUT_REASONS)[number];
 export const COST_REASONS = ['no_vehicle_share', 'no_shares_held'] as const;
 export type CostReason = (typeof COST_REASONS)[number];
 export const VALUE_TO_COST_REASONS = [...COST_REASONS, 'no_cost'] as const;

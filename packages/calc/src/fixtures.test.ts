@@ -34,6 +34,7 @@ import {
   heldMultipleMark,
   holdingFindings,
   holdingsOnDate,
+  impliedCompanyValue,
   impliedStakeMark,
   incomeYield,
   indexedLevel,
@@ -43,6 +44,7 @@ import {
   latestPeriod,
   lockedForOrAfter,
   markComparison,
+  markOnDate,
   median,
   leverageThroughTranche,
   loanToValue,
@@ -52,6 +54,8 @@ import {
   ownershipOnDate,
   pacingByVintage,
   parRollForward,
+  payoffCurve,
+  payoffCurveOnDate,
   pikShareDividend,
   planHeadline,
   planMetrics,
@@ -59,6 +63,7 @@ import {
   quartersBetween,
   reportedBesideOurs,
   reportedChange,
+  reportedCompanyValue,
   restatedForSplits,
   sameQuarterPriorYear,
   securityAccrual,
@@ -102,8 +107,10 @@ import type {
   FundMark,
   HeldMultipleInput,
   HoldingsInput,
+  ImpliedValueInput,
   IndexPoint,
   MarkComparisonInput,
+  MarkInput,
   NetValueChangeInput,
   OperatingFigures,
   OurReturns,
@@ -111,6 +118,8 @@ import type {
   OwnershipTerms,
   PacingInput,
   PaymentFrequency,
+  PayoffCurveInput,
+  PayoffCurveOnDateInput,
   PeriodRow,
   PikShareInput,
   PlanFigures,
@@ -131,6 +140,7 @@ import type {
   UnderwritingTolerances,
   WaterfallAllocationInput,
   WaterfallInput,
+  WaterfallStackInput,
   WaterfallTerms,
 } from './index.js';
 
@@ -291,6 +301,17 @@ function statedCase(
     }
   }
   return full;
+}
+
+/** The classes of a stack as rules 15.7 to 15.9 read them; a version states its rights when it has any. */
+function waterfallClasses(classes: readonly StatedClass[]): WaterfallStackInput['classes'] {
+  return classes.map((cls) => ({
+    ...cls,
+    versions: cls.versions.map((v) => ({
+      ...recorded<WaterfallTerms>(v, WATERFALL_KEYS),
+      rights: (v.rights ?? []) as WaterfallTerms['rights'],
+    })),
+  }));
 }
 
 describe('golden fixtures', () => {
@@ -1303,17 +1324,67 @@ describe('golden fixtures', () => {
               WaterfallInput,
               'classes' | 'value'
             > & { classes: StatedClass[]; values: WaterfallInput['value'][] };
-            // A version states its rights when it has any.
-            const classes = c.classes.map((cls) => ({
-              ...cls,
-              versions: cls.versions.map((v) => ({
-                ...recorded<WaterfallTerms>(v, WATERFALL_KEYS),
-                rights: (v.rights ?? []) as WaterfallTerms['rights'],
-              })),
-            }));
+            const classes = waterfallClasses(c.classes);
             return c.values.map((value) =>
               figuresAsTheyTravel(waterfallOnDate({ ...c, classes, value })),
             );
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'payoff_curve': {
+          type Records = Record<string, Record<string, unknown>>;
+          const input = fx.input as {
+            records: Records;
+            cases: RecordCase[];
+            refused: RecordCase[];
+          };
+          const run = (stated: RecordCase): unknown => {
+            if (stated.rule === 'prepared') {
+              return figuresAsTheyTravel(payoffCurve(stated as unknown as PayoffCurveInput));
+            }
+            const c = statedCase(stated, input.records) as unknown as Omit<
+              PayoffCurveOnDateInput,
+              'classes'
+            > & { classes: StatedClass[] };
+            return figuresAsTheyTravel(
+              payoffCurveOnDate({ ...c, classes: waterfallClasses(c.classes) }),
+            );
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach((c, i) => {
+            expect(run(c), c.name).toEqual(expected[i]);
+          });
+          expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'mark_and_tie_out': {
+          type Records = Record<string, Record<string, unknown>>;
+          const input = fx.input as {
+            records: Records;
+            cases: RecordCase[];
+            refused: RecordCase[];
+          };
+          const run = (stated: RecordCase): unknown => {
+            if (stated.rule === 'implied') {
+              return figuresAsTheyTravel(
+                impliedCompanyValue(stated as unknown as ImpliedValueInput),
+              );
+            }
+            if (stated.rule === 'reported') {
+              const { ev, netDebt } = stated as unknown as Pick<MarkInput, 'ev' | 'netDebt'>;
+              return figuresAsTheyTravel({ reportedValue: reportedCompanyValue(ev, netDebt) });
+            }
+            const c = statedCase(stated, input.records) as unknown as Omit<MarkInput, 'classes'> & {
+              classes: StatedClass[];
+            };
+            return figuresAsTheyTravel(markOnDate({ ...c, classes: waterfallClasses(c.classes) }));
           };
           const expected = fx.expected.results as unknown[];
           expect(input.cases.length).toBe(expected.length);

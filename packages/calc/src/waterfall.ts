@@ -1,5 +1,5 @@
 import type { Decimal, DecimalInput } from './decimal.js';
-import { ONE, ZERO, narrow, wide } from './decimal.js';
+import { ONE, ZERO, narrow, toCents, wide } from './decimal.js';
 import type { IsoDate } from './dates.js';
 import type { RecordLacking, SecurityClassRecord } from './securities-record.js';
 import {
@@ -32,7 +32,16 @@ import {
   securityPreference,
   sharesOutstanding,
 } from './securities.js';
-import type { Participation, SecuritiesTerm, WaterfallReason, WaterfallRole } from './terms.js';
+import type {
+  ImpliedValueReason,
+  MarkReason,
+  Participation,
+  PayoffChangeCode,
+  SecuritiesTerm,
+  TieOutReason,
+  WaterfallReason,
+  WaterfallRole,
+} from './terms.js';
 import {
   CAP_BASES,
   PARTICIPATION_CODES,
@@ -44,10 +53,16 @@ import {
  * The waterfall at one company value (docs/08 rule 15.7, decision 0035): who converts, the price
  * per common share, and what each class and our holding are paid. `allocateWaterfall` works a
  * stack somebody has prepared, class by class; `waterfallStack` prepares one from a company's
- * record on a date; `waterfallOnDate` does both. Nothing here is a mark: a waterfall says what a
- * value would pay, never what the value is. An allocation is worked in the wide arithmetic, so a
- * rank paid in proportion and a price found on a segment are each one exact quotient, and every
- * figure answered is brought back to the 34 digits the library holds.
+ * record on a date; `waterfallOnDate` does both. An allocation is worked in the wide arithmetic,
+ * so a rank paid in proportion and a price found on a segment are each one exact quotient, and
+ * every figure answered is brought back to the 34 digits the library holds.
+ *
+ * The payoff curve (rule 15.8) is the same allocation at every company value where a payout
+ * changes slope: `payoffCurve` on a prepared stack, `payoffCurveOnDate` on a record. The mark
+ * (rule 15.9) reads a Locked fair value against it: `impliedCompanyValue` is the company value at
+ * which our holding is paid the mark, and `markOnDate` adds the waterfall there and the mark
+ * against the waterfall at the sponsor's reported company value. None of them sets a mark: a
+ * waterfall says what a value would pay, and the mark stays the valuation workflow's.
  */
 
 const CLAIM = 'claim';
@@ -277,6 +292,20 @@ function layerOf(raw: WaterfallClass): Layer {
   };
 }
 
+/** The classes of a prepared stack that have units outstanding, each in it once. */
+function layersOf(classes: readonly WaterfallClass[]): Layer[] {
+  const layers: Layer[] = [];
+  const seen = new Set<string>();
+  for (const raw of classes) {
+    if (seen.has(raw.classId)) refuse('a class is in a waterfall once');
+    seen.add(raw.classId);
+    const layer = layerOf(raw);
+    // A class with no units outstanding is left out.
+    if (layer.units.gt(NOTHING)) layers.push(layer);
+  }
+  return layers;
+}
+
 /**
  * Step 1 of an allocation: what each claim is paid, rank by rank, and the residual. A converted
  * class claims only what it keeps; a rank that cannot be paid in full is paid in proportion to the
@@ -403,15 +432,7 @@ export function allocateWaterfall(input: WaterfallAllocationInput): WaterfallAll
   const stated = amount(input.value, 'a company value');
   if (stated === null) refuse('a waterfall states the company value');
   const value = wide(stated);
-  const layers: Layer[] = [];
-  const seen = new Set<string>();
-  for (const raw of input.classes) {
-    if (seen.has(raw.classId)) refuse('a class is in a waterfall once');
-    seen.add(raw.classId);
-    const layer = layerOf(raw);
-    // A class with no units outstanding is left out.
-    if (layer.units.gt(NOTHING)) layers.push(layer);
-  }
+  const layers = layersOf(input.classes);
   if (!layers.some((layer) => layer.role === RESIDUAL)) return noAllocation('no_residual_holder');
 
   const bySeniority = (a: Layer, b: Layer): number =>
@@ -850,4 +871,480 @@ export function waterfallOnDate(input: WaterfallInput): WaterfallResult {
   const { tableDate, classes, reason, ...beside } = waterfallStack(input);
   const allocation = reason === null ? allocateWaterfall({ value, classes }) : noAllocation(reason);
   return { tableDate, value, ...allocation, ...beside };
+}
+
+// ---- The payoff curve (rule 15.8) ----
+
+/** What changes at a breakpoint: the code, and the class or the rank it is about. */
+export interface PayoffChange {
+  code: PayoffChangeCode;
+  classId: string | null;
+  rank: number | null;
+}
+
+/** One class at a breakpoint of the curve. */
+export interface PayoffClassPoint {
+  classId: string;
+  converted: boolean;
+  payout: Decimal;
+  perUnit: Decimal;
+  ourPayout: Decimal | null;
+}
+
+/** One breakpoint: the company value, the price per common share there, and who is paid what. */
+export interface PayoffPoint {
+  value: Decimal;
+  price: Decimal;
+  /** What changes at this value, in the order of `PAYOFF_CHANGES` and then of the stack. */
+  changes: PayoffChange[];
+  classes: PayoffClassPoint[];
+  ourPayout: Decimal | null;
+}
+
+export interface PayoffCurve {
+  /** Every breakpoint, each value once and increasing, then the end point; none when a reason is given. */
+  points: PayoffPoint[];
+  /** Why our payout has no figure at any point of a curve that is there. */
+  oursReason: 'no_vehicle_share' | null;
+  reason: WaterfallReason | null;
+}
+
+export interface PayoffCurveInput {
+  classes: readonly WaterfallClass[];
+  /** How far past the last breakpoint the end point is, as a part of it (`securities.payoffCurve.reach`). */
+  reach: DecimalInput;
+}
+
+/** A breakpoint as the curve is worked, in the wide arithmetic: what each class is paid, by id. */
+interface Knot {
+  value: Decimal;
+  price: Decimal;
+  converted: ReadonlySet<string>;
+  payouts: ReadonlyMap<string, Decimal>;
+  changes: PayoffChange[];
+}
+
+const change = (
+  code: PayoffChangeCode,
+  classId: string | null = null,
+  rank: number | null = null,
+): PayoffChange => ({ code, classId, rank });
+
+/** A price as two prices are compared: at the digits the candidates of 15.7 are put in order at. */
+const placed = (price: Decimal): Decimal => price.toSignificantDigits(ORDER_DIGITS);
+
+/**
+ * The classes converted at a price: those converted at every value, and each candidate whose
+ * threshold is below the price. One exactly at its threshold has not converted.
+ */
+function convertedAt(layers: readonly Layer[], price: Decimal): Set<string> {
+  const at = placed(price);
+  const converted = new Set<string>();
+  for (const layer of layers) {
+    const threshold = thresholdOf(layer);
+    if (alwaysConverted(layer) || (threshold !== null && placed(threshold).lt(at))) {
+      converted.add(layer.classId);
+    }
+  }
+  return converted;
+}
+
+/**
+ * V(P) of rule 15.8: every claim whole (a converted class claims what it keeps) and the
+ * participants' take at the price, class by class.
+ */
+function paidAt(layers: readonly Layer[], price: Decimal): Knot {
+  const converted = convertedAt(layers, price);
+  const payouts = new Map<string, Decimal>();
+  for (const layer of layers) {
+    const claimed =
+      layer.role === CLAIM
+        ? layer.units.times(converted.has(layer.classId) ? layer.kept : layer.claim)
+        : NOTHING;
+    payouts.set(layer.classId, claimed.plus(shareOf(partOf(layer, converted), price)));
+  }
+  return { value: sum([...payouts.values()]), price, converted, payouts, changes: [] };
+}
+
+/**
+ * The breakpoints of a stack with a residual holder, each value once and increasing: zero, each
+ * rank whole with nothing converted but a class converted at every value, and V(P) at zero, every
+ * strike, every cap reached and every conversion threshold.
+ */
+function breakpointsOf(layers: readonly Layer[]): Knot[] {
+  const always = new Set(layers.filter(alwaysConverted).map((layer) => layer.classId));
+  let last: Knot = {
+    value: NOTHING,
+    price: NOTHING,
+    converted: always,
+    payouts: new Map(),
+    changes: [change('start')],
+  };
+  const knots = [last];
+  const place = (knot: Knot, changes: readonly PayoffChange[]): void => {
+    if (knot.value.eq(last.value)) last.changes.push(...changes);
+    else {
+      last = { ...knot, changes: [...changes] };
+      knots.push(last);
+    }
+  };
+
+  const claims = layers.filter((layer) => layer.role === CLAIM);
+  let total = NOTHING;
+  for (const rank of [...new Set(claims.map((layer) => layer.rank))].sort((a, b) => a - b)) {
+    total = total.plus(
+      sum(
+        claims
+          .filter((layer) => layer.rank === rank)
+          .map((layer) => layer.units.times(always.has(layer.classId) ? layer.kept : layer.claim)),
+      ),
+    );
+    const { paid } = claimsPaid(total, layers, always);
+    place({ value: total, price: NOTHING, converted: always, payouts: paid, changes: [] }, [
+      change('rank_whole', null, rank),
+    ]);
+  }
+
+  const kinks = [{ price: NOTHING, at: NOTHING, changes: [change('residual_starts')] }];
+  const kink = (code: PayoffChangeCode, layer: Layer, price: Decimal | null): void => {
+    if (price === null) return;
+    const at = placed(price);
+    const found = kinks.find((each) => each.at.eq(at));
+    if (found === undefined) kinks.push({ price, at, changes: [change(code, layer.classId)] });
+    else found.changes.push(change(code, layer.classId));
+  };
+  for (const layer of layers) {
+    kink('takes_above', layer, layer.role === THRESHOLD ? layer.strike : null);
+  }
+  for (const layer of layers) {
+    kink('cap_reached', layer, alwaysConverted(layer) ? null : stopsAt(layer));
+  }
+  for (const layer of layers) kink('converts_above', layer, thresholdOf(layer));
+  for (const each of kinks.sort((a, b) => a.at.cmp(b.at))) {
+    place(paidAt(layers, each.price), each.changes);
+  }
+  return knots;
+}
+
+/** Our part of a class's payout: the payout times our units over the class's units. */
+const oursOf = (layer: Layer, knot: Knot): Decimal | null =>
+  layer.ours === null
+    ? null
+    : (knot.payouts.get(layer.classId) ?? NOTHING).times(layer.ours).div(layer.units);
+
+/**
+ * Rule 15.8 on a prepared stack: every company value where a payout changes slope, with each
+ * class's payout and our holding's there, and one point past the last. Every payout is linear
+ * between two points that follow each other.
+ */
+export function payoffCurve(input: PayoffCurveInput): PayoffCurve {
+  const reach = divisor(input.reach, 'the reach of a payoff curve');
+  if (reach === null) refuse('a payoff curve states its reach');
+  const layers = layersOf(input.classes);
+  if (!layers.some((layer) => layer.role === RESIDUAL)) {
+    return { points: [], oursReason: null, reason: 'no_residual_holder' };
+  }
+  const knots = breakpointsOf(layers);
+  const last = knots.at(-1);
+  if (last?.value.gt(NOTHING) === true) {
+    // Past the last breakpoint every payout is linear in the price, and so is the value.
+    const step = paidAt(layers, last.price.plus(ONE)).value.minus(last.value);
+    const value = wide(reach).plus(ONE).times(last.value);
+    const end = paidAt(layers, last.price.plus(value.minus(last.value).div(step)));
+    knots.push({ ...end, changes: [change('end')] });
+  }
+  const points = knots.map((knot): PayoffPoint => {
+    let ourTotal: Decimal | null = NOTHING;
+    const classes = layers.map((layer): PayoffClassPoint => {
+      const payout = knot.payouts.get(layer.classId) ?? NOTHING;
+      const ours = oursOf(layer, knot);
+      // A class held through a vehicle with no share leaves our total without a figure.
+      ourTotal = ours === null || ourTotal === null ? null : ourTotal.plus(ours);
+      return {
+        classId: layer.classId,
+        converted: knot.converted.has(layer.classId),
+        payout: narrow(payout),
+        perUnit: narrow(payout.div(layer.units)),
+        ourPayout: ours === null ? null : narrow(ours),
+      };
+    });
+    return {
+      value: narrow(knot.value),
+      price: narrow(knot.price),
+      changes: knot.changes,
+      classes,
+      ourPayout: ourTotal === null ? null : narrow(ourTotal),
+    };
+  });
+  return {
+    points,
+    oursReason: layers.some((layer) => layer.ours === null) ? 'no_vehicle_share' : null,
+    reason: null,
+  };
+}
+
+export interface PayoffCurveOnDateInput extends WaterfallStackInput {
+  /** How far past the last breakpoint the end point is (`securities.payoffCurve.reach`). */
+  reach: DecimalInput;
+}
+
+export interface PayoffCurveResult extends PayoffCurve {
+  tableDate: IsoDate | null;
+  missing: RecordLacking[];
+  notModeled: string[];
+  rightsNotModeled: string[];
+  findings: SecuritiesFinding[];
+}
+
+/**
+ * Rule 15.8 for a company as the record holds it: the curve of the stack on a date. A stack that
+ * gives no waterfall gives no part of a curve.
+ */
+export function payoffCurveOnDate(input: PayoffCurveOnDateInput): PayoffCurveResult {
+  if (divisor(input.reach, 'the reach of a payoff curve') === null) {
+    refuse('a payoff curve states its reach');
+  }
+  const { tableDate, classes, reason, ...beside } = waterfallStack(input);
+  const curve: PayoffCurve =
+    reason === null
+      ? payoffCurve({ classes, reach: input.reach })
+      : { points: [], oursReason: null, reason };
+  return { tableDate, ...curve, ...beside };
+}
+
+// ---- The mark: implied company value, value per share and the tie-out (rule 15.9) ----
+
+export interface ImpliedValueInput {
+  classes: readonly WaterfallClass[];
+  /** What our holding is marked at. */
+  mark: DecimalInput;
+}
+
+export interface ImpliedValue {
+  /** The lowest company value at which our holding is paid the mark. */
+  impliedValue: Decimal | null;
+  /** Where a stretch on which our payout is level at the mark ends; null for one value and for a stretch that never ends. */
+  upperEnd: Decimal | null;
+  /** The stretch never ends: the company is worth at least the implied value, and no upper figure is given. */
+  endless: boolean;
+  reason: ImpliedValueReason | null;
+}
+
+/** A breakpoint as the mark reads it: the company value, our payout, and our payout at the digits an answer holds. */
+interface Rung {
+  value: Decimal;
+  ours: Decimal;
+  held: Decimal;
+}
+
+const noImpliedValue = (reason: ImpliedValueReason): ImpliedValue => ({
+  impliedValue: null,
+  upperEnd: null,
+  endless: false,
+  reason,
+});
+
+/**
+ * Where our payout is the mark, from the breakpoints and one point past the last: the lower end,
+ * the upper end of a level stretch that ends, and whether the stretch never ends. Nothing when no
+ * company value pays the mark. Two payouts are compared at the 34 digits an answer holds, and a
+ * value on a segment is its exact quotient in the wide arithmetic.
+ */
+function impliedOn(
+  rungs: readonly Rung[],
+  beyond: Rung,
+  mark: Decimal,
+): { low: Decimal; high: Decimal | null; endless: boolean } | null {
+  const final = rungs.at(-1);
+  if (final === undefined) return null;
+  const levelBeyond = beyond.held.eq(final.held);
+  // The stretches on which our payout is level, in the order of the curve.
+  const stretches: Rung[][] = [];
+  for (const rung of rungs) {
+    const open = stretches.at(-1);
+    if (open?.[0]?.held.eq(rung.held) === true) open.push(rung);
+    else stretches.push([rung]);
+  }
+  // A mark is recorded to the cent: a level stretch is read as marked when its level is the mark,
+  // exactly or once rounded to the cent.
+  for (const [n, stretch] of stretches.entries()) {
+    const first = stretch[0];
+    const last = stretch.at(-1);
+    if (first === undefined || last === undefined) continue;
+    const endless = n === stretches.length - 1 && levelBeyond;
+    if ((stretch.length > 1 || endless) && (first.held.eq(mark) || toCents(first.held).eq(mark))) {
+      return { low: first.value, high: endless ? null : last.value, endless };
+    }
+  }
+  // Otherwise the lowest value where it equals the mark, exact on its segment.
+  const point = (low: Decimal): { low: Decimal; high: null; endless: false } => ({
+    low,
+    high: null,
+    endless: false,
+  });
+  const onSegment = (from: Rung, to: Rung): Decimal =>
+    from.value.plus(
+      wide(mark).minus(from.ours).times(to.value.minus(from.value)).div(to.ours.minus(from.ours)),
+    );
+  let low: Rung | null = null;
+  for (const high of rungs) {
+    if (low !== null) {
+      if (low.held.eq(mark)) return point(low.value);
+      if (low.held.minus(mark).times(high.held.minus(mark)).lt(ZERO)) {
+        return point(onSegment(low, high));
+      }
+    }
+    low = high;
+  }
+  if (final.held.eq(mark)) return point(final.value);
+  // The last segment, extended without limit.
+  if (!levelBeyond && mark.minus(final.held).times(beyond.held.minus(final.held)).gt(ZERO)) {
+    return point(onSegment(final, beyond));
+  }
+  return null;
+}
+
+/**
+ * Rule 15.9 on a prepared stack: the lowest company value at which our holding is paid the mark,
+ * and the range when our payout is level there. The last segment of the curve is extended without
+ * limit; the curve's end point only bounds a drawing.
+ */
+export function impliedCompanyValue(input: ImpliedValueInput): ImpliedValue {
+  const mark = amount(input.mark, 'a mark');
+  if (mark === null) refuse('an implied company value states the mark');
+  const layers = layersOf(input.classes);
+  if (!layers.some((layer) => layer.role === RESIDUAL)) return noImpliedValue('no_residual_holder');
+  if (layers.some((layer) => layer.ours === null)) return noImpliedValue('no_vehicle_share');
+  const rung = (knot: Knot): Rung => {
+    const ours = sum(layers.map((layer) => oursOf(layer, knot) ?? NOTHING));
+    return { value: knot.value, ours, held: narrow(ours) };
+  };
+  const knots = breakpointsOf(layers);
+  const last = knots.at(-1);
+  if (last === undefined) return noImpliedValue('mark_above_payoff');
+  const found = impliedOn(knots.map(rung), rung(paidAt(layers, last.price.plus(ONE))), mark);
+  if (found === null) return noImpliedValue('mark_above_payoff');
+  return {
+    impliedValue: narrow(found.low),
+    upperEnd: found.high === null ? null : narrow(found.high),
+    endless: found.endless,
+    reason: null,
+  };
+}
+
+/**
+ * The sponsor's reported company value: enterprise value less net debt, never below zero. Nothing
+ * when either is not recorded: net debt that is not recorded is never read as zero.
+ */
+export function reportedCompanyValue(
+  ev: DecimalInput | null,
+  netDebt: DecimalInput | null,
+): Decimal | null {
+  const value = signed(ev);
+  const debt = signed(netDebt);
+  if (value === null || debt === null) return null;
+  const equity = value.minus(debt);
+  return equity.gt(ZERO) ? equity : ZERO;
+}
+
+export interface MarkInput extends WaterfallStackInput {
+  /** The position's Locked fair value for the period end; null when none is Locked. */
+  mark: DecimalInput | null;
+  /** The approved quarterly enterprise value and net debt for the period; null when not recorded. */
+  ev: DecimalInput | null;
+  netDebt: DecimalInput | null;
+  /** The share of the mark a tie-out may differ by (`securities.tieOut.tolerancePct`). */
+  tolerancePct: DecimalInput;
+  /** The dollar floor of that tolerance (`securities.tieOut.toleranceUsd`). */
+  toleranceUsd: DecimalInput;
+}
+
+export interface MarkResult extends Omit<ImpliedValue, 'reason'> {
+  tableDate: IsoDate | null;
+  mark: Decimal | null;
+  /** The waterfall at the implied value, where the value per share of every class is read. */
+  atImplied: WaterfallAllocation | null;
+  /** The waterfall at the upper end of a range that has one. */
+  atUpperEnd: WaterfallAllocation | null;
+  reason: MarkReason | null;
+  /** Enterprise value less net debt, never below zero; stated whenever both are on record. */
+  reportedValue: Decimal | null;
+  /** The waterfall at the reported company value. */
+  atReported: WaterfallAllocation | null;
+  /** Our payout at the reported value less the mark, and that difference as a part of the mark. */
+  difference: Decimal | null;
+  differenceOfMark: Decimal | null;
+  /** The greater of the percentage tolerance times the mark and the dollar tolerance. */
+  tolerance: Decimal | null;
+  ties: boolean | null;
+  tieOutReason: TieOutReason | null;
+  missing: RecordLacking[];
+  notModeled: string[];
+  rightsNotModeled: string[];
+  findings: SecuritiesFinding[];
+}
+
+/**
+ * Rule 15.9 for a company as the record holds it: the company value a Locked mark implies, the
+ * waterfall there, and the mark against the waterfall at the reported company value. A difference
+ * outside the tolerance is shown, never adjusted.
+ */
+export function markOnDate(input: MarkInput): MarkResult {
+  const mark = amount(input.mark, 'a mark');
+  const share = amount(input.tolerancePct, 'a tolerance');
+  const floor = amount(input.toleranceUsd, 'a tolerance');
+  if (share === null || floor === null) refuse('a tie-out states both tolerances');
+  const reportedValue = reportedCompanyValue(input.ev, input.netDebt);
+  const { tableDate, classes, reason: stackReason, ...beside } = waterfallStack(input);
+  const held = holdingsOnDate(input).classes.map((row) => row.held);
+  const answer: MarkResult = {
+    tableDate,
+    mark,
+    impliedValue: null,
+    upperEnd: null,
+    endless: false,
+    atImplied: null,
+    atUpperEnd: null,
+    reason: null,
+    reportedValue,
+    atReported: null,
+    difference: null,
+    differenceOfMark: null,
+    tolerance: null,
+    ties: null,
+    tieOutReason: null,
+    ...beside,
+  };
+  // What both answers wait on, in the order of the rule.
+  let reason: (TieOutReason & MarkReason) | null = null;
+  if (mark === null) reason = 'no_locked_mark';
+  // No unit of any class is ours: the mark has no holding to be read against.
+  else if (held.every((units) => units !== null && counted(units).lte(ZERO))) {
+    reason = 'no_shares_held';
+  } else if (stackReason !== null) reason = stackReason;
+  else if (classes.some((row) => row.ours === null)) reason = 'no_vehicle_share';
+  if (reason !== null || mark === null) return { ...answer, reason, tieOutReason: reason };
+
+  const at = (value: Decimal): WaterfallAllocation => allocateWaterfall({ value, classes });
+  const implied = impliedCompanyValue({ classes, mark });
+  const marked: MarkResult = {
+    ...answer,
+    ...implied,
+    atImplied: implied.impliedValue === null ? null : at(implied.impliedValue),
+    atUpperEnd: implied.upperEnd === null ? null : at(implied.upperEnd),
+  };
+  if (reportedValue === null) return { ...marked, tieOutReason: 'no_reported_value' };
+  const atReported = at(reportedValue);
+  if (atReported.ourPayout === null) return { ...marked, tieOutReason: 'no_vehicle_share' };
+  const difference = atReported.ourPayout.minus(mark);
+  const percentage = share.times(mark);
+  const tolerance = percentage.gt(floor) ? percentage : floor;
+  return {
+    ...marked,
+    atReported,
+    difference,
+    differenceOfMark: mark.isZero() ? null : difference.div(mark),
+    tolerance,
+    ties: difference.abs().lte(tolerance),
+  };
 }

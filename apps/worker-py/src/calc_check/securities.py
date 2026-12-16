@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
 from fractions import Fraction
+from itertools import pairwise
 from typing import Any
 
 from calc_check.dates import add_months, parse
@@ -1961,15 +1962,11 @@ _NO_ALLOCATION: Row = {
 }
 
 
-def allocate_waterfall(inp: Row) -> Row:
-    """Rule 15.7 on a prepared stack: who converts at a company value, the price per common
-    share, and what each class and our holding are paid."""
-    value = _amount(inp["value"], "a company value")
-    if value is None:
-        raise SecuritiesError("a waterfall states the company value")
+def _layers(classes: list[Row]) -> list[_Layer]:
+    """The classes of a prepared stack that have units outstanding, each in it once."""
     layers: list[_Layer] = []
     seen: set[str] = set()
-    for raw in inp["classes"]:
+    for raw in classes:
         if raw["classId"] in seen:
             raise SecuritiesError("a class is in a waterfall once")
         seen.add(raw["classId"])
@@ -1977,6 +1974,16 @@ def allocate_waterfall(inp: Row) -> Row:
         # A class with no units outstanding is left out.
         if layer.units > 0:
             layers.append(layer)
+    return layers
+
+
+def allocate_waterfall(inp: Row) -> Row:
+    """Rule 15.7 on a prepared stack: who converts at a company value, the price per common
+    share, and what each class and our holding are paid."""
+    value = _amount(inp["value"], "a company value")
+    if value is None:
+        raise SecuritiesError("a waterfall states the company value")
+    layers = _layers(inp["classes"])
     if not any(layer.role == RESIDUAL for layer in layers):
         return {**_NO_ALLOCATION, "reason": NO_RESIDUAL_HOLDER}
 
@@ -2344,6 +2351,323 @@ def waterfall_on_date(inp: Row) -> Row:
     return {"tableDate": stack["tableDate"], "value": value, **allocation, **beside}
 
 
+# ---- 15.8 The payoff curve ----
+
+START = "start"
+RANK_WHOLE = "rank_whole"
+RESIDUAL_STARTS = "residual_starts"
+TAKES_ABOVE = "takes_above"
+CAP_REACHED = "cap_reached"
+CONVERTS_ABOVE = "converts_above"
+END = "end"
+
+
+@dataclass
+class _Knot:
+    """One breakpoint of a stack: the company value, the price per common share there, the
+    classes converted, what each class is paid and what changes."""
+
+    value: Fraction
+    price: Fraction
+    converted: set[str]
+    payouts: list[Fraction]
+    changes: list[Row]
+
+
+def _change(code: str, class_id: str | None = None, rank: int | None = None) -> Row:
+    return {"code": code, "classId": class_id, "rank": rank}
+
+
+def _converted_at(layers: list[_Layer], price: Fraction) -> set[str]:
+    """The classes converted at a price: those converted at every value, and each candidate
+    whose threshold is below the price (one exactly at its threshold has not converted)."""
+    return {
+        layer.class_id
+        for layer in layers
+        if layer.always_converted
+        or ((threshold := layer.threshold) is not None and threshold < price)
+    }
+
+
+def _paid_at(layers: list[_Layer], price: Fraction) -> _Knot:
+    """V(P) of rule 15.8: every claim whole (a converted class claims what it keeps) and the
+    participants' take at the price, class by class."""
+    converted = _converted_at(layers, price)
+    payouts = [
+        (
+            layer.units * (layer.kept if layer.class_id in converted else layer.claim)
+            if layer.role == CLAIM
+            else ZERO
+        )
+        + _share(part, price)
+        for layer, part in zip(layers, _parts(layers, converted), strict=True)
+    ]
+    return _Knot(sum(payouts, ZERO), price, converted, payouts, [])
+
+
+def _breakpoints(layers: list[_Layer]) -> list[_Knot]:
+    """The breakpoints of a stack with a residual holder, each value once and increasing: zero,
+    each rank whole with nothing converted but a class converted at every value, and V(P) at
+    zero, every strike, every cap reached and every conversion threshold."""
+    always = {layer.class_id for layer in layers if layer.always_converted}
+    knots = [_Knot(ZERO, ZERO, always, [ZERO] * len(layers), [_change(START)])]
+
+    def place(knot: _Knot, changes: list[Row]) -> None:
+        if knot.value == knots[-1].value:
+            knots[-1].changes.extend(changes)
+        else:
+            knot.changes = changes
+            knots.append(knot)
+
+    total = ZERO
+    for rank in sorted({layer.rank or 0 for layer in layers if layer.role == CLAIM}):
+        total += sum(
+            (
+                layer.units * (layer.kept if layer.class_id in always else layer.claim)
+                for layer in layers
+                if layer.role == CLAIM and layer.rank == rank
+            ),
+            ZERO,
+        )
+        paid, _ = _claims_paid(total, layers, always)
+        place(_Knot(total, ZERO, always, paid, []), [_change(RANK_WHOLE, rank=rank)])
+
+    kinks: dict[Fraction, list[Row]] = {ZERO: [_change(RESIDUAL_STARTS)]}
+
+    def kink(code: str, layer: _Layer, price: Fraction | None) -> None:
+        if price is not None:
+            kinks.setdefault(price, []).append(_change(code, layer.class_id))
+
+    for layer in layers:
+        kink(TAKES_ABOVE, layer, layer.strike if layer.role == THRESHOLD else None)
+    for layer in layers:
+        kink(CAP_REACHED, layer, None if layer.always_converted else layer.stops_at)
+    for layer in layers:
+        kink(CONVERTS_ABOVE, layer, layer.threshold)
+    for price in sorted(kinks):
+        place(_paid_at(layers, price), kinks[price])
+    return knots
+
+
+def _ours(layers: list[_Layer], payouts: list[Fraction]) -> list[Fraction | None]:
+    """Our part of each class's payout: its payout times our units over the class's units."""
+    return [
+        None if layer.ours is None else payout * layer.ours / layer.units
+        for layer, payout in zip(layers, payouts, strict=True)
+    ]
+
+
+def _total(parts: list[Fraction | None]) -> Fraction | None:
+    """Our total, which has no figure when a class's part has none."""
+    total = ZERO
+    for part in parts:
+        if part is None:
+            return None
+        total += part
+    return total
+
+
+def payoff_curve(inp: Row) -> Row:
+    """Rule 15.8 on a prepared stack: every company value where a payout changes slope, with
+    each class's payout and our holding's there, and one point past the last."""
+    reach = _divisor(inp["reach"], "the reach of a payoff curve")
+    if reach is None:
+        raise SecuritiesError("a payoff curve states its reach")
+    layers = _layers(inp["classes"])
+    if not any(layer.role == RESIDUAL for layer in layers):
+        return {"points": [], "oursReason": None, "reason": NO_RESIDUAL_HOLDER}
+    knots = _breakpoints(layers)
+    last = knots[-1]
+    if last.value > 0:
+        # Past the last breakpoint every payout is linear in the price, and so is the value.
+        step = _paid_at(layers, last.price + 1).value - last.value
+        value = (1 + reach) * last.value
+        end = _paid_at(layers, last.price + (value - last.value) / step)
+        end.changes = [_change(END)]
+        knots.append(end)
+    points: list[Row] = []
+    for knot in knots:
+        ours = _ours(layers, knot.payouts)
+        points.append(
+            {
+                "value": knot.value,
+                "price": knot.price,
+                "changes": knot.changes,
+                "classes": [
+                    {
+                        "classId": layer.class_id,
+                        "converted": layer.class_id in knot.converted,
+                        "payout": payout,
+                        "perUnit": payout / layer.units,
+                        "ourPayout": mine,
+                    }
+                    for layer, payout, mine in zip(layers, knot.payouts, ours, strict=True)
+                ],
+                "ourPayout": _total(ours),
+            }
+        )
+    lacking = any(layer.ours is None for layer in layers)
+    return {
+        "points": points,
+        "oursReason": NO_VEHICLE_SHARE if lacking else None,
+        "reason": None,
+    }
+
+
+def payoff_curve_on_date(inp: Row) -> Row:
+    """Rule 15.8 for a company as the record holds it: the curve of the stack on a date. A stack
+    that gives no waterfall gives no part of a curve."""
+    if _divisor(inp["reach"], "the reach of a payoff curve") is None:
+        raise SecuritiesError("a payoff curve states its reach")
+    stack = waterfall_stack(inp)
+    beside = {key: stack[key] for key in ("missing", "notModeled", "rightsNotModeled", "findings")}
+    if stack["reason"] is not None:
+        curve: Row = {"points": [], "oursReason": None, "reason": stack["reason"]}
+    else:
+        curve = payoff_curve({"classes": stack["classes"], "reach": inp["reach"]})
+    return {"tableDate": stack["tableDate"], **curve, **beside}
+
+
+# ---- 15.9 The mark: implied company value, value per share and the tie-out ----
+
+NO_LOCKED_MARK = "no_locked_mark"
+MARK_ABOVE_PAYOFF = "mark_above_payoff"
+NO_REPORTED_VALUE = "no_reported_value"
+
+_NO_IMPLIED_VALUE: Row = {"impliedValue": None, "upperEnd": None, "endless": False}
+
+
+def _implied(
+    knots: list[tuple[Fraction, Fraction]], slope: Fraction, mark: Fraction
+) -> tuple[Fraction, Fraction | None, bool] | None:
+    """Where our payout is the mark, from the breakpoints (company value, our payout) and what
+    our payout gains a dollar of company value past the last: the lower end, the upper end of a
+    level stretch that ends, and whether the stretch never ends. Nothing when no value pays it."""
+    # A mark is recorded to the cent: a level stretch is read as marked when its level is the
+    # mark, exactly or once rounded to the cent.
+    first = 0
+    while first < len(knots):
+        level = knots[first][1]
+        last = first
+        while last + 1 < len(knots) and knots[last + 1][1] == level:
+            last += 1
+        endless = last == len(knots) - 1 and slope == 0
+        if (last > first or endless) and (level == mark or half_up(level, 2) == mark):
+            return knots[first][0], None if endless else knots[last][0], endless
+        first = last + 1
+    # Otherwise the lowest value where it equals the mark, exact on its segment.
+    for (low, paid), (high, more) in pairwise(knots):
+        if paid == mark:
+            return low, None, False
+        if (paid - mark) * (more - mark) < 0:
+            return low + (mark - paid) * (high - low) / (more - paid), None, False
+    low, paid = knots[-1]
+    if paid == mark:
+        return low, None, False
+    if slope != 0 and (mark - paid) / slope > 0:
+        # The last segment, extended without limit.
+        return low + (mark - paid) / slope, None, False
+    return None
+
+
+def implied_company_value(inp: Row) -> Row:
+    """Rule 15.9 on a prepared stack: the lowest company value at which our holding is paid the
+    mark, and the range when our payout is level there."""
+    mark = _amount(inp["mark"], "a mark")
+    if mark is None:
+        raise SecuritiesError("an implied company value states the mark")
+    layers = _layers(inp["classes"])
+    if not any(layer.role == RESIDUAL for layer in layers):
+        return {**_NO_IMPLIED_VALUE, "reason": NO_RESIDUAL_HOLDER}
+    if any(layer.ours is None for layer in layers):
+        return {**_NO_IMPLIED_VALUE, "reason": NO_VEHICLE_SHARE}
+    knots = _breakpoints(layers)
+
+    def ours(knot: _Knot) -> Fraction:
+        return sum((part or ZERO for part in _ours(layers, knot.payouts)), ZERO)
+
+    last = knots[-1]
+    beyond = _paid_at(layers, last.price + 1)
+    slope = (ours(beyond) - ours(last)) / (beyond.value - last.value)
+    found = _implied([(knot.value, ours(knot)) for knot in knots], slope, mark)
+    if found is None:
+        return {**_NO_IMPLIED_VALUE, "reason": MARK_ABOVE_PAYOFF}
+    return {"impliedValue": found[0], "upperEnd": found[1], "endless": found[2], "reason": None}
+
+
+def reported_company_value(
+    ev: str | Fraction | None, net_debt: str | Fraction | None
+) -> Fraction | None:
+    """The sponsor's reported company value: enterprise value less net debt, never below zero;
+    nothing when either is not recorded (net debt not recorded is never read as zero)."""
+    value, debt = _signed(ev), _signed(net_debt)
+    return None if value is None or debt is None else max(value - debt, ZERO)
+
+
+def mark_on_date(inp: Row) -> Row:
+    """Rule 15.9 for a company as the record holds it: the company value a Locked mark implies,
+    the waterfall there, and the mark against the waterfall at the reported company value."""
+    mark = _amount(inp["mark"], "a mark")
+    share = _amount(inp["tolerancePct"], "a tolerance")
+    floor = _amount(inp["toleranceUsd"], "a tolerance")
+    if share is None or floor is None:
+        raise SecuritiesError("a tie-out states both tolerances")
+    reported = reported_company_value(inp["ev"], inp["netDebt"])
+    stack = waterfall_stack(inp)
+    held = [row["held"] for row in holdings_on_date(inp)["classes"]]
+    answer: Row = {
+        "tableDate": stack["tableDate"],
+        "mark": mark,
+        **_NO_IMPLIED_VALUE,
+        "atImplied": None,
+        "atUpperEnd": None,
+        "reason": None,
+        "reportedValue": reported,
+        "atReported": None,
+        "difference": None,
+        "differenceOfMark": None,
+        "tolerance": None,
+        "ties": None,
+        "tieOutReason": None,
+        **{key: stack[key] for key in ("missing", "notModeled", "rightsNotModeled", "findings")},
+    }
+    reason: str | None = None
+    if mark is None:
+        reason = NO_LOCKED_MARK
+    elif all(units is not None and half_up(units, _COUNT_PLACES) <= 0 for units in held):
+        # No unit of any class is ours: the mark has no holding to be read against.
+        reason = NO_SHARES_HELD
+    elif stack["reason"] is not None:
+        reason = stack["reason"]
+    elif any(row["ours"] is None for row in stack["classes"]):
+        reason = NO_VEHICLE_SHARE
+    if reason is not None or mark is None:
+        return {**answer, "reason": reason, "tieOutReason": reason}
+
+    def at(value: Fraction) -> Row:
+        return allocate_waterfall({"value": value, "classes": stack["classes"]})
+
+    implied = implied_company_value({"classes": stack["classes"], "mark": mark})
+    answer.update(implied)
+    if implied["reason"] is None:
+        answer["atImplied"] = at(implied["impliedValue"])
+        if implied["upperEnd"] is not None:
+            answer["atUpperEnd"] = at(implied["upperEnd"])
+    if reported is None:
+        return {**answer, "tieOutReason": NO_REPORTED_VALUE}
+    paid = at(reported)
+    difference = paid["ourPayout"] - mark
+    tolerance = max(share * mark, floor)
+    return {
+        **answer,
+        "atReported": paid,
+        "difference": difference,
+        "differenceOfMark": None if mark == 0 else difference / mark,
+        "tolerance": tolerance,
+        "ties": abs(difference) <= tolerance,
+    }
+
+
 # ---- 15.10 Cost per share and value to cost ----
 
 
@@ -2609,3 +2933,32 @@ def waterfall_case(case: Row) -> Any:
         raise ValueError(f"a case of rule 15.7 names an unknown rule: {case['rule']}")
     stack = _stack(case, WATERFALL_KEYS)
     return [as_it_travels(waterfall_on_date({**stack, "value": value})) for value in case["values"]]
+
+
+def payoff_case(case: Row) -> Row:
+    """A case of rule 15.8: a prepared stack (rule "prepared"), or a company's records on a
+    date (rule "curve")."""
+    if case["rule"] == "prepared":
+        prepared: Row = as_it_travels(payoff_curve(case))
+        return prepared
+    if case["rule"] != "curve":
+        raise ValueError(f"a case of rule 15.8 names an unknown rule: {case['rule']}")
+    answer: Row = as_it_travels(payoff_curve_on_date(_stack(case, WATERFALL_KEYS)))
+    return answer
+
+
+def mark_case(case: Row) -> Row:
+    """A case of rule 15.9: a prepared stack and a mark (rule "implied"), an enterprise value
+    and a net debt (rule "reported"), or a company's records on a date with the mark, the
+    reported figures and the tolerances (rule "mark")."""
+    rule = case["rule"]
+    if rule == "implied":
+        implied: Row = as_it_travels(implied_company_value(case))
+        return implied
+    if rule == "reported":
+        reported = reported_company_value(case["ev"], case["netDebt"])
+        return {"reportedValue": as_it_travels(reported)}
+    if rule != "mark":
+        raise ValueError(f"a case of rule 15.9 names an unknown rule: {rule}")
+    answer: Row = as_it_travels(mark_on_date(_stack(case, WATERFALL_KEYS)))
+    return answer

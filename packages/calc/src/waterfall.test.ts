@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { D, ZERO, allocateWaterfall } from './index.js';
-import type { Decimal, WaterfallAllocation, WaterfallClass } from './index.js';
+import { D, ZERO, allocateWaterfall, impliedCompanyValue, payoffCurve, toCents } from './index.js';
+import type { Decimal, PayoffPoint, WaterfallAllocation, WaterfallClass } from './index.js';
 
 /*
  * The waterfall at one company value (docs/08 rule 15.7, decision 0035). The worked examples and
  * every reason a stack gives no waterfall are the golden file (fixture 41); here are the nine
  * properties the rule lists, over generated stacks, and the tie a ratio held to 34 digits makes.
+ * After them, the properties of the payoff curve (rule 15.8, fixture 42) and of the company value
+ * a mark implies (rule 15.9, fixture 43), over the same stacks.
  */
 
 const NONE = 'participation.none';
@@ -110,6 +112,12 @@ const stack: fc.Arbitrary<WaterfallClass[]> = fc
       option(`o${String(n)}`, units, strike, part(units, mine)),
     ),
   ]);
+
+const unitsOf = (classes: readonly WaterfallClass[], classId: string): Decimal => {
+  const cls = classes.find((each) => each.classId === classId);
+  if (cls === undefined) throw new Error(`no class ${classId}`);
+  return D(cls.units);
+};
 
 /** What the stack claims when nothing has converted. */
 const claimed = (classes: readonly WaterfallClass[]): Decimal =>
@@ -394,5 +402,268 @@ describe('a class exactly at its threshold (docs/08 rule 15.7, the tie rule)', (
     expect(
       answer.classes.map((row) => row.convertsAbove?.toDecimalPlaces(20).toFixed() ?? null),
     ).toEqual([null, '15', '15', '15']);
+  });
+});
+
+// ---- The payoff curve (rule 15.8) ----
+
+const REACH = fc.constantFrom('0.5', '0.1', '1', '2.5');
+/** The breakpoints of a curve without its end point, and the end point when it has one. */
+const parted = (
+  points: readonly PayoffPoint[],
+): { knots: PayoffPoint[]; end: PayoffPoint | null } => {
+  const end = points.at(-1);
+  return end?.changes.some((each) => each.code === 'end') === true
+    ? { knots: points.slice(0, -1), end }
+    : { knots: [...points], end: null };
+};
+const classPaid = (point: PayoffPoint, classId: string): Decimal => {
+  const row = point.classes.find((each) => each.classId === classId);
+  if (row === undefined) throw new Error(`no payout for ${classId}`);
+  return row.payout;
+};
+/** Each pair of points that follow each other. */
+const segments = (points: readonly PayoffPoint[]): [PayoffPoint, PayoffPoint][] =>
+  points.flatMap((to, n) => {
+    const from = points[n - 1];
+    return from === undefined ? [] : [[from, to] as [PayoffPoint, PayoffPoint]];
+  });
+/** A figure between two, a part of the way along. */
+const between = (from: Decimal, to: Decimal, quarters: number): Decimal =>
+  from.plus(to.minus(from).times(quarters).div(4));
+
+describe('the payoff curve (docs/08 rule 15.8)', () => {
+  it('(1) the breakpoints, each listed once, strictly increase from zero, and the end point is the reach past the last', () => {
+    fc.assert(
+      fc.property(stack, REACH, (classes, reach) => {
+        const curve = payoffCurve({ classes, reach });
+        expect(curve.reason).toBeNull();
+        const { knots, end } = parted(curve.points);
+        expect(knots[0]?.value.isZero()).toBe(true);
+        expect(knots[0]?.changes[0]?.code).toBe('start');
+        for (const [from, to] of segments(curve.points)) {
+          expect(to.value.gt(from.value)).toBe(true);
+          expect(to.price.gte(from.price)).toBe(true);
+        }
+        const last = knots.at(-1);
+        if (last === undefined) throw new Error('a curve has a first point');
+        // A stack whose last breakpoint is zero has that one point: no value is listed twice.
+        expect(end === null).toBe(last.value.isZero());
+        if (end !== null) expect(near(end.value, last.value.times(D(reach).plus(1)))).toBe(true);
+        // The reach moves the end point alone.
+        const other = parted(payoffCurve({ classes, reach: '3' }).points);
+        expect(other.knots).toEqual(knots);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it('(2) rule 15.7 at each company value of the curve gives back its price, its conversions and every payout', () => {
+    fc.assert(
+      fc.property(stack, REACH, (classes, reach) => {
+        for (const point of payoffCurve({ classes, reach }).points) {
+          const answer = allocateWaterfall({ value: point.value, classes });
+          expect(near(answer.price ?? ZERO, point.price)).toBe(true);
+          expect(near(answer.ourPayout ?? ZERO, point.ourPayout ?? ZERO)).toBe(true);
+          expect(near(total(point.classes.map((row) => row.payout)), point.value)).toBe(true);
+          expect(point.classes.map((row) => row.classId)).toEqual(
+            answer.classes.map((row) => row.classId),
+          );
+          for (const row of answer.classes) {
+            expect(near(classPaid(point, row.classId), row.payout)).toBe(true);
+          }
+          expect(point.classes.filter((row) => row.converted).map((row) => row.classId)).toEqual(
+            answer.classes.filter((row) => row.converted).map((row) => row.classId),
+          );
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it('(3) every payout is linear between two points that follow each other: exact at three points inside every segment', () => {
+    fc.assert(
+      fc.property(stack, REACH, (classes, reach) => {
+        for (const [from, to] of segments(payoffCurve({ classes, reach }).points)) {
+          for (const quarters of [1, 2, 3]) {
+            const value = between(from.value, to.value, quarters);
+            const answer = allocateWaterfall({ value, classes });
+            expect(near(answer.price ?? ZERO, between(from.price, to.price, quarters))).toBe(true);
+            expect(
+              near(
+                answer.ourPayout ?? ZERO,
+                between(from.ourPayout ?? ZERO, to.ourPayout ?? ZERO, quarters),
+              ),
+            ).toBe(true);
+            for (const row of answer.classes) {
+              const drawn = between(
+                classPaid(from, row.classId),
+                classPaid(to, row.classId),
+                quarters,
+              );
+              expect(near(row.payout, drawn)).toBe(true);
+            }
+          }
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('(4) our curve never falls, and no class is paid less at a later point', () => {
+    fc.assert(
+      fc.property(stack, REACH, (classes, reach) => {
+        for (const [from, to] of segments(payoffCurve({ classes, reach }).points)) {
+          expect(to.ourPayout?.gte(from.ourPayout ?? ZERO)).toBe(true);
+          for (const row of to.classes) {
+            expect(row.payout.gte(classPaid(from, row.classId))).toBe(true);
+            expect(near(row.perUnit.times(unitsOf(classes, row.classId)), row.payout)).toBe(true);
+          }
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it('gives no part of a curve without a residual holder, and no figure for ours without a share of the vehicle', () => {
+    const preferred = claim('preferred', '100', { claim: '10' });
+    expect(payoffCurve({ classes: [preferred], reach: '0.5' })).toEqual({
+      points: [],
+      oursReason: null,
+      reason: 'no_residual_holder',
+    });
+    const curve = payoffCurve({
+      classes: [common('1000', '100'), { ...preferred, ours: null }],
+      reach: '0.5',
+    });
+    expect(curve.oursReason).toBe('no_vehicle_share');
+    expect(curve.points.map((point) => point.ourPayout)).toEqual([null, null, null]);
+    expect(curve.points.map((point) => point.value.toFixed())).toEqual(['0', '1000', '1500']);
+  });
+});
+
+// ---- The mark (rule 15.9) ----
+
+/** Our payout at a company value. */
+const oursAt = (classes: readonly WaterfallClass[], value: Decimal): Decimal =>
+  allocateWaterfall({ value, classes }).ourPayout ?? ZERO;
+/**
+ * A stack with a mark, recorded to the cent as a Locked mark is: any amount, our payout at a
+ * company value, or our payout at one of the curve's own points, where a level stretch begins.
+ */
+const marked = stack.chain((classes) => {
+  const points = payoffCurve({ classes, reach: '0.5' }).points;
+  return fc
+    .oneof(
+      cents(40_000_000).map(D),
+      cents(90_000_000).map((value) => oursAt(classes, D(value))),
+      fc.constantFrom(...points.map((point) => point.ourPayout ?? ZERO)),
+    )
+    .map((mark) => ({ classes, mark: toCents(mark) }));
+});
+const CENT = D('0.005');
+
+describe('the company value a mark implies (docs/08 rule 15.9)', () => {
+  it('(1) our payout at the implied value is the mark: to ten places at one value, to the cent on a level stretch', () => {
+    fc.assert(
+      fc.property(marked, fc.integer({ min: 1, max: 999 }), ({ classes, mark }, part) => {
+        const answer = impliedCompanyValue({ classes, mark });
+        if (answer.impliedValue === null) {
+          // No company value pays it: not the largest one a curve reaches, nor any past it.
+          expect(answer.reason).toBe('mark_above_payoff');
+          expect(oursAt(classes, D('1e15')).lt(mark)).toBe(true);
+          return;
+        }
+        expect(answer.reason).toBeNull();
+        const paid = oursAt(classes, answer.impliedValue);
+        if (answer.upperEnd === null && !answer.endless) {
+          expect(paid.minus(mark).abs().lte('1e-10')).toBe(true);
+        } else {
+          // A level stretch: the level is the mark at the cent, from one end to the other.
+          expect(toCents(paid).eq(mark)).toBe(true);
+          expect(paid.minus(mark).abs().lte(CENT)).toBe(true);
+          const far = answer.upperEnd ?? answer.impliedValue.plus('1e15');
+          expect(near(oursAt(classes, far), paid)).toBe(true);
+          if (answer.upperEnd !== null) expect(answer.upperEnd.gt(answer.impliedValue)).toBe(true);
+        }
+        // The lowest such value: any value below it pays our holding less.
+        if (answer.impliedValue.gt(ZERO)) {
+          const below = answer.impliedValue.times(part).div(1000);
+          expect(oursAt(classes, below).lt(paid)).toBe(true);
+        }
+      }),
+      { numRuns: 400 },
+    );
+  });
+
+  it('(2) the implied value never falls as the mark rises, and a mark above all a holding can receive stays above it', () => {
+    fc.assert(
+      fc.property(marked, cents(5_000_000), ({ classes, mark }, more) => {
+        const lower = impliedCompanyValue({ classes, mark });
+        const higher = impliedCompanyValue({ classes, mark: mark.plus(more) });
+        if (lower.impliedValue === null) expect(higher.impliedValue).toBeNull();
+        else if (higher.impliedValue !== null) {
+          expect(higher.impliedValue.gte(lower.impliedValue)).toBe(true);
+        }
+      }),
+      { numRuns: 400 },
+    );
+  });
+
+  it('(3) a mark that is the cent of a level of our curve is read on a level stretch, never above it or a hair before it', () => {
+    fc.assert(
+      fc.property(stack, (classes) => {
+        for (const [from, to] of segments(payoffCurve({ classes, reach: '0.5' }).points)) {
+          const level = from.ourPayout ?? ZERO;
+          if (!to.ourPayout?.eq(level)) continue;
+          const answer = impliedCompanyValue({ classes, mark: toCents(level) });
+          expect(answer.reason).toBeNull();
+          expect(answer.upperEnd !== null || answer.endless).toBe(true);
+          expect(answer.impliedValue?.lte(from.value)).toBe(true);
+          expect(toCents(oursAt(classes, answer.impliedValue ?? ZERO)).eq(toCents(level))).toBe(
+            true,
+          );
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it('(4) a mark of zero is paid at a company value of zero, and a holding of nothing by any value', () => {
+    fc.assert(
+      fc.property(stack, (classes) => {
+        expect(impliedCompanyValue({ classes, mark: '0' }).impliedValue?.isZero()).toBe(true);
+        const none = classes.map((cls) => ({ ...cls, ours: '0' }));
+        expect(impliedCompanyValue({ classes: none, mark: '0' })).toEqual({
+          impliedValue: ZERO,
+          upperEnd: null,
+          endless: true,
+          reason: null,
+        });
+        expect(impliedCompanyValue({ classes: none, mark: '0.01' }).reason).toBe(
+          'mark_above_payoff',
+        );
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('reads a mark exactly on the payout where a class sits at its threshold, on a ratio held to 34 digits', () => {
+    // The stack of the tie rule above: at 19,000,000.00 the price is exactly 15 and ours 1,100,000.00.
+    const classes = [
+      common('1000000', '20000'),
+      claim('series', '400000', {
+        claim: '10',
+        ratio: D('10').div('15').toFixed(),
+        convertible: true,
+        ours: '80000',
+      }),
+    ];
+    const answer = impliedCompanyValue({ classes, mark: '1100000.00' });
+    expect(answer.impliedValue?.toFixed(10)).toBe('19000000.0000000000');
+    expect(answer.upperEnd).toBeNull();
+    const at = allocateWaterfall({ value: answer.impliedValue ?? ZERO, classes });
+    expect(at.converted).toEqual([]);
+    expect(at.price?.toFixed(10)).toBe('15.0000000000');
   });
 });
