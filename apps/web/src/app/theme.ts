@@ -105,27 +105,174 @@ export function contrastRatio(a: string, b: string): number {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
+/**
+ * Fluent's neutral slots, each on one of the tokens above (decision 0036). createLightTheme brings
+ * cool greys on a white ground; here a control, a dialog and a menu stand on the card, their
+ * states are the primary's tints, and a word on the brand's navy is the page colour. No slot keeps
+ * a colour of Fluent's own: lib/theme.test.ts holds every neutral slot to a token.
+ */
+function neutralSlots(): Partial<Theme> {
+  const text = tokens.ui.text;
+  const muted = tokens.ui.muted;
+  const strong = derived.mutedStrong;
+  const page = tokens.ui.bg;
+  const card = tokens.ui.card;
+  const hover = derived.primaryTint4;
+  const selected = derived.primaryTint8;
+  const pressed = derived.primaryTint12;
+  const fill = derived.surface2; // empty and disabled fills
+  const quiet = derived.borderStrong; // a disabled word, as quiet as Fluent's own
+  const t = rgbTriplet(text);
+  const c = rgbTriplet(card);
+  const g = rgbTriplet(page);
+  return {
+    colorNeutralForeground1: text,
+    colorNeutralForeground1Hover: text,
+    colorNeutralForeground1Pressed: text,
+    colorNeutralForeground1Selected: text,
+    colorNeutralForeground1Static: text,
+    colorNeutralForeground2: strong,
+    colorNeutralForeground2Hover: text,
+    colorNeutralForeground2Pressed: text,
+    colorNeutralForeground2Selected: text,
+    colorNeutralForeground2Link: strong,
+    colorNeutralForeground2LinkHover: text,
+    colorNeutralForeground2LinkPressed: text,
+    colorNeutralForeground2LinkSelected: text,
+    colorNeutralForeground3: muted,
+    colorNeutralForeground3Hover: strong,
+    colorNeutralForeground3Pressed: strong,
+    colorNeutralForeground3Selected: strong,
+    colorNeutralForeground4: muted, // a placeholder: 6.22:1 on the card
+    colorNeutralForeground5: muted,
+    colorNeutralForeground5Hover: text,
+    colorNeutralForeground5Pressed: text,
+    colorNeutralForeground5Selected: text,
+    colorNeutralForegroundDisabled: quiet,
+    colorNeutralForegroundOnBrand: page, // limestone on navy, 12.35:1
+    colorNeutralForegroundStaticInverted: page,
+    colorNeutralForegroundInverted: page,
+    colorNeutralForegroundInvertedHover: page,
+    colorNeutralForegroundInvertedPressed: page,
+    colorNeutralForegroundInvertedSelected: page,
+    colorNeutralForegroundInverted2: page,
+    colorNeutralForegroundInvertedLink: page,
+    colorNeutralForegroundInvertedLinkHover: page,
+    colorNeutralForegroundInvertedLinkPressed: page,
+    colorNeutralForegroundInvertedLinkSelected: page,
+    colorNeutralForegroundInvertedDisabled: `rgba(${g}, 0.4)`,
+
+    colorNeutralBackground1: card,
+    colorNeutralBackground1Hover: hover,
+    colorNeutralBackground1Pressed: pressed,
+    colorNeutralBackground1Selected: selected,
+    colorNeutralBackground2: fill,
+    colorNeutralBackground2Hover: selected,
+    colorNeutralBackground2Pressed: pressed,
+    colorNeutralBackground2Selected: selected,
+    colorNeutralBackground3: fill,
+    colorNeutralBackground3Hover: selected,
+    colorNeutralBackground3Pressed: pressed,
+    colorNeutralBackground3Selected: selected,
+    colorNeutralBackground4: tokens.brand.sand,
+    colorNeutralBackground4Hover: fill,
+    colorNeutralBackground4Pressed: selected,
+    colorNeutralBackground4Selected: card,
+    colorNeutralBackground5: selected,
+    colorNeutralBackground5Hover: fill,
+    colorNeutralBackground5Pressed: pressed,
+    colorNeutralBackground5Selected: card,
+    colorNeutralBackground6: pressed,
+    colorNeutralBackground7Hover: selected,
+    colorNeutralBackground7Pressed: pressed,
+    colorNeutralBackground8: card,
+    colorNeutralBackgroundInverted: text,
+    colorNeutralBackgroundInvertedHover: text,
+    colorNeutralBackgroundInvertedPressed: derived.primaryDeep,
+    colorNeutralBackgroundInvertedSelected: text,
+    colorNeutralBackgroundStatic: text,
+    colorNeutralBackgroundAlpha: `rgba(${c}, 0.5)`,
+    colorNeutralBackgroundAlpha2: `rgba(${c}, 0.8)`,
+    colorNeutralBackgroundDisabled: fill,
+    colorNeutralBackgroundDisabled2: card,
+    colorNeutralBackgroundInvertedDisabled: `rgba(${g}, 0.1)`,
+    colorSubtleBackgroundHover: hover,
+    colorSubtleBackgroundPressed: pressed,
+    colorSubtleBackgroundSelected: selected,
+    colorSubtleBackgroundLightAlphaHover: `rgba(${c}, 0.7)`,
+    colorSubtleBackgroundLightAlphaPressed: `rgba(${c}, 0.5)`,
+    colorSubtleBackgroundInvertedHover: `rgba(${t}, 0.1)`,
+    colorSubtleBackgroundInvertedPressed: `rgba(${t}, 0.3)`,
+    colorSubtleBackgroundInvertedSelected: `rgba(${t}, 0.2)`,
+    colorNeutralStencil1: selected, // a loading line, and the lighter band that crosses it
+    colorNeutralStencil2: hover,
+    colorNeutralStencil1Alpha: `rgba(${t}, 0.1)`,
+    colorNeutralStencil2Alpha: `rgba(${t}, 0.05)`,
+    colorBackgroundOverlay: `rgba(${t}, 0.32)`, // the dimmed page under a dialog (styles.css)
+    colorScrollbarOverlay: `rgba(${t}, 0.5)`,
+    colorNeutralCardBackground: card,
+    colorNeutralCardBackgroundHover: card,
+    colorNeutralCardBackgroundPressed: hover,
+    colorNeutralCardBackgroundSelected: selected,
+    colorNeutralCardBackgroundDisabled: fill,
+
+    colorNeutralStrokeAccessible: muted, // an input's lower edge, a check box, a switch: 6.22:1 on the card
+    colorNeutralStrokeAccessibleHover: strong,
+    colorNeutralStrokeAccessiblePressed: strong,
+    colorNeutralStroke1: tokens.ui.border,
+    colorNeutralStroke1Hover: derived.borderStrong,
+    colorNeutralStroke1Pressed: derived.borderStrong,
+    colorNeutralStroke1Selected: derived.borderStrong,
+    colorNeutralStroke2: derived.hairline,
+    colorNeutralStroke3: derived.hairline,
+    colorNeutralStroke4: derived.hairline,
+    colorNeutralStroke4Hover: tokens.ui.border,
+    colorNeutralStroke4Pressed: derived.borderStrong,
+    colorNeutralStroke4Selected: derived.hairline,
+    colorNeutralStrokeSubtle: derived.hairline,
+    colorNeutralStrokeDisabled: tokens.ui.border,
+    colorNeutralStrokeDisabled2: derived.hairline,
+    colorNeutralStrokeInvertedDisabled: `rgba(${g}, 0.4)`,
+    colorNeutralStrokeOnBrand: page,
+    colorNeutralStrokeOnBrand2: page,
+    colorNeutralStrokeOnBrand2Hover: page,
+    colorNeutralStrokeOnBrand2Pressed: page,
+    colorNeutralStrokeOnBrand2Selected: page,
+    colorNeutralStrokeAlpha: `rgba(${t}, 0.05)`,
+    colorNeutralStrokeAlpha2: `rgba(${c}, 0.2)`,
+    colorStrokeFocus1: card,
+    colorNeutralShadowAmbient: `rgba(${t}, 0.12)`,
+    colorNeutralShadowKey: `rgba(${t}, 0.14)`,
+    colorNeutralShadowAmbientLighter: `rgba(${t}, 0.06)`,
+    colorNeutralShadowKeyLighter: `rgba(${t}, 0.07)`,
+    colorNeutralShadowAmbientDarker: `rgba(${t}, 0.2)`,
+    colorNeutralShadowKeyDarker: `rgba(${t}, 0.24)`,
+  };
+}
+
 export function createTheme(): Theme {
   const base = createLightTheme(brandRamp(tokens.brand.primary));
   const p = rgbTriplet(tokens.brand.primary);
   const t = rgbTriplet(tokens.ui.text);
   return {
     ...base,
-    colorNeutralForeground1: tokens.ui.text,
-    colorNeutralForeground2: derived.mutedStrong,
-    colorNeutralForeground3: tokens.ui.muted,
-    colorNeutralStroke1: tokens.ui.border,
-    colorNeutralStroke1Hover: derived.borderStrong,
-    colorNeutralStroke2: derived.hairline,
-    colorNeutralBackground1: tokens.ui.bg,
-    colorNeutralBackground1Hover: derived.primaryTint4,
-    colorNeutralBackground2: derived.surface2,
-    colorNeutralBackground3: derived.surface2,
-    colorSubtleBackgroundHover: derived.primaryTint4,
-    colorBrandForegroundLink: tokens.brand.primary,
-    colorCompoundBrandStroke: tokens.brand.accent, // input and dropdown focus underline (non-text, 4.45:1)
+    ...neutralSlots(),
+    // A link is the accent's ink: the text is the primary's navy, and a link must still read as
+    // one. Its states change the underline, not the colour (styles.css).
+    colorBrandForegroundLink: derived.accentInk,
+    colorBrandForegroundLinkHover: derived.accentInk,
+    colorBrandForegroundLinkPressed: derived.accentInk,
+    colorBrandForegroundLinkSelected: derived.accentInk,
+    colorCompoundBrandStroke: tokens.brand.accent, // input and dropdown focus underline (non-text, 3.73:1 on the card)
     colorCompoundBrandStrokeHover: tokens.brand.accent,
-    colorStrokeFocus2: tokens.brand.accent, // focus ring on every surface, the rail's grey included
+    colorCompoundBrandStrokePressed: tokens.brand.accent,
+    colorStrokeFocus2: tokens.brand.accent, // focus ring on every surface, the rail's sand included (3.07:1)
+    // A field's message under it, in the status inks and not Fluent's own reds and greens.
+    colorPaletteRedForeground1: derived.badInk,
+    colorPaletteRedForeground3: derived.badInk,
+    colorPaletteRedBorder2: tokens.status.bad,
+    colorPaletteDarkOrangeForeground1: derived.watchInk,
+    colorPaletteGreenForeground1: derived.goodInk,
     // Decision 0026: square corners on controls, a little more on dialogs; body text 13px/20px.
     borderRadiusSmall: '2px',
     borderRadiusMedium: '4px',
@@ -153,6 +300,7 @@ export function cssVariables(): string {
   const rgb: [string, string][] = [
     ['primary', tokens.brand.primary],
     ['accent', tokens.brand.accent],
+    ['accent-ink', derived.accentInk],
     ['sand', tokens.brand.sand],
     ['bg', tokens.ui.bg],
     ['text', tokens.ui.text],

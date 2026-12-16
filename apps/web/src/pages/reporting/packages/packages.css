@@ -199,7 +199,7 @@
   margin: var(--pb-space-3) 0 0;
 }
 /* A tab per sheet, in the look of the page's own tabs: a rule under the row, the chosen sheet in
-   ink with the accent under it. The row wraps where the sheets are many. */
+   ink with the brass line under it. The row wraps where the sheets are many. */
 .pb-pkg-sheets {
   display: flex;
   flex-wrap: wrap;
@@ -227,7 +227,7 @@
   outline-offset: -2px;
 }
 .pb-pkg-sheets > button[aria-selected='true'] {
-  box-shadow: inset 0 -2px 0 var(--pb-brand-accent);
+  box-shadow: inset 0 -2px 0 var(--pb-brass-line);
   font-weight: 600;
   color: var(--pb-text);
 }
@@ -263,10 +263,10 @@
     overflow-x: auto;
     scrollbar-width: none;
     background:
-      linear-gradient(to right, var(--pb-bg), var(--pb-bg)) left center / var(--pb-space-5) 100%
-        no-repeat local,
-      linear-gradient(to left, var(--pb-bg), var(--pb-bg)) right center / var(--pb-space-5) 100%
-        no-repeat local,
+      linear-gradient(to right, var(--pb-ground), var(--pb-ground)) left center / var(--pb-space-5)
+        100% no-repeat local,
+      linear-gradient(to left, var(--pb-ground), var(--pb-ground)) right center / var(--pb-space-5)
+        100% no-repeat local,
       linear-gradient(to right, rgba(var(--pb-text-rgb), 0.12), transparent) left center /
         var(--pb-space-5) 100% no-repeat scroll,
       linear-gradient(to left, rgba(var(--pb-text-rgb), 0.12), transparent) right center /
@@ -403,7 +403,7 @@
     position: sticky;
     right: 0;
     z-index: 1;
-    background: var(--pb-bg);
+    background: var(--pb-ground);
   }
   .pb-table-wrap[data-overflow-x] .pb-pkg-boxes :is(th, td):last-child {
     box-shadow: inset 1px 0 0 var(--pb-hairline);

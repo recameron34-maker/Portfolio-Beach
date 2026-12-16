@@ -95,7 +95,7 @@ h2.pb-chart-title {
   border: 0;
   border-radius: var(--pb-radius);
   background: transparent;
-  color: var(--pb-brand-primary);
+  color: var(--pb-accent-ink);
   font: inherit;
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
@@ -230,7 +230,7 @@ h2.pb-chart-title {
   pointer-events: none;
   min-width: 150px;
   padding: var(--pb-space-2) 10px;
-  background: var(--pb-bg);
+  background: var(--pb-card);
   border: 1px solid var(--pb-border);
   border-radius: var(--pb-radius-sm);
   box-shadow: var(--pb-shadow-2);

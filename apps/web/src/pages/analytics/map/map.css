@@ -179,11 +179,12 @@
   align-items: center;
   gap: var(--pb-space-1) var(--pb-space-2);
 }
+/* What floats over the water stands on the card, as a control does. */
 .pb-map-regions > .pb-segmented {
-  background: var(--pb-bg);
+  background: var(--pb-card);
 }
 .pb-map-tour {
-  background: var(--pb-bg);
+  background: var(--pb-card);
 }
 .pb-map-tour[aria-pressed='true'] {
   color: var(--pb-text);
@@ -198,7 +199,7 @@
   padding: var(--pb-space-1) var(--pb-space-2);
   border: 1px solid var(--pb-border);
   border-radius: var(--pb-radius-sm);
-  background: var(--pb-bg);
+  background: var(--pb-card);
   color: var(--pb-text);
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
@@ -219,7 +220,7 @@
   display: grid;
   border: 1px solid var(--pb-border-strong);
   border-radius: var(--pb-radius);
-  background: var(--pb-bg);
+  background: var(--pb-card);
 }
 .pb-map-zoom button {
   position: relative;
@@ -228,7 +229,7 @@
   padding: 0 var(--pb-space-2);
   border: 0;
   border-radius: 0;
-  background: var(--pb-bg);
+  background: var(--pb-card);
   color: var(--pb-text);
   font: inherit;
   font-size: var(--pb-text-xl);
@@ -266,7 +267,7 @@
   padding: var(--pb-space-1) var(--pb-space-3);
   border: 1px solid var(--pb-border);
   border-radius: var(--pb-radius);
-  background: var(--pb-bg);
+  background: var(--pb-card);
   color: var(--pb-text);
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
@@ -338,7 +339,7 @@
   height: 14px;
   border: 1px solid var(--pb-border-strong);
   border-radius: var(--pb-radius-sm);
-  background: var(--pb-bg);
+  background: var(--pb-card);
   transition:
     background-color var(--pb-dur-fast) var(--pb-ease),
     border-color var(--pb-dur-fast) var(--pb-ease);

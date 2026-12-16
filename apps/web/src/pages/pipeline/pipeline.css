@@ -305,7 +305,7 @@
   font: inherit;
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
-  color: var(--pb-brand-primary);
+  color: var(--pb-accent-ink);
   cursor: pointer;
 }
 .pb-pipe-breakdown::before {

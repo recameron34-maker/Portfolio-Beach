@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { brandRamp, contrastRatio, cssName, cssVariables, derived, tokens } from '../app/theme.js';
+import {
+  brandRamp,
+  contrastRatio,
+  createTheme,
+  cssName,
+  cssVariables,
+  derived,
+  rgbTriplet,
+  tokens,
+} from '../app/theme.js';
 
 describe('theme tokens (docs/06)', () => {
   it('builds a 16-step ramp with the primary at step 80 and lighter steps above it', () => {
@@ -132,5 +141,51 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
     for (const series of tokens.chartSeries)
       for (const surface of [tokens.ui.bg, tokens.brand.sand, tokens.ui.card])
         expect(contrastRatio(series, surface), `${series} on ${surface}`).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("Fluent's theme (decision 0036)", () => {
+  const theme = createTheme() as unknown as Record<string, string>;
+  const ours = new Set(
+    [
+      ...Object.values(tokens.brand),
+      ...Object.values(tokens.ui),
+      ...Object.values(tokens.status),
+      ...Object.values(derived),
+      ...Object.values(brandRamp(tokens.brand.primary)),
+    ].map((hex) => hex.toLowerCase()),
+  );
+  const triplets = [tokens.ui.text, tokens.ui.bg, tokens.ui.card].map(rgbTriplet);
+
+  it("leaves none of Fluent's own greys, whites or blacks in a neutral slot", () => {
+    const neutral = /^color(Neutral|Subtle|Transparent|Stroke|BackgroundOverlay|ScrollbarOverlay)/;
+    const slots = Object.entries(theme).filter(([slot]) => neutral.test(slot));
+    expect(slots.length).toBeGreaterThan(120);
+    const kept = slots.filter(([, value]) =>
+      value === 'transparent' || value === '#00000000'
+        ? false
+        : value.startsWith('rgba(')
+          ? !triplets.some((triplet) => value.startsWith(`rgba(${triplet}, `))
+          : !ours.has(value.toLowerCase()),
+    );
+    expect(kept).toEqual([]);
+  });
+
+  it('stands a control on the card, writes on the brand in the page colour, and links in the accent ink', () => {
+    expect(theme.colorNeutralBackground1).toBe(tokens.ui.card);
+    expect(theme.colorNeutralForegroundOnBrand).toBe(tokens.ui.bg);
+    expect(theme.colorBrandBackground).toBe(tokens.brand.primary);
+    expect(contrastRatio(tokens.ui.bg, tokens.brand.primary)).toBeGreaterThanOrEqual(4.5);
+    for (const slot of ['', 'Hover', 'Pressed', 'Selected'])
+      expect(theme[`colorBrandForegroundLink${slot}`]).toBe(derived.accentInk);
+    // An input's lower edge and a check box's frame are read against the card: 3:1 at least.
+    expect(
+      contrastRatio(theme.colorNeutralStrokeAccessible ?? '', tokens.ui.card),
+    ).toBeGreaterThanOrEqual(3);
+    // A placeholder and a field's hint are text on the card.
+    for (const slot of ['colorNeutralForeground3', 'colorNeutralForeground4'])
+      expect(contrastRatio(theme[slot] ?? '', tokens.ui.card), slot).toBeGreaterThanOrEqual(4.5);
+    for (const slot of ['colorPaletteRedForeground1', 'colorPaletteDarkOrangeForeground1'])
+      expect(contrastRatio(theme[slot] ?? '', tokens.ui.card), slot).toBeGreaterThanOrEqual(4.5);
   });
 });
