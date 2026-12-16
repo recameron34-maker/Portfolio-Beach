@@ -58,9 +58,13 @@ const MAX_SECONDS = narrate ? 90 : 60;
  * The second encoding: VP8 again (what every browser that plays WebM plays), at a constant
  * quality under a ceiling of 480 kilobits a second, which keeps a one-minute recording under
  * about 4 MB while the text of the pages and the caption bar stay sharp. Screen recordings are
- * mostly still frames, so most of them come out well below the ceiling.
+ * mostly still frames, so most of them come out well below the ceiling. The quantizer stops at 36:
+ * the limestone page and the sand are pale, warm greys, and above 36 a flat stretch of them drifts
+ * toward a cool grey or a pink for seconds at a time, most of all after the navy cover fades
+ * (measured on a take of the valuation recording: the page's mean colour moved up to 6 levels of
+ * 255 from the recording as made at 46, and 3 at most at 36, for about a tenth more bytes).
  */
-const ENCODE = ['-c:v', 'libvpx', '-b:v', '480k', '-crf', '12', '-qmin', '4', '-qmax', '46'];
+const ENCODE = ['-c:v', 'libvpx', '-b:v', '480k', '-crf', '12', '-qmin', '4', '-qmax', '36'];
 const ENCODE_PACE = ['-deadline', 'good', '-cpu-used', '1', '-g', '125', '-auto-alt-ref', '1'];
 const compress = !process.argv.includes('--no-compress');
 const arg = (name) => {
