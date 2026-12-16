@@ -362,10 +362,14 @@ const rowsWord = (count: number): string => (count === 1 ? '1 row carries' : `${
 export function holdingsTotals(
   rows: readonly HoldingsRow[],
   controlTotals: readonly HoldingsControlTotal[] | null,
+  asOf?: string,
 ): HoldingsTotals {
   const findings: Finding[] = [];
   const byCurrency = new Map<string, HoldingsRow[]>();
   let rowsWithoutCurrency = 0;
+  // A row of another date, or of no readable date, never counts toward the date read
+  // (CLAUDE.md rule 10): while there is one, no total is calculable.
+  const rowsOffDate = asOf === undefined ? 0 : rows.filter((row) => row.periodEnd !== asOf).length;
   for (const row of rows) {
     const currency = holdingsCurrency(row);
     if (currency === null) {
@@ -385,13 +389,22 @@ export function holdingsTotals(
         { field: 'currency' },
       ),
     );
+  if (rowsOffDate > 0 && named.length > 0)
+    findings.push(
+      finding(
+        TH_TIE_02,
+        `No total was compared: ${rowsWord(rowsOffDate)} a date other than the date read, or no readable date, so no total for the date can be added up`,
+        { field: 'periodEnd' },
+      ),
+    );
+  const blocked = rowsWithoutCurrency + rowsOffDate;
 
   const fieldTotal = (
     currency: string,
     field: HoldingsMoneyField,
     members: readonly HoldingsRow[],
   ): HoldingsFieldTotal => {
-    let sum: Decimal | null = rowsWithoutCurrency > 0 ? null : wide('0');
+    let sum: Decimal | null = blocked > 0 ? null : wide('0');
     for (const row of members) {
       const value = holdingsFigure(row[field]);
       sum = sum === null || value === null ? null : sum.plus(value);
@@ -407,6 +420,10 @@ export function holdingsTotals(
       return { ...base, tie: 'not_compared' };
     };
     const places = entry.found.map((place) => place.where).join(' and ');
+    if (entry.amongHoldings !== undefined)
+      return notCompared(
+        `The total of ${what} was not compared: the cell it is read from sits on ${entry.amongHoldings}, which holds a holding`,
+      );
     if (entry.found.length === 0)
       return notCompared(`The source holds no total of ${what}, which its template points to`);
     if (entry.found.length > 1)
@@ -416,8 +433,8 @@ export function holdingsTotals(
     const total = holdingsFigure(held);
     if (total === null)
       return notCompared(`The total of ${what} is not a plain number (${places})`, held);
-    // One finding says why when a row has no currency code; the rows' own findings say which.
-    if (rowsWithoutCurrency > 0) return { ...base, controlTotal: held, tie: 'not_compared' };
+    // One finding says why when a row has no currency code or is off the date; the rows' own findings say which.
+    if (blocked > 0) return { ...base, controlTotal: held, tie: 'not_compared' };
     if (sum === null)
       return {
         ...notCompared(
@@ -518,7 +535,7 @@ export function checkHoldings(input: HoldingsCheckInput): HoldingsCheck {
     const key = holdingsKeyOf(row, keyFields);
     if (key !== null && !firstRowOfKey.has(key)) firstRowOfKey.set(key, row.rowNo);
   }
-  const { findings, ...totals } = holdingsTotals(rows, controlTotals);
+  const { findings, ...totals } = holdingsTotals(rows, controlTotals, asOf);
   return {
     rows: rows.map((row) => ({
       row,

@@ -512,6 +512,30 @@ describe('TH-TIE-02: every total the template points to is there once, as a plai
     const two = check([row({ currency: 'usd' }), row({ rowNo: 3, currency: null })], TOTALS);
     expect(tie02(two)[0]).toContain('2 rows carry no currency code');
   });
+
+  it('never ties a total with a row of another date, or of no readable date, in the sum (rule 10)', () => {
+    // Without the off-date row the USD figures would tie exactly (the total includes it).
+    const offDate = row({
+      rowNo: 9,
+      investmentNumber: 'INV-0099',
+      periodEnd: '2025-09-30',
+      cost: '0',
+      fairValue: '0',
+    });
+    for (const odd of [
+      offDate,
+      { ...offDate, periodEnd: 'not a date' },
+      { ...offDate, periodEnd: null },
+    ]) {
+      const result = check([...BOOK, odd], TOTALS);
+      expect(tie02(result)[0]).toContain('1 row carries a date other than the date read');
+      for (const entry of result.totals) {
+        expect(entry.cost).toMatchObject({ sum: null, tie: 'not_compared' });
+        expect(entry.fairValue).toMatchObject({ sum: null, tie: 'not_compared' });
+      }
+    }
+    expect(tie02(check(BOOK, TOTALS))).toEqual([]);
+  });
 });
 
 describe('a source that holds no total of its own, as every table', () => {

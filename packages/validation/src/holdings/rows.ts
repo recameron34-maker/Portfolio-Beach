@@ -78,6 +78,11 @@ export interface HoldingsControlTotal {
   currency: string;
   field: HoldingsMoneyField;
   found: { value: string | null; where: string }[];
+  /**
+   * Set when the cell the template points to sits on a row that also holds a holding (a table
+   * that grew into the total): the row is kept as a holding and the total is not compared.
+   */
+  amongHoldings?: string;
 }
 
 export interface HoldingsSheetRead {
@@ -96,6 +101,15 @@ function own(record: Readonly<Record<string, string>>, key: string): string | un
 function rowOfAddress(address: string): number | null {
   const match = /^[A-Z]{1,3}([1-9][0-9]{0,6})$/.exec(address);
   return match === null ? null : Number(match[1]);
+}
+
+/** The column index (A is 0) an address such as F42 names, or null for text that is not one. */
+function columnOfAddress(address: string): number | null {
+  const match = /^([A-Z]{1,3})[1-9][0-9]{0,6}$/.exec(address);
+  if (match === null) return null;
+  let index = 0;
+  for (const letter of match[1] ?? '') index = index * 26 + (letter.charCodeAt(0) - 64);
+  return index - 1;
 }
 
 /**
@@ -141,8 +155,8 @@ export function readHoldingsSheet(
   const currencyOfLabel = new Map<string, string>();
   const totalled: { field: HoldingsMoneyField; index: number }[] = [];
   let labelIndex = -1;
-  /** Sheet rows that hold a total cell: never a holding. */
-  const totalCellRows = new Set<number>();
+  /** Sheet rows that hold a total cell, with the columns of their total cells and the totals they hold. */
+  const totalCellRows = new Map<number, { columns: Set<number>; totals: HoldingsControlTotal[] }>();
   if (total?.kind === 'total_row') {
     labelIndex = template.header.indexOf(total.labelHeader);
     for (const header of total.totals)
@@ -158,7 +172,7 @@ export function readHoldingsSheet(
   }
   if (total?.kind === 'cells')
     for (const cell of total.cells) {
-      controlTotals.push({
+      const entry: HoldingsControlTotal = {
         currency: cell.currency,
         field: moneyFieldOf(cell.header),
         found: [
@@ -167,15 +181,36 @@ export function readHoldingsSheet(
             where: `cell ${cell.cell} of the sheet ${cell.sheet}`,
           },
         ],
-      });
+      };
+      controlTotals.push(entry);
       const row = rowOfAddress(cell.cell);
-      if (cell.sheet === template.headerSheet && row !== null) totalCellRows.add(row);
+      const column = columnOfAddress(cell.cell);
+      if (cell.sheet === template.headerSheet && row !== null && column !== null) {
+        const held = totalCellRows.get(row) ?? { columns: new Set<number>(), totals: [] };
+        held.columns.add(column);
+        held.totals.push(entry);
+        totalCellRows.set(row, held);
+      }
     }
 
   const holdings: HoldingsRow[] = [];
   for (const [i, cells] of rows.entries()) {
     const rowNo = i + 2;
-    if (cells.every((cell) => cell.trim() === '') || totalCellRows.has(rowNo)) continue;
+    if (cells.every((cell) => cell.trim() === '')) continue;
+    const held = totalCellRows.get(rowNo);
+    if (held !== undefined) {
+      // The totals' row holds its total cells and at most a label: no number, vehicle, currency,
+      // date or other figure. A row that holds any of them is a holding (a table that grew into
+      // the total's cell), never dropped, and the total on it is then not compared.
+      const label = position.get('companyName');
+      if (
+        cells.every(
+          (cell, column) => held.columns.has(column) || column === label || cell.trim() === '',
+        )
+      )
+        continue;
+      for (const entry of held.totals) entry.amongHoldings = `row ${rowNo}`;
+    }
     const label = (cells[labelIndex] ?? '').trim();
     const currency = label === '' ? undefined : currencyOfLabel.get(label);
     if (currency !== undefined) {

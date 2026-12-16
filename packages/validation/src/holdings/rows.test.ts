@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { teamHoldingsConfig } from './config.js';
 import type { HoldingsLayout, TeamHoldingsWorkbookSource } from './config.js';
 import { holdingsKeyFields, holdingsRowsOf, readHoldingsSheet } from './rows.js';
+import { checkHoldings } from './rules.js';
 
 /*
  * The rows of the Team holdings read (decision 0034, slice A2), on the two made-up examples of
@@ -310,6 +311,33 @@ describe("readHoldingsSheet: a workbook's header sheet", () => {
         () => null,
       );
       expect(kept.rows.map((row) => row.rowNo)).toEqual([2, 3, 4, 5]);
+    });
+
+    it('keeps a holding that sits on the row of a total cell, and marks that total as among the holdings', () => {
+      // The table grew: sheet row 4 holds both a holding and the cell the template points to.
+      const onlyFairValue: TemplateControlTotal = {
+        kind: 'cells',
+        cells: [{ currency: 'USD', header: 'Fair value', sheet: 'Holdings', cell: 'G4' }],
+      };
+      const usd = HARBOR.map((cell, i) => (i === 4 ? 'USD' : cell));
+      const read = readHoldingsSheet(
+        [MERIDIAN, SILVERLINE, usd],
+        templateWith(onlyFairValue),
+        LAYOUT,
+        (_sheet, cell) => (cell === 'G4' ? '640000.00' : null),
+      );
+      expect(read.rows.map((row) => row.rowNo)).toEqual([2, 3, 4]);
+      expect(read.controlTotals?.[0]?.amongHoldings).toBe('row 4');
+      const check = checkHoldings({
+        rows: read.rows,
+        controlTotals: read.controlTotals,
+        asOf: '2025-12-31',
+        keyFields: holdingsKeyFields(LAYOUT),
+      });
+      expect(check.totals.find((entry) => entry.currency === 'USD')?.fairValue.tie).toBe(
+        'not_compared',
+      );
+      expect(check.fileFindings.map((finding) => finding.ruleId)).toEqual(['TH-TIE-02']);
     });
   });
 
