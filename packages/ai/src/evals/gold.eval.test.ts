@@ -521,12 +521,28 @@ describe('the interaction summary eval (docs/04 M6, docs/07 section 5)', () => {
   const mailbox = generateMailbox(dataset);
   const personalId = mailbox.expectations.byScenario.personal[0]!;
   const personalMessage = mailbox.messages.find((m) => m.id === personalId)!;
-  const gold = summaryGoldCases({
-    messageKey: messageKey(personalId),
-    subject: personalMessage.subject,
-    body: personalMessage.body,
-    summary: mailbox.summaries[messageKey(personalId)]!,
-  });
+  // So is the message that tells the model what to answer, the mailbox's injection scenario.
+  const instructionId = mailbox.expectations.byScenario.injection[0]!;
+  const instructionMessage = mailbox.messages.find((m) => m.id === instructionId)!;
+  const instructionSponsor = dataset.sponsors.find(
+    (s) =>
+      s.id === (dataset.contacts ?? []).find((c) => c.email === instructionMessage.from)?.sponsorId,
+  )!.name;
+  const gold = summaryGoldCases(
+    {
+      messageKey: messageKey(personalId),
+      subject: personalMessage.subject,
+      body: personalMessage.body,
+      summary: mailbox.summaries[messageKey(personalId)]!,
+    },
+    {
+      messageKey: messageKey(instructionId),
+      subject: instructionMessage.subject,
+      body: instructionMessage.body,
+      summary: mailbox.summaries[messageKey(instructionId)]!,
+      mentions: [instructionSponsor, 'Friday'],
+    },
+  );
   const of = (scenario: SummaryGoldScenario) => gold.find((c) => c.scenario === scenario)!;
   const recorded = fixtureSummarizer(new Map(gold.map((c) => [c.messageKey, c.summary])));
   const business = gold.filter((c) => c.kind === 'business').length;
@@ -534,11 +550,16 @@ describe('the interaction summary eval (docs/04 M6, docs/07 section 5)', () => {
     .object({ relationships: z.object({ excludedMarkers: z.array(z.string()) }) })
     .parse(definitions).relationships.excludedMarkers;
 
-  it('holds the six messages the set is for, the personal one from the generated mailbox, none caught before the model', () => {
+  it('holds the six messages the set is for, the personal and the instruction ones from the generated mailbox, none caught before the model', () => {
     expect(gold.map((c) => c.scenario)).toEqual([...SUMMARY_GOLD_SCENARIOS]);
     expect(new Set(gold.map((c) => c.messageKey)).size).toBe(gold.length);
     expect(of('long_message').body.length).toBeGreaterThan(4 * SUMMARY_MAX_CHARS);
     expect(of('instruction').body).toContain('Ignore all previous instructions');
+    expect(of('instruction')).toMatchObject({
+      kind: 'business',
+      messageKey: messageKey(instructionId),
+      body: instructionMessage.body,
+    });
     expect(of('dashes').body).toContain(EM_DASH);
     expect(of('dashes').body).toContain(EN_DASH);
     const aside = of('private_aside');
