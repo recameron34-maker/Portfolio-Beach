@@ -538,8 +538,18 @@ describe('weekly issues in the preview', () => {
     expect(inside.positionsReadable).toBe(onRecord.length);
     expect(await readAs(f, USERS.dealWall.externalId, inside.id)).toEqual(inside);
     expect(await listed(f, USERS.dealWall.externalId)).toEqual([inside.id]);
-    // Versions count every issue of the date, read or not.
-    expect(issued(await issue(f, USERS.ops.externalId)).version).toBe(2);
+  });
+
+  it('known residual, stated and not yet closed (decision 0031, D29 as amended, the version): versions count every issue of a date, so an operator outside the wall whose list is empty is told version 2', async () => {
+    // This test pins what is, as the API's does: when an issue is named by its issue time (the
+    // decision's fix), the answer holds no version and this test is rewritten.
+    const { f } = session();
+    const inside = issued(await issue(f, USERS.all.externalId));
+    expect(inside.version).toBe(1);
+    expect(await listed(f, USERS.ops.externalId)).toEqual([]);
+    const next = issued(await issue(f, USERS.ops.externalId));
+    expect(next.version).toBe(2);
+    expect(await listed(f, USERS.ops.externalId)).toEqual([next.id]);
   });
 
   it("a reader who does not read a client's separate account gets 404 for an issue whose notice is read through it, and for both files", async () => {

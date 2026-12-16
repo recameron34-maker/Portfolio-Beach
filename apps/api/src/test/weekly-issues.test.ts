@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  auditPage,
   canonicalJson,
   issuedWeeklyReport,
   problemDetails,
@@ -931,12 +932,45 @@ describe('weekly issues', () => {
 
     it('the next issue of the date holds one position fewer, and tells each reader how many of theirs it holds', async () => {
       const next = weeklyIssueDetail.parse((await issue('ops.one').expect(201)).body);
-      // The system actor numbers versions over every issue of the date, read or not.
+      // The system actor numbers versions over every issue of the date, read or not: the known
+      // residual the next test names (decision 0031, D29 as amended, the version).
       expect(next.version).toBe(3);
       expect(next.positionsHeld).toBe(first.positionsHeld - 1);
       expect(next.positionsReadable).toBe(next.positionsHeld);
       for (const who of ['deal.three', 'head.one'])
         expect((await readAs(who, next.id)).positionsReadable, who).toBe(next.positionsHeld + 2);
+    });
+
+    it('known residual, stated and not yet closed (decision 0031, D29 as amended, the version and the audit trail): a reader outside the wall can tell that an issue they cannot read exists, and nothing of what it holds', async () => {
+      // This test pins what is, not what should be: when an issue is named by its issue time
+      // (the decision's fix), the answer holds no version and the first half is rewritten.
+      await get('ops.one', `${ISSUES}/${first.id}`).expect(404);
+      const mine = weeklyIssueList
+        .parse((await get('ops.one', ISSUES).expect(200)).body)
+        .items.filter((i) => i.asOf === first.asOf);
+      expect(mine.map((i) => i.id)).not.toContain(first.id);
+      // The numbers are over every issue of the date, so those the reader reads skip one.
+      const versions = mine.map((i) => i.version).sort((a, b) => a - b);
+      expect(versions).not.toContain(first.version);
+      expect(versions[versions.length - 1]).toBeGreaterThan(versions.length);
+      // The audit trail lists every event to its roles whatever the walls (migration 0006): the
+      // action, the id, the actor and the time of the issue, and never its details.
+      const trail = auditPage.parse(
+        (await get('ops.one', `/api/v1/audit/events?entityId=${first.id}`).expect(200)).body,
+      );
+      const event = trail.items.find((e) => e.action === 'weekly_report.issue');
+      expect(event).toMatchObject({ entity: 'weekly_issue', entityId: first.id });
+      expect(Object.keys(event ?? {}).sort()).toEqual([
+        'action',
+        'actorName',
+        'actorType',
+        'at',
+        'entity',
+        'entityId',
+        'id',
+        'reason',
+        'requestId',
+      ]);
     });
   });
 

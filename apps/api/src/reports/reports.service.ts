@@ -351,7 +351,10 @@ export class ReportsService {
    * Issues the report (docs/18 section 23): the report as the issuer reads it for the date, its
    * positions as the lines of the content, the content's hash, and how many positions it holds.
    * The next version of the date is read by the system actor, which reads every issue; one
-   * number comes back. No count of the positions on record is kept (migration 0039): each reader
+   * number comes back, so a gap in the versions a reader reads says another issue of the date
+   * exists: the known residual of decision 0031 (D29 as amended, the version), whose fix, an
+   * issue named by its issue time, is a slice not yet built (docs/05 SEC-5.3).
+   * No count of the positions on record is kept (migration 0039): each reader
    * is told how many of the positions they can read it holds (decision 0031, D29 as amended;
    * SEC-5.3).
    */

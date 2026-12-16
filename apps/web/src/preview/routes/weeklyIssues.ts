@@ -291,7 +291,8 @@ export const issueWeeklyReportRoute = defineSimRoute({
       id: ctx.env.newId(),
       asOf,
       periodEnd: report.periodEnd,
-      // Counted over every issue of the date, read or not, as the system actor counts them.
+      // Counted over every issue of the date, read or not, as the system actor counts them: the
+      // known residual of decision 0031 (D29 as amended, the version), stated in docs/05 SEC-5.3.
       version: Math.max(0, ...issues.map((i) => i.version)) + 1,
       contentHash,
       positionsHeld: positionsHeld(content),
