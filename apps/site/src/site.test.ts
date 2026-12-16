@@ -5,7 +5,17 @@ import { describe, expect, it } from 'vitest';
 import { chooseBaseCase } from '../scripts/lib/choose-shots.mjs';
 import type { UnderwritingAnswer } from '../scripts/lib/choose-shots.mjs';
 import { SMALLER_WIDTHS } from '../scripts/lib/shot-widths.mjs';
-import { iconHrefIn, inlineFrom, stampInline, stampSvg } from '../scripts/lib/stamp.mjs';
+import {
+  FILE_MARKS,
+  fileMarkSvg,
+  iconHrefIn,
+  inlineFrom,
+  inlineFromFile,
+  postmarkInline,
+  stampInline,
+  stampSvg,
+  standardStampInline,
+} from '../scripts/lib/stamp.mjs';
 import { contrast, tokenSets, tokensCss } from '../scripts/lib/tokens.mjs';
 import * as content from './content/site.js';
 import { demoAddress, fragmentFiles, toFragment } from './render/artifact.js';
@@ -1335,6 +1345,53 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
     expect(() =>
       inlineFrom(icon.replace('</svg>', '<use href="#pb-mark-perforations"/></svg>'), 24, 'x'),
     ).toThrow(/"pb-mark-perforations" 3 times, not 2/);
+  });
+
+  it("sets the covers' two marks from the files the web project holds to their components, changed only in size, class and id", () => {
+    // The files themselves, read here on their own (apps/web/src/components/marks/static-marks.test.tsx
+    // holds each to its component).
+    const marksDir = join(site, '..', 'web', 'src', 'components', 'marks');
+    const stamp = readFileSync(join(marksDir, 'stamp-standard.svg'), 'utf8').trimEnd();
+    const postmark = readFileSync(join(marksDir, 'postmark.svg'), 'utf8').trimEnd();
+    expect([fileMarkSvg('stamp'), fileMarkSvg('postmark')]).toEqual([stamp, postmark]);
+    expect(
+      standardStampInline(48, 'cover')
+        .replace(' class="mark" ', ' class="pb-mark" ')
+        .replace(' width="48" height="48" ', ' width="64" height="64" ')
+        .replaceAll('pb-mark-perforations-cover', 'pb-mark-perforations'),
+    ).toBe(stamp);
+    // The postmark keeps its proportion: 164 by 72 drawn 150 wide is 65.85 high.
+    expect(
+      postmarkInline(150, 'cover')
+        .replace(' class="mark" ', ' class="pb-mark" ')
+        .replace(' width="150" height="65.85" ', ' width="164" height="72" ')
+        .replaceAll('pb-postmark-ring-cover', 'pb-postmark-ring'),
+    ).toBe(postmark);
+    // The standard drawing carries the "pb" outline the small drawing of the tab icon leaves out.
+    expect(stamp).toContain('transform="translate(15.2 20.6)"');
+    expect(WEB_ICON_SVG).not.toContain('translate(15.2 20.6)');
+  });
+
+  it('fails the build when a mark file is drawn another way', () => {
+    const stamp = fileMarkSvg('stamp');
+    expect(inlineFromFile(stamp, FILE_MARKS.stamp, 64, 'cover')).toBe(
+      standardStampInline(64, 'cover'),
+    );
+    expect(() =>
+      inlineFromFile(stamp.replace('class="pb-mark"', 'class="other"'), FILE_MARKS.stamp, 64, 'x'),
+    ).toThrow(/class="pb-mark" " 0 times, not 1/);
+    expect(() =>
+      inlineFromFile(stamp.replace('width="64"', 'width="48"'), FILE_MARKS.stamp, 64, 'x'),
+    ).toThrow(/width="64" height="64" " 0 times, not 1/);
+    expect(() =>
+      inlineFromFile(
+        stamp.replace('</svg>', '<use href="#pb-mark-perforations"/></svg>'),
+        FILE_MARKS.stamp,
+        64,
+        'x',
+      ),
+    ).toThrow(/"pb-mark-perforations" 3 times, not 2/);
+    expect(() => postmarkInline(150, 'Two words')).toThrow(/cannot end an id/);
   });
 });
 
