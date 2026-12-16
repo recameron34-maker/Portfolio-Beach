@@ -329,7 +329,13 @@ describe('monitoring board', () => {
       renderWithQuery(<MonitoringPage />);
       const name = `Reports for the quarter ended Jun 30, 2025, as of ${shown}. The next quarter's reports ${verb} due Nov 14, 2025.`;
       // A first load draws a fresh postmark in; a worn one lands still.
-      expect(await screen.findByRole('img', { name })).toHaveClass(drawn, { exact: true });
+      const mark = await screen.findByRole('img', { name });
+      expect(mark).toHaveClass(drawn, { exact: true });
+      // It sits in the mark slot of the page's own banner, not anywhere on the page.
+      const slot = mark.closest('.pb-banner-mark');
+      expect(slot).not.toBeNull();
+      expect(slot?.parentElement).toHaveClass('pb-banner');
+      expect(slot?.parentElement?.lastElementChild).toBe(slot);
     },
   );
 
