@@ -367,7 +367,12 @@ export function fixtureFileValues(
   return `'${f.code}', 1, 'xlsx', '${fileName}', '${f.mediaType}', ${f.byteSize}, '${f.sha256}', '${f.contentHash}', '\\x${f.hex}', '${f.lockedAt}'`;
 }
 
-/** What the fixture's weekly issues share (the weekly issue migration): their dates and the hash the guard reads. */
+/**
+ * What the fixture's weekly issues share (the weekly issue migration): their dates and the hash
+ * the guard reads. Each stands for an issue made before migration 0039: it keeps a count of the
+ * positions on record, which only the owner of the database may write (`loadFixture` runs as the
+ * owner; the role every request runs as is refused a count, decision 0031, D29 as amended).
+ */
 export const FIXTURE_ISSUE = {
   asOf: '2024-08-09',
   periodEnd: '2024-06-30',

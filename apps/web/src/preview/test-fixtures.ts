@@ -40,7 +40,7 @@ import {
   statisticUnit,
   valuationLockText,
 } from '@pb/contracts';
-import { allocationTotals, totalsForReader } from '@pb/workflows';
+import { allocationTotals, latestQuarterMarks, totalsForReader } from '@pb/workflows';
 import checklistConfig from '../../../../config/closing_checklist.json';
 import templatesConfig from '../../../../config/diligence_templates.json';
 import { parseBook } from './book.js';
@@ -66,6 +66,9 @@ import {
   releaseOf,
 } from './routes/register.js';
 import type { RegisterView } from './routes/register.js';
+
+/** `priorYearPeriodEndToleranceDays` of config/definitions.json, the tolerance of every quarter match. */
+const QUARTER_TOLERANCE_DAYS = 7;
 
 export interface Answer {
   status: number;
@@ -346,20 +349,23 @@ export function generatedWorld(
   b.add('', '/api/v1/auth/mock-users', {
     users: users.map(({ externalId, displayName, roles }) => ({ externalId, displayName, roles })),
   });
-  const health: DataHealth = {
-    asOf: book.asOf,
-    orphanInvestments: 0,
-    openExceptions: 0,
-    staleInvestments: 0,
-    staleAfterDays: 75,
-    vehiclesWithOwnershipGap: [],
-    lockedValuationsLatestQuarter: 0,
-    activeInvestments: book.investments.filter((i) => i.isActive).length,
-  };
   const versions = record.valuations ?? [];
   for (const user of users) {
     const c = user.externalId;
     const seen = versions.filter((v) => v.investmentId !== walledId || WALL_MEMBERS.includes(c));
+    // The latest quarter's Locked marks as the API counts them for this reader (latestQuarterMarks).
+    const marks = latestQuarterMarks(seen, book.asOf, QUARTER_TOLERANCE_DAYS);
+    const health: DataHealth = {
+      asOf: book.asOf,
+      orphanInvestments: 0,
+      openExceptions: 0,
+      staleInvestments: 0,
+      staleAfterDays: 75,
+      vehiclesWithOwnershipGap: [],
+      latestValuationQuarter: marks.quarterEnd,
+      lockedValuationsLatestQuarter: marks.locked,
+      activeInvestments: book.investments.filter((i) => i.isActive).length,
+    };
     const board: ValuationPage = {
       items: seen,
       nextCursor: null,

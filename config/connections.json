@@ -249,6 +249,130 @@
       "delivery": null,
       "connectSteps": [],
       "runbooks": []
+    },
+    {
+      "key": "team_workbooks",
+      "name": "Team workbooks",
+      "purpose": "The team's own holdings workbook on the share drive, shown read-only on the Team holdings page.",
+      "group": "files",
+      "slot": null,
+      "killSwitch": null,
+      "critical": false,
+      "gate": "G3",
+      "check": null,
+      "whenOff": null,
+      "default": null,
+      "resilience": null,
+      "implementations": [
+        {
+          "id": "browser_download",
+          "kind": "real",
+          "built": false,
+          "label": "One workbook, read in the reader's own browser",
+          "notBuiltReason": "Read in the reader's own browser by the Team holdings page, under that person's own sign-in. The service has no implementation of it yet, so it has no switch and no check here.",
+          "hosts": ["login.microsoftonline.com", "graph.microsoft.com"],
+          "permissions": [
+            {
+              "api": "Microsoft Graph",
+              "name": "Files.SelectedOperations.Selected",
+              "type": "delegated",
+              "sentence": "Read the one workbook IT names, as the person who signed in, and no other file.",
+              "adminConsent": true,
+              "why": "The page shows the rows of the team's own workbook and keeps none of them.",
+              "ifRefused": "The page shows no rows and says that the workbook could not be read."
+            }
+          ]
+        }
+      ],
+      "licence": null,
+      "delivery": null,
+      "connectSteps": [
+        {
+          "who": "it_admin",
+          "text": "Register one single-tenant app on the single-page application platform, with the page's address as its redirect address and no secret."
+        },
+        {
+          "who": "it_admin",
+          "text": "Add the delegated permission and agree to it for the firm."
+        },
+        {
+          "who": "it_admin",
+          "text": "Grant the page's app the read role on the one workbook, or on the library folder that holds it. This is a separate step from agreeing to the permission, and until it is done the page can read no file at all. The grant gives that item permissions of its own, apart from its folder's. Whoever makes it needs full control of all sites, or the owner or full control role on that site or library."
+        },
+        {
+          "who": "it_admin",
+          "text": "Give each reader read access to the workbook, and confirm that nobody outside a wall, and nobody who is not entitled to a client, can read it: the page shows whatever Microsoft lets that person read."
+        },
+        {
+          "who": "owner",
+          "text": "Put the ids of the tenant, the app, the drive and the workbook, the host its bytes come from and the workbook's template in the configuration of the page's host, never in the repository and never in a session."
+        },
+        {
+          "who": "it_admin",
+          "text": "Allow the page to reach the host the workbook's bytes come from, beside the hosts listed here. That host is the installation's own, so the list cannot name it."
+        }
+      ],
+      "runbooks": []
+    },
+    {
+      "key": "team_tables",
+      "name": "Team tables",
+      "purpose": "The team's own holdings table in Dataverse, shown read-only on the Team holdings page.",
+      "group": "microsoft",
+      "slot": null,
+      "killSwitch": null,
+      "critical": false,
+      "gate": "G3",
+      "check": null,
+      "whenOff": null,
+      "default": null,
+      "resilience": null,
+      "implementations": [
+        {
+          "id": "browser_web_api",
+          "kind": "real",
+          "built": false,
+          "label": "One table, read in the reader's own browser",
+          "notBuiltReason": "Read in the reader's own browser by the Team holdings page, under that person's own sign-in. The service has no implementation of it yet, so it has no switch and no check here.",
+          "hosts": ["login.microsoftonline.com"],
+          "permissions": [
+            {
+              "api": "Dataverse",
+              "name": "user_impersonation",
+              "type": "delegated",
+              "sentence": "Act in Dataverse as the person who signed in, with every right that person holds there. The page only reads the one table.",
+              "adminConsent": true,
+              "why": "The page shows the rows of the team's own table and keeps none of them.",
+              "ifRefused": "The page is refused at sign-in and shows no rows."
+            }
+          ]
+        }
+      ],
+      "licence": null,
+      "delivery": null,
+      "connectSteps": [
+        {
+          "who": "it_admin",
+          "text": "Register one single-tenant app on the single-page application platform, with the page's address as its redirect address and no secret."
+        },
+        {
+          "who": "it_admin",
+          "text": "Add the delegated permission and agree to it for the firm: without that agreement the page is refused at sign-in."
+        },
+        {
+          "who": "it_admin",
+          "text": "Give each reader a security role that only reads the one table, and confirm that it hides walled positions and the rows of clients that person is not entitled to: the page shows whatever Dataverse lets that person read."
+        },
+        {
+          "who": "owner",
+          "text": "Put the ids of the tenant and the app, the organization's address, the table's set name and its columns' logical names in the configuration of the page's host, never in the repository and never in a session."
+        },
+        {
+          "who": "it_admin",
+          "text": "Allow the page to reach the organization's own address, beside the hosts listed here. That address is the installation's own, so the list cannot name it."
+        }
+      ],
+      "runbooks": []
     }
   ]
 }

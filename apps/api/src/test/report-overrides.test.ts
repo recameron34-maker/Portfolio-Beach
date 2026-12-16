@@ -279,13 +279,17 @@ describe('report overrides: set and withdrawn with a reason while a package is p
     const d = await prepared(clientB, period, 'gross', 'preliminary');
     expect(d.state).toBe('QAFailed');
     const element = elementOf(d);
-    const words = element.replace(':', ' of ');
+    // The refusal names the box by its position as the package page does: the number, then the
+    // company the content names it with.
+    const ref = element.slice(element.indexOf(':') + 1);
+    const company = d.content?.names?.lines[ref]?.company;
+    expect(company).toEqual(expect.any(String));
     await set('both.entitled', d.id, element).expect(200);
     expect(
       await refusal(command('head.one', d.id, { command: 'overrideQa', reason: SET }), 422),
     ).toEqual(
       refused(
-        `reporting_package: the override of the ${words} was set or withdrawn after the latest generation: generate the package again before you override its failed checks`,
+        `reporting_package: The override of the realization box of ${ref} ${company ?? ''} was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.`,
       ),
     );
     expect((await run('ir.one', d.id, { command: 'regenerate' })).state).toBe('QAFailed');

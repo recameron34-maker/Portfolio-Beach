@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DISCLOSURE_REFUSALS,
+  disclosureCodeWords,
   disclosureCommandBody,
   disclosureDraftBody,
   disclosureLibrary,
@@ -128,12 +129,23 @@ describe('the disclosure library contract (docs/18 section 20, decision 0031 D25
     expect(DISCLOSURE_REFUSALS.unknownCode('house_view')).toBe(
       'The library holds no code house_view: a version is written for a code the library holds.',
     );
+    // A code is named as the page names it, and a name in braces is called a field.
     expect(DISCLOSURE_REFUSALS.placeholders('stale_valuation', ['markDate'])).toBe(
-      'The text of stale_valuation must hold {markDate} once each and no other placeholder, as its earlier versions do.',
+      'The wording of Stale valuation must hold the field {markDate} exactly once and no other field, as its earlier versions do. A report fills the field in.',
     );
-    expect(DISCLOSURE_REFUSALS.placeholders('classification', [])).toBe(
-      'The text of classification must hold no placeholder, as its earlier versions do.',
+    expect(DISCLOSURE_REFUSALS.placeholders('stale_valuation', ['asOf', 'markDate'])).toBe(
+      'The wording of Stale valuation must hold the fields {asOf} and {markDate} exactly once each and no other field, as its earlier versions do. A report fills the fields in.',
     );
+    expect(DISCLOSURE_REFUSALS.placeholders('weekly_classification', [])).toBe(
+      'The wording of Weekly classification has no field for a report to fill in, as its earlier versions have none. Write it without a name in braces.',
+    );
+    for (const fields of [[], ['markDate'], ['a', 'b', 'c']]) {
+      const sentence = DISCLOSURE_REFUSALS.placeholders('stale_valuation', fields);
+      expect(sentence).toMatch(/\.$/);
+      expect(sentence).not.toMatch(/stale_valuation|placeholder/);
+    }
+    expect(disclosureCodeWords('entered_in_period')).toBe('Entered in period');
+    expect(disclosureCodeWords('classification')).toBe('Classification');
   });
 
   it('is in the route table: a list for every signed-in role, a Draft for investor relations, commands for approvers', () => {

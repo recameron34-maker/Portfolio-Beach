@@ -8,6 +8,8 @@ import {
   disclosureClash,
   disclosureCommandRecord,
   disclosureInEffect,
+  disclosureClashRefusal,
+  disclosureFieldsToKeep,
   disclosurePlaceholders,
   nextDisclosureVersion,
 } from './controls-disclosure.js';
@@ -35,6 +37,7 @@ const RECORD = {
   origin: 'written',
   writtenBy: IR,
   clashingVersion: null,
+  clashingSpan: null,
   effectiveFrom: '2025-01-01',
   endDate: '2025-06-30',
 };
@@ -109,15 +112,36 @@ describe('disclosure (docs/18 section 20)', () => {
   });
 
   it('is not approved while another version of its code is in effect on one of its days', () => {
-    expect(
-      attempt(disclosureMachine, 'Draft', 'approve', ctx(['approver'], { clashingVersion: 1 })),
-    ).toEqual({
+    const clashing = (clashingSpan: unknown, over: Record<string, unknown> = {}) =>
+      attempt(
+        disclosureMachine,
+        'Draft',
+        'approve',
+        ctx(['approver'], { clashingVersion: 1, clashingSpan, ...over }),
+      );
+    // The version in effect started before this one and has no end: an approver retires it.
+    expect(clashing({ effectiveFrom: '2000-01-01', effectiveTo: null })).toEqual({
       ok: false,
       code: 'precondition',
       message:
-        'disclosure: version 1 of this code is in effect on a day of this version, and two Approved versions of a code are never in effect on one day: retire it with an end before this version starts',
+        'disclosure: Version 1 of this code has no last day, so it is in effect on Jan 1, 2025, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before Jan 1, 2025. This version can be approved after that.',
     });
-    // A record that does not say whether the version clashes never passes.
+    // A retired version still in effect on this version's first day: its last day never changes.
+    expect(clashing({ effectiveFrom: '2000-01-01', effectiveTo: '2025-03-31' })).toEqual({
+      ok: false,
+      code: 'precondition',
+      message:
+        'disclosure: Version 1 of this code is in effect to Mar 31, 2025, on or after the first day of this version (Jan 1, 2025), and a code has one version in effect on any day. The last day of a retired version never changes, so this version cannot be approved. Investor relations can write a new version that starts after Mar 31, 2025.',
+    });
+    // A version in effect that starts on or after this version's first day: no end clears it.
+    for (const effectiveFrom of ['2025-01-01', '2025-02-01'])
+      expect(clashing({ effectiveFrom, effectiveTo: null })).toEqual({
+        ok: false,
+        code: 'precondition',
+        message: `disclosure: Version 1 of this code is in effect from ${effectiveFrom === '2025-01-01' ? 'Jan 1, 2025' : 'Feb 1, 2025'}, on or after the first day of this version (Jan 1, 2025), and a code has one version in effect on any day. No last day of version 1 makes room for this version, so it cannot be approved. Investor relations can write a new version that starts after ${effectiveFrom === '2025-01-01' ? 'Jan 1, 2025' : 'Feb 1, 2025'}.`,
+      });
+    // A record that does not say whether the version clashes never passes, nor one that names
+    // a clashing version without its days or without this version's first day.
     expect(
       attempt(
         disclosureMachine,
@@ -126,6 +150,37 @@ describe('disclosure (docs/18 section 20)', () => {
         ctx(['approver'], { clashingVersion: undefined }),
       ).ok,
     ).toBe(false);
+    for (const span of [null, undefined, 'Jan 1', {}, { effectiveFrom: '2000-01-01' }])
+      expect(clashing(span), JSON.stringify(span)).toEqual({
+        ok: false,
+        code: 'precondition',
+        message:
+          "disclosure: the record's clashingSpan and effectiveFrom must be the days of the two versions",
+      });
+    expect(
+      clashing({ effectiveFrom: '2000-01-01', effectiveTo: null }, { effectiveFrom: 'soon' }).ok,
+    ).toBe(false);
+  });
+
+  it('words the refusal of a clash once, for the machine and the page: each sentence ends with a period and names no key', () => {
+    const sentences = [
+      disclosureClashRefusal(
+        { version: 1, effectiveFrom: '2000-01-01', effectiveTo: null },
+        '2025-01-01',
+      ),
+      disclosureClashRefusal(
+        { version: 2, effectiveFrom: '2000-01-01', effectiveTo: '2025-03-31' },
+        '2025-01-01',
+      ),
+      disclosureClashRefusal(
+        { version: 3, effectiveFrom: '2025-06-01', effectiveTo: null },
+        '2025-01-01',
+      ),
+    ];
+    for (const sentence of sentences) {
+      expect(sentence).toMatch(/^Version \d of this code (is in effect |has no last day, ).*\.$/);
+      expect(sentence).not.toMatch(/[a-z][A-Z]|_|: /);
+    }
   });
 
   it('is retired by an approver with an end date on or after its first day', () => {
@@ -231,6 +286,18 @@ describe('the rules of the library, written once for the API and the static prev
     expect(disclosurePlaceholders('{b} and {a}, then {a}')).toEqual(['a', 'a', 'b']);
   });
 
+  it('checks that a new wording keeps the fields of the latest version, each as often and no other', () => {
+    const latest = 'Carried at the mark of {markDate}, rolled forward for cash flows since.';
+    expect(disclosureFieldsToKeep(latest, 'Marked as of {markDate}.')).toBeNull();
+    // Missing, twice, or another field beside it: the fields to keep, each once.
+    for (const text of ['Marked.', 'From {markDate} to {markDate}.', '{markDate} and {asOf}.'])
+      expect(disclosureFieldsToKeep(latest, text), text).toEqual(['markDate']);
+    expect(disclosureFieldsToKeep('{b} and {a}, then {a}', '{a} {b}')).toEqual(['a', 'b']);
+    // A code whose wording has no field takes none.
+    expect(disclosureFieldsToKeep('Gross of fees.', 'Gross of fees and carry.')).toBeNull();
+    expect(disclosureFieldsToKeep('Gross of fees.', 'Gross as of {asOf}.')).toEqual([]);
+  });
+
   it('builds the record the machine reads for a command on a version', () => {
     const draft = {
       ...version(2, 'Draft', '2024-07-01'),
@@ -242,10 +309,23 @@ describe('the rules of the library, written once for the API and the static prev
       origin: 'written',
       writtenBy: IR,
       clashingVersion: 1,
+      clashingSpan: { effectiveFrom: '2000-01-01', effectiveTo: null },
       effectiveFrom: '2024-07-01',
       endDate: null,
     });
     expect(disclosureCommandRecord(draft, others, '2024-12-31').endDate).toBe('2024-12-31');
+    // With nothing in the way the record names no version and no days.
+    expect(disclosureCommandRecord(draft, [draft])).toMatchObject({
+      clashingVersion: null,
+      clashingSpan: null,
+    });
+    // A retired version in the way is named with its last day.
+    expect(
+      disclosureCommandRecord(draft, [version(1, 'Retired', '2000-01-01', '2024-07-01'), draft]),
+    ).toMatchObject({
+      clashingVersion: 1,
+      clashingSpan: { effectiveFrom: '2000-01-01', effectiveTo: '2024-07-01' },
+    });
   });
 });
 

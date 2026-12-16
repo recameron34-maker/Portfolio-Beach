@@ -9,6 +9,7 @@ export {
   toCents,
   toDecimalString,
   trimFractionZeros,
+  wide,
 } from './decimal.js';
 export type { DecimalInput } from './decimal.js';
 export type { Decimal as DecimalValue } from './decimal.js';
@@ -33,6 +34,8 @@ export * from './underwriting.js';
 export * from './suggestion.js';
 export * from './fund.js';
 export * from './pacing.js';
+export * from './securities.js';
+export * from './waterfall.js';
 export { FIT_MEASURES, dealFit, linearScore, median, sizeScore } from './fit.js';
 export type {
   FitInputs,

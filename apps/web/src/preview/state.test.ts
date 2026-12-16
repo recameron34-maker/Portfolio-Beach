@@ -238,7 +238,6 @@ describe('seeding from the recordings', () => {
       version: 1,
       contentHash: 'a'.repeat(64),
       positionsHeld: 0,
-      positionsOnRecord: 0,
       files: [],
       issuedBy: 'Test Operator',
       issuedAt: '2025-07-01T00:00:00.000Z',

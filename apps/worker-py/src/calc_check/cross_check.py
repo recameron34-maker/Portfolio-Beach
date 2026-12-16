@@ -13,7 +13,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, cast
 
-from calc_check import CTX, credit, fit, fund, marks, multiples, pacing, pme, rollup
+from calc_check import CTX, credit, fit, fund, marks, multiples, pacing, pme, rollup, securities
 from calc_check import attribution as attr
 from calc_check import bridge as vc
 from calc_check import suggestion as sg
@@ -204,6 +204,27 @@ def check_case(case: dict[str, Any]) -> list[str]:
         problems.extend(uw.differences(paced, ts["pacing"], "pacing"))
         exposed = pacing.exposure_against_ranges(inp["lines"], inp["ranges"])
         problems.extend(uw.differences(exposed, ts["exposure"], "exposure"))
+    elif kind == "accrual":
+        problems.extend(uw.differences(securities.accrual_case(inp), ts, "accrual"))
+    elif kind == "pik_shares":
+        problems.extend(uw.differences(securities.pik_case(inp), ts, "pik_shares"))
+    elif kind == "anti_dilution":
+        for name in ("conversion", "antiDilution"):
+            converted = securities.conversion_case(inp[name])
+            problems.extend(uw.differences(converted, ts[name], name))
+    elif kind == "waterfall":
+        for at, allocation in enumerate(inp["allocations"]):
+            answered = securities.waterfall_case(allocation)
+            problems.extend(uw.differences(answered, ts["allocations"][at], f"allocations[{at}]"))
+        on_date = securities.waterfall_case(inp["onDate"])
+        problems.extend(uw.differences(on_date, ts["onDate"], "onDate"))
+    elif kind == "payoff_and_mark":
+        for name in ("curve", "curveOnDate"):
+            problems.extend(uw.differences(securities.payoff_case(inp[name]), ts[name], name))
+        for at, implied in enumerate(inp["implied"]):
+            answered = securities.mark_case(implied)
+            problems.extend(uw.differences(answered, ts["implied"][at], f"implied[{at}]"))
+        problems.extend(uw.differences(securities.mark_case(inp["mark"]), ts["mark"], "mark"))
     else:
         problems.append(f"unknown kind {kind}")
     return problems

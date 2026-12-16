@@ -21,6 +21,9 @@ import {
 } from '../../test/fixtures-valuations.js';
 
 const ABOVE_ZERO = 'Must be above zero';
+import { alignedQuarterEnd } from '@pb/calc';
+import { latestQuarterMarks } from '@pb/workflows';
+import type { ValuationState } from '@pb/workflows';
 import {
   aboveVarianceFlag,
   approvedOn,
@@ -345,6 +348,69 @@ describe('lastMethodOf', () => {
 });
 
 describe('quarters', () => {
+  it('opens on the quarter data health names and counts the Locked marks it counts (latestQuarterMarks), whatever the tolerance', () => {
+    // The board and data health do not share a function: the API gives each row of the board
+    // the quarter its period end reports for (alignedQuarterEnd), the page opens on the latest
+    // (latestFirst) and counts it (periodCounts); data health counts the same versions with
+    // latestQuarterMarks. Fed the same versions, the two must name one quarter and one count.
+    const versions: readonly (readonly [periodEnd: string, state: ValuationState])[] = [
+      ['2025-06-30', 'Locked'],
+      // A sponsor that closes its books three days early (period_end_shift).
+      ['2025-06-27', 'Locked'],
+      ['2025-07-02', 'DealTeamApproved'],
+      ['2025-06-30', 'Reopened'],
+      ['2025-06-30', 'Draft'],
+      ['2025-03-31', 'Locked'],
+      ['2025-03-28', 'Locked'],
+      ['2025-03-31', 'Draft'],
+      ['2024-12-31', 'Locked'],
+      // Dated after the latest quarter end and outside every tolerance below: a period of its own.
+      ['2025-08-15', 'Locked'],
+    ];
+    const cases: readonly (readonly [asOf: string, toleranceDays: number])[] = [
+      ['2025-08-15', 7],
+      ['2025-08-14', 7],
+      ['2025-08-14', 3],
+      ['2025-08-14', 0],
+      ['2025-06-29', 7],
+      ['2025-06-26', 7],
+      ['2025-03-30', 7],
+      ['2025-03-30', 0],
+      ['2024-12-30', 7],
+    ];
+    for (const [asOf, toleranceDays] of cases) {
+      const label = `as of ${asOf}, ${toleranceDays} days`;
+      // What the board's request answers: the versions dated on or before the as-of date.
+      const read = versions.filter(([periodEnd]) => periodEnd <= asOf);
+      const rows = read.map(([periodEnd, state], i) =>
+        valuationRowFixture({
+          id: `00000000-0000-4000-8000-0000000009${String(i).padStart(2, '0')}`,
+          periodEnd,
+          quarterEnd: alignedQuarterEnd(periodEnd, toleranceDays),
+          state,
+        }),
+      );
+      const health = latestQuarterMarks(
+        versions.map(([periodEnd, state]) => ({ periodEnd, state })),
+        asOf,
+        toleranceDays,
+      );
+      const period = latestFirst(rows.map((r) => r.quarterEnd))[0] ?? null;
+      expect(period, label).toBe(health.quarterEnd);
+      if (period === null) continue;
+      expect(periodCounts(rows, period).locked, label).toBe(health.locked);
+      expect(rows.filter((r) => r.quarterEnd === period).length, label).toBe(health.versions);
+    }
+    // The case of the walk: the early close counts in the quarter to Jun 30 on both pages.
+    expect(
+      latestQuarterMarks(
+        versions.map(([periodEnd, state]) => ({ periodEnd, state })),
+        '2025-08-14',
+        7,
+      ),
+    ).toEqual({ quarterEnd: '2025-06-30', versions: 5, locked: 2 });
+  });
+
   it('counts a mark dated a few days early in the quarter it reports for', () => {
     const early = valuationRowFixture({
       id: '00000000-0000-4000-8000-000000000999',

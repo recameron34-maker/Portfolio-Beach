@@ -15,8 +15,10 @@ export {
   buildWeeklyIssueContent,
   buildWeeklyPipeline,
   buildWeeklySchedule,
+  heldOnDate,
   parseWeeklyWords,
   positionsHeld,
+  positionsReadableOf,
   stageOnDate,
   weeklyReportOf,
 } from './weekly.js';
@@ -24,6 +26,7 @@ export type {
   PipelineMove,
   PipelineRecord,
   PipelineSettings,
+  ReadablePosition,
   WeeklyContentSettings,
   WeeklyIssueContent,
   WeeklyIssueContentV1,

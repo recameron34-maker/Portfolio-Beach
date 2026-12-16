@@ -16,7 +16,7 @@ import {
   attempt,
   disclosureCommandRecord,
   disclosureMachine,
-  disclosurePlaceholders,
+  disclosureFieldsToKeep,
   nextDisclosureVersion,
 } from '@pb/workflows';
 import { isUniqueViolation } from '../common/pg-errors.js';
@@ -148,12 +148,12 @@ export class DisclosuresService {
           'workflow-precondition',
           DISCLOSURE_REFUSALS.unknownCode(body.code),
         );
-      const placeholders = disclosurePlaceholders(latest.text);
-      if (disclosurePlaceholders(body.text).join() !== placeholders.join())
+      const fields = disclosureFieldsToKeep(latest.text, body.text);
+      if (fields !== null)
         throw new ProblemError(
           422,
           'workflow-precondition',
-          DISCLOSURE_REFUSALS.placeholders(body.code, [...new Set(placeholders)]),
+          DISCLOSURE_REFUSALS.placeholders(body.code, fields),
         );
       const row = (
         await tx

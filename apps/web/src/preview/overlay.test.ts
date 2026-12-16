@@ -14,6 +14,7 @@ import {
   overlayFlags,
   overlayInvestmentDetail,
   overlayInvestmentPerformance,
+  overlayLatestQuarter,
   overlayRecordedBody,
   overlayValuationPage,
   withPriorMark,
@@ -334,6 +335,7 @@ describe('flag overlay and the recorded-body dispatcher', () => {
       staleInvestments: 0,
       staleAfterDays: 75,
       vehiclesWithOwnershipGap: [],
+      latestValuationQuarter: '2025-06-30',
       lockedValuationsLatestQuarter: 1,
       activeInvestments: 1,
     };
@@ -374,6 +376,99 @@ describe('flag overlay and the recorded-body dispatcher', () => {
       overlayRecordedBody(url, text, { credential: 'viewer.one', recordings, state }),
     ) as typeof health;
     expect(out.openExceptions).toBe(3);
+  });
+
+  it('counts the Locked valuations of the latest quarter again after a lock, the early reporter in its quarter (period_end_shift)', () => {
+    const health = {
+      asOf: AS_OF,
+      orphanInvestments: 0,
+      openExceptions: 0,
+      staleInvestments: 0,
+      staleAfterDays: 75,
+      vehiclesWithOwnershipGap: [],
+      latestValuationQuarter: '2025-06-30',
+      lockedValuationsLatestQuarter: 1,
+      activeInvestments: 2,
+    };
+    // The sponsor of this position closes its books on Jun 27 and reports for the quarter to Jun 30.
+    const early = valuationFixture('50000000-0000-4000-8000-000000000003', open, {
+      periodEnd: '2025-06-27',
+      quarterEnd: '2025-06-30',
+      state: 'DealTeamApproved',
+    });
+    const onTheDay = valuationFixture('50000000-0000-4000-8000-000000000004', open, {
+      periodEnd: '2025-06-30',
+    });
+    const board: ValuationPage = {
+      items: [onTheDay, early, recordedRow],
+      nextCursor: null,
+      asOf: AS_OF,
+      periods: ['2025-06-30', '2025-03-31'],
+    };
+    const builder = new FixtureBuilder([USERS.viewer]);
+    builder.add('viewer.one', '/api/v1/valuations?limit=200', board);
+    const recordings = new Recordings(builder.build());
+    const state = createPreviewState();
+    const url = new URL('http://x.invalid/api/v1/data-health');
+    const text = JSON.stringify(health);
+    const read = (): typeof health =>
+      JSON.parse(
+        overlayRecordedBody(url, text, { credential: 'viewer.one', recordings, state }),
+      ) as typeof health;
+    // Nothing moved this session: the recorded answer stands, to the letter.
+    state.valuations = new Map([[early.id, sim(early, { changed: false })]]);
+    expect(overlayRecordedBody(url, text, { credential: 'viewer.one', recordings, state })).toBe(
+      text,
+    );
+    // The early reporter's version locks: it counts in the quarter to Jun 30, as on the board.
+    state.valuations = new Map([[early.id, sim({ ...early, state: 'Locked' })]]);
+    expect(read()).toMatchObject({
+      latestValuationQuarter: '2025-06-30',
+      lockedValuationsLatestQuarter: 2,
+    });
+    // A reopen takes a mark away again.
+    state.valuations.set(onTheDay.id, sim({ ...onTheDay, state: 'Reopened' }));
+    expect(read().lockedValuationsLatestQuarter).toBe(1);
+    // A version on a walled position the reader cannot open is not counted for them.
+    state.valuations.set(createdWalled.id, sim({ ...createdWalled, state: 'Locked' }));
+    expect(read().lockedValuationsLatestQuarter).toBe(1);
+    // The simulated exceptions still add to the same answer.
+    expect(read().openExceptions).toBe(0);
+  });
+
+  it('keeps the recorded count when the one recorded page cannot hold the whole latest quarter', () => {
+    const health = {
+      asOf: AS_OF,
+      orphanInvestments: 0,
+      openExceptions: 0,
+      staleInvestments: 0,
+      staleAfterDays: 75,
+      vehiclesWithOwnershipGap: [],
+      latestValuationQuarter: '2025-06-30',
+      lockedValuationsLatestQuarter: 40,
+      activeInvestments: 40,
+    };
+    const row = valuationFixture('50000000-0000-4000-8000-000000000005', open, {
+      periodEnd: '2025-06-27',
+      quarterEnd: '2025-06-30',
+    });
+    const cut: ValuationPage = {
+      items: [row],
+      nextCursor: 'more',
+      asOf: AS_OF,
+      periods: ['2025-06-30'],
+    };
+    // More rows follow the page and none on it is older than the quarter: the count is not taken.
+    expect(overlayLatestQuarter(health, cut, cut, 7)).toBe(health);
+    // A row older than the quarter closes it: every version of the quarter is on the page.
+    const whole: ValuationPage = { ...cut, items: [row, recordedRow] };
+    expect(overlayLatestQuarter(health, whole, whole, 7)).toEqual({
+      ...health,
+      lockedValuationsLatestQuarter: 1,
+    });
+    // With nothing to tell the recorded answer from, the answer itself comes back.
+    const same = { ...health, lockedValuationsLatestQuarter: 1 };
+    expect(overlayLatestQuarter(same, whole, whole, 7)).toBe(same);
   });
 
   it('lays a promoted quarter over the recorded performance with its source and derives the ratios again', () => {

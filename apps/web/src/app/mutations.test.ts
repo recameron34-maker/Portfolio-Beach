@@ -422,10 +422,37 @@ describe('describeActionError', () => {
     );
   });
 
-  it('keeps a placeholder in braces as the person types it', () => {
+  it('keeps a field in braces as the person types it', () => {
     const rule =
-      'The text of stale_valuation must hold {markDate} once each and no other placeholder, as its earlier versions do.';
+      'The wording of Stale valuation must hold the field {markDate} exactly once and no other field, as its earlier versions do. A report fills the field in.';
     expect(plainRule(rule)).toBe(rule);
+  });
+
+  it('shows a refusal written as sentences as it is, a position by its number and company and a day as a date', () => {
+    const held =
+      'The override of the realization box of INV-0001 Tidewater Analytics was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.';
+    expect(describeRefusal(422, `reporting_package: ${held}`)).toBe(`Blocked by a rule. ${held}`);
+    const clash =
+      'Version 1 of this code has no last day, so it is in effect on Jan 1, 2025, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before Jan 1, 2025. This version can be approved after that.';
+    expect(describeRefusal(422, `disclosure: ${clash}`)).toBe(`Blocked by a rule. ${clash}`);
+  });
+
+  it('leaves a name of run-together capitals as it is written: only a state of a transition table is spelled out', () => {
+    // A company, or a product, whose name runs capitals together is no state name.
+    const held =
+      'The override of the realization box of INV-0001 McAldren HealthCo was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.';
+    expect(plainRule(`reporting_package: ${held}`)).toBe(held);
+    expect(describeRefusal(422, `reporting_package: ${held}`)).toBe(`Blocked by a rule. ${held}`);
+    expect(plainRule('The PowerPoint file of TideWater DataWorks is not made yet')).toBe(
+      'The PowerPoint file of TideWater DataWorks is not made yet',
+    );
+    // A state beside such a name is still spelled out, whichever table it belongs to.
+    expect(
+      plainRule('reporting_package: submit is not allowed from QAFailed for McAldren HealthCo'),
+    ).toBe('Submit is not allowed from QA failed for McAldren HealthCo');
+    expect(plainRule('weekly_issue: issue is not allowed from NotIssued')).toBe(
+      'Issue is not allowed from Not issued',
+    );
   });
 
   it('reads a rule without the reference to the control or the document behind it', () => {

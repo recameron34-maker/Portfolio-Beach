@@ -24,6 +24,7 @@ import {
   BASIS_WORDS,
   basisOnRecord,
   EMPTY_START_FORM,
+  FILE_REFUSAL_WORDS,
   isPackageBasis,
   isPackageLabel,
   LABEL_WORDS,
@@ -45,8 +46,9 @@ import './packages.css';
  * date. One package is in progress at a time for a client, quarter and basis, so the form reads
  * the list for the standing of the three: with one in progress it links to it and sends nothing,
  * and with a released one it asks why the new version is needed. Opened from a released package
- * it starts with that package's client, quarter and basis. The body is checked against the
- * contract before it is sent, and the API judges again.
+ * it starts with that package's client, quarter and basis. With Net chosen the form says, under
+ * the choice, that a net package has no file. The body is checked against the contract before it
+ * is sent, and the API judges again.
  */
 export function StartPackageForm({
   packages,
@@ -164,6 +166,8 @@ export function StartPackageForm({
           <FluentField
             label="Basis"
             required
+            // Said before the package is started, in the words its page says it with afterwards.
+            {...(chosen.basis === 'net' ? { hint: FILE_REFUSAL_WORDS.net_basis } : {})}
             {...(offRecord
               ? { validationState: 'warning' as const, validationMessage: BASIS_NOT_ON_RECORD }
               : {})}

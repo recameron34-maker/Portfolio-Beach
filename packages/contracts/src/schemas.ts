@@ -348,6 +348,15 @@ export const dataHealth = z.object({
   vehiclesWithOwnershipGap: z.array(
     z.object({ vehicleName: z.string(), ownershipTotal: decimalString }),
   ),
+  /**
+   * The latest quarter end a valuation version the reader reads, dated on or before the as-of
+   * date, reports for: the period the valuation board opens on. Null with no such version.
+   */
+  latestValuationQuarter: isoDate.nullable(),
+  /**
+   * The Locked versions that report for that quarter, counted by the board's own rule
+   * (latestQuarterMarks in @pb/workflows): a mark dated a few days off the quarter end counts in it.
+   */
   lockedValuationsLatestQuarter: z.number().int(),
   activeInvestments: z.number().int(),
 });
@@ -1407,6 +1416,17 @@ export const weeklyIssueContent = z.discriminatedUnion('contentVersion', [
 ]);
 export type WeeklyIssueContent = z.infer<typeof weeklyIssueContent>;
 
+/**
+ * What an issue's count is read from: the number of each line of its content and whether the
+ * as-of date holds it, which the insert guard of the table checks on every row. The list of the
+ * issues reads no more of a row than this, so a row whose content no longer parses in whole
+ * fails its own page alone, and the list still answers.
+ */
+export const weeklyIssueLines = z.object({
+  lines: z.array(z.object({ ref: z.string().min(1), held: z.boolean() })),
+});
+export type WeeklyIssueLines = z.infer<typeof weeklyIssueLines>;
+
 /** Issue the report as the caller reads it for a date; today when none is given. */
 export const weeklyIssueBody = z.object({ asOf: isoDate.optional() }).strict();
 export type WeeklyIssueBody = z.infer<typeof weeklyIssueBody>;
@@ -1419,9 +1439,15 @@ export const weeklyIssueSummary = z.object({
   version: z.number().int().min(1),
   /** SHA-256 of the content's canonical JSON, hex (SEC-9.3). */
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),
-  /** The positions the issue holds, of those held on the as-of date on record. */
+  /** The positions the issue holds: its lines held on the as-of date. */
   positionsHeld: z.number().int().min(0),
-  positionsOnRecord: z.number().int().min(0),
+  /**
+   * How many positions held on the as-of date the caller can read, the issue's own among them:
+   * counted when they read it, under their own row-level security, so it is never fewer than
+   * positionsHeld and never counts a position they cannot read. Nothing says how many positions
+   * are on record (decision 0031, D29 as amended; SEC-5.3).
+   */
+  positionsReadable: z.number().int().min(0),
   issuedBy: z.string(),
   issuedAt: z.string(),
   /** The files made at the issue, by template code; each is read from the file route by its format. */
@@ -1896,11 +1922,104 @@ export type LookthroughMapping = z.infer<typeof lookthroughMapping>;
 /** The unit separator the header cells are joined by before hashing (U+001F). */
 export const TEMPLATE_HEADER_SEPARATOR = '\u001f';
 
+/** A currency as a total names it: the three capital letters of its ISO 4217 code. */
+const totalCurrency = z.string().regex(/^[A-Z]{3}$/);
+
+/** A cell by its address in a sheet, as a spreadsheet writes it: the column's letters, then the row. */
+const cellAddress = z.string().regex(/^[A-Z]{1,3}[1-9][0-9]{0,6}$/);
+
 /**
- * config/ops_drop_templates.json: each operations workbook template by its signature, the sheet
- * names plus the SHA-256 of the header cells joined by TEMPLATE_HEADER_SEPARATOR, and the
- * accounting layout column each header maps onto, so a known workbook stages through the
- * accounting rules. A workbook whose signature matches no template is refused.
+ * Where a workbook holds the totals its rows must add up to (decision 0034, slice A1), one per
+ * currency and never across currencies. Either total rows: a row of the header sheet whose cell
+ * under `labelHeader` reads a `label` (the spaces around it aside, capitals as written) holds,
+ * under each header of `totals`, the total of that currency's rows. Or cells: one cell, named by
+ * its sheet and address, per currency and summed header. The template only points: the rule that
+ * compares, and shows a difference as a finding without correcting it, is TH-TIE-01 of
+ * packages/validation/src/holdings/rules.ts (slice A2), and a total row is never a holding.
+ */
+export const templateControlTotal = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('total_row'),
+      labelHeader: z.string().min(1),
+      rows: z
+        .array(z.object({ currency: totalCurrency, label: z.string().min(1) }).strict())
+        .min(1),
+      totals: z.array(z.string().min(1)).min(1),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('cells'),
+      cells: z
+        .array(
+          z
+            .object({
+              currency: totalCurrency,
+              header: z.string().min(1),
+              sheet: z.string().min(1),
+              cell: cellAddress,
+            })
+            .strict(),
+        )
+        .min(1),
+    })
+    .strict(),
+]);
+export type TemplateControlTotal = z.infer<typeof templateControlTotal>;
+
+/** What is wrong with a control total against the template it belongs to, each with its path. */
+function controlTotalProblems(
+  total: TemplateControlTotal,
+  template: { sheets: readonly string[]; header: readonly string[] },
+): { path: (string | number)[]; message: string }[] {
+  const problems: { path: (string | number)[]; message: string }[] = [];
+  const say = (path: (string | number)[], message: string): void =>
+    void problems.push({ path: ['controlTotal', ...path], message });
+  const distinct = (values: readonly string[]): boolean => new Set(values).size === values.length;
+  if (total.kind === 'total_row') {
+    if (!template.header.includes(total.labelHeader))
+      say(['labelHeader'], 'The label column must be one of the header cells');
+    for (const [i, header] of total.totals.entries()) {
+      if (!template.header.includes(header))
+        say(['totals', i], 'A totalled column must be one of the header cells');
+      if (header === total.labelHeader)
+        say(['totals', i], 'The label column cannot also hold a total');
+    }
+    if (!distinct(total.totals)) say(['totals'], 'A column is totalled once');
+    if (!distinct(total.rows.map((row) => row.currency)))
+      say(['rows'], 'Each currency has one total row');
+    // A label is compared with the spaces around it left out, as the cell it names is read.
+    const labels = total.rows.map((row) => row.label.trim());
+    if (!distinct(labels)) say(['rows'], 'Each total row has a label of its own');
+    for (const [i, label] of labels.entries())
+      if (label === '') say(['rows', i, 'label'], 'A label is more than spaces');
+    return problems;
+  }
+  for (const [i, cell] of total.cells.entries()) {
+    if (!template.header.includes(cell.header))
+      say(['cells', i, 'header'], 'A totalled column must be one of the header cells');
+    if (!template.sheets.includes(cell.sheet))
+      say(['cells', i, 'sheet'], 'The sheet of a total must be one of the sheets');
+  }
+  if (
+    !distinct(
+      total.cells.map((cell) => `${cell.currency}${TEMPLATE_HEADER_SEPARATOR}${cell.header}`),
+    )
+  )
+    say(['cells'], 'Each currency and column has one total');
+  if (!distinct(total.cells.map((cell) => `${cell.sheet}${TEMPLATE_HEADER_SEPARATOR}${cell.cell}`)))
+    say(['cells'], 'A cell holds one total');
+  return problems;
+}
+
+/**
+ * A workbook template by its signature: the sheet names plus the SHA-256 of the header cells
+ * joined by TEMPLATE_HEADER_SEPARATOR, and the layout column each header maps onto, so a known
+ * workbook is read through the layout's rules. A workbook whose signature matches no template is
+ * refused. config/ops_drop_templates.json holds the operations workbook templates, whose columns
+ * are the accounting layout's (config/accounting_layout.json); the Team holdings read of decision
+ * 0034 takes the same format, with the control total it may name.
  */
 export const opsDropTemplate = z
   .object({
@@ -1909,11 +2028,16 @@ export const opsDropTemplate = z
     headerSheet: z.string().min(1),
     header: z.array(z.string().min(1)).min(1),
     headerHash: z.string().regex(/^[0-9a-f]{64}$/),
-    /** Header cell to the accounting layout column name (config/accounting_layout.json). */
+    /** Header cell to the layout column name (for the operations drop, config/accounting_layout.json). */
     columns: z.record(z.string().min(1), z.string().min(1)),
+    /** Where the workbook holds the totals its rows must add up to; left out when it holds none. */
+    controlTotal: templateControlTotal.optional(),
   })
   .strict()
   .superRefine((template, ctx) => {
+    if (template.controlTotal !== undefined)
+      for (const problem of controlTotalProblems(template.controlTotal, template))
+        ctx.addIssue({ code: 'custom', path: problem.path, message: problem.message });
     if (!template.sheets.includes(template.headerSheet))
       ctx.addIssue({
         code: 'custom',
@@ -1954,6 +2078,16 @@ export const opsDropTemplates = z
         path: ['templates'],
         message: 'Template names must be distinct',
       });
+    // The operations workbook intake stages every row below the header and compares no total.
+    // A template that names one would have its total row staged as a figure, so it is refused
+    // here until that intake reads a control total as the Team holdings read does.
+    for (const [i, template] of file.templates.entries())
+      if (template.controlTotal !== undefined)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['templates', i, 'controlTotal'],
+          message: 'The operations workbook intake does not read a control total yet',
+        });
   });
 export type OpsDropTemplates = z.infer<typeof opsDropTemplates>;
 

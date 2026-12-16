@@ -1050,6 +1050,13 @@ export const reportPackageCommandRoute = defineSimRoute({
               isPackageRun(e) ? { by: e.by.id } : { by: e.by.id, elementId: e.elementId },
             ),
             submittedBy: sim.submittedBy,
+            // A refusal that names a position names its company as the content does.
+            positionNames: new Map(
+              Object.entries(sim.content?.names?.lines ?? {}).map(([ref, name]) => [
+                ref,
+                name.company,
+              ]),
+            ),
           },
           generation instanceof Response ? undefined : generation?.counts,
         ),

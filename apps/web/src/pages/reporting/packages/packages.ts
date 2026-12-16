@@ -40,11 +40,16 @@ import type { QaRule } from '@pb/report-engine';
 import {
   OVERRIDE_PACKAGE_STATES,
   overrideElementOf,
+  overrideSinceGenerationRefusal,
   packageCommandRecord,
   reportingPackageMachine,
   reportOverrideMachine,
 } from '@pb/workflows';
-import type { ReportingPackageCommand, ReportOverrideCommand } from '@pb/workflows';
+import type {
+  OverrideHeldStep,
+  ReportingPackageCommand,
+  ReportOverrideCommand,
+} from '@pb/workflows';
 import definitions from '../../../../../../config/definitions.json';
 import type { Step, StepStatus } from '../../../components/StepStrip.js';
 import {
@@ -568,6 +573,57 @@ export interface OverrideRow {
 }
 
 /**
+ * The boxes whose override was set or withdrawn since the latest generation, read from the change
+ * log as the package's rules read it (packageCommandRecord), in the order the rules name them.
+ */
+function overridesSinceGeneration(detail: Pick<ReportPackageDetail, 'changeLog'>): string[] {
+  return packageCommandRecord({
+    preparedBy: '',
+    submittedBy: null,
+    changeLog: detail.changeLog.map((entry) =>
+      isPackageRun(entry) ? { by: entry.by.id } : { by: entry.by.id, elementId: entry.elementId },
+    ),
+  }).overriddenSinceGeneration;
+}
+
+/** A step of the gate the page does not offer, with the sentence that says why and who does what next. */
+export interface HeldStep {
+  command: OverrideHeldStep;
+  words: string;
+}
+
+const HELD_STEPS: readonly ReportingPackageCommand[] = [
+  'overrideQa',
+  'submit',
+] satisfies readonly OverrideHeldStep[];
+
+/**
+ * The step the package holds back from this person, or null (docs/18 sections 5 and 19). While
+ * an override was set or withdrawn after the latest generation, the override of failed checks
+ * and the submission are refused. The page holds the overrides and the generation runs, so it
+ * does not offer the step to whoever could take it otherwise: the command is disabled and the
+ * page says the sentence the refusal is worded with (overrideSinceGenerationRefusal), each box by
+ * its position as the page names it. Anyone whose role does not allow the step reads the role it
+ * needs, as for every other command.
+ */
+export function heldStep(
+  detail: Pick<ReportPackageDetail, 'state' | 'changeLog'>,
+  roles: readonly string[],
+  names: PositionNames,
+): HeldStep | null {
+  const step = personCommands(detail.state, roles).find(
+    (option) => option.allowed && HELD_STEPS.includes(option.command),
+  )?.command;
+  if (step !== 'overrideQa' && step !== 'submit') return null;
+  const since = overridesSinceGeneration(detail);
+  if (since.length === 0) return null;
+  return {
+    command: step,
+    words: overrideSinceGenerationRefusal(since, step, (ref) => names.get(ref)),
+  };
+}
+
+/**
  * The boxes of a package: each position of its latest content with the box that generation
  * wrote and the override in force, then any override in force on a position the generation
  * dropped (it stays until withdrawn). What changed since the latest generation is read from the
@@ -577,15 +633,7 @@ export function overrideRows(
   detail: Pick<ReportPackageDetail, 'content' | 'overrides' | 'changeLog'>,
 ): OverrideRow[] {
   const lines = detail.content?.lines ?? [];
-  const since = new Set(
-    packageCommandRecord({
-      preparedBy: '',
-      submittedBy: null,
-      changeLog: detail.changeLog.map((entry) =>
-        isPackageRun(entry) ? { by: entry.by.id } : { by: entry.by.id, elementId: entry.elementId },
-      ),
-    }).overriddenSinceGeneration,
-  );
+  const since = new Set(overridesSinceGeneration(detail));
   const live = new Map(
     detail.overrides.filter((o) => o.withdrawn === null).map((o) => [o.elementId, o]),
   );
