@@ -1699,7 +1699,7 @@ describe('database guards', () => {
           roles: 'service',
           client_ids: '',
           role: 'pb_app',
-          investments: 3,
+          investments: 4,
         });
         expect(await identity(tx)).toMatchObject({
           user_id: ids.users.viewer,

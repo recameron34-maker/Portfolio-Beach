@@ -4,6 +4,7 @@ import {
   FIXTURE_FILE,
   FIXTURE_ISSUE,
   FIXTURE_RELEASE,
+  FIXTURE_SECURITIES,
   fixtureCipher,
   fixtureFileValues,
   fixtureIssueContent,
@@ -68,8 +69,9 @@ const row = (
  * holds no client entitlement, no wall membership and no audit or history read).
  */
 export const READ_MATRIX: Record<string, Row> = {
-  // Three positions: the open one, the walled one and the walled fund position (migration 0025).
-  'core.investment': row(1, 1, 1, 1, 1, 1, 1, 3, 3),
+  // Four positions: the open one, the walled one, the walled fund position (migration 0025) and
+  // the walled follow-on in the company of the open one (migration 0040).
+  'core.investment': row(1, 1, 1, 1, 1, 1, 1, 4, 4),
   // The second sponsor is behind the wall (the contacts and interactions fixture).
   'core.sponsor': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'core.vehicle': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
@@ -92,8 +94,9 @@ export const READ_MATRIX: Record<string, Row> = {
   // (migration 0025) share the fixture wall, and the second wall covers the walled investment
   // too. A member reads the rows of their own walls only (three of the four), and the service
   // role reads them all to carry the walls of a deal to the position it becomes (migration 0016).
-  // One more since the walled sponsor of the contacts and interactions fixture.
-  'core.walled_record': row(0, 0, 0, 5, 0, 5, 0, 4, 5),
+  // One more since the walled sponsor of the contacts and interactions fixture, and one more
+  // since the walled follow-on of the securities fixture (migration 0040).
+  'core.walled_record': row(0, 0, 0, 6, 0, 6, 0, 5, 6),
   'mon.quarterly_performance': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'mon.valuation': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   // Three flows on the two positions, and one keyed by the commitment whose position is walled
@@ -110,9 +113,12 @@ export const READ_MATRIX: Record<string, Row> = {
   'audit.event': row(0, 0, 2, 2, 0, 2, 2, 0, 0),
   // Staging: reviewers (operations, deal team, approver, auditor) and the service read files, and
   // rows under the wall of the investment they link to (migration 0009); an unlinked row is every
-  // reviewer's. Three rows: linked to the open investment, linked to the walled one, unlinked.
-  'stg.intake_file': row(0, 1, 1, 1, 0, 0, 1, 1, 1),
-  'stg.intake_row': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  // reviewer's. Three accounting rows: linked to the open investment, linked to the walled one,
+  // unlinked. A securities file is read by a reviewer who reads one of its rows (migration 0040):
+  // the open position's file with its four rows, the walled follow-on's with its two (inside the
+  // wall only), and a refused one with no row, which no reader is shown.
+  'stg.intake_file': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  'stg.intake_row': row(0, 6, 6, 6, 0, 0, 6, 9, 9),
   // Weekly values carry the wall of the investment they link to the same way (migration 0010).
   'stg.valuation': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
   'core.company_alias': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
@@ -224,6 +230,20 @@ export const READ_MATRIX: Record<string, Row> = {
   // and the supersession.
   'mon.valuation_suggestion': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
   'mon.valuation_suggestion_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  // Securities held in a company (migration 0040, decision 0035, D21, SEC-5.1, SEC-5.3, SEC-5.4):
+  // operations, the deal team, approvers, auditors and the system actor read them under the wall
+  // of the position they were entered through; a viewer, investor relations and a platform admin
+  // read none. The open position has two classes (a preferred class in two versions, the first
+  // Superseded, with a right on the second, and a common class); the walled follow-on in the same
+  // company has its own preferred class, with a right. The history is no wider than the table:
+  // the three history roles read the images of the open position's records only (two class
+  // inserts; three version inserts and the supersession; one right).
+  'mon.security_class': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  'mon.security_class_version': row(0, 3, 3, 3, 0, 0, 3, 4, 4),
+  'mon.security_right': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
+  'mon.security_class_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  'mon.security_class_version_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  'mon.security_right_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
   // Contacts and interactions (docs/04 M6, SEC-5.3, SEC-5.4, SEC-13.1): the deal team, approvers,
   // operations, the auditor and the system actor read them under the wall of the sponsor; a
   // viewer, investor relations and a platform admin read none. One contact and one interaction
@@ -1216,6 +1236,78 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'delete a recorded distribution',
     sql: `delete from rpt.distribution_log where id = '${ids.distributionReleasedA}'`,
+    allowed: [],
+  },
+  // Securities held in a company (migration 0040, docs/18 section 24, decision 0035). The system
+  // actor records a class, a version and a right through a position it reads and supersedes a
+  // Current version; an approver who reads the position withdraws one; nobody else writes, no
+  // term, class or right is ever changed, and nothing is deleted. What the guard triggers refuse
+  // (a version that starts other than Current, one out of order, a staged row of another position)
+  // is tested in securities.test.ts, where the message is read.
+  {
+    name: 'record a class through the open position',
+    sql: `insert into mon.security_class (investment_id, portfolio_company_id, short_name, security_type, intake_row_id) values ('${ids.investment1}', '${ids.company1}', 'Series B Preferred', 'security_type.preferred', '${ids.securitiesRowSpare}')`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a class through the walled follow-on',
+    sql: `insert into mon.security_class (investment_id, portfolio_company_id, short_name, security_type, intake_row_id) values ('${ids.investmentSharedWalled}', '${ids.company1}', 'Common', 'security_type.common', '${ids.securitiesRowWalledSpare}')`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a later version of the open common class',
+    sql: `insert into mon.security_class_version (class_id, version, revision_reason, investment_id, portfolio_company_id, effective_from, name_in_documents, votes_per_share, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${ids.classCommon}', 2, 'The company gave each common share ten votes from 1 April 2024.', '${ids.investment1}', '${ids.company1}', '2024-04-01', 'Common Stock', 10, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowSpare}', '${ids.users.dealTeam}', '${ids.users.operations}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'supersede the Current version of the open preferred class',
+    sql: `update mon.security_class_version set state = 'Superseded' where id = '${ids.versionPreferredV2}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'withdraw the Current version of the open common class with a reason',
+    sql: `update mon.security_class_version set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.versionCommon}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'withdraw the Current version of the walled preferred class with a reason',
+    // The wall member is deal team, and the approver is outside the wall.
+    sql: `update mon.security_class_version set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.versionWalledPreferred}'`,
+    allowed: [],
+  },
+  {
+    name: 'change a term of a Current class version',
+    sql: `update mon.security_class_version set conversion_price = 9 where id = '${ids.versionPreferredV2}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a class version',
+    sql: `delete from mon.security_class_version where id = '${ids.versionCommon}'`,
+    allowed: [],
+  },
+  {
+    name: 'record a right with the Current version of the open preferred class',
+    sql: `insert into mon.security_right (class_version_id, investment_id, portfolio_company_id, right_type, summary, affects_waterfall, sort_order) values ('${ids.versionPreferredV2}', '${ids.investment1}', '${ids.company1}', 'right_type.pre_emptive', 'May buy its share of any new issue of shares.', false, 2)`,
+    allowed: ['service'],
+  },
+  {
+    name: 'change a right',
+    sql: `update mon.security_right set summary = 'Receives the accounts once a year.' where id = '${ids.rightPreferred}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a right',
+    sql: `delete from mon.security_right where id = '${ids.rightPreferred}'`,
+    allowed: [],
+  },
+  {
+    name: 'rename a class',
+    sql: `update mon.security_class set short_name = 'Preferred A' where id = '${ids.classPreferred}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a class',
+    sql: `delete from mon.security_class where id = '${ids.classCommon}'`,
     allowed: [],
   },
 ];

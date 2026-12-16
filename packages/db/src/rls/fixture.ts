@@ -35,8 +35,13 @@ import type { AppRole } from '../roles.js';
  * file (migration 0028): two Approved packages of client Alpha, one holding the open position
  * and one the walled position too, each with the file kept at its approval; the distribution log
  * (migration 0038): two Released packages of client Alpha, one holding the open position and
- * one the walled position too, each with its served file and one record of its sending. Loaded
- * as the owner, outside RLS.
+ * one the walled position too, each with its served file and one record of its sending; the
+ * securities held in a company (migration 0040): the company of the open position is held by a
+ * walled follow-on position too, and each records its own classes from a securities form file,
+ * the open one a preferred class corrected once (a Superseded and a Current version, the Current
+ * one with a right) and a common class, the walled one a preferred class with a right, each with
+ * a spare approved row, beside a refused securities file with no rows. Loaded as the owner,
+ * outside RLS.
  */
 export const ids = {
   users: {
@@ -243,7 +248,54 @@ export const ids = {
   reportFileReleasedWalledA: 'f3000000-0000-4000-8000-000000000005',
   distributionReleasedA: 'f3000000-0000-4000-8000-000000000006',
   distributionReleasedWalledA: 'f3000000-0000-4000-8000-000000000007',
+  // Securities held in a company (migration 0040, decision 0035, D21). A follow-on co-investment
+  // in the company of the open position, walled by the fixture wall, and entered after every
+  // date the position counts are asked about. Each position records its own classes, each from
+  // a securities form file of its own (one staged row per record, all promoted, and one spare
+  // approved row for the writes the matrix tries); a third securities file was refused whole
+  // and holds no row, so no reader is shown it.
+  investmentSharedWalled: 'f5000000-0000-4000-8000-000000000001',
+  securitiesFileOpen: 'f5000000-0000-4000-8000-000000000002',
+  securitiesFileWalled: 'f5000000-0000-4000-8000-000000000003',
+  securitiesFileRefused: 'f5000000-0000-4000-8000-000000000004',
+  securitiesRowPreferred: 'f5000000-0000-4000-8000-000000000005',
+  securitiesRowCommon: 'f5000000-0000-4000-8000-000000000006',
+  securitiesRowPreferredRevision: 'f5000000-0000-4000-8000-000000000007',
+  securitiesRowSpare: 'f5000000-0000-4000-8000-000000000008',
+  securitiesRowWalledPreferred: 'f5000000-0000-4000-8000-000000000009',
+  securitiesRowWalledSpare: 'f5000000-0000-4000-8000-00000000000a',
+  /** Series A Preferred of the open position: version 1 Superseded by version 2, which is Current. */
+  classPreferred: 'f5000000-0000-4000-8000-00000000000b',
+  classCommon: 'f5000000-0000-4000-8000-00000000000c',
+  /** Series A Preferred of the walled position: the same name, a class of its own. */
+  classWalledPreferred: 'f5000000-0000-4000-8000-00000000000d',
+  versionPreferredV1: 'f5000000-0000-4000-8000-00000000000e',
+  versionPreferredV2: 'f5000000-0000-4000-8000-00000000000f',
+  versionCommon: 'f5000000-0000-4000-8000-000000000010',
+  versionWalledPreferred: 'f5000000-0000-4000-8000-000000000011',
+  rightPreferred: 'f5000000-0000-4000-8000-000000000012',
+  rightWalledPreferred: 'f5000000-0000-4000-8000-000000000013',
 } as const;
+
+/**
+ * The fixture's securities (migration 0040): the dates and the source note of the records, and
+ * the payload of a staged securities row linked to a position (the link is what walls the row,
+ * migration 0009; the rest of a payload is the staging contract's, slice S10).
+ */
+export const FIXTURE_SECURITIES = {
+  /** The open position's entry, from which its classes' terms run. */
+  openEffective: '2022-03-15',
+  /** The walled follow-on's entry: after 2024-06-30, the last date the position counts ask about. */
+  walledEntry: '2024-07-15',
+  sourceNote: 'Fixture terms, made up for the access matrix; no document.',
+} as const;
+
+/** The payload of a staged securities row of a position, as JSON text for SQL. */
+export function securitiesPayload(investmentId: string, investmentNumber: string): string {
+  return JSON.stringify({
+    link: { status: 'matched', investmentId, investmentNumber },
+  });
+}
 
 /** What a package note may be cited for, as the reference wording of a package note says. */
 export const PACKAGE_NOTE_SCOPE = JSON.stringify({
@@ -757,5 +809,54 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into rpt.distribution_log (id, package_id, file_id, version, file_sha256, recipient, sent_on, note, recorded_by, recorded_at) values
       ('${ids.distributionReleasedA}', '${ids.packageReleasedA}', '${ids.reportFileReleasedA}', 1, '${FIXTURE_FILE.sha256}', 'Avery Lindqvist', '2023-05-15', 'Sent with the cover letter.', '${u.investorRelationsA}', '2023-05-15T16:00:00Z'),
       ('${ids.distributionReleasedWalledA}', '${ids.packageReleasedWalledA}', '${ids.reportFileReleasedWalledA}', 1, '${FIXTURE_FILE.sha256}', 'Rowan Castellanos', '2023-05-16', null, '${u.operations}', '2023-05-16T16:00:00Z');
+  `);
+  // Securities held in a company (migration 0040): the walled follow-on in the company of the
+  // open position, then one securities form file per position, each record written as promotion
+  // writes it (slice S11): a class and its first version from the same staged row, a correction
+  // by superseding the Current version and adding the next in one transaction (the deferred
+  // check reads that at the commit), and a right with a Current version. The deal team entered
+  // the open records and operations approved them (the correction was changed by a second person
+  // in operations, who did not approve it, SEC-5.6); the wall member entered the walled one and
+  // the approver approved it.
+  const sec = FIXTURE_SECURITIES;
+  const openRow = securitiesPayload(ids.investment1, 'INV-0001');
+  const walledRow = securitiesPayload(ids.investmentSharedWalled, 'INV-0004');
+  const preferredColumns =
+    'investment_id, portfolio_company_id, effective_from, name_in_documents, votes_as_converted, par_value, original_issue_price, seniority_rank, preference_multiple, preference_base, participation, dividend_rate, dividend_cumulative, dividend_form, compounding, day_count, accrual_start_date, first_compounding_date, accrued_in_preference, convertible, conversion_price, conversion_numerator, accrued_on_conversion, conversion_price_places, anti_dilution, anti_dilution_counts_preferred, anti_dilution_counts_options, anti_dilution_counts_pool, anti_dilution_counts_warrants, source_note';
+  const preferredTerms = (investmentId: string, conversionPrice: number): string =>
+    `'${investmentId}', '${ids.company1}', '${sec.openEffective}', 'Series A Convertible Preferred Stock', true, 0.0001, 10, 1, 1, 'preference_base.issue_price', 'participation.none', 0.08, true, 'dividend_form.pik_accrete', 'compounding.annual', 'day_count.actual_365', '${sec.openEffective}', '2023-03-15', true, true, ${conversionPrice}, 'conversion_numerator.issue_price', 'accrued_on_conversion.forfeited', 4, 'anti_dilution.weighted_average', true, true, false, false, '${sec.sourceNote}'`;
+  await handle.exec(`
+    begin;
+    insert into core.investment (id, investment_number, vehicle_id, portfolio_company_id, sponsor_fund_id, sponsor_id, deal_type, entry_date) values
+      ('${ids.investmentSharedWalled}', 'INV-0004', '${ids.vehicle}', '${ids.company1}', '${ids.sponsorFund}', '${ids.sponsor}', 'deal_type.co_invest_equity', '${sec.walledEntry}');
+    insert into core.walled_record (wall_id, entity, entity_id) values ('${ids.wall}', 'investment', '${ids.investmentSharedWalled}');
+    insert into stg.intake_file (id, source, file_name, content_hash, received_by, received_at, row_count, status) values
+      ('${ids.securitiesFileOpen}', 'securities_form', 'Securities form entry 2024-04-15', 'fixture-securities-hash-0001', '${u.dealTeam}', '2024-04-15T09:00:00Z', 4, 'validated'),
+      ('${ids.securitiesFileWalled}', 'securities_form', 'Securities form entry 2024-08-01', 'fixture-securities-hash-0002', '${u.wallMember}', '2024-08-01T09:00:00Z', 2, 'validated'),
+      ('${ids.securitiesFileRefused}', 'securities_form', 'Securities form entry 2024-08-02', 'fixture-securities-hash-0003', '${u.wallMember}', '2024-08-02T09:00:00Z', 0, 'new');
+    insert into stg.intake_row (id, intake_file_id, row_no, natural_key, target_entity, payload, status, reviewer_id, decided_at, promoted_at) values
+      ('${ids.securitiesRowPreferred}', '${ids.securitiesFileOpen}', 1, 'INV-0001|series a preferred|${sec.openEffective}', 'security_class_version', '${openRow}', 'promoted', '${u.operations}', '2024-04-16T10:00:00Z', '2024-04-16T10:00:01Z'),
+      ('${ids.securitiesRowCommon}', '${ids.securitiesFileOpen}', 2, 'INV-0001|common|${sec.openEffective}', 'security_class_version', '${openRow}', 'promoted', '${u.operations2}', '2024-04-16T10:05:00Z', '2024-04-16T10:05:01Z'),
+      ('${ids.securitiesRowPreferredRevision}', '${ids.securitiesFileOpen}', 3, 'INV-0001|series a preferred|${sec.openEffective}|2', 'security_class_version', '${openRow}', 'promoted', '${u.operations}', '2024-04-18T10:00:00Z', '2024-04-18T10:00:01Z'),
+      ('${ids.securitiesRowSpare}', '${ids.securitiesFileOpen}', 4, 'INV-0001|series b preferred|2024-04-01', 'security_class_version', '${openRow}', 'approved', '${u.operations}', '2024-04-18T11:00:00Z', null),
+      ('${ids.securitiesRowWalledPreferred}', '${ids.securitiesFileWalled}', 1, 'INV-0004|series a preferred|${sec.openEffective}', 'security_class_version', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:00:00Z', '2024-08-02T10:00:01Z'),
+      ('${ids.securitiesRowWalledSpare}', '${ids.securitiesFileWalled}', 2, 'INV-0004|common|${sec.openEffective}', 'security_class_version', '${walledRow}', 'approved', '${u.approver}', '2024-08-02T10:05:00Z', null);
+    insert into mon.security_class (id, investment_id, portfolio_company_id, short_name, security_type, intake_row_id) values
+      ('${ids.classPreferred}', '${ids.investment1}', '${ids.company1}', 'Series A Preferred', 'security_type.preferred', '${ids.securitiesRowPreferred}'),
+      ('${ids.classCommon}', '${ids.investment1}', '${ids.company1}', 'Common', 'security_type.common', '${ids.securitiesRowCommon}'),
+      ('${ids.classWalledPreferred}', '${ids.investmentSharedWalled}', '${ids.company1}', 'Series A Preferred', 'security_type.preferred', '${ids.securitiesRowWalledPreferred}');
+    insert into mon.security_class_version (id, class_id, version, ${preferredColumns}, intake_row_id, entered_by, changed_by, approved_by, approved_at) values
+      ('${ids.versionPreferredV1}', '${ids.classPreferred}', 1, ${preferredTerms(ids.investment1, 11)}, '${ids.securitiesRowPreferred}', '${u.dealTeam}', '{}', '${u.operations}', '2024-04-16T10:00:00Z');
+    insert into mon.security_class_version (id, class_id, version, investment_id, portfolio_company_id, effective_from, name_in_documents, votes_per_share, par_value, seniority_rank, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at) values
+      ('${ids.versionCommon}', '${ids.classCommon}', 1, '${ids.investment1}', '${ids.company1}', '${sec.openEffective}', 'Common Stock', 1, 0.0001, 2, '${sec.sourceNote}', '${ids.securitiesRowCommon}', '${u.dealTeam}', '{}', '${u.operations2}', '2024-04-16T10:05:00Z');
+    update mon.security_class_version set state = 'Superseded' where id = '${ids.versionPreferredV1}';
+    insert into mon.security_class_version (id, class_id, version, revision_reason, ${preferredColumns}, intake_row_id, entered_by, changed_by, approved_by, approved_at) values
+      ('${ids.versionPreferredV2}', '${ids.classPreferred}', 2, 'The conversion price was read from the wrong line; it is 10.00.', ${preferredTerms(ids.investment1, 10)}, '${ids.securitiesRowPreferredRevision}', '${u.dealTeam}', '{${u.operations2}}', '${u.operations}', '2024-04-18T10:00:00Z');
+    insert into mon.security_class_version (id, class_id, version, ${preferredColumns}, intake_row_id, entered_by, changed_by, approved_by, approved_at) values
+      ('${ids.versionWalledPreferred}', '${ids.classWalledPreferred}', 1, ${preferredTerms(ids.investmentSharedWalled, 10)}, '${ids.securitiesRowWalledPreferred}', '${u.wallMember}', '{}', '${u.approver}', '2024-08-02T10:00:00Z');
+    insert into mon.security_right (id, class_version_id, investment_id, portfolio_company_id, right_type, summary, affects_waterfall, sort_order) values
+      ('${ids.rightPreferred}', '${ids.versionPreferredV2}', '${ids.investment1}', '${ids.company1}', 'right_type.information', 'Receives the quarterly accounts within 45 days of each quarter end.', false, 1),
+      ('${ids.rightWalledPreferred}', '${ids.versionWalledPreferred}', '${ids.investmentSharedWalled}', '${ids.company1}', 'right_type.protective_provision', 'The consent of the class is needed to issue any class that ranks ahead of it.', false, 1);
+    commit;
   `);
 }

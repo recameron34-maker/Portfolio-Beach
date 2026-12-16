@@ -37,7 +37,10 @@ export function plainWords(text: string): string {
  * domains the taxonomy keeps. A file name ("extract.csv") is not one of them, so it stays.
  */
 const DOMAINS =
-  'base_rate|change_type|covenant_status|deal_type|diligence_workstream|doc_type|exception_severity|facility_type|flow_type|geography|legal_term_type|notice_type|pass_reason|payment_status|realization_outlook|record_status|sector|sponsor_tier|strategy|valuation_method|vehicle_type';
+  // Every domain before migration 0040.
+  'base_rate|change_type|covenant_status|deal_type|diligence_workstream|doc_type|exception_severity|facility_type|flow_type|geography|legal_term_type|notice_type|pass_reason|payment_status|realization_outlook|record_status|sector|sponsor_tier|strategy|valuation_method|vehicle_type|' +
+  // The sixteen of securities held in a company (migration 0040, decision 0035).
+  'accrued_on_conversion|anti_dilution|cap_basis|capital_event_kind|compounding|conversion_numerator|day_count|dividend_form|fractional_rule|held_via|holder_group|movement_kind|participation|preference_base|right_type|security_type';
 const CODE = new RegExp(`\\b(?:${DOMAINS})\\.[a-z0-9_]+\\b`, 'g');
 const WHOLE_CODE = new RegExp(`^(?:${DOMAINS})\\.[a-z0-9_]+$`);
 /** A provider's label followed by the code it was mapped to: "Healthcare (sector.healthcare)". */

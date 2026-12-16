@@ -6,6 +6,7 @@ import {
   jsonb,
   numeric,
   pgSchema,
+  smallint,
   text,
   timestamp,
   uuid,
@@ -68,9 +69,18 @@ export const valuationSuggestionState = mon.enum('valuation_suggestion_state', [
   'Superseded',
 ]);
 
+/** docs/18 section 24 (migration 0040): every versioned securities record. */
+export const securityRecordState = mon.enum('security_record_state', [
+  'Current',
+  'Superseded',
+  'Withdrawn',
+]);
+
 const money = (name: string) => numeric(name, { precision: 20, scale: 2 });
 const rate = (name: string) => numeric(name, { precision: 12, scale: 8 });
 const multiple = (name: string) => numeric(name, { precision: 12, scale: 6 });
+/** A price or amount per share or unit (D24). */
+const perShare = (name: string) => numeric(name, { precision: 24, scale: 10 });
 
 export const quarterlyPerformance = mon.table('quarterly_performance', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -418,5 +428,136 @@ export const valuationSuggestion = mon.table('valuation_suggestion', {
   supersededReason: text('superseded_reason'),
   /** The suggestion written in its place (the first two reasons only). */
   supersededById: uuid('superseded_by_id'),
+  ...standardColumns,
+});
+
+/**
+ * The identity of a class of security a company issued, entered through one position (migration
+ * 0040, decision 0035). Never versioned and never changed or deleted: its terms are versions.
+ */
+export const securityClass = mon.table('security_class', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** The co-investment or continuation vehicle position it was entered through: the wall (D21). */
+  investmentId: uuid('investment_id').notNull(),
+  /** That position's company. */
+  portfolioCompanyId: uuid('portfolio_company_id').notNull(),
+  /** 1 to 80 characters, unique per position ignoring case. */
+  shortName: text('short_name').notNull(),
+  /** A `security_type.*` code; never changes. */
+  securityType: text('security_type').notNull(),
+  /** The staged row its first version was promoted from. */
+  intakeRowId: uuid('intake_row_id').notNull(),
+  ...standardColumns,
+});
+
+/**
+ * One version of a class's terms (migration 0040, docs/18 section 24). Promoted from an approved
+ * staged row by the system actor and immutable but for being superseded or withdrawn. Every term a
+ * document does not give is null; completeness is a staging finding, not a database check.
+ */
+export const securityClassVersion = mon.table('security_class_version', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  classId: uuid('class_id').notNull(),
+  version: integer('version').notNull(),
+  state: securityRecordState('state').notNull().default('Current'),
+  /** Required from version 2. */
+  revisionReason: text('revision_reason'),
+  /** Set when, and only when, the version is Withdrawn. */
+  withdrawnReason: text('withdrawn_reason'),
+  investmentId: uuid('investment_id').notNull(),
+  portfolioCompanyId: uuid('portfolio_company_id').notNull(),
+  // Identity and economics.
+  effectiveFrom: date('effective_from').notNull(),
+  nameInDocuments: text('name_in_documents').notNull(),
+  currency: char('currency', { length: 3 }).notNull().default('USD'),
+  /** Zero is non-voting; null when votes follow the conversion ratio. */
+  votesPerShare: multiple('votes_per_share'),
+  votesAsConverted: boolean('votes_as_converted'),
+  parValue: perShare('par_value'),
+  originalIssuePrice: perShare('original_issue_price'),
+  /** The class received on conversion or exercise, or shared with by a profits interest. */
+  underlyingClassId: uuid('underlying_class_id'),
+  // Preference and rank.
+  /** 1 is paid first; equal ranks are paid side by side. */
+  seniorityRank: smallint('seniority_rank'),
+  preferenceMultiple: multiple('preference_multiple'),
+  preferenceBase: text('preference_base'),
+  preferenceStatedAmount: perShare('preference_stated_amount'),
+  participation: text('participation'),
+  participationCapMultiple: multiple('participation_cap_multiple'),
+  participationCapBasis: text('participation_cap_basis'),
+  minimumMultiple: multiple('minimum_multiple'),
+  minimumReturnRate: rate('minimum_return_rate'),
+  // Dividends or interest.
+  /** Annual. */
+  dividendRate: rate('dividend_rate'),
+  dividendCumulative: boolean('dividend_cumulative'),
+  dividendForm: text('dividend_form'),
+  dividendElectionDefault: text('dividend_election_default'),
+  compounding: text('compounding'),
+  dayCount: text('day_count'),
+  accrualStartDate: date('accrual_start_date'),
+  firstCompoundingDate: date('first_compounding_date'),
+  accruedInPreference: boolean('accrued_in_preference'),
+  pikIssuePrice: perShare('pik_issue_price'),
+  fractionalShareRule: text('fractional_share_rule'),
+  fractionalPlaces: smallint('fractional_places'),
+  // Conversion and anti-dilution.
+  convertible: boolean('convertible'),
+  conversionPrice: perShare('conversion_price'),
+  conversionRatioStated: perShare('conversion_ratio_stated'),
+  conversionNumerator: text('conversion_numerator'),
+  accruedOnConversion: text('accrued_on_conversion'),
+  conversionPricePlaces: smallint('conversion_price_places'),
+  antiDilution: text('anti_dilution'),
+  antiDilutionCountsPreferred: boolean('anti_dilution_counts_preferred'),
+  antiDilutionCountsOptions: boolean('anti_dilution_counts_options'),
+  antiDilutionCountsPool: boolean('anti_dilution_counts_pool'),
+  antiDilutionCountsWarrants: boolean('anti_dilution_counts_warrants'),
+  // Options, warrants, profits interests, notes and SAFEs.
+  exercisePrice: perShare('exercise_price'),
+  expiryDate: date('expiry_date'),
+  participationThreshold: perShare('participation_threshold'),
+  maturityDate: date('maturity_date'),
+  saleRepaymentMultiple: multiple('sale_repayment_multiple'),
+  saleConversionPrice: perShare('sale_conversion_price'),
+  /** Shown only. */
+  valuationCap: money('valuation_cap'),
+  /** Shown only. */
+  discountRate: rate('discount_rate'),
+  /** A document of the position, or a note on where the terms were read (SEC-9.4). */
+  sourceDocumentId: uuid('source_document_id'),
+  sourcePage: integer('source_page'),
+  sourceLocator: text('source_locator'),
+  sourceNote: text('source_note'),
+  /** The staged row it was promoted from. */
+  intakeRowId: uuid('intake_row_id').notNull(),
+  /** All three or none: the reading of a term document only. */
+  extractionRunId: uuid('extraction_run_id'),
+  promptVersion: text('prompt_version'),
+  modelId: text('model_id'),
+  /** Who submitted the staged row, everyone who changed it in order, and who approved it (SEC-5.6). */
+  enteredBy: uuid('entered_by').notNull(),
+  changedBy: uuid('changed_by').array().notNull().default([]),
+  approvedBy: uuid('approved_by').notNull(),
+  approvedAt: timestamp('approved_at', { withTimezone: true }).notNull(),
+  ...standardColumns,
+});
+
+/** The itemized rights of one class version (migration 0040); immutable with it. */
+export const securityRight = mon.table('security_right', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  classVersionId: uuid('class_version_id').notNull(),
+  investmentId: uuid('investment_id').notNull(),
+  portfolioCompanyId: uuid('portfolio_company_id').notNull(),
+  /** A `right_type.*` code. */
+  rightType: text('right_type').notNull(),
+  /** 3 to 500 characters of plain words. */
+  summary: text('summary').notNull(),
+  /** Whether the right changes who gets what in a sale of the company today. */
+  affectsWaterfall: boolean('affects_waterfall').notNull(),
+  sourcePage: integer('source_page'),
+  sourceLocator: text('source_locator'),
+  sortOrder: smallint('sort_order').notNull(),
   ...standardColumns,
 });

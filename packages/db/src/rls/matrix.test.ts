@@ -79,7 +79,7 @@ describe('RLS access matrix', () => {
       const rows = await handle.query<{ n: number }>(
         'select count(*)::int as n from core.investment',
       );
-      expect(rows[0]?.n).toBe(3);
+      expect(rows[0]?.n).toBe(4);
     });
   });
 
