@@ -80,7 +80,13 @@ describe('Data Health: client ownership', () => {
     expect(row('Positions without recent financials')).toHaveTextContent(
       'No approved financials in 75 days',
     );
-    expect(row('Locked valuations, latest quarter')).toBeInTheDocument();
+    // The quarter is named, so the count can be held against the valuation board's.
+    expect(row('Locked valuations, latest quarter')).toHaveTextContent(
+      'Quarter to Jun 30, 2025, 16 active positions',
+    );
+    expect(
+      row('Locked valuations, latest quarter').querySelector('.pb-check-result'),
+    ).toHaveTextContent(/^14$/);
     expect(row('Client ownership')).toHaveTextContent(
       'Beach Co-Invest Fund III: ownership sums to 75.0%',
     );
@@ -109,6 +115,20 @@ describe('Data Health: client ownership', () => {
     expect(tone('Positions without recent financials')).toBeNull();
     expect(tone('Locked valuations, latest quarter')).toBeNull();
     expect(tone('Client ownership')).toBe('good');
+  });
+
+  it('says no valuation is on record where the reader reads none, never a quarter', async () => {
+    renderAs(['operations'], {
+      ...dataHealthFixture(),
+      latestValuationQuarter: null,
+      lockedValuationsLatestQuarter: 0,
+    });
+    const table = await screen.findByRole('table', { name: 'Data checks' });
+    expect(
+      within(table)
+        .getByRole('rowheader', { name: 'Locked valuations, latest quarter' })
+        .closest('tr'),
+    ).toHaveTextContent('No valuation on record, 16 active positions');
   });
 
   it('says every closed vehicle sums to 100% when a full-view role finds no gap', async () => {

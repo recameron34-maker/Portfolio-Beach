@@ -30,6 +30,12 @@
   gap: var(--pb-space-2);
   margin-left: auto;
 }
+/* Why an approval is not offered, under the head that holds its disabled button, at the measure
+   of the wording below it. */
+.pb-disclosure-held {
+  max-width: 78ch;
+  margin: var(--pb-space-2) 0 0;
+}
 .pb-disclosure-text {
   max-width: 78ch;
   margin: var(--pb-space-2) 0;

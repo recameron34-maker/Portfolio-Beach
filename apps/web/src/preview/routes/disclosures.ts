@@ -10,7 +10,7 @@ import {
   attempt,
   disclosureCommandRecord,
   disclosureMachine,
-  disclosurePlaceholders,
+  disclosureFieldsToKeep,
   nextDisclosureVersion,
 } from '@pb/workflows';
 import type { Recordings } from '../fixtures.js';
@@ -125,12 +125,9 @@ export const writeDisclosureRoute = defineSimRoute({
     const latest = versions[0];
     if (latest === undefined)
       return precondition(DISCLOSURE_REFUSALS.unknownCode(body.code), instance);
-    const placeholders = disclosurePlaceholders(latest.text);
-    if (disclosurePlaceholders(body.text).join() !== placeholders.join())
-      return precondition(
-        DISCLOSURE_REFUSALS.placeholders(body.code, [...new Set(placeholders)]),
-        instance,
-      );
+    const fields = disclosureFieldsToKeep(latest.text, body.text);
+    if (fields !== null)
+      return precondition(DISCLOSURE_REFUSALS.placeholders(body.code, fields), instance);
     const written: DisclosureVersion = {
       id: ctx.env.newId(),
       code: body.code,

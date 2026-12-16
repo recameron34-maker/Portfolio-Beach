@@ -38,7 +38,7 @@ import {
   tieOutWords,
   unexplainedTieOuts,
 } from './packages.js';
-import type { PositionNames } from './packages.js';
+import type { HeldStep, PositionNames } from './packages.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../../components/motion.js';
 
 type PackageOption = CommandOption<ReportPackageState, ReportingPackageCommand>;
@@ -154,6 +154,9 @@ function ExplanationsDialog({
  * reason first; a regeneration asks for explanations only when a tie-out failed unexplained. The
  * send back (decision 0031, D18) is shown only to whoever may take it, after the step that moves
  * the package on and drawn quiet, and asks for its reason in the same dialog as an override.
+ * The one precondition the page judges is the one it holds the whole answer to: a step held back
+ * while an override is newer than the latest generation (`held`, heldStep) is disabled, and its
+ * button points to the page's notice of it, which says the sentence of the refusal.
  *
  * Keyboard focus follows the package. A command that moves it replaces the button that sent it,
  * so focus goes to the first command the person may take from the new state (a step back is not
@@ -164,6 +167,7 @@ export function PackageActions({
   detail,
   roles,
   names,
+  held = null,
   statusId,
   onLog,
 }: {
@@ -171,6 +175,8 @@ export function PackageActions({
   /** The roles of the signed-in person; none while they are not known. */
   roles: readonly string[];
   names: PositionNames;
+  /** The step not offered to this person, with the id of the notice that says why; null with none. */
+  held?: (HeldStep & { id: string }) | null;
   /** The id of the page's result line: where focus goes when no command is left to land on. */
   statusId: string;
   onLog: ActionLog;
@@ -179,7 +185,9 @@ export function PackageActions({
   const [overriding, setOverriding] = useState(false);
   const [explaining, setExplaining] = useState(false);
   const [sendingBack, setSendingBack] = useState(false);
-  const options = personCommands(detail.state, roles);
+  const options = personCommands(detail.state, roles).map((option) =>
+    option.command === held?.command ? { ...option, allowed: false } : option,
+  );
   const gaps = unexplainedTieOuts(detail);
 
   const group = useRef<HTMLDivElement | null>(null);
@@ -263,6 +271,8 @@ export function PackageActions({
           busy={command.isPending}
           appearance="secondary"
           showBlockedReason
+          notAllowedTitle={(option) => (option.command === held?.command ? held.words : undefined)}
+          reasonAt={(option) => (option.command === held?.command ? held.id : undefined)}
           onIssue={issue}
         />
         <SimulatedBadge />

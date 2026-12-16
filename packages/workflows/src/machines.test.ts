@@ -94,6 +94,7 @@ const happyRecord = {
   origin: 'written',
   writtenBy: OPS,
   clashingVersion: null,
+  clashingSpan: null,
   effectiveFrom: '2025-01-01',
   endDate: '2025-06-30',
   // An override, on a package in Draft, of an element a template of its files marks, naming a
@@ -787,14 +788,36 @@ describe('reporting package, documents and extraction (docs/18 sections 5 to 7)'
       ok: false,
       code: 'precondition',
       message:
-        'reporting_package: the override of the realization of INV-0001 was set or withdrawn after the latest generation: generate the package again before you override its failed checks',
+        'reporting_package: The override of the realization box of INV-0001 was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.',
     });
     expect(step('QAPassed', 'submit', ['realization:INV-0001', 'realization:INV-0002'])).toEqual({
       ok: false,
       code: 'precondition',
       message:
-        'reporting_package: the overrides of the realization of INV-0001 and the realization of INV-0002 were set or withdrawn after the latest generation: generate the package again before you submit it',
+        'reporting_package: The overrides of the realization box of INV-0001 and the realization box of INV-0002 were set or withdrawn after the package was last generated, so no file shows the change yet. The package must be sent back to Draft and generated again by investor relations entitled to this client. It can be submitted after that.',
     });
+    // A record that names the companies of its positions names each box as the page does; a
+    // list of names that cannot be read names none, and the refusal stands.
+    const named = (positionNames: unknown) =>
+      attempt(
+        reportingPackageMachine,
+        'QAFailed',
+        'overrideQa',
+        ctx(['approver'], {
+          record: { ...newer(['realization:INV-0001']), positionNames },
+        }),
+      );
+    expect(named([['INV-0001', 'Tidewater Analytics']])).toMatchObject({
+      ok: false,
+      message: expect.stringContaining(
+        'The override of the realization box of INV-0001 Tidewater Analytics was set or withdrawn',
+      ) as unknown,
+    });
+    for (const unreadable of ['INV-0001', [['INV-0001', 7]], [null], { 'INV-0001': 'A' }])
+      expect(named(unreadable), JSON.stringify(unreadable)).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('the realization box of INV-0001 was set') as unknown,
+      });
     // Generated again, no override is newer; a list that cannot be read is refused.
     expect(step('QAFailed', 'overrideQa', [])).toEqual({ ok: true, to: 'QAPassed' });
     expect(step('QAPassed', 'submit', [])).toEqual({ ok: true, to: 'InReview' });

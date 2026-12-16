@@ -184,6 +184,17 @@ const storedOverrideEntry = z.object({
 });
 const storedChangeLog = z.array(z.union([storedRun, storedOverrideEntry]));
 
+/**
+ * The company of each position of a package's latest content, by position number, as the
+ * content names its lines (decision 0031 D5): what the package's page shows beside the number.
+ * None for a package not generated yet, or for content stored before names.
+ */
+function contentCompanies(stored: unknown): Map<string, string> {
+  const content = reportPackageContent.safeParse(stored);
+  const lines = content.success ? (content.data.names?.lines ?? {}) : {};
+  return new Map(Object.entries(lines).map(([ref, name]) => [ref, name.company]));
+}
+
 /** A move on the override of one element of a package: set with a value, or withdrawn; each with a reason. */
 export type OverrideMove =
   | ({ command: 'set' } & ReportOverrideSetBody)
@@ -496,6 +507,8 @@ export class PackagesService {
               preparedBy: locked.preparedBy,
               changeLog: storedChangeLog.parse(locked.changeLog),
               submittedBy: locked.submittedBy,
+              // A refusal that names a position names its company as the content does.
+              positionNames: contentCompanies(locked.content),
             },
             generation?.book.counts,
           ),

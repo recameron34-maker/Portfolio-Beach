@@ -205,7 +205,17 @@ describe('the disclosure library in the preview', () => {
     });
     expect(placeholder.status).toBe(422);
     expect(problemOf(placeholder).detail).toBe(
-      'The text of stale_valuation must hold {markDate} once each and no other placeholder, as its earlier versions do.',
+      'The wording of Stale valuation must hold the field {markDate} exactly once and no other field, as its earlier versions do. A report fills the field in.',
+    );
+    // A code whose wording has no field takes none: the refusal says so in its own words.
+    const extra = await write(s, RELATIONS.externalId, {
+      code: 'no_mark',
+      text: 'Not calculable: no locked mark on or before {markDate}.',
+      effectiveFrom: '2026-01-01',
+    });
+    expect(extra.status).toBe(422);
+    expect(problemOf(extra).detail).toBe(
+      'The wording of No mark has no field for a report to fill in, as its earlier versions have none. Write it without a name in braces.',
     );
     // The first banned phrase of config/style.json, the list the style scan reads, never spelled here.
     const phrase = highlightStyle().bannedPhrases[0]!;
@@ -247,7 +257,7 @@ describe('the disclosure library in the preview', () => {
     expect(problemOf(clash)).toEqual({
       code: 'workflow-precondition',
       detail:
-        'disclosure: version 1 of this code is in effect on a day of this version, and two Approved versions of a code are never in effect on one day: retire it with an end before this version starts',
+        'disclosure: Version 1 of this code has no last day, so it is in effect on Jan 1, 2026, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before Jan 1, 2026. This version can be approved after that.',
     });
     const retired = await command(s, USERS.head.externalId, v1.id, {
       command: 'retire',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isQuarterEnd } from '@pb/calc';
 import { API_PREFIX, REPORT_PACKAGE_STATES, ROUTES } from '@pb/contracts';
-import type { ReportPackageRow, ReportPackageState } from '@pb/contracts';
+import type { ReportPackageDetail, ReportPackageRow, ReportPackageState } from '@pb/contracts';
 import { QA_RULES, STALE_FOOTNOTE } from '@pb/report-engine';
 import { reportingPackageMachine } from '@pb/workflows';
 import definitions from '../../../../../../config/definitions.json';
@@ -9,6 +9,7 @@ import { MISSING } from '../../../lib/format.js';
 import {
   CLIENT,
   CLIENT_ID,
+  generatedDetailFixture,
   PKG_ID,
   PKG_PERIOD,
   PKG_PERSON,
@@ -39,6 +40,7 @@ import {
   parsedStartBody,
   parsePackagesSearch,
   packagePositionNames,
+  heldStep,
   personCommands,
   positionNames,
   positionWords,
@@ -564,6 +566,68 @@ describe('the commands a person may be offered', () => {
     expect(regenerate?.roles).toEqual(['investor_relations']);
     expect(override).toMatchObject({ to: 'QAPassed', needsReason: true, roles: ['approver'] });
     expect(personCommands('Approved', [])[0]?.roles).toEqual(['investor_relations', 'operations']);
+  });
+});
+
+describe('the step a package holds back while an override is newer than its latest generation', () => {
+  type Entry = ReportPackageDetail['changeLog'][number];
+  // The one run of the fixtures' generated package, and an override set at a given time.
+  const run = generatedDetailFixture().changeLog[0]!;
+  const change = (elementId: string, at: string): Entry => ({
+    at,
+    by: PKG_PERSON.preparer,
+    override: 'set',
+    elementId,
+    value: 'full',
+  });
+  const NAMES = new Map([['INV-0002', 'Harbor Point Logistics']]);
+  const log = (...entries: Entry[]): Entry[] => entries;
+
+  it('holds the override of the failed checks from an approver, in the sentence of the refusal, each box by its position', () => {
+    const since = log(run, change('realization:INV-0002', '2025-08-15T11:00:00.000Z'));
+    expect(heldStep({ state: 'QAFailed', changeLog: since }, ['approver'], NAMES)).toEqual({
+      command: 'overrideQa',
+      words:
+        'The override of the realization box of INV-0002 Harbor Point Logistics was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.',
+    });
+    // A position the reader cannot name is said by its number; two boxes are both named.
+    const two = log(
+      run,
+      change('realization:INV-0002', '2025-08-15T11:00:00.000Z'),
+      change('realization:INV-0009', '2025-08-15T11:05:00.000Z'),
+    );
+    expect(heldStep({ state: 'QAFailed', changeLog: two }, ['approver'], NAMES)?.words).toBe(
+      'The overrides of the realization box of INV-0002 Harbor Point Logistics and the realization box of INV-0009 were set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.',
+    );
+  });
+
+  it('holds the submission from investor relations the same way', () => {
+    const since = log(run, change('realization:INV-0002', '2025-08-15T11:00:00.000Z'));
+    expect(
+      heldStep({ state: 'QAPassed', changeLog: since }, ['investor_relations'], NAMES),
+    ).toEqual({
+      command: 'submit',
+      words:
+        'The override of the realization box of INV-0002 Harbor Point Logistics was set or withdrawn after the package was last generated, so no file shows the change yet. The package must be sent back to Draft and generated again by investor relations entitled to this client. It can be submitted after that.',
+    });
+  });
+
+  it('holds nothing from whoever could not take the step, in any other state, or once a generation followed the change', () => {
+    const since = log(run, change('realization:INV-0002', '2025-08-15T11:00:00.000Z'));
+    // The role the step needs is what the button says to anyone else.
+    expect(
+      heldStep({ state: 'QAFailed', changeLog: since }, ['investor_relations'], NAMES),
+    ).toBeNull();
+    expect(heldStep({ state: 'QAPassed', changeLog: since }, ['approver'], NAMES)).toBeNull();
+    expect(heldStep({ state: 'QAFailed', changeLog: since }, [], NAMES)).toBeNull();
+    // A Draft is generated next, which is what the change waits for.
+    expect(
+      heldStep({ state: 'Draft', changeLog: since }, ['investor_relations'], NAMES),
+    ).toBeNull();
+    expect(heldStep({ state: 'InReview', changeLog: since }, ['approver'], NAMES)).toBeNull();
+    const before = log(change('realization:INV-0002', '2025-08-15T09:00:00.000Z'), run);
+    expect(heldStep({ state: 'QAFailed', changeLog: before }, ['approver'], NAMES)).toBeNull();
+    expect(heldStep({ state: 'QAFailed', changeLog: log(run) }, ['approver'], NAMES)).toBeNull();
   });
 });
 

@@ -29,6 +29,53 @@ export function overrideElementWords(elementId: string): string {
   return `${kind} of ${element.ref}`;
 }
 
+/** Each kind a template may mark, as the package page names its box. */
+const BOX_WORDS: Readonly<Record<string, string>> = { realization: 'the realization box' };
+
+/**
+ * The box an element names, as the package page names it: "the realization box of INV-0001
+ * Tidewater Analytics", the position by its number and, where `companyOf` knows it, its company.
+ */
+function overrideBoxWords(
+  elementId: string,
+  companyOf: (ref: string) => string | undefined,
+): string {
+  const element = overrideElementOf(elementId);
+  if (element === null) return 'an element of the package';
+  const box = BOX_WORDS[element.kind] ?? `the ${element.kind.replace(/_/g, ' ')}`;
+  const company = companyOf(element.ref);
+  return `${box} of ${company === undefined ? element.ref : `${element.ref} ${company}`}`;
+}
+
+/** The steps of a package an override newer than its latest generation holds back (docs/18 section 5). */
+export type OverrideHeldStep = 'overrideQa' | 'submit';
+
+/** What each held step waits for, and who takes it: the second sentence of the refusal. */
+const HELD_STEP_WORDS: Readonly<Record<OverrideHeldStep, string>> = {
+  overrideQa:
+    'Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.',
+  submit:
+    'The package must be sent back to Draft and generated again by investor relations entitled to this client. It can be submitted after that.',
+};
+
+/**
+ * The sentences that refuse the override of failed checks, or the submission, while an override
+ * of the package was set or withdrawn after its latest generation (docs/18 sections 5 and 19),
+ * worded once for the machine (the API and the static preview) and for the package page, which
+ * shows them beside the step it does not offer. Each box is named by its position as the page
+ * names it, and the sentences say who generates the package again and what can be done then.
+ */
+export function overrideSinceGenerationRefusal(
+  elements: readonly string[],
+  step: OverrideHeldStep,
+  companyOf: (ref: string) => string | undefined = () => undefined,
+): string {
+  const boxes = joinWords(elements.map((element) => overrideBoxWords(element, companyOf)));
+  const which =
+    elements.length === 1 ? `The override of ${boxes} was` : `The overrides of ${boxes} were`;
+  return `${which} set or withdrawn after the package was last generated, so no file shows the change yet. ${HELD_STEP_WORDS[step]}`;
+}
+
 /** The record keys the override machine reads (docs/18 section 19). */
 export interface OverrideCommandRecord {
   /** The state of the package the override is on. */
