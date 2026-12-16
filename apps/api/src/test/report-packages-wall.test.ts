@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
-import { problemDetails, reportPackageDetail, reportPackageList } from '@pb/contracts';
+import {
+  problemDetails,
+  reportPackageDetail,
+  reportPackageList,
+  statisticName,
+  statisticRegister,
+} from '@pb/contracts';
 import type { ReportPackageDetail } from '@pb/contracts';
 import { approveStatistic, startHarness } from './harness.js';
 import type { Harness } from './harness.js';
@@ -184,6 +190,19 @@ describe('reporting packages: the wall on the sponsor of a position', () => {
        insert into core.walled_record (wall_id, entity, entity_id) select id, 'sponsor', $1::uuid from wall`,
       [sponsor.id, INSIDE],
     );
+    // A wall changes what the register's rule counts (a position of a walled sponsor is counted
+    // as walled, finding R3), so each Approved statistic is withdrawn and approved again at the
+    // recounted figure before the package cites it, as the product asks (finding 6).
+    const register = statisticRegister.parse(
+      (await get('head.one', '/api/v1/approved-statistics').expect(200)).body,
+    );
+    for (const live of register.statistics.filter((st) => st.state === 'Approved')) {
+      await post('head.one', `/api/v1/approved-statistics/${live.id}/commands`, {
+        command: 'withdraw',
+        reason: 'Counted again once the sponsor went behind the wall.',
+      }).expect(200);
+      await approveStatistic(h, live.asOf, live.expiresAt, statisticName.parse(live.name));
+    }
     const created = reportPackageDetail.parse(
       (
         await post('ir.one', BASE, {
