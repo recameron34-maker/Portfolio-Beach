@@ -166,6 +166,21 @@ describe('readTeamTable', () => {
     });
   });
 
+  it('refuses any other 400 as unexpected, the message of a query the service does not take among them', async () => {
+    for (const body of [
+      '{"error":{"code":"0x0","message":"Made up: the query is not one this table answers."}}',
+      '{"error":{"code":"0x80060888","message":"Made up: a query option the service refuses."}}',
+      'Bad Request',
+      '',
+    ]) {
+      const { fetch } = fake([new Response(body, { status: 400 })]);
+      expect(await readTeamTable(SOURCE, '2025-12-31', LIMITS, deps(fetch)), body).toMatchObject({
+        ok: false,
+        refusal: { reason: 'unexpected' },
+      });
+    }
+  });
+
   it('refuses as a timeout a page that never comes', async () => {
     const stalled: HoldingsFetch = (_address, init) =>
       new Promise((_resolve, reject) => {

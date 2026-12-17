@@ -133,3 +133,32 @@ export function readTablePage(
   else if (counted !== undefined) return { ok: false, reason: 'unreadable' };
   return { ok: true, page: { records, next, count } };
 }
+
+/** How Microsoft's message for a query naming a column the table lacks begins. */
+const MISSING_PROPERTY = "Could not find a property named '";
+
+/**
+ * The reason a 400 from the Web API refuses the read for (slice A6, narrowed after review).
+ * Microsoft's page on the Web API's client errors gives a 400 with the code `0x0` and the message
+ * "Could not find a property named '...' on type '...'" for a query that names a column the table
+ * lacks: that answer alone is a changed column. Any other 400 (a query or a next page the service
+ * does not take, for one) is unexpected, since the page cannot tell what it is. The message only
+ * chooses the reason: it is not kept, shown or logged.
+ */
+export function tableErrorReason(text: string): 'changed_columns' | 'unexpected' {
+  let answer;
+  try {
+    answer = parseExactJson(text);
+  } catch (error) {
+    if (error instanceof ExactJsonError) return 'unexpected';
+    throw error;
+  }
+  const error = answer instanceof Map ? answer.get('error') : undefined;
+  if (!(error instanceof Map)) return 'unexpected';
+  const message = error.get('message');
+  return error.get('code') === '0x0' &&
+    typeof message === 'string' &&
+    message.startsWith(MISSING_PROPERTY)
+    ? 'changed_columns'
+    : 'unexpected';
+}

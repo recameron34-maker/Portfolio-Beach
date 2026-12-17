@@ -70,24 +70,62 @@ describe('holdingsRequest', () => {
     }
   });
 
-  it("reads a status as the caller's own reason where it names one, and every other as every service's", async () => {
+  it("reads a status the caller names from the answer's text, and every other as every service's", async () => {
     const answering =
-      (status: number): HoldingsFetch =>
+      (status: number, body: BodyInit | null = null, headers: HeadersInit = {}): HoldingsFetch =>
       () =>
-        Promise.resolve(new Response(null, { status }));
-    const own = { 400: 'changed_columns' } as const;
-    expect(await holdingsRequest(ADDRESS, {}, 1000, LIMITS, deps(answering(400)), own)).toEqual({
-      ok: false,
-      reason: 'changed_columns',
-    });
-    expect(await holdingsRequest(ADDRESS, {}, 1000, LIMITS, deps(answering(400)))).toEqual({
+        Promise.resolve(new Response(body, { status, headers }));
+    const texts: string[] = [];
+    const own = {
+      400: (text: string) => (texts.push(text), text === 'gone' ? 'changed_columns' : 'unexpected'),
+    } as const;
+    const ask = (fetch: HoldingsFetch) =>
+      holdingsRequest(ADDRESS, {}, 1000, LIMITS, deps(fetch), own);
+    expect(await ask(answering(400, 'gone'))).toEqual({ ok: false, reason: 'changed_columns' });
+    expect(await ask(answering(400, 'something else'))).toEqual({
       ok: false,
       reason: 'unexpected',
     });
-    expect(await holdingsRequest(ADDRESS, {}, 1000, LIMITS, deps(answering(403)), own)).toEqual({
+    expect(texts).toEqual(['gone', 'something else']);
+    // A caller that names no status reads a 400 as every service's.
+    expect(await holdingsRequest(ADDRESS, {}, 1000, LIMITS, deps(answering(400, 'gone')))).toEqual({
       ok: false,
-      reason: 'denied',
+      reason: 'unexpected',
     });
+    expect(await ask(answering(403, 'gone'))).toEqual({ ok: false, reason: 'denied' });
+    // An answer past the cap, declared or read, or not text, is not read: it is unexpected.
+    const long = 'x'.repeat(64 * 1024);
+    expect(await ask(answering(400, long))).toEqual({ ok: false, reason: 'unexpected' });
+    expect(await ask(answering(400, 'gone', { 'Content-Length': String(1 << 20) }))).toEqual({
+      ok: false,
+      reason: 'unexpected',
+    });
+    expect(await ask(answering(400, new Uint8Array([0xff, 0xfe])))).toEqual({
+      ok: false,
+      reason: 'unexpected',
+    });
+    expect(texts).toEqual(['gone', 'something else']);
+  });
+
+  it('stops, or times out, while it reads the text of a status the caller names', async () => {
+    const own = { 400: () => 'changed_columns' as const };
+    const fetch: HoldingsFetch = (address, init) =>
+      stalledBody(address, init).then((answer) => new Response(answer.body, { status: 400 }));
+    expect(await holdingsRequest(ADDRESS, {}, 1000, LIMITS, deps(fetch), own)).toEqual({
+      ok: false,
+      reason: 'timeout',
+    });
+    const reader = new AbortController();
+    const stopping = holdingsRequest(
+      ADDRESS,
+      {},
+      1000,
+      { ...LIMITS, requestTimeoutMs: 60_000 },
+      { ...deps(fetch), signal: reader.signal },
+      own,
+    );
+    setTimeout(() => reader.abort(), 5);
+    expect(await stopping).toEqual({ ok: false, reason: 'stopped' });
   });
 
   it('follows no redirect, and reads the opaque answer a browser gives for one as redirected', async () => {

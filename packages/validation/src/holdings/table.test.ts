@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { teamHoldingsConfig } from './config.js';
 import type { TeamHoldingsTableSource } from './config.js';
-import { readTablePage, tableHeaders, tableQueryAddress } from './table.js';
+import { readTablePage, tableErrorReason, tableHeaders, tableQueryAddress } from './table.js';
 
 /*
  * The table reader's pure half (decision 0034, slice A3) on the made-up example of the
@@ -98,5 +98,50 @@ describe('readTablePage', () => {
     ['a next page that is no text', page(',"@odata.nextLink":3'), 'unreadable'],
   ])('refuses %s', (_case, text, reason) => {
     expect(readTablePage(text, TABLE)).toEqual({ ok: false, reason });
+  });
+});
+
+describe('tableErrorReason', () => {
+  /** An error answer of the Web API's shape, with the code and the message given. */
+  const answer = (code: unknown, message: unknown): string =>
+    JSON.stringify({ error: { code, message } });
+
+  it("reads Microsoft's answer for a column the table lacks as a changed column", () => {
+    // The body Microsoft's page on the Web API's client errors gives for such a $select.
+    const missing =
+      "Could not find a property named 'synth_cost' on type 'Microsoft.Dynamics.CRM.synth_teamholding'.";
+    expect(tableErrorReason(answer('0x0', missing))).toBe('changed_columns');
+  });
+
+  it.each([
+    [
+      'another message of the same code',
+      answer('0x0', 'Made up: the query is not one this table answers.'),
+    ],
+    [
+      'a next page the table did not give',
+      answer('0x0', 'Made up: the next page is not one this table gave.'),
+    ],
+    [
+      'the message under another code',
+      answer('0x80060888', "Could not find a property named 'x' on type 'y'."),
+    ],
+    ['a code that is a number', answer(0, "Could not find a property named 'x' on type 'y'.")],
+    ['a message that is no text', answer('0x0', ['Could not find a property named'])],
+    [
+      'the words inside another message',
+      answer('0x0', "Syntax error: Could not find a property named 'x'."),
+    ],
+    ['an error that is text', '{"error":"Could not find a property named \'x\'"}'],
+    ['no error at all', '{}'],
+    ['a list', '[]'],
+    ['text that is not JSON', 'Bad Request'],
+    ['an empty answer', ''],
+    [
+      'an error that holds its key twice',
+      '{"error":{"code":"0x0","code":"0x0","message":"Could not find a property named \'x\'"}}',
+    ],
+  ])('reads %s as unexpected', (_case, text) => {
+    expect(tableErrorReason(text)).toBe('unexpected');
   });
 });

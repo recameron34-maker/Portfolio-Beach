@@ -5,6 +5,7 @@ import {
   holdingsRefused,
   holdingsRowsOf,
   readTablePage,
+  tableErrorReason,
   tableHeaders,
   tableQueryAddress,
 } from '@pb/validation';
@@ -15,7 +16,7 @@ import type {
   TeamHoldingsTableSource,
 } from '@pb/validation';
 import { holdingsRequest } from './request.js';
-import type { HoldingsRequestDeps } from './request.js';
+import type { HoldingsRequestDeps, HoldingsStatusReadings } from './request.js';
 
 /*
  * The table reader of the Team holdings read (decision 0034, Option A, slice A3), in the
@@ -26,12 +27,12 @@ import type { HoldingsRequestDeps } from './request.js';
  */
 
 /**
- * A 400 from the Web API is a column the table no longer has, or no longer holds as the query
- * reads it: Microsoft's page on the Web API's client errors gives a 400, "Could not find a
- * property named ...", for a query that names a column the table lacks (read for slice A6), and
- * the query names nothing but the layout's columns and one date.
+ * A 400 from the Web API is read from its answer: Microsoft's page on the Web API's client errors
+ * gives a 400 with the code 0x0, "Could not find a property named ...", for a query that names a
+ * column the table lacks (read for slice A6), and that answer alone is a changed column; any
+ * other 400 is unexpected (tableErrorReason, @pb/validation).
  */
-const TABLE_REFUSALS = { 400: 'changed_columns' } as const;
+const TABLE_READINGS: HoldingsStatusReadings = { 400: tableErrorReason };
 
 export interface TableReadDeps extends HoldingsRequestDeps {
   /** A Dataverse access token for the signed-in reader (slice A4 supplies it). */
@@ -69,7 +70,7 @@ export async function readTeamTable(
       limits.maxPageBytes,
       limits,
       deps,
-      TABLE_REFUSALS,
+      TABLE_READINGS,
     );
     if (!answer.ok) return holdingsRefused(answer.reason);
     let text: string;

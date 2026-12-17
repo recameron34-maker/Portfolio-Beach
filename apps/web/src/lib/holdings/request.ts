@@ -22,6 +22,18 @@ export interface HoldingsRequestDeps {
 export type HoldingsBody =
   { ok: true; bytes: Uint8Array } | { ok: false; reason: HoldingsRefusalReason };
 
+/**
+ * Statuses a service gives a meaning of its own, each read from the answer's text into the reason
+ * the read is refused for (the table read's 400, table.ts). The text is read up to a small cap and
+ * only to choose the reason: it is not kept, shown or logged.
+ */
+export type HoldingsStatusReadings = Readonly<
+  Partial<Record<number, (text: string) => HoldingsRefusalReason>>
+>;
+
+/** The most of an error answer read to tell what it means: Microsoft's are one short JSON object. */
+const ERROR_TEXT_MAX_BYTES = 16 * 1024;
+
 class Refused extends Error {
   constructor(public readonly reason: HoldingsRefusalReason) {
     super(reason);
@@ -78,10 +90,27 @@ async function bodyOf(response: Response, maxBytes: number): Promise<Uint8Array>
 }
 
 /**
+ * The text of an error answer, or null when it cannot be read whole as UTF-8 within the cap (or
+ * its read fails); the body is let go either way.
+ */
+async function errorTextOf(response: Response): Promise<string | null> {
+  try {
+    const bytes = await bodyOf(response, ERROR_TEXT_MAX_BYTES);
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    // A body refused by its declared length is not yet locked; one read in part is let go already.
+    if (response.body !== null && !response.body.locked)
+      await response.body.cancel().catch(() => undefined);
+    return null;
+  }
+}
+
+/**
  * Fetches one address with a GET and returns its body, or the reason the read is refused.
  * `headers` carries the access token where the address needs one; a download address gets none.
- * `refusals` reads a status the service gives a meaning of its own as the reason named, in place
- * of the one every service shares (the table read's 400, table.ts).
+ * `readings` reads a status the service gives a meaning of its own from the answer's text, in
+ * place of the reason every service shares (the table read's 400, table.ts); an answer it cannot
+ * read within the cap is unexpected.
  */
 export async function holdingsRequest(
   address: string,
@@ -89,7 +118,7 @@ export async function holdingsRequest(
   maxBytes: number,
   limits: Pick<HoldingsLimits, 'requestTimeoutMs' | 'maxRetries' | 'maxRetryAfterMs'>,
   deps: HoldingsRequestDeps,
-  refusals: Readonly<Partial<Record<number, HoldingsRefusalReason>>> = {},
+  readings: HoldingsStatusReadings = {},
 ): Promise<HoldingsBody> {
   const aborted = (): boolean => deps.signal?.aborted === true;
   for (let attempt = 0; ; attempt += 1) {
@@ -119,10 +148,15 @@ export async function holdingsRequest(
         return { ok: false, reason: timedOut ? 'timeout' : 'unreachable' };
       }
       // A redirect is never followed: with 'manual' a browser hands back an opaque redirect.
+      const reading = response.type === 'opaqueredirect' ? undefined : readings[response.status];
+      if (reading !== undefined) {
+        const text = await errorTextOf(response);
+        if (aborted()) return { ok: false, reason: 'stopped' };
+        if (text === null) return { ok: false, reason: timedOut ? 'timeout' : 'unexpected' };
+        return { ok: false, reason: reading(text) };
+      }
       const reason =
-        response.type === 'opaqueredirect'
-          ? 'redirected'
-          : (refusals[response.status] ?? reasonOfStatus(response.status));
+        response.type === 'opaqueredirect' ? 'redirected' : reasonOfStatus(response.status);
       if (reason === 'busy') {
         const after = retryAfterMs(response) ?? 1000 * (attempt + 1);
         await response.body?.cancel();
