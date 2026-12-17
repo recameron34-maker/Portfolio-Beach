@@ -13,6 +13,7 @@ import { documentGeometry } from './document.js';
 import {
   CHANGED_CONTENT,
   CHANGED_LOCK,
+  CITED_CONTENT,
   FIXED_CONTENT,
   FIXED_LOCK,
 } from './fixtures/package-content.js';
@@ -220,6 +221,27 @@ describe('the review copy of a file', () => {
       }
       const again = files(structuredClone(content), reviewLockOf(lock.version));
       expect(again).toEqual(files(content, reviewLockOf(lock.version)));
+    }
+  });
+
+  it('every package template version in config makes a review copy whose bytes differ from the kept file (issue 67 review)', () => {
+    const versions = TEMPLATES.templates.filter((t) => !t.code.startsWith('weekly_'));
+    expect(versions.length).toBeGreaterThan(3);
+    for (const template of versions) {
+      const content = {
+        ...CITED_CONTENT,
+        files: [{ code: template.code, version: template.version }],
+      };
+      const kept = files(content, FIXED_LOCK);
+      const review = files(content, reviewLockOf(FIXED_LOCK.version));
+      expect(kept.length, `${template.code} v${String(template.version)}`).toBeGreaterThan(0);
+      expect(review.length).toBe(kept.length);
+      kept.forEach((file, i) =>
+        expect(
+          Buffer.from(file.bytes).equals(Buffer.from(review[i]!.bytes)),
+          `${template.code} v${String(template.version)} ${file.fileName}`,
+        ).toBe(false),
+      );
     }
   });
 

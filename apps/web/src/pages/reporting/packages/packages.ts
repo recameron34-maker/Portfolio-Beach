@@ -586,6 +586,16 @@ function overridesSinceGeneration(detail: Pick<ReportPackageDetail, 'changeLog'>
   }).overriddenSinceGeneration;
 }
 
+/**
+ * Whether the package's rules refuse the override of failed checks and the submission until it is
+ * generated again: an override was set or withdrawn since the latest generation, the same
+ * condition the machine reads, which also holds for a withdrawal on a position the generation
+ * dropped (no box shows it).
+ */
+export function overridesWaiting(detail: Pick<ReportPackageDetail, 'changeLog'>): boolean {
+  return overridesSinceGeneration(detail).length > 0;
+}
+
 /** A step of the gate the page does not offer, with the sentence that says why and who does what next. */
 export interface HeldStep {
   command: OverrideHeldStep;

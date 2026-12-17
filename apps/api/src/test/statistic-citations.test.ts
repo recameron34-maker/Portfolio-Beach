@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FixedClock } from '@pb/adapters';
-import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
+import { addDays, addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import { problemDetails, reportPackageDetail, statisticRegister } from '@pb/contracts';
 import type { ApprovedStatistic, ReportPackageDetail } from '@pb/contracts';
 import { approveStatistic, startHarness } from './harness.js';
@@ -103,8 +103,15 @@ describe('a package cites the approved statistics register', () => {
     expect(before.content?.statistics).toEqual([cited(seeded!)]);
 
     // A statistic as of the period end itself is the latest not after it; the earlier
-    // quarter's package still cites the statistic as of its own quarter end.
-    const latest = await approveStatistic(h, period);
+    // quarter's package still cites the statistic as of its own quarter end. It is proposed once
+    // that day has ended (finding 6).
+    let latest: ApprovedStatistic;
+    try {
+      clock().set(`${addDays(period, 1)}T09:00:00Z`);
+      latest = await approveStatistic(h, period);
+    } finally {
+      clock().set(`${h.dataset.asOf}T12:00:00Z`);
+    }
     expect((await generated(period, 'gross', clientB)).content?.statistics).toEqual([
       cited(latest),
     ]);
@@ -201,5 +208,102 @@ describe('a package cites the approved statistics register', () => {
     expect(
       detailOf((await get('head.one', `${PACKAGES}/${waiting.id}`).expect(200)).body).state,
     ).toBe('InReview');
+  });
+
+  /** Approved by head.one, who did not submit it: waiting for release. */
+  const approved = async (periodEnd: string): Promise<ReportPackageDetail> =>
+    detailOf(
+      (
+        await command('head.one', (await inReview(periodEnd)).id, { command: 'approve' }).expect(
+          200,
+        )
+      ).body,
+    );
+
+  it('release judges the cited statistics again: one withdrawn or expired since the approval refuses it by name (finding 7)', async () => {
+    const withdrawnQuarter = '2023-12-31';
+    const statistic = await approveStatistic(h, withdrawnQuarter);
+    const ready = await approved(withdrawnQuarter);
+    expect(ready.content?.statistics).toEqual([cited(statistic)]);
+    await post('head.one', `${REGISTER}/${statistic.id}/commands`, {
+      command: 'withdraw',
+      reason: 'Counted before a late closing was booked.',
+    }).expect(200);
+    const refused = problemDetails.parse(
+      (await command('ops.one', ready.id, { command: 'release' }).expect(422)).body,
+    );
+    expect(refused.type).toBe(PRECONDITION);
+    expect(refused.detail).toBe(
+      'Co-investments completed as of Dec 31, 2023 is no longer Approved: it was withdrawn after the package cited it. Send the package back and generate it again to cite the statistic approved now.',
+    );
+    expect(
+      detailOf((await get('ops.one', `${PACKAGES}/${ready.id}`).expect(200)).body),
+    ).toMatchObject({ state: 'Approved', releasedAt: null });
+
+    const expiringQuarter = '2023-09-30';
+    await approveStatistic(h, expiringQuarter, '2025-07-31');
+    const short = await approved(expiringQuarter);
+    try {
+      clock().set('2025-09-15T09:00:00Z');
+      expect(
+        problemDetails.parse(
+          (await command('ops.one', short.id, { command: 'release' }).expect(422)).body,
+        ).detail,
+      ).toBe(
+        'Co-investments completed as of Sep 30, 2023 expired on Jul 31, 2025, after the package cited it. Send the package back and generate it again to cite one that has not expired.',
+      );
+    } finally {
+      clock().set(`${h.dataset.asOf}T12:00:00Z`);
+    }
+    expect(
+      detailOf((await command('ops.one', short.id, { command: 'release' }).expect(200)).body).state,
+    ).toBe('Released');
+  });
+
+  it('a statistic the rule no longer gives at its as-of date refuses generation and approval by name (finding 6)', async () => {
+    const quarter = '2023-06-30';
+    const statistic = await approveStatistic(h, quarter);
+    const waiting = await inReview(quarter);
+    expect(waiting.content?.statistics).toEqual([cited(statistic)]);
+    // A close booked late: a co-investment entered after the quarter is put back inside it.
+    const moved = (
+      await h.runtime.db.query<{ id: string; entry_date: string }>(
+        `select i.id, i.entry_date::text from core.investment i
+          where i.deal_type = 'deal_type.co_invest_equity' and i.entry_date > $1
+            and not exists (select 1 from core.walled_record w where w.entity = 'investment' and w.entity_id = i.id)
+          order by i.entry_date limit 1`,
+        [quarter],
+      )
+    )[0];
+    if (moved === undefined) throw new Error('no co-investment entered after the quarter');
+    const recounted = String(Number(statistic.value) + 1);
+    try {
+      await h.runtime.db.query('update core.investment set entry_date = $2 where id = $1', [
+        moved.id,
+        '2023-06-20',
+      ]);
+      const refused = problemDetails.parse(
+        (await command('head.one', waiting.id, { command: 'approve' }).expect(422)).body,
+      );
+      expect(refused.type).toBe(PRECONDITION);
+      expect(refused.detail).toBe(
+        `Co-investments completed as of Jun 30, 2023 reads ${statistic.value}, but the positions on record now count ${recounted} at that date. An approver withdraws it and investor relations propose it again; then send the package back and generate it again.`,
+      );
+      const draft = await started(quarter, 'gross', clientB);
+      expect(
+        problemDetails.parse(
+          (await command('ir.one', draft.id, { command: 'generate' }).expect(422)).body,
+        ).detail,
+      ).toBe(
+        `Co-investments completed as of Jun 30, 2023 reads ${statistic.value}, but the positions on record now count ${recounted} at that date, so the package cannot cite it. An approver withdraws it and investor relations propose it again.`,
+      );
+    } finally {
+      await h.runtime.db.query('update core.investment set entry_date = $2 where id = $1', [
+        moved.id,
+        moved.entry_date,
+      ]);
+    }
+    // The books as they were: the same package is approved.
+    await command('head.one', waiting.id, { command: 'approve' }).expect(200);
   });
 });

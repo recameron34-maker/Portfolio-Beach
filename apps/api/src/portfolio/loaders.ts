@@ -83,7 +83,14 @@ export function asOfStatus(row: InvestmentBaseRow, asOf: string): InvestmentBase
   return { ...row, isActive: row.exitDate === null || row.exitDate > asOf };
 }
 
-/** Visible investments with their company, sponsor, fund and vehicle names, ordered by investment number. */
+/**
+ * Visible investments with their company, sponsor, fund and vehicle names, ordered by investment number.
+ *
+ * The three inner joins are part of the wall, not only of the names: a position whose sponsor is
+ * behind a wall the caller is outside of returns no row (SEC-5.3). pb.position_readable (migration
+ * 0044) repeats exactly these joins for the read rule of a package and of a weekly issue, so a
+ * join added or dropped here is added or dropped there in the same change.
+ */
 export async function loadInvestmentRows(
   tx: Tx,
   options: { where?: SQL | undefined; limit?: number | undefined } = {},

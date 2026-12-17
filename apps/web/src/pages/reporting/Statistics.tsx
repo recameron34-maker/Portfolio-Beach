@@ -12,7 +12,6 @@ import { UnavailableState } from '../../components/UnavailableState.js';
 import { ReasonDialog } from '../../components/WorkflowActions.js';
 import { formatDate } from '../../lib/format.js';
 import type { ActionLog } from '../../lib/workflow.js';
-import { quarterChoices } from './packages/packages.js';
 import {
   describeStatisticError,
   statisticRegisterQuery,
@@ -22,6 +21,7 @@ import {
 import {
   proposalBody,
   proposalFor,
+  statisticQuarterChoices,
   proposalProblems,
   STATISTIC_TONES,
   statisticFacts,
@@ -77,7 +77,7 @@ export function StatisticsSection({
         onSuccess: (done) => {
           log.record(
             'good',
-            `${statisticTitle(done)} was withdrawn. No report cites it from now on, and a package that already cites it is refused at approval.`,
+            `${statisticTitle(done)} was withdrawn. No report cites it from now on, and a package that already cites it is refused at approval and at release until it is sent back and generated again.`,
           );
           focusStatus();
         },
@@ -300,7 +300,7 @@ function ProposeStatisticForm({
               selectedOptions={form.asOf === '' ? [] : [form.asOf]}
               onOptionSelect={(_e, d) => set({ asOf: d.optionValue ?? '' })}
             >
-              {quarterChoices(today).map((day) => (
+              {statisticQuarterChoices(today).map((day) => (
                 <Option key={day} value={day}>
                   {formatDate(day)}
                 </Option>

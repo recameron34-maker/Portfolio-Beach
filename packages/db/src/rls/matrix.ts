@@ -68,8 +68,10 @@ const row = (
  * holds no client entitlement, no wall membership and no audit or history read).
  */
 export const READ_MATRIX: Record<string, Row> = {
-  // Three positions: the open one, the walled one and the walled fund position (migration 0025).
-  'core.investment': row(1, 1, 1, 1, 1, 1, 1, 3, 3),
+  // Four positions: the open one, the walled one, the walled fund position (migration 0025) and
+  // the position of the walled sponsor (migration 0044), which is on no wall of its own: the
+  // row is every signed-in reader's, and what holds it follows the wall of its sponsor.
+  'core.investment': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
   // The second sponsor is behind the wall (the contacts and interactions fixture).
   'core.sponsor': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'core.vehicle': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
@@ -166,9 +168,14 @@ export const READ_MATRIX: Record<string, Row> = {
   // packages are Approved and have no finding (migration 0028): one holds the open position and
   // is read as Alpha's first; the other holds the walled position too and stays inside the wall.
   // Two more are Released and have no finding (migration 0038), read the same way: one holds
-  // the open position and the other the walled position too.
-  'rpt.package': row(0, 5, 5, 5, 4, 0, 5, 8, 8),
-  'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 4, 4),
+  // the open position and the other the walled position too. A ninth holds a position of the
+  // sponsor behind the wall, itself on no wall (migration 0044): the screens show that position
+  // to nobody who does not read its sponsor, so the package stays inside the sponsor's wall.
+  // A tenth holds the open position alone, and its change log names an override set on the
+  // walled position before a generation dropped it: an override's element walls the package
+  // as its lines do (migration 0044), so it and its one finding stay inside the wall.
+  'rpt.package': row(0, 5, 5, 5, 4, 0, 5, 10, 10),
+  'rpt.qa_result': row(0, 3, 3, 3, 2, 0, 3, 5, 5),
   // The kept file of an approved package (migration 0028, decision 0031 D10 and D11): read as
   // its package and no wider. One file on each Approved package: whoever reads client Alpha
   // reads the first, and only the wall member and the system actor read the file of the
@@ -192,9 +199,12 @@ export const READ_MATRIX: Record<string, Row> = {
   // open opportunity under the walled sponsor, whose name its issuer read: whoever reads every
   // sponsor it lists reads it, so the same two. A sixth's names the open opportunity under the
   // open sponsor: the pipeline section is read by the roles that read the pipeline and by the
-  // system actor, so every actor reads it but a platform admin (SEC-5.4). No history table: a
-  // row never changes. No issue has a file in the fixture, so rpt.report_file counts as before.
-  'rpt.weekly_issue': row(2, 3, 3, 3, 2, 1, 3, 6, 6),
+  // system actor, so every actor reads it but a platform admin (SEC-5.4). A seventh holds a
+  // position of the sponsor behind the wall and names no deal, so it lists no sponsor: the wall
+  // on a sponsor is the wall on its positions (migration 0044), and the wall member and the
+  // system actor alone read it. No history table: a row never changes. No issue has a file in
+  // the fixture, so rpt.report_file counts as before.
+  'rpt.weekly_issue': row(2, 3, 3, 3, 2, 1, 3, 7, 7),
   // Their history is read by operations, approvers and the auditor, and nobody else. A
   // package's history holds every snapshot it ever showed, so investor relations entitled to
   // the client, who read the package itself, do not read its past images, and neither does the
@@ -204,7 +214,10 @@ export const READ_MATRIX: Record<string, Row> = {
   // The Approved package with no walled line adds one image the three history readers read,
   // and a second when it is approved again after its send back (migration 0032). The Released
   // package with no walled line (migration 0038) adds three: its insert, its approval again
-  // after a send back and its release.
+  // after a send back and its release. The image of the package that holds a position of the
+  // walled sponsor (migration 0044) stays inside that wall, as the package does, and so do the
+  // image of the package whose change log names an override on the walled position and the
+  // image of its finding.
   'rpt.package_history': row(0, 0, 8, 8, 0, 0, 8, 0, 0),
   'rpt.qa_result_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The underwritten base cases (migration 0021) follow their position: everyone reads the case
@@ -245,8 +258,10 @@ export const READ_MATRIX: Record<string, Row> = {
   // Report overrides (migration 0036, decision 0031 D23, SEC-5.2, SEC-5.3): read with
   // their package and no wider. Two on the package of client Alpha that failed QA, one withdrawn
   // and one live, so whoever reads that package reads both. The history reads like the
-  // package's: two inserts and the withdrawal.
-  'rpt.override': row(0, 2, 2, 2, 2, 0, 2, 2, 2),
+  // package's: two inserts and the withdrawal. A third, on the walled position, is on the
+  // package whose latest generation no longer holds that position: the change log of the
+  // package names its element, so it and its image stay inside the wall (migration 0044).
+  'rpt.override': row(0, 2, 2, 2, 2, 0, 2, 3, 3),
   'rpt.override_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
   // The approved statistics register (migration 0037, decision 0031 S29, SEC-5.6): read by
   // investor relations, who propose, approvers, who approve and withdraw, operations and the
@@ -264,34 +279,53 @@ export const READ_MATRIX: Record<string, Row> = {
 /** The clients the count is asked about, in order: Alpha and Beta, committed to the vehicle, and Delta, committed to nothing. */
 export const POSITION_COUNT_CLIENTS: readonly string[] = [ids.clientA, ids.clientB, ids.clientC];
 
-const countsOf = (june: readonly (number | null)[], december: readonly (number | null)[]) => ({
+/** The counts a caller gives as its own read, each asked about every client above. */
+export const POSITION_READS: readonly number[] = [0, 1, 2, 3, 4];
+
+type Answers = readonly (boolean | null)[];
+const answersOf = (june: readonly Answers[], december: readonly Answers[]) => ({
   '2024-06-30': june,
   '2023-12-31': december,
 });
-const ENTITLED = countsOf([3, 3, 0], [2, 2, 0]);
-const NOT_ENTITLED = countsOf([null, null, null], [null, null, null]);
+/** Not answered, whatever the count: the caller is not one the generation of a package runs as. */
+const UNANSWERED: Answers = POSITION_READS.map(() => null);
+/** Answered no, whatever the count: the caller does not read every position on record. */
+const NEVER: Answers = POSITION_READS.map(() => false);
+/** Answered yes for the one count that is the count on record, by a caller who reads each of them. */
+const only = (count: number): Answers => POSITION_READS.map((read) => read === count);
+const NOT_ASKED = answersOf(
+  [UNANSWERED, UNANSWERED, UNANSWERED],
+  [UNANSWERED, UNANSWERED, UNANSWERED],
+);
 
 /**
- * What pb.client_position_counts answers each actor (migration 0035, decision 0031 S11), for the
- * clients of POSITION_COUNT_CLIENTS on two quarter ends: the positions held on the date in the
- * vehicles the client is committed to, counted as the function's owner reads the book, so the
- * walled positions are counted for a caller outside their walls too (three on 2024-06-30, two of
- * them walled; two on 2023-12-31, before the third was entered). Only a caller entitled to the
- * client, as a package's own read policy decides it, gets a number; anyone else gets null.
+ * What pb.client_position_counts answers each actor (migrations 0035 and 0044, decision 0031 S11
+ * as amended), for the clients of POSITION_COUNT_CLIENTS on two quarter ends and each count of
+ * POSITION_READS given as the caller's own read: whether that count is the count on record, the
+ * walled positions in it (three on 2024-06-30, two of them walled; two on 2023-12-31, before the
+ * third was entered; none for the client committed to nothing), and the caller reads each of
+ * them. It answers yes or no and never a number, and only to the two callers a generation runs
+ * as: investor relations entitled to the client, and the system actor. Investor relations (A)
+ * reads one position of client Alpha and so is told no for every count: the count on record
+ * cannot be found by trying. Every other role, the roles that read every client among them,
+ * gets null.
  */
-export const POSITION_COUNTS: Record<
+export const POSITION_ANSWERS: Record<
   ActorName,
-  Readonly<Record<'2024-06-30' | '2023-12-31', readonly (number | null)[]>>
+  Readonly<Record<'2024-06-30' | '2023-12-31', readonly Answers[]>>
 > = {
-  viewer: NOT_ENTITLED,
-  deal_team: ENTITLED,
-  operations: ENTITLED,
-  approver: ENTITLED,
-  'investor_relations(A)': countsOf([3, null, null], [2, null, null]),
-  platform_admin: NOT_ENTITLED,
-  auditor: ENTITLED,
-  'wall_member(deal_team)': ENTITLED,
-  service: ENTITLED,
+  viewer: NOT_ASKED,
+  deal_team: NOT_ASKED,
+  operations: NOT_ASKED,
+  approver: NOT_ASKED,
+  'investor_relations(A)': answersOf(
+    [NEVER, UNANSWERED, UNANSWERED],
+    [NEVER, UNANSWERED, UNANSWERED],
+  ),
+  platform_admin: NOT_ASKED,
+  auditor: NOT_ASKED,
+  'wall_member(deal_team)': NOT_ASKED,
+  service: answersOf([only(3), only(3), only(0)], [only(2), only(2), only(0)]),
 };
 
 export interface WriteCase {

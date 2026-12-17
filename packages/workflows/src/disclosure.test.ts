@@ -11,6 +11,7 @@ import {
   disclosureClashRefusal,
   disclosureFieldsToKeep,
   disclosurePlaceholders,
+  disclosureUnapprovableFrom,
   nextDisclosureVersion,
 } from './controls-disclosure.js';
 import type {
@@ -262,6 +263,27 @@ describe('the rules of the library, written once for the API and the static prev
         version(2, 'Retired', '2023-01-01', '2024-01-01'),
       ]),
     ).toBe(2);
+  });
+
+  it('refuses to write a version no approval could ever put in effect (review finding 12)', () => {
+    const approved = version(1, 'Approved', '2000-01-01');
+    // On or before the first day of the Approved version: no last day of it makes room.
+    expect(disclosureUnapprovableFrom('1999-12-31', [approved])).toMatch(
+      /^Version 1 of this code is in effect from Jan 1, 2000\..* starts after Jan 1, 2000\.$/,
+    );
+    expect(disclosureUnapprovableFrom('2000-01-01', [approved])).not.toBeNull();
+    expect(disclosureUnapprovableFrom('2000-01-02', [approved])).toBeNull();
+    // On or before the last day of a Retired version, which never changes.
+    const retired = version(1, 'Retired', '2000-01-01', '2025-12-31');
+    expect(disclosureUnapprovableFrom('2025-06-01', [retired])).toMatch(
+      /^Version 1 of this code is in effect to Dec 31, 2025\..* starts after Dec 31, 2025\.$/,
+    );
+    expect(disclosureUnapprovableFrom('2025-12-31', [retired])).not.toBeNull();
+    expect(disclosureUnapprovableFrom('2026-01-01', [retired])).toBeNull();
+    // A Draft is in effect on no day and stands in the way of nothing.
+    expect(
+      disclosureUnapprovableFrom('1999-01-01', [version(2, 'Draft', '2030-01-01')]),
+    ).toBeNull();
   });
 
   it('says which version is in effect on a day: Approved or Retired, with the day within its dates', () => {
