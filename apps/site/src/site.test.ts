@@ -5,8 +5,27 @@ import { describe, expect, it } from 'vitest';
 import { chooseBaseCase } from '../scripts/lib/choose-shots.mjs';
 import type { UnderwritingAnswer } from '../scripts/lib/choose-shots.mjs';
 import { SMALLER_WIDTHS } from '../scripts/lib/shot-widths.mjs';
-import { iconHrefIn, inlineFrom, stampInline, stampSvg } from '../scripts/lib/stamp.mjs';
-import { contrast, tokenSets, tokensCss } from '../scripts/lib/tokens.mjs';
+import {
+  FILE_MARKS,
+  checkPostmarkDate,
+  fileMarkSvg,
+  iconHrefIn,
+  inlineFrom,
+  inlineFromFile,
+  postmarkDate,
+  postmarkInline,
+  stampInline,
+  stampSvg,
+  standardStampInline,
+} from '../scripts/lib/stamp.mjs';
+import { COVER } from '../scripts/lib/demo-overlay.mjs';
+import {
+  contrast,
+  lightTokensCss,
+  motionTokensCss,
+  tokenSets,
+  tokensCss,
+} from '../scripts/lib/tokens.mjs';
 import * as content from './content/site.js';
 import { demoAddress, fragmentFiles, toFragment } from './render/artifact.js';
 import { renderFavicon } from './render/favicon.js';
@@ -101,6 +120,14 @@ describe('the HTML builder', () => {
 
 describe('the tokens', () => {
   const sets = tokenSets();
+  const brand = (
+    JSON.parse(readFileSync(join(site, '..', '..', 'config', 'brand.json'), 'utf8')) as {
+      colors: {
+        brand: { primary: string; accent: string; sand: string; brass: string };
+        ui: { bg: string; card: string; text: string; muted: string; border: string };
+      };
+    }
+  ).colors;
 
   it('defines light on :root and dark twice: for the system setting unless switched to light, and when switched to dark', () => {
     const css = tokensCss();
@@ -118,22 +145,73 @@ describe('the tokens', () => {
   });
 
   it('keeps the brand colours of config/brand.json as they are in the light theme', () => {
-    const brand = JSON.parse(
-      readFileSync(join(site, '..', '..', 'config', 'brand.json'), 'utf8'),
-    ) as { colors: { brand: { primary: string; accent: string; sand: string } } };
-    expect(sets.light.primary).toBe(brand.colors.brand.primary);
-    expect(sets.light.accent).toBe(brand.colors.brand.accent);
-    expect(sets.light.sand).toBe(brand.colors.brand.sand);
+    expect(sets.light.primary).toBe(brand.brand.primary);
+    expect(sets.light.accent).toBe(brand.brand.accent);
+    expect(sets.light.sand).toBe(brand.brand.sand);
+    // Decision 0036: the page, the text, the secondary text and the rule are config's own, with
+    // no mixing; the panel band is the sand itself, and what stands apart wears the card.
+    expect(sets.light.bg).toBe(brand.ui.bg);
+    expect(sets.light.text).toBe(brand.ui.text);
+    expect(sets.light.muted).toBe(brand.ui.muted);
+    expect(sets.light.border).toBe(brand.ui.border);
+    expect(sets.light.surface).toBe(brand.brand.sand);
+    expect(sets.light.card).toBe(brand.ui.card);
+    expect(sets.light.shot).toBe(brand.ui.card);
+    expect(sets.light.deep).toBe(brand.brand.primary);
   });
 
-  it('reaches 4.5 to 1 for body text, secondary text and headings on every surface, light and dark', () => {
+  it('reaches 4.5 to 1 for body text, secondary text, headings, links and the brass labels on every surface, light and dark', () => {
     for (const set of [sets.light, sets.dark])
       for (const surface of [set.bg, set.surface, set.card]) {
         expect(contrast(set.text, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(set.muted, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(set.primary, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(set.accentInk, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(set.brassInk, surface)).toBeGreaterThanOrEqual(4.5);
       }
+  });
+
+  it('keeps the focus ring at 3 to 1 on every ground it is drawn on, light and dark', () => {
+    for (const set of [sets.light, sets.dark]) {
+      // The accent, on the page, the panel band and the card.
+      for (const ground of [set.bg, set.surface, set.card])
+        expect(contrast(set.accent, ground)).toBeGreaterThanOrEqual(3);
+      // On the navy band the ring and a notice's dot are the accent lightened.
+      for (const ground of [set.deep, set.deepEnd, set.deepCard])
+        expect(contrast(set.deepFocus, ground)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('wears brass deepened or lightened, never as config holds it', () => {
+    for (const set of [sets.light, sets.dark]) {
+      // Raw brass is under 3 to 1 on the limestone page: no token carries it.
+      const values = Object.values(set).map((value) => value.toLowerCase());
+      expect(values).not.toContain(brand.brand.brass.toLowerCase());
+      // The line under the section in view is drawn in the header, on the page colour.
+      expect(contrast(set.brassLine, set.bg)).toBeGreaterThanOrEqual(3);
+      // The small label on the navy band is text.
+      for (const ground of [set.deep, set.deepEnd])
+        expect(contrast(set.deepAccent, ground)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(brand.brand.brass, brand.ui.bg)).toBeLessThan(3);
+  });
+
+  it('is the lake at night in the dark theme: navy grounds lifting off a deep page, under limestone text', () => {
+    const { dark } = sets;
+    expect(dark.surface).toBe(brand.brand.primary);
+    expect(dark.text).toBe(brand.ui.bg);
+    expect(dark.onDeep).toBe(brand.ui.bg);
+    // Each ground is lighter than the one under it: the page, the panel band, the card, the
+    // band of the controls, and that band's own card.
+    const lift = [dark.bg, dark.surface, dark.card, dark.deep, dark.deepCard].map((ground) =>
+      contrast(ground, '#000000'),
+    );
+    for (let i = 1; i < lift.length; i += 1)
+      expect(lift[i] ?? 0, `ground ${i}`).toBeGreaterThan(lift[i - 1] ?? 0);
+    // The page is navy, not the near black the old formulas gave (1.06 to 1 against black).
+    expect(lift[0] ?? 0).toBeGreaterThan(1.2);
+    // The frame around a screenshot is the card in both themes.
+    expect(dark.shot).toBe(dark.card);
   });
 
   it('computes a contrast ratio the way WCAG defines it', () => {
@@ -486,7 +564,7 @@ describe('the calmer page (issue 33)', () => {
   const named = (items: readonly { name: string; text: string }[]): string[][] =>
     items.map((item) => [escapeHtml(item.name), escapeHtml(item.text)]);
 
-  it('sets the opening in one centred column, the picture under the words on a flat band of panel grey', () => {
+  it('sets the opening in one centred column, the picture under the words on a flat band of the sand', () => {
     const opening = page.slice(page.indexOf('<section class="hero"'), page.indexOf('</section>'));
     // The order a reader meets: the notice, the name, what it is, the actions, the note, the shot.
     const order = [
@@ -511,7 +589,7 @@ describe('the calmer page (issue 33)', () => {
     expect(opens.length).toBeGreaterThan(8);
     for (const rule of opens)
       expect(rule.body, rule.selectors.join()).not.toMatch(/grid-template-columns|float\s*:/);
-    // The band: panel grey under a hairline, starting below the top of the picture. Flat.
+    // The band: the sand under a hairline, starting below the top of the picture. Flat.
     const band = declarations('.hero-band::before');
     expect(band).toMatch(/background:\s*var\(--pb-surface\)/);
     expect(band).toMatch(/border-top:\s*1px solid var\(--pb-border\)/);
@@ -816,17 +894,24 @@ describe('the head of the landing page (src/render/head.ts)', () => {
     'assets/IBMPlexSans-Medium-Latin1-B2CuUu4P.woff2',
     'assets/IBMPlexSans-SemiBold-Latin1-C_hZ-yK.woff2',
     'assets/IBMPlexMono-Regular-Latin1-BsnL3gsb.woff2',
+    'assets/CormorantGaramond-SemiBold-Latin-Co1r35X9.woff2',
+    'assets/CormorantGaramond-SemiBold-LatinExt-DaBc-lu7.woff2',
   ];
 
-  it('preloads the regular and the semibold face the opening is set in, and no other', () => {
+  it('preloads the two faces the opening is set in, its text and its title, and no other', () => {
+    // The regular of the sans and the Latin file of the display face (decision 0036): the
+    // semibold of the sans, which only the buttons wear now, loads on its own, as does the
+    // display face's extended file, which the page's words do not reach.
     expect(openingFonts(built)).toEqual([
       'assets/IBMPlexSans-Regular-Latin1-BUjEsRx4.woff2',
-      'assets/IBMPlexSans-SemiBold-Latin1-C_hZ-yK.woff2',
+      'assets/CormorantGaramond-SemiBold-Latin-Co1r35X9.woff2',
     ]);
     const preloads = siteHead(openingFonts(built)).match(/<link rel="preload"[^>]*>/g) ?? [];
     expect(preloads).toHaveLength(2);
     for (const link of preloads) {
-      expect(link).toMatch(/ href="\.\/assets\/IBMPlexSans-[A-Za-z]+-Latin1-[\w-]+\.woff2"/);
+      expect(link).toMatch(
+        / href="\.\/assets\/(IBMPlexSans-Regular-Latin1|CormorantGaramond-SemiBold-Latin)-[\w-]+\.woff2"/,
+      );
       expect(link).toContain(' as="font" type="font/woff2"');
       // A font is fetched without credentials: a preload without crossorigin is not used, and the
       // face downloads twice.
@@ -835,9 +920,13 @@ describe('the head of the landing page (src/render/head.ts)', () => {
   });
 
   it('fails a build whose stylesheet no longer sets a face it preloads', () => {
-    expect(() => openingFonts(built.filter((file) => !file.includes('SemiBold')))).toThrow(
-      /IBMPlexSans-SemiBold-Latin1/,
+    expect(() => openingFonts(built.filter((file) => !file.includes('Cormorant')))).toThrow(
+      /CormorantGaramond-SemiBold-Latin/,
     );
+    // The extended file alone does not stand in for the Latin one.
+    expect(() =>
+      openingFonts(built.filter((file) => !file.includes('CormorantGaramond-SemiBold-Latin-'))),
+    ).toThrow(/CormorantGaramond-SemiBold-Latin/);
   });
 
   it('keeps the tab icon and colours the browser bar with the page background of each theme', () => {
@@ -905,6 +994,94 @@ describe('the head of the landing page (src/render/head.ts)', () => {
   });
 });
 
+describe("the brand's colours (decision 0036)", () => {
+  /** Every rule of the stylesheet, in a media block or out of one: its selectors and its body. */
+  const rules = [...SITE_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((rule) => ({
+    selectors: (rule[1] ?? '').split(',').map((part) => part.trim()),
+    body: rule[2] ?? '',
+  }));
+  const declarations = (selector: string): string =>
+    rules
+      .filter((rule) => rule.selectors.includes(selector))
+      .map((rule) => rule.body)
+      .join('\n');
+  /** The selectors of every rule whose declarations match, in order. */
+  const selectorsWith = (pattern: RegExp): string[] =>
+    rules.filter((rule) => pattern.test(rule.body)).flatMap((rule) => rule.selectors);
+
+  it('colours a link with the accent ink, since the text is now the navy the primary is', () => {
+    const link = declarations('a');
+    expect(link).toMatch(/(^|\s)color:\s*var\(--pb-accent-ink\)/);
+    expect(link).toMatch(/text-decoration-color:\s*rgba\(var\(--pb-accent-ink-rgb\), 0\.4\)/);
+    expect(declarations('a:hover')).toMatch(/text-decoration-color:\s*var\(--pb-accent-ink\)/);
+    // What reads as a link without being an anchor in the text: the list of steps under a
+    // video, and a link of the tour under the pointer.
+    expect(declarations('.steps summary')).toMatch(/color:\s*var\(--pb-accent-ink\)/);
+    expect(declarations('.tour-nav a:hover')).toMatch(/(^|\s)color:\s*var\(--pb-accent-ink\)/);
+    // The primary is left to buttons: it colours no rule of a plain link.
+    expect(`${link}${declarations('a:hover')}`).not.toContain('--pb-primary');
+  });
+
+  it('wears brass on the small labels over a title and under the section in view, and nowhere else', () => {
+    expect(selectorsWith(/--pb-brass-ink\b/).sort()).toEqual([
+      '.eyebrow',
+      '.feature-kicker',
+      '.feature-number',
+    ]);
+    for (const label of ['.eyebrow', '.feature-kicker', '.feature-number'])
+      expect(declarations(label), label).toMatch(/color:\s*var\(--pb-brass-ink\)/);
+    // On the navy band the label is the light brass.
+    expect(selectorsWith(/--pb-deep-accent\b/)).toEqual(['.band-deep .eyebrow']);
+    expect(declarations('.band-deep .eyebrow')).toMatch(/color:\s*var\(--pb-deep-accent\)/);
+    // The line under the section in view, as the tool draws one under its current tab.
+    expect(selectorsWith(/--pb-brass-line\b/)).toEqual([".site-nav a[aria-current='true']::after"]);
+    const line = declarations(".site-nav a[aria-current='true']::after");
+    expect(line).toMatch(/height:\s*2px/);
+    expect(line).toMatch(/background:\s*var\(--pb-brass-line\)/);
+    // Raw brass has no property of its own to read.
+    expect(tokensCss()).not.toMatch(/--pb-brass:/);
+  });
+
+  it('keeps the accent for focus and for marks, and sets no word in it', () => {
+    expect(declarations(':focus-visible')).toMatch(/outline:\s*2px solid var\(--pb-accent\)/);
+    expect(declarations('.notice::before')).toMatch(/background:\s*var\(--pb-accent\)/);
+    // On the navy band both are the accent lightened, not the band's brass.
+    expect(declarations('.band-deep :focus-visible')).toMatch(
+      /outline-color:\s*var\(--pb-deep-focus\)/,
+    );
+    expect(declarations('.band-deep .notice::before')).toMatch(
+      /background:\s*var\(--pb-deep-focus\)/,
+    );
+    // The one rule that sets the accent as a colour draws the stroke of a tick, not a word.
+    expect(selectorsWith(/(^|[;\s])color:\s*var\(--pb-(accent|deep-focus)\)/)).toEqual([
+      '.ticks .icon',
+    ]);
+  });
+
+  it("draws a focused video's ring on its frame, which clips the video's own", () => {
+    // The frame cuts its video to the rounded corners, and with it the ring the video draws for
+    // itself. The frame stands on the page, where the accent is 3 to 1 in both themes.
+    expect(declarations('.video-frame')).toMatch(/overflow:\s*hidden/);
+    const ring = declarations('.video-frame:has(video:focus-visible)');
+    expect(ring).toMatch(/outline:\s*2px solid var\(--pb-accent\)/);
+    expect(ring).toMatch(/outline-offset:\s*2px/);
+  });
+
+  it('sets the panel band, the footer and a notice on the sand, and what stands apart on the card', () => {
+    expect(declarations('.band-surface')).toMatch(/--band-bg:\s*var\(--pb-surface\)/);
+    expect(declarations('.site-footer')).toMatch(/--band-bg:\s*var\(--pb-surface\)/);
+    expect(declarations('.notice')).toMatch(/background:\s*var\(--pb-surface\)/);
+    // The tour's links and the demo's card, and the frame of each screenshot and each cover.
+    for (const card of ['.tour-nav a', '.demo-card'])
+      expect(declarations(card), card).toMatch(/background:\s*var\(--pb-card\)/);
+    for (const frame of ['.shot', '.brochure-cover', '.lightbox'])
+      expect(declarations(frame), frame).toMatch(/background:\s*var\(--pb-shot\)/);
+    // The page itself and the header stay the page colour.
+    for (const page of ['body', '.site-header', '.band-plain'])
+      expect(declarations(page), page).toMatch(/(background|--band-bg):\s*var\(--pb-bg\)/);
+  });
+});
+
 describe('the look (decision 0026)', () => {
   const page = renderPage(media());
   const lost = renderNotFound(':root{--pb-bg:#ffffff}', '/');
@@ -930,6 +1107,39 @@ describe('the look (decision 0026)', () => {
     }
   });
 
+  it('sets the display face on the titles and the name only, in one weight with lining figures', () => {
+    // Decision 0036: the face is for where the brand speaks, the name and the titles. A label, a
+    // paragraph, a figure, a table, a button and a card's own heading stay in the sans.
+    const display: Record<string, string> = {};
+    for (const [, selector, body] of SITE_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!(body ?? '').includes('--pb-font-display')) continue;
+      display[(selector ?? '').trim().replace(/\s+/g, ' ')] = body ?? '';
+    }
+    expect(Object.keys(display).sort()).toEqual(
+      ['.brochure h3', '.feature h3', '.subhead', '.video h3', '.wordmark', 'h1, h2'].sort(),
+    );
+    for (const [selector, body] of Object.entries(display)) {
+      expect(body, selector).toMatch(/font-family:\s*var\(--pb-font-display\);/);
+      // One weight; the face's own figures are old-style, where a 1 reads as a capital I.
+      expect(body, selector).toMatch(/font-weight:\s*600;/);
+      expect(body, selector).toMatch(/font-variant-numeric:\s*lining-nums;/);
+      // The titles draw their letters a little closer; the name not at all.
+      expect(body, selector).toMatch(
+        selector === '.wordmark' ? /letter-spacing:\s*0;/ : /letter-spacing:\s*-0\.005em;/,
+      );
+    }
+    // No other rule changes the weight of a title, so the one bundled weight is the only one asked.
+    expect(SITE_CSS).not.toMatch(/font-style\s*:\s*italic/);
+    // The page's text and everything that does not say otherwise is the sans.
+    expect(/\nbody\s*\{([^}]*)\}/.exec(SITE_CSS)?.[1] ?? '').toMatch(
+      /font-family:\s*var\(--pb-font-ui\);/,
+    );
+    // A stylesheet names no font: the faces are declared once, in the web app's fonts.css.
+    expect(SITE_CSS.replace(/@import[^;]+;/g, '')).not.toMatch(
+      /Cormorant|Georgia|IBM Plex|(?<![\w-])serif\b/,
+    );
+  });
+
   it('keeps no beach in its small marks: no shell for an icon, no accent dash for a list point', () => {
     // The scene and the waves went; the shell that marked the synthetic data went with them.
     // A role and a control now name no icon at all: each is a name and its text (issue 33).
@@ -944,19 +1154,41 @@ describe('the look (decision 0026)', () => {
     expect(marker).not.toContain('--pb-accent');
   });
 
-  it('sets the 404 page in the product face, carried in the page itself', () => {
-    // The page is served at any address, so it can ask for no file: the two weights it uses
-    // travel inside it, and it still names no other file.
+  it('sets the 404 page in the product faces, carried in the page itself', () => {
+    // The page is served at any address, so it can ask for no file: the three faces it uses
+    // travel inside it (the sans for its text and its button, the display face for the name and
+    // the heading), and it still names no other file.
     const faces = [...lost.matchAll(/@font-face\{([^}]*)\}/g)].map((m) => m[1] ?? '');
-    expect(faces).toHaveLength(2);
-    expect(faces.map((face) => /font-weight:(\d+)/.exec(face)?.[1])).toEqual(['400', '600']);
-    const family = tokenSets().fonts.ui.split(',')[0]?.trim().replace(/"/g, '') ?? '';
-    for (const face of faces) {
-      expect(face).toContain(`font-family:'${family}'`);
+    const first = (stack: string): string => stack.split(',')[0]?.trim().replace(/"/g, '') ?? '';
+    const ui = first(tokenSets().fonts.ui);
+    const display = first(tokenSets().fonts.display);
+    expect(display).not.toBe(ui);
+    expect(
+      faces.map((face) => [
+        /font-family:'([^']+)'/.exec(face)?.[1],
+        /font-weight:(\d+)/.exec(face)?.[1],
+      ]),
+    ).toEqual([
+      [ui, '400'],
+      [ui, '600'],
+      [display, '600'],
+    ]);
+    for (const face of faces)
       expect(face).toMatch(
         /src:url\(data:font\/woff2;base64,[A-Za-z0-9+/=]{20000,}\) format\('woff2'\)/,
       );
+    // The name and the heading read the display stack, with lining figures; the body the sans.
+    const rule = (selector: string): string =>
+      new RegExp(`\\n${selector}\\{([^}]*)\\}`).exec(lost)?.[1] ?? '';
+    for (const selector of ['p\\.wordmark', 'h1']) {
+      expect(rule(selector), selector).toContain('font-family:var(--pb-font-display)');
+      expect(rule(selector), selector).toContain('font-weight:600');
+      expect(rule(selector), selector).toContain('font-variant-numeric:lining-nums');
     }
+    expect(rule('p\\.wordmark')).toContain('letter-spacing:0');
+    expect(rule('h1')).toContain('letter-spacing:-.005em');
+    expect(rule('body')).toContain('font-family:var(--pb-font-ui)');
+    expect(lost.match(/--pb-font-display/g)).toHaveLength(2);
     // No url() names a file: each carries its data, or points at the stamp's own mask, in the
     // page (#) or inside the tab icon's data (%23).
     expect(lost).not.toMatch(
@@ -1078,11 +1310,74 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
     }
   });
 
-  it("sets the recordings' title card as the site is set: flat, in the page colour, with the stamp", () => {
+  it('sets the brochures in the brand: the cover on the page colour with the standard stamp, the inner sheets on the card colour', () => {
+    const css = readFileSync(join(site, 'brochures', 'brochure.css'), 'utf8');
+    const rule = (selector: string): string[] =>
+      (
+        new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(
+          css,
+        )?.[1] ?? ''
+      )
+        .trim()
+        .split(/;\s*/)
+        .filter((declaration) => declaration !== '');
+    // The cover keeps the page colour; every other sheet is on the card colour, near white.
+    expect(rule('.page')).toContain('background: var(--pb-card)');
+    expect(rule('.page.cover')).toEqual(['background: var(--pb-bg)']);
+    // On the cover, the stamp's standard drawing at 48pt, its paper on the text edge.
+    expect(rule('.cover-head .wordmark > .mark')).toEqual([
+      'width: 48pt',
+      'height: 48pt',
+      'margin-inline: -6pt',
+      'transform: none',
+    ]);
+    // The titles in the display face, with lining figures and the titles' spacing.
+    for (const title of ['h1', 'h2'])
+      expect(rule(title), title).toEqual(
+        expect.arrayContaining([
+          'font-family: var(--pb-font-display)',
+          'font-weight: 600',
+          'letter-spacing: -0.005em',
+          'font-variant-numeric: lining-nums',
+        ]),
+      );
+    // One short brass rule, under the cover's title, and the brass ink for the small labels only.
+    expect(rule('h1::after')).toContain('background: var(--pb-brass-line)');
+    expect(css.split('var(--pb-brass-line)').length - 1).toBe(1);
+    for (const label of ['.kicker', '.page-head .title', '.step .mark'])
+      expect(rule(label), label).toContain('color: var(--pb-brass-ink)');
+    expect(css.split('var(--pb-brass-ink)').length - 1).toBe(3);
+    // No tracking: a title's -0.005em at most.
+    for (const [, value] of css.matchAll(/letter-spacing: ([^;]+);/g))
+      expect(['0', '-0.005em'], value).toContain(value);
+    // The script sets the standard drawing on each cover's name, the small one at every head.
+    const script = readFileSync(join(site, 'scripts', 'make-brochures.mjs'), 'utf8');
+    expect(script).toContain("standardStampInline(64, 'brochure-cover')");
+    expect(script).toContain("name.closest('.cover-head') === null ? stamps[i] : cover");
+    for (const file of readdirSync(join(site, 'brochures')).filter((f) => f.endsWith('.html'))) {
+      const sheets = readFileSync(join(site, 'brochures', file), 'utf8');
+      expect(sheets.split('<section class="page cover">').length - 1, file).toBe(1);
+      expect(sheets, file).toMatch(/<header class="cover-head">\s*<span class="wordmark">/);
+    }
+  });
+
+  it("sets the recordings' cover as the brand's: the lake navy card, its two marks and the display face", () => {
     const overlay = readFileSync(join(site, 'scripts', 'lib', 'demo-overlay.mjs'), 'utf8');
-    // No scene behind the title, nothing that moves but by transition, no capitals.
-    expect(overlay).not.toMatch(/gradient|--pb-scene-|@keyframes|\banimation|text-transform/);
-    expect(overlay).toMatch(/#pbd-title \{[^}]*background: var\(--pb-bg\);/);
+    // No scene behind the title and no capitals; the card is the deep token to the frame's edges,
+    // the title in the display face in limestone, the label in light brass, the notice muted over
+    // a hairline, and the marks on a tile of the page colour (their ink is the card's navy).
+    expect(overlay).not.toMatch(/gradient|--pb-scene-|text-transform/);
+    expect(overlay).toMatch(
+      /#pbd-title \{ position: absolute; inset: 0;[^}]*background: var\(--pb-deep\);/,
+    );
+    expect(overlay).toMatch(
+      /\.pbd-heading \{[^}]*font-family: var\(--pb-font-display\);[^}]*color: var\(--pb-on-deep\);/,
+    );
+    expect(overlay).toMatch(/\.pbd-kicker \{[^}]*color: var\(--pb-deep-accent\);/);
+    expect(overlay).toMatch(
+      /\.pbd-note \{[^}]*border-top: 1px solid var\(--pb-deep-border\);[^}]*color: var\(--pb-on-deep-muted\);/,
+    );
+    expect(overlay).toMatch(/\n\.pbd-marks \{ [^\n]*background: var\(--pb-bg\); \}\n/);
     const tracking = [...overlay.matchAll(/letter-spacing\s*:\s*([^;]+);/g)].map((m) =>
       (m[1] ?? '').trim(),
     );
@@ -1091,17 +1386,119 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
       const em = /^(-?[\d.]+)em$/.exec(value);
       expect(value === '0' || (em !== null && Number(em[1]) <= 0.01), value).toBe(true);
     }
+    // The stamp presses in, then the postmark, then its lines draw: each once, with the tool's
+    // motion tokens, and nothing goes past its place.
+    expect(
+      [...overlay.matchAll(/@keyframes ([\w-]+) \{ (.*) \}\n/g)].map((m) => [m[1], m[2]]),
+    ).toEqual([
+      [
+        'pbd-press',
+        'from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: none; }',
+      ],
+      ['pbd-draw', 'from { stroke-dashoffset: 120; } to { stroke-dashoffset: 0; }'],
+    ]);
+    expect([...overlay.matchAll(/animation: ([^;]+);/g)].map((m) => m[1])).toEqual([
+      'pbd-press var(--pb-dur-enter) var(--pb-ease) both',
+      'pbd-draw var(--pb-dur-draw) var(--pb-ease-inout) calc(2 * var(--pb-dur-enter) + var(--pb-dur-slow)) both',
+    ]);
+    expect(overlay).toContain(
+      '#pbd-title.go .pbd-marks > svg:last-child { animation-delay: calc(var(--pb-dur-enter) + var(--pb-dur-slow)); }',
+    );
+    expect(overlay).not.toMatch(/infinite|iteration-count|alternate/);
+    // The words wait, hidden, for the title's face (or a second): no frame shows them in a
+    // fallback face, so the title never rewraps once a recording has begun. The motion starts
+    // two frames after they show. A click made while the card is up stays under it.
+    expect(overlay).toContain('#pbd-title:not(.set) > p { visibility: hidden; }');
+    expect(overlay).toMatch(
+      /title\.classList\.add\('set'\);\s*globalThis\.requestAnimationFrame\(\(\) =>\s*globalThis\.requestAnimationFrame\(\(\) => title\.classList\.add\('go'\)\),\s*\);/,
+    );
+    expect(overlay).toContain('root.insertBefore(ripple, title);');
+    expect(overlay).not.toContain('root.append(ripple)');
+    // A faint pixel changes its opacity every 200ms, so Chromium's screencast keeps sending
+    // frames and a still page is never recorded mid-fade. It cannot be seen: its colour is 0.2%
+    // of the text colour, the same in both states, and it lies under the card.
+    expect(overlay).toContain(
+      '#pbd-beat { position: absolute; left: 0; top: 0; width: 1px; height: 1px; background: rgba(var(--pb-text-rgb), 0.002); opacity: 0.5; }',
+    );
+    expect(overlay).toContain('#pbd-beat.on { opacity: 0.6; }');
+    expect(overlay).toContain("globalThis.setInterval(() => beat.classList.toggle('on'), 200);");
+    expect(overlay).toContain('root.append(style, beat, ring, cursor, caption, title);');
+    // The tokens it is handed hold for the overlay alone, and they define every one it reads.
+    expect(overlay).toContain("${options.tokens.replaceAll(':root{', '#pbd-root{')}");
+    const handed = `${lightTokensCss()}\n${motionTokensCss()}`;
+    const defined = new Set([...handed.matchAll(/(--pb-[\w-]+):/g)].map((m) => m[1]));
+    const read = new Set([...overlay.matchAll(/var\((--pb-[\w-]+)\)/g)].map((m) => m[1]));
+    expect(read.size).toBeGreaterThan(10);
+    for (const name of read) expect(defined.has(name), name).toBe(true);
     // The card and the caption bar reach the frame's right edge: the page shows no scrollbar.
     expect(overlay).toContain('html { scrollbar-width: none; }');
-    // The stamp before the name, the same one, with an id of its own, drawn out by an eighth of
-    // the size the recorder asks for.
-    expect(overlay).toContain("parseFromString(options.stamp, 'image/svg+xml')");
-    expect(overlay).toContain(
-      '.pbd-wordmark > svg { flex: none; margin-inline: calc(32px / -8); }',
+    // The two marks, parsed as SVG, each with ids of its own, at the sizes the layout gives.
+    expect(overlay).toContain('for (const mark of [options.stamp, options.postmark])');
+    expect(overlay).toContain("parseFromString(mark, 'image/svg+xml')");
+    const recorder = readFileSync(join(site, 'scripts', 'record-demos.mjs'), 'utf8');
+    for (const line of [
+      'const tokens = `${lightTokensCss()}\\n${motionTokensCss()}`;',
+      "stamp: standardStampInline(COVER.stamp.size, 'cover'),",
+      "postmark: postmarkInline(COVER.postmark.width, 'cover'),",
+      'cover: COVER,',
+    ])
+      expect(recorder).toContain(line);
+  });
+
+  it("lays the cover's postmark over the stamp's corner with its date clear of the stamp, both on their tile", () => {
+    const { tile, stamp, postmark } = COVER;
+    // The stamp's paper is the first rectangle under its perforations, in a box of 64 units; the
+    // postmark's rings are its first two circles, in a box of 164 by 72.
+    const paperRect = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(
+      fileMarkSvg('stamp').split('</mask>')[1] ?? '',
     );
-    expect(readFileSync(join(site, 'scripts', 'record-demos.mjs'), 'utf8')).toContain(
-      "stamp: stampInline(32, 'title'),",
-    );
+    const rings = [
+      ...fileMarkSvg('postmark').matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"/g),
+    ].map((m) => m.slice(1).map(Number));
+    const [x = 0, y = 0, width = 0] = paperRect?.slice(1).map(Number) ?? [];
+    const [[cx = 0, cy = 0, outer = 0] = [], [, , inner = 0] = []] = rings;
+    expect(width).toBeGreaterThan(0);
+    expect(inner).toBeGreaterThan(0);
+    const k = stamp.size / FILE_MARKS.stamp.width;
+    const q = postmark.width / FILE_MARKS.postmark.width;
+    const corner = { x: stamp.left + (x + width) * k, y: stamp.top + y * k };
+    const ring = { x: postmark.left + cx * q, y: postmark.top + cy * q };
+    // Over the corner: the corner of the stamp's paper lies inside the postmark's outer ring.
+    expect(Math.hypot(ring.x - corner.x, ring.y - corner.y)).toBeLessThan(outer * q);
+    // The date, inside the inner ring, is clear of the stamp, whose paper is the postmark's ink.
+    expect(ring.x - inner * q).toBeGreaterThan(corner.x);
+    // Both marks lie on their tile.
+    for (const [left, top, right, bottom] of [
+      [stamp.left, stamp.top, stamp.left + stamp.size, stamp.top + stamp.size],
+      [
+        postmark.left,
+        postmark.top,
+        postmark.left + postmark.width,
+        postmark.top + FILE_MARKS.postmark.height * q,
+      ],
+    ] as const) {
+      expect(Math.min(left, top)).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(tile.width);
+      expect(bottom).toBeLessThanOrEqual(tile.height);
+    }
+  });
+
+  it("hands the cover the tool's motion tokens, read from the web app's stylesheet", () => {
+    const tool = readFileSync(join(site, '..', 'web', 'src', 'styles.css'), 'utf8');
+    const css = motionTokensCss();
+    expect(css).toMatch(/^:root\{[^{}]*\}$/);
+    for (const name of [
+      '--pb-ease',
+      '--pb-ease-inout',
+      '--pb-dur-enter',
+      '--pb-dur-slow',
+      '--pb-dur-draw',
+    ]) {
+      const value = new RegExp(`\\n\\s*${name}:\\s*([^;]+);`).exec(tool)?.[1];
+      expect(value, name).toBeDefined();
+      expect(css).toContain(`${name}:${value ?? ''}`);
+    }
+    expect(() => motionTokensCss(':root { --pb-space-1: 4px; }')).toThrow(/no motion tokens/);
   });
 
   it('fails the build when the web app has no stamp to read', () => {
@@ -1122,6 +1519,83 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
     expect(() =>
       inlineFrom(icon.replace('</svg>', '<use href="#pb-mark-perforations"/></svg>'), 24, 'x'),
     ).toThrow(/"pb-mark-perforations" 3 times, not 2/);
+  });
+
+  it("sets the covers' two marks from the files the web project holds to their components, changed only in size, class and id", () => {
+    // The files themselves, read here on their own (apps/web/src/components/marks/static-marks.test.tsx
+    // holds each to its component).
+    const marksDir = join(site, '..', 'web', 'src', 'components', 'marks');
+    const stamp = readFileSync(join(marksDir, 'stamp-standard.svg'), 'utf8').trimEnd();
+    const postmark = readFileSync(join(marksDir, 'postmark.svg'), 'utf8').trimEnd();
+    expect([fileMarkSvg('stamp'), fileMarkSvg('postmark')]).toEqual([stamp, postmark]);
+    expect(
+      standardStampInline(48, 'cover')
+        .replace(' class="mark" ', ' class="pb-mark" ')
+        .replace(' width="48" height="48" ', ' width="64" height="64" ')
+        .replaceAll('pb-mark-perforations-cover', 'pb-mark-perforations'),
+    ).toBe(stamp);
+    // The postmark keeps its proportion: 164 by 72 drawn 150 wide is 65.85 high.
+    expect(
+      postmarkInline(150, 'cover')
+        .replace(' class="mark" ', ' class="pb-mark" ')
+        .replace(' width="150" height="65.85" ', ' width="164" height="72" ')
+        .replaceAll('pb-postmark-ring-cover', 'pb-postmark-ring'),
+    ).toBe(postmark);
+    // The standard drawing carries the "pb" outline the small drawing of the tab icon leaves out.
+    expect(stamp).toContain('transform="translate(15.2 20.6)"');
+    expect(WEB_ICON_SVG).not.toContain('translate(15.2 20.6)');
+  });
+
+  it('fails the build when a mark file is drawn another way', () => {
+    const stamp = fileMarkSvg('stamp');
+    expect(inlineFromFile(stamp, FILE_MARKS.stamp, 64, 'cover')).toBe(
+      standardStampInline(64, 'cover'),
+    );
+    expect(() =>
+      inlineFromFile(stamp.replace('class="pb-mark"', 'class="other"'), FILE_MARKS.stamp, 64, 'x'),
+    ).toThrow(/class="pb-mark" " 0 times, not 1/);
+    expect(() =>
+      inlineFromFile(stamp.replace('width="64"', 'width="48"'), FILE_MARKS.stamp, 64, 'x'),
+    ).toThrow(/width="64" height="64" " 0 times, not 1/);
+    expect(() =>
+      inlineFromFile(
+        stamp.replace('</svg>', '<use href="#pb-mark-perforations"/></svg>'),
+        FILE_MARKS.stamp,
+        64,
+        'x',
+      ),
+    ).toThrow(/"pb-mark-perforations" 3 times, not 2/);
+    expect(() => postmarkInline(150, 'Two words')).toThrow(/cannot end an id/);
+  });
+
+  it("stops the recordings before they start when the cover's postmark is dated otherwise than their data", () => {
+    // The postmark's file shows a date (its two centred lines, "30 JUN" and "2025"), which its
+    // label names in words: the two read as one date.
+    const svg = fileMarkSvg('postmark');
+    const dated = postmarkDate();
+    const [year = 0, month = 0, day = 0] = dated.split('-').map(Number);
+    const words = new Date(Date.UTC(year, month - 1, day)).toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    expect(svg).toContain(`aria-label="Data as of ${words}."`);
+    expect(postmarkDate(svg.replace('>30 JUN<', '>1 OCT<'))).toBe(`${year}-10-01`);
+    expect(() => postmarkDate(svg.replace('>30 JUN<', '>30 JUNE<'))).toThrow(/shows no date/);
+    // The recordings read the as-of date of the preview as it is built: the same date passes, any
+    // other stops the run and says how to render the file again.
+    expect(() => checkPostmarkDate(dated)).not.toThrow();
+    expect(() => checkPostmarkDate('2031-09-30')).toThrow(
+      new RegExp(`is dated ${dated}, and the data the recordings show is as of 2031-09-30`),
+    );
+    // record-demos.mjs checks it as soon as it has read that date, before it removes a recording
+    // or speaks a caption.
+    const recorder = readFileSync(join(site, 'scripts', 'record-demos.mjs'), 'utf8');
+    const check = recorder.indexOf('\ncheckPostmarkDate(asOf);\n');
+    expect(check).toBeGreaterThan(recorder.indexOf('\nconst asOf = previewAsOf();\n'));
+    expect(check).toBeLessThan(recorder.indexOf('rmSync(OUT'));
+    expect(check).toBeLessThan(recorder.indexOf('openNarration('));
   });
 });
 

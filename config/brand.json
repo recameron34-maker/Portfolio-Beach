@@ -3,32 +3,34 @@
   "theme": "default",
   "colors": {
     "brand": {
-      "primary": "#1E3A5F",
-      "accent": "#4C72D9",
-      "sand": "#EEF0F3"
+      "primary": "#1A2C42",
+      "accent": "#5A85A8",
+      "sand": "#EAE3D6",
+      "brass": "#B39159"
     },
     "ui": {
-      "bg": "#FFFFFF",
-      "text": "#16191D",
-      "muted": "#68707A",
-      "border": "#DCE0E5"
+      "bg": "#F3EFE7",
+      "card": "#FBF9F5",
+      "text": "#1A2C42",
+      "muted": "#565E6B",
+      "border": "#D9D1C3"
     },
     "status": {
-      "good": "#2E7D32",
+      "good": "#356E50",
       "watch": "#B7791F",
-      "bad": "#C62828"
+      "bad": "#9E4033"
     },
     "chartSeries": [
-      "#4C72D9",
-      "#D9782B",
-      "#2A9D8F",
-      "#C9A21C",
-      "#C05C86",
-      "#4E9A3A",
-      "#7A5BD0",
-      "#D94A3F"
+      "#1A2C42",
+      "#5A85A8",
+      "#9C7B45",
+      "#738260",
+      "#A95F45",
+      "#727B88",
+      "#594790",
+      "#673732"
     ],
-    "chartMuted": "#C7CCD1"
+    "chartMuted": "#C6BCAB"
   },
   "marks": {
     "ink": "#1A2C42",
@@ -58,7 +60,7 @@
   },
   "fonts": {
     "ui": ["IBM Plex Sans", "Segoe UI", "system-ui", "sans-serif"],
-    "display": ["IBM Plex Sans", "Segoe UI", "system-ui", "sans-serif"],
+    "display": ["Cormorant Garamond", "Georgia", "serif"],
     "mono": ["IBM Plex Mono", "Cascadia Mono", "Consolas", "monospace"]
   },
   "logo": "none (text wordmark 'Portfolio Beach' in the prototype)",

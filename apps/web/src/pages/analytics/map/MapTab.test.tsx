@@ -147,6 +147,29 @@ describe('co-investment map', () => {
     expect(marker('London, United Kingdom: 1 position')).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('colours a marker by its deal type, and a marker of both types in the third chart series', async () => {
+    const ash = position({ companyName: 'Ash Assets', hq: AUSTIN, dealType: CV });
+    const fern = position({ companyName: 'Fern Foods', hq: TOKYO });
+    open([alder, ash, cedar, fern]);
+    await screen.findByTestId('world-map');
+    const colours = (name: string): (string | null | undefined)[] => [
+      marker(name).querySelector('.pb-map-dot')?.getAttribute('fill'),
+      marker(name).querySelector('.pb-map-ripple')?.getAttribute('stroke'),
+    ];
+    // One type under a marker: that type's series, the dot and its ripple alike.
+    expect(colours('Tokyo, Japan: 1 position')).toEqual(['var(--pb-chart-1)', 'var(--pb-chart-1)']);
+    expect(colours('London, United Kingdom: 1 position')).toEqual([
+      'var(--pb-chart-2)',
+      'var(--pb-chart-2)',
+    ]);
+    // Both types under one marker: the third series. The brand's primary is the first series'
+    // navy, so a mix drawn in it would read as co-investments only.
+    expect(colours('Austin, United States: 2 positions')).toEqual([
+      'var(--pb-chart-3)',
+      'var(--pb-chart-3)',
+    ]);
+  });
+
   it('works from the keyboard: Enter chooses a marker, Escape lets go', async () => {
     open();
     const map = await screen.findByTestId('world-map');

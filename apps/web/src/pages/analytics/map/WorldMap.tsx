@@ -82,10 +82,14 @@ function shownBox(
  */
 const INTRO_MS = 600 + 16 * 16 + MOTION.base;
 
-/** One deal type under a marker gives it that type's colour; a mix takes the brand's. */
+/**
+ * One deal type under a marker gives it that type's colour; a mix takes the third chart series
+ * (brass). The brand's primary is the first series' navy, the co-investments' marker, so a mix in
+ * it would read as one type.
+ */
 const colourOf = (marker: Marker, colours: Readonly<Record<string, string>>): string =>
   (marker.dealTypes.length === 1 ? colours[marker.dealTypes[0] ?? ''] : undefined) ??
-  'var(--pb-brand-primary)';
+  'var(--pb-chart-3)';
 
 export interface WorldMapProps {
   sites: readonly Site[];

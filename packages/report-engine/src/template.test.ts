@@ -509,7 +509,7 @@ describe('lintTemplates, a deck', () => {
 
   it('refuses a colour that is no key of the brand, a role it does not know and a role left out', () => {
     const { bar: _bar, ...short } = COLORS;
-    expect(deck([FIELD], { colors: { ...COLORS, bar: '4C72D9' } })).toEqual([
+    expect(deck([FIELD], { colors: { ...COLORS, bar: '1A2C42' } })).toEqual([
       'sample_workbook v1: the colour of bar is not a key of the brand colours',
     ]);
     expect(deck([FIELD], { colors: { ...COLORS, glow: 'ui.text' } })).toEqual([

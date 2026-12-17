@@ -32,7 +32,8 @@
   --pb-space-7: 48px;
   --pb-cell-py: 6px;
 
-  /* Type: one sans family, weights 400, 500 and 600, each size with its line height. */
+  /* Type: one sans family, weights 400, 500 and 600, each size with its line height. The last two
+     sizes are the display face's, in its one weight (decision 0036): the name and the greeting. */
   --pb-text-xs: 11px; /* axis ticks only */
   --pb-text-xs-lh: 16px;
   --pb-text-sm: 12px; /* labels, table headers, sub-lines, status words, crumbs */
@@ -49,6 +50,10 @@
   --pb-text-fig-lh: 28px;
   --pb-text-prose: 14px; /* commentary and descriptions */
   --pb-text-prose-lh: 22px;
+  --pb-text-name: 19px; /* the wordmark's name */
+  --pb-text-name-lh: 24px;
+  --pb-text-greeting: 22px; /* the greeting under the sign-in postcard */
+  --pb-text-greeting-lh: 28px;
 
   /* Motion (section "Motion" below; mirrored in components/motion.ts, which a test holds to it). */
   --pb-ease: cubic-bezier(0.2, 0, 0, 1); /* entrances and hovers */
@@ -62,6 +67,11 @@
   --pb-dur-draw: 480ms; /* a line or sparkline drawing */
   --pb-stagger: 24ms;
   --pb-rise: 4px;
+
+  /* The surface an element stands on: the page, or the card inside a dialog and a form opened in
+     place. What must match its ground (a table's held header and column, the covers over a
+     scrolling edge, a figures strip) paints this, never a surface by name. */
+  --pb-ground: var(--pb-bg);
 }
 
 /* ---- Base ---- */
@@ -80,6 +90,11 @@ body,
   -webkit-text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
 }
+/* Fluent's provider paints its own element in the colour of a control's ground, which is the card:
+   the page under it is limestone, so the provider paints nothing (the id outranks its class). */
+#root > .fui-FluentProvider {
+  background-color: transparent;
+}
 /* The scrollbar's room is kept even when a dialog stops the page scrolling, so nothing shifts. */
 html {
   scrollbar-gutter: stable;
@@ -92,15 +107,16 @@ b,
 strong {
   font-weight: 600;
 }
+/* A link is the accent's ink: the text is the primary's navy, and a link must still read as one. */
 a {
-  color: var(--pb-brand-primary);
+  color: var(--pb-accent-ink);
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
-  text-decoration-color: rgba(var(--pb-primary-rgb), 0.35);
+  text-decoration-color: rgba(var(--pb-accent-ink-rgb), 0.35);
   transition: text-decoration-color var(--pb-dur-fast) var(--pb-ease);
 }
 a:hover {
-  text-decoration-color: var(--pb-brand-primary);
+  text-decoration-color: var(--pb-accent-ink);
 }
 :focus-visible {
   outline: 2px solid var(--pb-brand-accent);
@@ -159,7 +175,7 @@ p:last-child {
 .pb-rail {
   grid-area: rail;
   min-width: 0;
-  background: var(--pb-surface-2);
+  background: var(--pb-brand-sand);
   border-right: 1px solid var(--pb-border);
 }
 .pb-rail-inner {
@@ -183,7 +199,9 @@ p:last-child {
   padding: var(--pb-space-2) var(--pb-space-2) var(--pb-space-5);
 }
 
-/* The wordmark: the product's stamp (components/marks, which colour it), then the name. */
+/* The wordmark: the product's stamp (components/marks, which colour it), then the name in the
+   display face, the face the stamp's "pb" is drawn from (decision 0036). The name and the sign-in
+   greeting are the only words the app sets in it: every title, label and figure stays in the sans. */
 .pb-wordmark {
   display: inline-flex;
   align-items: center;
@@ -206,14 +224,16 @@ p:last-child {
   margin-inline: calc(var(--pb-wordmark-stamp, 20px) / -8);
 }
 .pb-wordmark-name {
-  font-size: var(--pb-text-lg);
-  line-height: var(--pb-text-lg-lh);
+  font-family: var(--pb-font-display);
+  font-size: var(--pb-text-name);
+  line-height: var(--pb-text-name-lh);
   font-weight: 600;
+  font-variant-numeric: lining-nums;
   letter-spacing: 0;
   color: var(--pb-text);
 }
 
-/* Navigation: groups under a small label; the current area white on the rail, in a hairline ring. */
+/* Navigation: groups under a small label; the current area on the card colour, in a hairline ring. */
 .pb-nav-group {
   display: flex;
   flex-direction: column;
@@ -250,14 +270,22 @@ p:last-child {
     background-color var(--pb-dur-fast) var(--pb-ease),
     border-color var(--pb-dur-fast) var(--pb-ease);
 }
+/* The rail is the sand, so the hover is the primary laid over it at the 8% the tint mixes in:
+   the tint itself is mixed with the page and reads as a cool patch on the sand. */
 .pb-nav-item:hover {
-  background: var(--pb-primary-tint-8);
+  background: rgba(var(--pb-primary-rgb), 0.08);
 }
 .pb-nav-item:focus-visible {
   outline-offset: -1px;
 }
+/* The ring sits on the item's own edge, and on the hover's fill it is 2.66:1. So a focused item
+   keeps the sand under its ring while the pointer is on it (3.07:1); the current item stands on
+   the card (3.73:1) and keeps it. */
+.pb-nav-item:focus-visible:not([aria-current='page']) {
+  background: transparent;
+}
 .pb-nav-item[aria-current='page'] {
-  background: var(--pb-bg);
+  background: var(--pb-card);
   border-color: var(--pb-border);
   font-weight: 600;
 }
@@ -409,7 +437,7 @@ p:last-child {
 /* The phone's navigation: a drawer from the start edge, the rail's surface, the same groups. */
 .fui-OverlayDrawer.pb-drawer {
   --fui-Drawer--size: 300px;
-  background: var(--pb-surface-2);
+  background: var(--pb-brand-sand);
   box-shadow: var(--pb-shadow-3);
 }
 .fui-DrawerHeader.pb-drawer-head {
@@ -445,7 +473,7 @@ p:last-child {
 }
 .pb-drawer-identity > .fui-Dropdown.pb-user-switcher {
   flex: 1 1 100%;
-  background: var(--pb-bg);
+  background: var(--pb-card);
 }
 
 .pb-main {
@@ -592,7 +620,7 @@ p:last-child {
 }
 .pb-crumbs a:hover,
 .pb-crumbs a:focus-visible {
-  color: var(--pb-brand-primary);
+  color: var(--pb-accent-ink);
   text-decoration: underline;
   text-decoration-color: currentColor;
 }
@@ -729,9 +757,11 @@ p:last-child {
   border-top: 0;
 }
 .pb-card.is-panel {
+  --pb-ground: var(--pb-card);
   border: 1px solid var(--pb-border);
   border-radius: var(--pb-radius-lg);
   padding: var(--pb-space-4);
+  background: var(--pb-card);
 }
 /* An error: its title in the bad ink after a dot of the bad colour. */
 .pb-card-error .pb-section-header {
@@ -834,7 +864,7 @@ p:last-child {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--pb-tile-min)), 1fr));
   gap: 0;
   margin: 0 calc(var(--pb-space-2) * -1) var(--pb-space-6);
-  background: var(--pb-bg);
+  background: var(--pb-ground);
   border-block: 1px solid var(--pb-border);
   overflow: hidden;
 }
@@ -900,7 +930,7 @@ p:last-child {
   min-width: 0;
   min-height: 0;
   padding: var(--pb-space-2) var(--pb-space-2) var(--pb-space-3);
-  background: var(--pb-bg);
+  background: var(--pb-ground);
   border: 0;
   border-radius: 0;
 }
@@ -970,10 +1000,10 @@ p:last-child {
   border: 0;
   border-radius: 0;
   background:
-    linear-gradient(to right, var(--pb-bg), var(--pb-bg)) left center / var(--pb-space-5) 100%
-      no-repeat local,
-    linear-gradient(to left, var(--pb-bg), var(--pb-bg)) right center / var(--pb-space-5) 100%
-      no-repeat local,
+    linear-gradient(to right, var(--pb-ground), var(--pb-ground)) left center / var(--pb-space-5)
+      100% no-repeat local,
+    linear-gradient(to left, var(--pb-ground), var(--pb-ground)) right center / var(--pb-space-5)
+      100% no-repeat local,
     linear-gradient(to right, rgba(var(--pb-text-rgb), 0.12), transparent) left center /
       var(--pb-space-5) 100% no-repeat scroll,
     linear-gradient(to left, rgba(var(--pb-text-rgb), 0.12), transparent) right center /
@@ -994,12 +1024,12 @@ p:last-child {
   overscroll-behavior: contain;
   border-bottom: 1px solid transparent;
   background:
-    linear-gradient(to right, var(--pb-bg), var(--pb-bg)) left center / var(--pb-space-5) 100%
-      no-repeat local,
-    linear-gradient(to left, var(--pb-bg), var(--pb-bg)) right center / var(--pb-space-5) 100%
-      no-repeat local,
-    linear-gradient(to top, var(--pb-bg), var(--pb-bg)) center bottom / 100% var(--pb-space-4)
-      no-repeat local,
+    linear-gradient(to right, var(--pb-ground), var(--pb-ground)) left center / var(--pb-space-5)
+      100% no-repeat local,
+    linear-gradient(to left, var(--pb-ground), var(--pb-ground)) right center / var(--pb-space-5)
+      100% no-repeat local,
+    linear-gradient(to top, var(--pb-ground), var(--pb-ground)) center bottom / 100%
+      var(--pb-space-4) no-repeat local,
     linear-gradient(to right, rgba(var(--pb-text-rgb), 0.12), transparent) left center /
       var(--pb-space-5) 100% no-repeat scroll,
     linear-gradient(to left, rgba(var(--pb-text-rgb), 0.12), transparent) right center /
@@ -1017,7 +1047,7 @@ p:last-child {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--pb-bg);
+  background: var(--pb-ground);
 }
 .pb-table-wrap + .pb-table-wrap,
 .pb-table-wrap + .pb-notice {
@@ -1086,6 +1116,13 @@ p:last-child {
 .pb-table tr.is-selected > :first-child {
   box-shadow: inset 2px 0 0 var(--pb-brand-accent);
 }
+/* On that tint the watch ink falls to 4.42:1, under the 4.5:1 a word needs (the good and the bad
+   inks hold 5.65:1): there a watch word takes the text colour, and the dot beside it keeps the
+   tone. */
+.pb-table tr.is-selected .pb-badge-watch,
+.pb-table tr.is-selected .pb-status-watch {
+  color: var(--pb-text);
+}
 .pb-table td.num,
 .pb-table th.num {
   text-align: right;
@@ -1113,7 +1150,7 @@ p:last-child {
   --pb-cell-py: 4px;
 }
 .pb-table a {
-  color: var(--pb-brand-primary);
+  color: var(--pb-accent-ink);
   font-weight: 500;
   text-decoration: none;
 }
@@ -1354,7 +1391,7 @@ p:last-child {
   border: 0;
   border-radius: var(--pb-radius);
   background: transparent;
-  color: var(--pb-brand-primary);
+  color: var(--pb-accent-ink);
   font: inherit;
   font-size: var(--pb-text-md);
   line-height: var(--pb-text-md-lh);
@@ -1372,7 +1409,7 @@ p:last-child {
   background: transparent;
   cursor: default;
 }
-/* One choice of a few, side by side: the chosen one (aria-pressed) tinted in the link colour. */
+/* One choice of a few, side by side: the chosen one (aria-pressed) tinted, in ink and bold. */
 .pb-segmented {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1399,7 +1436,7 @@ p:last-child {
   background: var(--pb-primary-tint-4);
 }
 .pb-segmented > button[aria-pressed='true'] {
-  color: var(--pb-brand-primary);
+  color: var(--pb-text);
   background: var(--pb-primary-tint-8);
   font-weight: 600;
 }
@@ -1414,9 +1451,9 @@ p:last-child {
   transition-duration: var(--pb-dur-instant);
 }
 
-/* Tabs: the words in a row over a hairline; the current tab in ink with an accent line drawn under
+/* Tabs: the words in a row over a hairline; the current tab in ink with a brass line drawn under
    it, over the hairline (section "Motion"). The hairline is painted behind the row, so a row that
-   scrolls (a phone) never clips the accent line. They wrap on a wide screen; on a phone they are
+   scrolls (a phone) never clips the brass line. They wrap on a wide screen; on a phone they are
    one row that scrolls. The row starts a tab's side room left of the page's edge, so the first
    tab's word sits on the edge the title and the tables' text share, its hit area in the gutter. */
 .pb-tabs {
@@ -1824,7 +1861,7 @@ p:last-child {
   }
 }
 /* A question a row: 36px of words and a chevron, a tint under the pointer; the one asked in ink at
-   600 with the accent along its edge. Off, the words stay readable in the stronger grey. */
+   600 with the accent along its edge. Off, the words stay readable in the stronger muted. */
 .pb-questions {
   margin: 0 calc(var(--pb-space-2) * -1) var(--pb-space-4);
   padding: 0;
@@ -1973,6 +2010,7 @@ p:last-child {
 /* A dialog: a frame of its own over a dimmed page. Two classes, so these outrank Fluent's styles,
    which are injected after this sheet. */
 .fui-DialogSurface.pb-dialog {
+  --pb-ground: var(--pb-card);
   border-radius: var(--pb-radius-lg);
   box-shadow: var(--pb-shadow-3);
 }
@@ -1993,8 +2031,9 @@ p:last-child {
 }
 
 /* ---- Step strip (components/StepStrip.tsx): the steps of a workflow in one row, each a segment
-   across the top and its name under it. Done segments are dark, the current one the accent, those
-   ahead a hairline. Under 560px the names give way to one line that says where the record is. ---- */
+   across the top and its name under it. Done segments are the stronger muted, the current one the
+   brass line with its state word in the brass ink, those ahead a hairline. Under 560px the names
+   give way to one line that says where the record is. ---- */
 .pb-steps {
   display: grid;
   grid-template-columns: repeat(var(--pb-steps, 8), minmax(0, 1fr));
@@ -2028,7 +2067,7 @@ p:last-child {
   background: var(--pb-muted-strong);
 }
 .pb-steps > li[aria-current='step']::before {
-  background: var(--pb-brand-accent);
+  background: var(--pb-brass-line);
 }
 .pb-steps > li[aria-current='step'] {
   font-weight: 600;
@@ -2037,14 +2076,14 @@ p:last-child {
   font-weight: 400;
   color: var(--pb-muted-strong);
 }
-/* The state of a step in words under its name: quiet for done, the accent's ink for current. */
+/* The state of a step in words under its name: quiet for done, the brass ink for current. */
 .pb-step-state {
   font-weight: 400;
   color: var(--pb-muted-strong);
 }
 .pb-steps > li[aria-current='step'] > .pb-step-state {
   font-weight: 500;
-  color: var(--pb-accent-ink);
+  color: var(--pb-brass-ink);
 }
 .pb-steps-summary {
   display: none;
@@ -2061,7 +2100,7 @@ p:last-child {
   align-items: center;
   gap: var(--pb-space-2);
   min-height: 32px;
-  color: var(--pb-brand-primary);
+  color: var(--pb-accent-ink);
   font-weight: 500;
   list-style: none;
   cursor: pointer;
@@ -2135,7 +2174,7 @@ p:last-child {
   padding: 0 var(--pb-space-3);
   border: 1px solid var(--pb-border-strong);
   border-radius: var(--pb-radius);
-  background: var(--pb-bg);
+  background: var(--pb-card);
   color: var(--pb-text);
   font: inherit;
   font-weight: 500;
@@ -2168,7 +2207,7 @@ p:last-child {
   overflow-wrap: break-word;
 }
 .pb-table a.pb-rule-id {
-  color: var(--pb-brand-primary);
+  color: var(--pb-accent-ink);
 }
 /* A cell's findings: the count with its severity's dot (the disclosure holds the messages), the
    rule identifiers on the line under it. */
@@ -2610,8 +2649,8 @@ p:last-child {
 .pb-taxonomy-table .pb-key {
   white-space: normal;
 }
-/* A domain opens its rows: its name and count on the panel grey, under the sticky header (two
-   classes, so the phone's held first column keeps the grey). */
+/* A domain opens its rows: its name and count on the quiet surface, under the sticky header (two
+   classes, so the phone's held first column keeps that surface). */
 .pb-taxonomy-table .pb-group-row > th {
   padding: var(--pb-cell-py) var(--pb-space-2);
   background: var(--pb-surface-2);
@@ -2723,7 +2762,8 @@ p:last-child {
   padding: var(--pb-space-6) var(--pb-space-6) var(--pb-space-7);
 }
 /* The postcard (decision 0029): the view over the water at the reader's time of day, as wide as the
-   column at 16:10 in a frame, and its line under it. It is still: the column settles under it. */
+   column at 16:10 in a frame, and its line under it, the one greeting the app sets in the display
+   face (decision 0036). It is still: the column settles under it. */
 .pb-signin-postcard {
   margin: 0 0 var(--pb-space-5);
 }
@@ -2737,16 +2777,20 @@ p:last-child {
 }
 .pb-signin-postcard-caption {
   margin-top: var(--pb-space-2);
-  font-size: var(--pb-text-lg);
-  line-height: var(--pb-text-lg-lh);
+  font-family: var(--pb-font-display);
+  font-size: var(--pb-text-greeting);
+  line-height: var(--pb-text-greeting-lh);
   font-weight: 600;
+  font-variant-numeric: lining-nums;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
 }
 .pb-signin-list {
+  --pb-ground: var(--pb-card);
   overflow: hidden;
   border: 1px solid var(--pb-border);
   border-radius: var(--pb-radius-lg);
-  background: var(--pb-bg);
+  background: var(--pb-card);
 }
 .pb-signin-list > .pb-skeleton {
   padding: 0 var(--pb-space-3);
@@ -2773,7 +2817,7 @@ p:last-child {
   padding: 0 var(--pb-space-3);
   border: 0;
   border-top: 1px solid var(--pb-hairline);
-  background: var(--pb-bg);
+  background: var(--pb-card);
   color: var(--pb-text);
   font: inherit;
   text-align: left;
@@ -2788,7 +2832,6 @@ p:last-child {
 }
 .pb-signin-row:hover {
   background: var(--pb-primary-tint-4);
-  color: var(--pb-brand-primary);
 }
 .pb-signin-row:active {
   background: var(--pb-primary-tint-8);
@@ -2898,13 +2941,13 @@ p:last-child {
     position: sticky;
     left: 0;
     z-index: 1;
-    background: var(--pb-bg);
+    background: var(--pb-ground);
   }
   :where(.pb-table-wrap[data-overflow-x] .pb-table:not(.pb-kv)) :is(th, td):first-child {
     box-shadow: inset -1px 0 0 var(--pb-hairline);
   }
   :where(.pb-table:not(.pb-kv)) thead th:first-child {
-    background: var(--pb-bg);
+    background: var(--pb-ground);
   }
   /* In a tall region every header cell is held at the top; the held column's stays over the ones
      that scroll beneath it sideways (it lost to them before, being at their level). */
@@ -2925,7 +2968,7 @@ p:last-child {
     position: sticky;
     left: 0;
     z-index: 1;
-    background: var(--pb-bg);
+    background: var(--pb-ground);
   }
   :where(.pb-table-wrap[data-overflow-x] .pb-table.pb-hold-2) :is(th, td):nth-child(2) {
     box-shadow: inset -1px 0 0 var(--pb-hairline);
@@ -2982,7 +3025,7 @@ p:last-child {
   .pb-tabs[data-more-after]::after {
     right: 0;
     margin-left: calc(var(--pb-space-6) * -1);
-    background: linear-gradient(to right, transparent, var(--pb-bg) 45%);
+    background: linear-gradient(to right, transparent, var(--pb-ground) 45%);
   }
   .pb-tabs[data-more-before]::before {
     content: '\2039';
@@ -2990,7 +3033,7 @@ p:last-child {
     left: 0;
     justify-content: flex-start;
     margin-right: calc(var(--pb-space-6) * -1);
-    background: linear-gradient(to left, transparent, var(--pb-bg) 45%);
+    background: linear-gradient(to left, transparent, var(--pb-ground) 45%);
   }
   .pb-grid {
     height: 62vh;
@@ -3315,7 +3358,7 @@ p:last-child {
   right: var(--pb-tab-pad);
   bottom: 0;
   height: 2px;
-  background: var(--pb-brand-accent);
+  background: var(--pb-brass-line);
   animation: pb-tab-in var(--pb-dur) var(--pb-ease) backwards;
 }
 

@@ -11,12 +11,13 @@ import { html } from './html.js';
 import type { Markup } from './html.js';
 
 /**
- * The faces the opening is set in: the regular of its text and the semibold of its title and
- * buttons. The stylesheet names them only once it is parsed, so without a preload the first
- * paint uses the fallback face and the opening rewraps when they arrive. The medium face (the
- * section links, the labels) loads on its own: preloading it as well measured no better.
+ * The faces the opening is set in: the regular of its text and the display face of its title and
+ * of the name in the header (decision 0036). The stylesheet names them only once it is parsed, so
+ * without a preload the first paint uses the fallback face and the opening rewraps when they
+ * arrive. The medium face (the section links, the labels) and the semibold (the buttons) load on
+ * their own: preloading the medium as well measured no better.
  */
-const OPENING_FACES = ['IBMPlexSans-Regular-Latin1', 'IBMPlexSans-SemiBold-Latin1'] as const;
+const OPENING_FACES = ['IBMPlexSans-Regular-Latin1', 'CormorantGaramond-SemiBold-Latin'] as const;
 
 /**
  * The built files of those faces among the files of a build, by the names Vite gives them

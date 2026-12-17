@@ -203,13 +203,13 @@
     box-sizing: border-box;
     width: var(--pb-vc-key-w);
     min-width: var(--pb-vc-key-w);
-    background: var(--pb-bg);
+    background: var(--pb-ground);
   }
   :where(.pb-vc-table) :is(th, td).pb-vc-company {
     position: sticky;
     left: var(--pb-vc-key-w);
     z-index: 1;
-    background: var(--pb-bg);
+    background: var(--pb-ground);
   }
   :where(.pb-table-wrap[data-overflow-x] .pb-vc-table) :is(th, td).pb-vc-company {
     box-shadow: inset -1px 0 0 var(--pb-hairline);
