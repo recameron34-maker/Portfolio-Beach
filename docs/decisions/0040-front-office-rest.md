@@ -1,6 +1,6 @@
 # 0040: The rest of the front office (diligence, background checks, generators, relationships, coverage, annual meetings, track record, weekly pack)
 
-- **Status:** Accepted for the prototype under the owner's instruction of 2026-11-18 to decide, record and build. Nothing is built. This record and its specification were written on a stand-in model at the owner's word of 2026-12-17, and both wait for the builder model's review after its limit resets on 2026-12-23; its slice S1 confirms or amends each decision with its reason.
+- **Status:** Accepted for the prototype under the owner's instruction of 2026-11-18 to decide, record and build. Nothing is built. This record and its specification were written on a stand-in model at the owner's word of 2026-12-17, and the builder model reviews both after its limit resets on 2026-12-23, confirming or amending each decision with its reason; the slices are built meanwhile, in order from S1 (decision 32).
 - **Date:** 2026-12-17
 - **Deciders:** the build, under the owner's standing instruction of 2026-11-18.
 - **Specification:** `docs/handoff/spec-front-office.md` (issue 79). Each decision below is its D with the same number; the specification holds the full text, the rules and the slices. Both were revised the same day after one adversarial review (fourteen findings, all taken: the specification's section 23).
@@ -42,7 +42,7 @@
 29. **Beyond `docs/09`, the contact picker, the LP ownership exception and a read of recorded fund terms are taken**; the AI deal summary, diagnostics, the monthly new commitment report and peer data are not. Reason: each taken item serves a Phase 5 line or a stated acceptance. Set aside: taking every M5 and M17 feature now (each left item is a slice of its own that no Phase 5 line needs).
 30. **No calendar capture.** Reason: decision 0032 keeps calendar access for its own record.
 31. **The default profile reaches 600 contacts and 8,000 interactions.** Reason: the scores need history. Set aside: the small profile only (scores meaningless on fourteen messages); a separate relationships profile.
-32. **Built on the stand-in, reviewed by the builder model**: each slice reviewed twice, judgement slices marked for the builder model. Reason: the owner's word of 2026-12-17. Set aside: waiting for the builder model before any slice; building the judgement slices on the stand-in too.
+32. **Built on the stand-in, reviewed by the builder model**: every slice built on the stand-in in order and reviewed twice, the judgement slices marked for the builder model to review first. Reason: the owner's word of 2026-12-17 (the stand-in starts the work kept for the builder model, which checks all of it when its limit resets). Set aside: holding back any slice, or the judgement slices, until the builder model returns (little would move before 2026-12-23). Amended after the run by the orchestrating session; the first text held the judgement slices back.
 
 ## Consequences
 
