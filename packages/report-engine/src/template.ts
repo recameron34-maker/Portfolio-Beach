@@ -328,6 +328,19 @@ function labelProblem(label: string, max: number, what = 'label'): string | null
 }
 
 /**
+ * The lock a kept file prints and its review copy does not: the only cells where the two differ,
+ * so every file of a package prints each once (review finding 9; decision 0031 D14, D19).
+ */
+const LOCK_TOKENS = ['lock.contentHash', 'lock.approvedOn'] as const;
+
+/**
+ * The fonts a document may name: those the figure measure (`docxFigureFits`, Helvetica with
+ * Arial's metrics) is known to cover, a figure being as wide in each as in Arial or narrower.
+ * Widen the list only with a measure for the new font (review finding 22; decision 0031).
+ */
+const MEASURED_FONTS: readonly string[] = ['Calibri', 'Arial', 'Helvetica'];
+
+/**
  * The problems of a templates file, each naming where it is (template, sheet, block, column) and
  * never printing a label or a note, which may be the free text it refuses. Empty when the file
  * may be used.
@@ -369,7 +382,22 @@ export function lintTemplates(file: ReportTemplateFile): string[] {
     )
       problems.push(`${where}: only a document names a page or a font`);
     problems.push(...deckProblems(template).map((p) => `${where}: ${p}`));
-    const printed = new Set(tokensOf(template));
+    if (
+      template.format === 'docx' &&
+      template.font !== undefined &&
+      !MEASURED_FONTS.includes(template.font)
+    )
+      problems.push(
+        `${where}: a document's font is one the figure measure covers (${MEASURED_FONTS.join(', ')})`,
+      );
+    const tokens = tokensOf(template);
+    if (content === 'package')
+      for (const lock of LOCK_TOKENS) {
+        const times = tokens.filter((token) => token === lock).length;
+        if (times !== 1)
+          problems.push(`${where}: a file of a package prints ${lock} once, not ${times} times`);
+      }
+    const printed = new Set(tokens);
     for (const kind of Object.keys(template.overrides ?? {})) {
       const shownBy = Object.hasOwn(MARKED_TOKENS, kind) ? MARKED_TOKENS[kind] : undefined;
       if (shownBy === undefined)

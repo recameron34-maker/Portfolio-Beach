@@ -760,7 +760,7 @@ describe('the approved statistics on the Disclosures tab', () => {
     await withdraw('The count is checked again.');
     await waitFor(() =>
       expect(status()).toHaveTextContent(
-        `${MAR} was withdrawn. No report cites it from now on, and a package that already cites it is refused at approval.`,
+        `${MAR} was withdrawn. No report cites it from now on, and a package that already cites it is refused at approval and at release until it is sent back and generated again.`,
       ),
     );
     const url = statisticCommandsOf(SID.approved);

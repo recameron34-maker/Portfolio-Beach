@@ -211,9 +211,10 @@ function sponsorsVisible(
 
 /**
  * Whether the credential reads the issue (the select policy of rpt.weekly_issue): every
- * position it lists (pb.content_lines_visible), every commitment a notice in it is read
- * through (pb.content_commitments_visible), so a client's separate account stays its client's
- * (SEC-5.2, SEC-5.4), and, from content version 2, the pipeline section: a role that reads the
+ * position it lists (pb.content_lines_visible; a position is read as its own page reads it, with
+ * its sponsor, so a wall on a sponsor hides the issue, migration 0044), every commitment a notice
+ * in it is read through (pb.content_commitments_visible), so a client's separate account stays
+ * its client's (SEC-5.2, SEC-5.4), and, from content version 2, the pipeline section: a role that reads the
  * pipeline (readsPipeline, as pb.content_opportunities_visible asks) and every deal and every
  * sponsor it lists (dealsVisible, sponsorsVisible). A commitment is the reader's when
  * their own recorded list of commitments holds it, which the API answered under their row-level

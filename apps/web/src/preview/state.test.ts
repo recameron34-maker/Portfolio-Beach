@@ -315,7 +315,9 @@ describe('ids for simulated records', () => {
     expect(newUuid()).toMatch(v4);
     const real = globalThis.crypto;
     // A page opened from a file or over plain http has getRandomValues but no randomUUID.
-    vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => real.getRandomValues(a) });
+    vi.stubGlobal('crypto', {
+      getRandomValues: (a: Uint8Array<ArrayBuffer>) => real.getRandomValues(a),
+    });
     try {
       const ids = new Set(Array.from({ length: 50 }, () => newUuid()));
       expect(ids.size).toBe(50);

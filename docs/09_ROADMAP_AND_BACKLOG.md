@@ -62,9 +62,9 @@ Synthetic data and mock adapters throughout. Every phase ends with: all CI gates
 
 ## Phase 5: Front office (M5, M6, M7, M17, M18, M23)
 - [x] Pipeline board, pass log, allocations, fund-fit flag (issue 43, decision 0033: the pass log is searched through the route, and the flag is a draft measure on the board's cards)
-- [ ] Diligence templates, IC gate, IC decisions, generators; background check workflow (mock provider) (issue 43: the conditions of an IC approval become diligence tasks; the generators and the background check are not built)
-- [ ] Relationship capture on mail fixtures, scores, warm paths, cooling alerts, Sponsor 360 (issue 41: contacts, the interaction timeline and the capture service on mail fixtures are built, with the scan tests of the exit below; no route starts a capture; scores, warm paths and cooling alerts are not built)
-- [ ] Commitments, track record, pacing, advisory seats; coverage map, AGM calendar and notes, weekly pack (issue 43: pacing and exposure targets are built as actuals against plan, decision 0033; the track record, advisory seats, the coverage map, the AGM calendar and the weekly pack are not)
+- [ ] Diligence templates, IC gate, IC decisions, generators; background check workflow (mock provider) (issue 43: the conditions of an IC approval become diligence tasks; the generators and the background check are not built). Specified, not built: `docs/handoff/spec-front-office.md` (decision 0040, issue 79)
+- [ ] Relationship capture on mail fixtures, scores, warm paths, cooling alerts, Sponsor 360 (issue 41: contacts, the interaction timeline and the capture service on mail fixtures are built, with the scan tests of the exit below; no route starts a capture; scores, warm paths and cooling alerts are not built). Specified, not built: `docs/handoff/spec-front-office.md` (decision 0040, issue 79)
+- [ ] Commitments, track record, pacing, advisory seats; coverage map, AGM calendar and notes, weekly pack (issue 43: pacing and exposure targets are built as actuals against plan, decision 0033; the track record, advisory seats, the coverage map, the AGM calendar and the weekly pack are not). Specified, not built: `docs/handoff/spec-front-office.md` (decision 0040, issue 79)
 **Exit:** journey 6 passes end to end with diligence and closing; no raw email body persisted (scan test).
 
 ## Phase 6: Analytics, access and assistants (M20, M21, M15)

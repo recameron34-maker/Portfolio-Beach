@@ -3,8 +3,14 @@ import { sql } from 'drizzle-orm';
 import { createTestDb } from '../testing.js';
 import type { DbHandle } from '../client.js';
 import { withUserContext } from '../context.js';
-import { actors, countAs, ids, loadFixture, positionCountsAs } from './fixture.js';
-import { ACTOR_NAMES, POSITION_COUNT_CLIENTS, POSITION_COUNTS, READ_MATRIX } from './matrix.js';
+import { actors, contextOf, countAs, ids, loadFixture, positionAnswersAs } from './fixture.js';
+import {
+  ACTOR_NAMES,
+  POSITION_ANSWERS,
+  POSITION_COUNT_CLIENTS,
+  POSITION_READS,
+  READ_MATRIX,
+} from './matrix.js';
 import type { ActorName } from './matrix.js';
 
 /**
@@ -14,8 +20,8 @@ import type { ActorName } from './matrix.js';
  * deployment has (an administrator that is neither SUPERUSER nor BYPASSRLS). This file makes such a
  * role the owner of the wall tables and of the function, then reruns the whole read matrix
  * (migration 0009, SEC-5.3). pb.client_position_counts reads core.investment and
- * core.lp_commitment the same way (migration 0035): the same role owns them and the function, and
- * the count must still take in the walled positions.
+ * core.lp_commitment the same way (migrations 0035 and 0044): the same role owns them and the
+ * function, and its answer must still take in the walled positions.
  */
 describe('walls with a definer owner that is neither superuser nor bypassrls', () => {
   let handle: DbHandle;
@@ -32,7 +38,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       alter function pb.user_inside_wall(text, uuid, uuid) owner to pb_migrator;
       alter table core.investment owner to pb_migrator;
       alter table core.lp_commitment owner to pb_migrator;
-      alter function pb.client_position_counts(uuid, date) owner to pb_migrator;
+      alter function pb.client_position_counts(uuid, date, integer) owner to pb_migrator;
     `);
   });
   afterAll(async () => {
@@ -96,16 +102,31 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     }
   });
 
-  describe("the count of a client's positions still takes in every position (migration 0035)", () => {
+  describe("the answer about a client's positions still takes in every position (migrations 0035 and 0044)", () => {
     for (const name of ACTOR_NAMES) {
-      for (const [onDate, expected] of Object.entries(POSITION_COUNTS[name])) {
-        it(`${name} is answered ${expected.map(String).join(', ')} on ${onDate}`, async () => {
+      for (const [onDate, expected] of Object.entries(POSITION_ANSWERS[name])) {
+        it(`${name} is answered ${expected.map((row) => `[${row.map(String).join(' ')}]`).join(', ')} on ${onDate}`, async () => {
           expect(
-            await positionCountsAs(handle, actorByName(name), onDate, POSITION_COUNT_CLIENTS),
+            await positionAnswersAs(
+              handle,
+              contextOf(actorByName(name)),
+              onDate,
+              POSITION_COUNT_CLIENTS,
+              POSITION_READS,
+            ),
           ).toEqual(expected);
         });
       }
     }
+
+    it('keeps the grant: the role every request runs as executes it, and nobody else was granted it', async () => {
+      const rows = await handle.query<{ public_grants: number; app: boolean }>(
+        `select (select count(*)::int from aclexplode(p.proacl) a where a.grantee = 0) as public_grants,
+                has_function_privilege('pb_app', p.oid, 'execute') as app
+         from pg_proc p where p.oid = 'pb.client_position_counts(uuid, date, integer)'::regprocedure`,
+      );
+      expect(rows).toEqual([{ public_grants: 0, app: true }]);
+    });
   });
 
   it('answers the wall question itself for a non-member, a member and the system actor', async () => {

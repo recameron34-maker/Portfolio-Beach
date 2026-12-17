@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { STALE_FOOTNOTE, qaPassed, runReportQa } from './qa.js';
 import type { QaFinding } from './qa.js';
-import { buildPackageSnapshot, packagePositionCount, snapshotRequestOf } from './snapshot.js';
+import {
+  buildPackageSnapshot,
+  packagePositionCount,
+  packagePriorRelease,
+  snapshotRequestOf,
+} from './snapshot.js';
 import type {
   PositionRecord,
   PositionSource,
@@ -836,6 +841,58 @@ describe('snapshot request: read from the record', () => {
     );
     expect(request.priorRelease).toEqual({ endNav: { 'INV-A': '100' }, explanations: {} });
     expect(failed(runReportQa(buildPackageSnapshot(request), SETTINGS))).toEqual([]);
+  });
+});
+
+/*
+ * Which release a package ties to (docs/08 section 7, QA-TIE-01), as a rule of its own: the
+ * generate step picks it among the releases on record and among those its preparer reads, and
+ * refuses unless both are the same release (decision 0031, "Amended: S11, the prior release").
+ */
+describe('packagePriorRelease: the release a package of a quarter ties to', () => {
+  const released = [
+    { periodEnd: '2024-12-31', version: 3 },
+    { periodEnd: START, version: 1 },
+    { periodEnd: START, version: 2 },
+    // The same quarter, released before and now being corrected, and a later quarter.
+    { periodEnd: PERIOD, version: 1 },
+    { periodEnd: '2025-09-30', version: 1 },
+  ];
+
+  it('is the latest earlier quarter and its highest version, whatever the order they were read in', () => {
+    expect(packagePriorRelease(released, PERIOD)).toEqual({ periodEnd: START, version: 2 });
+    expect(packagePriorRelease([...released].reverse(), PERIOD)).toEqual({
+      periodEnd: START,
+      version: 2,
+    });
+    // The very entry it was given, so a caller reads what else that release holds.
+    expect(packagePriorRelease(released, PERIOD)).toBe(released[2]);
+    expect(packagePriorRelease(released, '2025-09-30')).toBe(released[3]);
+  });
+
+  it('is none without an earlier quarter: never the same quarter, never a later one', () => {
+    expect(packagePriorRelease([], PERIOD)).toBeNull();
+    expect(packagePriorRelease(released, '2024-12-31')).toBeNull();
+    expect(packagePriorRelease(released.slice(3), PERIOD)).toBeNull();
+  });
+
+  it('is the release snapshotRequestOf ties to, and a reader who lacks it would tie to an older one or to none', () => {
+    const lines = (endNav: string) => [{ ref: 'INV-A', endNav }];
+    const onRecord = [
+      { periodEnd: '2024-12-31', version: 1, lines: lines('80') },
+      { periodEnd: START, version: 1, lines: lines('100') },
+    ];
+    expect(snapshotRequestOf(source({ released: onRecord })).priorRelease?.endNav).toEqual({
+      'INV-A': '100',
+    });
+    // The same pick over a read that lacks the latest release names another release, or none:
+    // what the generate step compares, and refuses on.
+    expect(packagePriorRelease(onRecord, PERIOD)).toMatchObject({ periodEnd: START, version: 1 });
+    expect(packagePriorRelease(onRecord.slice(0, 1), PERIOD)).toMatchObject({
+      periodEnd: '2024-12-31',
+      version: 1,
+    });
+    expect(packagePriorRelease(onRecord.slice(0, 0), PERIOD)).toBeNull();
   });
 });
 

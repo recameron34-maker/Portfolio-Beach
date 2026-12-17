@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { TEMPLATE_HEADER_SEPARATOR } from '@pb/contracts';
 import { accountingLayout } from '@pb/validation';
 import { createTestDb } from '@pb/db/testing';
@@ -13,9 +13,16 @@ import { LOOKTHROUGH_MAPPING, OPS_DROP_TEMPLATES } from '../common/tokens.js';
 
 const CONFIG_DIR = new URL('../../../../config/', import.meta.url).pathname;
 
+/** An empty config folder in scratch space, removed when the test that made it finishes. */
+function emptyConfigDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'pb-config-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
 /** A config folder in scratch space holding one file with the given content. */
 function configDirWith(fileName: string, content: unknown): string {
-  const dir = mkdtempSync(join(tmpdir(), 'pb-config-'));
+  const dir = emptyConfigDir();
   writeFileSync(join(dir, fileName), JSON.stringify(content));
   return dir;
 }
@@ -77,7 +84,7 @@ describe('the intake config files (rule 9: config over code)', () => {
   });
 
   it('refuses a missing or malformed config file at startup, naming the path and never a value', () => {
-    expect(() => loadLookthroughMapping(mkdtempSync(join(tmpdir(), 'pb-config-')))).toThrow(
+    expect(() => loadLookthroughMapping(emptyConfigDir())).toThrow(
       /missing: lookthrough_mapping.json/,
     );
     const marker = 'MARKER-NEVER-ECHOED-0010';

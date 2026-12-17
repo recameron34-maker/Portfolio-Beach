@@ -252,7 +252,7 @@ export function bookOf(ctx: SimContext): PreviewBook | null {
   return ctx.book;
 }
 
-/** Whether the credential may open the investment: its own recorded detail answered 200, so a wall still hides what it hid; a position a simulated close created follows the walls of its deal. */
+/** Whether the credential may open the investment: its own recorded detail answered 200, so a wall still hides what it hid, a wall on the position's sponsor included (the API reads a position with its sponsor); a position a simulated close created follows the walls of its deal. */
 export function canOpen(ctx: SimContext, credential: string, investmentId: string): boolean {
   const created = ctx.state.investments.get(investmentId);
   if (created !== undefined)

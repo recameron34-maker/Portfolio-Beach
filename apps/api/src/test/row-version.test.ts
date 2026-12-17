@@ -200,12 +200,18 @@ describe('the routes the contract marks ifMatch', () => {
     const body = VALID_BODY[`${route.method} ${route.path}`];
     if (body === undefined) throw new Error(`no body for ${route.method} ${route.path}`);
     const method = route.method.toLowerCase() as 'post' | 'patch' | 'put' | 'delete';
-    return h
-      .http()
-      [method](route.path.replace(/\{[a-zA-Z]+\}/g, NIL))
-      .set('authorization', h.as(role))
-      .set('if-match', ifMatch)
-      .send(body);
+    return (
+      h
+        .http()
+        // An override's element is read by its own shape before anything else (finding 11), so it
+        // is a well-formed one; every other path parameter is the nil id.
+        [method](
+          route.path.replace('{elementId}', 'realization:INV-0001').replace(/\{[a-zA-Z]+\}/g, NIL),
+        )
+        .set('authorization', h.as(role))
+        .set('if-match', ifMatch)
+        .send(body)
+    );
   };
 
   it('read the header: a malformed one is 400 before the record is looked for, a well-formed one goes on to the record', async () => {

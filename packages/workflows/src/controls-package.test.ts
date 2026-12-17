@@ -1,17 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { attempt } from './machine.js';
-import { PACKAGE_POSITIONS_UNREAD, reportingPackageMachine } from './machines.js';
+import {
+  PACKAGE_POSITIONS_UNREAD,
+  PACKAGE_PRIOR_RELEASE_UNREAD,
+  reportingPackageMachine,
+} from './machines.js';
 import type { ReportingPackageCommand, ReportingPackageState } from './machines.js';
 import {
   PACKAGE_POSITIONS_PROBLEM,
+  PACKAGE_PRIOR_RELEASE_PROBLEM,
   REVIEW_COPY_REFUSAL,
   packageCommandRecord,
+  packageGenerationRefusal,
   packageHasReviewCopies,
   packagePlansFiles,
-  packagePositionsRefusal,
   packageStepIsInvestorRelations,
 } from './controls-package.js';
-import type { PackagePositionCounts } from './controls-package.js';
+import type { PackagePositionCounts, PackagePriorRelease } from './controls-package.js';
 
 const STARTER = '10000000-0000-4000-8000-000000000001';
 const SECOND = '10000000-0000-4000-8000-000000000002';
@@ -35,6 +40,7 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
       overriddenSinceGeneration: [],
       positionNames: [],
       readsEveryPosition: false,
+      readsPriorRelease: false,
     });
     // A Draft: nobody generated it and nobody submitted it.
     expect(packageCommandRecord({ preparedBy: STARTER, changeLog: [], submittedBy: null })).toEqual(
@@ -46,6 +52,7 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
         overriddenSinceGeneration: [],
         positionNames: [],
         readsEveryPosition: false,
+        readsPriorRelease: false,
       },
     );
   });
@@ -68,6 +75,7 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
       overriddenSinceGeneration: [two],
       positionNames: [],
       readsEveryPosition: false,
+      readsPriorRelease: false,
     });
     // The companies the caller names come back as pairs, in the order of the position numbers.
     expect(
@@ -135,8 +143,14 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
 });
 
 describe('packageCommandRecord: whether the preparer reads every position of the client (decision 0031 S11)', () => {
+  // No release on record and none read: the package ties to nothing, and both reads agree.
+  const NO_RELEASE: PackagePriorRelease = { onRecord: null, read: null };
   const recordOf = (positions?: PackagePositionCounts) =>
-    packageCommandRecord({ preparedBy: STARTER, changeLog: [], submittedBy: null }, positions);
+    packageCommandRecord(
+      { preparedBy: STARTER, changeLog: [], submittedBy: null },
+      positions,
+      NO_RELEASE,
+    );
   const generation = (positions?: PackagePositionCounts, roles = ['investor_relations']) =>
     attempt(reportingPackageMachine, 'Draft', 'generate', {
       actorId: STARTER,
@@ -172,7 +186,7 @@ describe('packageCommandRecord: whether the preparer reads every position of the
       code: 'precondition',
       message: `reporting_package: ${PACKAGE_POSITIONS_UNREAD}`,
     } as const;
-    expect(packagePositionsRefusal(refused)).toEqual({
+    expect(packageGenerationRefusal(refused)).toEqual({
       status: 422,
       code: PACKAGE_POSITIONS_PROBLEM,
       detail: PACKAGE_POSITIONS_UNREAD,
@@ -187,7 +201,7 @@ describe('packageCommandRecord: whether the preparer reads every position of the
       { ...refused, message: 'reporting_package: another rule' },
       { ...refused, message: `capital_notice: ${PACKAGE_POSITIONS_UNREAD}` },
     ] as const)
-      expect(packagePositionsRefusal(other)).toBeNull();
+      expect(packageGenerationRefusal(other)).toBeNull();
   });
 
   it('gives the machine a record it refuses a generation on, answered with a problem of its own whose sentence names nothing', () => {
@@ -197,7 +211,7 @@ describe('packageCommandRecord: whether the preparer reads every position of the
       code: 'precondition',
       message: `reporting_package: ${PACKAGE_POSITIONS_UNREAD}`,
     });
-    expect(packagePositionsRefusal(refused)).toEqual({
+    expect(packageGenerationRefusal(refused)).toEqual({
       status: 422,
       code: PACKAGE_POSITIONS_PROBLEM,
       detail: PACKAGE_POSITIONS_UNREAD,
@@ -206,17 +220,115 @@ describe('packageCommandRecord: whether the preparer reads every position of the
     // A preparer who reads every position generates as before.
     const passed = generation({ onRecord: 6, read: 6 });
     expect(passed).toEqual({ ok: true, to: 'Generated' });
-    expect(packagePositionsRefusal(passed)).toBeNull();
+    expect(packageGenerationRefusal(passed)).toBeNull();
     // Every other refusal is the machine's own, answered as before.
-    expect(packagePositionsRefusal(generation({ onRecord: 6, read: 5 }, ['viewer']))).toBeNull();
+    expect(packageGenerationRefusal(generation({ onRecord: 6, read: 5 }, ['viewer']))).toBeNull();
     expect(
-      packagePositionsRefusal(
+      packageGenerationRefusal(
         attempt(reportingPackageMachine, 'InReview', 'approve', {
           actorId: STARTER,
           actorRoles: ['approver'],
           record: { preparedBy: STARTER },
         }),
       ),
+    ).toBeNull();
+  });
+});
+
+describe('packageCommandRecord: whether the preparer reads the release the package ties to (decision 0031, Amended: S11)', () => {
+  const EVERY: PackagePositionCounts = { onRecord: 6, read: 6 };
+  const Q1 = { periodEnd: '2025-03-31', version: 1 };
+  const recordOf = (prior?: PackagePriorRelease, positions: PackagePositionCounts = EVERY) =>
+    packageCommandRecord(
+      { preparedBy: STARTER, changeLog: [], submittedBy: null },
+      positions,
+      prior,
+    );
+  const generation = (
+    prior?: PackagePriorRelease,
+    command: 'generate' | 'regenerate' = 'generate',
+    positions: PackagePositionCounts = EVERY,
+    roles = ['investor_relations'],
+  ) =>
+    attempt(reportingPackageMachine, command === 'generate' ? 'Draft' : 'QAFailed', command, {
+      actorId: STARTER,
+      actorRoles: roles,
+      record: { ...recordOf(prior, positions) },
+    });
+
+  it('says so when the release the preparer reads last is the last release on record, or neither read finds one', () => {
+    expect(recordOf({ onRecord: Q1, read: { ...Q1 } }).readsPriorRelease).toBe(true);
+    expect(recordOf({ onRecord: null, read: null }).readsPriorRelease).toBe(true);
+  });
+
+  it('does not when the preparer reads an older release, or none, or a release the record does not hold, or was not asked', () => {
+    for (const prior of [
+      // The last release is behind a wall the preparer is outside: their read finds none.
+      { onRecord: Q1, read: null },
+      // Or an older one, or an earlier version of the same quarter.
+      { onRecord: Q1, read: { periodEnd: '2024-12-31', version: 1 } },
+      { onRecord: { ...Q1, version: 2 }, read: Q1 },
+      // A read that finds a release the record does not hold is the record's read gone wrong.
+      { onRecord: null, read: Q1 },
+      { onRecord: Q1, read: { ...Q1, version: 2 } },
+      // What is no release is never one.
+      { onRecord: { periodEnd: '', version: 1 }, read: { periodEnd: '', version: 1 } },
+      { onRecord: { ...Q1, version: 0 }, read: { ...Q1, version: 0 } },
+      { onRecord: { ...Q1, version: 1.5 }, read: { ...Q1, version: 1.5 } },
+      { onRecord: { ...Q1, version: Number.NaN }, read: { ...Q1, version: Number.NaN } },
+      undefined,
+    ])
+      expect(recordOf(prior).readsPriorRelease, JSON.stringify(prior)).toBe(false);
+  });
+
+  it('gives the machine a record it refuses generate and regenerate on, answered with a problem of its own whose sentence names nothing', () => {
+    for (const command of ['generate', 'regenerate'] as const) {
+      const refused = generation({ onRecord: Q1, read: null }, command);
+      expect(refused, command).toEqual({
+        ok: false,
+        code: 'precondition',
+        message: `reporting_package: ${PACKAGE_PRIOR_RELEASE_UNREAD}`,
+      });
+      expect(packageGenerationRefusal(refused), command).toEqual({
+        status: 422,
+        code: PACKAGE_PRIOR_RELEASE_PROBLEM,
+        detail: PACKAGE_PRIOR_RELEASE_UNREAD,
+      });
+      // A preparer who reads the last release generates as before.
+      const passed = generation({ onRecord: Q1, read: Q1 }, command);
+      expect(passed, command).toEqual({ ok: true, to: 'Generated' });
+      expect(packageGenerationRefusal(passed)).toBeNull();
+      // A preparer who reads neither every position nor the last release is told of the
+      // positions: that is the first thing to put right.
+      expect(
+        packageGenerationRefusal(
+          generation({ onRecord: Q1, read: null }, command, { onRecord: 6, read: 5 }),
+        ),
+        command,
+      ).toEqual({
+        status: 422,
+        code: PACKAGE_POSITIONS_PROBLEM,
+        detail: PACKAGE_POSITIONS_UNREAD,
+      });
+      // Whoever may not generate at all is told that first, by the machine.
+      const noRole = generation({ onRecord: Q1, read: null }, command, EVERY, ['viewer']);
+      expect(noRole).toMatchObject({ ok: false, code: 'role' });
+      expect(packageGenerationRefusal(noRole)).toBeNull();
+    }
+    expect(PACKAGE_PRIOR_RELEASE_PROBLEM).toBe('package-prior-release-unread');
+    // The sentence says who must prepare the package. It names no position, company, deal,
+    // wall, quarter or version, and gives no count.
+    expect(PACKAGE_PRIOR_RELEASE_UNREAD).toBe(
+      'The package last released to this client on this basis, for an earlier quarter, holds a position behind a deal wall you are not on. This package ties to that release, so it must be prepared by someone who can read it (a member of each wall on its positions).',
+    );
+    expect(PACKAGE_PRIOR_RELEASE_UNREAD).not.toMatch(/\d/);
+    // Only the package machine's own sentence is answered so.
+    expect(
+      packageGenerationRefusal({
+        ok: false,
+        code: 'precondition',
+        message: `capital_notice: ${PACKAGE_PRIOR_RELEASE_UNREAD}`,
+      }),
     ).toBeNull();
   });
 });
