@@ -900,7 +900,7 @@ export function statisticRegisterFixture(): StatisticRegister {
         id: uuid(2001),
         name: 'co_investments_completed',
         queryCode: 'co_investments_completed_v1',
-        value: '2',
+        value: '5',
         unit: 'count',
         asOf: '2025-03-31',
         expiresAt: '2030-06-30',

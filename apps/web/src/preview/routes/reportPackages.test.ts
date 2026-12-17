@@ -56,6 +56,8 @@ import { failingPackageCase, generateDataset, previewBook } from '@pb/synthetic'
 import {
   PACKAGE_POSITIONS_PROBLEM,
   PACKAGE_POSITIONS_UNREAD,
+  PACKAGE_PRIOR_RELEASE_PROBLEM,
+  PACKAGE_PRIOR_RELEASE_UNREAD,
   disclosureCiter,
   releaseDay,
   statisticCiter,
@@ -959,6 +961,52 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
     expect(contentOf(d).lines.map((l) => l.ref)).toContain(WALLED);
   });
 
+  it('answers a start over a package the caller cannot read as the API answers it: 409 while that package is in progress, 422 without a reason once it is released, the next version with one (decision 0031)', async () => {
+    const { f } = session();
+    const body = { clientId: clientC, periodEnd: period, basis: 'net', label: 'preliminary' };
+    const held = await started(f, WALL_MEMBER, clientC, period, { basis: 'net' });
+    const made = await run(f, WALL_MEMBER, held.id, { command: 'generate' });
+    expect(contentOf(made).lines.map((l) => l.ref)).toContain(WALLED);
+    expect((await send(f, OUTSIDER, 'GET', `${BASE}/${held.id}`)).status).toBe(404);
+    expect(reportPackageList.parse((await send(f, OUTSIDER, 'GET', BASE)).json).items).toEqual([]);
+
+    // One package is in progress per client, quarter and basis, whoever reads it.
+    for (const who of [OUTSIDER, WALL_MEMBER]) {
+      const refused = await create(f, who, body);
+      expect(refused.status, who).toBe(409);
+      expect(problemOf(refused), who).toEqual({
+        code: 'workflow-transition',
+        detail: 'A package for this client, period and basis is already in progress',
+      });
+      expect(JSON.stringify(refused.json)).not.toContain(WALLED);
+    }
+
+    // Released by the members of the wall, the key takes a new version, with a reason.
+    if (made.state === 'QAFailed')
+      await run(f, 'head.one', held.id, { command: 'overrideQa', reason: 'Reviewed' });
+    await run(f, WALL_MEMBER, held.id, { command: 'submit' });
+    await run(f, 'head.one', held.id, { command: 'approve' });
+    expect((await run(f, WALL_MEMBER, held.id, { command: 'release' })).state).toBe('Released');
+    expect((await send(f, OUTSIDER, 'GET', `${BASE}/${held.id}`)).status).toBe(404);
+    for (const who of [OUTSIDER, WALL_MEMBER]) {
+      const refused = await create(f, who, body);
+      expect(refused.status, who).toBe(422);
+      expect(problemOf(refused), who).toEqual({
+        code: 'workflow-precondition',
+        detail:
+          'A package for this client, period and basis was released; a new version needs a reason',
+      });
+    }
+    const next = detailOf(
+      await create(f, OUTSIDER, { ...body, correctionReason: 'Restated after the release' }),
+      201,
+    );
+    expect(next).toMatchObject({ version: 2, state: 'Draft', content: null });
+    expect((await create(f, WALL_MEMBER, { ...body, correctionReason: 'Another' })).status).toBe(
+      409,
+    );
+  });
+
   it('moves through the gate: an approver overrides a failed QA with a reason, reviews, and the package is released', async () => {
     const { f, state } = session();
     // The stale position makes a final package of this client fail its label check.
@@ -1448,6 +1496,110 @@ describe('reporting packages in the preview: which release a package ties to', (
     expect(
       corrected.findings.find((x) => x.rule === 'QA-TIE-01' && x.entityRef === 'package'),
     ).toMatchObject({ passed: true });
+  });
+});
+
+/**
+ * The generator's world after the walled position was sold on a day: the book and every
+ * recording built again from the record with that exit, as a build made after the sale would
+ * record them. The preview has no route that records an exit.
+ */
+function worldAfterSale(day: string): { fixtures: PreviewFixtures; book: PreviewBook } {
+  const sold = dataset.investments.find((i) => i.investmentNumber === WALLED);
+  if (sold === undefined) throw new Error('the book has no walled position');
+  const before = { exitDate: sold.exitDate, isActive: sold.isActive };
+  Object.assign(sold, { exitDate: day, isActive: false });
+  try {
+    return {
+      fixtures: generatedFixtures(),
+      book: parseBook(JSON.parse(JSON.stringify(previewBook(dataset)))),
+    };
+  } finally {
+    Object.assign(sold, before);
+  }
+}
+
+describe('reporting packages in the preview: the true last release or no package (decision 0031, Amended: S11)', () => {
+  const WALL_TEAM = { preparer: WALL_MEMBER, approver: 'head.one', releaser: WALL_MEMBER };
+  const net = { basis: 'net' };
+  // A quarter before the walled position was entered: its package holds no walled position.
+  const OLDER = '2022-12-31';
+  const endNavOf = (d: ReportPackageDetail): Record<string, string> =>
+    Object.fromEntries(
+      contentOf(d).lines.flatMap((l) => (l.endNav === null ? [] : [[l.ref, l.endNav]])),
+    );
+  const expectRefused = (refused: Answer): void => {
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: PACKAGE_PRIOR_RELEASE_PROBLEM,
+      detail: PACKAGE_PRIOR_RELEASE_UNREAD,
+    });
+    // The sentence names no position, company or wall, and no quarter, version or count.
+    const walled = dataset.investments.find((i) => i.investmentNumber === WALLED);
+    const company = dataset.portfolioCompanies.find((c) => c.id === walled?.portfolioCompanyId);
+    for (const name of [WALLED, company?.name ?? WALLED, ...dataset.walls.map((w) => w.name)])
+      expect(JSON.stringify(refused.json)).not.toContain(name);
+    expect(problemOf(refused).detail).not.toMatch(/\d/);
+  };
+
+  it("refuses generate and regenerate, 422, to a preparer who cannot read the last release though they read every position the client still holds, in the API's words; the package never ties to an older release or to none", async () => {
+    // The walled position is sold in the quarter before the latest: a package of that quarter
+    // holds it, and a package of the latest quarter does not.
+    const walled = dataset.investments.find((i) => i.investmentNumber === WALLED);
+    expect((walled?.entryDate ?? '') > OLDER).toBe(true);
+    const world = worldAfterSale(addDays(prior, -30));
+    const { f, state } = session(world.fixtures, world.book);
+
+    // The wall members release the quarter of the sale. Theirs ties to nothing: none was
+    // released before it.
+    const last = await released(
+      f,
+      WALL_TEAM,
+      (await started(f, WALL_MEMBER, clientC, prior, net)).id,
+    );
+    expect(contentOf(last).lines.map((l) => l.ref)).toContain(WALLED);
+    expect(contentOf(last).priorRelease).toBeNull();
+    expect((await send(f, OUTSIDER, 'GET', `${BASE}/${last.id}`)).status).toBe(404);
+
+    // The outsider reads every position of the latest quarter, so "every position or no
+    // package" lets them through, and the last release decides.
+    const draft = await started(f, OUTSIDER, clientC, period, net);
+    expectRefused(await command(f, OUTSIDER, draft.id, { command: 'generate' }));
+    expect(detailOf(await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`))).toEqual(draft);
+
+    // An older release the outsider does read changes nothing: it is never tied to in place of
+    // the last one.
+    const older = await released(
+      f,
+      WALL_TEAM,
+      (await started(f, WALL_MEMBER, clientC, OLDER, net)).id,
+    );
+    expect(contentOf(older).lines.map((l) => l.ref)).not.toContain(WALLED);
+    expect((await send(f, OUTSIDER, 'GET', `${BASE}/${older.id}`)).status).toBe(200);
+    expectRefused(await command(f, OUTSIDER, draft.id, { command: 'generate' }));
+    expect(detailOf(await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`))).toEqual(draft);
+    expect(state.audit.filter((e) => e.entityId === draft.id).map((e) => e.action)).toEqual([
+      'report_package.create',
+    ]);
+
+    // regenerate is held to the same rule: the draft is put at QA failed with the content of
+    // the older release, whose positions the outsider reads.
+    const sim = state.reportPackages.get(draft.id);
+    if (sim === undefined) throw new Error('no package in the session');
+    Object.assign(sim, { state: 'QAFailed', content: contentOf(older) });
+    const failed = detailOf(await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`));
+    expectRefused(await command(f, OUTSIDER, draft.id, { command: 'regenerate' }));
+    expect(detailOf(await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`))).toEqual(failed);
+
+    // A member of the wall generates it: every begin NAV ties to the release of the quarter
+    // before, not to the older one and not to nothing.
+    const d = await run(f, WALL_MEMBER, draft.id, { command: 'regenerate' });
+    expect(contentOf(d).priorRelease?.endNav).toEqual(endNavOf(last));
+    expect(Object.keys(endNavOf(last)).length).toBeGreaterThan(0);
+    const ties = d.findings.filter((x) => x.rule === 'QA-TIE-01');
+    expect(ties.length).toBeGreaterThan(0);
+    expect(ties.filter((x) => !x.passed)).toEqual([]);
+    expect(ties.map((x) => x.entityRef)).not.toContain('package');
   });
 });
 
@@ -2277,6 +2429,73 @@ describe('reporting packages in the preview: the file of an approval', () => {
     });
     expect((await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`)).status).toBe(404);
     expect((await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`)).status).toBe(200);
+  });
+
+  it('keeps a package inside the wall while its change log names an override on a walled position its lines no longer hold, as the API does (migration 0044)', async () => {
+    const { f, state } = session();
+    const draft = await started(f, WALL_MEMBER, clientC, period);
+    let made = await run(f, WALL_MEMBER, draft.id, { command: 'generate' });
+    // An override is set while the package is Draft or QA failed.
+    if (made.state === 'QAPassed')
+      made = await run(f, WALL_MEMBER, draft.id, { command: 'sendBack', reason: 'To set one' });
+    const line = contentOf(made).lines.find((l) => l.ref === WALLED);
+    if (line === undefined) throw new Error('the package holds the walled position');
+    const element = `realization:${WALLED}`;
+    const at = `${BASE}/${draft.id}/overrides/${element}`;
+    const set = await send(f, WALL_MEMBER, 'PUT', at, {
+      value: line.realization?.value === 'full' ? 'partial' : 'full',
+      reason: 'The sponsor signed the sale of the company',
+    });
+    expect(set.status).toBe(200);
+    const sim = state.reportPackages.get(draft.id);
+    if (sim === undefined) throw new Error('no package in the session');
+    expect(sim.changeLog.flatMap((e) => ('elementId' in e ? [e.elementId] : []))).toEqual([
+      element,
+    ]);
+
+    // A later generation that no longer holds the position: the content is the package as a
+    // reader outside the wall reads the book, which names the walled position nowhere. The
+    // preview has no route that records an exit, so the content is put in place here.
+    const outside = contentFromDataset(OUTSIDER, {
+      clientRef: clientC,
+      periodEnd: period,
+      label: 'preliminary',
+      basis: 'gross',
+    });
+    expect(JSON.stringify(outside)).not.toContain(WALLED);
+    sim.content = reportPackageContent.parse(outside);
+
+    // The change log still names the position, so the package stays inside its wall.
+    for (const who of [OUTSIDER, 'ops.one', 'audit.one']) {
+      const refused = await send(f, who, 'GET', `${BASE}/${draft.id}`);
+      expect(refused.status, who).toBe(404);
+      expect(problemOf(refused).detail).toBe('Reporting package not found');
+      expect(reportPackageList.parse((await send(f, who, 'GET', BASE)).json).items).toEqual([]);
+    }
+    expect((await command(f, OUTSIDER, draft.id, { command: 'regenerate' })).status).toBe(404);
+    expect(
+      (await send(f, OUTSIDER, 'DELETE', at, { reason: 'The buyer walked away' })).status,
+    ).toBe(404);
+    // A member of the wall reads it, with the override.
+    const read = detailOf(await send(f, WALL_MEMBER, 'GET', `${BASE}/${draft.id}`));
+    expect(read.overrides.map((o) => o.elementId)).toEqual([element]);
+    expect((await send(f, 'head.one', 'GET', `${BASE}/${draft.id}`)).status).toBe(200);
+
+    // A withdrawal does not open it: its entry names the position too.
+    const withdrawn = await send(f, WALL_MEMBER, 'DELETE', at, { reason: 'The buyer walked away' });
+    expect(withdrawn.status).toBe(200);
+    expect((await send(f, OUTSIDER, 'GET', `${BASE}/${draft.id}`)).status).toBe(404);
+
+    // It fails closed: an element that names no position on record hides the package from
+    // everyone who is not the system, a member of the wall included.
+    sim.changeLog = sim.changeLog.map((e) =>
+      'elementId' in e ? { ...e, elementId: 'realization:INV-9999' } : e,
+    );
+    expect((await send(f, WALL_MEMBER, 'GET', `${BASE}/${draft.id}`)).status).toBe(404);
+    // And with no override in the log, the lines alone decide: every reader of the client reads it.
+    sim.changeLog = sim.changeLog.filter((e) => !('elementId' in e));
+    for (const who of [OUTSIDER, 'ops.one', WALL_MEMBER])
+      expect((await send(f, who, 'GET', `${BASE}/${draft.id}`)).status, who).toBe(200);
   });
 });
 
@@ -3124,6 +3343,24 @@ describe('reporting packages in the preview: overrides of a realization box (dec
   const at = (id: string, element: string) => `${BASE}/${id}/overrides/${element}`;
   const refusal = (answer: Answer) => ({ status: answer.status, ...problemOf(answer) });
 
+  it('refuses an element id the contract does not take as a 400 on its path, as the API does', async () => {
+    const { f } = session();
+    const d = await started(f, 'ir.one', clientA, period);
+    await run(f, 'ir.one', d.id, { command: 'generate' });
+    for (const bad of ['realization:%00', 'nonsense', `realization:${'X'.repeat(65)}`]) {
+      for (const answer of [
+        await send(f, 'ir.one', 'PUT', at(d.id, bad), { value: 'partial', reason: SET }),
+        await send(f, 'ir.one', 'DELETE', at(d.id, bad), { reason: WITHDRAWN }),
+      ]) {
+        expect(answer.status, bad).toBe(400);
+        expect(answer.json, bad).toMatchObject({
+          detail: 'Invalid path',
+          errors: [{ path: 'elementId' }],
+        });
+      }
+    }
+  });
+
   it('reads the outlook on record into each line at generation, as the API does', async () => {
     const { f } = session();
     const d = await started(f, 'ir.one', clientA, period);
@@ -3401,9 +3638,20 @@ describe('reporting packages in the preview: the approved statistics register (d
 
   it('a statistic proposed and approved in the session is the one the next generation cites', async () => {
     const { f } = session();
+    // Proposed as of the quarter before, a day that has ended (finding 6), once the statistic
+    // the seed approved for it is withdrawn.
+    const seeded = statisticRegister
+      .parse((await send(f, 'head.one', 'GET', STATISTICS_PATH)).json)
+      .statistics.find((s) => s.asOf === prior && s.state === 'Approved');
+    expect(seeded).toBeDefined();
+    const out = await send(f, 'head.one', 'POST', `${STATISTICS_PATH}/${seeded!.id}/commands`, {
+      command: 'withdraw',
+      reason: 'Proposed again in the session.',
+    });
+    expect(out.status, out.text).toBe(200);
     const proposal = await send(f, 'ir.one', 'POST', STATISTICS_PATH, {
       name: 'co_investments_completed',
-      asOf: period,
+      asOf: prior,
       expiresAt: '2030-06-30',
     });
     expect(proposal.status, proposal.text).toBe(201);
@@ -3415,7 +3663,7 @@ describe('reporting packages in the preview: the approved statistics register (d
     const statistic = statisticRegister
       .parse((await send(f, 'head.one', 'GET', STATISTICS_PATH)).json)
       .statistics.find((s) => s.id === id);
-    expect(statistic).toMatchObject({ state: 'Approved', asOf: period });
+    expect(statistic).toMatchObject({ state: 'Approved', asOf: prior });
     const d = await atQaPassed(f, (await started(f, 'ir.one', clientA, period)).id);
     expect(contentOf(d).statistics).toEqual([cited(statistic!)]);
   });
@@ -3445,5 +3693,31 @@ describe('reporting packages in the preview: the approved statistics register (d
     expect(detailOf(await send(f, 'head.one', 'GET', `${BASE}/${waiting.id}`)).state).toBe(
       'InReview',
     );
+  });
+
+  it('release judges the cited statistics again: one withdrawn since the approval refuses it by name, as the API (finding 7)', async () => {
+    const { f } = session();
+    const statistic = held(EARLIER);
+    const waiting = await inReview(f, (await started(f, 'ir.one', clientB, EARLIER)).id);
+    const ready = await command(f, 'head.one', waiting.id, { command: 'approve' });
+    expect(ready.status, ready.text).toBe(200);
+    const withdrawn = await send(
+      f,
+      'head.one',
+      'POST',
+      `${STATISTICS_PATH}/${statistic.id}/commands`,
+      { command: 'withdraw', reason: 'Counted before a late closing was booked.' },
+    );
+    expect(withdrawn.status, withdrawn.text).toBe(200);
+    const refused = await command(f, 'ops.one', waiting.id, { command: 'release' });
+    expect(refused.status).toBe(422);
+    expect(problemOf(refused)).toEqual({
+      code: 'workflow-precondition',
+      detail: `Co-investments completed as of ${dateWords(EARLIER)} is no longer Approved: it was withdrawn after the package cited it. Send the package back and generate it again to cite the statistic approved now.`,
+    });
+    expect(detailOf(await send(f, 'ops.one', 'GET', `${BASE}/${waiting.id}`))).toMatchObject({
+      state: 'Approved',
+      releasedAt: null,
+    });
   });
 });

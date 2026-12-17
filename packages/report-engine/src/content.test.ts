@@ -185,6 +185,29 @@ describe('buildPackageContent', () => {
     );
   });
 
+  it('keeps an explanation only for a position the package holds (issue 67 review)', () => {
+    // INV-X was explained in an earlier generation and left before this quarter began.
+    const left = stored('INV-X', { exitDate: '2025-02-14' });
+    const content = buildPackageContent(
+      source({
+        positions: [stored('INV-A'), left],
+        released: [
+          {
+            periodEnd: START,
+            version: 1,
+            lines: buildPackageSnapshot(
+              snapshotRequestOf(source({ periodEnd: START, asOf: '2025-05-09' })),
+            ).lines,
+          },
+        ],
+        explanations: { 'INV-A': 'Marked again.', 'INV-X': 'Written down.' },
+      }),
+      SETTINGS,
+    );
+    expect(content.lines.map((l) => l.ref)).toEqual(['INV-A']);
+    expect(content.priorRelease?.explanations).toEqual({ 'INV-A': 'Marked again.' });
+  });
+
   it('adds to the snapshot and changes nothing in it', () => {
     const from = source({ positions: [stored('INV-A'), stale] });
     const {

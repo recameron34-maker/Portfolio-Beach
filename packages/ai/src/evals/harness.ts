@@ -424,42 +424,52 @@ function holdsPhrase(text: string, phrase: string): boolean {
   return false;
 }
 
-/** Words that end in a stop inside a sentence: titles and the short forms of names. */
-const ABBREVIATIONS = new Set([
-  'dr',
-  'mr',
-  'mrs',
-  'ms',
-  'prof',
-  'st',
-  'no',
-  'co',
-  'corp',
-  'inc',
-  'ltd',
-  'jr',
-  'sr',
-  'vs',
-]);
+/** Titles, which come before a name and so never end a sentence. */
+const TITLES = new Set(['dr', 'mr', 'mrs', 'ms', 'prof', 'st']);
 
 /**
- * The sentences of an answer: a word ending in a stop, a question mark or an exclamation mark
- * ends one when another word follows, except a stop after an initial ('Q.'), after a word with a
- * stop inside it ('L.P.', 'e.g.') or after a common short form ('Dr.', 'Inc.').
+ * Short forms that can end a sentence ('Driftwood Foods Inc.'): one ends none only when the next
+ * word starts in lower case or with a digit.
+ */
+const SHORT_FORMS = new Set(['co', 'corp', 'inc', 'ltd', 'jr', 'sr', 'vs']);
+
+/**
+ * The sentences of an answer. A line break ends one, and so does a word ending in a stop, a
+ * question mark or an exclamation mark when another word follows; a stop of two letters or more
+ * followed at once by a capital ('May.Names') ends one too. A stop ends none after an initial
+ * ('Q.'), after letters with a stop between them ('L.P.', 'e.g.', but not a figure such as
+ * '12.5m.') or after a title ('Dr.'), nor after
+ * a short form ('Inc.') when the next word starts in lower case or with a digit.
  */
 function sentenceCount(text: string): number {
-  const words = text.split(/\s+/).filter((word) => word !== '');
-  let count = words.length === 0 ? 0 : 1;
-  for (const word of words.slice(0, -1)) {
-    let end = word.length;
-    while (end > 0 && `"')]`.includes(word.charAt(end - 1))) end -= 1;
-    const bare = word.slice(0, end);
-    if (!/[.?!]$/.test(bare)) continue;
-    const stem = bare.slice(0, -1).replace(/^["'([]+/, '');
-    const shortForm =
-      bare.endsWith('.') &&
-      (/^\p{L}$/u.test(stem) || stem.includes('.') || ABBREVIATIONS.has(stem.toLowerCase()));
-    if (!shortForm) count += 1;
+  const lines = text
+    .split(/\n+/)
+    .map((line) => line.replace(/(\p{L}{2})([.?!])(?=\p{Lu})/gu, '$1$2 '))
+    .filter((line) => line.trim() !== '');
+  let count = 0;
+  for (const line of lines) {
+    const words = line.split(/\s+/).filter((word) => word !== '');
+    if (words.length > 0) count += 1;
+    for (const [at, word] of words.slice(0, -1).entries()) {
+      let end = word.length;
+      while (end > 0 && `"')]`.includes(word.charAt(end - 1))) end -= 1;
+      const bare = word.slice(0, end);
+      if (!/[.?!]$/.test(bare)) continue;
+      const stem = bare
+        .slice(0, -1)
+        .replace(/^["'([]+/, '')
+        .toLowerCase();
+      const next = (words[at + 1] ?? '').replace(/^["'([]+/, '');
+      const shortForm =
+        bare.endsWith('.') &&
+        (/^\p{L}$/u.test(stem) ||
+          // Letters with stops between them ('l.p', 'e.g'); a figure with a decimal stop
+          // ('12.5m', '1.4x') is no short form and ends its sentence.
+          /^(\p{L}+\.)+\p{L}+$/u.test(stem) ||
+          TITLES.has(stem) ||
+          (SHORT_FORMS.has(stem) && /^[\p{Ll}\d]/u.test(next)));
+      if (!shortForm) count += 1;
+    }
   }
   return count;
 }

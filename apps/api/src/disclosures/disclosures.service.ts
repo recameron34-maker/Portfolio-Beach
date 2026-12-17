@@ -17,6 +17,7 @@ import {
   disclosureCommandRecord,
   disclosureMachine,
   disclosureFieldsToKeep,
+  disclosureUnapprovableFrom,
   nextDisclosureVersion,
 } from '@pb/workflows';
 import { isUniqueViolation } from '../common/pg-errors.js';
@@ -155,6 +156,8 @@ export class DisclosuresService {
           'workflow-precondition',
           DISCLOSURE_REFUSALS.placeholders(body.code, fields),
         );
+      const never = disclosureUnapprovableFrom(body.effectiveFrom, versions);
+      if (never !== null) throw new ProblemError(422, 'workflow-precondition', never);
       const row = (
         await tx
           .insert(disclosure)

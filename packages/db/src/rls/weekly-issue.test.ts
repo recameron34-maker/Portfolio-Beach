@@ -365,7 +365,7 @@ describe('rpt.weekly_issue', () => {
     const inside = name === 'wall_member(deal_team)' || name === 'service';
     const entitled = READS_CLIENT.includes(name);
     const pipeline = name !== 'platform_admin';
-    it(`${name} reads the issue of open positions, ${inside ? 'reads' : 'does not read'} the ones that hold a walled position or name a walled deal or a walled sponsor, ${entitled ? 'reads' : 'does not read'} the one that lists a commitment of Client Beta and ${pipeline ? 'reads' : 'does not read'} the one whose pipeline names open records alone`, async () => {
+    it(`${name} reads the issue of open positions, ${inside ? 'reads' : 'does not read'} the ones that hold a walled position or a position of a walled sponsor or name a walled deal or a walled sponsor, ${entitled ? 'reads' : 'does not read'} the one that lists a commitment of Client Beta and ${pipeline ? 'reads' : 'does not read'} the one whose pipeline names open records alone`, async () => {
       const seen = await withUserContext(handle.db, contextOf(name), (tx) =>
         tx.select({ id: weeklyIssue.id }).from(weeklyIssue).orderBy(weeklyIssue.id),
       );
@@ -375,9 +375,35 @@ describe('rpt.weekly_issue', () => {
         ...(entitled ? [ids.weeklyIssueClient] : []),
         ...(inside ? [ids.weeklyIssuePipeline, ids.weeklyIssueSponsor] : []),
         ...(pipeline ? [ids.weeklyIssueRoles] : []),
+        ...(inside ? [ids.weeklyIssueSponsorPosition] : []),
       ]);
     });
   }
+
+  it('holds only positions its issuer reads with their sponsor: the wall on a sponsor is the wall on its positions (migration 0044)', async () => {
+    // INV-0004 is on no wall of its own and its sponsor is behind the wall: an operator outside
+    // that wall reads its row and is shown it on no screen, so no issue of theirs holds it.
+    const content = fixturePipelineContent(['INV-0001', 'INV-0004'], [], [], {}, null);
+    await refused('operations', insert({ content, held: 2 }), /row-level security/);
+    // The same issue with the open position alone is the operator's to make.
+    await rolledBack('operations', async (tx) => {
+      await tx.execute(
+        sql.raw(insert({ content: fixturePipelineContent(['INV-0001'], [], [], {}, null) })),
+      );
+    });
+    // An operator inside the sponsor's wall issues it.
+    const member = actors.find((a) => a.name === 'wall_member(deal_team)');
+    if (member === undefined) throw new Error('no wall member');
+    const attempt = withUserContext(
+      handle.db,
+      { userId: member.userId, roles: ['operations'] },
+      async (tx) => {
+        await tx.execute(sql.raw(insert({ content, held: 2 })));
+        throw new Rollback();
+      },
+    );
+    await expect(attempt).rejects.toBeInstanceOf(Rollback);
+  });
 
   describe('the files of an issue (rpt.report_file)', () => {
     const FILE_COLUMNS =

@@ -6,7 +6,7 @@ import {
   OVERRIDE_PACKAGE_STATES,
   overrideSinceGenerationRefusal,
 } from './controls-override.js';
-import { statisticExpired } from './controls-statistic.js';
+import { sameFigure, statisticExpired } from './controls-statistic.js';
 
 // ---- 1. Valuation (docs/18 section 1) --------------------------------------------------------
 export type ValuationState = 'Draft' | 'OpsPrepared' | 'DealTeamApproved' | 'Locked' | 'Reopened';
@@ -422,13 +422,32 @@ const noOverrideSinceGeneration =
  * its preparer reads, so a preparer outside a deal wall would leave the walled positions of the
  * client out of the package and nobody would know. The record says whether the preparer reads
  * every position the client holds on the period end (readsEveryPosition, which
- * packageCommandRecord in controls-package.ts works out from the count of pb.client_position_counts
- * and the preparer's own read); a record that does not say so is refused, so the control never
- * passes by default. The sentence names no position, company, deal or wall, and gives no count.
+ * packageCommandRecord in controls-package.ts works out from the preparer's own read and the
+ * count on record, which the API knows only when pb.client_position_counts answers that the two
+ * are equal); a record that does not say so is refused, so the control never passes by default.
+ * The sentence names no position, company, deal or wall, and gives no count.
  */
 export const PACKAGE_POSITIONS_UNREAD =
   "Some of this client's positions are behind a deal wall you are not on. The package must be prepared by someone who can read every one of them (a member of each wall on them).";
 const readsEveryPosition = flag('readsEveryPosition', true, PACKAGE_POSITIONS_UNREAD);
+
+/**
+ * The true last release or no package (decision 0031, "Amended: S11, the prior release"). A
+ * package ties each begin NAV to the last package released to its client on its basis for an
+ * earlier quarter (docs/08 section 7, QA-TIE-01), and it reads the releases as its preparer
+ * does. A preparer outside the wall of a position that release holds does not read it, so the
+ * package would tie to an older release, or state that none was released, and nobody would
+ * know: the walled position may have left the book since, so every position can be read and the
+ * release still not. The record says whether the last release on record is the last release the
+ * preparer reads (readsPriorRelease, which packageCommandRecord in controls-package.ts works out
+ * from the two picks); a record that does not say so is refused, so the control never passes by
+ * default. The sentence names no position, company, deal, wall, quarter or version.
+ */
+export const PACKAGE_PRIOR_RELEASE_UNREAD =
+  'The package last released to this client on this basis, for an earlier quarter, holds a position behind a deal wall you are not on. This package ties to that release, so it must be prepared by someone who can read it (a member of each wall on its positions).';
+const readsPriorRelease = flag('readsPriorRelease', true, PACKAGE_PRIOR_RELEASE_UNREAD);
+/** What a generation asks of its preparer's read: every position first, then the last release. */
+const readsTheWholeRecord = all(readsEveryPosition, readsPriorRelease);
 
 export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPackageCommand> = {
   name: 'reporting_package',
@@ -452,7 +471,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       to: 'Generated',
       command: 'generate',
       roles: ['investor_relations', 'service'],
-      precondition: readsEveryPosition,
+      precondition: readsTheWholeRecord,
     },
     { from: 'Generated', to: 'QAFailed', command: 'qaFail', roles: ['service'] },
     { from: 'Generated', to: 'QAPassed', command: 'qaPass', roles: ['service'] },
@@ -461,7 +480,7 @@ export const reportingPackageMachine: Machine<ReportingPackageState, ReportingPa
       to: 'Generated',
       command: 'regenerate',
       roles: ['investor_relations', 'service'],
-      precondition: readsEveryPosition,
+      precondition: readsTheWholeRecord,
     },
     {
       from: 'QAFailed',
@@ -1171,15 +1190,18 @@ const dateAt = (ctx: TransitionContext, key: string): string | null => {
   return typeof value === 'string' && ISO_DATE.test(value) ? value : null;
 };
 
-/** A proposal is as of today or an earlier day, and expires after that day and not before today. */
+/**
+ * A proposal is as of a day that has ended (before the clock's day: a close booked later today
+ * could still change the count, finding 6), and expires after that day and not before today.
+ */
 const proposalDates: Check = (ctx) => {
   const asOf = dateAt(ctx, 'asOf');
   const expiresAt = dateAt(ctx, 'expiresAt');
   const today = dateAt(ctx, 'today');
   if (asOf === null || expiresAt === null || today === null)
-    return 'a statistic is proposed as of today or an earlier day, and expires after that day and not before today';
-  if (asOf > today)
-    return 'a statistic is proposed as of today or an earlier day, never a day still to come';
+    return 'a statistic is proposed as of a day that has ended, and expires after that day and not before today';
+  if (asOf >= today)
+    return 'a statistic is proposed as of a day that has ended, never today or a day still to come';
   if (expiresAt <= asOf) return 'a statistic expires after its as-of date';
   return statisticExpired(expiresAt, today)
     ? 'a statistic is proposed with an expiry of today or later'
@@ -1196,12 +1218,25 @@ const notExpired: Check = (ctx) => {
 };
 
 /**
+ * The register's rule, counted again at the statistic's as-of date when it is approved (record
+ * keys value and recounted), still gives its stored value (finding 6). A record not counted again
+ * never passes.
+ */
+const countStands: Check = (ctx) => {
+  const { value, recounted } = ctx.record;
+  return typeof value === 'string' && typeof recounted === 'string' && sameFigure(value, recounted)
+    ? null
+    : 'a statistic is approved only while the rule still gives its value at its as-of date: withdraw it and propose it again';
+};
+
+/**
  * rpt.approved_statistic.state: a number a client document states about the firm, from the
  * closed register (packages/contracts statistics.ts). Investor relations propose one in their own
- * name (NotProposed is the statistic before its row exists, the table's "(none)"), as of today or
- * an earlier day and expiring after it and not before today (asOf, expiresAt, today: the clock's
+ * name (NotProposed is the statistic before its row exists, the table's "(none)"), as of a day
+ * that has ended (before the clock's day) and expiring after it and not before today (asOf, expiresAt, today: the clock's
  * day); its value is the register's rule at the as-of date, computed then. An approver who did
- * not propose it (proposedBy) approves it while its expiry has not passed, and an approver
+ * not propose it (proposedBy) approves it while its expiry has not passed and the rule, counted
+ * again at its as-of date (recounted), still gives its value, and an approver
  * withdraws a Proposed or Approved one with a reason. Nothing leaves Withdrawn, and no statistic
  * is edited in any state: a new figure is a new statistic, and edit is named so the table
  * refuses it.
@@ -1229,6 +1264,7 @@ export const approvedStatisticMachine: Machine<ApprovedStatisticState, ApprovedS
       precondition: all(
         notSameAs('proposedBy', 'whoever proposed a statistic does not approve it (SEC-5.6)'),
         notExpired,
+        countStands,
       ),
       note: 'Never by whoever proposed it; its figures never change from here.',
     },

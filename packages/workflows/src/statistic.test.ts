@@ -18,10 +18,14 @@ const EVERY_ROLE = [
   'service',
 ];
 
-/** Investor relations proposed it as of 31 March 2025, expiring 30 June 2030; the clock reads 30 June 2025. */
+/**
+ * Investor relations proposed it as of 31 March 2025, expiring 30 June 2030, with the value 12,
+ * and the rule still counts 12 at that date; the clock reads 30 June 2025.
+ */
 const RECORD = statisticCommandRecord(
-  { proposedBy: IR, asOf: '2025-03-31', expiresAt: '2030-06-30' },
+  { proposedBy: IR, asOf: '2025-03-31', expiresAt: '2030-06-30', value: '12' },
   '2025-06-30',
+  '12',
 );
 const ctx = (
   roles: string[],
@@ -68,7 +72,7 @@ describe('approved statistic (docs/18 section 21)', () => {
     ]);
   });
 
-  it('is proposed by investor relations as of today or an earlier day, expiring after it and not before today', () => {
+  it('is proposed by investor relations as of a day that has ended, expiring after it and not before today', () => {
     const propose = (over: Record<string, unknown>) =>
       attempt(
         approvedStatisticMachine,
@@ -77,13 +81,15 @@ describe('approved statistic (docs/18 section 21)', () => {
         ctx(['investor_relations'], over, IR),
       );
     expect(propose({})).toEqual({ ok: true, to: 'Proposed' });
-    // As of the clock's own day, and expiring on it: not yet expired.
-    expect(propose({ asOf: '2025-06-30', expiresAt: '2025-07-01' }).ok).toBe(true);
+    // Expiring on the clock's own day: not yet expired.
     expect(propose({ asOf: '2024-12-31', expiresAt: '2025-06-30' }).ok).toBe(true);
-    expect(propose({ asOf: '2025-09-30' })).toEqual(
-      refusal('a statistic is proposed as of today or an earlier day, never a day still to come'),
+    // The clock's own day has not ended, so a close booked later that day would change the count.
+    const unended = refusal(
+      'a statistic is proposed as of a day that has ended, never today or a day still to come',
     );
-    expect(propose({ asOf: '2025-06-30', expiresAt: '2025-06-30' })).toEqual(
+    expect(propose({ asOf: '2025-06-30', expiresAt: '2025-07-01' })).toEqual(unended);
+    expect(propose({ asOf: '2025-09-30' })).toEqual(unended);
+    expect(propose({ asOf: '2025-03-31', expiresAt: '2025-03-31' })).toEqual(
       refusal('a statistic expires after its as-of date'),
     );
     expect(propose({ expiresAt: '2025-06-29' })).toEqual(
@@ -93,7 +99,7 @@ describe('approved statistic (docs/18 section 21)', () => {
     for (const over of [{ today: undefined }, { asOf: '31 March 2025' }, { expiresAt: null }])
       expect(propose(over), JSON.stringify(over)).toEqual(
         refusal(
-          'a statistic is proposed as of today or an earlier day, and expires after that day and not before today',
+          'a statistic is proposed as of a day that has ended, and expires after that day and not before today',
         ),
       );
     for (const role of EVERY_ROLE.filter((r) => r !== 'investor_relations'))
@@ -118,6 +124,15 @@ describe('approved statistic (docs/18 section 21)', () => {
     expect(approve(['approver'], { today: '2030-07-01' })).toEqual(expired);
     for (const over of [{ expiresAt: undefined }, { today: '1 July 2030' }])
       expect(approve(['approver'], over), JSON.stringify(over)).toEqual(expired);
+    // Counted again at its as-of date when it is approved: a count that moved since the proposal
+    // (a close booked late) refuses it, and a record not counted again never passes.
+    const moved = refusal(
+      'a statistic is approved only while the rule still gives its value at its as-of date: withdraw it and propose it again',
+    );
+    expect(approve(['approver'], { recounted: '12.0' }).ok).toBe(true);
+    expect(approve(['approver'], { recounted: '13' })).toEqual(moved);
+    for (const over of [{ recounted: undefined }, { value: undefined }, { recounted: 'twelve' }])
+      expect(approve(['approver'], over), JSON.stringify(over)).toEqual(moved);
     for (const role of EVERY_ROLE.filter((r) => r !== 'approver'))
       expect(approve([role]).ok, role).toBe(false);
   });
@@ -185,6 +200,15 @@ describe('the rule of expiry, written once for the API and the static preview', 
       asOf: '2025-03-31',
       expiresAt: '2030-06-30',
       today: '2025-06-30',
+      value: '12',
+      recounted: '12',
     });
+    // A proposal has no value yet: the record holds none.
+    expect(
+      statisticCommandRecord(
+        { proposedBy: IR, asOf: '2025-03-31', expiresAt: '2030-06-30' },
+        '2025-06-30',
+      ),
+    ).toEqual({ proposedBy: IR, asOf: '2025-03-31', expiresAt: '2030-06-30', today: '2025-06-30' });
   });
 });

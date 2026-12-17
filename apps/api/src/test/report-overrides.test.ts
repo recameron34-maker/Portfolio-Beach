@@ -258,6 +258,23 @@ describe('report overrides: set and withdrawn with a reason while a package is p
     expect((await read('ir.one', d.id)).overrides.map((o) => o.withdrawn)).toEqual([null]);
   });
 
+  it('refuses an element id the contract does not take as a 400 on its path, before the package is read, and never an internal error', async () => {
+    const d = await prepared(clientB, prior, 'net', 'preliminary');
+    for (const bad of ['realization:%00', 'nonsense', `realization:${'X'.repeat(65)}`]) {
+      for (const req of [
+        send('put', 'ir.one', at(d.id, bad), { value: 'partial', reason: SET }),
+        send('delete', 'ir.one', at(d.id, bad), { reason: WITHDRAWN }),
+      ]) {
+        const { body } = await req.expect(400);
+        expect(problemDetails.parse(body), bad).toMatchObject({
+          type: `${PROBLEM}validation`,
+          errors: [{ path: 'elementId' }],
+        });
+      }
+    }
+    expect((await read('ir.one', d.id)).overrides).toEqual([]);
+  });
+
   it('keeps to the row version it was sent and answers a repeat of one key once', async () => {
     const d = await prepared(clientB, earlier, 'gross', 'preliminary');
     const element = elementOf(d);

@@ -17,7 +17,7 @@ import {
   statisticCiter,
   statisticCommandRecord,
 } from '@pb/workflows';
-import type { CitedStatistic } from '@pb/workflows';
+import type { CitedStatistic, RegisterStatistic } from '@pb/workflows';
 import type { Recordings } from '../fixtures.js';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
 import { createdInvestmentVisible } from '../state.js';
@@ -71,9 +71,21 @@ export function ensureStatistics(
  */
 const registerNow = (ctx: SimContext): string => `${ctx.recordings.asOf}${ctx.env.now().slice(10)}`;
 
-const registerOf = (ctx: SimContext): ApprovedStatistic[] => [
-  ...ensureStatistics(ctx.state, ctx.recordings).values(),
-];
+/**
+ * The register as a report reads it: each Approved statistic with the rule counted again at its
+ * own as-of date over the book as it stands this session (finding 6), as the API reads it.
+ */
+const registerOf = (ctx: SimContext): RegisterStatistic[] => {
+  const statistics = [...ensureStatistics(ctx.state, ctx.recordings).values()];
+  if (!statistics.some((s) => s.state === 'Approved')) return statistics;
+  const positions = statisticPositions(ctx);
+  return statistics.map((s) => {
+    const entry = s.state === 'Approved' && positions !== null ? registeredStatistic(s.name) : null;
+    return entry === null || positions === null
+      ? s
+      : { ...s, recounted: entry.valueAt(positions, s.asOf) };
+  });
+};
 
 /** The register as a package's generation reads it on the clock's day, for the files it records. */
 export const sessionStatisticCiter = (
@@ -90,8 +102,8 @@ export const sessionStatisticCiter = (
   );
 
 /**
- * A package's statistics judged again at its approval, as the API judges them: the sentence of
- * each one withdrawn or expired since it was cited, or none.
+ * A package's statistics judged again at its approval and release, as the API judges them: the
+ * sentence of each one withdrawn, expired or no longer the rule's figure since it was cited, or none.
  */
 export const sessionStatisticRefusals = (
   ctx: SimContext,
@@ -148,7 +160,10 @@ export const statisticRegisterRoute = defineSimRoute({
     if (!readsRegister(req.actor)) return notFound(req.url.pathname);
     return jsonResponse(
       200,
-      { asOf: ctx.recordings.asOf, statistics: inListOrder(registerOf(ctx)) },
+      {
+        asOf: ctx.recordings.asOf,
+        statistics: inListOrder(ensureStatistics(ctx.state, ctx.recordings).values()),
+      },
       { simulated: true },
     );
   },
@@ -245,6 +260,14 @@ export const statisticCommandRoute = defineSimRoute({
     if (target === undefined) return notFound(instance);
     const stale = staleIfMatch(req.headers, target.rowVersion, instance);
     if (stale !== null) return stale;
+    // As the API: an approval counts the rule again at the statistic's as-of date (finding 6).
+    const entry = registeredStatistic(target.name);
+    let recounted: string | undefined;
+    if (body.command === 'approve' && entry !== null) {
+      const positions = statisticPositions(ctx);
+      if (positions === null) return noBook(instance);
+      recounted = entry.valueAt(positions, target.asOf);
+    }
     const result = attempt(approvedStatisticMachine, target.state, body.command, {
       actorId: req.actor.userId,
       actorRoles: req.actor.roles,
@@ -252,6 +275,7 @@ export const statisticCommandRoute = defineSimRoute({
         ...statisticCommandRecord(
           { ...target, proposedBy: target.proposedBy.id },
           ctx.recordings.asOf,
+          recounted,
         ),
       },
       ...(body.command === 'withdraw' ? { reason: body.reason } : {}),

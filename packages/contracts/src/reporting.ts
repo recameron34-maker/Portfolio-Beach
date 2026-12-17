@@ -276,6 +276,18 @@ export type ReportPackageRun = z.infer<typeof reportPackageRun>;
  */
 export const reportOverrideElement = z.string().regex(/^[a-z][a-z_]*:[^\s/]{1,64}$/);
 
+/**
+ * The element of an override route's path: the shape above, and no control character, which the
+ * database refuses in text (review of merged work, issue 67, finding 11). Checked at the boundary,
+ * so a path the contract does not take is a 400 on its path, never an internal error.
+ */
+export const reportOverridePath = z
+  .object({
+    // eslint-disable-next-line no-control-regex -- the rule is exactly "no control character"
+    elementId: reportOverrideElement.regex(/^[^\x00-\x1f\x7f]*$/, 'A control character'),
+  })
+  .strict();
+
 /** A value of an element's closed list as config names it: a word, such as an outlook. */
 export const reportOverrideValue = z.string().regex(/^[a-z][a-z_]{0,31}$/);
 

@@ -355,6 +355,36 @@ describe('the overrides of a reporting package (decision 0031, S24)', () => {
     expect(none).toHaveTextContent(OVERRIDES_NONE);
   });
 
+  it('says the package must be generated again after an override on a dropped position is withdrawn, which leaves no row', async () => {
+    // The latest generation no longer held INV-0009; its override was withdrawn after it. No box
+    // is marked for the next generation, but the rules still refuse the override of failed
+    // checks and the submission until the package is generated again.
+    const before = realizedDetailFixture();
+    const dropped = packageOverrideFixture({
+      elementId: 'realization:INV-0009',
+      value: 'partial',
+      setAt: SET_AT,
+      withdrawn: { by: PKG_PERSON.preparer, at: SET_AT, reason: WITHDRAWN },
+    });
+    open(IR, {
+      ...before,
+      overrides: [...before.overrides, dropped],
+      changeLog: [
+        ...before.changeLog,
+        {
+          at: SET_AT,
+          by: PKG_PERSON.preparer,
+          override: 'withdraw',
+          elementId: dropped.elementId,
+          value: 'partial',
+        },
+      ],
+    });
+    const next = await screen.findByTestId('package-overrides-next');
+    expect(cellsOf('Realization boxes').map((cells) => cells[0])).not.toContain('INV-0009');
+    expect(next).toHaveTextContent(`${OVERRIDES_NEXT} ${OVERRIDES_WAITING}`);
+  });
+
   it('marks an override in force that no file shows, and never says that the files carry it', async () => {
     // QA-OVR-01 failed on an override whose position the latest generation no longer held, and an
     // approver overrode the failed checks: the override is still in force, and in no file.

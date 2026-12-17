@@ -16,6 +16,7 @@ import {
 import type { Response } from 'express';
 import type { Principal } from '@pb/adapters';
 import {
+  reportOverridePath,
   reportOverrideSetBody,
   reportOverrideWithdrawBody,
   reportPackageCommandBody,
@@ -174,13 +175,14 @@ export class PackagesController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<ReportPackageDetail> {
     const parsed = parseOrProblem(reportOverrideSetBody, body, 'body');
+    const { elementId: element } = parseOrProblem(reportOverridePath, { elementId }, 'path');
     return withEtag(
       res,
       await this.service.override(
         principal,
         req.id ?? 'unknown',
         id,
-        elementId,
+        element,
         { command: 'set', ...parsed },
         ifMatchVersions(ifMatch),
       ),
@@ -201,13 +203,14 @@ export class PackagesController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<ReportPackageDetail> {
     const parsed = parseOrProblem(reportOverrideWithdrawBody, body, 'body');
+    const { elementId: element } = parseOrProblem(reportOverridePath, { elementId }, 'path');
     return withEtag(
       res,
       await this.service.override(
         principal,
         req.id ?? 'unknown',
         id,
-        elementId,
+        element,
         { command: 'withdraw', ...parsed },
         ifMatchVersions(ifMatch),
       ),

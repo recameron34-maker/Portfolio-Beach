@@ -4750,6 +4750,22 @@ check(
     (await api('viewer.one', 'GET', STATISTICS)).status === 404,
   oneLine(seededText),
 );
+// The form offers only quarter ends that have ended, and the latest is the seeded statistic's
+// own: an approver withdraws it, so investor relations propose it again (as the packages
+// journey does).
+const seededWithdrawn = await api(
+  'head.one',
+  'POST',
+  `${STATISTICS}/${seededStatistic.id}/commands`,
+  {
+    command: 'withdraw',
+    reason: 'probe: proposed again by the probe',
+  },
+);
+const statisticAsOf = seededStatistic.asOf;
+await page.goto(`${origin}/#/reporting/disclosures`);
+await seededRow.waitFor();
+await settle();
 await statisticsSection.getByRole('button', { name: 'Propose a statistic' }).click();
 const proposeForm = page.getByTestId('statistic-propose-form');
 const offeredAsOf = await proposeForm.getByRole('combobox', { name: 'As of' }).innerText();
@@ -4761,26 +4777,30 @@ const proposedStatistic = (await registerOf(preparer)).find((x) => x.state === '
 const proposedRow = statisticsSection.getByTestId(`statistic-${proposedStatistic?.id}`);
 await proposedRow.waitFor();
 await settle();
-// The rule's count at the quarter end, made here by hand from the dataset: the co-investments
-// entered by then that no wall covers.
+// The rule's count at the statistic's quarter end, made here by hand from the dataset: the
+// co-investments entered by then that no wall covers, on their own or through their sponsor.
 const walledIds = new Set(
-  d.walls.flatMap((w) => w.records.filter((r) => r.entity === 'investment').map((r) => r.entityId)),
+  d.walls.flatMap((w) =>
+    w.records.filter((r) => ['investment', 'sponsor'].includes(r.entity)).map((r) => r.entityId),
+  ),
 );
 const countedByHand = d.investments.filter(
   (i) =>
     i.dealType === 'deal_type.co_invest_equity' &&
     !walledIds.has(i.id) &&
-    i.entryDate <= quarterEnd,
+    !walledIds.has(i.sponsorId) &&
+    i.entryDate <= statisticAsOf,
 ).length;
 check(
-  'statistics: investor relations propose one as of the quarter end the form offers, with the configured expiry; the session counts its value by the rule, and its proposer approves nothing',
-  offeredAsOf === 'Jun 30, 2025' &&
+  'statistics: once the seeded one is withdrawn, investor relations propose one as of the latest quarter end that has ended, with the configured expiry; the session counts its value by the rule, and its proposer approves nothing',
+  seededWithdrawn.status === 200 &&
+    offeredAsOf === 'Mar 31, 2025' &&
     offeredExpiry === addDays(asOf, definitions.reporting.statisticExpiryDays) &&
-    proposedStatistic?.asOf === quarterEnd &&
+    proposedStatistic?.asOf === statisticAsOf &&
     proposedStatistic.expiresAt === offeredExpiry &&
     proposedStatistic.value === String(countedByHand) &&
     proposedSaid.includes(
-      `Co-investments completed as of Jun 30, 2025 was proposed with the value ${countedByHand}.`,
+      `Co-investments completed as of Mar 31, 2025 was proposed with the value ${countedByHand}.`,
     ) &&
     proposedStatistic.proposedBy.name === by(preparer).displayName &&
     (await proposedRow.getByRole('button').count()) === 0,
@@ -4791,7 +4811,7 @@ await page.goto(`${origin}/#/reporting/disclosures`);
 await proposedRow.waitFor();
 await settle();
 await proposedRow
-  .getByRole('button', { name: 'Approve Co-investments completed as of Jun 30, 2025' })
+  .getByRole('button', { name: 'Approve Co-investments completed as of Mar 31, 2025' })
   .click();
 await libraryStatus.filter({ hasText: 'was approved' }).waitFor();
 const statisticApprovedSaid = await libraryStatus.innerText();
@@ -4876,7 +4896,7 @@ const approvedStatisticNow = (await registerOf('head.one')).find(
 check(
   'statistics: an approver approves it in the session, and the next generation of a package for the quarter cites it',
   statisticApprovedSaid.includes(
-    'Co-investments completed as of Jun 30, 2025 was approved. Reports cite it from that quarter end',
+    'Co-investments completed as of Mar 31, 2025 was approved. Reports cite it from that quarter end',
   ) &&
     statisticApprovedRow.includes(`Approved by ${by('head.one').displayName}`) &&
     approvedStatisticNow?.state === 'Approved' &&
@@ -4888,7 +4908,7 @@ check(
         name: 'co_investments_completed',
         value: approvedStatisticNow.value,
         unit: 'count',
-        asOf: quarterEnd,
+        asOf: statisticAsOf,
         expiresAt: approvedStatisticNow.expiresAt,
       },
     ]),
