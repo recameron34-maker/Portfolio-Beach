@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { QaFindingRow, ReportPackageLine } from '@pb/contracts';
 import { MISSING } from '../../../lib/format.js';
 import {
+  currentContentFixture,
   generatedDetailFixture,
   packageContentFixture,
   packageDetailFixture,
@@ -11,6 +12,9 @@ import {
   PKG_PRIOR_PERIOD,
 } from '../../../test/fixtures-packages.js';
 import {
+  entityWords,
+  packagePositionNames,
+  sinceInceptionCells,
   beginNavCell,
   changeLogRows,
   clientShareRows,
@@ -337,5 +341,52 @@ describe('the words of the Files card', () => {
       title: 'No file',
     });
     expect(noFileWords({ fileRefusal: 'net_basis', contentHash: null }).title).toBe('No file');
+  });
+});
+
+describe('the totals of a package in words (docs/08 section 17)', () => {
+  it('names what a finding of the totals is about, a vehicle by the name its lines carry and never by its reference', () => {
+    const names = packagePositionNames(currentContentFixture(), new Map());
+    expect(entityWords('QA-TOT-01', 'total:endNav', names)).toBe('End NAV total');
+    expect(entityWords('QA-TOT-01', 'vehicle:VEH-II:gainLoss', names)).toBe(
+      'Beach Co-Invest Fund II, gain or loss total',
+    );
+    expect(entityWords('QA-TOT-01', 'vehicle:VEH-9:endNav', names)).toBe('A vehicle, end NAV total');
+    expect(entityWords('QA-TOT-01', 'total:clientShare', names)).toBe('Client share total');
+    expect(entityWords('QA-TOT-01', 'package', names)).toBe('Whole package');
+  });
+
+  it('says since inception in words: not calculable with no end NAV or nothing invested, NM for a short hold', () => {
+    const base = {
+      invested: '100',
+      distributions: '0',
+      totalValue: null,
+      grossMoic: null,
+      moicReason: 'no_end_nav' as const,
+      grossIrr: null,
+      irrFlag: 'no_valuation' as const,
+    };
+    const none = sinceInceptionCells(base);
+    expect(none.totalValue).toEqual({ text: MISSING, why: 'Not calculable this quarter: no end NAV' });
+    expect(none.moic.text).toBe(MISSING);
+    expect(none.irr.why).toBe('Not calculable this quarter: no end NAV');
+    const nothing = sinceInceptionCells({
+      ...base,
+      invested: '0',
+      totalValue: '10',
+      moicReason: 'nothing_invested',
+      irrFlag: 'same_sign',
+    });
+    expect(nothing.moic).toEqual({ text: MISSING, why: 'Not calculable: nothing invested' });
+    expect(nothing.irr).toEqual({ text: MISSING, why: 'Not calculable: the cash flows give no rate' });
+    const short = sinceInceptionCells({
+      ...base,
+      totalValue: '110',
+      grossMoic: '1.1',
+      moicReason: null,
+      grossIrr: '0.25',
+      irrFlag: 'short_period',
+    });
+    expect([short.moic.text, short.irr.text]).toEqual(['1.10x', 'NM']);
   });
 });

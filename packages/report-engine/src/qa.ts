@@ -1,5 +1,7 @@
 import { D, ZERO, navRollForward, toCents, toDecimalString, valueChange } from '@pb/calc';
 import type { Decimal, DecimalInput } from '@pb/calc';
+import { checkTotals } from './totals.js';
+import type { ContentSinceInception, ContentTotals } from './totals.js';
 import type { Realization } from './words.js';
 
 /*
@@ -22,6 +24,7 @@ export const QA_RULES = [
   'QA-LBL-01',
   'QA-CLI-01',
   'QA-OVR-01',
+  'QA-TOT-01',
 ] as const;
 export type QaRule = (typeof QA_RULES)[number];
 
@@ -90,6 +93,10 @@ export interface QaSnapshot {
     endNav: Readonly<Record<string, string>>;
     explanations: Readonly<Record<string, string>>;
   } | null;
+  /** From content version 6 (docs/08 section 17): the totals generation recorded; QA-TOT-01 reads them. */
+  totals?: ContentTotals | undefined;
+  /** From content version 6: each line's since-inception figures and their total. */
+  sinceInception?: ContentSinceInception | undefined;
 }
 
 export interface QaSettings {
@@ -636,6 +643,9 @@ export function runReportQa(
       );
     }
   }
+
+  // QA-TOT-01: every stored total is the sum of its stored lines, and missing exactly when one is.
+  out.push(...checkTotals(snapshot));
 
   return out;
 }

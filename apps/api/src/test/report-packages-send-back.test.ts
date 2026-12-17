@@ -365,7 +365,7 @@ describe('reporting packages: send back with a reason', () => {
     // Content as it was stored before names, notes, realizations and files (version 1),
     // written as the database owner.
     await h.runtime.db.exec(
-      `update rpt.package set content = (content - 'contentVersion' - 'calcVersion' - 'names' - 'notes' - 'statistics' - 'template' - 'files')
+      `update rpt.package set content = (content - 'contentVersion' - 'calcVersion' - 'totals' - 'sinceInception' - 'names' - 'notes' - 'statistics' - 'template' - 'files')
         || jsonb_build_object('lines', (select coalesce(jsonb_agg(l.line - 'realization' order by l.n), '[]'::jsonb)
           from jsonb_array_elements(content -> 'lines') with ordinality as l(line, n)))
         where id = '${old.id}'`,

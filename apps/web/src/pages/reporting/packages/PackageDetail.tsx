@@ -79,11 +79,22 @@ import {
   ruleWords,
   sendBackNote,
   sendBackRows,
+  sinceInceptionByLine,
+  sinceInceptionCells,
   splitFindings,
   START_ROLES,
+  TOTAL_COLUMN_WORDS,
+  TOTAL_COLUMNS,
+  totalCell,
+  totalsRows,
   WHO_READS_PACKAGES,
 } from './packages.js';
-import type { FigureCell, FindingResult, PositionNames } from './packages.js';
+import type {
+  FigureCell,
+  FindingResult,
+  PositionNames,
+  SinceInceptionCells,
+} from './packages.js';
 import { PackageStateBadge } from './Packages.js';
 import './packages.css';
 
@@ -487,9 +498,19 @@ function FigureTd({
   );
 }
 
+/** The since-inception columns, in the order the Positions card and the Totals card show them. */
+const SINCE_COLUMNS: readonly [keyof SinceInceptionCells, string][] = [
+  ['invested', 'Invested to date'],
+  ['distributions', 'Distributed to date'],
+  ['totalValue', 'Total value'],
+  ['moic', 'Gross MOIC'],
+  ['irr', 'Gross IRR'],
+];
+
 /**
- * The positions of the package for the quarter, as stored (docs/08 section 7). The page adds
- * nothing up: there is no totals row. The figures are the reading of whoever generated the
+ * The positions of the package for the quarter, as stored (docs/08 section 7), and from content
+ * version 6 what each has made since inception (section 17). The page adds nothing up: the
+ * totals are the Totals card's, as generation recorded them. The figures are the reading of whoever generated the
  * package, and a package is generated only by someone who reads every position of its client
  * (decision 0031 S11), so the card says the package holds them all and why. Each reason a figure
  * is missing is said once under the table, lettered, and the figure carries its letter.
@@ -503,18 +524,27 @@ function PositionsCard({
   content: ReportPackageContent | null;
   names: PositionNames;
 }): ReactNode {
+  const since = sinceInceptionByLine(content);
+  const showSince = content?.sinceInception !== undefined;
   const lines = (content?.lines ?? []).map((line) => ({
     line,
     begin: beginNavCell(line),
     gain: gainLossCell(line),
     end: endNavCell(line),
     mark: markCell(line, content?.periodEnd ?? ''),
+    since: since.get(line.ref),
   }));
   // The reasons in the order a reader meets them, row by row and left to right.
   const reasons = [
     ...new Set(
       lines.flatMap((l) =>
-        [l.begin, l.gain, l.end, l.mark].flatMap((c) => (c.why === undefined ? [] : [c.why])),
+        [
+          l.begin,
+          l.gain,
+          l.end,
+          l.mark,
+          ...(l.since === undefined ? [] : SINCE_COLUMNS.map(([key]) => l.since![key])),
+        ].flatMap((c) => (c.why === undefined ? [] : [c.why])),
       ),
     ),
   ];
@@ -551,10 +581,17 @@ function PositionsCard({
                       <th className="num">Gain or loss</th>
                       <th className="num">End NAV</th>
                       <th>Mark</th>
+                      {showSince
+                        ? SINCE_COLUMNS.map(([key, label]) => (
+                            <th key={key} className="num">
+                              {label}
+                            </th>
+                          ))
+                        : null}
                     </tr>
                   </thead>
                   <tbody>
-                    {lines.map(({ line, begin, gain, end, mark }) => (
+                    {lines.map(({ line, begin, gain, end, mark, since: figures }) => (
                       <tr key={line.ref}>
                         <PositionTh positionRef={line.ref} names={names} />
                         <FigureTd cell={begin} letter={letterOf(begin)} />
@@ -574,6 +611,12 @@ function PositionsCard({
                               : 'pb-nowrap'
                           }
                         />
+                        {showSince
+                          ? SINCE_COLUMNS.map(([key]) => {
+                              const cell = figures?.[key] ?? { text: MISSING };
+                              return <FigureTd key={key} cell={cell} letter={letterOf(cell)} />;
+                            })
+                          : null}
                       </tr>
                     ))}
                   </tbody>
@@ -594,6 +637,100 @@ function PositionsCard({
         </>
       )}
     </Card>
+  );
+}
+
+/**
+ * The package's totals as generation recorded them (docs/08 section 17): each money column per
+ * vehicle and over every position, the client's share, and what every position together has
+ * made since inception. A total over a missing figure is the placeholder, naming the positions
+ * that lack it; a package generated before totals says so.
+ */
+function TotalsCard({ content }: { content: ReportPackageContent | null }): ReactNode {
+  const rows = totalsRows(content);
+  const share = content?.totals?.clientShare;
+  const since = content?.sinceInception;
+  const sinceCells = since === undefined ? null : sinceInceptionCells(since.total);
+  return (
+    <Card testId="package-totals">
+      <SectionHeader>Totals</SectionHeader>
+      {content === null ? (
+        <NotGenerated />
+      ) : rows.length === 0 ? (
+        <EmptyLine
+          title="No totals recorded"
+          detail="This package was generated before totals existed. Start a new version to get them."
+        />
+      ) : (
+        <>
+          <TableWrap label="Totals">
+            <table className="pb-table" aria-label="Totals">
+              <thead>
+                <tr>
+                  <th>Vehicle</th>
+                  {TOTAL_COLUMNS.map((column) => (
+                    <th key={column} className="num">
+                      {TOTAL_COLUMN_WORDS[column]}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.key} className={row.key === 'all' ? 'pb-pkg-total-row' : undefined}>
+                    <th scope="row">{row.label}</th>
+                    {TOTAL_COLUMNS.map((column) => (
+                      <FigureTd key={column} cell={row.cells[column]} letter={undefined} />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+          {share === undefined ? null : (
+            <p className="pb-meta" data-testid="package-totals-client-share">
+              Client share of NAV, all positions:{' '}
+              <FigureText cell={totalCell(share)} />
+            </p>
+          )}
+          {sinceCells === null ? null : (
+            <TableWrap label="Since inception">
+              <table className="pb-table pb-table-short" aria-label="Since inception">
+                <thead>
+                  <tr>
+                    <th>Since inception</th>
+                    {SINCE_COLUMNS.map(([key, label]) => (
+                      <th key={key} className="num">
+                        {label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="pb-pkg-total-row">
+                    <th scope="row">All positions</th>
+                    {SINCE_COLUMNS.map(([key]) => (
+                      <FigureTd key={key} cell={sinceCells[key]} letter={undefined} />
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </TableWrap>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+/** A figure inside a sentence: the placeholder carries its reason for a screen reader. */
+function FigureText({ cell }: { cell: FigureCell }): ReactNode {
+  if (cell.why === undefined) return <strong>{cell.text}</strong>;
+  return (
+    <span className="is-missing" title={cell.why}>
+      {cell.text}
+      <span className="pb-visually-hidden"> {cell.why}</span>
+    </span>
   );
 }
 
@@ -918,6 +1055,7 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
       />
       <ChecksCard detail={detail} names={names} />
       <PositionsCard detail={detail} content={content} names={names} />
+      <TotalsCard content={content} />
       <OverridesCard detail={detail} names={names} me={me.data} statusId={statusId} log={log} />
       <FootnotesCard content={content} names={names} />
       <ClientShareCard content={content} names={names} />

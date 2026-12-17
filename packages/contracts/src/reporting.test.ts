@@ -311,6 +311,47 @@ describe('reasons and explanations on a package: measured and kept without the s
  * Version 2 carries the names and the sentences a file prints, and the contract keeps them, so
  * the hash over the canonical text covers them on both sides.
  */
+/** The totals and since-inception figures of the one-line content below (docs/08 section 17). */
+const total = (value: string | null, missing: string[] = []) => ({ value, missing });
+const columns = {
+  beginNav: total('100'),
+  contributions: total('0'),
+  distributions: total('0'),
+  gainLoss: total('0'),
+  endNav: total('100'),
+};
+const FIGURES = {
+  totals: {
+    overall: columns,
+    vehicles: [{ vehicleRef: 'VEH-1', refs: ['INV-0007'], totals: columns }],
+    clientShare: { clientRef: 'C-1', ...total(null, ['INV-0007']) },
+  },
+  sinceInception: {
+    lines: [
+      {
+        ref: 'INV-0007',
+        invested: '80',
+        distributions: '0',
+        totalValue: '100',
+        grossMoic: '1.25',
+        moicReason: null,
+        grossIrr: '0.05',
+        irrFlag: null,
+      },
+    ],
+    total: {
+      invested: '80',
+      distributions: '0',
+      totalValue: '100',
+      grossMoic: '1.25',
+      moicReason: null,
+      grossIrr: '0.05',
+      irrFlag: null,
+      missing: [],
+    },
+  },
+};
+
 describe('the content of a package: read by version', () => {
   const stored = {
     periodEnd: '2025-06-30',
@@ -551,17 +592,47 @@ describe('the content of a package: read by version', () => {
       files: [],
       statistics,
     };
-    const six = { ...five, contentVersion: 6, calcVersion: '0.1.0' };
+    const six = { ...five, contentVersion: 6, calcVersion: '0.1.0', ...FIGURES };
     const content = reportPackageContent.parse(six);
     expect(content).toEqual(six);
     expect(contentVersionOf(content)).toBe(6);
     // Version 6 must say which calculations made its figures, and no earlier version may.
-    expect(reportPackageContent.safeParse({ ...five, contentVersion: 6 }).success).toBe(false);
+    expect(
+      reportPackageContent.safeParse({ ...five, contentVersion: 6, ...FIGURES }).success,
+    ).toBe(false);
     expect(reportPackageContent.safeParse({ ...five, calcVersion: '0.1.0' }).success).toBe(false);
     expect(reportPackageContent.safeParse({ ...six, calcVersion: '' }).success).toBe(false);
     // The version is part of the canonical text the content hash is taken over.
     const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
     expect(text({ ...six, calcVersion: '0.2.0' })).not.toBe(text(six));
+  });
+
+  it('content of version 6 records its totals and since-inception figures, and no earlier version does (S17)', () => {
+    const five = {
+      ...named,
+      contentVersion: 5,
+      notes: [{ code: 'classification', version: 1, text: 'Highly Confidential.' }],
+      lines: named.lines.map((line) => ({ ...line, realization: null })),
+      files: [],
+      statistics: [],
+    };
+    const six = { ...five, contentVersion: 6, calcVersion: '0.1.0', ...FIGURES };
+    expect(reportPackageContent.parse(six)).toEqual(six);
+    const { totals: _t, ...noTotals } = six;
+    const { sinceInception: _s, ...noSince } = six;
+    expect(reportPackageContent.safeParse(noTotals).success).toBe(false);
+    expect(reportPackageContent.safeParse(noSince).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...five, totals: FIGURES.totals }).success).toBe(false);
+    // A total is a figure or none, never anything else, and names what it lacks.
+    const bad = { ...FIGURES.totals, clientShare: { clientRef: 'C-1', value: 'n/a', missing: [] } };
+    expect(reportPackageContent.safeParse({ ...six, totals: bad }).success).toBe(false);
+    // The totals are part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    const moved = {
+      ...FIGURES.totals,
+      overall: { ...FIGURES.totals.overall, endNav: { value: '101', missing: [] } },
+    };
+    expect(text({ ...six, totals: moved })).not.toBe(text(six));
   });
 
   it('the canonical text, which the content hash is taken over, changes when a name or the sentence of a note changes', () => {

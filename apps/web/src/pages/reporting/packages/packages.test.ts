@@ -84,6 +84,7 @@ describe('the words for a check', () => {
       'Preliminary or final, gross or net',
       'Client share of NAV',
       'Overrides shown in the files',
+      'Totals add up',
     ]);
     const names = QA_RULES.map((rule) => RULE_WORDS[rule].name);
     expect(new Set(names).size).toBe(names.length);

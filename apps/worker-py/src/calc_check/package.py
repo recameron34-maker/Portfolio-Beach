@@ -399,6 +399,7 @@ def run_rules(
             )
             add(_finding("QA-OVR-01", ref, ok, value, shown_value))
 
+    out.extend(check_totals(snap))
     return out
 
 
@@ -554,3 +555,124 @@ def since_inception(line: dict[str, Any], period_end: str) -> dict[str, Any]:
 def since_inception_total(lines: list[dict[str, Any]], period_end: str) -> dict[str, Any]:
     """17.5: the same over every line of a package, the flows pooled."""
     return _pooled(lines, period_end)
+
+
+# ---------------------------------------------------------------------------------------------
+# QA-TOT-01 (docs/08 section 7): the totals a content records are the sums of its stored lines.
+
+
+def _same(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    return bool(a["value"] == b["value"] and list(a["missing"]) == list(b["missing"]))
+
+
+def _client_entries(snap: dict[str, Any], client_ref: str) -> list[dict[str, Any]]:
+    """Each line's client NAV: its client line, the exact sum of two, or None."""
+    out: list[dict[str, Any]] = []
+    for line in snap["lines"]:
+        mine = [
+            c["nav"]
+            for c in snap["clientLines"]
+            if c["clientRef"] == client_ref and c["ref"] == line["ref"]
+        ]
+        if not mine:
+            out.append({"ref": line["ref"], "nav": None})
+        elif len(mine) == 1 or _bad(*mine):
+            out.append({"ref": line["ref"], "nav": mine[0]})
+        else:
+            out.append({"ref": line["ref"], "nav": _text(sum((Decimal(n) for n in mine), ZERO))})
+    return out
+
+
+def check_totals(snap: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every stored total equals the sum of its stored lines, and is missing exactly when one is."""
+    rule = "QA-TOT-01"
+    totals = snap.get("totals")
+    since = snap.get("sinceInception")
+    if totals is None and since is None:
+        return []
+    if totals is None or since is None:
+        return [_finding(rule, "package", False)]
+    out: list[dict[str, Any]] = []
+    refs = [line["ref"] for line in snap["lines"]]
+    try:
+        vehicle_of: dict[str, str] = {}
+        partition = True
+        for vehicle in totals["vehicles"]:
+            for ref in vehicle["refs"]:
+                if ref in vehicle_of or ref not in refs:
+                    partition = False
+                vehicle_of[ref] = vehicle["vehicleRef"]
+        if not partition or len(vehicle_of) != len(refs):
+            out.append(
+                _finding(rule, "total:vehicles", False, str(len(refs)), str(len(vehicle_of)))
+            )
+        else:
+            worked = package_totals(
+                [{**line, "vehicleRef": vehicle_of[line["ref"]]} for line in snap["lines"]]
+            )
+            for column in COLUMNS:
+                want = worked["overall"][column]
+                have = totals["overall"][column]
+                if not _same(want, have):
+                    out.append(
+                        _finding(rule, f"total:{column}", False, want["value"], have["value"])
+                    )
+            by_vehicle = {v["vehicleRef"]: v["totals"] for v in worked["vehicles"]}
+            for vehicle in totals["vehicles"]:
+                for column in COLUMNS:
+                    have = vehicle["totals"][column]
+                    want = by_vehicle.get(vehicle["vehicleRef"], {}).get(
+                        column, {"value": None, "missing": []}
+                    )
+                    if not _same(want, have):
+                        entity = f"vehicle:{vehicle['vehicleRef']}:{column}"
+                        out.append(_finding(rule, entity, False, want["value"], have["value"]))
+        stored_share = totals["clientShare"]
+        share = client_share_total(_client_entries(snap, stored_share["clientRef"]))
+        if not _same(share, stored_share):
+            out.append(
+                _finding(rule, "total:clientShare", False, share["value"], stored_share["value"])
+            )
+        since_refs = [line["ref"] for line in since["lines"]]
+        if since_refs != refs:
+            out.append(
+                _finding(
+                    rule, "total:sinceInception", False, str(len(refs)), str(len(since_refs))
+                )
+            )
+        else:
+            for field in ("invested", "distributions"):
+                want_sum = _text(sum((cast_figure(line[field]) for line in since["lines"]), ZERO))
+                if want_sum != since["total"][field]:
+                    out.append(
+                        _finding(
+                            rule,
+                            f"total:{field}SinceInception",
+                            False,
+                            want_sum,
+                            since["total"][field],
+                        )
+                    )
+            lacking = sorted(line["ref"] for line in since["lines"] if line["totalValue"] is None)
+            want_total = (
+                {"value": None, "missing": lacking}
+                if lacking
+                else {
+                    "value": _text(
+                        sum((cast_figure(line["totalValue"]) for line in since["lines"]), ZERO)
+                    ),
+                    "missing": [],
+                }
+            )
+            have_total = {"value": since["total"]["totalValue"], "missing": since["total"]["missing"]}
+            if not _same(want_total, have_total):
+                out.append(
+                    _finding(
+                        rule, "total:totalValue", False, want_total["value"], have_total["value"]
+                    )
+                )
+    except PackageError:
+        out.append(_finding(rule, "package", False))
+    if not out:
+        out.append(_finding(rule, "package", True))
+    return out

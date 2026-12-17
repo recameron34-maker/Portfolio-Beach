@@ -2881,6 +2881,8 @@ describe('reporting packages in the preview: a package sent back (decision 0031,
     const {
       contentVersion: _v,
       calcVersion: _c,
+      totals: _totals,
+      sinceInception: _since,
       names: _n,
       notes: _o,
       statistics: _s,
@@ -3156,11 +3158,11 @@ describe('reporting packages in the preview: the review copy (decision 0031, D19
 });
 
 describe('reporting packages in the preview: the package the demo opens on', () => {
-  it("the opening package's case passes the eleven rules on the seeded book", () => {
+  it("the opening package's case passes the twelve rules on the seeded book", () => {
     const { client, content, findings } = openingCase();
     // Named, so a change to the seed that moves the choice fails here (docs/14 section 14).
     expect(client.name).toBe('Client Alpha Pension');
-    expect(QA_RULES).toHaveLength(11);
+    expect(QA_RULES).toHaveLength(12);
     expect(findings.length).toBeGreaterThan(0);
     expect(findings.filter((f) => !f.passed)).toEqual([]);
     expect(findings.filter((f) => !QA_RULES.includes(f.rule))).toEqual([]);

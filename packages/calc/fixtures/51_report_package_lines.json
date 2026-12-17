@@ -1,7 +1,7 @@
 {
   "id": "51_report_package_lines",
   "function": "report_package_engine",
-  "note": "The report package's lines and its eleven checks, by hand (docs/08 item 51; decision 0031, S15). The snapshot case is ten synthetic positions in two vehicles at the quarter ended 2026-06-30, made on 2026-07-15, with two clients' shares: each line's opening value, calls, distributions, gain or loss, closing value and fees, the three largest movers and the footnotes are compared as they travel, to the letter. Each rule case changes one thing in a one-line package and names the findings the check must raise (or none); every one of the eleven checks has a case that passes and a case that fails. The report engine's golden test runs the cases in TypeScript, and the Python twin (calc_check.package) runs them again on its own.",
+  "note": "The report package's lines and its twelve checks, by hand (docs/08 item 51; decision 0031, S15 and S17). The snapshot case is ten synthetic positions in two vehicles at the quarter ended 2026-06-30, made on 2026-07-15, with two clients' shares: each line's opening value, calls, distributions, gain or loss, closing value and fees, the three largest movers and the footnotes are compared as they travel, to the letter. Each rule case changes one thing in a one-line package and names the findings the check must raise (or none); every one of the twelve checks has a case that passes and a case that fails. The report engine's golden test runs the cases in TypeScript, and the Python twin (calc_check.package) runs them again on its own.",
   "input": {
     "settings": {
       "toleranceUsd": "1",
@@ -623,6 +623,180 @@
             "X-9": "Company X-9"
           }
         }
+      },
+      {
+        "name": "every total is the sum of its lines, and the client's total is missing where a line has no client line",
+        "rule": "QA-TOT-01",
+        "snapshot": {
+          "totals": {
+            "overall": {
+              "beginNav": {
+                "value": "10000000",
+                "missing": []
+              },
+              "contributions": {
+                "value": "200000",
+                "missing": []
+              },
+              "distributions": {
+                "value": "50000",
+                "missing": []
+              },
+              "gainLoss": {
+                "value": "300950.25",
+                "missing": []
+              },
+              "endNav": {
+                "value": "10450950.25",
+                "missing": []
+              }
+            },
+            "vehicles": [
+              {
+                "vehicleRef": "V-1",
+                "refs": ["X-1"],
+                "totals": {
+                  "beginNav": {
+                    "value": "10000000",
+                    "missing": []
+                  },
+                  "contributions": {
+                    "value": "200000",
+                    "missing": []
+                  },
+                  "distributions": {
+                    "value": "50000",
+                    "missing": []
+                  },
+                  "gainLoss": {
+                    "value": "300950.25",
+                    "missing": []
+                  },
+                  "endNav": {
+                    "value": "10450950.25",
+                    "missing": []
+                  }
+                }
+              }
+            ],
+            "clientShare": {
+              "clientRef": "C-1",
+              "value": null,
+              "missing": ["X-1"]
+            }
+          },
+          "sinceInception": {
+            "lines": [
+              {
+                "ref": "X-1",
+                "invested": "10000000",
+                "distributions": "50000",
+                "totalValue": "10500950.25",
+                "grossMoic": "1.050095025",
+                "moicReason": null,
+                "grossIrr": "0.0251187252",
+                "irrFlag": null
+              }
+            ],
+            "total": {
+              "invested": "10000000",
+              "distributions": "50000",
+              "totalValue": "10500950.25",
+              "grossMoic": "1.050095025",
+              "moicReason": null,
+              "grossIrr": "0.0251187252",
+              "irrFlag": null,
+              "missing": []
+            }
+          }
+        }
+      },
+      {
+        "name": "a total that differs from its lines, overall and since inception",
+        "rule": "QA-TOT-01",
+        "snapshot": {
+          "totals": {
+            "overall": {
+              "beginNav": {
+                "value": "10000000",
+                "missing": []
+              },
+              "contributions": {
+                "value": "200000",
+                "missing": []
+              },
+              "distributions": {
+                "value": "50000",
+                "missing": []
+              },
+              "gainLoss": {
+                "value": "300950.25",
+                "missing": []
+              },
+              "endNav": {
+                "value": "10450950.24",
+                "missing": []
+              }
+            },
+            "vehicles": [
+              {
+                "vehicleRef": "V-1",
+                "refs": ["X-1"],
+                "totals": {
+                  "beginNav": {
+                    "value": "10000000",
+                    "missing": []
+                  },
+                  "contributions": {
+                    "value": "200000",
+                    "missing": []
+                  },
+                  "distributions": {
+                    "value": "50000",
+                    "missing": []
+                  },
+                  "gainLoss": {
+                    "value": "300950.25",
+                    "missing": []
+                  },
+                  "endNav": {
+                    "value": "10450950.24",
+                    "missing": []
+                  }
+                }
+              }
+            ],
+            "clientShare": {
+              "clientRef": "C-1",
+              "value": null,
+              "missing": ["X-1"]
+            }
+          },
+          "sinceInception": {
+            "lines": [
+              {
+                "ref": "X-1",
+                "invested": "10000000",
+                "distributions": "50000",
+                "totalValue": "10500950.25",
+                "grossMoic": "1.050095025",
+                "moicReason": null,
+                "grossIrr": "0.0251187252",
+                "irrFlag": null
+              }
+            ],
+            "total": {
+              "invested": "9999999.99",
+              "distributions": "50000",
+              "totalValue": "10500950.25",
+              "grossMoic": "1.050095025",
+              "moicReason": null,
+              "grossIrr": "0.0251187252",
+              "irrFlag": null,
+              "missing": []
+            }
+          }
+        }
       }
     ]
   },
@@ -1056,6 +1230,38 @@
           "passed": false,
           "expected": "partial",
           "actual": null
+        }
+      ],
+      [
+        {
+          "rule": "QA-TOT-01",
+          "entityRef": "package",
+          "passed": true,
+          "expected": null,
+          "actual": null
+        }
+      ],
+      [
+        {
+          "rule": "QA-TOT-01",
+          "entityRef": "total:endNav",
+          "passed": false,
+          "expected": "10450950.25",
+          "actual": "10450950.24"
+        },
+        {
+          "rule": "QA-TOT-01",
+          "entityRef": "vehicle:V-1:endNav",
+          "passed": false,
+          "expected": "10450950.25",
+          "actual": "10450950.24"
+        },
+        {
+          "rule": "QA-TOT-01",
+          "entityRef": "total:investedSinceInception",
+          "passed": false,
+          "expected": "10000000",
+          "actual": "9999999.99"
         }
       ]
     ]

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { QA_RULES, STALE_FOOTNOTE, moversKey, qaPassed, rankMovers, runReportQa } from './qa.js';
 import type { QaFinding, QaLine, QaRule, QaSnapshot } from './qa.js';
+import { packageFigures } from './totals.js';
 
 /*
  * Report QA (docs/08 section 7, fixture 25): one package snapshot per rule, passing and failing,
@@ -87,7 +88,14 @@ const withLine = (
 
 describe('report QA: the release gate', () => {
   it('passes a clean package, with a finding for every rule', () => {
-    const findings = runReportQa(clean(), SETTINGS);
+    // A package generated today records its totals (content version 6), which QA-TOT-01 reads.
+    const snapshot = clean();
+    const figures = packageFigures(snapshot.lines, snapshot.clientLines, {
+      clientRef: 'CLIENT-1',
+      periodEnd: PERIOD,
+      positions: new Map(snapshot.lines.map((l) => [l.ref, { vehicleRef: 'VEH-1', flows: [] }])),
+    });
+    const findings = runReportQa({ ...snapshot, ...figures }, SETTINGS);
     expect(failed(findings)).toEqual([]);
     expect(qaPassed(findings)).toBe(true);
     expect(new Set(findings.map((f) => f.rule))).toEqual(new Set(QA_RULES));

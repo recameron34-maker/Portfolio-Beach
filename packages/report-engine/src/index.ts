@@ -190,3 +190,11 @@ export type {
   RenderedFile,
   StoredContent,
 } from './render.js';
+export { checkTotals, packageFigures } from './totals.js';
+export type {
+  ContentSinceInception,
+  ContentTotals,
+  LineSinceInception,
+  TotalsSnapshot,
+  VehicleTotals,
+} from './totals.js';

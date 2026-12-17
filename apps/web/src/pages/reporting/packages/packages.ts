@@ -24,7 +24,9 @@ import type {
   ReportPackageRow,
   ReportPackageRun,
   ReportPackageSendBack,
+  ReportPackageSinceInception,
   ReportPackageState,
+  ReportPackageTotal,
 } from '@pb/contracts';
 import {
   BASIS_WORDS,
@@ -55,7 +57,9 @@ import type { Step, StepStatus } from '../../../components/StepStrip.js';
 import {
   formatDate,
   formatDateTime,
+  formatMoic,
   formatMoneyM,
+  formatPct,
   formatQuarter,
   formatUsdExact,
   labelOf,
@@ -125,14 +129,20 @@ export function positionNames(
  * before names, or for a Draft.
  */
 export function packagePositionNames(
-  content: Pick<ReportPackageContent, 'names'> | null,
+  content: Pick<ReportPackageContent, 'names' | 'totals'> | null,
   listed: PositionNames,
 ): PositionNames {
   const lines = content?.names?.lines;
   if (lines === undefined) return listed;
+  // Each vehicle of the totals by the name its lines carry, so a finding about it reads by name.
+  const vehicles = (content?.totals?.vehicles ?? []).flatMap((v): [string, string][] => {
+    const named = v.refs.map((ref) => lines[ref]?.vehicle).find((n) => n !== undefined);
+    return named === undefined ? [] : [[vehicleKey(v.vehicleRef), named]];
+  });
   return new Map([
     ...listed,
     ...Object.entries(lines).map(([ref, name]): [string, string] => [ref, name.company]),
+    ...vehicles,
   ]);
 }
 
@@ -165,6 +175,7 @@ export const RULE_WORDS: Readonly<Record<QaRule, RuleWords>> = {
   'QA-LBL-01': { name: 'Preliminary or final, gross or net', kind: 'label' },
   'QA-CLI-01': { name: 'Client share of NAV', kind: 'money' },
   'QA-OVR-01': { name: 'Overrides shown in the files', kind: 'realization' },
+  'QA-TOT-01': { name: 'Totals add up', kind: 'money' },
 };
 
 /** A rule the engine added after this page was written: named as a check, its values shown as sent. */
@@ -173,6 +184,49 @@ const UNKNOWN_RULE: RuleWords = { name: 'Another check', kind: 'text' };
 /** The words of a finding's rule; a rule this page does not know is still never called by its code. */
 export function ruleWords(rule: string): RuleWords {
   return (RULE_WORDS as Readonly<Record<string, RuleWords>>)[rule] ?? UNKNOWN_RULE;
+}
+
+/** The rule whose findings are about a total of the package ("total:column", "vehicle:ref:column"). */
+const TOTALS_RULE: QaRule = 'QA-TOT-01';
+
+/** The five money columns of a package, as the page names them (docs/08 17.1). */
+export const TOTAL_COLUMN_WORDS = {
+  beginNav: 'Begin NAV',
+  contributions: 'Contributions',
+  distributions: 'Distributions',
+  gainLoss: 'Gain or loss',
+  endNav: 'End NAV',
+} as const;
+export type TotalColumn = keyof typeof TOTAL_COLUMN_WORDS;
+export const TOTAL_COLUMNS = Object.keys(TOTAL_COLUMN_WORDS) as TotalColumn[];
+const isTotalColumn = (key: string): key is TotalColumn => Object.hasOwn(TOTAL_COLUMN_WORDS, key);
+
+/** The totals a finding may be about that are not a column. */
+const TOTAL_ENTITY_WORDS: Readonly<Record<string, string>> = {
+  'total:vehicles': 'Vehicle totals',
+  'total:clientShare': 'Client share total',
+  'total:sinceInception': 'Since inception',
+  'total:investedSinceInception': 'Invested since inception, total',
+  'total:distributionsSinceInception': 'Distributions since inception, total',
+  'total:totalValue': 'Total value since inception, total',
+};
+
+/** The key a vehicle's name is held under among a package's names: never a position number. */
+const vehicleKey = (vehicleRef: string): string => `vehicle:${vehicleRef}`;
+
+/**
+ * What a finding of the totals is about, in words: a column's total, a vehicle's (by the name
+ * the package's content gives the vehicle, never its reference), or another total.
+ */
+function totalEntityWords(entityRef: string, names: PositionNames): string {
+  const fixed = TOTAL_ENTITY_WORDS[entityRef];
+  if (fixed !== undefined) return fixed;
+  const parts = entityRef.split(':');
+  const column = parts[parts.length - 1] ?? '';
+  const words = isTotalColumn(column) ? `${TOTAL_COLUMN_WORDS[column]} total` : 'A total';
+  if (parts[0] === 'vehicle' && parts.length === 3)
+    return `${names.get(vehicleKey(parts[1] ?? '')) ?? 'A vehicle'}, ${words.charAt(0).toLowerCase()}${words.slice(1)}`;
+  return words;
 }
 
 /** The rule whose findings are about a client's share of a position ("client:position"). */
@@ -193,6 +247,7 @@ const ENTITY_WORDS: Readonly<Record<string, string>> = {
 export function entityWords(rule: string, entityRef: string, names: PositionNames): string {
   const known = ENTITY_WORDS[entityRef];
   if (known !== undefined) return known;
+  if (rule === TOTALS_RULE) return totalEntityWords(entityRef, names);
   const colon = rule === CLIENT_LINE_RULE ? entityRef.indexOf(':') : -1;
   return positionWords(colon < 0 ? entityRef : entityRef.slice(colon + 1), names);
 }
@@ -347,6 +402,109 @@ export function endNavCell(line: ReportPackageLine): FigureCell {
 export function gainLossCell(line: ReportPackageLine): FigureCell {
   if (line.gainLoss !== null) return money(line.gainLoss);
   return missing(line.endNav === null ? NO_END_MARK : NO_START_MARK);
+}
+
+/* ---- Totals and since inception (docs/08 section 17) ---- */
+
+export const NOT_CALCULABLE_THIS_QUARTER = 'Not calculable this quarter: no end NAV';
+const NOTHING_INVESTED = 'Not calculable: nothing invested';
+const NO_RATE = 'Not calculable: the cash flows give no rate';
+const NOT_MEANINGFUL = 'Not meaningful: held under a year, or the cash flows give more than one rate';
+
+/**
+ * A total as the content stores it: the figure, or the placeholder naming the positions that
+ * lack the figure. The page adds nothing up: every total is the one generation recorded.
+ */
+export function totalCell(total: ReportPackageTotal): FigureCell {
+  if (total.value !== null) return money(total.value);
+  return missing(`Not calculable: no figure for ${total.missing.join(', ')}`);
+}
+
+/** One row of the Totals card: a vehicle, or every position, with its five totals. */
+export interface TotalsRow {
+  key: string;
+  label: string;
+  cells: Record<TotalColumn, FigureCell>;
+}
+
+/**
+ * The rows of the Totals card: each vehicle, by the name its lines carry, then every position.
+ * None for a content generated before totals.
+ */
+export function totalsRows(
+  content: Pick<ReportPackageContent, 'totals' | 'names'> | null,
+): TotalsRow[] {
+  const totals = content?.totals;
+  if (totals === undefined) return [];
+  const cells = (of: Record<TotalColumn, ReportPackageTotal>): Record<TotalColumn, FigureCell> => ({
+    beginNav: totalCell(of.beginNav),
+    contributions: totalCell(of.contributions),
+    distributions: totalCell(of.distributions),
+    gainLoss: totalCell(of.gainLoss),
+    endNav: totalCell(of.endNav),
+  });
+  const lines = content?.names?.lines ?? {};
+  return [
+    ...totals.vehicles.map((v, i) => ({
+      key: v.vehicleRef,
+      label:
+        v.refs.map((ref) => lines[ref]?.vehicle).find((n) => n !== undefined) ??
+        `Vehicle ${String(i + 1)}`,
+      cells: cells(v.totals),
+    })),
+    { key: 'all', label: 'All positions', cells: cells(totals.overall) },
+  ];
+}
+
+/** What a line or the package has made since inception, as its cells show it. */
+export interface SinceInceptionCells {
+  invested: FigureCell;
+  distributions: FigureCell;
+  totalValue: FigureCell;
+  moic: FigureCell;
+  irr: FigureCell;
+}
+
+type SinceFigures = Omit<ReportPackageSinceInception['total'], 'missing'>;
+
+/**
+ * Since inception in words (docs/08 17.4, 17.5, docs/06): with no end NAV, total value, MOIC and
+ * IRR are not calculable this quarter; with nothing invested there is no multiple; a rate over a
+ * hold under a year, or one of several, is shown as not meaningful, never as a number.
+ */
+export function sinceInceptionCells(figures: SinceFigures): SinceInceptionCells {
+  const noEnd = figures.moicReason === 'no_end_nav' || figures.irrFlag === 'no_valuation';
+  const irr: FigureCell =
+    figures.irrFlag === 'short_period' || figures.irrFlag === 'multiple_irr'
+      ? { text: 'NM', why: NOT_MEANINGFUL }
+      : figures.grossIrr !== null
+        ? { text: formatPct(figures.grossIrr) }
+        : missing(noEnd ? NOT_CALCULABLE_THIS_QUARTER : NO_RATE);
+  return {
+    invested: money(figures.invested),
+    distributions: money(figures.distributions),
+    totalValue:
+      figures.totalValue === null
+        ? missing(NOT_CALCULABLE_THIS_QUARTER)
+        : money(figures.totalValue),
+    moic:
+      figures.grossMoic !== null
+        ? { text: formatMoic(figures.grossMoic) }
+        : missing(figures.moicReason === 'nothing_invested' ? NOTHING_INVESTED : NOT_CALCULABLE_THIS_QUARTER),
+    irr,
+  };
+}
+
+/** Each line's since-inception cells by position number; none for a content generated before them. */
+export function sinceInceptionByLine(
+  content: Pick<ReportPackageContent, 'sinceInception'> | null,
+): ReadonlyMap<string, SinceInceptionCells> {
+  return new Map(
+    (content?.sinceInception?.lines ?? []).map(({ ref, ...figures }) => [
+      ref,
+      sinceInceptionCells(figures),
+    ]),
+  );
 }
 
 /**

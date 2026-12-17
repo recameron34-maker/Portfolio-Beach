@@ -13,11 +13,11 @@ import type { LineRealization, QaLine } from '../qa.js';
 
 /**
  * A content of version 3: what version 5 stores, but no line carries its realization and it
- * records no files and no statistics (and, as every version before 6, no calculation version).
+ * records no files and no statistics (and, as every version before 6, no calculation version and no totals).
  */
 export type StoredContentV3 = Omit<
   PackageContent,
-  'contentVersion' | 'calcVersion' | 'lines' | 'files' | 'statistics'
+  'contentVersion' | 'calcVersion' | 'totals' | 'sinceInception' | 'lines' | 'files' | 'statistics'
 > & {
   contentVersion: 3;
   lines: QaLine[];
@@ -26,13 +26,16 @@ export type StoredContentV3 = Omit<
 /** A content of version 4: what version 5 stores, but with no statistics. */
 export type StoredContentV4 = Omit<
   PackageContent,
-  'contentVersion' | 'calcVersion' | 'statistics'
+  'contentVersion' | 'calcVersion' | 'totals' | 'sinceInception' | 'statistics'
 > & {
   contentVersion: 4;
 };
 
-/** A content of version 5: what version 6 stores, but with no calculation version (S15). */
-export type StoredContentV5 = Omit<PackageContent, 'contentVersion' | 'calcVersion'> & {
+/** A content of version 5: what version 6 stores, but with no calculation version (S15) and no totals (S17). */
+export type StoredContentV5 = Omit<
+  PackageContent,
+  'contentVersion' | 'calcVersion' | 'totals' | 'sinceInception'
+> & {
   contentVersion: 5;
 };
 

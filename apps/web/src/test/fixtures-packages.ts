@@ -11,7 +11,7 @@ import type {
   ReportPackageRow,
 } from '@pb/contracts';
 import { WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
-import { runReportQa } from '@pb/report-engine';
+import { packageFigures, runReportQa } from '@pb/report-engine';
 import { ID } from './fixtures.js';
 import { PERSON as VALUATION_PERSON } from './fixtures-valuations.js';
 
@@ -346,6 +346,52 @@ export const OVERRIDE_REASON = 'A signed sale agreement was announced after the 
  * INV-0002 an override, and INV-0003 had no outlook on record when it was generated. It records
  * the files the default client spec gives a gross package (S25).
  */
+/**
+ * A content of the version generation writes today (6): the realized content with the version of
+ * the calculations, no statistics, and its totals and since-inception figures as the engine works
+ * them out (docs/08 section 17). INV-0001 and INV-0002 sit in the first vehicle, INV-0003 in the
+ * second; INV-0002 has no end NAV when `withoutEndNav` is set, so its totals are missing.
+ */
+export function currentContentFixture(withoutEndNav = false): ReportPackageContent {
+  const realized = realizedContentFixture();
+  const lines = realized.lines.map((line) =>
+    withoutEndNav && line.ref === 'INV-0002' ? { ...line, endNav: null, gainLoss: null } : line,
+  );
+  const clientLines = realized.clientLines.filter(
+    (c) => !withoutEndNav || c.ref !== 'INV-0002',
+  );
+  const flows = (contributed: string, received = '0') => [
+    { date: '2022-03-31', kind: 'contribution' as const, amount: `-${contributed}` },
+    ...(received === '0' ? [] : [{ date: '2024-06-28', kind: 'distribution' as const, amount: received }]),
+  ];
+  const figures = packageFigures(lines, clientLines, {
+    clientRef: CLIENT_ID.alpha,
+    periodEnd: PKG_PERIOD,
+    positions: new Map([
+      ['INV-0001', { vehicleRef: 'VEH-I', flows: flows('10300000', '1500000') }],
+      ['INV-0002', { vehicleRef: 'VEH-I', flows: flows('4000000') }],
+      ['INV-0003', { vehicleRef: 'VEH-II', flows: flows('8000000') }],
+    ]),
+  });
+  const names = realized.names!;
+  return {
+    ...realized,
+    names: {
+      ...names,
+      lines: {
+        ...names.lines,
+        'INV-0003': { ...names.lines['INV-0003']!, vehicle: 'Beach Co-Invest Fund II' },
+      },
+    },
+    lines,
+    clientLines,
+    contentVersion: 6,
+    calcVersion: '0.1.0',
+    statistics: [],
+    ...figures,
+  };
+}
+
 export function realizedContentFixture(): ReportPackageContent {
   const content = packageContentFixture();
   const shown = new Map<string, ReportPackageLine['realization']>([

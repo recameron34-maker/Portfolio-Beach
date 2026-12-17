@@ -420,3 +420,9 @@
     transition: none;
   }
 }
+
+/* The row of every position in the Totals card reads as the sum it is. */
+.pb-table tr.pb-pkg-total-row th,
+.pb-table tr.pb-pkg-total-row td {
+  font-weight: 600;
+}

@@ -3,6 +3,8 @@ import { STALE_FOOTNOTE } from './qa.js';
 import type { LineRealization, QaLine, QaSnapshot } from './qa.js';
 import { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
 import type { SnapshotSource } from './snapshot.js';
+import { packageFigures } from './totals.js';
+import type { ContentSinceInception, ContentTotals } from './totals.js';
 import { isRealization } from './words.js';
 
 /*
@@ -19,7 +21,9 @@ import { isRealization } from './words.js';
 
 /**
  * The version this engine writes: 6, which records the version of the calculations that made its
- * figures (`calcVersion`, SEC-9.6, decision 0031 S15) beside everything version 5 records.
+ * figures (`calcVersion`, SEC-9.6, decision 0031 S15), the totals of its columns and each line's
+ * since-inception figures with their total (docs/08 section 17, S17) beside everything version 5
+ * records.
  * Version 5 records the approved statistics the package's files cite (S29) beside everything
  * version 4 records: each line's realization, the outlook on record
  * or the override in force at generation (decision 0031, D23), and the files the package becomes
@@ -152,6 +156,10 @@ export interface PackageContent extends QaSnapshot {
   contentVersion: typeof CONTENT_VERSION;
   /** The `CALC_VERSION` of `@pb/calc` that made the figures (SEC-9.6); from version 6. */
   calcVersion: string;
+  /** The column totals, overall and per vehicle, and the client's share (docs/08 17.1, 17.3); from version 6. */
+  totals: ContentTotals;
+  /** Each line's since-inception figures and their total (docs/08 17.4, 17.5); from version 6. */
+  sinceInception: ContentSinceInception;
   lines: readonly PackageLine[];
   names: {
     client: string;
@@ -198,7 +206,8 @@ export function buildPackageContent(
   source: SnapshotSource,
   settings: ContentSettings,
 ): PackageContent {
-  const snapshot = buildPackageSnapshot(snapshotRequestOf(source));
+  const request = snapshotRequestOf(source);
+  const snapshot = buildPackageSnapshot(request);
   const notes: PackageContent['notes'] = [];
   const refused: string[] = [];
   for (const code of PACKAGE_NOTE_CODES.filter((c) => CITED[c](snapshot))) {
@@ -241,12 +250,23 @@ export function buildPackageContent(
             Object.entries(snapshot.priorRelease.explanations).filter(([ref]) => held.has(ref)),
           ),
         };
+  // The totals and since-inception figures, by docs/08 section 17: each line's vehicle and every
+  // approved flow the preparer reads of its position, as the snapshot was built from them.
+  const figures = packageFigures(snapshot.lines, snapshot.clientLines, {
+    clientRef: source.clientRef,
+    periodEnd: snapshot.periodEnd,
+    positions: new Map(
+      request.positions.map((p) => [p.ref, { vehicleRef: p.vehicleRef, flows: p.flows }]),
+    ),
+  });
   return {
     ...snapshot,
     priorRelease,
     lines: snapshot.lines.map((line) => ({ ...line, realization: realizationOf(line.ref) })),
     contentVersion: CONTENT_VERSION,
     calcVersion: CALC_VERSION,
+    totals: figures.totals,
+    sinceInception: figures.sinceInception,
     names: { client: source.clientName, lines },
     notes,
     files,

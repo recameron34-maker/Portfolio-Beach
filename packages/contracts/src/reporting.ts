@@ -69,6 +69,66 @@ export type ReportPackageLine = z.infer<typeof reportPackageLine>;
 /** A template a content names, by its code and version (config/report_templates.json). */
 const reportContentFile = z.object({ code: z.string(), version: z.number().int() });
 
+/**
+ * A total of a package (docs/08 section 17): a figure, or none and the position numbers of the
+ * lines that lack it, in number order (rule 10: never a total over the lines that have it).
+ */
+export const reportPackageTotal = z
+  .object({ value: s.decimalString.nullable(), missing: z.array(z.string()) })
+  .strict();
+export type ReportPackageTotal = z.infer<typeof reportPackageTotal>;
+
+/** The five money columns of a package's line, each totalled (docs/08 17.1). */
+export const reportPackageColumnTotals = z
+  .object({
+    beginNav: reportPackageTotal,
+    contributions: reportPackageTotal,
+    distributions: reportPackageTotal,
+    gainLoss: reportPackageTotal,
+    endNav: reportPackageTotal,
+  })
+  .strict();
+export type ReportPackageColumnTotals = z.infer<typeof reportPackageColumnTotals>;
+
+/** From content version 6 (S17): the column totals, overall and per vehicle, and the client's share (17.1, 17.3). */
+export const reportPackageTotals = z
+  .object({
+    overall: reportPackageColumnTotals,
+    /** One entry per vehicle of the lines, by its reference, with the lines it holds. */
+    vehicles: z.array(
+      z
+        .object({
+          vehicleRef: z.string(),
+          refs: z.array(z.string()),
+          totals: reportPackageColumnTotals,
+        })
+        .strict(),
+    ),
+    clientShare: reportPackageTotal.extend({ clientRef: z.string() }).strict(),
+  })
+  .strict();
+export type ReportPackageTotals = z.infer<typeof reportPackageTotals>;
+
+/** What a line or a package has made since the first dollar went in (docs/08 17.4, 17.5). */
+const sinceInceptionFigures = {
+  invested: s.decimalString,
+  distributions: s.decimalString,
+  totalValue: s.decimalString.nullable(),
+  grossMoic: s.decimalString.nullable(),
+  moicReason: z.enum(['no_end_nav', 'nothing_invested']).nullable(),
+  grossIrr: s.decimalString.nullable(),
+  irrFlag: s.irrFlag,
+};
+
+/** From content version 6 (S17): each line's since-inception figures, in the lines' order, and their total. */
+export const reportPackageSinceInception = z
+  .object({
+    lines: z.array(z.object({ ref: z.string(), ...sinceInceptionFigures }).strict()),
+    total: z.object({ ...sinceInceptionFigures, missing: z.array(z.string()) }).strict(),
+  })
+  .strict();
+export type ReportPackageSinceInception = z.infer<typeof reportPackageSinceInception>;
+
 const reportPackageContentFields = z.object({
   periodEnd: s.isoDate,
   asOf: s.isoDate,
@@ -98,8 +158,8 @@ const reportPackageContentFields = z.object({
    * the notes the package cites. Version 3 (Group E) adds to each note the version of the
    * disclosure library it was cited at, version 4 (S24, S25) to each line its realization and
    * to the content the files the package becomes, and version 5 (Group E, S29) the approved
-   * statistics the package cites, and version 6 (Group C, S15) the version of the calculations
-   * that made its figures. Content stored before version 2 has none of these and is version 1
+   * statistics the package cites, and version 6 (Group C, S15 and S17) the version of the
+   * calculations that made its figures, its totals and its since-inception figures. Content stored before version 2 has none of these and is version 1
    * (contentVersionOf); each is read as it is, never rewritten.
    */
   contentVersion: z
@@ -110,6 +170,10 @@ const reportPackageContentFields = z.object({
    * library that made the figures (SEC-9.6). Absent before version 6.
    */
   calcVersion: z.string().min(1).max(32).optional(),
+  /** From version 6 (S17): the totals of the columns, overall, per vehicle and of the client's share. */
+  totals: reportPackageTotals.optional(),
+  /** From version 6 (S17): each line's since-inception figures and their total. */
+  sinceInception: reportPackageSinceInception.optional(),
   names: z
     .object({
       client: z.string(),
@@ -210,6 +274,16 @@ export const reportPackageContent = reportPackageContentFields.superRefine((cont
           ? 'Content of version 6 records the version of the calculations that made its figures'
           : 'Only content of version 6 or later records a calculation version',
     });
+  for (const field of ['totals', 'sinceInception'] as const)
+    if ((content[field] !== undefined) !== version >= 6)
+      ctx.addIssue({
+        code: 'custom',
+        path: [field],
+        message:
+          version >= 6
+            ? 'Content of version 6 records its totals and since-inception figures'
+            : 'Only content of version 6 or later records totals and since-inception figures',
+      });
   if ((content.statistics !== undefined) !== version >= 5)
     ctx.addIssue({
       code: 'custom',

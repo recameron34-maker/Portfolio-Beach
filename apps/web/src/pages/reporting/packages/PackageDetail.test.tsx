@@ -9,6 +9,7 @@ import { investmentPageFixture } from '../../../test/fixtures.js';
 import { MISSING } from '../../../lib/format.js';
 import {
   CLIENT_ID,
+  currentContentFixture,
   generatedDetailFixture,
   OVERRIDE_REASON,
   overriddenDetailFixture,
@@ -87,6 +88,7 @@ async function showPassed(count: number): Promise<void> {
 const GENERATED_CARDS = [
   'package-checks',
   'package-positions',
+  'package-totals',
   'package-overrides',
   'package-footnotes',
   'package-client-share',
@@ -161,7 +163,7 @@ describe('a reporting package page', () => {
   it('names in its release gate the version of the calculations that made the figures, and the placeholder for a content that never recorded one (S15)', async () => {
     const recorded = generatedDetailFixture(
       {},
-      { ...realizedContentFixture(), contentVersion: 6, calcVersion: '0.1.0', statistics: [] },
+      currentContentFixture(),
     );
     open(recorded);
     const who = await screen.findByRole('table', { name: 'Who moved the package' });
@@ -531,6 +533,62 @@ describe('the cards of a reporting package', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it('shows the totals generation recorded, per vehicle and over every position, and what the positions made since inception (S17)', async () => {
+    open(generatedDetailFixture({}, currentContentFixture()));
+    await screen.findByTestId('package-totals');
+    // Worked example 1 of docs/08 section 17, by vehicle: 16,100,000 + 300,000 - 125,000.50 +
+    // 250,950.25 = 16,525,949.75, and the position entered in the quarter starts from zero.
+    expect(cellsOf('Totals')).toEqual([
+      ['Beach Co-Invest Fund I', '$16.1M', '$0.3M', '$0.1M', '$0.3M', '$16.5M'],
+      ['Beach Co-Invest Fund II', '$0.0M', '$8.0M', '$0.0M', '$0.3M', '$8.3M'],
+      ['All positions', '$16.1M', '$8.3M', '$0.1M', '$0.6M', '$24.8M'],
+    ]);
+    // 2,490,190.05 + 814,999.90 + 1,662,000.00 = 4,967,189.95.
+    expect(screen.getByTestId('package-totals-client-share')).toHaveTextContent(
+      'Client share of NAV, all positions: $5.0M',
+    );
+    // Invested 22,300,000; distributed 1,500,000; total value 1,500,000 + 24,835,949.75.
+    const [all] = cellsOf('Since inception');
+    expect(all!.slice(0, 5)).toEqual(['All positions', '$22.3M', '$1.5M', '$26.3M', '1.18x']);
+    expect(all![5]).toMatch(/^\d+\.\d%$/);
+    // Each position's own, beside its quarter: worked example 4 is INV-0001's multiple.
+    const first = cellsOf('Positions')[0]!;
+    expect(first.slice(7, 11)).toEqual(['$10.3M', '$1.5M', '$14.0M', '1.35x']);
+    expect(document.body.textContent).not.toMatch(IDENTIFIER);
+  });
+
+  it('a missing end NAV makes the total missing on the page, as the placeholder, and says why', async () => {
+    open(generatedDetailFixture({}, currentContentFixture(true)));
+    await screen.findByTestId('package-totals');
+    const [fundOne, , all] = cellsOf('Totals');
+    expect(fundOne![5]).toContain(MISSING);
+    expect(fundOne![5]).toContain('Not calculable: no figure for INV-0002');
+    expect(all![4]).toContain(MISSING);
+    expect(all![5]).toContain(MISSING);
+    // The quarter's other columns stand.
+    expect(all!.slice(1, 4)).toEqual(['$16.1M', '$8.3M', '$0.1M']);
+    expect(screen.getByTestId('package-totals-client-share')).toHaveTextContent(MISSING);
+    const [since] = cellsOf('Since inception');
+    expect(since![3]).toContain(MISSING);
+    expect(since![3]).toContain('Not calculable this quarter');
+    const second = cellsOf('Positions')[1]!;
+    expect(second[9]).toContain(MISSING);
+    expect(second[10]).toContain(MISSING);
+    expect(screen.getByTestId('package-positions-notes')).toHaveTextContent(
+      'Not calculable this quarter: no end NAV',
+    );
+  });
+
+  it('says a package generated before totals has none, and shows no since-inception columns', async () => {
+    open(generatedDetailFixture());
+    expect(await screen.findByTestId('package-totals')).toHaveTextContent('No totals recorded');
+    expect(screen.queryByRole('table', { name: 'Totals' })).not.toBeInTheDocument();
+    const header = within(screen.getByRole('table', { name: 'Positions' })).getAllByRole(
+      'columnheader',
+    );
+    expect(header.map((h) => h.textContent)).not.toContain('Total value');
   });
 
   it('reads every card of a draft as not generated yet, with no figure and no table', async () => {

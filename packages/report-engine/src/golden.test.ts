@@ -12,7 +12,7 @@ import type { SnapshotRequest } from './snapshot.js';
  * rolled forward one quarter and two, a position entered in the quarter, one with no begin mark,
  * one with no mark at all, one exited in the quarter and two the quarter does not hold), its
  * movers, footnotes and the client lines of two clients; and a passing and a failing case of
- * each of the eleven rules. The file lives with the calculation fixtures, because the Python
+ * each of the twelve rules. The file lives with the calculation fixtures, because the Python
  * cross-check (`apps/worker-py/src/calc_check/package.py`) runs it too and agrees to ten places;
  * it is run here because the engine depends on `@pb/calc`, never the other way round.
  */
@@ -76,7 +76,7 @@ describe('the report engine against its golden file (fixture 51)', () => {
     });
     for (const [rule, seen] of outcomes)
       expect([rule, [...seen].sort()]).toEqual([rule, [false, true]]);
-    expect(outcomes.size).toBe(11);
+    expect(outcomes.size).toBe(12);
   });
 
   for (const [i, c] of FIXTURE.input.rules.entries()) {

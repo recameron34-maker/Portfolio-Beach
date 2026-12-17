@@ -221,6 +221,8 @@ describe('buildPackageContent', () => {
       files: _files,
       statistics: _statistics,
       calcVersion: _calcVersion,
+      totals: _totals,
+      sinceInception: _sinceInception,
       lines,
       ...snapshot
     } = buildPackageContent(from, SETTINGS);
