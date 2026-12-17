@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { absentDocumentStore, unguarded } from '@pb/adapters';
-import type { DocumentStore } from '@pb/adapters';
+import { AdapterError, absentDocumentStore, unguarded } from '@pb/adapters';
+import type { DocumentStore, Principal } from '@pb/adapters';
 import { latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
   CONNECTION_ROUTES,
@@ -10,6 +10,9 @@ import {
   problemDetails,
 } from '@pb/contracts';
 import type { ConnectionRoute } from '@pb/contracts';
+import { SYSTEM_USER_ID } from '@pb/db';
+import { CapitalService } from '../capital/capital.service.js';
+import { adapterProblem } from '../common/problem.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -122,6 +125,62 @@ describe('the guard on the document store (decision 0028, D6)', () => {
       read.mockRestore();
     }
     for (const route of CONNECTION_ROUTES) await call(route).expect(200);
+  });
+
+  it("refuses the capital notice's extract while the switch is off, in words, and leaves the notice as it was", async () => {
+    // The one other call through the store: a notice's extract reads its source document. Only
+    // the system actor may extract (a person is refused 403 before the store is asked), so the
+    // command is not a route of the table: it is driven here as a worker would call it.
+    const sample = h.dataset.capitalNotices[0]!;
+    const [row] = await h.runtime.db.query<{ id: string }>(
+      `insert into mon.capital_notice
+         (notice_type, vehicle_id, investment_id, commitment_id, issue_date, due_date, amount, state, source_document_id)
+       values ('notice_type.capital_call', $1, $2, $3, $4, $5, '1000.00', 'Received'::mon.capital_notice_state, $6)
+       returning id`,
+      [
+        sample.vehicleId,
+        sample.investmentId,
+        sample.commitmentId,
+        sample.issueDate,
+        sample.dueDate,
+        documentId,
+      ],
+    );
+    const noticeId = row!.id;
+    const system: Principal = {
+      userId: SYSTEM_USER_ID,
+      externalId: 'system',
+      displayName: 'System',
+      roles: ['service'],
+      clientIds: [],
+    };
+    const read = vi.spyOn(raw(), 'read');
+    await setSwitch(false);
+    let refused: unknown;
+    try {
+      refused = await h.app
+        .get(CapitalService)
+        .command(system, 'req-guard-extract', noticeId, { command: 'extract' })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      await setSwitch(true);
+      read.mockRestore();
+    }
+    expect(refused).toBeInstanceOf(AdapterError);
+    expect((refused as AdapterError).code).toBe('kill_switch');
+    // The worker's error becomes the same problem in words as the routes' (problem.ts).
+    const problem = adapterProblem(refused as AdapterError);
+    expect(problem?.getStatus()).toBe(409);
+    expect(problem?.message).toBe(SWITCHED_OFF);
+    const [after] = await h.runtime.db.query<{ state: string }>(
+      'select state from mon.capital_notice where id = $1',
+      [noticeId],
+    );
+    expect(after!.state).toBe('Received');
   });
 
   it('answers 409 not-connected on every route of the table while nothing is connected', async () => {
