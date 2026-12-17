@@ -124,7 +124,7 @@ describe('a report cites the disclosure library on its day', () => {
     );
 
     const now = await generated(prior, 'gross');
-    expect(now.content?.contentVersion).toBe(5);
+    expect(now.content?.contentVersion).toBe(6);
     expect(noteOf(now, 'basis_gross')).toEqual({
       code: 'basis_gross',
       version: second.version,

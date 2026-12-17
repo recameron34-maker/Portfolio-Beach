@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import { CALC_VERSION } from '@pb/calc';
 import { readLayout, readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
@@ -217,7 +218,17 @@ describe('the file of a package', () => {
     }
     expect(sha256(file(versionTwo(FIXED_CONTENT)).bytes)).toBe(snapshot('sha256').trim());
     // A version this engine never wrote is not read.
-    expect(refusal({ ...FIXED_CONTENT, contentVersion: 6 })).toBe('content_before_files');
+    expect(refusal({ ...FIXED_CONTENT, contentVersion: 7 })).toBe('content_before_files');
+  });
+
+  it('a content of version 6 is the same files as version 5: no file prints the calculation version (S15)', () => {
+    const all = packageFilesRenderer({ maxBytes: MAX_BYTES, missing: MISSING, brand: BRAND });
+    const six = { ...CITED_CONTENT, contentVersion: 6 as const, calcVersion: CALC_VERSION };
+    const bytesOf = (made: ReturnType<typeof all>): string[] =>
+      'refused' in made ? [made.refused] : made.map((f) => sha256(f.bytes));
+    expect(bytesOf(all(six, TEMPLATES, FIXED_LOCK))).toEqual(
+      bytesOf(all(CITED_CONTENT, TEMPLATES, FIXED_LOCK)),
+    );
   });
 
   it('a content of version 5 is the same workbook and deck as version 4, and each vehicle has the document that cites the statistic', () => {

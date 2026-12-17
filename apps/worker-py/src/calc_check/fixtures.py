@@ -21,6 +21,7 @@ from calc_check import (
     multiples,
     operating,
     pacing,
+    package,
     periods,
     pme,
     rollforward,
@@ -658,6 +659,45 @@ def _securities(
     return run
 
 
+def _agrees(mine: Any, want: Any, tol: str, label: str) -> None:
+    """Figures to the tolerance (ten places), everything else to the letter."""
+    if isinstance(want, dict):
+        if not isinstance(mine, dict) or set(mine) != set(want):
+            raise MismatchError(f"{label}: keys {sorted(mine)} vs {sorted(want)}")
+        for key in want:
+            _agrees(mine[key], want[key], tol, f"{label}.{key}")
+    elif isinstance(want, list):
+        if not isinstance(mine, list) or len(mine) != len(want):
+            raise MismatchError(f"{label}: {mine} vs {want}")
+        for i, (m, w) in enumerate(zip(mine, want, strict=True)):
+            _agrees(m, w, tol, f"{label}[{i}]")
+    elif (
+        isinstance(want, str)
+        and isinstance(mine, str)
+        and package.DECIMAL.match(want)
+        and package.DECIMAL.match(mine)
+    ):
+        close(Decimal(mine), want, tol, label)
+    elif mine != want:
+        raise MismatchError(f"{label}: expected {want!r}, got {mine!r}")
+
+
+def _report_package_engine(inp: dict[str, Any], exp: dict[str, Any], tol: str) -> None:
+    """Fixture 51: the report engine's lines and the release gate's rules (docs/08 section 7)."""
+    _agrees(package.snapshot(inp["snapshot"]), exp["snapshot"], tol, "snapshot")
+    assert len(inp["rules"]) == len(exp["rules"])
+    for case, want in zip(inp["rules"], exp["rules"], strict=True):
+        snap = {**inp["base"], **case["snapshot"]}
+        found = [
+            {k: v for k, v in finding.items() if k != "rule"}
+            for finding in package.run_rules(snap, inp["settings"], case.get("overrides"))
+            if finding["rule"] == case["rule"]
+        ]
+        expected = [{k: v for k, v in w.items() if k != "rule"} for w in want]
+        assert all(w["rule"] == case["rule"] for w in want), case["name"]
+        _agrees(found, expected, tol, case["name"])
+
+
 HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "xirr": _xirr,
     "xirr_and_unfunded": _xirr_and_unfunded,
@@ -696,4 +736,5 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "pik_roll": _pik,
     "credit_ratios": _credit_ratios,
     "takahashi_alexander": _ta,
+    "report_package_engine": _report_package_engine,
 }

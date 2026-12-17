@@ -98,10 +98,18 @@ const reportPackageContentFields = z.object({
    * the notes the package cites. Version 3 (Group E) adds to each note the version of the
    * disclosure library it was cited at, version 4 (S24, S25) to each line its realization and
    * to the content the files the package becomes, and version 5 (Group E, S29) the approved
-   * statistics the package cites. Content stored before version 2 has none of these and is
-   * version 1 (contentVersionOf); each is read as it is, never rewritten.
+   * statistics the package cites, and version 6 (Group C, S15) the version of the calculations
+   * that made its figures. Content stored before version 2 has none of these and is version 1
+   * (contentVersionOf); each is read as it is, never rewritten.
    */
-  contentVersion: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).optional(),
+  contentVersion: z
+    .union([z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)])
+    .optional(),
+  /**
+   * From version 6 (decision 0031, As built: Group C): the `CALC_VERSION` of the calculation
+   * library that made the figures (SEC-9.6). Absent before version 6.
+   */
+  calcVersion: z.string().min(1).max(32).optional(),
   names: z
     .object({
       client: z.string(),
@@ -159,8 +167,9 @@ const reportPackageContentFields = z.object({
 /**
  * The snapshot a package shows (QaSnapshot of @pb/report-engine), stored on the package. A note
  * names the version of the library it was cited at from content version 3 on, a line its
- * realization and the content its files from version 4 on, and the content the statistics it
- * cites from version 5 on; content of an earlier version carries none of them.
+ * realization and the content its files from version 4 on, the content the statistics it cites
+ * from version 5 on, and the calculation version from version 6 on; content of an earlier
+ * version carries none of them.
  */
 export const reportPackageContent = reportPackageContentFields.superRefine((content, ctx) => {
   const version = content.contentVersion ?? 1;
@@ -192,13 +201,22 @@ export const reportPackageContent = reportPackageContentFields.superRefine((cont
         ? 'Content of version 4 or later records the files the package becomes, or none'
         : 'Only content of version 4 or later records the files the package becomes',
     });
+  if ((content.calcVersion !== undefined) !== version >= 6)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['calcVersion'],
+      message:
+        version >= 6
+          ? 'Content of version 6 records the version of the calculations that made its figures'
+          : 'Only content of version 6 or later records a calculation version',
+    });
   if ((content.statistics !== undefined) !== version >= 5)
     ctx.addIssue({
       code: 'custom',
       path: ['statistics'],
       message:
         version >= 5
-          ? 'Content of version 5 records the statistics it cites, if only as an empty list'
+          ? 'Content of version 5 or later records the statistics it cites, if only as an empty list'
           : 'Only content of version 5 or later records statistics',
     });
 });
@@ -207,7 +225,7 @@ export type ReportPackageContent = z.infer<typeof reportPackageContent>;
 /** The version of a stored content: 1 when it names none (content from before names and notes). */
 export function contentVersionOf(
   content: Pick<ReportPackageContent, 'contentVersion'>,
-): 1 | 2 | 3 | 4 | 5 {
+): 1 | 2 | 3 | 4 | 5 | 6 {
   return content.contentVersion ?? 1;
 }
 

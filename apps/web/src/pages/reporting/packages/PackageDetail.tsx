@@ -200,7 +200,8 @@ function PlannedFiles({ detail }: { detail: ReportPackageDetail }): ReactNode {
 /**
  * The release gate (docs/18 section 5): where the package stands among the six steps, what happens
  * next and who does it, the files an approval will make of it while it waits for one, who prepared,
- * approved and released it, every send back with its reason, and once it is approved the hash its
+ * approved and released it, the version of the calculations that made its figures, every send
+ * back with its reason, and once it is approved the hash its
  * content was locked with (SEC-9.3), with the seal engraved from that hash before it (decision
  * 0031, D14: the seal's seventh placement). The seal lands still: no command of this page is the
  * reader's own lock of a figure. The commands that move the package sit in the header. A released
@@ -236,6 +237,11 @@ function ReleaseGateCard({
         rows={[
           { label: 'Prepared by', value: detail.preparedBy.name },
           { label: 'Checks', value: checksSummary(detail.qa) },
+          // The calculations that made the figures (SEC-9.6): a content from before version 6
+          // recorded none, so the placeholder stands there, never a guess.
+          ...(detail.content === null
+            ? []
+            : [{ label: 'Calculation version', value: detail.content.calcVersion ?? MISSING }]),
           {
             label: 'Approved by',
             value: byAt(detail.reviewer, detail.approvedAt, 'Not approved yet'),

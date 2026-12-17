@@ -152,15 +152,18 @@ export function renderSettingsOf(definitions: unknown, brand: unknown): PackageR
 }
 
 /**
- * The versions a file is made from: this engine's, version 4, which records no statistics,
+ * The versions a file is made from: this engine's, version 5, which records no calculation
+ * version, version 4, which records no statistics,
  * version 3, whose lines carry no realization, and version 2, whose notes carry no version of
  * the library either. A file reads a note by its code and its sentence alone, a template that
  * prints the realization or cites a statistic is made only of a content that holds it
  * (`templateContentVersion`), and only a content of version 4 or later records its files, so a
  * content of version 2 or 3 gives the files and bytes it gave before version 4 (S24 and S25,
- * decision 6), and one of version 4 those it gave before version 5 (S29).
+ * decision 6), and one of version 4 those it gave before version 5 (S29). Version 6 records the
+ * calculation version beside what version 5 records, and no file prints it, so a content of
+ * version 5 or 6 gives the same files (S15).
  */
-const RENDERED_VERSIONS: readonly number[] = [2, 3, 4, CONTENT_VERSION];
+const RENDERED_VERSIONS: readonly number[] = [2, 3, 4, 5, CONTENT_VERSION];
 
 /** Content a file can be made from, or null for content stored before names and notes. */
 function fileContentOf(content: StoredContent): FileContent | null {

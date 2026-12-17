@@ -6,6 +6,7 @@ import type { ReportPackageDetail, ReportPackageLine } from '@pb/contracts';
 import type { MockRoutes } from '../../../test/api-mock.js';
 import { failing, mockApi, ok, okBytes } from '../../../test/api-mock.js';
 import { investmentPageFixture } from '../../../test/fixtures.js';
+import { MISSING } from '../../../lib/format.js';
 import {
   CLIENT_ID,
   generatedDetailFixture,
@@ -17,6 +18,7 @@ import {
   PKG_ID,
   PKG_PERIOD,
   PKG_PERSON,
+  realizedContentFixture,
   realizedDetailFixture,
 } from '../../../test/fixtures-packages.js';
 import { activePositions, rolePrincipal } from '../../../test/fixtures-valuations.js';
@@ -154,6 +156,32 @@ describe('a reporting package page', () => {
     );
     expect(within(who).queryByText('Reason for this version')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(IDENTIFIER);
+  });
+
+  it('names in its release gate the version of the calculations that made the figures, and the placeholder for a content that never recorded one (S15)', async () => {
+    const recorded = generatedDetailFixture(
+      {},
+      { ...realizedContentFixture(), contentVersion: 6, calcVersion: '0.1.0', statistics: [] },
+    );
+    open(recorded);
+    const who = await screen.findByRole('table', { name: 'Who moved the package' });
+    expect(within(who).getByRole('row', { name: /Calculation version/ })).toHaveTextContent(
+      'Calculation version0.1.0',
+    );
+    cleanup();
+
+    // A content of an earlier version recorded none: the placeholder, never a guess.
+    open(generatedDetailFixture());
+    const older = await screen.findByRole('table', { name: 'Who moved the package' });
+    expect(within(older).getByRole('row', { name: /Calculation version/ })).toHaveTextContent(
+      `Calculation version${MISSING}`,
+    );
+    cleanup();
+
+    // A draft has no content, so no figures and no version to name.
+    open(packageDetailFixture());
+    const draft = await screen.findByRole('table', { name: 'Who moved the package' });
+    expect(within(draft).queryByText('Calculation version')).not.toBeInTheDocument();
   });
 
   it('says of a net package that its figures are gross until net is worked out', async () => {

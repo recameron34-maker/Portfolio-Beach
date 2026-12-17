@@ -378,7 +378,7 @@ describe('the content of a package: read by version', () => {
     const content = reportPackageContent.parse(named);
     expect(content).toEqual(named);
     expect(contentVersionOf(content)).toBe(2);
-    expect(reportPackageContent.safeParse({ ...named, contentVersion: 6 }).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 7 }).success).toBe(false);
     expect(reportPackageContent.safeParse({ ...named, contentVersion: 1 }).success).toBe(false);
     const { sponsor: _sponsor, ...unnamed } = named.names.lines['INV-0007'];
     expect(
@@ -538,6 +538,30 @@ describe('the content of a package: read by version', () => {
     expect(text({ ...recorded, statistics: [{ ...statistic, value: '13' }] })).not.toBe(
       text(recorded),
     );
+  });
+
+  it('content of version 6 records the calculation version, and no earlier version does (S15)', () => {
+    const statistics: unknown[] = [];
+    const notes = [{ code: 'classification', version: 1, text: 'Highly Confidential.' }];
+    const five = {
+      ...named,
+      contentVersion: 5,
+      notes,
+      lines: named.lines.map((line) => ({ ...line, realization: null })),
+      files: [],
+      statistics,
+    };
+    const six = { ...five, contentVersion: 6, calcVersion: '0.1.0' };
+    const content = reportPackageContent.parse(six);
+    expect(content).toEqual(six);
+    expect(contentVersionOf(content)).toBe(6);
+    // Version 6 must say which calculations made its figures, and no earlier version may.
+    expect(reportPackageContent.safeParse({ ...five, contentVersion: 6 }).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...five, calcVersion: '0.1.0' }).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...six, calcVersion: '' }).success).toBe(false);
+    // The version is part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    expect(text({ ...six, calcVersion: '0.2.0' })).not.toBe(text(six));
   });
 
   it('the canonical text, which the content hash is taken over, changes when a name or the sentence of a note changes', () => {

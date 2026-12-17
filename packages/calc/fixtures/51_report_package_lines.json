@@ -1,0 +1,1064 @@
+{
+  "id": "51_report_package_lines",
+  "function": "report_package_engine",
+  "note": "The report package's lines and its eleven checks, by hand (docs/08 item 51; decision 0031, S15). The snapshot case is ten synthetic positions in two vehicles at the quarter ended 2026-06-30, made on 2026-07-15, with two clients' shares: each line's opening value, calls, distributions, gain or loss, closing value and fees, the three largest movers and the footnotes are compared as they travel, to the letter. Each rule case changes one thing in a one-line package and names the findings the check must raise (or none); every one of the eleven checks has a case that passes and a case that fails. The report engine's golden test runs the cases in TypeScript, and the Python twin (calc_check.package) runs them again on its own.",
+  "input": {
+    "settings": {
+      "toleranceUsd": "1",
+      "moversCount": 3
+    },
+    "snapshot": {
+      "periodEnd": "2026-06-30",
+      "asOf": "2026-07-15",
+      "label": "preliminary",
+      "basis": "gross",
+      "positions": [
+        {
+          "ref": "L-01",
+          "vehicleRef": "V-1",
+          "entryDate": "2024-01-15",
+          "exitDate": null,
+          "marks": [
+            {
+              "periodEnd": "2026-03-31",
+              "nav": "10000000.00"
+            },
+            {
+              "periodEnd": "2026-06-30",
+              "nav": "10450950.25"
+            }
+          ],
+          "flows": [
+            {
+              "date": "2024-01-15",
+              "kind": "contribution",
+              "amount": "-9500000.00"
+            },
+            {
+              "date": "2026-05-10",
+              "kind": "contribution",
+              "amount": "-200000.00"
+            },
+            {
+              "date": "2026-06-15",
+              "kind": "distribution",
+              "amount": "50000.00"
+            }
+          ]
+        },
+        {
+          "ref": "L-02",
+          "vehicleRef": "V-1",
+          "entryDate": "2023-09-01",
+          "exitDate": null,
+          "marks": [
+            {
+              "periodEnd": "2026-03-28",
+              "nav": "5000000.00"
+            },
+            {
+              "periodEnd": "2026-06-27",
+              "nav": "5180000.50"
+            }
+          ],
+          "flows": [
+            {
+              "date": "2026-03-27",
+              "kind": "contribution",
+              "amount": "-40000.00"
+            },
+            {
+              "date": "2026-03-30",
+              "kind": "contribution",
+              "amount": "-100000.00"
+            },
+            {
+              "date": "2026-06-29",
+              "kind": "distribution",
+              "amount": "25000.00"
+            }
+          ]
+        },
+        {
+          "ref": "L-03",
+          "vehicleRef": "V-1",
+          "entryDate": "2022-04-01",
+          "exitDate": null,
+          "marks": [
+            {
+              "periodEnd": "2025-12-31",
+              "nav": "2900000.00"
+            },
+            {
+              "periodEnd": "2026-03-31",
+              "nav": "3000000.00"
+            }
+          ],
+          "flows": [
+            {
+              "date": "2026-04-20",
+              "kind": "contribution",
+              "amount": "-400000.00"
+            },
+            {
+              "date": "2026-06-10",
+              "kind": "distribution",
+              "amount": "150000.00"
+            }
+          ]
+        },
+        {
+          "ref": "L-04",
+          "vehicleRef": "V-2",
+          "entryDate": "2026-05-01",
+          "exitDate": null,
+          "marks": [
+            {
+              "periodEnd": "2026-06-30",
+              "nav": "8310000.00"
+            }
+          ],
+          "flows": [
+            {
+              "date": "2026-05-01",
+              "kind": "contribution",
+              "amount": "-8000000.00"
+            }
+          ]
+        },
+        {
+          "ref": "L-05",
+          "vehicleRef": "V-2",
+          "entryDate": "2025-06-01",
+          "exitDate": null,
+          "marks": [
+            {
+              "periodEnd": "2026-06-30",
+              "nav": "2200000.00"
+            }
+          ],
+          "flows": [
+            {
+              "date": "2025-06-01",
+              "kind": "contribution",
+              "amount": "-2000000.00"
+            }
+          ]
+        },
+        {
+          "ref": "L-06",
+          "vehicleRef": "V-2",
+          "entryDate": "2025-11-15",
+          "exitDate": null,
+          "marks": [],
+          "flows": [
+            {
+              "date": "2025-11-15",
+              "kind": "contribution",
+              "amount": "-1500000.00"
+            }
+          ]
+        },
+        {
+          "ref": "L-07",
+          "vehicleRef": "V-2",
+          "entryDate": "2023-02-01",
+          "exitDate": "2026-05-20",
+          "marks": [
+            {
+              "periodEnd": "2026-03-31",
+              "nav": "1000000.00"
+            }
+          ],
+          "flows": [
+            {
+              "date": "2026-05-20",
+              "kind": "distribution",
+              "amount": "1250000.00"
+            }
+          ]
+        },
+        {
+          "ref": "L-08",
+          "vehicleRef": "V-1",
+          "entryDate": "2022-01-10",
+          "exitDate": "2026-02-10",
+          "marks": [
+            {
+              "periodEnd": "2025-12-31",
+              "nav": "700000.00"
+            }
+          ],
+          "flows": [
+            {
+              "date": "2026-02-10",
+              "kind": "distribution",
+              "amount": "720000.00"
+            }
+          ]
+        },
+        {
+          "ref": "L-09",
+          "vehicleRef": "V-1",
+          "entryDate": "2026-07-05",
+          "exitDate": null,
+          "marks": [],
+          "flows": [
+            {
+              "date": "2026-07-05",
+              "kind": "contribution",
+              "amount": "-3000000.00"
+            }
+          ]
+        },
+        {
+          "ref": "L-10",
+          "vehicleRef": "V-2",
+          "entryDate": "2024-06-01",
+          "exitDate": null,
+          "marks": [
+            {
+              "periodEnd": "2025-12-31",
+              "nav": "4000000.00"
+            }
+          ],
+          "flows": []
+        }
+      ],
+      "shares": [
+        {
+          "clientRef": "C-1",
+          "vehicleRef": "V-1",
+          "ownershipPct": "0.2"
+        },
+        {
+          "clientRef": "C-1",
+          "vehicleRef": "V-2",
+          "ownershipPct": "0.1234567"
+        },
+        {
+          "clientRef": "C-2",
+          "vehicleRef": "V-1",
+          "ownershipPct": "0.3333333"
+        }
+      ],
+      "priorRelease": null,
+      "commentary": [],
+      "moversCount": 3,
+      "toleranceDays": 7
+    },
+    "base": {
+      "periodEnd": "2026-06-30",
+      "asOf": "2026-07-15",
+      "status": "preliminary",
+      "basis": "gross",
+      "lines": [
+        {
+          "ref": "X-1",
+          "enteredInPeriod": false,
+          "beginNav": "10000000",
+          "contributions": "200000",
+          "distributions": "50000",
+          "gainLoss": "300950.25",
+          "endNav": "10450950.25",
+          "endNavPeriodEnd": "2026-06-30",
+          "endNavMarkDate": "2026-06-30",
+          "recordedQuarterStartNav": "10000000",
+          "latestFigureDate": "2026-06-30"
+        }
+      ],
+      "movers": ["X-1"],
+      "commentary": [],
+      "footnotes": [],
+      "clientLines": [],
+      "priorRelease": null
+    },
+    "rules": [
+      {
+        "name": "an end NAV to report",
+        "rule": "QA-RDY-01",
+        "snapshot": {}
+      },
+      {
+        "name": "no end NAV",
+        "rule": "QA-RDY-01",
+        "snapshot": {
+          "lines": [
+            {
+              "ref": "X-1",
+              "enteredInPeriod": false,
+              "beginNav": "10000000",
+              "contributions": "200000",
+              "distributions": "50000",
+              "gainLoss": null,
+              "endNav": null,
+              "endNavPeriodEnd": "2026-06-30",
+              "endNavMarkDate": "2026-06-30",
+              "recordedQuarterStartNav": "10000000",
+              "latestFigureDate": "2026-06-30"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a stale mark with its footnote",
+        "rule": "QA-STALE-01",
+        "snapshot": {
+          "lines": [
+            {
+              "ref": "X-1",
+              "enteredInPeriod": false,
+              "beginNav": "10000000",
+              "contributions": "200000",
+              "distributions": "50000",
+              "gainLoss": "300950.25",
+              "endNav": "10450950.25",
+              "endNavPeriodEnd": "2026-03-31",
+              "endNavMarkDate": "2026-03-31",
+              "recordedQuarterStartNav": "10000000",
+              "latestFigureDate": "2026-06-30"
+            }
+          ],
+          "footnotes": [
+            {
+              "ref": "X-1",
+              "code": "stale_valuation"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a stale mark without its footnote",
+        "rule": "QA-STALE-01",
+        "snapshot": {
+          "lines": [
+            {
+              "ref": "X-1",
+              "enteredInPeriod": false,
+              "beginNav": "10000000",
+              "contributions": "200000",
+              "distributions": "50000",
+              "gainLoss": "300950.25",
+              "endNav": "10450950.25",
+              "endNavPeriodEnd": "2026-03-31",
+              "endNavMarkDate": "2026-03-31",
+              "recordedQuarterStartNav": "10000000",
+              "latestFigureDate": "2026-06-30"
+            }
+          ]
+        }
+      },
+      {
+        "name": "every figure on or before the as-of date",
+        "rule": "QA-ASOF-01",
+        "snapshot": {}
+      },
+      {
+        "name": "a figure after the as-of date",
+        "rule": "QA-ASOF-01",
+        "snapshot": {
+          "lines": [
+            {
+              "ref": "X-1",
+              "enteredInPeriod": false,
+              "beginNav": "10000000",
+              "contributions": "200000",
+              "distributions": "50000",
+              "gainLoss": "300950.25",
+              "endNav": "10450950.25",
+              "endNavPeriodEnd": "2026-06-30",
+              "endNavMarkDate": "2026-06-30",
+              "recordedQuarterStartNav": "10000000",
+              "latestFigureDate": "2026-07-20"
+            }
+          ]
+        }
+      },
+      {
+        "name": "starts from the Locked mark of the prior quarter",
+        "rule": "QA-QTD-01",
+        "snapshot": {}
+      },
+      {
+        "name": "starts from another figure (the start of the year)",
+        "rule": "QA-QTD-01",
+        "snapshot": {
+          "lines": [
+            {
+              "ref": "X-1",
+              "enteredInPeriod": false,
+              "beginNav": "10000000",
+              "contributions": "200000",
+              "distributions": "50000",
+              "gainLoss": "300950.25",
+              "endNav": "10450950.25",
+              "endNavPeriodEnd": "2026-06-30",
+              "endNavMarkDate": "2026-06-30",
+              "recordedQuarterStartNav": "9990000",
+              "latestFigureDate": "2026-06-30"
+            }
+          ]
+        }
+      },
+      {
+        "name": "rolls forward",
+        "rule": "QA-RF-01",
+        "snapshot": {}
+      },
+      {
+        "name": "does not roll forward",
+        "rule": "QA-RF-01",
+        "snapshot": {
+          "lines": [
+            {
+              "ref": "X-1",
+              "enteredInPeriod": false,
+              "beginNav": "10000000",
+              "contributions": "200000",
+              "distributions": "50000",
+              "gainLoss": "250000",
+              "endNav": "10450950.25",
+              "endNavPeriodEnd": "2026-06-30",
+              "endNavMarkDate": "2026-06-30",
+              "recordedQuarterStartNav": "10000000",
+              "latestFigureDate": "2026-06-30"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a gain shown as a gain",
+        "rule": "QA-SIGN-01",
+        "snapshot": {}
+      },
+      {
+        "name": "a gain shown as a loss",
+        "rule": "QA-SIGN-01",
+        "snapshot": {
+          "lines": [
+            {
+              "ref": "X-1",
+              "enteredInPeriod": false,
+              "beginNav": "10000000",
+              "contributions": "200000",
+              "distributions": "50000",
+              "gainLoss": "-300950.25",
+              "endNav": "10450950.25",
+              "endNavPeriodEnd": "2026-06-30",
+              "endNavMarkDate": "2026-06-30",
+              "recordedQuarterStartNav": "10000000",
+              "latestFigureDate": "2026-06-30"
+            }
+          ]
+        }
+      },
+      {
+        "name": "ties to the last release",
+        "rule": "QA-TIE-01",
+        "snapshot": {
+          "priorRelease": {
+            "endNav": {
+              "X-1": "10000000"
+            },
+            "explanations": {}
+          }
+        }
+      },
+      {
+        "name": "a restated prior mark without an explanation",
+        "rule": "QA-TIE-01",
+        "snapshot": {
+          "priorRelease": {
+            "endNav": {
+              "X-1": "9800000"
+            },
+            "explanations": {}
+          }
+        }
+      },
+      {
+        "name": "the movers of the figures, and a blurb written against them",
+        "rule": "QA-MOV-01",
+        "snapshot": {
+          "commentary": [
+            {
+              "ref": "X-1",
+              "moversKey": "X-1"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a superseded movers list",
+        "rule": "QA-MOV-01",
+        "snapshot": {
+          "movers": ["X-2"],
+          "commentary": [
+            {
+              "ref": "X-1",
+              "moversKey": "X-2"
+            }
+          ]
+        }
+      },
+      {
+        "name": "labelled preliminary and gross",
+        "rule": "QA-LBL-01",
+        "snapshot": {}
+      },
+      {
+        "name": "final over a stale mark, and no basis",
+        "rule": "QA-LBL-01",
+        "snapshot": {
+          "status": "final",
+          "basis": null,
+          "lines": [
+            {
+              "ref": "X-1",
+              "enteredInPeriod": false,
+              "beginNav": "10000000",
+              "contributions": "200000",
+              "distributions": "50000",
+              "gainLoss": "300950.25",
+              "endNav": "10450950.25",
+              "endNavPeriodEnd": "2026-03-31",
+              "endNavMarkDate": "2026-03-31",
+              "recordedQuarterStartNav": "10000000",
+              "latestFigureDate": "2026-06-30"
+            }
+          ],
+          "footnotes": [
+            {
+              "ref": "X-1",
+              "code": "stale_valuation"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a client line on its share",
+        "rule": "QA-CLI-01",
+        "snapshot": {
+          "clientLines": [
+            {
+              "clientRef": "C-1",
+              "ref": "X-1",
+              "ownershipPct": "0.2",
+              "nav": "2090190.05"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a client line off its share",
+        "rule": "QA-CLI-01",
+        "snapshot": {
+          "clientLines": [
+            {
+              "clientRef": "C-1",
+              "ref": "X-1",
+              "ownershipPct": "0.2",
+              "nav": "2095000"
+            }
+          ]
+        }
+      },
+      {
+        "name": "no override in force",
+        "rule": "QA-OVR-01",
+        "snapshot": {}
+      },
+      {
+        "name": "an override the line shows",
+        "rule": "QA-OVR-01",
+        "snapshot": {
+          "lines": [
+            {
+              "ref": "X-1",
+              "enteredInPeriod": false,
+              "beginNav": "10000000",
+              "contributions": "200000",
+              "distributions": "50000",
+              "gainLoss": "300950.25",
+              "endNav": "10450950.25",
+              "endNavPeriodEnd": "2026-06-30",
+              "endNavMarkDate": "2026-06-30",
+              "recordedQuarterStartNav": "10000000",
+              "latestFigureDate": "2026-06-30",
+              "realization": {
+                "value": "partial",
+                "source": "override"
+              }
+            }
+          ]
+        },
+        "overrides": {
+          "live": [
+            {
+              "elementId": "realization:X-1",
+              "value": "partial"
+            }
+          ],
+          "marks": {
+            "realization": ["full", "partial", "none"]
+          },
+          "companies": {}
+        }
+      },
+      {
+        "name": "an override of a position the package does not hold",
+        "rule": "QA-OVR-01",
+        "snapshot": {},
+        "overrides": {
+          "live": [
+            {
+              "elementId": "realization:X-9",
+              "value": "partial"
+            }
+          ],
+          "marks": {
+            "realization": ["full", "partial", "none"]
+          },
+          "companies": {
+            "X-9": "Company X-9"
+          }
+        }
+      }
+    ]
+  },
+  "expected": {
+    "snapshot": {
+      "lines": [
+        {
+          "ref": "L-01",
+          "enteredInPeriod": false,
+          "beginNav": "10000000",
+          "contributions": "200000",
+          "distributions": "50000",
+          "gainLoss": "300950.25",
+          "endNav": "10450950.25",
+          "endNavPeriodEnd": "2026-06-30",
+          "endNavMarkDate": "2026-06-30",
+          "recordedQuarterStartNav": "10000000",
+          "latestFigureDate": "2026-06-30"
+        },
+        {
+          "ref": "L-02",
+          "enteredInPeriod": false,
+          "beginNav": "5000000",
+          "contributions": "100000",
+          "distributions": "0",
+          "gainLoss": "80000.5",
+          "endNav": "5180000.5",
+          "endNavPeriodEnd": "2026-06-30",
+          "endNavMarkDate": "2026-06-27",
+          "recordedQuarterStartNav": "5000000",
+          "latestFigureDate": "2026-06-27"
+        },
+        {
+          "ref": "L-03",
+          "enteredInPeriod": false,
+          "beginNav": "3000000",
+          "contributions": "400000",
+          "distributions": "150000",
+          "gainLoss": "0",
+          "endNav": "3250000",
+          "endNavPeriodEnd": "2026-03-31",
+          "endNavMarkDate": "2026-03-31",
+          "recordedQuarterStartNav": "3000000",
+          "latestFigureDate": "2026-06-10"
+        },
+        {
+          "ref": "L-04",
+          "enteredInPeriod": true,
+          "beginNav": null,
+          "contributions": "8000000",
+          "distributions": "0",
+          "gainLoss": "310000",
+          "endNav": "8310000",
+          "endNavPeriodEnd": "2026-06-30",
+          "endNavMarkDate": "2026-06-30",
+          "recordedQuarterStartNav": null,
+          "latestFigureDate": "2026-06-30"
+        },
+        {
+          "ref": "L-05",
+          "enteredInPeriod": false,
+          "beginNav": null,
+          "contributions": "0",
+          "distributions": "0",
+          "gainLoss": null,
+          "endNav": "2200000",
+          "endNavPeriodEnd": "2026-06-30",
+          "endNavMarkDate": "2026-06-30",
+          "recordedQuarterStartNav": null,
+          "latestFigureDate": "2026-06-30"
+        },
+        {
+          "ref": "L-06",
+          "enteredInPeriod": false,
+          "beginNav": null,
+          "contributions": "0",
+          "distributions": "0",
+          "gainLoss": null,
+          "endNav": null,
+          "endNavPeriodEnd": null,
+          "endNavMarkDate": null,
+          "recordedQuarterStartNav": null,
+          "latestFigureDate": null
+        },
+        {
+          "ref": "L-07",
+          "enteredInPeriod": false,
+          "beginNav": "1000000",
+          "contributions": "0",
+          "distributions": "1250000",
+          "gainLoss": "250000",
+          "endNav": "0",
+          "endNavPeriodEnd": "2026-06-30",
+          "endNavMarkDate": null,
+          "recordedQuarterStartNav": "1000000",
+          "latestFigureDate": "2026-06-30"
+        },
+        {
+          "ref": "L-10",
+          "enteredInPeriod": false,
+          "beginNav": null,
+          "contributions": "0",
+          "distributions": "0",
+          "gainLoss": null,
+          "endNav": "4000000",
+          "endNavPeriodEnd": "2025-12-31",
+          "endNavMarkDate": "2025-12-31",
+          "recordedQuarterStartNav": null,
+          "latestFigureDate": "2025-12-31"
+        }
+      ],
+      "movers": ["L-07", "L-03", "L-01"],
+      "footnotes": [
+        {
+          "ref": "L-03",
+          "code": "stale_valuation"
+        },
+        {
+          "ref": "L-10",
+          "code": "stale_valuation"
+        }
+      ],
+      "clientLines": [
+        {
+          "clientRef": "C-1",
+          "ref": "L-01",
+          "ownershipPct": "0.2",
+          "nav": "2090190.05"
+        },
+        {
+          "clientRef": "C-1",
+          "ref": "L-02",
+          "ownershipPct": "0.2",
+          "nav": "1036000.1"
+        },
+        {
+          "clientRef": "C-1",
+          "ref": "L-03",
+          "ownershipPct": "0.2",
+          "nav": "650000"
+        },
+        {
+          "clientRef": "C-1",
+          "ref": "L-04",
+          "ownershipPct": "0.1234567",
+          "nav": "1025925.18"
+        },
+        {
+          "clientRef": "C-1",
+          "ref": "L-05",
+          "ownershipPct": "0.1234567",
+          "nav": "271604.74"
+        },
+        {
+          "clientRef": "C-1",
+          "ref": "L-07",
+          "ownershipPct": "0.1234567",
+          "nav": "0"
+        },
+        {
+          "clientRef": "C-1",
+          "ref": "L-10",
+          "ownershipPct": "0.1234567",
+          "nav": "493826.8"
+        },
+        {
+          "clientRef": "C-2",
+          "ref": "L-01",
+          "ownershipPct": "0.3333333",
+          "nav": "3483649.73"
+        },
+        {
+          "clientRef": "C-2",
+          "ref": "L-02",
+          "ownershipPct": "0.3333333",
+          "nav": "1726666.66"
+        },
+        {
+          "clientRef": "C-2",
+          "ref": "L-03",
+          "ownershipPct": "0.3333333",
+          "nav": "1083333.23"
+        }
+      ]
+    },
+    "rules": [
+      [
+        {
+          "rule": "QA-RDY-01",
+          "entityRef": "X-1",
+          "passed": true,
+          "expected": null,
+          "actual": "10450950.25"
+        }
+      ],
+      [
+        {
+          "rule": "QA-RDY-01",
+          "entityRef": "X-1",
+          "passed": false,
+          "expected": null,
+          "actual": null
+        }
+      ],
+      [
+        {
+          "rule": "QA-STALE-01",
+          "entityRef": "X-1",
+          "passed": true,
+          "expected": "2026-06-30",
+          "actual": "2026-03-31"
+        }
+      ],
+      [
+        {
+          "rule": "QA-STALE-01",
+          "entityRef": "X-1",
+          "passed": false,
+          "expected": "2026-06-30",
+          "actual": "2026-03-31"
+        }
+      ],
+      [
+        {
+          "rule": "QA-ASOF-01",
+          "entityRef": "package",
+          "passed": true,
+          "expected": "2026-07-15",
+          "actual": "2026-06-30"
+        },
+        {
+          "rule": "QA-ASOF-01",
+          "entityRef": "X-1",
+          "passed": true,
+          "expected": "2026-07-15",
+          "actual": "2026-06-30"
+        }
+      ],
+      [
+        {
+          "rule": "QA-ASOF-01",
+          "entityRef": "package",
+          "passed": true,
+          "expected": "2026-07-15",
+          "actual": "2026-06-30"
+        },
+        {
+          "rule": "QA-ASOF-01",
+          "entityRef": "X-1",
+          "passed": false,
+          "expected": "2026-07-15",
+          "actual": "2026-07-20"
+        }
+      ],
+      [
+        {
+          "rule": "QA-QTD-01",
+          "entityRef": "X-1",
+          "passed": true,
+          "expected": "10000000",
+          "actual": "10000000"
+        }
+      ],
+      [
+        {
+          "rule": "QA-QTD-01",
+          "entityRef": "X-1",
+          "passed": false,
+          "expected": "9990000",
+          "actual": "10000000"
+        }
+      ],
+      [
+        {
+          "rule": "QA-RF-01",
+          "entityRef": "X-1",
+          "passed": true,
+          "expected": "10450950.25",
+          "actual": "10450950.25"
+        }
+      ],
+      [
+        {
+          "rule": "QA-RF-01",
+          "entityRef": "X-1",
+          "passed": false,
+          "expected": "10400000",
+          "actual": "10450950.25"
+        }
+      ],
+      [
+        {
+          "rule": "QA-SIGN-01",
+          "entityRef": "X-1",
+          "passed": true,
+          "expected": "300950.25",
+          "actual": "300950.25"
+        }
+      ],
+      [
+        {
+          "rule": "QA-SIGN-01",
+          "entityRef": "X-1",
+          "passed": false,
+          "expected": "300950.25",
+          "actual": "-300950.25"
+        }
+      ],
+      [
+        {
+          "rule": "QA-TIE-01",
+          "entityRef": "X-1",
+          "passed": true,
+          "expected": "10000000",
+          "actual": "10000000"
+        }
+      ],
+      [
+        {
+          "rule": "QA-TIE-01",
+          "entityRef": "X-1",
+          "passed": false,
+          "expected": "9800000",
+          "actual": "10000000"
+        }
+      ],
+      [
+        {
+          "rule": "QA-MOV-01",
+          "entityRef": "package",
+          "passed": true,
+          "expected": "X-1",
+          "actual": "X-1"
+        },
+        {
+          "rule": "QA-MOV-01",
+          "entityRef": "X-1",
+          "passed": true,
+          "expected": "X-1",
+          "actual": "X-1"
+        }
+      ],
+      [
+        {
+          "rule": "QA-MOV-01",
+          "entityRef": "package",
+          "passed": false,
+          "expected": "X-1",
+          "actual": "X-2"
+        },
+        {
+          "rule": "QA-MOV-01",
+          "entityRef": "X-1",
+          "passed": false,
+          "expected": "X-1",
+          "actual": "X-2"
+        }
+      ],
+      [
+        {
+          "rule": "QA-LBL-01",
+          "entityRef": "status",
+          "passed": true,
+          "expected": null,
+          "actual": "preliminary"
+        },
+        {
+          "rule": "QA-LBL-01",
+          "entityRef": "basis",
+          "passed": true,
+          "expected": null,
+          "actual": "gross"
+        }
+      ],
+      [
+        {
+          "rule": "QA-LBL-01",
+          "entityRef": "status",
+          "passed": false,
+          "expected": "preliminary",
+          "actual": "final"
+        },
+        {
+          "rule": "QA-LBL-01",
+          "entityRef": "basis",
+          "passed": false,
+          "expected": null,
+          "actual": null
+        }
+      ],
+      [
+        {
+          "rule": "QA-CLI-01",
+          "entityRef": "C-1:X-1",
+          "passed": true,
+          "expected": "2090190.05",
+          "actual": "2090190.05"
+        }
+      ],
+      [
+        {
+          "rule": "QA-CLI-01",
+          "entityRef": "C-1:X-1",
+          "passed": false,
+          "expected": "2090190.05",
+          "actual": "2095000"
+        }
+      ],
+      [
+        {
+          "rule": "QA-OVR-01",
+          "entityRef": "package",
+          "passed": true,
+          "expected": null,
+          "actual": null
+        }
+      ],
+      [
+        {
+          "rule": "QA-OVR-01",
+          "entityRef": "X-1",
+          "passed": true,
+          "expected": "partial",
+          "actual": "partial"
+        }
+      ],
+      [
+        {
+          "rule": "QA-OVR-01",
+          "entityRef": "X-9",
+          "passed": false,
+          "expected": "partial",
+          "actual": null
+        }
+      ]
+    ]
+  },
+  "tolerance": "0.0000000001"
+}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CALC_VERSION } from '@pb/calc';
 import {
   CONTENT_VERSION,
   MARK_DATE_PLACEHOLDER,
@@ -127,7 +128,7 @@ const entered = stored('INV-N', {
 });
 
 describe('buildPackageContent', () => {
-  it("writes contentVersion 5, the client's name, each line's company, vehicle and sponsor, the code, version and sentence of every note and every statistic the package cites", () => {
+  it("writes contentVersion 6, the calculation version, the client's name, each line's company, vehicle and sponsor, the code, version and sentence of every note and every statistic the package cites", () => {
     const from = source({
       positions: [stored('INV-A'), stale, entered],
       commitments: [
@@ -144,8 +145,10 @@ describe('buildPackageContent', () => {
       },
     });
 
-    expect(CONTENT_VERSION).toBe(5);
-    expect(content.contentVersion).toBe(5);
+    expect(CONTENT_VERSION).toBe(6);
+    expect(content.contentVersion).toBe(6);
+    // The version of the calculations that made its figures (SEC-9.6, decision 0031 S15).
+    expect(content.calcVersion).toBe(CALC_VERSION);
     // The register is read once, at the period end, and what it cites is recorded as it is.
     expect(asked).toEqual([PERIOD]);
     expect(content.statistics).toEqual([STATISTIC]);
@@ -217,6 +220,7 @@ describe('buildPackageContent', () => {
       template: _template,
       files: _files,
       statistics: _statistics,
+      calcVersion: _calcVersion,
       lines,
       ...snapshot
     } = buildPackageContent(from, SETTINGS);

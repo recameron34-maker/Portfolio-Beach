@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CALC_VERSION,
   addDays,
   addMonths,
   containingQuarterEnd,
@@ -687,11 +688,12 @@ describe('reporting packages in the preview: generating and the QA gate', () => 
       basis: 'gross',
     });
     expect(content).toEqual(fromDataset);
-    // Version 5 (decision 0031, D5 and D7, Group E, S24 and S29): the client and every line by
-    // name, as the record names them, each note the package cites as the library cites it, each
-    // line's realization, and the statistic its vehicle document cites, the seeded one as of the
-    // quarter before.
-    expect(content.contentVersion).toBe(5);
+    // Version 6 (decision 0031, D5 and D7, Group E, S24, S29 and S15): the client and every line
+    // by name, as the record names them, each note the package cites as the library cites it,
+    // each line's realization, the statistic its vehicle document cites, the seeded one as of the
+    // quarter before, and the version of the calculations that made its figures.
+    expect(content.contentVersion).toBe(6);
+    expect(content.calcVersion).toBe(CALC_VERSION);
     expect(content.statistics?.map((s) => [s.name, s.asOf])).toEqual([
       ['co_investments_completed', prior],
     ]);
@@ -2878,6 +2880,7 @@ describe('reporting packages in the preview: a package sent back (decision 0031,
     if (sim === undefined || sim.content === null) throw new Error('no content');
     const {
       contentVersion: _v,
+      calcVersion: _c,
       names: _n,
       notes: _o,
       statistics: _s,

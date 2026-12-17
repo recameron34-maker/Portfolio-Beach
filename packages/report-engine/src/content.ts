@@ -1,3 +1,4 @@
+import { CALC_VERSION } from '@pb/calc';
 import { STALE_FOOTNOTE } from './qa.js';
 import type { LineRealization, QaLine, QaSnapshot } from './qa.js';
 import { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
@@ -17,8 +18,10 @@ import { isRealization } from './words.js';
  */
 
 /**
- * The version this engine writes: 5, which records the approved statistics the package's files
- * cite (S29) beside everything version 4 records: each line's realization, the outlook on record
+ * The version this engine writes: 6, which records the version of the calculations that made its
+ * figures (`calcVersion`, SEC-9.6, decision 0031 S15) beside everything version 5 records.
+ * Version 5 records the approved statistics the package's files cite (S29) beside everything
+ * version 4 records: each line's realization, the outlook on record
  * or the override in force at generation (decision 0031, D23), and the files the package becomes
  * (S25 decision 7). Version 4 has no statistics; version 3 has the same notes, each with the
  * version of the library it was cited at, and no realization and no files; version 2 the same
@@ -26,7 +29,7 @@ import { isRealization } from './words.js';
  * before (S25 decision 6, S29); content stored without a version is version 1, with no names
  * and no notes.
  */
-export const CONTENT_VERSION = 5;
+export const CONTENT_VERSION = 6;
 
 /**
  * The notes a package may cite, in the order a content lists them: codes of the disclosure
@@ -147,6 +150,8 @@ export interface PackageLine extends QaLine {
 
 export interface PackageContent extends QaSnapshot {
   contentVersion: typeof CONTENT_VERSION;
+  /** The `CALC_VERSION` of `@pb/calc` that made the figures (SEC-9.6); from version 6. */
+  calcVersion: string;
   lines: readonly PackageLine[];
   names: {
     client: string;
@@ -241,6 +246,7 @@ export function buildPackageContent(
     priorRelease,
     lines: snapshot.lines.map((line) => ({ ...line, realization: realizationOf(line.ref) })),
     contentVersion: CONTENT_VERSION,
+    calcVersion: CALC_VERSION,
     names: { client: source.clientName, lines },
     notes,
     files,

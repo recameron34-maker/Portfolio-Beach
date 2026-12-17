@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
+import {
+  CALC_VERSION,
+  addMonths,
+  containingQuarterEnd,
+  latestQuarterEndOnOrBefore,
+} from '@pb/calc';
 import {
   canonicalJson,
   disclosureLibrary,
@@ -233,12 +238,14 @@ describe('reporting packages: from Draft to Released through the QA gate', () =>
     expect(content.clientLines.length).toBeGreaterThan(0);
     expect(content.clientLines.every((c) => c.clientRef === clientA)).toBe(true);
 
-    // The content is version 5 (decision 0031, D5 and D7, Group E, S24 and S29): it names its
+    // The content is version 6 (decision 0031, D5 and D7, Group E, S24, S29 and S15): it names its
     // client and every line as the record names them today, carries the code, version and
     // sentence of each note it cites as the disclosure library holds it, records each line's
     // realization as generation found it, and carries the approved statistic its vehicle document
     // cites (the seeded one, as of the quarter before), so a file reads nothing live.
-    expect(content.contentVersion).toBe(5);
+    expect(content.contentVersion).toBe(6);
+    // The version of the calculations that made its figures (SEC-9.6).
+    expect(content.calcVersion).toBe(CALC_VERSION);
     expect(content.statistics?.map((s) => [s.name, s.asOf])).toEqual([
       ['co_investments_completed', prior],
     ]);

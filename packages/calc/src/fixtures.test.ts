@@ -1422,6 +1422,18 @@ describe('golden fixtures', () => {
           });
           break;
         }
+        case 'report_package_engine': {
+          // The report engine's own cases (fixture 51, decision 0031 S15): the engine depends on
+          // this package, so its golden test runs them (packages/report-engine/src/golden.test.ts,
+          // part of `pnpm test:calc`) and the Python cross-check runs them too. Here the file is
+          // held to the shape that test reads.
+          const input = fx.input as { snapshot: unknown; base: unknown; rules: unknown[] };
+          const expected = fx.expected as { snapshot: unknown; rules: unknown[] };
+          expect(input.snapshot).toBeTypeOf('object');
+          expect(input.base).toBeTypeOf('object');
+          expect(expected.rules).toHaveLength(input.rules.length);
+          break;
+        }
         default:
           throw new Error(`fixture ${fx.id} uses an unknown function ${fx.function}`);
       }

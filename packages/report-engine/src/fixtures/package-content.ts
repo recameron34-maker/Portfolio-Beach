@@ -13,19 +13,27 @@ import type { LineRealization, QaLine } from '../qa.js';
 
 /**
  * A content of version 3: what version 5 stores, but no line carries its realization and it
- * records no files and no statistics.
+ * records no files and no statistics (and, as every version before 6, no calculation version).
  */
 export type StoredContentV3 = Omit<
   PackageContent,
-  'contentVersion' | 'lines' | 'files' | 'statistics'
+  'contentVersion' | 'calcVersion' | 'lines' | 'files' | 'statistics'
 > & {
   contentVersion: 3;
   lines: QaLine[];
 };
 
 /** A content of version 4: what version 5 stores, but with no statistics. */
-export type StoredContentV4 = Omit<PackageContent, 'contentVersion' | 'statistics'> & {
+export type StoredContentV4 = Omit<
+  PackageContent,
+  'contentVersion' | 'calcVersion' | 'statistics'
+> & {
   contentVersion: 4;
+};
+
+/** A content of version 5: what version 6 stores, but with no calculation version (S15). */
+export type StoredContentV5 = Omit<PackageContent, 'contentVersion' | 'calcVersion'> & {
+  contentVersion: 5;
 };
 
 const NOTES: Readonly<Record<PackageNoteCode, string>> = {
@@ -299,7 +307,7 @@ export const REALIZED_CHANGED: StoredContentV4 = {
  * spec gives a gross package now (the document of version 2, which cites the statistic), and the
  * approved statistic its documents cite, a count as of the quarter end before its period end.
  */
-export const CITED_CONTENT: PackageContent = {
+export const CITED_CONTENT: StoredContentV5 = {
   ...REALIZED_CONTENT,
   contentVersion: 5,
   files: [

@@ -99,7 +99,7 @@ describe('a package cites the approved statistics register', () => {
     const seeded = (await register()).find((s) => s.asOf === prior && s.state === 'Approved');
     expect(seeded).toBeDefined();
     const before = await generated(period);
-    expect(before.content?.contentVersion).toBe(5);
+    expect(before.content?.contentVersion).toBe(6);
     expect(before.content?.statistics).toEqual([cited(seeded!)]);
 
     // A statistic as of the period end itself is the latest not after it; the earlier
