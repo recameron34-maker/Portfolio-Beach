@@ -1,6 +1,7 @@
 import {
   ADAPTER_SLOTS,
   CLEARANCE_GATE_WORDS,
+  CONNECTION_NAME,
   connectionSettingName,
   gateOpen,
   selectImplementation,
@@ -47,6 +48,11 @@ export interface SelectionInput {
   env: Readonly<Record<string, string | undefined>>;
   /** This installation's record in config/data_clearance.json (D24). */
   clearance: ClearanceRecord;
+  /**
+   * Whether PB_INSTALLATION is set to something not shaped as an installation's name. The record
+   * is then the top-level one (synthetic only, every gate closed), and the start is refused.
+   */
+  installationMalformed?: boolean;
   /** Whether the key that protects bank details is the prototype's published one. */
   prototypeFieldKey: boolean;
   /** The kind of each adapter a caller gave in place of the registry's choice (tests). */
@@ -94,6 +100,10 @@ export function selectConnections(input: SelectionInput): Selection {
   for (const name of Object.keys(env).sort())
     if (name.startsWith(SELECTION_PREFIX) && !keys.has(name) && isSet(env[name]))
       unknownOrNotBuilt.push(`${name} names no connection: no connection has that key.`);
+  if (input.installationMalformed === true)
+    unknownOrNotBuilt.push(
+      'PB_INSTALLATION is not shaped as the name of an installation (lower-case letters, digits and hyphens), so which installation this is cannot be read.',
+    );
 
   const slots = Object.fromEntries(
     ADAPTER_SLOTS.map((slot) => [
@@ -110,6 +120,14 @@ export function selectConnections(input: SelectionInput): Selection {
       signInRefused = true;
       signInNone.push(
         `${entry.name} cannot be nothing connected: ${setting} names none, and nobody could sign in.`,
+      );
+      continue;
+    }
+    if (value !== undefined && !CONNECTION_NAME.test(value)) {
+      // Never echoed: a value of any other shape could be a path, an address or a secret.
+      if (entry.slot === 'identity') signInRefused = true;
+      unknownOrNotBuilt.push(
+        `${entry.name}: ${setting} is not shaped as the name of an implementation (lower-case letters, digits and underscores).`,
       );
       continue;
     }

@@ -16,6 +16,7 @@ import {
   connectionSettingName,
   connectionsConfig,
   dataClearance,
+  installationName,
   diligenceTemplates,
   lookthroughMapping,
   opsDropTemplates,
@@ -534,7 +535,15 @@ export async function buildRuntime(
   const clock = overrides.clock ?? new SystemClock();
   const env = overrides.env ?? process.env;
   const connections = loadConnections(config.PB_CONFIG_DIR);
-  const clearance = loadClearance(config.PB_CONFIG_DIR, config.PB_INSTALLATION);
+  // A name of another shape is never looked up: the top-level record applies, and the start is
+  // refused in words below, beside every other offender.
+  const installationMalformed =
+    config.PB_INSTALLATION !== undefined &&
+    !installationName.safeParse(config.PB_INSTALLATION).success;
+  const clearance = loadClearance(
+    config.PB_CONFIG_DIR,
+    installationMalformed ? undefined : config.PB_INSTALLATION,
+  );
   const selection = selectConnections({
     registry: connections,
     nodeEnv: config.NODE_ENV,
@@ -542,6 +551,7 @@ export async function buildRuntime(
     chosen: chosenIn(config, connections),
     env,
     clearance,
+    installationMalformed,
     prototypeFieldKey: isPrototypeFieldKey(env),
     given: Object.fromEntries(
       ADAPTER_SLOTS.flatMap((slot) => {

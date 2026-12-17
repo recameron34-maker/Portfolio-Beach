@@ -83,10 +83,29 @@ describe('the selection settings (D2)', () => {
     );
   });
 
-  it('take only the shape of an implementation name, so a refusal never echoes anything else', () => {
-    expect(() => loadConfig({ PB_CONNECTION_DOCUMENTS: '../etc' })).toThrow();
-    expect(() => loadConfig({ PB_CONNECTION_DOCUMENTS: '' })).toThrow();
+  it('read an empty value as unset, the same as an unknown selection setting left empty', () => {
+    const config = loadConfig({ PB_CONNECTION_DOCUMENTS: '', PB_INSTALLATION: '' });
+    expect(config.PB_CONNECTION_DOCUMENTS).toBeUndefined();
+    expect(config.PB_INSTALLATION).toBeUndefined();
     expect(loadConfig({ PB_CONNECTION_DOCUMENTS: 'none' }).PB_CONNECTION_DOCUMENTS).toBe('none');
+  });
+
+  it('refuse a value not shaped as a name in words, beside every other offender, and never echo it', async () => {
+    const { refusal } = await startWith({
+      PB_CONNECTION_DOCUMENTS: 'Mounted Folder',
+      PB_CONNECTION_SIGN_IN: '../etc',
+      PB_INSTALLATION: 'Example Fund',
+      PB_CONNECTION_TEAMS: 'none',
+    });
+    expect(refusal).toBeInstanceOf(StartRefusedError);
+    const offenders = (refusal as StartRefusedError).offenders;
+    expect(offenders).toEqual([
+      'PB_CONNECTION_TEAMS names no connection: no connection has that key.',
+      'PB_INSTALLATION is not shaped as the name of an installation (lower-case letters, digits and hyphens), so which installation this is cannot be read.',
+      'Sign-in: PB_CONNECTION_SIGN_IN is not shaped as the name of an implementation (lower-case letters, digits and underscores).',
+      'Document store: PB_CONNECTION_DOCUMENTS is not shaped as the name of an implementation (lower-case letters, digits and underscores).',
+    ]);
+    expect(offenders.join(' ')).not.toMatch(/Mounted|etc|Example/);
   });
 });
 

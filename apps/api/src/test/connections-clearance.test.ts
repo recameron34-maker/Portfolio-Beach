@@ -162,9 +162,18 @@ describe('the clearance file, read at start', () => {
     );
   });
 
-  it("takes an installation name only in the file's own shape", () => {
-    expect(() => loadConfig({ PB_INSTALLATION: '../other' })).toThrow();
+  it("takes an installation name only in the file's own shape, refusing any other in words without echoing it", async () => {
     expect(loadConfig({ PB_INSTALLATION: 'example-pilot' }).PB_INSTALLATION).toBe('example-pilot');
+    const db = await createTestDb();
+    onTestFinished(() => db.close());
+    const refusal = await startOverConfig(db, () => undefined, createLogger('silent'), {
+      PB_INSTALLATION: '../other',
+    });
+    expect(refusal).toBeInstanceOf(StartRefusedError);
+    expect((refusal as StartRefusedError).offenders).toEqual([
+      'PB_INSTALLATION is not shaped as the name of an installation (lower-case letters, digits and hyphens), so which installation this is cannot be read.',
+    ]);
+    expect(String(refusal)).not.toContain('other');
   });
 });
 

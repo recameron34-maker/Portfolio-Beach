@@ -1,8 +1,15 @@
-import { CONNECTION_NAME, installationName } from '@pb/contracts';
 import { z } from 'zod';
 
-/** The name of an implementation in the registry; anything else is refused before it is echoed in a refusal. */
-const implementationName = z.string().regex(CONNECTION_NAME);
+/**
+ * A name an installation's values file gives: an empty value reads as unset (the registry's
+ * default, or the top-level clearance record). Its shape is checked by the selection at start,
+ * which refuses a malformed value in words beside every other offender and never echoes it
+ * (connections/selection.ts).
+ */
+const settingName = z.preprocess(
+  (value) => (value === '' ? undefined : value),
+  z.string().optional(),
+);
 
 /** Runtime configuration from the environment. No secrets are read here (SEC-4.6, docs/16). */
 export const configSchema = z.object({
@@ -32,12 +39,12 @@ export const configSchema = z.object({
    * The installation's name in config/data_clearance.json (decision 0028, D24). Unset, or a name
    * the file does not hold, reads the top-level record: synthetic data only, every gate closed.
    */
-  PB_INSTALLATION: installationName.optional(),
-  PB_CONNECTION_SIGN_IN: implementationName.optional(),
-  PB_CONNECTION_DOCUMENTS: implementationName.optional(),
-  PB_CONNECTION_POWER_BI: implementationName.optional(),
-  PB_CONNECTION_TEAM_WORKBOOKS: implementationName.optional(),
-  PB_CONNECTION_TEAM_TABLES: implementationName.optional(),
+  PB_INSTALLATION: settingName,
+  PB_CONNECTION_SIGN_IN: settingName,
+  PB_CONNECTION_DOCUMENTS: settingName,
+  PB_CONNECTION_POWER_BI: settingName,
+  PB_CONNECTION_TEAM_WORKBOOKS: settingName,
+  PB_CONNECTION_TEAM_TABLES: settingName,
 });
 export type ApiConfig = z.infer<typeof configSchema>;
 
