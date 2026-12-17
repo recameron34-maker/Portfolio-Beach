@@ -123,6 +123,17 @@ function organizationKind(address: string): 'dataverse' | 'synthetic' | null {
   return isDataverse ? 'dataverse' : null;
 }
 
+/**
+ * The unit a source writes its money in: whole units of each row's currency, thousands or
+ * millions. A team workbook often keeps its figures in thousands or millions and a cell carries no
+ * unit of its own, so the layout says which; there is no default, since a page that guessed would
+ * show a figure a thousand or a million times off (CLAUDE.md rule 10). The page shows every figure
+ * as a full amount (rules.ts, holdingsFullAmount); the rules and the tie-out read the figures as
+ * the source writes them.
+ */
+export const HOLDINGS_FIGURE_UNITS = ['units', 'thousands', 'millions'] as const;
+export type HoldingsFigureUnit = (typeof HOLDINGS_FIGURE_UNITS)[number];
+
 /** One column of a holdings layout: the accounting layout's column, held to a name a query can carry. */
 const holdingsColumn = z
   .object({
@@ -146,6 +157,7 @@ const holdingsLayoutOf = <Format extends 'table' | 'workbook'>(format: Format) =
         .object({
           format: z.literal(format),
           dateFormat: LAYOUT_DATE_FORMAT,
+          figuresIn: z.enum(HOLDINGS_FIGURE_UNITS),
           columns: z.array(holdingsColumn).min(1).max(200),
         })
         .strict(),

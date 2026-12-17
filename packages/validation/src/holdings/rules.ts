@@ -5,7 +5,7 @@ import { ACCOUNTING_RULES } from '../rules/accounting.js';
 import { finding, runRules } from '../types.js';
 import type { Finding, Rule } from '../types.js';
 import { HOLDINGS_MONEY_FIELDS } from './config.js';
-import type { HoldingsField, HoldingsMoneyField } from './config.js';
+import type { HoldingsField, HoldingsFigureUnit, HoldingsMoneyField } from './config.js';
 import type { HoldingsControlTotal, HoldingsRow } from './rows.js';
 
 /*
@@ -86,6 +86,27 @@ export function holdingsFigure(value: string | null): Decimal | null {
  */
 export function holdingsFigureText(value: string | null): string | null {
   return holdingsFigure(value) === null ? null : value;
+}
+
+/** The power of ten each unit a layout may write its figures in stands for. */
+const FIGURE_UNIT_EXPONENT: Readonly<Record<HoldingsFigureUnit, number>> = {
+  units: 0,
+  thousands: 3,
+  millions: 6,
+};
+
+/**
+ * A plain decimal of the source (a figure, a sum, a total of its own or a difference) as a full
+ * amount of its currency, for the unit the layout says the source writes its figures in: exact,
+ * the decimal point moved (1.25 in millions is 1250000). Anything that is not a plain decimal is
+ * null, which a page shows as the placeholder; a figure in whole units comes back as it is.
+ */
+export function holdingsFullAmount(value: string | null, unit: HoldingsFigureUnit): string | null {
+  if (value === null || !DECIMAL.test(value)) return null;
+  const exponent = FIGURE_UNIT_EXPONENT[unit];
+  if (exponent === 0) return value;
+  const amount = wide(value).times(10 ** exponent);
+  return amount.isZero() ? '0' : amount.toFixed();
 }
 
 /** The currency a row's money is in when its cell holds a currency code, else null. */

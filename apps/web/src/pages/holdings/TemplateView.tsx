@@ -1,14 +1,20 @@
 import { Button, Field as FluentField, Select, Textarea } from '@fluentui/react-components';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { HOLDINGS_FIELDS } from '@pb/validation';
-import type { HoldingsField, TeamHoldingsConfig, TeamHoldingsWorkbookSource } from '@pb/validation';
+import { HOLDINGS_FIELDS, HOLDINGS_FIGURE_UNITS } from '@pb/validation';
+import type {
+  HoldingsField,
+  HoldingsFigureUnit,
+  TeamHoldingsConfig,
+  TeamHoldingsWorkbookSource,
+} from '@pb/validation';
 import { columnLetters } from '@pb/xlsx';
 import { Card, Notice, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
 import { MISSING, formatDateTime } from '../../lib/format.js';
 import { templateText } from '../../lib/holdings/template.js';
 import type { WorkbookShape, WorkbookShapeOutcome } from '../../lib/holdings/template.js';
 import {
+  HOLDINGS_UNIT_LABELS,
   UNREADABLE,
   holdingsFieldLabel,
   readHoldingsShape,
@@ -73,9 +79,10 @@ export function TemplateView({
 function Mapping({ shape, config }: { shape: WorkbookShape; config: WorkbookConfig }): ReactNode {
   const [headerSheet, setHeaderSheet] = useState(shape.sheets[0]?.name ?? '');
   const [fields, setFields] = useState<(HoldingsField | null)[]>([]);
+  const [figuresIn, setFiguresIn] = useState<HoldingsFigureUnit | null>(null);
   const sheet = shape.sheets.find((candidate) => candidate.name === headerSheet);
   if (sheet === undefined) return <Notice tone="watch">The workbook has no sheet.</Notice>;
-  const { text, problems } = templateText(shape, { headerSheet, fields }, config);
+  const { text, problems } = templateText(shape, { headerSheet, fields, figuresIn }, config);
   const changed =
     shape.modifiedAt === null ? '' : `, last changed ${formatDateTime(shape.modifiedAt)}`;
   return (
@@ -139,6 +146,21 @@ function Mapping({ shape, config }: { shape: WorkbookShape; config: WorkbookConf
           </tbody>
         </table>
       </TableWrap>
+      <FluentField label="The unit the workbook's figures are written in">
+        <Select
+          value={figuresIn ?? ''}
+          onChange={(_e, d) =>
+            setFiguresIn(HOLDINGS_FIGURE_UNITS.find((unit) => unit === d.value) ?? null)
+          }
+        >
+          <option value="">Not chosen</option>
+          {HOLDINGS_FIGURE_UNITS.map((unit) => (
+            <option key={unit} value={unit}>
+              {HOLDINGS_UNIT_LABELS[unit]}
+            </option>
+          ))}
+        </Select>
+      </FluentField>
       {problems.length === 0 ? (
         <Notice tone="good">Complete: the configuration&apos;s own rules accept this text.</Notice>
       ) : (

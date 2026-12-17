@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ROW_SOURCES, accountingLayout } from '../layout.js';
 import {
   HOLDINGS_FIELDS,
+  HOLDINGS_FIGURE_UNITS,
   HOLDINGS_MONEY_FIELDS,
   HOLDINGS_SOURCES,
   TEAM_HOLDINGS_CONNECTIONS,
@@ -545,6 +546,28 @@ describe('the configuration is read strictly', () => {
       (c) => (at(c, 'source', 'layout', 'export').dateFormat = 'DD/MM/YYYY'),
     );
     expect(refusalPaths(dated)).toEqual(['source.layout.export.dateFormat']);
+  });
+
+  it('reads the unit a source writes its figures in, which each layout must say and no other word does', () => {
+    for (const example of [table, workbook])
+      expect(teamHoldingsConfig.parse(example()).source.layout.export.figuresIn).toBe('units');
+    for (const unit of HOLDINGS_FIGURE_UNITS) {
+      const written = changed(
+        workbook,
+        (c) => (at(c, 'source', 'layout', 'export').figuresIn = unit),
+      );
+      expect(teamHoldingsConfig.parse(written).source.layout.export.figuresIn).toBe(unit);
+    }
+    // No default: a page that guessed would show a figure a thousand or a million times off.
+    const unsaid = changed(table, (c) => delete at(c, 'source', 'layout', 'export').figuresIn);
+    expect(refusalPaths(unsaid)).toEqual(['source.layout.export.figuresIn']);
+    for (const unit of ['Thousands', 'billions', 'USD', '', 1000, null, true])
+      expect(
+        refusalPaths(
+          changed(workbook, (c) => (at(c, 'source', 'layout', 'export').figuresIn = unit)),
+        ),
+        String(unit),
+      ).toEqual(['source.layout.export.figuresIn']);
   });
 
   it("refuses a layout written for the other kind of source, and one source's keys on the other", () => {

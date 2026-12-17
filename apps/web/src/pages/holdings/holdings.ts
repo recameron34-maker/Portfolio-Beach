@@ -5,6 +5,7 @@ import type { HoldingsProbeOutcome } from '@pb/contracts';
 import { HOLDINGS_FIELD_WORDS, holdingsRefusal, probeAddress } from '@pb/validation';
 import type {
   HoldingsField,
+  HoldingsFigureUnit,
   HoldingsLimits,
   HoldingsReadOutcome,
   HoldingsRefusal,
@@ -63,6 +64,20 @@ export const HOLDINGS_PAGE_WORDS = {
   checkedAgainst:
     'The figures are as the source holds them: checked for shape, type and any control total in the source, not against the fund accounting record or the Locked marks.',
 } as const;
+
+/** What the page says, under what was read, of the unit the source writes its figures in. */
+export const HOLDINGS_UNIT_WORDS: Readonly<Record<HoldingsFigureUnit, string>> = {
+  units: 'The source writes its figures as full amounts.',
+  thousands: 'The source writes its figures in thousands; they are shown here as full amounts.',
+  millions: 'The source writes its figures in millions; they are shown here as full amounts.',
+};
+
+/** The template view's name for each unit a workbook may write its figures in. */
+export const HOLDINGS_UNIT_LABELS: Readonly<Record<HoldingsFigureUnit, string>> = {
+  units: 'Full amounts',
+  thousands: 'Thousands',
+  millions: 'Millions',
+};
 
 /** Where the sign-in stands, in a sentence. */
 export function signInSentence(state: MicrosoftSignInState): string {

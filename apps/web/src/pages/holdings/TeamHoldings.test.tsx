@@ -18,7 +18,8 @@ import type { SignInClient, SignInLibrary } from '../../app/signin-microsoft.js'
 import { MISSING } from '../../lib/format.js';
 import type { HoldingsFetch } from '../../lib/holdings/request.js';
 import { renderWithQuery } from '../../test/render.js';
-import { HOLDINGS_PAGE_WORDS } from './holdings.js';
+import { TEMPLATE_UNIT_PROBLEM } from '../../lib/holdings/template.js';
+import { HOLDINGS_PAGE_WORDS, HOLDINGS_UNIT_WORDS } from './holdings.js';
 import type { TeamHoldingsEnvironment } from './holdings.js';
 import { MADE_UP_SOURCE, standInSignIn, syntheticTeamHoldings } from './synthetic.js';
 import { TeamHoldingsPage } from './TeamHoldings.js';
@@ -84,6 +85,7 @@ describe('the Team holdings page', () => {
     expect(screen.getByTestId('team-holdings-status')).toHaveTextContent(
       '4 rows as of Dec 31, 2025, read',
     );
+    expect(screen.getByTestId('team-holdings-status')).toHaveTextContent(HOLDINGS_UNIT_WORDS.units);
     const kelpwood = cellsOf(rows).find((cells) => cells.includes('Kelpwood Health'));
     expect(kelpwood?.slice(5, 7)).toEqual(['EUR 0.8M', MISSING]);
     expect(kelpwood?.[8]).toBe('The fair value is blank');
@@ -124,6 +126,33 @@ describe('the Team holdings page', () => {
     expect(
       commands.filter((name) => /export|stage|approve|download|\bai\b|ask/i.test(name)),
     ).toEqual([]);
+  });
+
+  it('shows the figures of a source written in thousands as full amounts, exactly, and says so', async () => {
+    const page = workbookPage();
+    const source = page.config.source as TeamHoldingsWorkbookSource;
+    const layout = {
+      ...source.layout,
+      export: { ...source.layout.export, figuresIn: 'thousands' as const },
+    };
+    const config = { ...page.config, source: { ...source, layout } };
+    renderWithQuery(<TeamHoldingsPage environment={{ ...page, config }} />);
+    await signIn();
+    const rows = await readFor('2025-12-31');
+    expect(screen.getByTestId('team-holdings-status')).toHaveTextContent(
+      HOLDINGS_UNIT_WORDS.thousands,
+    );
+    // The same cells as above, a thousand times over: 1000000.0000 in thousands is $1,000.0M.
+    expect(cellsOf(rows)[0]?.slice(5, 7)).toEqual(['$1,000.0M', '$1,250.0M']);
+    const kelpwood = cellsOf(rows).find((cells) => cells.includes('Kelpwood Health'));
+    expect(kelpwood?.slice(5, 7)).toEqual(['EUR 750.0M', MISSING]);
+    const totals = cellsOf(screen.getByTestId('team-holdings-totals'));
+    expect(totals[0]?.slice(2, 5)).toEqual([
+      'EUR 1,250,000,000.00',
+      'EUR 1,250,000,000.00',
+      'tied to the total',
+    ]);
+    expect(totals[3]?.slice(2, 4)).toEqual(['$4,350,000,500.00', '$4,350,000,500.00']);
   });
 
   it('holds the rows in the page alone and clears them on another date, on pagehide, on signing out and on leaving', async () => {
@@ -213,10 +242,18 @@ describe('the Team holdings page', () => {
           screen.getByLabelText(`Field carried by column ${columnLetters(i)}`),
           field,
         );
+    // Every column marked, the unit not yet chosen: the view does not guess it.
+    expect(screen.queryByText(/^Complete: /)).toBeNull();
+    expect(screen.getByText(TEMPLATE_UNIT_PROBLEM)).toBeInTheDocument();
+    await userEvent.selectOptions(
+      screen.getByLabelText("The unit the workbook's figures are written in"),
+      'thousands',
+    );
     expect(screen.getByText(/^Complete: /)).toBeInTheDocument();
     const text = screen.getByTestId<HTMLTextAreaElement>('team-holdings-template-text').value;
     expect(JSON.parse(text)).toMatchObject({
       template: { header: TEMPLATE.header, headerHash: TEMPLATE.headerHash },
+      layout: { export: { figuresIn: 'thousands' } },
     });
     // The view reads the layout, never a row.
     expect(document.body.textContent).not.toContain('Meridian');

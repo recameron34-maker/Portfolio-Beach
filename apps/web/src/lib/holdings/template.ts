@@ -8,6 +8,7 @@ import {
 } from '@pb/validation';
 import type {
   HoldingsField,
+  HoldingsFigureUnit,
   HoldingsLimits,
   HoldingsRefusal,
   HoldingsRefusalReason,
@@ -99,11 +100,20 @@ export const TEMPLATE_COLUMN_NAMES: Record<HoldingsField, string> = {
   cost: 'Cost',
 };
 
-/** What the reader chose: the sheet whose first row is the header, and the field each of its cells carries (null: a column the page does not show). */
+/**
+ * What the reader chose: the sheet whose first row is the header, the field each of its cells
+ * carries (null: a column the page does not show), and the unit the workbook writes its figures
+ * in (null until the reader chooses one: the page never guesses it).
+ */
 export interface TemplateChoices {
   headerSheet: string;
   fields: readonly (HoldingsField | null)[];
+  figuresIn: HoldingsFigureUnit | null;
 }
+
+/** What the template view says while no unit is chosen for the workbook's figures. */
+export const TEMPLATE_UNIT_PROBLEM =
+  "Choose the unit the workbook's figures are written in: full amounts, thousands or millions.";
 
 export interface TemplateText {
   /** The template and the column mapping, as JSON to copy. */
@@ -141,7 +151,12 @@ export function templateText(
     columns: Object.fromEntries(sheet.header.map((cell, i) => [cell, columns[i]?.name ?? ''])),
   };
   const layout = {
-    export: { format: 'workbook', dateFormat: 'YYYY-MM-DD', columns },
+    export: {
+      format: 'workbook',
+      dateFormat: 'YYYY-MM-DD',
+      figuresIn: choices.figuresIn,
+      columns,
+    },
     import: {
       keyColumns: [TEMPLATE_COLUMN_NAMES.investmentNumber, TEMPLATE_COLUMN_NAMES.periodEnd],
       rejectUnknownColumns: true,
@@ -175,6 +190,7 @@ export function templateText(
           : `More than one column is marked as the ${HOLDINGS_FIELD_WORDS[field]}.`,
       );
   }
+  if (choices.figuresIn === null) problems.push(TEMPLATE_UNIT_PROBLEM);
   if (problems.length > 0) return { text, problems };
   const read = teamHoldingsConfig.safeParse({
     switch: config.switch,

@@ -9,10 +9,12 @@ import {
   HOLDINGS_TIE_WORDS,
   holdingsCurrency,
   holdingsFigureText,
+  holdingsFullAmount,
   holdingsRefusal,
 } from '@pb/validation';
 import type {
   HoldingsCheck,
+  HoldingsFigureUnit,
   HoldingsProbe,
   HoldingsFieldTotal,
   HoldingsRead,
@@ -40,6 +42,7 @@ import {
 } from '../../lib/format.js';
 import {
   HOLDINGS_PAGE_WORDS,
+  HOLDINGS_UNIT_WORDS,
   UNREADABLE,
   holdingsFieldLabel,
   probeHoldings,
@@ -175,6 +178,7 @@ function HoldingsReader({ environment }: { environment: TeamHoldingsEnvironment 
   const [asOf, setAsOf] = useState('');
   const { held, busy, run, clear } = useHeldRead<HoldingsReadOutcome>(environment.signIn);
   const signedIn = useSignInState(environment.signIn).status === 'signed_in';
+  const unit = environment.config.source.layout.export.figuresIn;
   const read = (): void => {
     run((signal) => readHoldings(environment, asOf, signal), UNREADABLE);
   };
@@ -207,9 +211,11 @@ function HoldingsReader({ environment }: { environment: TeamHoldingsEnvironment 
       <div role="status" data-testid="team-holdings-status">
         {busy ? <p className="pb-meta">Reading the source.</p> : null}
         {held?.ok === false ? <Notice tone="bad">{held.refusal.sentence}</Notice> : null}
-        {held?.ok === true ? <p className="pb-meta">{readLine(held.read)}</p> : null}
+        {held?.ok === true ? (
+          <p className="pb-meta">{`${readLine(held.read)} ${HOLDINGS_UNIT_WORDS[unit]}`}</p>
+        ) : null}
       </div>
-      {held?.ok === true ? <ReadView read={held.read} /> : null}
+      {held?.ok === true ? <ReadView read={held.read} unit={unit} /> : null}
     </section>
   );
 }
@@ -228,12 +234,15 @@ function readLine(read: HoldingsRead): string {
   return `${rows} as of ${formatDate(read.asOf)}, read ${when} from ${file}${changed}.`;
 }
 
-/** A money figure of a row in $M in the row's currency, or the placeholder when it is blank or not a plain number. */
-function figure(value: string | null, currency: string | null): string {
-  return formatMoneyMIn(holdingsFigureText(value), currency ?? '').trim();
+/**
+ * A money figure of a row in $M in the row's currency, as a full amount whatever unit the source
+ * writes it in, or the placeholder when it is blank or not a plain number.
+ */
+function figure(value: string | null, currency: string | null, unit: HoldingsFigureUnit): string {
+  return formatMoneyMIn(holdingsFullAmount(holdingsFigureText(value), unit), currency ?? '').trim();
 }
 
-function ReadView({ read }: { read: HoldingsRead }): ReactNode {
+function ReadView({ read, unit }: { read: HoldingsRead; unit: HoldingsFigureUnit }): ReactNode {
   const check = read.check;
   return (
     <>
@@ -268,8 +277,8 @@ function ReadView({ read }: { read: HoldingsRead }): ReactNode {
                   <td>{row.companyName ?? MISSING}</td>
                   <td>{row.vehicle ?? MISSING}</td>
                   <td>{row.currency ?? MISSING}</td>
-                  <NumCell>{figure(row.cost, currency)}</NumCell>
-                  <NumCell>{figure(row.fairValue, currency)}</NumCell>
+                  <NumCell>{figure(row.cost, currency, unit)}</NumCell>
+                  <NumCell>{figure(row.fairValue, currency, unit)}</NumCell>
                   <td className="pb-nowrap">
                     {isCalendarDate(row.periodEnd ?? '')
                       ? formatDate(row.periodEnd)
@@ -286,7 +295,7 @@ function ReadView({ read }: { read: HoldingsRead }): ReactNode {
           </tbody>
         </table>
       </TableWrap>
-      <Totals check={check} />
+      <Totals check={check} unit={unit} />
       <SectionHeader>Rules</SectionHeader>
       <CheckList
         label="Rules"
@@ -329,19 +338,18 @@ function ruleLine(check: HoldingsCheck, rule: HoldingsRuleEntry): CheckRow {
   return line(`Passed for ${tied} of ${plural(ties.length, 'total')}`, 'good');
 }
 
-function Totals({ check }: { check: HoldingsCheck }): ReactNode {
+function Totals({ check, unit }: { check: HoldingsCheck; unit: HoldingsFigureUnit }): ReactNode {
+  /** A sum, a total or a difference as a full amount, every digit shown. */
+  const exact = (value: string | null, currency: string): string =>
+    formatExactIn(holdingsFullAmount(value, unit), currency);
   const line = (currency: string, label: string, total: HoldingsFieldTotal): ReactNode => (
     <tr key={`${currency} ${label}`}>
       <td>{currency}</td>
       <td>{label}</td>
-      <td className="num">
-        {total.sum === null ? 'Not calculable' : formatExactIn(total.sum, currency)}
-      </td>
-      <NumCell>{formatExactIn(total.controlTotal, currency)}</NumCell>
+      <td className="num">{total.sum === null ? 'Not calculable' : exact(total.sum, currency)}</td>
+      <NumCell>{exact(total.controlTotal, currency)}</NumCell>
       <td>{HOLDINGS_TIE_WORDS[total.tie]}</td>
-      <td className="num">
-        {total.difference === null ? '' : formatExactIn(total.difference, currency)}
-      </td>
+      <td className="num">{total.difference === null ? '' : exact(total.difference, currency)}</td>
     </tr>
   );
   return (

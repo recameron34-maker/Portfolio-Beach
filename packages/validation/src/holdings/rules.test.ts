@@ -2,8 +2,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ACCOUNTING_RULES } from '../rules/accounting.js';
 import type { Finding } from '../types.js';
-import { HOLDINGS_FIELDS, holdingsColumns, teamHoldingsConfig } from './config.js';
-import type { HoldingsField, TeamHoldingsWorkbookSource } from './config.js';
+import {
+  HOLDINGS_FIELDS,
+  HOLDINGS_FIGURE_UNITS,
+  holdingsColumns,
+  teamHoldingsConfig,
+} from './config.js';
+import type { HoldingsField, HoldingsFigureUnit, TeamHoldingsWorkbookSource } from './config.js';
 import { holdingsKeyFields, holdingsRowsOf, readHoldingsSheet } from './rows.js';
 import type { HoldingsControlTotal, HoldingsRow } from './rows.js';
 import {
@@ -18,6 +23,7 @@ import {
   holdingsCurrency,
   holdingsFigure,
   holdingsFigureText,
+  holdingsFullAmount,
   holdingsKeyOf,
   holdingsTotals,
 } from './rules.js';
@@ -232,6 +238,31 @@ describe('TH-TYPE-03: the cost and the fair value are plain decimal numbers', ()
     for (const value of ['0', '1250000.50', '-12.5']) expect(holdingsFigureText(value)).toBe(value);
     for (const value of [null, '', '   ', '1e5', '0x10', 'n/a', '1,5', `${'9'.repeat(41)}`])
       expect(holdingsFigureText(value), String(value)).toBeNull();
+  });
+  it('makes a figure written in thousands or millions a full amount exactly, the point moved', () => {
+    const cases: [string, HoldingsFigureUnit, string][] = [
+      ['1250000.50', 'units', '1250000.50'],
+      ['1250.5', 'thousands', '1250500'],
+      ['1.25', 'millions', '1250000'],
+      ['0.0000005', 'millions', '0.5'],
+      ['-12.5', 'thousands', '-12500'],
+      ['0.000', 'millions', '0'],
+      ['-0.0', 'thousands', '0'],
+      [
+        '123456789012345678901234567890.123456789',
+        'millions',
+        '123456789012345678901234567890123456.789',
+      ],
+    ];
+    for (const [value, unit, amount] of cases)
+      expect(holdingsFullAmount(value, unit), `${value} in ${unit}`).toBe(amount);
+    // A sum may be longer than a figure: it is moved as exactly.
+    const long = `${'9'.repeat(45)}.5`;
+    expect(holdingsFullAmount(long, 'thousands')).toBe(`${'9'.repeat(45)}500`);
+    // Nothing that is not a plain number becomes one, and the placeholder stays the placeholder.
+    for (const unit of HOLDINGS_FIGURE_UNITS)
+      for (const value of [null, '', '1e5', 'n/a', '1,5', ' 1'])
+        expect(holdingsFullAmount(value, unit), `${String(value)} in ${unit}`).toBeNull();
   });
 });
 

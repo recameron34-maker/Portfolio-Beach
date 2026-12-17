@@ -1,5 +1,5 @@
 {
-  "_note": "A made-up example of the Team holdings configuration for a table (decision 0034, slice A1; contract packages/validation/src/holdings/config.ts). Every id, address and name in it is invented, and the organization sits under the reserved name example, which no network resolves. The preview and the tests read it. A live page reads its host's own configuration and never this file, and no real id, address or name is ever committed. Its switch is on: a configuration whose switch is off serves a page that signs no one in and sends no request (slice A8).",
+  "_note": "A made-up example of the Team holdings configuration for a table (decision 0034, slice A1; contract packages/validation/src/holdings/config.ts). Every id, address and name in it is invented, and the organization sits under the reserved name example, which no network resolves. The preview and the tests read it. A live page reads its host's own configuration and never this file, and no real id, address or name is ever committed. Its switch is on: a configuration whose switch is off serves a page that signs no one in and sends no request (slice A8). Its figures are written in whole units of each row's currency (figuresIn); a source that keeps them in thousands or millions says so there.",
   "switch": "on",
   "signIn": {
     "tenantId": "11111111-1111-4111-8111-111111111111",
@@ -13,6 +13,7 @@
       "export": {
         "format": "table",
         "dateFormat": "YYYY-MM-DD",
+        "figuresIn": "units",
         "columns": [
           { "name": "synth_investmentnumber", "source": "investment.investment_number" },
           { "name": "synth_companyname", "source": "portfolio_company.name" },

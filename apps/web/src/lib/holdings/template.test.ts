@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { matchTemplate } from '../../preview/routes/opsDrop.js';
 import { platformSha256Hex } from '../sha256.js';
 import type { HoldingsFetch } from './request.js';
-import { readWorkbookShape, templateText } from './template.js';
+import { TEMPLATE_UNIT_PROBLEM, readWorkbookShape, templateText } from './template.js';
 import type { WorkbookShape } from './template.js';
 import { readTeamWorkbook } from './workbook.js';
 
@@ -103,7 +103,7 @@ describe('the template view', () => {
 
     const { text, problems } = templateText(
       shape,
-      { headerSheet: 'Holdings', fields: EXAMPLE_FIELDS },
+      { headerSheet: 'Holdings', fields: EXAMPLE_FIELDS, figuresIn: 'units' },
       WORKBOOK,
     );
     expect(problems).toEqual([]);
@@ -120,11 +120,13 @@ describe('the template view', () => {
     const shape = await shapeOf();
     const { text } = templateText(
       shape,
-      { headerSheet: 'Holdings', fields: EXAMPLE_FIELDS },
+      { headerSheet: 'Holdings', fields: EXAMPLE_FIELDS, figuresIn: 'thousands' },
       WORKBOOK,
     );
     const { template, layout } = JSON.parse(text) as { template: unknown; layout: unknown };
     const config = teamHoldingsConfig.parse({ ...CONFIG, source: { ...SOURCE, template, layout } });
+    // The unit the reader chose goes into the mapping, for the page to show full amounts by.
+    expect(config.source.layout.export.figuresIn).toBe('thousands');
     const outcome = await readTeamWorkbook(
       config.source as TeamHoldingsWorkbookSource,
       '2025-12-31',
@@ -138,14 +140,32 @@ describe('the template view', () => {
 
   it('says in plain words what keeps the text from being a template', async () => {
     const shape = await shapeOf();
-    const none = templateText(shape, { headerSheet: 'Holdings', fields: [] }, WORKBOOK);
-    expect(none.problems).toHaveLength(7);
+    const none = templateText(
+      shape,
+      { headerSheet: 'Holdings', fields: [], figuresIn: null },
+      WORKBOOK,
+    );
+    expect(none.problems).toHaveLength(8);
     expect(none.problems).toContain('No column is marked as the fair value.');
+    expect(none.problems).toContain(TEMPLATE_UNIT_PROBLEM);
+    // Every column marked and no unit chosen: the unit is all that is missing, and the text
+    // leaves it empty rather than guess it.
+    const unitless = templateText(
+      shape,
+      { headerSheet: 'Holdings', fields: EXAMPLE_FIELDS, figuresIn: null },
+      WORKBOOK,
+    );
+    expect(unitless.problems).toEqual([TEMPLATE_UNIT_PROBLEM]);
+    expect(
+      (JSON.parse(unitless.text) as { layout: { export: { figuresIn: unknown } } }).layout.export
+        .figuresIn,
+    ).toBeNull();
     const twice = templateText(
       shape,
       {
         headerSheet: 'Holdings',
         fields: EXAMPLE_FIELDS.map((f) => (f === 'cost' ? 'fairValue' : f)),
+        figuresIn: 'units',
       },
       WORKBOOK,
     );
@@ -155,7 +175,11 @@ describe('the template view', () => {
     ]);
     const odd = writeWorkbook([{ name: 'Holdings', rows: [['Company', '', 'Company', 'Cost']] }]);
     const oddShape = await shapeOf(odd);
-    const header = templateText(oddShape, { headerSheet: 'Holdings', fields: [] }, WORKBOOK);
+    const header = templateText(
+      oddShape,
+      { headerSheet: 'Holdings', fields: [], figuresIn: 'units' },
+      WORKBOOK,
+    );
     expect(header.problems.slice(0, 2)).toEqual([
       'Column B of the header row is blank: a template names every header cell.',
       'Column C repeats an earlier header cell: a template names each cell once.',
