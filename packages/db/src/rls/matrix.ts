@@ -102,7 +102,12 @@ export const READ_MATRIX: Record<string, Row> = {
   // (migration 0025): it is read through that commitment, so it stays inside the wall.
   'mon.cash_flow': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
   'mon.valuation_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
-  'ops.feature_flag': row(11, 11, 11, 11, 11, 11, 11, 11, 11),
+  // Eleven switches before migration 0050, which seeds four more: sign-in, the benchmark source,
+  // the AI endpoint and Teams (decision 0028, D7 and D10).
+  'ops.feature_flag': row(15, 15, 15, 15, 15, 15, 15, 15, 15),
+  // The check log of the connections (migration 0050): the platform admin, the auditor and the
+  // system actor read both fixture checks; nobody else reads any.
+  'ops.connection_check': row(0, 0, 0, 0, 0, 2, 2, 0, 2),
   // An exception about a staged row, a document, an extraction run or a change request is visible
   // to whoever that record's own policy admits (migrations 0010, 0012 and 0014): three fixture
   // exceptions are about the open, the walled and the unlinked accounting row (reviewers only), four
@@ -372,6 +377,38 @@ export const WRITE_MATRIX: WriteCase[] = [
     sql: "update ops.feature_flag set enabled = true where key = 'ai.extraction'",
     // Kill switches: an administrator, or the system actor on behalf of Beach Ops (docs/15).
     allowed: ['platform_admin', 'service'],
+  },
+  // The check log of the connections (migration 0050): append-only; a person records only the
+  // check they asked for, in their own name, and the system actor only the checks nobody asked for.
+  {
+    name: 'record a manual connection check as yourself',
+    sql: "insert into ops.connection_check (connection_key, implementation, outcome, reason, latency_ms, trigger, requested_by, checked_at) values ('documents', 'stand_in', 'passed', 'ok', 5, 'manual', pb.current_user_id(), now())",
+    allowed: ['platform_admin'],
+  },
+  {
+    name: 'record a scheduled connection check',
+    sql: "insert into ops.connection_check (connection_key, implementation, outcome, reason, latency_ms, trigger, checked_at) values ('documents', 'stand_in', 'passed', 'ok', 5, 'scheduled', now())",
+    allowed: ['service'],
+  },
+  {
+    name: "record a manual connection check in another person's name",
+    sql: "insert into ops.connection_check (connection_key, implementation, outcome, reason, trigger, requested_by, checked_at) values ('documents', 'stand_in', 'passed', 'ok', 'manual', '10000000-0000-4000-8000-000000000007', now())",
+    allowed: [],
+  },
+  {
+    name: 'record a manual connection check as the service actor',
+    sql: "insert into ops.connection_check (connection_key, implementation, outcome, reason, trigger, requested_by, checked_at) values ('documents', 'stand_in', 'passed', 'ok', 'manual', '00000000-0000-0000-0000-000000000001', now())",
+    allowed: [],
+  },
+  {
+    name: 'change a connection check',
+    sql: "update ops.connection_check set outcome = 'passed', reason = 'ok' where trigger = 'manual'",
+    allowed: [],
+  },
+  {
+    name: 'delete a connection check',
+    sql: 'delete from ops.connection_check',
+    allowed: [],
   },
   // The Idempotency-Key store (migration 0015): each case names one owner, so only that actor may.
   {

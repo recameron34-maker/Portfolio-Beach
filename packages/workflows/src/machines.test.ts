@@ -116,6 +116,9 @@ const happyRecord = {
   today: '2025-06-30',
   value: '12',
   recounted: '12',
+  // Sign-in, closed or reopened at the command line by a named person (docs/18 section 16).
+  isSignIn: true,
+  operator: 'Example Operator',
 };
 
 interface CtxOverrides {

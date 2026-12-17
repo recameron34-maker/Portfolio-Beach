@@ -224,3 +224,23 @@ function clearanceRefusals(
   }
   return [...noG0, ...ownGate, ...behindStandIn, ...fieldKey];
 }
+
+/**
+ * The refusal of slice S7 (specification section 4.6, "a registry switch has no row after
+ * migration"): every kill switch the registry names must have its row in ops.feature_flag once
+ * the database is migrated. Without one, the guard of slice S8 would read the switch as off
+ * and the page could show no switch at all, so the start stops instead, naming each connection
+ * and its switch, in the registry's order.
+ */
+export function missingSwitchRows(
+  registry: ConnectionsConfig,
+  flagKeys: ReadonlySet<string>,
+): string[] {
+  return registry.connections.flatMap((entry) =>
+    entry.killSwitch === null || flagKeys.has(entry.killSwitch)
+      ? []
+      : [
+          `${entry.name}: its switch ${entry.killSwitch} has no row in the database after migration, so whether it is on cannot be read.`,
+        ],
+  );
+}

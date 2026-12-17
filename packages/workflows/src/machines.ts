@@ -1315,6 +1315,88 @@ export const weeklyIssueMachine: Machine<WeeklyIssueState, WeeklyIssueCommand> =
   ],
 };
 
+// ---- 16. Connection switch (docs/18 section 16, decision 0028 D10) -----------------------------
+export type ConnectionSwitchState = 'On' | 'Off';
+export type ConnectionSwitchCommand = 'switchOff' | 'switchOn' | 'closeSignIn' | 'reopenSignIn';
+
+/** The shortest and longest reason a connection switch takes (docs/18 section 16). */
+export const SWITCH_REASON_LENGTH = { min: 3, max: 500 } as const;
+
+/** A reason of 3 to 500 characters, counted without the spaces around it. */
+const switchReason = (ctx: TransitionContext): string | null => {
+  const length = ctx.reason?.trim().length ?? 0;
+  if (length === 0) return 'a reason is required';
+  return length < SWITCH_REASON_LENGTH.min || length > SWITCH_REASON_LENGTH.max
+    ? `a reason of ${SWITCH_REASON_LENGTH.min} to ${SWITCH_REASON_LENGTH.max} characters is required`
+    : null;
+};
+
+/** The person at the command line who closes or reopens sign-in, named as they typed it. */
+const operatorNamed = (ctx: TransitionContext): string | null => {
+  const operator = ctx.record.operator;
+  return typeof operator === 'string' && operator.trim().length > 0
+    ? null
+    : 'the operator who runs this must be named';
+};
+
+const signInOnly = flag(
+  'isSignIn',
+  true,
+  'only sign-in is closed and reopened this way; any other connection is switched off and on',
+);
+
+/**
+ * ops.feature_flag.enabled, for a switch the connection registry names (config/connections.json).
+ * A switch row is born by migration in the state the migration gives it, and no code path creates
+ * one through this table. The record carries isSignIn (whether the connection is sign-in) and,
+ * for the two sign-in commands, operator; the reason is the context's. A platform admin, or the
+ * system actor for Beach Ops (L2), switches a connection off; only a platform admin switches one
+ * on (L3), so an agent or a job never does. Sign-in is closed and reopened only by the two
+ * runbooks, run by a named person at the command line as the system actor; the API answers
+ * critical-connection to switchOff and switchOn on sign-in before this table is asked.
+ */
+export const connectionSwitchMachine: Machine<ConnectionSwitchState, ConnectionSwitchCommand> = {
+  name: 'connection_switch',
+  states: ['On', 'Off'],
+  commands: ['switchOff', 'switchOn', 'closeSignIn', 'reopenSignIn'],
+  initial: 'Off',
+  terminal: [],
+  transitions: [
+    {
+      from: 'On',
+      to: 'Off',
+      command: 'switchOff',
+      roles: ['platform_admin', 'service'],
+      precondition: switchReason,
+      note: 'Every call through the connection is refused at once; nothing is deleted.',
+    },
+    {
+      from: 'Off',
+      to: 'On',
+      command: 'switchOn',
+      roles: ['platform_admin'],
+      precondition: switchReason,
+      note: 'A person only: an agent or a job never switches a connection on.',
+    },
+    {
+      from: 'On',
+      to: 'Off',
+      command: 'closeSignIn',
+      roles: ['service'],
+      precondition: all(switchReason, signInOnly, operatorNamed),
+      note: 'Run at the command line by a named person; nobody can sign in until it is reopened.',
+    },
+    {
+      from: 'Off',
+      to: 'On',
+      command: 'reopenSignIn',
+      roles: ['service'],
+      precondition: all(switchReason, signInOnly, operatorNamed),
+      note: 'Run at the command line by a named person.',
+    },
+  ],
+};
+
 export const MACHINES = {
   valuation: valuationMachine,
   staging: stagingMachine,
@@ -1333,4 +1415,5 @@ export const MACHINES = {
   disclosure: disclosureMachine,
   approvedStatistic: approvedStatisticMachine,
   weeklyIssue: weeklyIssueMachine,
+  connectionSwitch: connectionSwitchMachine,
 } as const;

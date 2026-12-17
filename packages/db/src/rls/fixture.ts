@@ -571,6 +571,13 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${u.operations}', 'POST', '/api/v1/valuations/${ids.valuationLocked}/commands', 'fixture-key-completed', 'sealed-fixture-digest-1', 200, '{"id": "${ids.valuationLocked}", "state": "Locked"}', '"2"'),
       ('${u.dealTeam}', 'POST', '/api/v1/opportunities', 'fixture-key-pending', 'sealed-fixture-digest-2', null, null, null);
   `);
+  // The check log of the connections (migration 0050): one scheduled check by the system actor and
+  // one a platform admin asked for, so the matrix can show who reads it and who may add to it.
+  await handle.exec(`
+    insert into ops.connection_check (connection_key, implementation, outcome, reason, latency_ms, trigger, requested_by, checked_at) values
+      ('documents', 'stand_in', 'passed', 'ok', 12, 'scheduled', null, '2024-11-14T09:00:00Z'),
+      ('documents', 'stand_in', 'failed', 'timeout', 8000, 'manual', '${u.platformAdmin}', '2024-11-14T09:05:00Z');
+  `);
   const enc = encryptBankDetails(fixtureCipher, FIXTURE_BANK_DETAILS);
   const masked = maskBankDetails(FIXTURE_BANK_DETAILS);
   await handle.exec(`

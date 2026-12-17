@@ -65,7 +65,7 @@ import type { Logger } from './common/logging.js';
 import { zodIssues } from './common/problem.js';
 import { factoryOf } from './connections/factories.js';
 import type { MockUser, StandIns } from './connections/factories.mock.js';
-import { selectConnections } from './connections/selection.js';
+import { missingSwitchRows, selectConnections } from './connections/selection.js';
 import type { Selection } from './connections/selection.js';
 import { documentSettingsOf, extractionSettingsOf } from './documents/settings.js';
 import { fitFlagFloorsOf } from './pipeline/fit.js';
@@ -421,6 +421,25 @@ export function loadClearance(
   return clearanceFor(loadStrict(configDir, 'data_clearance.json', dataClearance), installation);
 }
 
+/**
+ * Refuses the start when a switch the registry names has no row once the database is migrated
+ * (specification section 4.6, slice S7). Read as the system actor, since no person asks.
+ */
+async function refuseMissingSwitchRows(
+  registry: ConnectionsConfig,
+  db: DbHandle,
+  logger: Logger,
+): Promise<void> {
+  const rows = await withUserContext(db.db, { userId: SYSTEM_USER_ID, roles: ['service'] }, (tx) =>
+    tx.select({ key: schema.featureFlag.key }).from(schema.featureFlag),
+  );
+  const refusals = missingSwitchRows(registry, new Set(rows.map((row) => row.key)));
+  if (refusals.length > 0) {
+    logger.error({ event: 'startup.refused', offenders: refusals }, 'start refused');
+    throw new StartRefusedError(refusals);
+  }
+}
+
 /** The value of each selection setting the registry's connections have, as the config schema read it. */
 function chosenIn(
   config: ApiConfig,
@@ -550,6 +569,7 @@ export async function buildRuntime(
       'database migrated',
     );
   }
+  await refuseMissingSwitchRows(connections, db, logger);
   if (standIns?.adapters.identity !== undefined && standIns.mockUsers.length === 0) {
     logger.warn(
       { path: config.PB_MOCK_USERS },

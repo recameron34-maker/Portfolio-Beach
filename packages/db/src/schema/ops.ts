@@ -28,6 +28,26 @@ export const featureFlag = ops.table('feature_flag', {
   ...standardColumns,
 });
 
+/**
+ * The check log of the connections (migration 0050; decision 0028, D9): one row per check, never
+ * changed or deleted. The time of a check is written by the API from its injected clock, so it
+ * has no default. No text from the other system is kept: every column is a closed value, a time,
+ * a number or an id.
+ */
+export const connectionCheck = ops.table('connection_check', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  connectionKey: text('connection_key').notNull(),
+  implementation: text('implementation').notNull(),
+  outcome: text('outcome').notNull(),
+  reason: text('reason').notNull(),
+  latencyMs: integer('latency_ms'),
+  trigger: text('trigger').notNull(),
+  requestedBy: uuid('requested_by'),
+  requestId: text('request_id'),
+  newestItemAt: timestamp('newest_item_at', { withTimezone: true }),
+  checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
+});
+
 export const task = ops.table('task', {
   id: uuid('id').primaryKey().defaultRandom(),
   regardingEntity: text('regarding_entity').notNull(),

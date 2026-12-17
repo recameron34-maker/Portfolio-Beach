@@ -387,6 +387,8 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   },
   'ops.schema_migration': { default: 'internal', retention: 'permanent' },
   'ops.feature_flag': { default: 'internal', retention: 'permanent' },
+  // No free text, address, path or business content by construction (migration 0050).
+  'ops.connection_check': { default: 'internal', retention: 'operational_2y' },
   'ops.task': {
     default: 'internal',
     retention: 'operational_2y',
