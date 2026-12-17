@@ -26,6 +26,11 @@ import type { HoldingsRefusalReason, TeamHoldingsConfig, TeamHoldingsSource } fr
  * - The library keeps the account and its tokens in the tab's session storage (SEC-4.5: never
  *   local storage), gone with the tab. This file writes nothing to any storage, keeps no token,
  *   logs nothing and sends nothing; the library logs nothing and sends no telemetry either.
+ * - One thing the library does that no setting stops: it posts its sign-in, sign-out and
+ *   active-account events on a BroadcastChannel to every page of the same origin, and a
+ *   sign-in's event carries the account with its ID token (signin-broadcast.test.ts holds the
+ *   pinned version to it). So the page is served from an origin of its own, where no other page
+ *   can listen (decision 0034, A7).
  * - Every token is asked for the read's one scope: the registry's one delegated permission, on
  *   the resource that holds the source. The library adds the standard sign-in scopes (openid,
  *   profile and offline_access) by itself.
