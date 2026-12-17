@@ -39,18 +39,28 @@ export class ProductionGuardError extends Error {
   }
 }
 
-function adaptersOf(set: AdapterSet): Adapter[] {
-  return [
-    set.identity,
-    set.documents,
-    set.mail,
-    set.accounting,
-    set.weeklyDrop,
-    set.opsDrop,
-    set.lookThrough,
-    set.ai,
-    set.benchmarks,
-  ];
+/**
+ * A start refused anywhere, production or not, for a reason that is not a stand-in in production
+ * (decision 0028, specification section 4.6): a setting that names nothing that can run, the two
+ * locks of sign-in disagreeing, a setting an implementation needs left unset. It names every
+ * offender in words, never a value.
+ */
+export class StartRefusedError extends Error {
+  constructor(public readonly offenders: string[]) {
+    super(`refusing to start: ${offenders.join(' ')}`);
+    this.name = 'StartRefusedError';
+  }
+}
+
+/**
+ * Every adapter of the set, in the order the set holds them: worked out from the set itself, so
+ * a slot added to the set is guarded and checked without a second list to keep (decision 0028,
+ * D1). The clock is not an adapter: it has no `info`.
+ */
+export function adaptersOf(set: AdapterSet): Adapter[] {
+  return Object.values(set).filter(
+    (value): value is Adapter => typeof value === 'object' && value !== null && 'info' in value,
+  );
 }
 
 /**

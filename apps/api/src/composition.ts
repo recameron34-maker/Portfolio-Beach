@@ -1,12 +1,19 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertProductionSafe, SystemClock } from '@pb/adapters';
+import {
+  assertProductionSafe,
+  ProductionGuardError,
+  StartRefusedError,
+  SystemClock,
+} from '@pb/adapters';
 import type { AdapterSet, Clock, IdentityProvider } from '@pb/adapters';
 import { AiError, loadExtractionSchemas } from '@pb/ai';
 import type { ExtractionSchemas, Truth } from '@pb/ai';
 import {
   ADAPTER_SLOTS,
   closingChecklist,
+  connectionSettingName,
+  connectionsConfig,
   diligenceTemplates,
   lookthroughMapping,
   opsDropTemplates,
@@ -17,7 +24,9 @@ import {
 } from '@pb/contracts';
 import type {
   ClientReports,
+  AdapterSlot,
   ClosingChecklist,
+  ConnectionsConfig,
   DiligenceTemplates,
   LookthroughMapping,
   OpsDropTemplates,
@@ -51,7 +60,10 @@ import { fieldCipherFor } from './common/fieldCipher.js';
 import { createLogger } from './common/logging.js';
 import type { Logger } from './common/logging.js';
 import { zodIssues } from './common/problem.js';
+import { factoryOf } from './connections/factories.js';
 import type { MockUser, StandIns } from './connections/factories.mock.js';
+import { selectConnections } from './connections/selection.js';
+import type { Selection } from './connections/selection.js';
 import { documentSettingsOf, extractionSettingsOf } from './documents/settings.js';
 import { fitFlagFloorsOf } from './pipeline/fit.js';
 import { icConditionTaskConfigOf } from './pipeline/ic.js';
@@ -68,6 +80,10 @@ export interface Runtime {
    * holds the same objects as `adapters`.
    */
   raw: AdapterSet;
+  /** config/connections.json, read strictly at start (decision 0028, D1). */
+  connections: ConnectionsConfig;
+  /** The implementation in use for each connection with something selected, by key (D2). */
+  selected: Selection['selected'];
   /**
    * The made-up people of the stand-in sign-in in use, as it lists them, whoever built it: asked
    * for through the one door to the stand-ins (connections/factories.mock.ts), and empty when
@@ -343,11 +359,12 @@ export function dropFolders(dropRoot: string): {
   };
 }
 
-/** Whether a caller has given every slot of the adapter set, so that the door builds none. */
-function everySlotGiven(
-  given: Partial<AdapterSet> | undefined,
-): given is Partial<AdapterSet> & Omit<AdapterSet, 'clock'> {
-  return ADAPTER_SLOTS.every((slot) => given?.[slot] !== undefined);
+/**
+ * config/connections.json: the registry of connections (decision 0028, D1). Read strictly at
+ * every start, and never overridden per installation: a missing or broken file stops the process.
+ */
+export function loadConnections(configDir: string): ConnectionsConfig {
+  return loadStrict(configDir, 'connections.json', connectionsConfig);
 }
 
 /**
@@ -384,12 +401,67 @@ async function prototypeTruths(
   return (await loadDoor()).prototypeModelsFor(config, ai);
 }
 
+/** The value of each selection setting the registry's connections have, as the config schema read it. */
+function chosenIn(
+  config: ApiConfig,
+  registry: ConnectionsConfig,
+): Record<string, string | undefined> {
+  const values: Record<string, unknown> = config;
+  return Object.fromEntries(
+    registry.connections.map((entry) => {
+      const name = connectionSettingName(entry.key);
+      const value = values[name];
+      return [name, typeof value === 'string' ? value : undefined];
+    }),
+  );
+}
+
 /**
- * Builds everything the Nest module needs. In the prototype every adapter is a stand-in, and the
- * stand-ins come through one door (connections/factories.mock.ts, decision 0028 D5): it is
- * loaded on demand, only when a slot is left to a stand-in or a caller gave one, and this file
- * never imports it or the mock entry point of the adapter package statically. The production
- * guard runs before anything else is done with the set, so a misconfigured deployment stops here
+ * The adapter set of this start (decision 0028, D2 to D5): for each slot, what a caller gave,
+ * else the registry's choice, made by this build's factories, or by the door to the stand-ins
+ * for a stand-in. The door is loaded only when a stand-in is chosen for a slot no caller gave.
+ */
+async function composeAdapters(
+  config: ApiConfig,
+  selection: Selection,
+  overrides: RuntimeOverrides,
+  clock: Clock,
+): Promise<{ adapters: AdapterSet; standIns: StandIns | undefined }> {
+  const given = overrides.adapters ?? {};
+  const fromDoor = ADAPTER_SLOTS.filter(
+    (slot) => given[slot] === undefined && selection.slots[slot].kind === 'mock',
+  );
+  const standIns =
+    fromDoor.length > 0
+      ? (await loadDoor()).openStandIns(config, fromDoor, overrides.mockUsers)
+      : undefined;
+  const made = (slot: AdapterSlot): AdapterSet[AdapterSlot] => {
+    const choice = selection.slots[slot];
+    const adapter =
+      given[slot] ??
+      (choice.kind === 'mock'
+        ? standIns?.adapters[slot]
+        : factoryOf(slot, choice.implementation)?.());
+    // selectConnections refused every choice this build cannot make, so this is a programming error.
+    if (adapter === undefined) throw new Error(`no adapter was made for the slot ${slot}`);
+    return adapter;
+  };
+  const adapters = Object.fromEntries([
+    ['clock', clock],
+    ...ADAPTER_SLOTS.map((slot) => [slot, made(slot)]),
+  ]) as unknown as AdapterSet;
+  return { adapters, standIns };
+}
+
+/**
+ * Builds everything the Nest module needs. Which implementation fills each slot comes from the
+ * registry (config/connections.json) and the installation's settings (decision 0028, D2), and
+ * every reason to refuse the start is found before anything is built: in production first, each
+ * stand-in and the mock identity flag as the existing ProductionGuardError, then the field key,
+ * then every other refusal as one StartRefusedError (specification section 4.6). The stand-ins
+ * come through one door (connections/factories.mock.ts, D5), loaded on demand, and this file
+ * never imports it or the mock entry point of the adapter package statically. The guard runs
+ * again on the built set, so the registry is never the only witness of what is a stand-in
  * (SEC-17.6).
  */
 export async function buildRuntime(
@@ -398,21 +470,47 @@ export async function buildRuntime(
 ): Promise<Runtime> {
   const logger = overrides.logger ?? createLogger(config.PB_LOG_LEVEL);
   const clock = overrides.clock ?? new SystemClock();
-  let standIns: StandIns | undefined;
-  let adapters: AdapterSet;
-  if (everySlotGiven(overrides.adapters)) {
-    adapters = { clock, ...overrides.adapters };
-  } else {
-    standIns = (await loadDoor()).openStandIns(config, overrides.mockUsers);
-    adapters = { clock, ...standIns.adapters, ...overrides.adapters };
+  const env = overrides.env ?? process.env;
+  const connections = loadConnections(config.PB_CONFIG_DIR);
+  const selection = selectConnections({
+    registry: connections,
+    nodeEnv: config.NODE_ENV,
+    mockIdentity: config.PB_MOCK_IDENTITY,
+    chosen: chosenIn(config, connections),
+    env,
+    given: Object.fromEntries(
+      ADAPTER_SLOTS.flatMap((slot) => {
+        const adapter = overrides.adapters?.[slot];
+        return adapter === undefined ? [] : [[slot, adapter.info.kind]];
+      }),
+    ),
+  });
+  if (selection.production.length > 0) {
+    logger.error({ event: 'startup.refused', offenders: selection.production }, 'start refused');
+    throw new ProductionGuardError(selection.production);
   }
+  // The wire register's field key is part of the same guard: production without PB_FIELD_KEY_HEX
+  // would encrypt bank details with the public prototype key, so it refuses to start (SEC-12.2).
+  const fieldCipher = fieldCipherFor(config.NODE_ENV, env);
+  if (selection.refusals.length > 0) {
+    logger.error({ event: 'startup.refused', offenders: selection.refusals }, 'start refused');
+    throw new StartRefusedError(selection.refusals);
+  }
+  const { adapters, standIns } = await composeAdapters(config, selection, overrides, clock);
   assertProductionSafe(adapters, {
     NODE_ENV: config.NODE_ENV,
     PB_MOCK_IDENTITY: config.PB_MOCK_IDENTITY,
   });
-  // The wire register's field key is part of the same guard: production without PB_FIELD_KEY_HEX
-  // would encrypt bank details with the public prototype key, so it refuses to start (SEC-12.2).
-  const fieldCipher = fieldCipherFor(config.NODE_ENV, overrides.env ?? process.env);
+  logger.info(
+    {
+      event: 'startup.connections',
+      connections: Object.entries(selection.selected).map(([key, implementation]) => ({
+        key,
+        implementation,
+      })),
+    },
+    'connections selected',
+  );
   const truths = await prototypeTruths(config, adapters.ai, standIns);
   logger.info({ truths: truths.size }, 'document truths loaded');
 
@@ -429,7 +527,7 @@ export async function buildRuntime(
       'database migrated',
     );
   }
-  if (standIns?.mockUsers.length === 0 && adapters.identity.info.kind === 'mock') {
+  if (standIns?.adapters.identity !== undefined && standIns.mockUsers.length === 0) {
     logger.warn(
       { path: config.PB_MOCK_USERS },
       'no mock users found; run pnpm synth and pnpm db:seed:synthetic',
@@ -459,6 +557,8 @@ export async function buildRuntime(
     db,
     adapters,
     raw: adapters,
+    connections,
+    selected: selection.selected,
     mockUsers,
     logger,
     definitions,

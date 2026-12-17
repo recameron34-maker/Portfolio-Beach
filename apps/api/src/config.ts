@@ -1,4 +1,8 @@
+import { CONNECTION_NAME } from '@pb/contracts';
 import { z } from 'zod';
+
+/** The name of an implementation in the registry; anything else is refused before it is echoed in a refusal. */
+const implementationName = z.string().regex(CONNECTION_NAME);
 
 /** Runtime configuration from the environment. No secrets are read here (SEC-4.6, docs/16). */
 export const configSchema = z.object({
@@ -18,6 +22,17 @@ export const configSchema = z.object({
   PB_DROP_ROOT: z.string().default('.synthetic/drops'),
   PB_LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'silent']).default('info'),
   PB_VERSION: z.string().default('0.1.0'),
+  /*
+   * Which implementation each connection of config/connections.json uses (decision 0028, D2):
+   * one setting per connection, named by connectionSettingName, unset for the registry's
+   * default. No default here: the registry holds it. A test holds these names to the registry's
+   * keys (connections/selection.test.ts).
+   */
+  PB_CONNECTION_SIGN_IN: implementationName.optional(),
+  PB_CONNECTION_DOCUMENTS: implementationName.optional(),
+  PB_CONNECTION_POWER_BI: implementationName.optional(),
+  PB_CONNECTION_TEAM_WORKBOOKS: implementationName.optional(),
+  PB_CONNECTION_TEAM_TABLES: implementationName.optional(),
 });
 export type ApiConfig = z.infer<typeof configSchema>;
 

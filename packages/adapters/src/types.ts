@@ -1,9 +1,13 @@
 import type { AppRole } from '@pb/db';
 
-/** Every adapter says what it is. The production guard refuses `mock` (docs/17 section 6, SEC-17.6). */
+/**
+ * Every adapter says what it is. The production guard refuses `mock` (docs/17 section 6,
+ * SEC-17.6). `absent` is nothing connected (decision 0028, D3): it holds no data and every call
+ * fails with `not_connected`, so production allows it.
+ */
 export interface AdapterInfo {
   name: string;
-  kind: 'mock' | 'real';
+  kind: 'mock' | 'real' | 'absent';
   /** Feature flag key that acts as this adapter's kill switch (docs/17 section 5). */
   killSwitch: string;
 }

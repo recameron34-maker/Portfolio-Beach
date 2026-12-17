@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { AdapterSet, MailMessage } from '@pb/adapters';
+import type { AdapterSlot } from '@pb/contracts';
 import {
   FixtureMailSource,
   LocalFolderAccountingSystem,
@@ -28,9 +29,10 @@ import type { ApiConfig } from '../config.js';
  * Everything a stand-in needs is done here: taking the made-up people, creating the folders the
  * folder stand-ins read, building one stand-in for each slot, loading the truth sidecars and
  * registering the prototype models. That holds for a stand-in a caller built too: its people and
- * its prototype models are asked for here (madeUpPeopleOf, prototypeModelsFor). Until slice S20
- * every slot of the adapter set is built here; from S5 the registry decides, slot by slot, which
- * ones are.
+ * its prototype models are asked for here (madeUpPeopleOf, prototypeModelsFor). The registry
+ * decides, slot by slot, which stand-ins are built here (connections/selection.ts). Until slice
+ * S20 it composes sign-in and the document store only, so the other seven slots are always
+ * built here; S20 removes this sentence.
  */
 
 /** A made-up person of the stand-in sign-in, for the files that may not import the mock entry point. */
@@ -38,9 +40,9 @@ export type { MockUser };
 
 /** What composition gets through the door. */
 export interface StandIns {
-  /** One stand-in for every slot of the adapter set but the clock. */
-  adapters: Omit<AdapterSet, 'clock'>;
-  /** The made-up people, exactly as the stand-in sign-in lists them. */
+  /** The stand-in of each slot composition asked for, and of no other. */
+  adapters: Partial<Omit<AdapterSet, 'clock'>>;
+  /** The made-up people, exactly as the stand-in sign-in lists them; none when it was not asked for. */
   mockUsers: readonly MockUser[];
   /**
    * Loads the truth sidecars under the document root and registers the prototype models on the
@@ -166,39 +168,52 @@ export function prototypeModelsFor(
 }
 
 /**
- * Builds the stand-ins of an installation. The made-up people are the ones given, else the users
+ * Builds the stand-ins of the slots asked for, and of no other (decision 0028, D2: the registry
+ * says which slots a stand-in fills). The made-up people are the ones given, else the users
  * block of the synthetic dataset at PB_MOCK_USERS, so the role switcher and the seeded database
- * agree. Outside production the folders the folder stand-ins read are created; in production
+ * agree. Outside production the folders those folder stand-ins read are created; in production
  * nothing is created, and the production guard refuses every stand-in built here.
  */
-export function openStandIns(config: ApiConfig, given?: readonly MockUser[]): StandIns {
-  const users = given ?? loadMockUsers(config.PB_MOCK_USERS);
+export function openStandIns(
+  config: ApiConfig,
+  slots: readonly AdapterSlot[],
+  given?: readonly MockUser[],
+): StandIns {
+  const asked = new Set(slots);
   const drops = dropFolders(config.PB_DROP_ROOT);
+  const folders: [AdapterSlot, string][] = [
+    ['documents', config.PB_DOCUMENT_ROOT],
+    ['accounting', config.PB_ACCOUNTING_ROOT],
+    ['weeklyDrop', join(drops.weekly, 'in')],
+    ['opsDrop', join(drops.opsDrop, 'in')],
+    ['lookThrough', drops.lookthrough],
+  ];
   if (config.NODE_ENV !== 'production') {
     // Local folder mocks need their roots; creating them is harmless on a developer machine or in CI.
-    for (const dir of [
-      config.PB_DOCUMENT_ROOT,
-      config.PB_ACCOUNTING_ROOT,
-      join(drops.weekly, 'in'),
-      join(drops.opsDrop, 'in'),
-      drops.lookthrough,
-    ])
-      mkdirSync(dir, { recursive: true });
+    for (const [slot, dir] of folders) if (asked.has(slot)) mkdirSync(dir, { recursive: true });
   }
-  const identity = new MockIdentityProvider(users);
+  const identity = asked.has('identity')
+    ? new MockIdentityProvider(given ?? loadMockUsers(config.PB_MOCK_USERS))
+    : undefined;
+  const build: { [S in AdapterSlot]: () => AdapterSet[S] } = {
+    // Built above exactly when it is asked for, and only asked-for slots are built below.
+    identity: () => identity!,
+    documents: () => new LocalFolderDocumentStore(config.PB_DOCUMENT_ROOT),
+    mail: () => new FixtureMailSource(loadMailbox(config.PB_MAIL_ROOT)),
+    accounting: () => new LocalFolderAccountingSystem(config.PB_ACCOUNTING_ROOT),
+    weeklyDrop: () => new LocalFolderDrop('weekly', drops.weekly, ['.csv']),
+    opsDrop: () => new LocalFolderDrop('ops_drop', drops.opsDrop, ['.xlsx']),
+    lookThrough: () => new LocalFolderLookThroughProvider(drops.lookthrough),
+    ai: () => new MockAiClient(),
+    benchmarks: () => new SyntheticBenchmarkProvider(),
+  };
+  // In the order the slots are asked for, which is the order of the adapter set.
+  const adapters: Partial<Omit<AdapterSet, 'clock'>> = Object.fromEntries(
+    slots.map((slot) => [slot, build[slot]()]),
+  );
   return {
-    adapters: {
-      identity,
-      documents: new LocalFolderDocumentStore(config.PB_DOCUMENT_ROOT),
-      mail: new FixtureMailSource(loadMailbox(config.PB_MAIL_ROOT)),
-      accounting: new LocalFolderAccountingSystem(config.PB_ACCOUNTING_ROOT),
-      weeklyDrop: new LocalFolderDrop('weekly', drops.weekly, ['.csv']),
-      opsDrop: new LocalFolderDrop('ops_drop', drops.opsDrop, ['.xlsx']),
-      lookThrough: new LocalFolderLookThroughProvider(drops.lookthrough),
-      ai: new MockAiClient(),
-      benchmarks: new SyntheticBenchmarkProvider(),
-    },
-    mockUsers: identity.listUsers(),
+    adapters,
+    mockUsers: identity?.listUsers() ?? [],
     prototypeModels: (ai) => prototypeModelsFor(config, ai),
   };
 }

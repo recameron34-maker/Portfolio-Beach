@@ -2,7 +2,13 @@ import type { Clock } from './clock.js';
 import type { KillSwitchReader } from './types.js';
 
 export type AdapterErrorCode =
-  'timeout' | 'circuit_open' | 'kill_switch' | 'exhausted' | 'not_idempotent';
+  | 'timeout'
+  | 'circuit_open'
+  | 'kill_switch'
+  | 'exhausted'
+  | 'not_idempotent'
+  /** Nothing is connected in this slot (decision 0028, D3): every call of an absent adapter. */
+  | 'not_connected';
 
 export class AdapterError extends Error {
   constructor(
