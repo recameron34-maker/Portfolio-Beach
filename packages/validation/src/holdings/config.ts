@@ -328,12 +328,39 @@ function templateProblems(
 }
 
 /**
+ * The page's own switch (decision 0034, slice A8). `on` lets the page sign a reader in and read;
+ * `off` stops it before anything else, so it signs no one in and sends no request. The switch is a
+ * key of the configuration the page's host serves, which only the site's administrator changes;
+ * how the host serves and guards that file is slice A7's. It is not a registry switch (an
+ * `ops.feature_flag` row flipped through the API), which the page has no API to read: it becomes
+ * one when the page moves behind the API.
+ */
+export const TEAM_HOLDINGS_SWITCH = ['on', 'off'] as const;
+export type TeamHoldingsSwitch = (typeof TEAM_HOLDINGS_SWITCH)[number];
+
+/**
+ * The switch of a configuration as the page first reads it, before anything else of it: `on` or
+ * `off` when the top level says exactly that, and null when it says neither (no switch, another
+ * word, another type, or no object at all), which the page treats as a configuration it cannot
+ * read. Read ahead of the contract on purpose, so a page switched off stops whatever else its
+ * configuration holds, and a page whose switch is missing or misspelt is never taken for on.
+ */
+export function teamHoldingsSwitch(parsed: unknown): TeamHoldingsSwitch | null {
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  if (!Object.hasOwn(parsed, 'switch')) return null;
+  const value: unknown = (parsed as { switch?: unknown }).switch;
+  return value === 'on' || value === 'off' ? value : null;
+}
+
+/**
  * The configuration of the Team holdings page, read strictly: an unknown key, a missing key or a
  * broken rule refuses it, and a refusal names the key and never its value.
  */
 export const teamHoldingsConfig = z
   .object({
     _note: z.string().optional(),
+    /** The page's switch, read before the rest (teamHoldingsSwitch); the contract holds it to the two words too. */
+    switch: z.enum(TEAM_HOLDINGS_SWITCH),
     /** The firm's tenant and the page's own app registration, by their ids. Neither is a secret; both stay out of Git. */
     signIn: z.object({ tenantId: entraId, clientId: entraId }).strict(),
     source: z.discriminatedUnion('connection', [tableSource, workbookSource]),

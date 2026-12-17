@@ -142,8 +142,13 @@ export async function loadSignInLibrary(): Promise<SignInLibrary> {
   };
 }
 
-/** Why the last trip to Microsoft's sign-in page came back without a sign-in. */
-export type MicrosoftSignInRefusal = 'cancelled' | 'consent' | 'failed';
+/**
+ * Why the last trip to Microsoft's sign-in page came back without a sign-in: stopped or refused by
+ * the person (cancelled), refused for want of the organization's agreement (consent), not let
+ * finish by the browser (blocked: the page could not collect the sign-in from Microsoft, which is
+ * what a redirect address registered for another kind of app looks like), or anything else.
+ */
+export type MicrosoftSignInRefusal = 'cancelled' | 'consent' | 'blocked' | 'failed';
 
 /** What the page tells the reader, by where the sign-in stands. None repeats what Microsoft said. */
 export const MICROSOFT_SIGN_IN_WORDS = {
@@ -151,6 +156,8 @@ export const MICROSOFT_SIGN_IN_WORDS = {
   cancelled: 'The Microsoft sign-in was cancelled or refused, so this page cannot read for you.',
   consent:
     'Your organization has not yet agreed that this page may read for you. Ask your IT team to agree to it, then sign in again.',
+  blocked:
+    'Your browser was not allowed to finish the Microsoft sign-in for this page. Tell your IT team; signing in again will not help until they fix it.',
   failed: 'The Microsoft sign-in did not finish. Sign in again.',
 } as const satisfies Record<'sign_in_again' | MicrosoftSignInRefusal, string>;
 
@@ -220,12 +227,20 @@ function field(error: unknown, name: 'errorCode' | 'subError'): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-/** The reason a trip to the sign-in page failed, by the error's code alone: its message is never read. */
+/**
+ * The reason a trip to the sign-in page failed, by the error's code alone: its message is never
+ * read, and neither is any number Microsoft gives, which its guidance says a client must not act
+ * on. Back from the sign-in page the library collects the sign-in with one request of its own to
+ * Microsoft; when the browser refuses to let that request through, the library says
+ * post_request_failed, which is how a redirect address registered for another kind of app (one
+ * Microsoft does not let collect a sign-in from a browser) shows on a page.
+ */
 function refusalOf(error: unknown): MicrosoftSignInRefusal {
   const code = field(error, 'errorCode');
   if (code === 'consent_required' || field(error, 'subError') === 'consent_required')
     return 'consent';
   if (code === 'access_denied' || code === 'user_cancelled') return 'cancelled';
+  if (code === 'post_request_failed') return 'blocked';
   return 'failed';
 }
 

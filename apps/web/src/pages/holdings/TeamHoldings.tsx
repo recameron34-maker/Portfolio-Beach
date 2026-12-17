@@ -2,8 +2,10 @@ import { Button, Input, Label } from '@fluentui/react-components';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { isCalendarDate } from '@pb/calc';
+import { HOLDINGS_PROBE_RECORDS } from '@pb/contracts';
 import {
   HOLDINGS_NOT_CHECKED_WORDS,
+  HOLDINGS_PROBE_WORDS,
   HOLDINGS_TIE_WORDS,
   holdingsCurrency,
   holdingsFigureText,
@@ -11,6 +13,7 @@ import {
 } from '@pb/validation';
 import type {
   HoldingsCheck,
+  HoldingsProbe,
   HoldingsFieldTotal,
   HoldingsRead,
   HoldingsReadOutcome,
@@ -39,6 +42,7 @@ import {
   HOLDINGS_PAGE_WORDS,
   UNREADABLE,
   holdingsFieldLabel,
+  probeHoldings,
   readHoldings,
   signInSentence,
   useHeldRead,
@@ -54,7 +58,9 @@ import './holdings.css';
  * sign-in, checked row by row and totalled per currency. A missing value shows the placeholder,
  * with the finding that says why beside it; a total that cannot be worked out says so. The rows
  * live in this page's state alone (holdings.ts, useHeldRead) and nothing is saved, sent or
- * logged. There is no export, stage, approve or AI command here, by design.
+ * logged. There is no export, stage, approve or AI command here, by design. The reader can check
+ * the connection (slice A8): the outcome is shown in a sentence, with a word of a closed list
+ * beside it for IT, whose runbook reads the same word; nothing of it is kept or sent.
  */
 
 export function TeamHoldingsPage({
@@ -79,6 +85,7 @@ export function TeamHoldingsPage({
         </Notice>
       )}
       <SignInBar signIn={environment.signIn} />
+      <ConnectionCheck environment={environment} />
       <Notice testId="team-holdings-nothing-saved">{HOLDINGS_PAGE_WORDS.nothingSaved}</Notice>
       <Notice testId="team-holdings-checked-against">{HOLDINGS_PAGE_WORDS.checkedAgainst}</Notice>
       {source.connection === 'team_workbooks' && source.template === null ? (
@@ -108,6 +115,58 @@ function SignInBar({ signIn }: { signIn: HoldingsSignIn }): ReactNode {
         </Button>
       )}
     </Toolbar>
+  );
+}
+
+/** The tone of a check's sentence, by what it is in the registry's terms. */
+const PROBE_TONE = { passed: 'good', skipped: 'watch', failed: 'bad' } as const;
+
+/** A check as the page holds it: what it found, when, and the sign-in it was made under. */
+interface HeldCheck extends HoldingsProbe {
+  under: ReturnType<HoldingsSignIn['state']>;
+}
+
+/**
+ * The page's check of its connection, run only when the reader asks. Its outcome is held like a
+ * read (useHeldRead), so signing out, leaving the page or checking again drops it, and it is shown
+ * only while the sign-in stands as it did when the check ended: a check speaks of that sign-in.
+ */
+function ConnectionCheck({ environment }: { environment: TeamHoldingsEnvironment }): ReactNode {
+  const signIn = environment.signIn;
+  const state = useSignInState(signIn);
+  const { held, busy, run } = useHeldRead<HeldCheck>(signIn);
+  const connection = environment.config.source.connection;
+  const check = (): void => {
+    run(
+      async (signal) => {
+        const outcome = await probeHoldings(environment, signal);
+        return { outcome, checkedAt: environment.now(), under: signIn.state() };
+      },
+      { outcome: 'unexpected', checkedAt: environment.now(), under: signIn.state() },
+    );
+  };
+  const shown = held !== null && held.under === state ? held : null;
+  return (
+    <section aria-label="Connection">
+      <Toolbar>
+        <Button size="small" disabled={busy} onClick={check}>
+          Check the connection
+        </Button>
+      </Toolbar>
+      <div role="status" data-testid="team-holdings-probe">
+        {busy ? <p className="pb-meta">Checking the connection.</p> : null}
+        {shown === null ? null : (
+          <>
+            <Notice tone={PROBE_TONE[HOLDINGS_PROBE_RECORDS[shown.outcome].outcome]}>
+              {HOLDINGS_PROBE_WORDS[shown.outcome]}
+            </Notice>
+            <p className="pb-meta" data-testid="team-holdings-probe-reference">
+              {`Checked ${formatDateTime(shown.checkedAt)}. Reference for IT: ${connection} ${shown.outcome}.`}
+            </p>
+          </>
+        )}
+      </div>
+    </section>
   );
 }
 

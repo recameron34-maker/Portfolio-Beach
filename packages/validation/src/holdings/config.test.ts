@@ -8,9 +8,11 @@ import {
   HOLDINGS_MONEY_FIELDS,
   HOLDINGS_SOURCES,
   TEAM_HOLDINGS_CONNECTIONS,
+  TEAM_HOLDINGS_SWITCH,
   holdingsColumns,
   teamHoldingsConfig,
   teamHoldingsIsSynthetic,
+  teamHoldingsSwitch,
 } from './config.js';
 import type { TeamHoldingsConfig } from './config.js';
 
@@ -567,6 +569,56 @@ describe('the configuration is read strictly', () => {
     expect(accepts(changed(table, (c) => delete c.signIn))).toBe(false);
     expect(accepts(null)).toBe(false);
     expect(accepts([])).toBe(false);
+  });
+});
+
+describe("the page's switch", () => {
+  it('is on in both examples, and the contract reads either word', () => {
+    expect(TEAM_HOLDINGS_SWITCH).toEqual(['on', 'off']);
+    for (const example of [table, workbook]) {
+      expect(teamHoldingsSwitch(example())).toBe('on');
+      expect(teamHoldingsConfig.parse(example()).switch).toBe('on');
+      const off = changed(example, (c) => (c.switch = 'off'));
+      expect(teamHoldingsSwitch(off)).toBe('off');
+      expect(teamHoldingsConfig.parse(off).switch).toBe('off');
+    }
+  });
+
+  it('reads off whatever else the configuration holds, since it is read before the rest', () => {
+    expect(teamHoldingsSwitch({ switch: 'off' })).toBe('off');
+    expect(teamHoldingsSwitch({ switch: 'off', signIn: {}, source: {} })).toBe('off');
+    expect(accepts({ switch: 'off', signIn: {}, source: {} })).toBe(false);
+  });
+
+  it.each<[string, unknown]>([
+    ['no switch', { signIn: {}, source: {} }],
+    ['a capital', { switch: 'Off' }],
+    ['another word', { switch: 'disabled' }],
+    ['a space', { switch: 'off ' }],
+    ['a true', { switch: true }],
+    ['a false', { switch: false }],
+    ['a number', { switch: 0 }],
+    ['a null', { switch: null }],
+    ['an object', { switch: { value: 'off' } }],
+    ['a list', [{ switch: 'off' }]],
+    ['text', 'off'],
+    ['nothing', null],
+  ])('reads %s as neither word', (_what, parsed) => {
+    expect(teamHoldingsSwitch(parsed)).toBeNull();
+  });
+
+  it('reads a switch the configuration holds itself, never one it inherits', () => {
+    const inherited: unknown = Object.create({ switch: 'off' });
+    expect(teamHoldingsSwitch(inherited)).toBeNull();
+  });
+
+  it('refuses a configuration with no switch or another word, naming the key alone', () => {
+    for (const example of [table, workbook]) {
+      expect(refusalPaths(changed(example, (c) => delete c.switch))).toEqual(['switch']);
+      const misspelt = changed(example, (c) => (c.switch = 'of'));
+      expect(refusalPaths(misspelt)).toEqual(['switch']);
+      expect(refusalText(misspelt)).not.toContain('"of"');
+    }
   });
 });
 

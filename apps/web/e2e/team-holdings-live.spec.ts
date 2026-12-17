@@ -6,8 +6,19 @@ import { extname, join, resolve, sep } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { GRAPH_ORIGIN, holdingsRefusal, teamHoldingsConfig } from '@pb/validation';
-import { LIVE_PAGE, buildLivePage, checkLiveBundle } from '../scripts/lib/live-page.mjs';
+import {
+  GRAPH_ORIGIN,
+  HOLDINGS_PROBE_WORDS,
+  holdingsRefusal,
+  probeAddress,
+  teamHoldingsConfig,
+} from '@pb/validation';
+import {
+  LIVE_PAGE,
+  STAND_IN_MARKERS,
+  buildLivePage,
+  checkLiveBundle,
+} from '../scripts/lib/live-page.mjs';
 import {
   STAND_IN_TOKEN,
   SYNTHETIC_AS_OF,
@@ -26,7 +37,10 @@ import { settled } from './fixtures.js';
  * nothing leaves this machine. Each walk reads the made-up rows and then holds the host's log to
  * the page's promise: after the configuration is read, the host is asked only for the page's own
  * static files and its own address, each a GET with no body, and no row, finding or total reaches
- * it. The walk calls no API and changes nothing a later spec sees.
+ * it. The walk calls no API and changes nothing a later spec sees. Slice A8 adds the page's switch,
+ * off (the page signs no one in and asks no service anything), and its check of its connection in
+ * a real browser, which tells a service closed to other origins (a CORS failure) from one it
+ * cannot reach at all.
  */
 
 test.use({
@@ -40,6 +54,8 @@ const madeUp = (name: string): unknown =>
   JSON.parse(readFileSync(new URL(`../../../config/${name}`, import.meta.url), 'utf8'));
 const WORKBOOK = madeUp('team_holdings_workbook.json');
 const TABLE = madeUp('team_holdings_table.json');
+/** A made-up page on another origin, the only one a service closed to this page lets read it. */
+const ANOTHER_PAGE = 'https://another-page.example';
 /** Where the page reads its configuration: the file beside it (src/pages/holdings/live.ts). */
 const CONFIGURATION = '/team-holdings.json';
 const PAGE = `/${LIVE_PAGE}`;
@@ -168,12 +184,16 @@ interface Walk {
   elsewhere: string[];
   /** The services' addresses that take the reader's bearer; any other (the file host) takes none. */
   bearerOrigins: string[];
+  /** For each request to a service, in order, the Origin it carried: a page's own, or none. */
+  origins: (string | null)[];
 }
 
 /**
  * Serves a configuration beside the page, answers the services it names with the responder in
  * the scenario given, refuses every other address, and opens the page. A configuration the page
- * cannot read names no service, so every address but the host's is refused.
+ * cannot read names no service, so every address but the host's is refused. In the scenario
+ * `cors` the services let only another page read their answers, and in `unreachable` they refuse
+ * the connection, so in both the browser itself fails the request.
  */
 async function openWalk(page: Page, raw: unknown, scenario: ResponderScenario): Promise<Walk> {
   if (host === undefined) throw new Error('the host did not start');
@@ -192,7 +212,14 @@ async function openWalk(page: Page, raw: unknown, scenario: ResponderScenario): 
       ? [GRAPH_ORIGIN, `https://${source.fileHost}`]
       : bearerOrigins;
   const respond = parsed.success ? holdingsResponder(parsed.data, scenario) : null;
-  const walk: Walk = { host, toHost: [], toServices: [], elsewhere: [], bearerOrigins };
+  const walk: Walk = {
+    host,
+    toHost: [],
+    toServices: [],
+    elsewhere: [],
+    bearerOrigins,
+    origins: [],
+  };
   page.on('request', (request) => {
     const url = new URL(request.url());
     if (url.protocol === 'data:') return;
@@ -212,12 +239,24 @@ async function openWalk(page: Page, raw: unknown, scenario: ResponderScenario): 
     const url = new URL(request.url());
     if (url.origin === walk.host.origin) return route.continue();
     if (respond === null || !services.includes(url.origin)) return route.abort('blockedbyclient');
+    const sentOrigin = await request.headerValue('origin');
+    walk.origins.push(sentOrigin);
+    if (scenario === 'unreachable') return route.abort('connectionrefused');
+    // Closed to this page's origin: an answer only another page may read. Playwright lets this
+    // page read any answer that names no origin (its issue 12929), so the walk names another.
+    if (scenario === 'cors')
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'Access-Control-Allow-Origin': ANOTHER_PAGE },
+        body: '{}',
+      });
     const answer = await respond(request.url(), {
       method: request.method(),
       headers: await request.allHeaders(),
     });
     // The services answer a page on another origin, as Microsoft's do, so the browser lets it read them.
-    const origin = (await request.headerValue('origin')) ?? walk.host.origin;
+    const origin = sentOrigin ?? walk.host.origin;
     await route.fulfill({
       status: answer.status,
       headers: { ...Object.fromEntries(answer.headers), 'Access-Control-Allow-Origin': origin },
@@ -257,7 +296,11 @@ async function expectNoSeriousViolations(page: Page): Promise<void> {
  * a GET with no body and no referrer, with the bearer only where a service takes it. The host's
  * log: the same, as it received them. Neither holds a row, finding or total.
  */
-async function expectQuietHost(page: Page, walk: Walk, { read }: { read: boolean }): Promise<void> {
+async function expectQuietHost(
+  page: Page,
+  walk: Walk,
+  { read, reach = false }: { read: boolean; reach?: boolean },
+): Promise<void> {
   const shown = [
     ...(await page.getByTestId('team-holdings-rows').locator('td').allInnerTexts()),
     ...(await page.getByTestId('team-holdings-totals').locator('td').allInnerTexts()),
@@ -313,19 +356,35 @@ async function expectQuietHost(page: Page, walk: Walk, { read }: { read: boolean
   expect(leaks, 'a row, finding or total reached the host').toEqual([]);
 
   expect(walk.toServices.length > 0, 'the page asked a service for the rows').toBe(read);
-  for (const sent of walk.toServices) {
+  for (const [i, sent] of walk.toServices.entries()) {
     const bearer = walk.bearerOrigins.includes(new URL(sent.url).origin);
+    // The check's last request, after the browser failed the first, carries no token and no Origin.
+    const carriesNothing = reach && i === walk.toServices.length - 1;
     expect([sent.method, sent.postData, sent.headers.referer], sent.url).toEqual([
       'GET',
       null,
       undefined,
     ]);
     expect(sent.headers.authorization, sent.url).toBe(
-      bearer ? `Bearer ${STAND_IN_TOKEN}` : undefined,
+      bearer && !carriesNothing ? `Bearer ${STAND_IN_TOKEN}` : undefined,
     );
+    if (carriesNothing) expect(walk.origins[i], sent.url).toBeNull();
   }
   expect(walk.elsewhere, 'a request went somewhere the walk does not answer').toEqual([]);
 }
+
+/** The stand-in build's files that hold the stand-in sign-in, by their address on the host. */
+function standInSignInFiles(): string[] {
+  const root = builds().standIn;
+  return filesUnder(root)
+    .filter((path) => path.endsWith('.js'))
+    .filter((path) =>
+      STAND_IN_MARKERS.some((marker) => readFileSync(join(root, path), 'utf8').includes(marker)),
+    )
+    .map((path) => `/${path}`);
+}
+
+const pathsAsked = (walk: Walk): string[] => walk.toHost.map((sent) => new URL(sent.url).pathname);
 
 test.describe('the live Team holdings page', () => {
   test('reads the made-up workbook and its layout, and its host sees only GETs of its own files @a11y', async ({
@@ -375,5 +434,54 @@ test.describe('the live Team holdings page', () => {
     await expect(page.getByRole('button', { name: 'Sign in with Microsoft' })).toHaveCount(0);
     await expectNoSeriousViolations(page);
     await expectQuietHost(page, walk, { read: false });
+  });
+
+  test('switched off, signs no one in, loads no sign-in and asks no service anything @a11y', async ({
+    page,
+  }) => {
+    const walk = await openWalk(page, { ...(TABLE as object), switch: 'off' }, 'rows');
+    await expect(page.getByTestId('team-holdings-stopped')).toContainText('switched this page off');
+    await expect(page.getByRole('button')).toHaveCount(0);
+    await expectNoSeriousViolations(page);
+    await expectQuietHost(page, walk, { read: false });
+    // The stand-in sign-in loads only when a sign-in starts: switched off, none does.
+    const signInFiles = standInSignInFiles();
+    expect(signInFiles.length).toBeGreaterThan(0);
+    expect(pathsAsked(walk).filter((path) => signInFiles.includes(path))).toEqual([]);
+  });
+
+  test('checks its connection only when asked, and names a service closed to other origins a CORS failure', async ({
+    page,
+  }) => {
+    const walk = await openWalk(page, TABLE, 'cors');
+    await page.getByRole('button', { name: 'Sign in with Microsoft' }).click();
+    await expect(page.getByTestId('team-holdings-sign-in')).toContainText('Synthetic Reader');
+    expect(walk.toServices, 'a service was asked before the check').toEqual([]);
+    await page.getByRole('button', { name: 'Check the connection' }).click();
+    await expect(page.getByTestId('team-holdings-probe')).toContainText(HOLDINGS_PROBE_WORDS.cors);
+    await expect(page.getByTestId('team-holdings-probe-reference')).toContainText(
+      'Reference for IT: team_tables cors.',
+    );
+    const address = probeAddress(teamHoldingsConfig.parse(TABLE).source);
+    expect(walk.toServices.map((sent) => sent.url)).toEqual([address, address]);
+    // The first request is the page's own, in the mode it may read; the second carries no Origin.
+    expect(walk.origins).toEqual([walk.host.origin, null]);
+    // The sign-in started, so the stand-in loaded: the switch test's absence of it means something.
+    expect(pathsAsked(walk).some((path) => standInSignInFiles().includes(path))).toBe(true);
+    await expectQuietHost(page, walk, { read: true, reach: true });
+  });
+
+  test('says a service it cannot reach at all is not reached @a11y', async ({ page }) => {
+    const walk = await openWalk(page, WORKBOOK, 'unreachable');
+    await page.getByRole('button', { name: 'Sign in with Microsoft' }).click();
+    await page.getByRole('button', { name: 'Check the connection' }).click();
+    await expect(page.getByTestId('team-holdings-probe')).toContainText(
+      HOLDINGS_PROBE_WORDS.unreachable,
+    );
+    const address = probeAddress(teamHoldingsConfig.parse(WORKBOOK).source);
+    expect(walk.toServices.map((sent) => sent.url)).toEqual([address, address]);
+    expect(walk.origins).toEqual([walk.host.origin, null]);
+    await expectNoSeriousViolations(page);
+    await expectQuietHost(page, walk, { read: true, reach: true });
   });
 });

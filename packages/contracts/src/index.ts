@@ -19,6 +19,7 @@ export * from './lock.js';
 export * from './row-version.js';
 export * from './idempotency.js';
 export * from './connections.js';
+export * from './holdings-probe.js';
 export * from './clearance.js';
 export * from './pacing.js';
 export * from './statistics.js';

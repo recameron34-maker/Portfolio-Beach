@@ -16,8 +16,9 @@ import { TeamHoldingsLivePage } from './TeamHoldingsLive.js';
 
 /*
  * The live Team holdings page's start (decision 0034, slice A6): its configuration first, then the
- * one sign-in of its build, which never starts on a configuration that is missing, malformed or of
- * the other kind. Nothing here reaches a network: the site's answer and Microsoft's are fakes.
+ * one sign-in of its build, which never starts on a configuration that is missing, malformed,
+ * switched off (slice A8) or of the other kind. Nothing here reaches a network: the site's answer
+ * and Microsoft's are fakes.
  */
 
 /** A configuration with a real-shaped address: never fetched, only refused. */
@@ -140,5 +141,67 @@ describe('the live Team holdings page', () => {
     expect(screen.getByTestId('team-holdings-stopped')).toHaveTextContent(LIVE_PAGE_WORDS.signIn);
     expect(screen.queryByRole('button', { name: 'Sign in with Microsoft' })).toBeNull();
     expect(failing.data).not.toHaveBeenCalled();
+  });
+});
+
+/** A copy of a configuration with its switch set, or taken away. */
+function switched(config: Record<string, unknown>, value: unknown): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...config };
+  if (value === undefined) delete copy.switch;
+  else copy.switch = value;
+  return copy;
+}
+
+describe("the live page's switch", () => {
+  it.each([
+    ['the made-up table, in the stand-in build', switched(tableConfig, 'off'), true],
+    ['the made-up workbook, in the stand-in build', switched(workbookConfig, 'off'), true],
+    ['a real-shaped table, in the live build', switched(REAL_SHAPED, 'off'), false],
+    ['a made-up table, in the live build', switched(tableConfig, 'off'), false],
+    ['a configuration that holds nothing else', { switch: 'off' }, true],
+    ['a configuration whose rest the contract refuses', switched({ signIn: {} }, 'off'), false],
+  ] as const)('off, signs no one in and sends no request: %s', async (_case, config, standIn) => {
+    // A counting fetch for the page, and a count on the browser's own fetch beside it.
+    const run = starting(config, { standIn, fetch: () => Promise.resolve(new Response('{}')) });
+    const browser = vi.spyOn(globalThis, 'fetch');
+    const page = startLivePage(run.start);
+    await act(async () => {
+      render(<TeamHoldingsLivePage start={page} />);
+      await page;
+    });
+    expect(await page).toEqual({ status: 'stopped', sentence: LIVE_PAGE_WORDS.off });
+    expect(screen.getByTestId('team-holdings-stopped')).toHaveTextContent(LIVE_PAGE_WORDS.off);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(run.order).toEqual(['configuration']);
+    expect(run.readConfiguration).toHaveBeenCalledTimes(1);
+    expect(run.startSignIn).not.toHaveBeenCalled();
+    expect(run.data).not.toHaveBeenCalled();
+    expect(browser).not.toHaveBeenCalled();
+    expect(sessionStorage.length).toBe(0);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it.each([
+    ['no switch', undefined],
+    ['a misspelt one', 'of'],
+    ['a capital', 'Off'],
+    ['a true', true],
+    ['a false', false],
+  ] as const)('stops as unreadable on %s, never taken for on', async (_case, value) => {
+    const run = starting(switched(tableConfig, value));
+    expect(await startLivePage(run.start)).toEqual({
+      status: 'stopped',
+      sentence: LIVE_PAGE_WORDS.invalid,
+    });
+    expect(run.startSignIn).not.toHaveBeenCalled();
+    expect(run.data).not.toHaveBeenCalled();
+  });
+
+  it('on, goes on to check the rest and start the sign-in', async () => {
+    const run = starting(switched(tableConfig, 'on'));
+    const page = await startLivePage(run.start);
+    expect(page.status).toBe('ready');
+    expect(run.order).toEqual(['configuration', 'sign-in for team_tables']);
+    expect(run.data).not.toHaveBeenCalled();
   });
 });

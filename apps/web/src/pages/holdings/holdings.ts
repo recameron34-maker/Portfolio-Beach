@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { MicrosoftSignIn, MicrosoftSignInState } from '../../app/signin-microsoft.js';
-import { HOLDINGS_FIELD_WORDS, holdingsRefusal } from '@pb/validation';
+import type { HoldingsProbeOutcome } from '@pb/contracts';
+import { HOLDINGS_FIELD_WORDS, holdingsRefusal, probeAddress } from '@pb/validation';
 import type {
   HoldingsField,
   HoldingsLimits,
   HoldingsReadOutcome,
   HoldingsRefusal,
+  HoldingsRefusalReason,
   TeamHoldingsConfig,
   TeamHoldingsWorkbookSource,
 } from '@pb/validation';
 import type { InflateRaw } from '@pb/xlsx';
+import { hostAnswers, probeSource } from '../../lib/holdings/probe.js';
 import type { HoldingsFetch } from '../../lib/holdings/request.js';
 import { readTeamTable } from '../../lib/holdings/table.js';
 import { readWorkbookShape } from '../../lib/holdings/template.js';
@@ -113,6 +116,71 @@ export function readHoldingsShape(
       sha256Hex: environment.sha256Hex,
     }),
   );
+}
+
+/**
+ * What the sign-in's own state says of the connection, with nothing asked of the service: nobody
+ * signed in, Microsoft wanting the reader, or the last trip to its sign-in page come back refused,
+ * by why. Null when the reader is signed in, and the service is the one to ask.
+ */
+export function signInOutcome(state: MicrosoftSignInState): HoldingsProbeOutcome | null {
+  switch (state.status) {
+    case 'signed_in':
+      return null;
+    case 'signed_out':
+      return 'signed_out';
+    case 'sign_in_again':
+      return 'sign_in_again';
+    case 'refused':
+      switch (state.reason) {
+        case 'cancelled':
+          return 'sign_in_cancelled';
+        case 'consent':
+          return 'consent';
+        case 'blocked':
+          return 'sign_in_cors';
+        case 'failed':
+          return 'sign_in_failed';
+      }
+  }
+}
+
+/** The read's reasons a check shows as they are; any other answer is one the page does not read. */
+const SERVICE_OUTCOMES: Partial<Record<HoldingsRefusalReason, HoldingsProbeOutcome>> = {
+  denied: 'denied',
+  not_found: 'not_found',
+  busy: 'busy',
+  timeout: 'timeout',
+};
+
+/**
+ * Checks the page's connection (slice A8), only when the reader asks: the sign-in first, and,
+ * when the reader is signed in, the service once through the sign-in (its token, and its one
+ * silent retry). A request the browser failed is followed by one that tells a host that answered
+ * (a CORS failure) from one that did not. Nothing is kept but the outcome, a word of a closed list.
+ */
+export async function probeHoldings(
+  environment: TeamHoldingsEnvironment,
+  signal: AbortSignal,
+): Promise<HoldingsProbeOutcome> {
+  const signIn = environment.signIn;
+  const before = signInOutcome(signIn.state());
+  if (before !== null) return before;
+  const { limits, fetch, wait } = environment;
+  const source = environment.config.source;
+  const attempt = await signIn.read((token) =>
+    probeSource(source, limits, { fetch, wait, signal, token }),
+  );
+  if (attempt.ok) return 'connected';
+  const reason = attempt.refusal.reason;
+  // Without a token Microsoft wants the reader; with one, the service refused it twice.
+  if (reason === 'sign_in')
+    return attempt.tokenSent ? 'sign_in' : (signInOutcome(signIn.state()) ?? 'sign_in_again');
+  if (reason === 'unreachable')
+    return (await hostAnswers(probeAddress(source), limits, { fetch, signal }))
+      ? 'cors'
+      : 'unreachable';
+  return SERVICE_OUTCOMES[reason] ?? 'unexpected';
 }
 
 /** A read that failed in the page itself, shown as the read's own refusal for an answer it cannot read. */

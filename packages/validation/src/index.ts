@@ -19,3 +19,4 @@ export * from './holdings/limits.js';
 export * from './holdings/read.js';
 export * from './holdings/workbook.js';
 export * from './holdings/table.js';
+export * from './holdings/probe.js';

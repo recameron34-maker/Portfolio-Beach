@@ -369,12 +369,15 @@ describe('starting the sign-in', () => {
     });
   });
 
-  it("tells a cancelled, a refused and a failed sign-in apart by the error's code, repeating none of its message", async () => {
+  it("tells a cancelled, a refused, a blocked and a failed sign-in apart by the error's code, repeating none of its message", async () => {
     const cases: [Error, string][] = [
       [failure('access_denied'), 'cancelled'],
       [failure('consent_required'), 'consent'],
       [failure('invalid_grant', 'consent_required'), 'consent'],
-      [failure('post_request_failed'), 'failed'],
+      // The library's own request to collect the sign-in, refused by the browser (slice A8).
+      [failure('post_request_failed'), 'blocked'],
+      [failure('get_request_failed'), 'failed'],
+      [failure('no_network_connectivity'), 'failed'],
       [new Error(MESSAGE), 'failed'],
     ];
     for (const [error, reason] of cases) {

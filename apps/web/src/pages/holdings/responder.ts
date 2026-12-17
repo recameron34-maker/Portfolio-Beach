@@ -1,5 +1,6 @@
 import {
   holdingsColumns,
+  probeAddress,
   tableBase,
   tableQueryAddress,
   teamHoldingsIsSynthetic,
@@ -20,7 +21,13 @@ import type { HoldingsFetch } from '../../lib/holdings/request.js';
  * which answers the bytes. Each scenario is one way a read goes: the rows, the rows over several
  * pages, a sign-in the service does not accept (401), a reader it refuses (403), a busy service
  * (429, every time), and a changed schema (a column the table no longer has, or a renamed header
- * cell). The portal's made-up source (synthetic.ts) answers the dev server and the preview with it,
+ * cell). It answers the page's check of its connection too (slice A8): WhoAmI for the table, the
+ * item's id for the workbook, refused as a read is in each scenario; and three more scenarios are
+ * the ways a check goes wrong before any row: nothing where the page looks (404 everywhere), a
+ * service that answers but never lets a page on another origin read its answer (a CORS failure:
+ * the browser fails the request, and hands back an empty answer only in the mode whose answer a
+ * page may not read), and a service the browser cannot reach at all (every request fails). The
+ * portal's made-up source (synthetic.ts) answers the dev server and the preview with it,
  * and the end-to-end walk answers the stand-in build of the live page with it. It answers a made-up
  * configuration alone, and no live build holds it (CLAUDE.md rule 13). Every id, host, name and
  * figure is invented.
@@ -37,6 +44,9 @@ export const RESPONDER_SCENARIOS = [
   'denied',
   'busy',
   'changed_schema',
+  'not_found',
+  'cors',
+  'unreachable',
 ] as const;
 export type ResponderScenario = (typeof RESPONDER_SCENARIOS)[number];
 
@@ -115,14 +125,27 @@ function recordText(source: TeamHoldingsTableSource, holding: string[], at: numb
   return `{${[`"@odata.etag":${JSON.stringify(`W/"${100001 + at}"`)}`, ...fields].join(',')}}`;
 }
 
-/** The Web API for the made-up table: the one query of a date, then each next page it names. */
+/** WhoAmI's answer for the made-up reader, in the shape Microsoft's page gives it, with made-up ids. */
+function whoAmI(source: TeamHoldingsTableSource): Response {
+  return json(200, {
+    '@odata.context': `${source.organization}/api/data/v9.2/$metadata#Microsoft.Dynamics.CRM.WhoAmIResponse`,
+    BusinessUnitId: '44444444-4444-4444-8444-444444444444',
+    UserId: '55555555-5555-4555-8555-555555555555',
+    OrganizationId: '66666666-6666-4666-8666-666666666666',
+  });
+}
+
+/** The Web API for the made-up table: WhoAmI, then the one query of a date and each next page it names. */
 function tableAnswer(source: TeamHoldingsTableSource, scenario: ResponderScenario) {
   const base = tableBase(source);
+  const check = probeAddress(source);
   return (address: string, headers: Headers): Response => {
-    if (!address.startsWith(`${base}?`))
+    const known = address === check || address.startsWith(`${base}?`);
+    if (!known || scenario === 'not_found')
       return error(404, '0x8006088a', 'Made up: no such entity set.');
     const refused = refusedFirst(headers, scenario, { denied: '0x80040220', busy: '0x80072322' });
     if (refused !== null) return refused;
+    if (address === check) return whoAmI(source);
     const [first = '', skip] = address.split('&$skiptoken=');
     const date = /eq%20(\d{4}-\d{2}-\d{2})&/.exec(first)?.[1];
     if (date === undefined || first !== tableQueryAddress(source, date))
@@ -176,8 +199,17 @@ function workbookBytes(source: TeamHoldingsWorkbookSource, changed: boolean): Ui
 function workbookAnswer(source: TeamHoldingsWorkbookSource, scenario: ResponderScenario) {
   const book = workbookBytes(source, scenario === 'changed_schema');
   const item = workbookItemAddress(source);
+  const check = probeAddress(source);
   const download = `https://${source.fileHost}/download/${FILE_NAME}`;
   return (address: string, headers: Headers): Response => {
+    if (scenario === 'not_found') return error(404, 'itemNotFound', 'Made up: no such item.');
+    if (address === check) {
+      const refused = refusedFirst(headers, scenario, {
+        denied: 'accessDenied',
+        busy: 'TooManyRequests',
+      });
+      return refused ?? json(200, { id: source.itemId });
+    }
     if (address === item) {
       const refused = refusedFirst(headers, scenario, {
         denied: 'accessDenied',
@@ -206,9 +238,14 @@ function workbookAnswer(source: TeamHoldingsWorkbookSource, scenario: ResponderS
   };
 }
 
+/** How the browser fails a request: a TypeError, with nothing of why, as a page sees it. */
+const failed = (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch'));
+
 /**
  * The responder for a made-up configuration and a scenario: a fetch the readers take as they take
- * the browser's. It answers GET alone, and a read that was stopped as the browser does.
+ * the browser's. It answers GET alone, a read that was stopped as the browser does, and a host it
+ * stands in for as unreachable, or as reached but closed to a page on another origin, as the
+ * browser shows each (the answer in the mode a page may not read is empty, as the browser's is).
  */
 export function holdingsResponder(
   configuration: TeamHoldingsConfig,
@@ -223,8 +260,11 @@ export function holdingsResponder(
   return (address, init) => {
     if (init.signal?.aborted === true)
       return Promise.reject(new DOMException('The read was stopped', 'AbortError'));
+    if (scenario === 'unreachable') return failed();
     if ((init.method ?? 'GET') !== 'GET')
       return Promise.resolve(error(405, 'MethodNotAllowed', 'Made up: only GET is answered.'));
+    if (scenario === 'cors')
+      return init.mode === 'no-cors' ? Promise.resolve(new Response(null)) : failed();
     return Promise.resolve(answer(address, new Headers(init.headers)));
   };
 }

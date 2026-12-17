@@ -177,6 +177,7 @@ export function templateText(
   }
   if (problems.length > 0) return { text, problems };
   const read = teamHoldingsConfig.safeParse({
+    switch: config.switch,
     signIn: config.signIn,
     source: { ...config.source, template, layout },
   });

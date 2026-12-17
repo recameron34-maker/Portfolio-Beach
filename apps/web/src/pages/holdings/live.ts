@@ -1,5 +1,10 @@
 import definitions from '../../../../../config/definitions.json';
-import { holdingsLimitsFrom, teamHoldingsConfig, teamHoldingsIsSynthetic } from '@pb/validation';
+import {
+  holdingsLimitsFrom,
+  teamHoldingsConfig,
+  teamHoldingsIsSynthetic,
+  teamHoldingsSwitch,
+} from '@pb/validation';
 import type { TeamHoldingsConfig } from '@pb/validation';
 import type { HoldingsSignIn, TeamHoldingsEnvironment } from './holdings.js';
 
@@ -7,7 +12,9 @@ import type { HoldingsSignIn, TeamHoldingsEnvironment } from './holdings.js';
  * The live Team holdings page's start (decision 0034, slice A6): the one page of `build:live`,
  * with no portal, no API, no preview shim, no recorded fixtures and no mock identity. Once a page
  * load it reads its configuration from the site that serves it (the file beside the page, which
- * the host serves after its own sign-in, slice A7), checks it, and only then starts the sign-in.
+ * the host serves after its own sign-in, slice A7), reads its switch before anything else of it
+ * (slice A8: off, the page stops there, signs no one in and asks no service anything), checks
+ * the rest, and only then starts the sign-in.
  * The live build starts Microsoft's (app/signin-microsoft.ts) and refuses a made-up
  * configuration; the stand-in build, which the end-to-end walk runs, starts the stand-in and
  * refuses any other (CLAUDE.md rule 13). The page's entry (src/team-holdings.tsx) hands in what
@@ -21,6 +28,7 @@ export const LIVE_CONFIGURATION = 'team-holdings.json';
 export const LIVE_PAGE_WORDS = {
   unread:
     "This page could not read its configuration from the site that serves it, so it reads nothing. Reload the page; if this stays, tell the site's administrator.",
+  off: "The site's administrator has switched this page off, so it signs no one in and reads nothing.",
   invalid:
     "This page's configuration is not one it can read, so it reads nothing. Tell the site's administrator.",
   madeUp:
@@ -59,8 +67,10 @@ const stopped = (reason: keyof typeof LIVE_PAGE_WORDS): LivePage => ({
 
 /**
  * Starts the page: the configuration first, then the sign-in, which nothing starts on a
- * configuration that is missing, malformed or of the other kind. Called once a page load, before
- * anything changes the page's address, so a redirect back from Microsoft is taken in.
+ * configuration that is missing, malformed, switched off or of the other kind. The switch is read
+ * before the contract, so a page switched off stops whatever else its configuration holds, and
+ * one whose switch is missing or misspelt stops as unreadable rather than run. Called once a page
+ * load, before anything changes the page's address, so a redirect back from Microsoft is taken in.
  */
 export async function startLivePage(start: LivePageStart): Promise<LivePage> {
   let parsed: unknown;
@@ -71,6 +81,9 @@ export async function startLivePage(start: LivePageStart): Promise<LivePage> {
   } catch (error) {
     return stopped(error instanceof SyntaxError ? 'invalid' : 'unread');
   }
+  const switched = teamHoldingsSwitch(parsed);
+  if (switched === 'off') return stopped('off');
+  if (switched === null) return stopped('invalid');
   const read = teamHoldingsConfig.safeParse(parsed);
   if (!read.success) return stopped('invalid');
   const configuration = read.data;

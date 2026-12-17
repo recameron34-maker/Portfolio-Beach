@@ -1,7 +1,13 @@
 import definitions from '../../../../../config/definitions.json';
 import tableConfig from '../../../../../config/team_holdings_table.json';
 import workbookConfig from '../../../../../config/team_holdings_workbook.json';
-import { holdingsLimitsFrom, teamHoldingsConfig, workbookItemAddress } from '@pb/validation';
+import {
+  holdingsLimitsFrom,
+  probeAddress,
+  probeAnswered,
+  teamHoldingsConfig,
+  workbookItemAddress,
+} from '@pb/validation';
 import type {
   HoldingsReadOutcome,
   TeamHoldingsConfig,
@@ -142,6 +148,9 @@ describe('the synthetic responder', () => {
     ['denied', 'denied', 'denied'],
     ['busy', 'busy', 'busy'],
     ['changed_schema', 'changed_columns', 'header_changed'],
+    ['not_found', 'not_found', 'not_found'],
+    ['cors', 'unreachable', 'unreachable'],
+    ['unreachable', 'unreachable', 'unreachable'],
   ] as const)(
     'answers %s, which each reader refuses as its own reason',
     async (scenario, table, book) => {
@@ -170,6 +179,48 @@ describe('the synthetic responder', () => {
     const stopped = new AbortController();
     stopped.abort();
     await expect(respond(download, { signal: stopped.signal })).rejects.toThrow('stopped');
+  });
+
+  it("answers the page's check: WhoAmI for the table and the item's id for the workbook, refused as a read is", async () => {
+    const bearer = { Authorization: `Bearer ${STAND_IN_TOKEN}` };
+    for (const config of [TABLE, WORKBOOK]) {
+      const address = probeAddress(config.source);
+      const answer = await holdingsResponder(config)(address, { method: 'GET', headers: bearer });
+      expect(answer.status).toBe(200);
+      expect(probeAnswered(await answer.text(), config.source)).toBe(true);
+      for (const [scenario, status] of [
+        ['sign_in', 401],
+        ['denied', 403],
+        ['busy', 429],
+        ['not_found', 404],
+      ] as const) {
+        const refused = await holdingsResponder(config, scenario)(address, {
+          method: 'GET',
+          headers: bearer,
+        });
+        expect(refused.status, `${config.source.connection} ${scenario}`).toBe(status);
+      }
+      // A schema that changed under the read leaves the check as it was.
+      const changed = holdingsResponder(config, 'changed_schema');
+      expect((await changed(address, { method: 'GET', headers: bearer })).status).toBe(200);
+      // No bearer, no answer.
+      expect((await holdingsResponder(config)(address, { method: 'GET' })).status).toBe(401);
+    }
+  });
+
+  it('fails a request as the browser does for a host closed to other origins, and for one not reached', async () => {
+    for (const config of [TABLE, WORKBOOK]) {
+      const address = probeAddress(config.source);
+      const bearer = { Authorization: `Bearer ${STAND_IN_TOKEN}` };
+      const closed = holdingsResponder(config, 'cors');
+      await expect(closed(address, { method: 'GET', headers: bearer })).rejects.toThrow(TypeError);
+      // In the mode whose answer a page may not read, the host's answer comes back, empty.
+      const opaque = await closed(address, { method: 'GET', mode: 'no-cors' });
+      expect(await opaque.text()).toBe('');
+      const silent = holdingsResponder(config, 'unreachable');
+      await expect(silent(address, { method: 'GET', headers: bearer })).rejects.toThrow(TypeError);
+      await expect(silent(address, { method: 'GET', mode: 'no-cors' })).rejects.toThrow(TypeError);
+    }
   });
 
   it('answers a made-up source alone', () => {
