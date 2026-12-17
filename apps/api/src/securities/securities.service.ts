@@ -179,6 +179,9 @@ function quarterFor(
   );
 }
 
+/** The reasons of a mark that name, record by record, what its stack lacks. */
+const NAMES_LACKING: readonly (MarkReason | null)[] = ['stack_incomplete', 'term_missing'];
+
 /** A class's role in the stack: rule 15.7 gives each class one of three, and no other. */
 function roleOf(role: string): WaterfallRole {
   const known = WATERFALL_ROLES.find((r) => r === role);
@@ -321,16 +324,21 @@ export class SecuritiesService {
       const owned = ownership.classes.find((row) => row.classId === cls.id);
       // The value of a share at the mark (rule 15.9), read at the implied value. A class the mark's
       // stack leaves out (none outstanding at its period end) is paid nothing there, as the rule
-      // says; a class whose terms took effect only after the period end has no value at a mark
-      // that came before it, and none is borrowed from another date.
+      // says; a class whose terms took effect only after the period end has no terms on record at
+      // that mark, so it has no value there (term_missing, naming the class), and none is borrowed
+      // from another date.
       const paid = mark.atImplied?.classes.find((row) => row.classId === cls.id);
       const marked = locked === null ? null : inEffectOn(record.versions, locked.periodEnd);
       let atMark: { perUnit: Decimal; ourPayout: Decimal | null } | null = null;
       let valueReason: MarkReason | null = mark.reason;
+      let valueMissing: RecordLacking[] = NAMES_LACKING.includes(mark.reason) ? mark.missing : [];
       if (valueReason === null) {
         if (paid !== undefined) atMark = paid;
         else if (marked !== null) atMark = { perUnit: ZERO, ourPayout: ZERO };
-        else valueReason = 'no_locked_mark';
+        else {
+          valueReason = 'term_missing';
+          valueMissing = classLacking(cls.id, ['terms']);
+        }
       }
       const cost = costPerShare<MarkReason>({
         asOf,
@@ -380,6 +388,7 @@ export class SecuritiesService {
         valuePerShare: atMark?.perUnit ?? null,
         value: atMark?.ourPayout ?? null,
         valueReason,
+        valueMissing,
         valueToCost,
         valueToCostReason,
       };

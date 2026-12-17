@@ -115,16 +115,27 @@ export const VEHICLE_SHARE = { asOfDate: '2026-06-30', shareOfVehicle: '0.25' };
 const id = (n: number): string => `5ec09000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 
 /**
- * A third co-investment, of a second made-up company, holding nothing: its Locked marks and
- * approved quarters show which quarter rule 15.9 reads a mark against. A period end within the
- * quarter-end tolerance of docs/08 section 5 (seven days in config/definitions.json) reports for
- * its calendar quarter end, so each pair below but the last two is one quarter.
+ * A third co-investment, of a second made-up company, with the smallest stack: common alone in a
+ * complete table, a tenth of it bought, and a preferred class whose terms take effect between two
+ * of its marks (none of it issued). Its Locked marks and approved quarters show which quarter rule
+ * 15.9 reads a mark against: a period end within the quarter-end tolerance of docs/08 section 5
+ * (seven days in config/definitions.json) reports for its calendar quarter end, so each pair is
+ * one quarter but the last two.
  */
-export const QUARTER_SHIFTS = {
+export const SMALL_STACK = {
   companyId: id(0x800),
   companyName: 'Synthetic Quarter Shift Co',
   positionId: id(0x801),
   positionNumber: 'INV-0965',
+  commonId: id(0x810),
+  preferredId: id(0x811),
+  tableId: id(0x820),
+  purchaseKey: id(0x830),
+  /** 1,000,000 common outstanding, of which we bought 100,000 at 10.00 a share. */
+  table: { asOfDate: '2026-01-15', common: '1000000' },
+  purchase: { movementDate: '2026-01-15', shares: '100000', cost: '1000000.00' },
+  /** The preferred class's first terms take effect after the mark dated three days early. */
+  preferredFrom: '2026-08-01',
   /** The quarter end's mark, and its quarter reported three days early. */
   early: {
     mark: { periodEnd: '2026-03-31', fairValue: '500000.00' },
@@ -140,7 +151,7 @@ export const QUARTER_SHIFTS = {
     mark: { periodEnd: '2026-09-30', fairValue: '700000.00' },
     quarter: { periodEnd: '2026-09-20', ev: '25000000.00', netDebt: '3000000.00' },
   },
-  /** The entry snapshot, three days before a mark: never a reported value. */
+  /** The entry snapshot, three days before a mark that came before the purchase: never a reported value. */
   entry: {
     mark: { periodEnd: '2025-12-31', fairValue: '400000.00' },
     quarter: { periodEnd: '2025-12-28', ev: '20000000.00', netDebt: '4500000.00' },
@@ -424,9 +435,12 @@ export async function writeGrowthStack(h: Harness): Promise<void> {
   );
 }
 
-/** Writes the third co-investment of QUARTER_SHIFTS, its Locked marks and its quarters, as the owner. */
-export async function writeQuarterShifts(h: Harness): Promise<void> {
-  const q = QUARTER_SHIFTS;
+/**
+ * Writes the third co-investment of SMALL_STACK as the owner: its securities form file and staged
+ * rows, its two classes, its table and its purchase, then its Locked marks and its quarters.
+ */
+export async function writeSmallStack(h: Harness): Promise<void> {
+  const q = SMALL_STACK;
   const like = h.dataset.investments.find((i) => i.dealType === 'deal_type.co_invest_equity');
   if (like === undefined) throw new Error('no co-investment in the dataset');
   const user = (externalId: string): string => {
@@ -434,6 +448,8 @@ export async function writeQuarterShifts(h: Harness): Promise<void> {
     if (found === undefined) throw new Error(`no user ${externalId}`);
     return found.id;
   };
+  const enteredBy = user('deal.one');
+  const approvedBy = user('ops.one');
   await h.runtime.db.query(
     'insert into core.portfolio_company (id, name, canonical_name) values ($1, $2, $3)',
     [q.companyId, q.companyName, q.companyName.toLowerCase()],
@@ -450,12 +466,59 @@ export async function writeQuarterShifts(h: Harness): Promise<void> {
       like.sponsorId,
     ],
   );
+  const file = id(0x840);
+  const row = (n: number): string => id(0x840 + n);
+  const payload = JSON.stringify({
+    link: { status: 'matched', investmentId: q.positionId, investmentNumber: q.positionNumber },
+  });
+  const targets = [
+    'security_class_version',
+    'security_class_version',
+    'capital_table',
+    'holding_movement',
+  ];
+  // The preferred terms are Series C's of the growth record, over this company's common.
+  const preferred = Object.entries(
+    GROWTH.classes.find((c) => c.id === 'series-c')!.versions[0]!,
+  ).map(([term, value]): [string, string] => [
+    snake(term),
+    term === 'underlyingClassId'
+      ? literal(q.commonId)
+      : term === 'effectiveFrom'
+        ? literal(q.preferredFrom)
+        : literal(value),
+  ]);
+  const P = q.positionId;
+  const C = q.companyId;
+  await h.runtime.db.exec(`
+    insert into stg.intake_file (id, source, file_name, content_hash, received_by, received_at, row_count, status) values
+      ('${file}', 'securities_form', 'Securities form entry 2026-01-20', 'securities-read-test-0003', '${enteredBy}', '2026-01-20T09:00:00Z', ${targets.length}, 'validated');
+    insert into stg.intake_row (id, intake_file_id, row_no, natural_key, target_entity, payload, status, reviewer_id, decided_at, promoted_at) values
+      ${targets.map((target, n) => `('${row(n + 1)}', '${file}', ${n + 1}, 'small stack ${n + 1}', '${target}', '${payload}', 'promoted', '${approvedBy}', now(), now())`).join(',\n      ')};
+    begin;
+    insert into mon.security_class (id, investment_id, portfolio_company_id, short_name, security_type, intake_row_id) values
+      ('${q.commonId}', '${P}', '${C}', 'Common', 'security_type.common', '${row(1)}'),
+      ('${q.preferredId}', '${P}', '${C}', 'Series A Preferred', 'security_type.preferred', '${row(2)}');
+    insert into mon.security_class_version (id, class_id, version, investment_id, portfolio_company_id, name_in_documents, effective_from, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
+      values ('${id(0x812)}', '${q.commonId}', 1, '${P}', '${C}', 'Common (synthetic)', '2020-01-31', '${SOURCE_NOTE}', '${row(1)}', '${enteredBy}', '{}', '${approvedBy}', now());
+    insert into mon.security_class_version (id, class_id, version, investment_id, portfolio_company_id, name_in_documents, ${preferred.map(([c]) => c).join(', ')}, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
+      values ('${id(0x813)}', '${q.preferredId}', 1, '${P}', '${C}', 'Series A Preferred (synthetic)', ${preferred.map(([, v]) => v).join(', ')}, '${SOURCE_NOTE}', '${row(2)}', '${enteredBy}', '{}', '${approvedBy}', now());
+    commit;
+    begin;
+    insert into mon.capital_table (id, record_key, version, investment_id, portfolio_company_id, as_of_date, is_complete, reserved_unissued_options, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
+      values ('${q.tableId}', '${q.tableId}', 1, '${P}', '${C}', '${q.table.asOfDate}', true, 0, '${SOURCE_NOTE}', '${row(3)}', '${enteredBy}', '{}', '${approvedBy}', now());
+    insert into mon.capital_table_line (id, capital_table_id, investment_id, portfolio_company_id, security_class_id, outstanding) values
+      ('${id(0x821)}', '${q.tableId}', '${P}', '${C}', '${q.commonId}', ${q.table.common});
+    insert into mon.holding_movement (id, record_key, version, investment_id, portfolio_company_id, security_class_id, movement_date, movement_kind, held_via, shares, cost, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
+      values ('${q.purchaseKey}', '${q.purchaseKey}', 1, '${P}', '${C}', '${q.commonId}', '${q.purchase.movementDate}', 'movement_kind.purchase', 'held_via.direct', ${q.purchase.shares}, ${q.purchase.cost}, '${SOURCE_NOTE}', '${row(4)}', '${enteredBy}', '{}', '${approvedBy}', now());
+    commit;
+  `);
   for (const pair of [q.early, q.markEarly, q.tooEarly, q.entry]) {
     await h.runtime.db.query(
       `insert into mon.valuation (investment_id, period_end, version, method, fair_value, state, lock_hash, prepared_by, deal_team_approved_by, approved_by, approved_at)
        values ($1, $2, 1, 'valuation_method.sponsor_mark', $3, 'Locked', 'crafted-for-a-test', $4, $5, $6, now())`,
       [
-        q.positionId,
+        P,
         pair.mark.periodEnd,
         pair.mark.fairValue,
         user('ops.two'),
@@ -467,7 +530,7 @@ export async function writeQuarterShifts(h: Harness): Promise<void> {
       `insert into mon.quarterly_performance (investment_id, period_end, ev, net_debt, is_entry_snapshot, status, approved_by, approved_at)
        values ($1, $2, $3, $4, $5, 'record_status.approved', $6, now())`,
       [
-        q.positionId,
+        P,
         pair.quarter.periodEnd,
         pair.quarter.ev,
         pair.quarter.netDebt,

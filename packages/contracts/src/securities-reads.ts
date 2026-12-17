@@ -353,11 +353,17 @@ export const securityHolding = z.object({
    * Rule 15.9 at the latest Locked mark on or before the date: the value of a share of the class
    * at the company value the mark implies (the lower end of a range), and our payout of the class
    * there, our part of the mark, on what we held at its period end (a class the mark's stack
-   * leaves out is paid nothing). `valueReason` is the mark's reason when it gives no value.
+   * leaves out is paid nothing). `valueReason` is the mark's reason when it gives no value, or
+   * `term_missing` for a class whose terms take effect only after the mark's period end.
    */
   valuePerShare: maybe,
   value: maybe,
   valueReason: z.enum(MARK_REASONS).nullable(),
+  /**
+   * What the value lacks, record by record, beside `stack_incomplete` or `term_missing`: what the
+   * stack at the mark lacks, or the class itself when its terms take effect after the mark.
+   */
+  valueMissing: z.array(recordLacking),
   /** Rule 15.10: the value of a share at the mark over the average cost of a share held. */
   valueToCost: maybe,
   /** 15.10's own reasons first (`no_cost` among them), then the mark's, as the rule orders them. */

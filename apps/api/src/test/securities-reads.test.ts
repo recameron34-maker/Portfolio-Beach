@@ -27,13 +27,13 @@ import {
   HOLDER_GROUPS,
   LATE_FORFEITURE,
   LATER_PURCHASE,
-  QUARTER_SHIFTS,
   SECURITIES_KIT as K,
+  SMALL_STACK,
   SOURCE_NOTE,
   VEHICLE_SHARE,
   withFixtureNames,
   writeGrowthStack,
-  writeQuarterShifts,
+  writeSmallStack,
 } from './securities-kit.js';
 
 /*
@@ -324,10 +324,10 @@ describe('every figure a rule cannot give is null beside its reason', () => {
   });
 });
 
-describe('the quarter a mark is read against: its own calendar quarter (docs/08 section 5)', () => {
-  const Q = QUARTER_SHIFTS;
+describe('a small stack of its own: the quarter a mark is read against, and a class newer than the mark', () => {
+  const S = SMALL_STACK;
   beforeAll(async () => {
-    await writeQuarterShifts(h);
+    await writeSmallStack(h);
   });
   const atMark = async (periodEnd: string) =>
     conforms(
@@ -335,43 +335,97 @@ describe('the quarter a mark is read against: its own calendar quarter (docs/08 
       (
         await get(
           'deal.one',
-          `/api/v1/investments/${Q.positionId}/securities/at-mark?periodEnd=${periodEnd}`,
+          `/api/v1/investments/${S.positionId}/securities/at-mark?periodEnd=${periodEnd}`,
         ).expect(200)
       ).body,
     );
+  const holdingsOn = async (asOf: string) =>
+    conforms(
+      positionSecurities,
+      (
+        await get('deal.one', `/api/v1/investments/${S.positionId}/securities?asOf=${asOf}`).expect(
+          200,
+        )
+      ).body,
+    );
 
-  it('a quarter reported three days off its mark is the same quarter, and a quarter end named finds the mark that reports for it', async () => {
-    // The position holds nothing, so no waterfall: what is read is the mark and the quarter.
-    expect(await atMark(Q.early.mark.periodEnd)).toMatchObject({
-      periodEnd: Q.early.mark.periodEnd,
+  it('a quarter reported three days off its mark is the same quarter (docs/08 section 5), and a quarter end named finds the mark that reports for it', async () => {
+    // We hold a tenth of the common, so a mark implies ten times itself; the tie-out runs on the quarter.
+    expect(await atMark(S.early.mark.periodEnd)).toMatchObject({
+      periodEnd: S.early.mark.periodEnd,
       mark: '500000',
-      ev: Q.early.quarter.ev,
-      netDebt: Q.early.quarter.netDebt,
+      impliedValue: '5000000',
+      ev: S.early.quarter.ev,
+      netDebt: S.early.quarter.netDebt,
       reportedValue: '17000000',
-      reason: 'no_shares_held',
+      reason: null,
+      tieOutReason: null,
+      ties: false,
     });
     // The quarter end names the mark dated three days before it, as the mark's own date does.
-    for (const named of [Q.markEarly.quarter.periodEnd, Q.markEarly.mark.periodEnd]) {
+    for (const named of [S.markEarly.quarter.periodEnd, S.markEarly.mark.periodEnd]) {
       expect(await atMark(named)).toMatchObject({
-        periodEnd: Q.markEarly.mark.periodEnd,
+        periodEnd: S.markEarly.mark.periodEnd,
         mark: '600000',
-        ev: Q.markEarly.quarter.ev,
-        netDebt: Q.markEarly.quarter.netDebt,
+        impliedValue: '6000000',
+        ev: S.markEarly.quarter.ev,
+        netDebt: S.markEarly.quarter.netDebt,
         reportedValue: '19500000',
+        tieOutReason: null,
       });
     }
   });
 
   it('never a quarter past the tolerance, and never an entry snapshot, however near', async () => {
-    for (const pair of [Q.tooEarly, Q.entry]) {
-      expect(await atMark(pair.mark.periodEnd)).toMatchObject({
-        periodEnd: pair.mark.periodEnd,
-        mark: plain(pair.mark.fairValue),
-        ev: null,
-        netDebt: null,
-        reportedValue: null,
-      });
-    }
+    expect(await atMark(S.tooEarly.mark.periodEnd)).toMatchObject({
+      periodEnd: S.tooEarly.mark.periodEnd,
+      mark: '700000',
+      ev: null,
+      netDebt: null,
+      reportedValue: null,
+      reason: null,
+      tieOutReason: 'no_reported_value',
+    });
+    expect(await atMark(S.entry.mark.periodEnd)).toMatchObject({
+      periodEnd: S.entry.mark.periodEnd,
+      mark: '400000',
+      ev: null,
+      netDebt: null,
+      reportedValue: null,
+      reason: 'no_shares_held',
+    });
+  });
+
+  it('a class whose terms take effect after the mark has no value there, and names its terms as what it lacks', async () => {
+    const answer = await holdingsOn('2026-08-15');
+    expect(answer.mark).toMatchObject({
+      periodEnd: S.markEarly.mark.periodEnd,
+      mark: '600000',
+      reason: null,
+    });
+    const classOn = (a: PositionSecurities, classId: string) =>
+      a.classes.find((c) => c.classId === classId)!;
+    expect(classOn(answer, S.commonId)).toMatchObject({
+      valuePerShare: '6',
+      value: '600000',
+      valueReason: null,
+      valueMissing: [],
+    });
+    // A Locked mark is on record: what the mark lacks for this class is its terms at the period end.
+    expect(classOn(answer, S.preferredId)).toMatchObject({
+      version: 1,
+      valuePerShare: null,
+      value: null,
+      valueReason: 'term_missing',
+      valueMissing: [{ record: 'class', key: S.preferredId, terms: ['terms'] }],
+    });
+    // At the next mark its terms are in effect and none of it is issued: the mark pays it nothing.
+    expect(classOn(await holdingsOn(S.tooEarly.mark.periodEnd), S.preferredId)).toMatchObject({
+      valuePerShare: '0',
+      value: '0',
+      valueReason: null,
+      valueMissing: [],
+    });
   });
 });
 
