@@ -216,6 +216,9 @@ def check_case(case: dict[str, Any]) -> list[str]:
         for at, allocation in enumerate(inp["allocations"]):
             answered = securities.waterfall_case(allocation)
             problems.extend(uw.differences(answered, ts["allocations"][at], f"allocations[{at}]"))
+        for at, row in enumerate(inp["claimTotals"]):
+            answered = securities.waterfall_case(row)
+            problems.extend(uw.differences(answered, ts["claimTotals"][at], f"claimTotals[{at}]"))
         on_date = securities.waterfall_case(inp["onDate"])
         problems.extend(uw.differences(on_date, ts["onDate"], "onDate"))
     elif kind == "payoff_and_mark":

@@ -93,6 +93,7 @@ import type {
 } from '../securities.js';
 import {
   allocateWaterfall,
+  claimTotal,
   impliedCompanyValue,
   markOnDate,
   payoffCurve,
@@ -1632,10 +1633,11 @@ function run(seed: number, perKind: number): Case[] {
 
   // The waterfall at one company value (docs/08 rule 15.7), last again. A prepared stack of up to
   // five claims of every kind of participation, some keeping more than their whole claim when they
-  // convert, under common shares and classes over a threshold, at three values; and a company's
-  // record whose classes convert at ratios no decimal holds, read at a value where a class sits
-  // exactly at its threshold, a cent above it and a cent below it. Now and then the record lacks a
-  // term, holds a class or a right no rule models, or has no complete table.
+  // convert, under common shares and classes over a threshold, at three values, with the claim
+  // total of each class; and a company's record whose classes convert at ratios no decimal holds,
+  // read at a value where a class sits exactly at its threshold, a cent above it and a cent below
+  // it. Now and then the record lacks a term, holds a class or a right no rule models, or has no
+  // complete table.
   const NO_PARTICIPATION = 'participation.none';
   const CAPPED = 'participation.capped';
   const participations = [NO_PARTICIPATION, 'participation.full', CAPPED];
@@ -1934,15 +1936,23 @@ function run(seed: number, perKind: number): Case[] {
         throw new Error(`a class is not read at its threshold: ${rung.id} at ${tie.toFixed()}`);
       }
     }
+    // Each class of the prepared stack and its claim's total, read from what is drawn above.
+    const claimTotals = prepared.map(({ role, units, claim }) => ({
+      rule: 'claim_total',
+      role,
+      units,
+      claim,
+    }));
     cases.push({
       id: id++,
       kind: 'waterfall',
       tolerance: '0',
-      input: { allocations, onDate: { rule: 'waterfall', ...record, values } },
+      input: { allocations, claimTotals, onDate: { rule: 'waterfall', ...record, values } },
       result: {
         allocations: allocations.map((allocation) =>
           figuresAsTheyTravel(allocateWaterfall(allocation)),
         ),
+        claimTotals: claimTotals.map((row) => figuresAsTheyTravel({ claimTotal: claimTotal(row) })),
         onDate: onDate.map((answer) => figuresAsTheyTravel(answer)),
       },
     });
