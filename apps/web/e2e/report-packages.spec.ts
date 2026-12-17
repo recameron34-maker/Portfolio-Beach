@@ -241,11 +241,16 @@ test('the packages journey: a failing package is started, overridden with a reas
 
       await switchTo(page, APPROVER, d);
       await page.goto('/reporting/disclosures');
-      // Approved while version 1 is still in effect on its days, it is refused in words.
-      await card.getByRole('button', { name: 'Approve version 2 of Classification' }).click();
-      await expect(said).toContainText(
-        'Approve: Blocked by a rule. Version 1 of this code is in effect on a day of this version',
-      );
+      // While version 1 has no last day the approval is not offered: Approve is disabled, and
+      // the sentence the API refuses it with sits under it and says who does what next.
+      const held = `Version 1 of this code has no last day, so it is in effect on ${shownDate(quarterStart)}, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before ${shownDate(quarterStart)}. This version can be approved after that.`;
+      const approveDraft = card.getByRole('button', {
+        name: 'Approve version 2 of Classification',
+      });
+      await expect(approveDraft).toBeDisabled();
+      await expect(approveDraft).toHaveAttribute('title', held);
+      await expect(card.getByTestId('disclosure-classification-v2-held')).toHaveText(held);
+      await expect(said).not.toContainText('Approve');
       // The dialog offers the day before version 2 starts as the last day of version 1.
       await card.getByRole('button', { name: 'Retire version 1 of Classification' }).click();
       const dialog = page.getByRole('dialog', { name: 'Retire version 1 of Classification' });
@@ -524,6 +529,26 @@ test('the packages journey: a failing package is started, overridden with a reas
       expect(
         set.overrides.map((o) => [o.elementId, o.value, o.reason, o.setBy.name, o.withdrawn]),
       ).toEqual([[`realization:${positionNumber}`, value, BOX_REASON, userName(PREPARER), null]]);
+
+      // Until the next generation the approver is not offered the override of the failed
+      // checks: the command is disabled and the page says why, the box by its position, and who
+      // generates the package again. Investor relations read no such notice.
+      const heldNotice = page.getByTestId('package-held-notice');
+      await expect(heldNotice).toHaveCount(0);
+      await switchTo(page, APPROVER, d);
+      await page.goto(`/reporting/packages/${id}`);
+      const heldWords = `The override of the realization box of ${about} was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.`;
+      await expect(heldNotice).toHaveText(heldWords);
+      const heldOverride = actions(page).getByRole('button', { name: 'Override QA' });
+      await expect(heldOverride).toBeDisabled();
+      await expect(heldOverride).toHaveAttribute('title', heldWords);
+      await expectNoSeriousViolations(page);
+      await switchTo(page, PREPARER, d);
+      await page.goto(`/reporting/packages/${id}`);
+      await expect(boxRow.getByRole('cell').nth(1)).toHaveText(
+        `${BOX_WORDS[value]}, from the next generation`,
+      );
+      await expect(heldNotice).toHaveCount(0);
 
       // Regenerate: a tie-out that failed with no explanation asks for one first, and the boxes
       // may be left empty.
@@ -1072,6 +1097,13 @@ test('the packages journey: a failing package is started, overridden with a reas
     await page.getByRole('button', { name: 'Issue this report' }).click();
     const newest = page.getByRole('table', { name: 'Issued reports' }).getByRole('row').nth(1);
     await expect(newest).toContainText('PDF, Excel workbook');
+    // Its issuer, outside the wall, is told in words that it holds all the positions they can
+    // read, and nothing says how many are on record (decision 0031, D29 as amended; SEC-5.3).
+    await expect(page.getByTestId('issue-status')).toContainText(
+      /It holds all \d+ positions you can read\./,
+    );
+    await expect(newest).toContainText(/All \d+ you can read/);
+    await expect(newest).not.toContainText(/of the|on record/);
     await newest.getByRole('link').click();
     await page.waitForURL(/\/reporting\/issues\/[0-9a-f-]{36}$/);
     const issued = await apiCall(
@@ -1081,6 +1113,12 @@ test('the packages journey: a failing package is started, overridden with a reas
       'ops.one',
       weeklyIssueDetail,
     );
+    expect(issued.positionsReadable).toBe(issued.positionsHeld);
+    const record = page.getByTestId('weekly-issue-record');
+    await expect(record).toContainText(
+      `It holds all ${issued.positionsHeld} positions you can read as of `,
+    );
+    await expect(record).not.toContainText(/of the|on record/);
     const kept = page.getByTestId('weekly-issue-files').getByTestId('package-file');
     await expect(kept).toHaveCount(2);
     const pdf = issued.files.find((f) => f.format === 'pdf');
@@ -1110,6 +1148,12 @@ test('the packages journey: a failing package is started, overridden with a reas
       return `${groups.join(',')}.${cents}`;
     };
     const printed = read.pages.flatMap((p) => p.runs.map((run) => run.text));
+    // Version 3 prints the positions the issue holds and no count of the positions on record:
+    // the label versions 1 and 2 print it under is gone. The label, not the bare words: in the
+    // whole suite an earlier journey leaves a position with no Locked valuation, and the report
+    // rightly notes "No Locked valuation on record" for it.
+    expect(printed.join(' ')).toContain('Positions held');
+    expect(printed.join(' ')).not.toContain('Positions on record');
     const { invested, nav } = issued.report.summary;
     if (invested === null) throw new Error('an issue of held positions stores the amount invested');
     expect(printed).toContain(grouped(invested));
@@ -1121,8 +1165,9 @@ test('the packages journey: a failing package is started, overridden with a reas
     );
   });
 
-  /* ---- Version 2 of both weekly templates (decision 0031, As built: S38): the issue's page
-     shows the pipeline section and the schedule, and its workbook holds a sheet for each ---- */
+  /* ---- Version 2 of both weekly templates (decision 0031, As built: S38), and version 3 that an
+     issue keeps since the amendment of D29: the issue's page shows the pipeline section and the
+     schedule, and its workbook holds a sheet for each ---- */
   await test.step('the issued report shows the pipeline section and the schedule, and Look inside its workbook lists their sheets', async () => {
     const issueId = new URL(page.url()).pathname.split('/').pop() ?? '';
     const issued = await apiCall(
@@ -1146,8 +1191,8 @@ test('the packages journey: a failing package is started, overridden with a reas
     for (const n of numbers)
       await expect(shownSchedule.getByRole('row').filter({ hasText: n })).toHaveCount(1);
     expect(issued.files.map((f) => `${f.format} v${f.templateVersion}`).sort()).toEqual([
-      'pdf v2',
-      'xlsx v2',
+      'pdf v3',
+      'xlsx v3',
     ]);
     const workbook = issued.files.find((f) => f.format === 'xlsx');
     if (workbook === undefined) throw new Error('an issue keeps a workbook');

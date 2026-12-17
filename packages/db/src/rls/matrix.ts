@@ -795,10 +795,11 @@ export const WRITE_MATRIX: WriteCase[] = [
     allowed: [],
   },
   // The weekly issue (the weekly issue migration, docs/18 section 23): issued by operations, in the
-  // issuer's own name, and never changed or deleted by anyone.
+  // issuer's own name, with no count of the positions on record (migration 0039 refuses one from
+  // every request's role), and never changed or deleted by anyone.
   {
     name: 'issue the weekly report',
-    sql: `insert into rpt.weekly_issue (as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values ('${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 3, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, 2, pb.current_user_id(), now())`,
+    sql: `insert into rpt.weekly_issue (as_of, period_end, version, content, content_hash, positions_held, positions_on_record, issued_by, issued_at) values ('${FIXTURE_ISSUE.asOf}', '${FIXTURE_ISSUE.periodEnd}', 3, '${fixtureIssueContent(['INV-0001'])}', '${FIXTURE_ISSUE.contentHash}', 1, null, pb.current_user_id(), now())`,
     allowed: ['operations'],
   },
   {

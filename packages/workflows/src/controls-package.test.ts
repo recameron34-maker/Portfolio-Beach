@@ -33,6 +33,7 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
       overriddenBy: [],
       submittedBy: SECOND,
       overriddenSinceGeneration: [],
+      positionNames: [],
       readsEveryPosition: false,
     });
     // A Draft: nobody generated it and nobody submitted it.
@@ -43,6 +44,7 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
         overriddenBy: [],
         submittedBy: null,
         overriddenSinceGeneration: [],
+        positionNames: [],
         readsEveryPosition: false,
       },
     );
@@ -64,8 +66,24 @@ describe('packageCommandRecord: who prepared a package, as the machine reads it'
       overriddenBy: [THIRD, APPROVER].sort(),
       submittedBy: null,
       overriddenSinceGeneration: [two],
+      positionNames: [],
       readsEveryPosition: false,
     });
+    // The companies the caller names come back as pairs, in the order of the position numbers.
+    expect(
+      packageCommandRecord({
+        preparedBy: STARTER,
+        changeLog,
+        submittedBy: null,
+        positionNames: new Map([
+          ['INV-0002', 'Harbor Logistics'],
+          ['INV-0001', 'Tidewater Analytics'],
+        ]),
+      }).positionNames,
+    ).toEqual([
+      ['INV-0001', 'Tidewater Analytics'],
+      ['INV-0002', 'Harbor Logistics'],
+    ]);
     // Generated again, nothing is newer; before any generation, every override is.
     expect(
       packageCommandRecord({

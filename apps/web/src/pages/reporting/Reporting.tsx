@@ -42,7 +42,7 @@ import { changeBadge } from './report-ui.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { IssuedReports } from './IssuedReports.js';
 import { KeptFiles } from './packages/KeptFiles.js';
-import { positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
+import { ISSUE_COVERS, positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
 import { PipelineSection, ScheduleSection } from './WeeklySections.js';
 import './reporting.css';
 
@@ -352,9 +352,7 @@ function Footnotes({ report, issued }: { report: ShownReport; issued: boolean })
       )}
       <p className="pb-meta pb-report-source">
         Figures use calculation rules version {report.calcVersion} and cover{' '}
-        {issued
-          ? 'the positions its issuer was entitled to see on the as-of date.'
-          : 'the positions you are entitled to see.'}
+        {issued ? `${ISSUE_COVERS}.` : 'the positions you are entitled to see.'}
         <span className="pb-no-print">
           {' '}
           An issued report keeps a workbook and a PDF. Word and PowerPoint files are made for a
@@ -448,19 +446,16 @@ export function WeeklyReportPage(): ReactNode {
 const ISSUE_TRAIL = [{ label: 'Weekly report', to: '/reporting' }];
 
 /**
- * What an issue is: how much of the portfolio it holds, when it was issued and its content hash.
- * An issue of content version 1 was made before the pipeline and the schedule, and says so.
+ * What an issue is: how many of the positions its reader can read it holds (counted for them,
+ * never a count on record: decision 0031, D29 as amended), when it was issued and its content
+ * hash. An issue of content version 1 was made before the pipeline and the schedule, and says so.
  */
 function IssueRecord({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
   return (
     <Card testId="weekly-issue-record">
       <SectionHeader>This issue</SectionHeader>
       <p className="pb-issue-holds">
-        Issued {formatDateTime(issue.issuedAt)} and unchanged since. It holds{' '}
-        {positionsSentence(issue)} on that date
-        {issue.positionsHeld === issue.positionsOnRecord
-          ? '.'
-          : ': the positions its issuer was entitled to see.'}
+        Issued {formatDateTime(issue.issuedAt)} and unchanged since. {positionsSentence(issue)}
       </p>
       {issue.report.pipeline === undefined ? (
         <p className="pb-issue-holds" data-testid="issue-before-sections">

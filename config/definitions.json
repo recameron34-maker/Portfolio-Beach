@@ -184,5 +184,15 @@
     "schemaRetries": 1,
     "transientRetries": 3,
     "costPerThousandTokensUsd": { "in": "0.003", "out": "0.015" }
+  },
+  "teamHoldings": {
+    "_note": "The Team holdings read (decision 0034, Option A; packages/validation/src/holdings/limits.ts). maxRows is the most rows one read of a table takes: a table that holds more for the date is refused whole, never cut short. pageSize is the rows asked for per page (the Web API gives 5,000 at most). maxPageBytes caps one page of a table's answer and maxWorkbookBytes one workbook (the size of the largest workbook the operations drop takes). requestTimeoutSeconds is how long one request may run, its body included. A request the service was too busy for is sent again maxRetries times at most, and never after a wait longer than maxRetryAfterSeconds. The workbook parser's own limits are intake.workbookMaxCells, workbookMaxSheets and workbookMaxPartBytes.",
+    "maxRows": 5000,
+    "pageSize": 500,
+    "maxPageBytes": 4000000,
+    "maxWorkbookBytes": 3000000,
+    "requestTimeoutSeconds": 30,
+    "maxRetries": 2,
+    "maxRetryAfterSeconds": 30
   }
 }

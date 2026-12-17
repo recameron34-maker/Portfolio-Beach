@@ -458,3 +458,149 @@ describe('the route table', () => {
     expect(result.error?.issues.map((i) => i.path.join('.'))).toContain('columns');
   });
 });
+
+describe('a workbook template that names a control total (decision 0034, slice A1)', () => {
+  const template = {
+    name: 'synthetic-holdings',
+    sheets: ['Holdings', 'Summary'],
+    headerSheet: 'Holdings',
+    header: ['Company', 'Currency', 'Cost', 'Fair value'],
+    headerHash: 'c'.repeat(64),
+    columns: {
+      Company: 'CompanyName',
+      Currency: 'Currency',
+      Cost: 'Cost',
+      'Fair value': 'FairValue',
+    },
+  };
+  const totalRows = {
+    kind: 'total_row',
+    labelHeader: 'Company',
+    rows: [
+      { currency: 'USD', label: 'Total USD' },
+      { currency: 'EUR', label: 'Total EUR' },
+    ],
+    totals: ['Cost', 'Fair value'],
+  };
+  const totalCells = {
+    kind: 'cells',
+    cells: [
+      { currency: 'USD', header: 'Fair value', sheet: 'Summary', cell: 'B2' },
+      { currency: 'EUR', header: 'Fair value', sheet: 'Summary', cell: 'B3' },
+    ],
+  };
+  const paths = (controlTotal: unknown): string[] => {
+    const result = opsDropTemplate.safeParse({ ...template, controlTotal });
+    return result.success ? [] : result.error.issues.map((issue) => issue.path.join('.'));
+  };
+
+  it('reads a template with no total, with total rows and with total cells', () => {
+    expect(opsDropTemplate.safeParse(template).success).toBe(true);
+    expect(opsDropTemplate.safeParse({ ...template, controlTotal: totalRows }).success).toBe(true);
+    expect(opsDropTemplate.safeParse({ ...template, controlTotal: totalCells }).success).toBe(true);
+  });
+
+  it('refuses total rows that point outside the header, or that name a currency or a label twice', () => {
+    expect(paths({ ...totalRows, labelHeader: 'Name' })).toContain('controlTotal.labelHeader');
+    expect(paths({ ...totalRows, totals: ['Cost', 'NAV'] })).toContain('controlTotal.totals.1');
+    expect(paths({ ...totalRows, totals: ['Cost', 'Company'] })).toContain('controlTotal.totals.1');
+    expect(paths({ ...totalRows, totals: ['Cost', 'Cost'] })).toContain('controlTotal.totals');
+    expect(paths({ ...totalRows, totals: [] })).toContain('controlTotal.totals');
+    expect(
+      paths({
+        ...totalRows,
+        rows: [
+          { currency: 'USD', label: 'Total' },
+          { currency: 'USD', label: 'Total again' },
+        ],
+      }),
+    ).toContain('controlTotal.rows');
+    expect(
+      paths({
+        ...totalRows,
+        rows: [
+          { currency: 'USD', label: 'Total' },
+          { currency: 'EUR', label: 'Total' },
+        ],
+      }),
+    ).toContain('controlTotal.rows');
+    expect(paths({ ...totalRows, rows: [] })).toContain('controlTotal.rows');
+  });
+
+  it('compares the labels of total rows with the spaces around them left out', () => {
+    expect(
+      paths({
+        ...totalRows,
+        rows: [
+          { currency: 'USD', label: 'Total' },
+          { currency: 'EUR', label: ' Total ' },
+        ],
+      }),
+    ).toContain('controlTotal.rows');
+    expect(paths({ ...totalRows, rows: [{ currency: 'USD', label: '  ' }] })).toContain(
+      'controlTotal.rows.0.label',
+    );
+    expect(paths({ ...totalRows, rows: [{ currency: 'USD', label: ' Total USD ' }] })).toEqual([]);
+  });
+
+  it('refuses total cells on a sheet or a column the template does not have, or named twice', () => {
+    const [usd, eur] = totalCells.cells;
+    expect(paths({ kind: 'cells', cells: [{ ...usd, sheet: 'Totals' }] })).toContain(
+      'controlTotal.cells.0.sheet',
+    );
+    expect(paths({ kind: 'cells', cells: [{ ...usd, header: 'NAV' }] })).toContain(
+      'controlTotal.cells.0.header',
+    );
+    expect(paths({ kind: 'cells', cells: [usd, { ...usd, cell: 'B9' }] })).toContain(
+      'controlTotal.cells',
+    );
+    expect(paths({ kind: 'cells', cells: [usd, { ...eur, cell: 'B2' }] })).toContain(
+      'controlTotal.cells',
+    );
+    expect(paths({ kind: 'cells', cells: [] })).toContain('controlTotal.cells');
+  });
+
+  it('refuses a currency that is not three capital letters and a cell that is not an address', () => {
+    const [usd] = totalCells.cells;
+    for (const currency of ['usd', 'US', 'USDX', 'U$D', ''])
+      expect(paths({ kind: 'cells', cells: [{ ...usd, currency }] }), currency).toContain(
+        'controlTotal.cells.0.currency',
+      );
+    for (const cell of ['b2', 'B0', '2B', 'B', 'ABCD1', 'B2:B9', 'Summary!B2', ''])
+      expect(paths({ kind: 'cells', cells: [{ ...usd, cell }] }), cell).toContain(
+        'controlTotal.cells.0.cell',
+      );
+    expect(paths({ ...totalRows, rows: [{ currency: 'dollars', label: 'Total' }] })).toContain(
+      'controlTotal.rows.0.currency',
+    );
+  });
+
+  it('refuses a kind it does not know and a key it does not name', () => {
+    expect(opsDropTemplate.safeParse({ ...template, controlTotal: { kind: 'sum' } }).success).toBe(
+      false,
+    );
+    expect(
+      opsDropTemplate.safeParse({ ...template, controlTotal: { ...totalRows, tolerance: '0.01' } })
+        .success,
+    ).toBe(false);
+    expect(
+      opsDropTemplate.safeParse({
+        ...template,
+        controlTotal: { kind: 'cells', cells: [{ ...totalCells.cells[0], note: 'x' }] },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('keeps a control total out of the operations workbook templates, whose intake reads none', () => {
+    // The ops-drop intake stages every row under the header: a total row would be staged as a
+    // figure. The file's contract refuses the template until that intake reads a control total.
+    const refused = opsDropTemplates.safeParse({
+      templates: [{ ...template, controlTotal: totalRows }],
+    });
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues.map((issue) => issue.path.join('.'))).toContain(
+      'templates.0.controlTotal',
+    );
+    expect(opsDropTemplates.safeParse({ templates: [template] }).success).toBe(true);
+  });
+});

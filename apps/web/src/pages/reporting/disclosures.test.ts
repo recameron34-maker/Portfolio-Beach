@@ -3,6 +3,7 @@ import type { DisclosureVersion, Principal } from '@pb/contracts';
 import { libraryFixture, STALE_DRAFT, STALE_REF } from '../../test/fixtures-disclosures.js';
 import { rolePrincipal, USER_ID } from '../../test/fixtures-valuations.js';
 import {
+  approvalHeld,
   coverageNotices,
   disclosureRights,
   draftBody,
@@ -137,12 +138,59 @@ describe('the disclosure library in words', () => {
     });
   });
 
-  it('names the placeholders a new version keeps', () => {
-    expect(placeholderHint(STALE_REF)).toBe('Keep {markDate} once: a report fills it in.');
-    expect(placeholderHint('From {b} to {a}.')).toBe(
-      'Keep {a} and {b} once each: a report fills them in.',
+  it('names the fields a new version keeps', () => {
+    expect(placeholderHint(STALE_REF)).toBe(
+      'Keep the field {markDate} exactly once: a report fills it in.',
     );
-    expect(placeholderHint('Plain words.')).toBe('Up to 1,000 characters, with no placeholder.');
+    expect(placeholderHint('From {b} to {a}.')).toBe(
+      'Keep the fields {a} and {b} exactly once each: a report fills them in.',
+    );
+    expect(placeholderHint('Plain words.')).toBe(
+      'Up to 1,000 characters, with no field in braces.',
+    );
+  });
+
+  it('checks the wording for the fields of the latest version, in the sentence the API refuses a write with', () => {
+    const form = {
+      ...draftFor('stale_valuation', versionsOf('stale_valuation')[0]),
+      effectiveFrom: '2026-04-01',
+    };
+    // The wording as the latest version holds it: nothing to put right.
+    expect(draftProblems(form, STALE_DRAFT)).toEqual({});
+    const refusal =
+      'The wording of Stale valuation must hold the field {markDate} exactly once and no other field, as its earlier versions do. A report fills the field in.';
+    for (const text of [
+      'Carried at an earlier mark.',
+      'Carried at the mark of {markDate}, as of {markDate}.',
+      'Carried at the mark of {markDate} for {client}.',
+    ])
+      expect(draftProblems({ ...form, text }, STALE_DRAFT), text).toEqual({ text: refusal });
+    // A code whose wording has no field takes none.
+    expect(
+      draftProblems({ ...form, code: 'no_mark', text: 'No mark before {markDate}.' }, 'Plain.'),
+    ).toEqual({
+      text: 'The wording of No mark has no field for a report to fill in, as its earlier versions have none. Write it without a name in braces.',
+    });
+    // The length is said first, and nothing is checked before a code is chosen or without a latest version.
+    expect(draftProblems({ ...form, text: 'x' }, STALE_DRAFT).text).toBe(
+      'Write the wording, at least 3 characters.',
+    );
+    expect(draftProblems({ ...form, text: 'Plain words.' })).toEqual({});
+  });
+
+  it('says why a Draft cannot be approved as the library stands, in the sentence of the refusal', () => {
+    const versions = versionsOf('stale_valuation');
+    const draft = staleDraft;
+    expect(approvalHeld(draft, versions)).toBe(
+      'Version 1 of this code has no last day, so it is in effect on Jan 1, 2026, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before Jan 1, 2026. This version can be approved after that.',
+    );
+    // Once version 1 ends before the Draft starts, nothing is in its way.
+    const cleared = versions.map((v) =>
+      v.id === staleRef.id ? { ...v, state: 'Retired' as const, effectiveTo: '2025-12-31' } : v,
+    );
+    expect(approvalHeld(draft, cleared)).toBeNull();
+    // Only a Draft is approved: nothing is said of any other version.
+    expect(approvalHeld(staleRef, versions)).toBeNull();
   });
 
   it('offers the end that lets a Draft be approved, and refuses an end before the first day', () => {

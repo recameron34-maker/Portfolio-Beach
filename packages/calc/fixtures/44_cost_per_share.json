@@ -1,0 +1,3103 @@
+{
+  "id": "44_cost_per_share",
+  "function": "cost_per_share",
+  "note": "What each purchase of a class cost a share, the average cost of a share held and the value of a share at the mark over it, by hand (docs/08 section 15, rule 15.10). Every answer is compared as it travels, to the letter. Each case states our movements, the events of the company (a split of the class restates a purchase dated before it), our shares of a vehicle and the value per share at the mark, or the reason there is none. Worked example 15: Series C, 2,000,000.00 for 80,000 shares is 25 a share, and at 38 a share value to cost is 1.52; common bought at 4.00 (80,000.00 for 20,000) at 13 a share is 3.25. The strip's preferred of docs/14 section 15: 3,000 shares bought for 3,000,000.00 and ten issues of shares paid as dividends at no cost make 3,652, an average of 821.4676889376 a share held beside a purchase price of 1,000.00. The strip's common: 85,000 shares bought at 10.00 before a 10-for-1 split are 850,000 shares at 1.00, the cost unchanged at 850,000.00. Through a vehicle, our shares and our cost are our share of the vehicle's. The reasons come in one order: no_vehicle_share, no_shares_held, and for value to cost no_cost and then the mark's own reason. Every class and movement here is synthetic.",
+  "tolerance": "0",
+  "input": {
+    "cases": [
+      {
+        "name": "example 15: Series C, 2,000,000.00 for 80,000, at 38 a share",
+        "asOf": "2026-09-30",
+        "classId": "series-c",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "38",
+          "reason": null
+        }
+      },
+      {
+        "name": "example 15: common bought at 4.00, at 13 a share",
+        "asOf": "2026-09-30",
+        "classId": "common",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "13",
+          "reason": null
+        }
+      },
+      {
+        "name": "example 15: the strip's preferred, 3,652 held after ten issues of shares",
+        "asOf": "2026-09-30",
+        "classId": "preferred",
+        "movements": [
+          {
+            "key": "buy-pref",
+            "classId": "preferred",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "3000000.00"
+          },
+          {
+            "key": "pik-01",
+            "classId": "preferred",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "60",
+            "cost": "0"
+          },
+          {
+            "key": "pik-02",
+            "classId": "preferred",
+            "movementDate": "2024-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "61",
+            "cost": "0"
+          },
+          {
+            "key": "pik-03",
+            "classId": "preferred",
+            "movementDate": "2024-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "62",
+            "cost": "0"
+          },
+          {
+            "key": "pik-04",
+            "classId": "preferred",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "63",
+            "cost": "0"
+          },
+          {
+            "key": "pik-05",
+            "classId": "preferred",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "64",
+            "cost": "0"
+          },
+          {
+            "key": "pik-06",
+            "classId": "preferred",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "66",
+            "cost": "0"
+          },
+          {
+            "key": "pik-07",
+            "classId": "preferred",
+            "movementDate": "2025-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "67",
+            "cost": "0"
+          },
+          {
+            "key": "pik-08",
+            "classId": "preferred",
+            "movementDate": "2026-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "68",
+            "cost": "0"
+          },
+          {
+            "key": "pik-09",
+            "classId": "preferred",
+            "movementDate": "2026-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "70",
+            "cost": "0"
+          },
+          {
+            "key": "pik-10",
+            "classId": "preferred",
+            "movementDate": "2026-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "71",
+            "cost": "0"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "85000",
+            "cost": "850000.00"
+          },
+          {
+            "key": "split-common",
+            "classId": "common",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "765000",
+            "cost": "0"
+          },
+          {
+            "key": "buy-notes",
+            "classId": "loan-notes",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "4000000",
+            "cost": "4000000.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "10"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "1000",
+          "reason": null
+        }
+      },
+      {
+        "name": "the strip's preferred the day it was bought: 1,000.00 a share",
+        "asOf": "2024-03-31",
+        "classId": "preferred",
+        "movements": [
+          {
+            "key": "buy-pref",
+            "classId": "preferred",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "3000000.00"
+          },
+          {
+            "key": "pik-01",
+            "classId": "preferred",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "60",
+            "cost": "0"
+          },
+          {
+            "key": "pik-02",
+            "classId": "preferred",
+            "movementDate": "2024-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "61",
+            "cost": "0"
+          },
+          {
+            "key": "pik-03",
+            "classId": "preferred",
+            "movementDate": "2024-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "62",
+            "cost": "0"
+          },
+          {
+            "key": "pik-04",
+            "classId": "preferred",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "63",
+            "cost": "0"
+          },
+          {
+            "key": "pik-05",
+            "classId": "preferred",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "64",
+            "cost": "0"
+          },
+          {
+            "key": "pik-06",
+            "classId": "preferred",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "66",
+            "cost": "0"
+          },
+          {
+            "key": "pik-07",
+            "classId": "preferred",
+            "movementDate": "2025-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "67",
+            "cost": "0"
+          },
+          {
+            "key": "pik-08",
+            "classId": "preferred",
+            "movementDate": "2026-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "68",
+            "cost": "0"
+          },
+          {
+            "key": "pik-09",
+            "classId": "preferred",
+            "movementDate": "2026-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "70",
+            "cost": "0"
+          },
+          {
+            "key": "pik-10",
+            "classId": "preferred",
+            "movementDate": "2026-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "71",
+            "cost": "0"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "85000",
+            "cost": "850000.00"
+          },
+          {
+            "key": "split-common",
+            "classId": "common",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "765000",
+            "cost": "0"
+          },
+          {
+            "key": "buy-notes",
+            "classId": "loan-notes",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "4000000",
+            "cost": "4000000.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "10"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "1000",
+          "reason": null
+        }
+      },
+      {
+        "name": "the strip's preferred after one issue of shares: the average falls",
+        "asOf": "2024-06-30",
+        "classId": "preferred",
+        "movements": [
+          {
+            "key": "buy-pref",
+            "classId": "preferred",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "3000000.00"
+          },
+          {
+            "key": "pik-01",
+            "classId": "preferred",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "60",
+            "cost": "0"
+          },
+          {
+            "key": "pik-02",
+            "classId": "preferred",
+            "movementDate": "2024-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "61",
+            "cost": "0"
+          },
+          {
+            "key": "pik-03",
+            "classId": "preferred",
+            "movementDate": "2024-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "62",
+            "cost": "0"
+          },
+          {
+            "key": "pik-04",
+            "classId": "preferred",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "63",
+            "cost": "0"
+          },
+          {
+            "key": "pik-05",
+            "classId": "preferred",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "64",
+            "cost": "0"
+          },
+          {
+            "key": "pik-06",
+            "classId": "preferred",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "66",
+            "cost": "0"
+          },
+          {
+            "key": "pik-07",
+            "classId": "preferred",
+            "movementDate": "2025-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "67",
+            "cost": "0"
+          },
+          {
+            "key": "pik-08",
+            "classId": "preferred",
+            "movementDate": "2026-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "68",
+            "cost": "0"
+          },
+          {
+            "key": "pik-09",
+            "classId": "preferred",
+            "movementDate": "2026-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "70",
+            "cost": "0"
+          },
+          {
+            "key": "pik-10",
+            "classId": "preferred",
+            "movementDate": "2026-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "71",
+            "cost": "0"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "85000",
+            "cost": "850000.00"
+          },
+          {
+            "key": "split-common",
+            "classId": "common",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "765000",
+            "cost": "0"
+          },
+          {
+            "key": "buy-notes",
+            "classId": "loan-notes",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "4000000",
+            "cost": "4000000.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "10"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "1000",
+          "reason": null
+        }
+      },
+      {
+        "name": "example 15: the strip's common, 85,000 at 10.00 before a 10-for-1 split",
+        "asOf": "2026-09-30",
+        "classId": "common",
+        "movements": [
+          {
+            "key": "buy-pref",
+            "classId": "preferred",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "3000000.00"
+          },
+          {
+            "key": "pik-01",
+            "classId": "preferred",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "60",
+            "cost": "0"
+          },
+          {
+            "key": "pik-02",
+            "classId": "preferred",
+            "movementDate": "2024-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "61",
+            "cost": "0"
+          },
+          {
+            "key": "pik-03",
+            "classId": "preferred",
+            "movementDate": "2024-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "62",
+            "cost": "0"
+          },
+          {
+            "key": "pik-04",
+            "classId": "preferred",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "63",
+            "cost": "0"
+          },
+          {
+            "key": "pik-05",
+            "classId": "preferred",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "64",
+            "cost": "0"
+          },
+          {
+            "key": "pik-06",
+            "classId": "preferred",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "66",
+            "cost": "0"
+          },
+          {
+            "key": "pik-07",
+            "classId": "preferred",
+            "movementDate": "2025-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "67",
+            "cost": "0"
+          },
+          {
+            "key": "pik-08",
+            "classId": "preferred",
+            "movementDate": "2026-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "68",
+            "cost": "0"
+          },
+          {
+            "key": "pik-09",
+            "classId": "preferred",
+            "movementDate": "2026-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "70",
+            "cost": "0"
+          },
+          {
+            "key": "pik-10",
+            "classId": "preferred",
+            "movementDate": "2026-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "71",
+            "cost": "0"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "85000",
+            "cost": "850000.00"
+          },
+          {
+            "key": "split-common",
+            "classId": "common",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "765000",
+            "cost": "0"
+          },
+          {
+            "key": "buy-notes",
+            "classId": "loan-notes",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "4000000",
+            "cost": "4000000.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "10"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "4.2612369863",
+          "reason": null
+        }
+      },
+      {
+        "name": "the strip's common the day before the split",
+        "asOf": "2025-06-29",
+        "classId": "common",
+        "movements": [
+          {
+            "key": "buy-pref",
+            "classId": "preferred",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "3000000.00"
+          },
+          {
+            "key": "pik-01",
+            "classId": "preferred",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "60",
+            "cost": "0"
+          },
+          {
+            "key": "pik-02",
+            "classId": "preferred",
+            "movementDate": "2024-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "61",
+            "cost": "0"
+          },
+          {
+            "key": "pik-03",
+            "classId": "preferred",
+            "movementDate": "2024-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "62",
+            "cost": "0"
+          },
+          {
+            "key": "pik-04",
+            "classId": "preferred",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "63",
+            "cost": "0"
+          },
+          {
+            "key": "pik-05",
+            "classId": "preferred",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "64",
+            "cost": "0"
+          },
+          {
+            "key": "pik-06",
+            "classId": "preferred",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "66",
+            "cost": "0"
+          },
+          {
+            "key": "pik-07",
+            "classId": "preferred",
+            "movementDate": "2025-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "67",
+            "cost": "0"
+          },
+          {
+            "key": "pik-08",
+            "classId": "preferred",
+            "movementDate": "2026-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "68",
+            "cost": "0"
+          },
+          {
+            "key": "pik-09",
+            "classId": "preferred",
+            "movementDate": "2026-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "70",
+            "cost": "0"
+          },
+          {
+            "key": "pik-10",
+            "classId": "preferred",
+            "movementDate": "2026-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "71",
+            "cost": "0"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "85000",
+            "cost": "850000.00"
+          },
+          {
+            "key": "split-common",
+            "classId": "common",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "765000",
+            "cost": "0"
+          },
+          {
+            "key": "buy-notes",
+            "classId": "loan-notes",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "4000000",
+            "cost": "4000000.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "10"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "42.612369863",
+          "reason": null
+        }
+      },
+      {
+        "name": "the strip's loan notes, a unit of face amount at 1.00",
+        "asOf": "2026-09-30",
+        "classId": "loan-notes",
+        "movements": [
+          {
+            "key": "buy-pref",
+            "classId": "preferred",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "3000000.00"
+          },
+          {
+            "key": "pik-01",
+            "classId": "preferred",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "60",
+            "cost": "0"
+          },
+          {
+            "key": "pik-02",
+            "classId": "preferred",
+            "movementDate": "2024-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "61",
+            "cost": "0"
+          },
+          {
+            "key": "pik-03",
+            "classId": "preferred",
+            "movementDate": "2024-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "62",
+            "cost": "0"
+          },
+          {
+            "key": "pik-04",
+            "classId": "preferred",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "63",
+            "cost": "0"
+          },
+          {
+            "key": "pik-05",
+            "classId": "preferred",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "64",
+            "cost": "0"
+          },
+          {
+            "key": "pik-06",
+            "classId": "preferred",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "66",
+            "cost": "0"
+          },
+          {
+            "key": "pik-07",
+            "classId": "preferred",
+            "movementDate": "2025-12-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "67",
+            "cost": "0"
+          },
+          {
+            "key": "pik-08",
+            "classId": "preferred",
+            "movementDate": "2026-03-31",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "68",
+            "cost": "0"
+          },
+          {
+            "key": "pik-09",
+            "classId": "preferred",
+            "movementDate": "2026-06-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "70",
+            "cost": "0"
+          },
+          {
+            "key": "pik-10",
+            "classId": "preferred",
+            "movementDate": "2026-09-30",
+            "movementKind": "movement_kind.pik_shares",
+            "heldVia": "held_via.direct",
+            "shares": "71",
+            "cost": "0"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "85000",
+            "cost": "850000.00"
+          },
+          {
+            "key": "split-common",
+            "classId": "common",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "765000",
+            "cost": "0"
+          },
+          {
+            "key": "buy-notes",
+            "classId": "loan-notes",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "4000000",
+            "cost": "4000000.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "10"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "1.2706657534",
+          "reason": null
+        }
+      },
+      {
+        "name": "through a vehicle: 9,000,000 at 5.00, ours 0.125 of it, at 4.25 a share",
+        "asOf": "2026-09-30",
+        "classId": "common",
+        "movements": [
+          {
+            "key": "vehicle-buy",
+            "classId": "common",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.vehicle",
+            "shares": "9000000",
+            "cost": "45000000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [
+          {
+            "asOfDate": "2024-06-30",
+            "shareOfVehicle": "0.125"
+          }
+        ],
+        "valuePerShare": {
+          "value": "4.25",
+          "reason": null
+        }
+      },
+      {
+        "name": "held directly and through the vehicle",
+        "asOf": "2026-09-30",
+        "classId": "common",
+        "movements": [
+          {
+            "key": "vehicle-buy",
+            "classId": "common",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.vehicle",
+            "shares": "9000000",
+            "cost": "45000000.00"
+          },
+          {
+            "key": "buy-direct",
+            "classId": "common",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "375000",
+            "cost": "2625000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [
+          {
+            "asOfDate": "2024-06-30",
+            "shareOfVehicle": "0.125"
+          }
+        ],
+        "valuePerShare": {
+          "value": "4.25",
+          "reason": null
+        }
+      },
+      {
+        "name": "no vehicle share on or before the date",
+        "asOf": "2026-09-30",
+        "classId": "common",
+        "movements": [
+          {
+            "key": "vehicle-buy",
+            "classId": "common",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.vehicle",
+            "shares": "9000000",
+            "cost": "45000000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [
+          {
+            "asOfDate": "2026-12-31",
+            "shareOfVehicle": "0.125"
+          }
+        ],
+        "valuePerShare": {
+          "value": "4.25",
+          "reason": null
+        }
+      },
+      {
+        "name": "no vehicle share, and no mark either: the share comes first",
+        "asOf": "2026-09-30",
+        "classId": "common",
+        "movements": [
+          {
+            "key": "vehicle-buy",
+            "classId": "common",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.vehicle",
+            "shares": "9000000",
+            "cost": "45000000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": null,
+          "reason": "no_locked_mark"
+        }
+      },
+      {
+        "name": "two purchases at two prices: the average of what is held",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "15",
+          "reason": null
+        }
+      },
+      {
+        "name": "a sale relieving cost at the average leaves the average",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          },
+          {
+            "key": "sell-1",
+            "classId": "series-d",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.sale",
+            "heldVia": "held_via.direct",
+            "shares": "-600",
+            "cost": "-7200.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "15",
+          "reason": null
+        }
+      },
+      {
+        "name": "a sale relieving the first purchase's cost moves the average",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          },
+          {
+            "key": "sell-1",
+            "classId": "series-d",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.sale",
+            "heldVia": "held_via.direct",
+            "shares": "-600",
+            "cost": "-6000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "15",
+          "reason": null
+        }
+      },
+      {
+        "name": "a movement after the date is not read",
+        "asOf": "2025-03-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "15",
+          "reason": null
+        }
+      },
+      {
+        "name": "a purchase of three shares for 1,000,000.00: a price that does not end",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "3",
+            "cost": "1000000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "400000",
+          "reason": null
+        }
+      },
+      {
+        "name": "a transfer in carries its cost and is not a purchase",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "in-1",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.transfer_in",
+            "heldVia": "held_via.direct",
+            "shares": "250",
+            "cost": "3000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "15",
+          "reason": null
+        }
+      },
+      {
+        "name": "a conversion in at the cost of what was given up",
+        "asOf": "2026-09-30",
+        "classId": "common",
+        "movements": [
+          {
+            "key": "convert-in",
+            "classId": "common",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.conversion_in",
+            "heldVia": "held_via.direct",
+            "shares": "150000",
+            "cost": "300000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "13",
+          "reason": null
+        }
+      },
+      {
+        "name": "notes bought below face: 4,000,000 units for 3,900,000.00",
+        "asOf": "2026-09-30",
+        "classId": "loan-notes",
+        "movements": [
+          {
+            "key": "buy-notes",
+            "classId": "loan-notes",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "4000000",
+            "cost": "3900000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "1.2706657534",
+          "reason": null
+        }
+      },
+      {
+        "name": "a value of nothing a share: value to cost is zero",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "0",
+          "reason": null
+        }
+      },
+      {
+        "name": "a 4-for-1 split after both purchases: cost stands and each price is divided by four",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          },
+          {
+            "key": "split-d",
+            "classId": "series-d",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "4500",
+            "cost": "0"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-d",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-d",
+            "splitFrom": "1",
+            "splitTo": "4"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "3.75",
+          "reason": null
+        }
+      },
+      {
+        "name": "a purchase after the split is not restated",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          },
+          {
+            "key": "split-d",
+            "classId": "series-d",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "4500",
+            "cost": "0"
+          },
+          {
+            "key": "buy-3",
+            "classId": "series-d",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "2000",
+            "cost": "9000.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-d",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-d",
+            "splitFrom": "1",
+            "splitTo": "4"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "3.75",
+          "reason": null
+        }
+      },
+      {
+        "name": "a purchase on the split's own date is in post-split shares",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "split-d",
+            "classId": "series-d",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "0"
+          },
+          {
+            "key": "buy-3",
+            "classId": "series-d",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "2000",
+            "cost": "9000.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-d",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-d",
+            "splitFrom": "1",
+            "splitTo": "4"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "3.75",
+          "reason": null
+        }
+      },
+      {
+        "name": "two splits: a purchase is restated for each one after it",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "split-d",
+            "classId": "series-d",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "0"
+          },
+          {
+            "key": "split-e",
+            "classId": "series-d",
+            "movementDate": "2026-03-31",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "-2000",
+            "cost": "0"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-d",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-d",
+            "splitFrom": "1",
+            "splitTo": "4"
+          },
+          {
+            "key": "split-e",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-d",
+            "splitFrom": "2",
+            "splitTo": "1"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "5",
+          "reason": null
+        }
+      },
+      {
+        "name": "a split of another class restates nothing here",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-common",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "common",
+            "splitFrom": "1",
+            "splitTo": "10"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "15",
+          "reason": null
+        }
+      },
+      {
+        "name": "a split that states no factors: the purchases are not restated, and the answer names it",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          },
+          {
+            "key": "split-d",
+            "classId": "series-d",
+            "movementDate": "2025-06-30",
+            "movementKind": "movement_kind.split",
+            "heldVia": "held_via.direct",
+            "shares": "4500",
+            "cost": "0"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-d",
+            "eventDate": "2025-06-30",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-d"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "3.75",
+          "reason": null
+        }
+      },
+      {
+        "name": "no shares held: every share sold",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          },
+          {
+            "key": "sell-all",
+            "classId": "series-d",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.sale",
+            "heldVia": "held_via.direct",
+            "shares": "-1500",
+            "cost": "-18000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "15",
+          "reason": null
+        }
+      },
+      {
+        "name": "no shares held: no movement of the class",
+        "asOf": "2026-09-30",
+        "classId": "series-e",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "15",
+          "reason": null
+        }
+      },
+      {
+        "name": "no shares held: sold below zero",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          },
+          {
+            "key": "sell-all",
+            "classId": "series-d",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.sale",
+            "heldVia": "held_via.direct",
+            "shares": "-1500.5",
+            "cost": "-18000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "15",
+          "reason": null
+        }
+      },
+      {
+        "name": "no shares held comes before the mark's own reason",
+        "asOf": "2026-09-30",
+        "classId": "series-e",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": null,
+          "reason": "no_locked_mark"
+        }
+      },
+      {
+        "name": "no cost: incentive units granted for nothing",
+        "asOf": "2026-09-30",
+        "classId": "incentive-units",
+        "movements": [
+          {
+            "key": "grant-1",
+            "classId": "incentive-units",
+            "movementDate": "2025-01-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "250000",
+            "cost": "0"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "0.5454545455",
+          "reason": null
+        }
+      },
+      {
+        "name": "no cost: more cost relieved than was paid",
+        "asOf": "2026-09-30",
+        "classId": "series-d",
+        "movements": [
+          {
+            "key": "buy-1",
+            "classId": "series-d",
+            "movementDate": "2024-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000.00"
+          },
+          {
+            "key": "buy-2",
+            "classId": "series-d",
+            "movementDate": "2025-03-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000.00"
+          },
+          {
+            "key": "sell-1",
+            "classId": "series-d",
+            "movementDate": "2025-09-30",
+            "movementKind": "movement_kind.sale",
+            "heldVia": "held_via.direct",
+            "shares": "-600",
+            "cost": "-18500.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "15",
+          "reason": null
+        }
+      },
+      {
+        "name": "no cost comes before the mark's own reason",
+        "asOf": "2026-09-30",
+        "classId": "incentive-units",
+        "movements": [
+          {
+            "key": "grant-1",
+            "classId": "incentive-units",
+            "movementDate": "2025-01-31",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "250000",
+            "cost": "0"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": null,
+          "reason": "mark_above_payoff"
+        }
+      },
+      {
+        "name": "the mark's own reason: no locked mark",
+        "asOf": "2026-09-30",
+        "classId": "series-c",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": null,
+          "reason": "no_locked_mark"
+        }
+      },
+      {
+        "name": "the mark's own reason: the stack is incomplete",
+        "asOf": "2026-09-30",
+        "classId": "series-c",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": null,
+          "reason": "stack_incomplete"
+        }
+      }
+    ],
+    "refused": [
+      {
+        "name": "a share of the vehicle of zero",
+        "asOf": "2026-09-30",
+        "classId": "common",
+        "movements": [
+          {
+            "key": "vehicle-buy",
+            "classId": "common",
+            "movementDate": "2024-06-30",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.vehicle",
+            "shares": "9000000",
+            "cost": "45000000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [
+          {
+            "asOfDate": "2024-06-30",
+            "shareOfVehicle": "0"
+          }
+        ],
+        "valuePerShare": {
+          "value": "4.25",
+          "reason": null
+        }
+      },
+      {
+        "name": "a split with one factor",
+        "asOf": "2026-09-30",
+        "classId": "series-c",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "split-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.split",
+            "classId": "series-c",
+            "splitTo": "2"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "38",
+          "reason": null
+        }
+      },
+      {
+        "name": "an event kind outside its domain",
+        "asOf": "2026-09-30",
+        "classId": "series-c",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000.00"
+          }
+        ],
+        "events": [
+          {
+            "key": "merge-1",
+            "eventDate": "2026-03-31",
+            "eventKind": "capital_event_kind.merger",
+            "classId": "series-c"
+          }
+        ],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "38",
+          "reason": null
+        }
+      },
+      {
+        "name": "a movement kind outside its domain",
+        "asOf": "2026-09-30",
+        "classId": "series-c",
+        "movements": [
+          {
+            "key": "gift-1",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.gift",
+            "heldVia": "held_via.direct",
+            "shares": "1",
+            "cost": "0"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "38",
+          "reason": null
+        }
+      },
+      {
+        "name": "a movement of no shares",
+        "asOf": "2026-09-30",
+        "classId": "series-c",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "0",
+            "cost": "0"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "38",
+          "reason": null
+        }
+      },
+      {
+        "name": "a value per share below zero",
+        "asOf": "2026-09-30",
+        "classId": "series-c",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "-38",
+          "reason": null
+        }
+      },
+      {
+        "name": "neither a value per share nor a reason",
+        "asOf": "2026-09-30",
+        "classId": "series-c",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": null,
+          "reason": null
+        }
+      },
+      {
+        "name": "a value per share and a reason at once",
+        "asOf": "2026-09-30",
+        "classId": "series-c",
+        "movements": [
+          {
+            "key": "buy-c",
+            "classId": "series-c",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000.00"
+          },
+          {
+            "key": "buy-common",
+            "classId": "common",
+            "movementDate": "2026-02-15",
+            "movementKind": "movement_kind.purchase",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000.00"
+          }
+        ],
+        "events": [],
+        "vehicleInterests": [],
+        "valuePerShare": {
+          "value": "38",
+          "reason": "no_locked_mark"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "results": [
+      {
+        "purchases": [
+          {
+            "key": "buy-c",
+            "movementDate": "2026-02-15",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000",
+            "pricePaid": "25",
+            "splitFactor": "1",
+            "restatedShares": "80000",
+            "restatedPrice": "25"
+          }
+        ],
+        "held": "80000",
+        "cost": "2000000",
+        "averageCost": "25",
+        "valueToCost": "1.52",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-common",
+            "movementDate": "2026-02-15",
+            "heldVia": "held_via.direct",
+            "shares": "20000",
+            "cost": "80000",
+            "pricePaid": "4",
+            "splitFactor": "1",
+            "restatedShares": "20000",
+            "restatedPrice": "4"
+          }
+        ],
+        "held": "20000",
+        "cost": "80000",
+        "averageCost": "4",
+        "valueToCost": "3.25",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-pref",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "3000000",
+            "pricePaid": "1000",
+            "splitFactor": "1",
+            "restatedShares": "3000",
+            "restatedPrice": "1000"
+          }
+        ],
+        "held": "3652",
+        "cost": "3000000",
+        "averageCost": "821.4676889376",
+        "valueToCost": "1.2173333333",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-pref",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "3000000",
+            "pricePaid": "1000",
+            "splitFactor": "1",
+            "restatedShares": "3000",
+            "restatedPrice": "1000"
+          }
+        ],
+        "held": "3000",
+        "cost": "3000000",
+        "averageCost": "1000",
+        "valueToCost": "1",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-pref",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "3000",
+            "cost": "3000000",
+            "pricePaid": "1000",
+            "splitFactor": "1",
+            "restatedShares": "3000",
+            "restatedPrice": "1000"
+          }
+        ],
+        "held": "3060",
+        "cost": "3000000",
+        "averageCost": "980.3921568627",
+        "valueToCost": "1.02",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-common",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "85000",
+            "cost": "850000",
+            "pricePaid": "10",
+            "splitFactor": "10",
+            "restatedShares": "850000",
+            "restatedPrice": "1"
+          }
+        ],
+        "held": "850000",
+        "cost": "850000",
+        "averageCost": "1",
+        "valueToCost": "4.2612369863",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-common",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "85000",
+            "cost": "850000",
+            "pricePaid": "10",
+            "splitFactor": "1",
+            "restatedShares": "85000",
+            "restatedPrice": "10"
+          }
+        ],
+        "held": "85000",
+        "cost": "850000",
+        "averageCost": "10",
+        "valueToCost": "4.2612369863",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-notes",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "4000000",
+            "cost": "4000000",
+            "pricePaid": "1",
+            "splitFactor": "1",
+            "restatedShares": "4000000",
+            "restatedPrice": "1"
+          }
+        ],
+        "held": "4000000",
+        "cost": "4000000",
+        "averageCost": "1",
+        "valueToCost": "1.2706657534",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "vehicle-buy",
+            "movementDate": "2024-06-30",
+            "heldVia": "held_via.vehicle",
+            "shares": "9000000",
+            "cost": "45000000",
+            "pricePaid": "5",
+            "splitFactor": "1",
+            "restatedShares": "9000000",
+            "restatedPrice": "5"
+          }
+        ],
+        "held": "1125000",
+        "cost": "5625000",
+        "averageCost": "5",
+        "valueToCost": "0.85",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "vehicle-buy",
+            "movementDate": "2024-06-30",
+            "heldVia": "held_via.vehicle",
+            "shares": "9000000",
+            "cost": "45000000",
+            "pricePaid": "5",
+            "splitFactor": "1",
+            "restatedShares": "9000000",
+            "restatedPrice": "5"
+          },
+          {
+            "key": "buy-direct",
+            "movementDate": "2025-06-30",
+            "heldVia": "held_via.direct",
+            "shares": "375000",
+            "cost": "2625000",
+            "pricePaid": "7",
+            "splitFactor": "1",
+            "restatedShares": "375000",
+            "restatedPrice": "7"
+          }
+        ],
+        "held": "1500000",
+        "cost": "8250000",
+        "averageCost": "5.5",
+        "valueToCost": "0.7727272727",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "vehicle-buy",
+            "movementDate": "2024-06-30",
+            "heldVia": "held_via.vehicle",
+            "shares": "9000000",
+            "cost": "45000000",
+            "pricePaid": "5",
+            "splitFactor": "1",
+            "restatedShares": "9000000",
+            "restatedPrice": "5"
+          }
+        ],
+        "held": null,
+        "cost": null,
+        "averageCost": null,
+        "valueToCost": null,
+        "reason": "no_vehicle_share",
+        "valueToCostReason": "no_vehicle_share",
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "vehicle-buy",
+            "movementDate": "2024-06-30",
+            "heldVia": "held_via.vehicle",
+            "shares": "9000000",
+            "cost": "45000000",
+            "pricePaid": "5",
+            "splitFactor": "1",
+            "restatedShares": "9000000",
+            "restatedPrice": "5"
+          }
+        ],
+        "held": null,
+        "cost": null,
+        "averageCost": null,
+        "valueToCost": null,
+        "reason": "no_vehicle_share",
+        "valueToCostReason": "no_vehicle_share",
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "1",
+            "restatedShares": "1000",
+            "restatedPrice": "10"
+          },
+          {
+            "key": "buy-2",
+            "movementDate": "2025-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000",
+            "pricePaid": "16",
+            "splitFactor": "1",
+            "restatedShares": "500",
+            "restatedPrice": "16"
+          }
+        ],
+        "held": "1500",
+        "cost": "18000",
+        "averageCost": "12",
+        "valueToCost": "1.25",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "1",
+            "restatedShares": "1000",
+            "restatedPrice": "10"
+          },
+          {
+            "key": "buy-2",
+            "movementDate": "2025-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000",
+            "pricePaid": "16",
+            "splitFactor": "1",
+            "restatedShares": "500",
+            "restatedPrice": "16"
+          }
+        ],
+        "held": "900",
+        "cost": "10800",
+        "averageCost": "12",
+        "valueToCost": "1.25",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "1",
+            "restatedShares": "1000",
+            "restatedPrice": "10"
+          },
+          {
+            "key": "buy-2",
+            "movementDate": "2025-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000",
+            "pricePaid": "16",
+            "splitFactor": "1",
+            "restatedShares": "500",
+            "restatedPrice": "16"
+          }
+        ],
+        "held": "900",
+        "cost": "12000",
+        "averageCost": "13.3333333333",
+        "valueToCost": "1.125",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "1",
+            "restatedShares": "1000",
+            "restatedPrice": "10"
+          }
+        ],
+        "held": "1000",
+        "cost": "10000",
+        "averageCost": "10",
+        "valueToCost": "1.5",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "3",
+            "cost": "1000000",
+            "pricePaid": "333333.3333333333",
+            "splitFactor": "1",
+            "restatedShares": "3",
+            "restatedPrice": "333333.3333333333"
+          }
+        ],
+        "held": "3",
+        "cost": "1000000",
+        "averageCost": "333333.3333333333",
+        "valueToCost": "1.2",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "1",
+            "restatedShares": "1000",
+            "restatedPrice": "10"
+          }
+        ],
+        "held": "1250",
+        "cost": "13000",
+        "averageCost": "10.4",
+        "valueToCost": "1.4423076923",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [],
+        "held": "150000",
+        "cost": "300000",
+        "averageCost": "2",
+        "valueToCost": "6.5",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-notes",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "4000000",
+            "cost": "3900000",
+            "pricePaid": "0.975",
+            "splitFactor": "1",
+            "restatedShares": "4000000",
+            "restatedPrice": "0.975"
+          }
+        ],
+        "held": "4000000",
+        "cost": "3900000",
+        "averageCost": "0.975",
+        "valueToCost": "1.3032469266",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "1",
+            "restatedShares": "1000",
+            "restatedPrice": "10"
+          },
+          {
+            "key": "buy-2",
+            "movementDate": "2025-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000",
+            "pricePaid": "16",
+            "splitFactor": "1",
+            "restatedShares": "500",
+            "restatedPrice": "16"
+          }
+        ],
+        "held": "1500",
+        "cost": "18000",
+        "averageCost": "12",
+        "valueToCost": "0",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "4",
+            "restatedShares": "4000",
+            "restatedPrice": "2.5"
+          },
+          {
+            "key": "buy-2",
+            "movementDate": "2025-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000",
+            "pricePaid": "16",
+            "splitFactor": "4",
+            "restatedShares": "2000",
+            "restatedPrice": "4"
+          }
+        ],
+        "held": "6000",
+        "cost": "18000",
+        "averageCost": "3",
+        "valueToCost": "1.25",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "4",
+            "restatedShares": "4000",
+            "restatedPrice": "2.5"
+          },
+          {
+            "key": "buy-2",
+            "movementDate": "2025-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000",
+            "pricePaid": "16",
+            "splitFactor": "4",
+            "restatedShares": "2000",
+            "restatedPrice": "4"
+          },
+          {
+            "key": "buy-3",
+            "movementDate": "2025-09-30",
+            "heldVia": "held_via.direct",
+            "shares": "2000",
+            "cost": "9000",
+            "pricePaid": "4.5",
+            "splitFactor": "1",
+            "restatedShares": "2000",
+            "restatedPrice": "4.5"
+          }
+        ],
+        "held": "8000",
+        "cost": "27000",
+        "averageCost": "3.375",
+        "valueToCost": "1.1111111111",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "4",
+            "restatedShares": "4000",
+            "restatedPrice": "2.5"
+          },
+          {
+            "key": "buy-3",
+            "movementDate": "2025-06-30",
+            "heldVia": "held_via.direct",
+            "shares": "2000",
+            "cost": "9000",
+            "pricePaid": "4.5",
+            "splitFactor": "1",
+            "restatedShares": "2000",
+            "restatedPrice": "4.5"
+          }
+        ],
+        "held": "6000",
+        "cost": "19000",
+        "averageCost": "3.1666666667",
+        "valueToCost": "1.1842105263",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "2",
+            "restatedShares": "2000",
+            "restatedPrice": "5"
+          }
+        ],
+        "held": "2000",
+        "cost": "10000",
+        "averageCost": "5",
+        "valueToCost": "1",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "1",
+            "restatedShares": "1000",
+            "restatedPrice": "10"
+          },
+          {
+            "key": "buy-2",
+            "movementDate": "2025-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000",
+            "pricePaid": "16",
+            "splitFactor": "1",
+            "restatedShares": "500",
+            "restatedPrice": "16"
+          }
+        ],
+        "held": "1500",
+        "cost": "18000",
+        "averageCost": "12",
+        "valueToCost": "1.25",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": null,
+            "restatedShares": null,
+            "restatedPrice": null
+          },
+          {
+            "key": "buy-2",
+            "movementDate": "2025-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000",
+            "pricePaid": "16",
+            "splitFactor": null,
+            "restatedShares": null,
+            "restatedPrice": null
+          }
+        ],
+        "held": "6000",
+        "cost": "18000",
+        "averageCost": "3",
+        "valueToCost": "1.25",
+        "reason": null,
+        "valueToCostReason": null,
+        "missing": [
+          {
+            "record": "event",
+            "key": "split-d",
+            "terms": ["splitFrom", "splitTo"]
+          }
+        ]
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "1",
+            "restatedShares": "1000",
+            "restatedPrice": "10"
+          },
+          {
+            "key": "buy-2",
+            "movementDate": "2025-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000",
+            "pricePaid": "16",
+            "splitFactor": "1",
+            "restatedShares": "500",
+            "restatedPrice": "16"
+          }
+        ],
+        "held": "0",
+        "cost": "0",
+        "averageCost": null,
+        "valueToCost": null,
+        "reason": "no_shares_held",
+        "valueToCostReason": "no_shares_held",
+        "missing": []
+      },
+      {
+        "purchases": [],
+        "held": "0",
+        "cost": "0",
+        "averageCost": null,
+        "valueToCost": null,
+        "reason": "no_shares_held",
+        "valueToCostReason": "no_shares_held",
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "1",
+            "restatedShares": "1000",
+            "restatedPrice": "10"
+          },
+          {
+            "key": "buy-2",
+            "movementDate": "2025-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000",
+            "pricePaid": "16",
+            "splitFactor": "1",
+            "restatedShares": "500",
+            "restatedPrice": "16"
+          }
+        ],
+        "held": "-0.5",
+        "cost": "0",
+        "averageCost": null,
+        "valueToCost": null,
+        "reason": "no_shares_held",
+        "valueToCostReason": "no_shares_held",
+        "missing": []
+      },
+      {
+        "purchases": [],
+        "held": "0",
+        "cost": "0",
+        "averageCost": null,
+        "valueToCost": null,
+        "reason": "no_shares_held",
+        "valueToCostReason": "no_shares_held",
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "grant-1",
+            "movementDate": "2025-01-31",
+            "heldVia": "held_via.direct",
+            "shares": "250000",
+            "cost": "0",
+            "pricePaid": "0",
+            "splitFactor": "1",
+            "restatedShares": "250000",
+            "restatedPrice": "0"
+          }
+        ],
+        "held": "250000",
+        "cost": "0",
+        "averageCost": "0",
+        "valueToCost": null,
+        "reason": null,
+        "valueToCostReason": "no_cost",
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-1",
+            "movementDate": "2024-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "1000",
+            "cost": "10000",
+            "pricePaid": "10",
+            "splitFactor": "1",
+            "restatedShares": "1000",
+            "restatedPrice": "10"
+          },
+          {
+            "key": "buy-2",
+            "movementDate": "2025-03-31",
+            "heldVia": "held_via.direct",
+            "shares": "500",
+            "cost": "8000",
+            "pricePaid": "16",
+            "splitFactor": "1",
+            "restatedShares": "500",
+            "restatedPrice": "16"
+          }
+        ],
+        "held": "900",
+        "cost": "-500",
+        "averageCost": "-0.5555555556",
+        "valueToCost": null,
+        "reason": null,
+        "valueToCostReason": "no_cost",
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "grant-1",
+            "movementDate": "2025-01-31",
+            "heldVia": "held_via.direct",
+            "shares": "250000",
+            "cost": "0",
+            "pricePaid": "0",
+            "splitFactor": "1",
+            "restatedShares": "250000",
+            "restatedPrice": "0"
+          }
+        ],
+        "held": "250000",
+        "cost": "0",
+        "averageCost": "0",
+        "valueToCost": null,
+        "reason": null,
+        "valueToCostReason": "no_cost",
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-c",
+            "movementDate": "2026-02-15",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000",
+            "pricePaid": "25",
+            "splitFactor": "1",
+            "restatedShares": "80000",
+            "restatedPrice": "25"
+          }
+        ],
+        "held": "80000",
+        "cost": "2000000",
+        "averageCost": "25",
+        "valueToCost": null,
+        "reason": null,
+        "valueToCostReason": "no_locked_mark",
+        "missing": []
+      },
+      {
+        "purchases": [
+          {
+            "key": "buy-c",
+            "movementDate": "2026-02-15",
+            "heldVia": "held_via.direct",
+            "shares": "80000",
+            "cost": "2000000",
+            "pricePaid": "25",
+            "splitFactor": "1",
+            "restatedShares": "80000",
+            "restatedPrice": "25"
+          }
+        ],
+        "held": "80000",
+        "cost": "2000000",
+        "averageCost": "25",
+        "valueToCost": null,
+        "reason": null,
+        "valueToCostReason": "stack_incomplete",
+        "missing": []
+      }
+    ],
+    "refused": [
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input",
+      "invalid_securities_input"
+    ]
+  }
+}

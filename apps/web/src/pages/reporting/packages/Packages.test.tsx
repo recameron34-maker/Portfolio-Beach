@@ -359,7 +359,17 @@ describe('starting a package', () => {
     });
     await pick(form, 'Client', 'Client Beta Endowment');
     await pick(form, 'Quarter', 'Q1 2025');
+    // Nothing is said of files until a basis is chosen, and nothing for a gross package.
+    const NO_NET_FILE = 'Net figures are not worked out yet, so a net package has no file.';
+    expect(within(form).queryByText(NO_NET_FILE)).not.toBeInTheDocument();
+    await pick(form, 'Basis', 'Gross');
+    expect(within(form).queryByText(NO_NET_FILE)).not.toBeInTheDocument();
     await pick(form, 'Basis', 'Net');
+    // Under the Net choice, in the words the package page says it with once it is started.
+    expect(within(form).getByText(NO_NET_FILE)).toBeVisible();
+    expect(within(form).getByRole('combobox', { name: 'Basis' })).toHaveAccessibleDescription(
+      NO_NET_FILE,
+    );
     await pick(form, 'Label', 'Preliminary');
     expect(within(form).queryByText("Not on this client's record")).not.toBeInTheDocument();
     expect(within(form).queryByRole('textbox')).not.toBeInTheDocument();

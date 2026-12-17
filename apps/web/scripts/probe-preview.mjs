@@ -193,6 +193,33 @@ check(
 await page.goto(`${origin}/#/data/health`);
 await page.getByTestId('data-health-checks').waitFor();
 check('viewer: data health renders', true);
+{
+  // One rule for the two pages (issue 48, F2): Data health counts the Locked valuations of the
+  // latest quarter as the valuation board does, the sponsor that closes its books a few days
+  // early (period_end_shift) in the quarter it reports for.
+  const health = recorded('viewer.one', '/api/v1/data-health').json;
+  const board = recorded('viewer.one', '/api/v1/valuations?limit=200').json;
+  const latest = board?.periods?.[0];
+  const locked = (board?.items ?? []).filter(
+    (row) => row.quarterEnd === latest && row.state === 'Locked',
+  );
+  check(
+    "data health: the Locked valuations of the latest quarter are the valuation board's count, the early reporter among them",
+    latest !== undefined &&
+      health?.latestValuationQuarter === latest &&
+      health?.lockedValuationsLatestQuarter === locked.length &&
+      locked.some((row) => row.periodEnd !== row.quarterEnd),
+    `data health ${health?.lockedValuationsLatestQuarter} for ${health?.latestValuationQuarter}, board ${locked.length} for ${latest}`,
+  );
+  const row = page
+    .getByTestId('data-health-checks')
+    .getByRole('row', { name: /Locked valuations, latest quarter/ });
+  check(
+    'data health: the row names the quarter it counts and shows the count',
+    new RegExp(`\\b${locked.length}\\b[\\s\\S]*Quarter to `).test(await row.innerText()),
+    await row.innerText(),
+  );
+}
 await page.goto(`${origin}/#/data/dictionary`);
 await page.getByRole('table', { name: 'Definitions' }).waitFor();
 check('viewer: data dictionary renders', true);
@@ -3983,6 +4010,59 @@ check(
   liveSections.ok,
   liveSections.detail,
 );
+// Each reader is told how many of the positions they can read on the as-of date the issue holds,
+// counted for them, and nothing says how many are on record (decision 0031, D29 as amended;
+// SEC-5.3): ops.one, outside the wall, is told the opening issue holds all they can read, and a
+// member of the wall, that it holds one fewer than they can read, and why.
+await page.goto(`${origin}/#/reporting/issues/${shownIssue?.id}`);
+const opsRecord = await page.getByTestId('weekly-issue-record').innerText();
+const held = shownIssue?.positionsHeld;
+const summaryRows = issueBook.sheets.find((sheet) => sheet.name === 'Summary')?.rows ?? [];
+check(
+  'weekly report: ops.one, outside the wall, is told the opening issue holds all the positions they can read, on its row and its page, and no answer, row, page or file of it says how many are on record (decision 0031, D29 as amended)',
+  Number.isInteger(held) &&
+    shownIssue?.positionsReadable === held &&
+    !('positionsOnRecord' in shownIssue) &&
+    !('positionsOnRecord' in (openingIssues[0] ?? {})) &&
+    issueRowText.includes(`All ${held} you can read`) &&
+    opsRecord.includes(`It holds all ${held} positions you can read as of `) &&
+    ![issueRowText, opsRecord].some((text) => /of the|on record/.test(text)) &&
+    !summaryRows.some((row) => row.some((cell) => /on record/i.test(String(cell)))) &&
+    !pdfTexts.some((text) => /on record/i.test(text)),
+  `${issueRowText.replace(/\s+/g, ' ')}; ${opsRecord.replace(/\s+/g, ' ')}`,
+);
+let wallMember;
+let memberIssue;
+for (const user of d.users.filter((u) => d.walls[0]?.memberUserIds.includes(u.id))) {
+  const answer = await api(user.externalId, 'GET', `${ISSUES}/${shownIssue?.id}`);
+  if (answer.status !== 200) continue;
+  [wallMember, memberIssue] = [user, answer.json];
+  break;
+}
+let memberRecord = '';
+let memberRow = '';
+if (wallMember !== undefined) {
+  await switchTo(wallMember.externalId);
+  await page.goto(`${origin}/#/reporting/issues/${shownIssue?.id}`);
+  memberRecord = await page.getByTestId('weekly-issue-record').innerText();
+  await page.goto(`${origin}/#/reporting`);
+  await page.getByRole('table', { name: 'Issued reports' }).waitFor();
+  memberRow = await page
+    .getByRole('table', { name: 'Issued reports' })
+    .getByRole('row')
+    .nth(1)
+    .innerText();
+}
+check(
+  'weekly report: a member of the wall is told the opening issue, made outside it, holds one position fewer than they can read, in words on its row and its page, with why',
+  wallMember !== undefined &&
+    memberIssue?.positionsHeld === held &&
+    memberIssue?.positionsReadable === held + 1 &&
+    memberRow.includes(`${held} of the ${held + 1} you can read`) &&
+    memberRecord.includes(`It holds ${held} of the ${held + 1} positions you can read as of `) &&
+    memberRecord.includes('An issue holds the positions its issuer could read when it was issued.'),
+  `${wallMember?.externalId}: ${memberRow.replace(/\s+/g, ' ')}; ${memberRecord.replace(/\s+/g, ' ')}`,
+);
 await switchTo(preparer);
 await page.goto(`${origin}/#/reporting/packages`);
 await page.getByRole('table', { name: 'Client packages' }).waitFor();
@@ -4577,11 +4657,24 @@ await switchTo('head.one');
 await page.goto(`${origin}/#/reporting/disclosures`);
 await writtenRow.waitFor();
 await settle();
-await classificationCard
-  .getByRole('button', { name: 'Approve version 2 of Classification' })
-  .click();
-await libraryStatus.filter({ hasText: 'Approve:' }).waitFor();
-const refusedFirst = await libraryStatus.innerText();
+// While version 1 has no last day the page does not offer the approval: Approve is disabled and
+// the sentence the session refuses it with sits under it, saying who does what next.
+const HELD_APPROVAL =
+  'Version 1 of this code has no last day, so it is in effect on Jan 1, 2025, the first day of this version, and a code has one version in effect on any day. An approver can retire version 1 with a last day before Jan 1, 2025. This version can be approved after that.';
+const heldApprove = classificationCard.getByRole('button', {
+  name: 'Approve version 2 of Classification',
+});
+const heldShown = await page.getByTestId('disclosure-classification-v2-held').innerText();
+const heldOff =
+  (await heldApprove.isDisabled()) && (await heldApprove.getAttribute('title')) === HELD_APPROVAL;
+const heldVersion = (await classificationOf('head.one')).find((v) => v.version === 2);
+const refusedFirst = await api(
+  'head.one',
+  'POST',
+  `${LIBRARY}/${heldVersion?.id}/commands`,
+  { command: 'approve' },
+  { 'if-match': `"${heldVersion?.rowVersion}"` },
+);
 await classificationCard
   .getByRole('button', { name: 'Retire version 1 of Classification' })
   .click();
@@ -4598,10 +4691,11 @@ await libraryStatus.filter({ hasText: 'was approved' }).waitFor();
 const approvedSaid = await libraryStatus.innerText();
 await settle();
 check(
-  'disclosures: the approver is refused in words while version 1 is in effect, retires it on the day the dialog offers and approves version 2, in the session',
-  refusedFirst.includes(
-    'Approve: Blocked by a rule. Version 1 of this code is in effect on a day of this version',
-  ) &&
+  'disclosures: while version 1 has no last day the approver is not offered the approval and reads why and who does what next, in the sentence the session refuses it with; they retire version 1 on the day the dialog offers and approve version 2, in the session',
+  heldShown === HELD_APPROVAL &&
+    heldOff &&
+    refusedFirst.status === 422 &&
+    refusedFirst.json?.detail === `disclosure: ${HELD_APPROVAL}` &&
     offeredEnd === '2024-12-31' &&
     retiredSaid.includes(
       'Version 1 of Classification was retired: its last day in effect is Dec 31, 2024.',
@@ -4622,7 +4716,7 @@ check(
         [1, 'Retired', '2000-01-01', '2024-12-31'],
       ],
     ),
-  `${oneLine(refusedFirst)}; ${offeredEnd}; ${oneLine(approvedSaid)}`,
+  `${oneLine(heldShown)}; refused ${refusedFirst.status}; ${offeredEnd}; ${oneLine(approvedSaid)}`,
 );
 // ---- The approved statistics (decision 0031, S29): the section lists the seeded statistic,
 // investor relations propose one as of the quarter end, an approver approves it, and the next
@@ -4885,6 +4979,39 @@ check(
   [setTwice, approverSets, outsiderSets, staleWithdraw, offList, notHeld, qaTooSoon]
     .map((r) => r.status)
     .join(', '),
+);
+
+// The approver's page does not offer the override of the failed checks while the box waits for
+// the next generation: the command is disabled and the page says the sentence the session
+// refuses it with, the box by its position and who generates the package again.
+const boxCompany = setPackage?.content?.names?.lines?.[boxRef]?.company;
+const HELD_OVERRIDE = `The override of the realization box of ${boxRef} ${boxCompany} was set or withdrawn after the package was last generated, so no file shows the change yet. Investor relations entitled to this client must generate the package again. An approver can override the checks that still fail after that.`;
+await switchTo('head.one');
+await page.goto(`${origin}/#/reporting/packages/${boxedId}`);
+const heldNotice = page.getByTestId('package-held-notice');
+await heldNotice.waitFor();
+const heldNoticeSaid = await heldNotice.innerText();
+const heldOverride = packageActions.getByRole('button', { name: 'Override QA' });
+check(
+  'overrides: while the box waits for the next generation the approver is not offered the override of the failed checks: the command is disabled and the page says why and who does what next, in the sentence the session refuses it with',
+  typeof boxCompany === 'string' &&
+    heldNoticeSaid === HELD_OVERRIDE &&
+    (await heldOverride.isDisabled()) &&
+    (await heldOverride.getAttribute('title')) === HELD_OVERRIDE &&
+    (await heldOverride.getAttribute('aria-describedby')) ===
+      (await heldNotice.getAttribute('id')) &&
+    qaTooSoon.json?.detail === `reporting_package: ${HELD_OVERRIDE}`,
+  `${oneLine(heldNoticeSaid)}; refused ${qaTooSoon.status}`,
+);
+await switchTo(preparer);
+await page.goto(`${origin}/#/reporting/packages/${boxedId}`);
+await boxRow.getByRole('button', { name: new RegExp(`^Withdraw, ${boxRef} `) }).waitFor();
+// The preparer reads no such notice: they are the one who generates it again.
+check(
+  'overrides: investor relations, who generate the package again, read no held step and are offered Regenerate',
+  (await heldNotice.count()) === 0 &&
+    (await packageActions.getByRole('button', { name: 'Regenerate' }).isEnabled()),
+  '',
 );
 
 // Withdrawn, then set again: the next generation shows the box of the override in force.

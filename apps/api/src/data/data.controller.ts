@@ -2,14 +2,17 @@ import { Controller, Get, Inject, Query, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import type { DataHealth } from '@pb/contracts';
+import { latestQuarterMarks } from '@pb/workflows';
 import { CurrentPrincipal } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
+import { configInteger } from '../common/definitions.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 
 interface Definitions {
   watchlist?: { missingFinancialsDays?: number };
+  priorYearPeriodEndToleranceDays?: unknown;
 }
 
 /** M1: Data Health and Data Dictionary pages. */
@@ -32,6 +35,11 @@ export class DataController {
         ? asOfQuery
         : this.adapters.clock.today();
     const staleAfterDays = this.definitions.watchlist?.missingFinancialsDays ?? 75;
+    // The tolerance of every quarter match (docs/08 section 5), as the valuation board reads it.
+    const tolerance = configInteger(
+      this.definitions.priorYearPeriodEndToleranceDays,
+      'priorYearPeriodEndToleranceDays',
+    );
     return this.db.run(principal, req.id ?? 'unknown', async (tx) => {
       const one = async <T>(query: ReturnType<typeof sql>): Promise<T> =>
         (await tx.execute<Record<string, T>>(query)).rows[0]!.n as T;
@@ -64,9 +72,20 @@ export class DataController {
         where v.final_close_date is not null
         group by v.name having abs(coalesce(sum(l.ownership_pct), 0) - 1) > 0.000001
         order by v.name`);
-      const lockedValuationsLatestQuarter = await one<number>(sql`
-        select count(*)::int as n from mon.valuation where state = 'Locked'
-          and period_end = (select max(period_end) from mon.valuation where state = 'Locked' and period_end <= ${asOf}::date)`);
+      // The valuation board's rule, shared with it and with the static preview
+      // (latestQuarterMarks): a version reports for the quarter end it is dated within the
+      // tolerance of, so a sponsor that closes its books a few days early counts in its quarter
+      // here as on the board. The latest period end is within the tolerance of the latest
+      // quarter, so every version that reports for it is dated within twice the tolerance of
+      // that period end; the rule itself picks the quarter and counts.
+      const versions = await tx.execute<{ periodEnd: string; state: string }>(sql`
+        select v.period_end::text as "periodEnd", v.state
+        from mon.valuation v
+        where v.period_end <= ${asOf}::date
+          and v.period_end >= (
+            select max(period_end) from mon.valuation where period_end <= ${asOf}::date
+          ) - make_interval(days => ${2 * tolerance})`);
+      const marks = latestQuarterMarks(versions.rows, asOf, tolerance);
       return {
         asOf,
         orphanInvestments,
@@ -74,7 +93,8 @@ export class DataController {
         staleInvestments,
         staleAfterDays,
         vehiclesWithOwnershipGap: gaps.rows,
-        lockedValuationsLatestQuarter,
+        latestValuationQuarter: marks.quarterEnd,
+        lockedValuationsLatestQuarter: marks.locked,
         activeInvestments,
       };
     });
