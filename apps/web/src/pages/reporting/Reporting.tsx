@@ -548,7 +548,7 @@ export function WeeklyIssuePage(): ReactNode {
         meta={
           <span className="pb-meta-list">
             <PeriodItems periodEnd={issue.periodEnd} asOf={issue.asOf} />
-            <span>Version {issue.version}</span>
+            <span>Issue time {formatDateTime(issue.issuedAt)}</span>
             <span>Issued by {issue.issuedBy}</span>
           </span>
         }

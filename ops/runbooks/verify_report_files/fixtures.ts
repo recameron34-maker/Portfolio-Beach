@@ -28,7 +28,23 @@ export const COMPANIES = ['Alderbank Foods', 'Brackenridge Tools'] as const;
  * The as-of date of the weekly issue whose files were made from each version of the weekly
  * templates: one issue a date.
  */
-const WEEKLY_AS_OF = { 1: '2025-07-11', 2: '2025-07-18', 3: '2025-07-25' } as const;
+const WEEKLY_AS_OF = {
+  1: '2025-07-11',
+  2: '2025-07-18',
+  3: '2025-07-25',
+  4: '2025-08-01',
+} as const;
+/**
+ * The issue time of the weekly issue made from each version of the weekly templates. Versions 1
+ * to 3 print the issue's version and name their files by it; version 4 prints the issue time to
+ * the second and names its files by it, so its issue is made at a time with seconds in it.
+ */
+const WEEKLY_ISSUED_AT = {
+  1: 'T16:00:00.000Z',
+  2: 'T16:00:00.000Z',
+  3: 'T16:00:00.000Z',
+  4: 'T16:04:27.000Z',
+} as const;
 const WEEKLY_PERIOD_END = '2025-06-30';
 /** The live stages of a deal, Sourced to Closing, in pipeline order. */
 const LIVE_STAGES = [
@@ -470,20 +486,21 @@ export class KeptFilesFixture {
    * An issue of the weekly report as its system step makes it: the issue, then one file of each
    * weekly template, kept. An issue of content version 1 was made before version 2 of the
    * templates existed, from version 1 of each; one of content version 2 from version 2 before
-   * the amendment of D29 (decision 0031), and from version 3, the latest, since. An issue made
+   * the amendment of D29 (decision 0031), from version 3 after it, and from version 4, the
+   * latest, since an issue is named by its issue time and no number (issue 68). An issue made
    * before the amendment kept the count of the positions on record; one made since keeps none
    * (migration 0039), as the system step makes it now. The rows of versions 1 and 2 stand for
    * issues made before that migration: they are written here as the owner of the database, which
    * alone may write a count (the role every request runs as is refused one).
    */
-  async issueWeekly(templateVersion: 1 | 2 | 3): Promise<Kept[]> {
+  async issueWeekly(templateVersion: 1 | 2 | 3 | 4): Promise<Kept[]> {
     const asOf = WEEKLY_AS_OF[templateVersion];
     const content = this.weeklyContent(templateVersion === 1 ? 1 : 2, asOf);
     const contentHash = sha256(canonicalJson(content));
-    const issuedAt = `${asOf}T16:00:00.000Z`;
-    const positionsOnRecord = templateVersion === 3 ? null : 2;
+    const issuedAt = `${asOf}${WEEKLY_ISSUED_AT[templateVersion]}`;
+    const positionsOnRecord = templateVersion <= 2 ? 2 : null;
     const latest = weeklyTemplatesOf(this.renderers.templates);
-    expect(latest.map((t) => t.version)).toEqual([3, 3]);
+    expect(latest.map((t) => t.version)).toEqual([4, 4]);
     const templates = latest.map((t) => {
       const kept = this.renderers.templates.templates.find(
         (o) => o.code === t.code && o.version === templateVersion,

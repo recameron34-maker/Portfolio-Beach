@@ -697,9 +697,12 @@ export interface SimSuggestion {
 /**
  * An issue of the weekly report with the content it froze (rpt.weekly_issue) and the files kept
  * when it was issued (rpt.report_file, decision 0031 D29), each with its bytes, held as a
- * package's are.
+ * package's are. `version` is the row's: the order of the date's issues, counted over every one
+ * of them, which the session keeps as the order of its list and never answers (decision 0031,
+ * D29 as amended, the version).
  */
 export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files' | 'positionsReadable'> & {
+  version: number;
   content: WeeklyIssueContent;
   files: SimReportFile[];
 };

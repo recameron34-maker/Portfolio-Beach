@@ -91,12 +91,28 @@ export function positionsCell({
 }
 
 /**
+ * What an issue holds of its reader's positions, as the start of a sentence: "It holds all 15
+ * positions you can read". An issue that holds none of the one position its reader can read
+ * says so in its own words: "It does not hold the one position you can read".
+ */
+function holdsWords(issue: Counted): string {
+  return issue.positionsHeld === 0 && issue.positionsReadable === 1
+    ? 'It does not hold the one position you can read'
+    : `It holds ${positionsWords(issue)}`;
+}
+
+/** The sentence that confirms an issue: "It holds all 15 positions you can read." */
+export function heldSentence(issue: Counted): string {
+  return `${holdsWords(issue)}.`;
+}
+
+/**
  * The sentence of an issue's page: "It holds all 15 positions you can read as of Jun 30, 2025."
  * When it holds fewer than its reader can read, it says why: an issue holds what its issuer could
  * read, which a reader inside a wall the issuer was outside of can read more of.
  */
 export function positionsSentence(issue: Counted & { asOf: string }): string {
-  const holds = `It holds ${positionsWords(issue)} as of ${formatDate(issue.asOf)}.`;
+  const holds = `${holdsWords(issue)} as of ${formatDate(issue.asOf)}.`;
   return issue.positionsHeld < issue.positionsReadable
     ? `${holds} An issue holds ${ISSUE_COVERS}.`
     : holds;

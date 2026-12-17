@@ -213,10 +213,12 @@ function approvalMadeAgain(
 
 /**
  * The files of one weekly issue made again as the issue made them: from its stored content, its
- * template version, and the lock of the issue (its version, hash, issue day and, for an issue made
+ * template version, and the lock of the issue (the order of its date's issues that its row keeps,
+ * which versions 1 to 3 print as its version, its hash, its issue time and, for an issue made
  * before migration 0039, the positions on record that day). An issue is never changed, so its
  * content is always the one issued. An issue made since keeps no count on record, and its files
- * come from version 3 of the templates, which print none (decision 0031, D29 as amended).
+ * come from version 3 or 4 of the templates, which print none (decision 0031, D29 as amended);
+ * version 4 prints the issue time in place of the version (issue 68).
  */
 function issueMadeAgain(
   rows: readonly KeptRow[],

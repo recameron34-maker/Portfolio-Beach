@@ -103,11 +103,11 @@ describe('version 2 of the PDF of a weekly issue', () => {
       expect(V2.sheets.find((s) => s.name === sheet.name)).toEqual(sheet);
     expect({ ...V2, version: 1, sheets: V1.sheets }).toEqual(V1);
     expect(lintTemplates(TEMPLATES)).toEqual([]);
-    // An issue kept version 2 of both files until the amendment of D29; one made since keeps
-    // version 3 (weekly-v3.test.ts).
+    // An issue kept version 2 of both files until the amendment of D29, and version 3 until an
+    // issue was named by its issue time; one made since keeps version 4 (weekly-v4.test.ts).
     expect(weeklyTemplatesOf(TEMPLATES).map((t) => [t.code, t.version, t.format])).toEqual([
-      ['weekly_pdf', 3, 'pdf'],
-      ['weekly_workbook', 3, 'xlsx'],
+      ['weekly_pdf', 4, 'pdf'],
+      ['weekly_workbook', 4, 'xlsx'],
     ]);
   });
 

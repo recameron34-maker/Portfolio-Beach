@@ -95,7 +95,9 @@ function previewWeeklyFileRenderer(): WeeklyFileRenderer {
 /**
  * The system step of an issue as the API takes it (reports.service.ts, keepFiles): one file for
  * each weekly template at its highest version, from the content, that template and the lock.
- * A file over the size limit is not kept and the issue stands without it.
+ * The lock holds the session's own version of the issue, as the API's holds the row's; version 4
+ * prints the issue time in its place and is named by it. A file over the size limit is not kept
+ * and the issue stands without it.
  */
 async function renderFiles(sim: Omit<SimWeeklyIssue, 'files'>): Promise<SimReportFile[]> {
   const lock = issueLockOf(sim);
@@ -135,7 +137,10 @@ function readablePositions(ctx: SimContext, credential: string): ReadablePositio
   }));
 }
 
-/** An issue as the credential reads it: the count of the positions they can read is their own. */
+/**
+ * An issue as the credential reads it: the count of the positions they can read is their own,
+ * and it is named by its as-of date and issue time, never by the session's version of it.
+ */
 const summaryOf = (
   sim: SimWeeklyIssue,
   readable: readonly ReadablePosition[],
@@ -143,7 +148,6 @@ const summaryOf = (
   id: sim.id,
   asOf: sim.asOf,
   periodEnd: sim.periodEnd,
-  version: sim.version,
   contentHash: sim.contentHash,
   positionsHeld: sim.positionsHeld,
   positionsReadable: positionsReadableOf(sim.content, readable).readable,
@@ -292,8 +296,9 @@ export const issueWeeklyReportRoute = defineSimRoute({
       id: ctx.env.newId(),
       asOf,
       periodEnd: report.periodEnd,
-      // Counted over every issue of the date, read or not, as the system actor counts them: the
-      // known residual of decision 0031 (D29 as amended, the version), stated in docs/05 SEC-5.3.
+      // The order of the date's issues, counted over every one of them, read or not, as the system
+      // actor counts them: kept for the order of the list and never answered, printed or put in
+      // a file's name (decision 0031, D29 as amended, the version).
       version: Math.max(0, ...issues.map((i) => i.version)) + 1,
       contentHash,
       positionsHeld: positionsHeld(content),
@@ -319,10 +324,10 @@ export const issueWeeklyReportRoute = defineSimRoute({
       reason: null,
       from: 'NotIssued',
       to: step.to,
-      // As the API's event: no count of positions, which would say what a wall hides.
+      // As the API's event: no count of positions and no version, which would say what a wall
+      // hides.
       details: {
         asOf,
-        version: sim.version,
         contentHash,
         // The session's activity holds flat values: the count, where the API lists each file.
         files: files.length,
@@ -334,7 +339,10 @@ export const issueWeeklyReportRoute = defineSimRoute({
   },
 });
 
-/** GET /api/v1/reports/weekly/issues: the issues the caller reads every position of, newest first. */
+/**
+ * GET /api/v1/reports/weekly/issues: the issues the caller reads every position of, newest first:
+ * by as-of date, then by the order of the date's issues, which the session alone keeps.
+ */
 export const weeklyIssuesRoute = defineSimRoute({
   method: 'GET',
   path: '/api/v1/reports/weekly/issues',

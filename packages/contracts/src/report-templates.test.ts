@@ -35,6 +35,8 @@ describe('the report templates contract', () => {
       'vehicle_quarterly_document v2 docx',
       'weekly_workbook v3 xlsx',
       'weekly_pdf v3 pdf',
+      'weekly_workbook v4 xlsx',
+      'weekly_pdf v4 pdf',
     ]);
     expect(parsed.templates[0]?.sheets.map((s) => s.name)).toEqual([
       'Cover',
@@ -53,6 +55,8 @@ describe('the report templates contract', () => {
       'weekly_issue',
       undefined,
       undefined,
+      'weekly_issue',
+      'weekly_issue',
       'weekly_issue',
       'weekly_issue',
     ]);

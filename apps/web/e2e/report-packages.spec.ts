@@ -14,12 +14,14 @@ import {
   weeklyIssueDetail,
 } from '@pb/contracts';
 import type { DisclosureVersion, QaFindingRow, ReportPackageDetail } from '@pb/contracts';
+import { dateWords } from '@pb/calc';
 import { readDocumentLayout } from '@pb/docx';
 import { failingPackageCase, generateDataset } from '@pb/synthetic';
 import { readPdf } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
+import { z } from 'zod';
 import { apiCall, latestQuarter, loadDataset, settled, signInAs, switchTo } from './fixtures.js';
 
 /**
@@ -1112,13 +1114,21 @@ test('the packages journey: a failing package is started, overridden with a reas
     await switchTo(page, 'ops.one', d);
     await page.goto('/reporting');
     await page.getByRole('button', { name: 'Issue this report' }).click();
-    const newest = page.getByRole('table', { name: 'Issued reports' }).getByRole('row').nth(1);
+    const list = page.getByRole('table', { name: 'Issued reports' });
+    const newest = list.getByRole('row').nth(1);
     await expect(newest).toContainText('PDF, Excel workbook');
+    // The issue is named by its as-of date and its issue time, to the second in UTC, and by no
+    // number: nothing in the sentence that confirms it or in the list says a version (decision
+    // 0031, D29 as amended, the version).
+    const status = page.getByTestId('issue-status');
+    await expect(status).toContainText(
+      /Issued the report as of [A-Z][a-z]{2} \d{1,2}, \d{4} on [A-Z][a-z]{2} \d{1,2}, \d{4} \d{2}:\d{2}:\d{2} UTC\./,
+    );
+    await expect(status).not.toContainText(/version/i);
+    await expect(list).not.toContainText(/version/i);
     // Its issuer, outside the wall, is told in words that it holds all the positions they can
     // read, and nothing says how many are on record (decision 0031, D29 as amended; SEC-5.3).
-    await expect(page.getByTestId('issue-status')).toContainText(
-      /It holds all \d+ positions you can read\./,
-    );
+    await expect(status).toContainText(/It holds all \d+ positions you can read\./);
     await expect(newest).toContainText(/All \d+ you can read/);
     await expect(newest).not.toContainText(/of the|on record/);
     await newest.getByRole('link').click();
@@ -1131,6 +1141,25 @@ test('the packages journey: a failing package is started, overridden with a reas
       weeklyIssueDetail,
     );
     expect(issued.positionsReadable).toBe(issued.positionsHeld);
+    // Its answer holds no number, its files are named by its as-of date and its issue time, and
+    // its page names it by the same time.
+    const answer = await apiCall(
+      page,
+      'GET',
+      `/api/v1/reports/weekly/issues/${issued.id}`,
+      'ops.one',
+      z.record(z.string(), z.unknown()),
+    );
+    expect(answer).not.toHaveProperty('version');
+    const stamp = `${issued.issuedAt.slice(0, 10).replace(/-/g, '')}-${issued.issuedAt.slice(11, 19).replace(/:/g, '')}-utc`;
+    expect(issued.files.map((f) => f.fileName).sort()).toEqual([
+      `weekly-report-${issued.asOf}-issued-${stamp}.pdf`,
+      `weekly-report-${issued.asOf}-issued-${stamp}.xlsx`,
+    ]);
+    const issueTime = `${dateWords(issued.issuedAt.slice(0, 10))} ${issued.issuedAt.slice(11, 19)} UTC`;
+    const header = page.getByTestId('weekly-issue-header');
+    await expect(header).toContainText(`Issue time ${issueTime}`);
+    await expect(header).not.toContainText(/version/i);
     const record = page.getByTestId('weekly-issue-record');
     await expect(record).toContainText(
       `It holds all ${issued.positionsHeld} positions you can read as of `,
@@ -1165,12 +1194,15 @@ test('the packages journey: a failing package is started, overridden with a reas
       return `${groups.join(',')}.${cents}`;
     };
     const printed = read.pages.flatMap((p) => p.runs.map((run) => run.text));
-    // Version 3 prints the positions the issue holds and no count of the positions on record:
-    // the label versions 1 and 2 print it under is gone. The label, not the bare words: in the
-    // whole suite an earlier journey leaves a position with no Locked valuation, and the report
-    // rightly notes "No Locked valuation on record" for it.
+    // Version 4, as version 3 did, prints the positions the issue holds and no count of the
+    // positions on record: the label versions 1 and 2 print it under is gone. The label, not the
+    // bare words: in the whole suite an earlier journey leaves a position with no Locked
+    // valuation, and the report rightly notes "No Locked valuation on record" for it.
     expect(printed.join(' ')).toContain('Positions held');
     expect(printed.join(' ')).not.toContain('Positions on record');
+    // And it prints the issue time, to the second in UTC, where version 3 printed the version.
+    expect(read.pages[0]?.text).toContain(`Issue time ${issueTime}`);
+    expect(read.pages[0]?.text).not.toMatch(/\bVersion\b/);
     const { invested, nav } = issued.report.summary;
     if (invested === null) throw new Error('an issue of held positions stores the amount invested');
     expect(printed).toContain(grouped(invested));
@@ -1182,9 +1214,10 @@ test('the packages journey: a failing package is started, overridden with a reas
     );
   });
 
-  /* ---- Version 2 of both weekly templates (decision 0031, As built: S38), and version 3 that an
-     issue keeps since the amendment of D29: the issue's page shows the pipeline section and the
-     schedule, and its workbook holds a sheet for each ---- */
+  /* ---- Version 2 of both weekly templates (decision 0031, As built: S38), and version 4 that an
+     issue keeps since it is named by its issue time (version 3 since the amendment of D29 before
+     it): the issue's page shows the pipeline section and the schedule, and its workbook holds a
+     sheet for each ---- */
   await test.step('the issued report shows the pipeline section and the schedule, and Look inside its workbook lists their sheets', async () => {
     const issueId = new URL(page.url()).pathname.split('/').pop() ?? '';
     const issued = await apiCall(
@@ -1208,8 +1241,8 @@ test('the packages journey: a failing package is started, overridden with a reas
     for (const n of numbers)
       await expect(shownSchedule.getByRole('row').filter({ hasText: n })).toHaveCount(1);
     expect(issued.files.map((f) => `${f.format} v${f.templateVersion}`).sort()).toEqual([
-      'pdf v3',
-      'xlsx v3',
+      'pdf v4',
+      'xlsx v4',
     ]);
     const workbook = issued.files.find((f) => f.format === 'xlsx');
     if (workbook === undefined) throw new Error('an issue keeps a workbook');

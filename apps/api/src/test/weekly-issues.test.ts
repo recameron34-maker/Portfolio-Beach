@@ -28,6 +28,8 @@ import {
   weeklyTemplatesOf,
 } from '@pb/report-engine';
 import { readWorkbook } from '@pb/xlsx';
+import type { FixedClock } from '@pb/adapters';
+import { dateWords } from '@pb/calc';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
@@ -86,6 +88,15 @@ describe('weekly issues', () => {
   });
   const count = async (statement: string, params: unknown[] = []): Promise<number> =>
     (await h.runtime.db.query<{ n: number }>(statement, params))[0]?.n ?? -1;
+  /**
+   * The row's version of an issue: the order of its date's issues, counted over every one of
+   * them, which the row alone keeps and no answer holds (decision 0031, D29 as amended).
+   */
+  const orderOf = (id: string): Promise<number> =>
+    count('select version as n from rpt.weekly_issue where id = $1', [id]);
+  /** The issue time as a file's name carries it: in UTC to the second, "20250630-120000-utc". */
+  const stampOf = (issuedAt: string): string =>
+    `${issuedAt.slice(0, 10).replace(/-/g, '')}-${issuedAt.slice(11, 19).replace(/:/g, '')}-utc`;
   /** Every position held on a date, walled or not, as the database's owner counts them. */
   const onRecord = (asOf: string): Promise<number> =>
     count(
@@ -130,7 +141,8 @@ describe('weekly issues', () => {
     expect(first.report).toEqual(issuerReport);
     expect(first.asOf).toBe(h.dataset.asOf);
     expect(first.periodEnd).toBe(issuerReport.periodEnd);
-    expect(first.version).toBe(1);
+    // Named by its as-of date and its issue time: the clock's, when the issuer issued it.
+    expect(first.issuedAt).toBe(h.runtime.adapters.clock.now());
     const issuer = h.dataset.users.find((u) => u.externalId === 'ops.one');
     expect(first.issuedBy).toBe(issuer?.displayName);
     expect(first.report.preparedFor).toBe(issuer?.displayName);
@@ -183,16 +195,19 @@ describe('weekly issues', () => {
       if (named.investmentNumber !== null) expect(refs.has(named.investmentNumber)).toBe(true);
   });
 
-  it('a second issue of a date is a new version, an explicit date issues that date, and both are listed newest first', async () => {
+  it('a second issue of a date is a new issue beside the first, an explicit date issues that date, and both are listed newest first', async () => {
     const second = weeklyIssueDetail.parse(
       (await issue('ops.one', { asOf: first.asOf }).expect(201)).body,
     );
-    expect(second.version).toBe(2);
     expect(second.id).not.toBe(first.id);
     const earlier = weeklyIssueDetail.parse(
       (await issue('ops.one', { asOf: '2025-05-15' }).expect(201)).body,
     );
-    expect(earlier).toMatchObject({ asOf: '2025-05-15', periodEnd: '2025-03-31', version: 1 });
+    expect(earlier).toMatchObject({ asOf: '2025-05-15', periodEnd: '2025-03-31' });
+    // The row keeps the order of each date's issues, which breaks the tie of one issue time.
+    expect(await Promise.all([second, first, earlier].map((i) => orderOf(i.id)))).toEqual([
+      2, 1, 1,
+    ]);
     expect(await listed('ops.one')).toEqual([second.id, first.id, earlier.id]);
     // The first issue is as it was.
     expect((await get('ops.one', `${ISSUES}/${first.id}`).expect(200)).body).toEqual(first);
@@ -223,7 +238,7 @@ describe('weekly issues', () => {
     await issue('ops.one', { asOf: first.asOf, note: 'extra' }).expect(400);
   });
 
-  it('writes one audit event with the version and the hash, and no count and no content (D29 as amended)', async () => {
+  it('writes one audit event with the hash, and no version, no count and no content (D29 as amended)', async () => {
     const events = await h.runtime.db.query<{ details: Record<string, unknown>; actor_id: string }>(
       "select details, actor_id from audit.event where action = 'weekly_report.issue' and entity_id = $1",
       [first.id],
@@ -233,9 +248,9 @@ describe('weekly issues', () => {
     expect(events[0]?.actor_id).toBe(issuer?.id);
     expect(events[0]?.details).toEqual({
       asOf: first.asOf,
-      version: 1,
       contentHash: first.contentHash,
-      // No count: an auditor reads every event, and a count would say what a wall hides.
+      // No count and no version: an auditor reads every event, and either would say what a wall
+      // hides.
       state: { before: 'NotIssued', after: 'Issued' },
       // The files made at the issue, by template: never what they hold.
       files: first.files.map((f) => ({
@@ -251,20 +266,20 @@ describe('weekly issues', () => {
     expect(first.files).toEqual([
       {
         code: 'weekly_pdf',
-        templateVersion: 3,
+        templateVersion: 4,
         format: 'pdf',
         title: 'Weekly report',
-        fileName: `weekly-report-${first.asOf}-v1.pdf`,
+        fileName: `weekly-report-${first.asOf}-issued-${stampOf(first.issuedAt)}.pdf`,
         mediaType: PDF_MEDIA_TYPE,
         bytes: expect.any(Number) as number,
         sha256: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
       },
       {
         code: 'weekly_workbook',
-        templateVersion: 3,
+        templateVersion: 4,
         format: 'xlsx',
         title: 'Weekly report',
-        fileName: `weekly-report-${first.asOf}-v1.xlsx`,
+        fileName: `weekly-report-${first.asOf}-issued-${stampOf(first.issuedAt)}.xlsx`,
         mediaType: XLSX_MEDIA_TYPE,
         bytes: expect.any(Number) as number,
         sha256: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
@@ -521,7 +536,7 @@ describe('weekly issues', () => {
   });
 
   describe("once a notice in an issue is read through a client's separate account", () => {
-    // A date of its own, so the versions of the other dates stand as the tests around count them.
+    // A date of its own, so the issues of the other dates stand as the tests around count them.
     const AS_OF = '2025-05-14';
     // A platform admin reads no issue of content version 2 at all: its own test is below.
     const OUTSIDE = ['viewer', 'ir.one'];
@@ -586,7 +601,7 @@ describe('weekly issues', () => {
   });
 
   describe("a reader's count follows the seeded wall on a position (decision 0031, D29 as amended, SEC-5.3)", () => {
-    // A date of its own, so the versions of the other dates stand as the tests around count them,
+    // A date of its own, so the issues of the other dates stand as the tests around count them,
     // and more than the notice window after the separate account's notice planted above.
     const AS_OF = '2025-06-24';
     // Outside the wall: they read every position but the walled one, and every client, so a
@@ -637,7 +652,7 @@ describe('weekly issues', () => {
 
     it('an issue made inside the wall holds every position, is read by the wall alone, and tells its readers it holds all of theirs', async () => {
       const all = await onRecord(AS_OF);
-      expect(onWall.version).toBe(offWall.version + 1);
+      expect(await orderOf(onWall.id)).toBe((await orderOf(offWall.id)) + 1);
       expect([onWall.positionsHeld, onWall.positionsReadable]).toEqual([all, all]);
       for (const who of INSIDE) {
         const read = await readAs(who, onWall.id);
@@ -654,14 +669,14 @@ describe('weekly issues', () => {
         [[offWall.id, onWall.id]],
       );
       expect(events.map((e) => Object.keys(e.details).sort())).toEqual([
-        ['asOf', 'contentHash', 'files', 'state', 'version'],
-        ['asOf', 'contentHash', 'files', 'state', 'version'],
+        ['asOf', 'contentHash', 'files', 'state'],
+        ['asOf', 'contentHash', 'files', 'state'],
       ]);
     });
   });
 
   describe('once the pipeline of an issue names a deal behind a wall (decision 0031, As built: S38)', () => {
-    // A date of its own, so the versions of the other dates stand as the tests around count them.
+    // A date of its own, so the issues of the other dates stand as the tests around count them.
     const AS_OF = '2025-06-27';
     const OUTSIDE = ['ops.one', 'viewer', 'audit.one', 'ir.one'];
     // The second operator, inside a wall of the deal alone, and the seeded wall's members.
@@ -746,12 +761,13 @@ describe('weekly issues', () => {
       }
     });
 
-    it('the next issue of the date, by an operator outside the wall, is the next version and names no walled deal', async () => {
+    it('the next issue of the date, by an operator outside the wall, comes next in the order of its date and names no walled deal', async () => {
       const next = weeklyIssueDetail.parse(
         (await issue('ops.one', { asOf: AS_OF }).expect(201)).body,
       );
-      // The system actor numbers versions over every issue of the date, the walled one too.
-      expect(next.version).toBe(kept.version + 1);
+      // The row numbers the date's issues over every one of them, the walled one too, and no
+      // answer holds the number.
+      expect(await orderOf(next.id)).toBe((await orderOf(kept.id)) + 1);
       expect(next.report.pipeline?.opportunities.map((o) => o.opportunityId)).not.toContain(deal);
     });
   });
@@ -779,7 +795,7 @@ describe('weekly issues', () => {
   });
 
   describe('once the pipeline of an issue names a sponsor behind a wall (decision 0031, As built: S38)', () => {
-    // A date of its own, so the versions of the other dates stand as the tests around count them.
+    // A date of its own, so the issues of the other dates stand as the tests around count them.
     const AS_OF = '2025-06-20';
     // Outside the wall, readers of every client, every position and every deal of the issue: the
     // sponsor alone decides whether they read it.
@@ -871,7 +887,7 @@ describe('weekly issues', () => {
       const next = weeklyIssueDetail.parse(
         (await issue('ops.one', { asOf: AS_OF }).expect(201)).body,
       );
-      expect(next.version).toBe(kept.version + 1);
+      expect(await orderOf(next.id)).toBe((await orderOf(kept.id)) + 1);
       const line = next.report.pipeline?.opportunities.find((o) => o.opportunityId === deal);
       expect(line).toMatchObject({ sponsorName: 'Not visible', sponsorId: null });
       for (const who of OUTSIDE) expect(await listed(who), who).toContain(next.id);
@@ -879,7 +895,7 @@ describe('weekly issues', () => {
   });
 
   describe('once an issue holds a position of a sponsor behind a wall (migration 0044, decision 0031 D17 as amended)', () => {
-    // A date of its own, so the versions of the other dates stand as the tests around count them.
+    // A date of its own, so the issues of the other dates stand as the tests around count them.
     const AS_OF = '2025-06-18';
     // Outside the wall, readers of every other position, every deal and every sponsor of the
     // issue: the sponsor of one position alone decides whether they read it.
@@ -986,7 +1002,7 @@ describe('weekly issues', () => {
       const next = weeklyIssueDetail.parse(
         (await issue('ops.one', { asOf: AS_OF }).expect(201)).body,
       );
-      expect(next.version).toBe(kept.version + 1);
+      expect(await orderOf(next.id)).toBe((await orderOf(kept.id)) + 1);
       expect(next.report.positions.map((p) => p.ref)).not.toContain(position.number);
       for (const who of OUTSIDE) {
         expect(await listed(who), who).toContain(next.id);
@@ -1054,32 +1070,102 @@ describe('weekly issues', () => {
 
     it('the next issue of the date holds one position fewer, and tells each reader how many of theirs it holds', async () => {
       const next = weeklyIssueDetail.parse((await issue('ops.one').expect(201)).body);
-      // The system actor numbers versions over every issue of the date, read or not: the known
-      // residual the next test names (decision 0031, D29 as amended, the version).
-      expect(next.version).toBe(3);
+      // The row numbers the date's issues over every one of them, read or not, and no answer
+      // holds the number: the next test (decision 0031, D29 as amended, the version).
+      expect(await orderOf(next.id)).toBe(3);
       expect(next.positionsHeld).toBe(first.positionsHeld - 1);
       expect(next.positionsReadable).toBe(next.positionsHeld);
       for (const who of ['deal.three', 'head.one'])
         expect((await readAs(who, next.id)).positionsReadable, who).toBe(next.positionsHeld + 2);
     });
 
-    it('known residual, stated and not yet closed (decision 0031, D29 as amended, the version and the audit trail): a reader outside the wall can tell that an issue they cannot read exists, and nothing of what it holds', async () => {
-      // This test pins what is, not what should be: when an issue is named by its issue time
-      // (the decision's fix), the answer holds no version and the first half is rewritten.
+    it('a reader outside the wall is told nothing that says an issue they cannot read exists: an issue is named by its as-of date and its issue time, and by no number (decision 0031, D29 as amended, the version)', async () => {
       await get('ops.one', `${ISSUES}/${first.id}`).expect(404);
-      const mine = weeklyIssueList
-        .parse((await get('ops.one', ISSUES).expect(200)).body)
-        .items.filter((i) => i.asOf === first.asOf);
+      // One more issue of the date, at a time of its own, as two people's issues are made apart.
+      const clock = h.runtime.adapters.clock as FixedClock;
+      const at = `${first.asOf}T16:42:07.250Z`;
+      clock.set(at);
+      let made: Record<string, unknown>;
+      try {
+        made = (await issue('ops.one', { asOf: first.asOf }).expect(201)).body as Record<
+          string,
+          unknown
+        >;
+      } finally {
+        clock.set(`${h.dataset.asOf}T12:00:00Z`);
+      }
+      // The answers as sent, before a contract reads them: the issue, the list and each page.
+      expect(made).not.toHaveProperty('version');
+      const answered = (await get('ops.one', ISSUES).expect(200)).body as {
+        items: Record<string, unknown>[];
+      };
+      const mine = answered.items.filter((i) => i.asOf === first.asOf);
       expect(mine.map((i) => i.id)).not.toContain(first.id);
-      // The numbers are over every issue of the date, so those the reader reads skip one.
-      const versions = mine.map((i) => i.version).sort((a, b) => a - b);
-      expect(versions).not.toContain(first.version);
-      expect(versions[versions.length - 1]).toBeGreaterThan(versions.length);
-      // The audit trail lists every event to its roles whatever the walls (migration 0006): the
-      // action, the id, the actor and the time of the issue, and never its details.
-      const trail = auditPage.parse(
-        (await get('ops.one', `/api/v1/audit/events?entityId=${first.id}`).expect(200)).body,
+      expect(mine.map((i) => i.id)).toContain(made.id);
+      for (const row of mine) {
+        expect(row, String(row.id)).not.toHaveProperty('version');
+        const page = (await get('ops.one', `${ISSUES}/${String(row.id)}`).expect(200))
+          .body as Record<string, unknown>;
+        expect(page, String(row.id)).not.toHaveProperty('version');
+        // Each file is named by the date and the time of its issue: no name holds a number of it.
+        const read = weeklyIssueDetail.parse(page);
+        const stamp = stampOf(read.issuedAt);
+        expect(
+          read.files.map((f) => f.fileName),
+          read.id,
+        ).toEqual([
+          `weekly-report-${read.asOf}-issued-${stamp}.pdf`,
+          `weekly-report-${read.asOf}-issued-${stamp}.xlsx`,
+        ]);
+      }
+      // Its files print the issue time where an earlier version of the templates printed a number.
+      const kept = weeklyIssueDetail.parse(made);
+      expect(kept.issuedAt).toBe(at);
+      expect(kept.files.map((f) => f.templateVersion)).toEqual([4, 4]);
+      const time = `${dateWords(first.asOf)} 16:42:07 UTC`;
+      const book = (await download('ops.one', kept.id, 'xlsx').expect(200)).body as Buffer;
+      const { sheets } = await readWorkbook(new Uint8Array(book), { inflateRaw: nodeInflateRaw });
+      const fields = new Map(
+        (sheets.find((s) => s.name === 'Summary')?.rows ?? []).map((row) => [row[0], row[1]]),
       );
+      expect(fields.get('Issue time')).toBe(time);
+      expect(fields.has('Version')).toBe(false);
+      const pdf = (await download('ops.one', kept.id, 'pdf').expect(200)).body as Buffer;
+      const document = await readPdf(new Uint8Array(pdf), { inflate: nodeInflate });
+      expect(document.pages[0]?.text).toContain(`Issue time ${time}`);
+      expect(document.pages.map((page) => page.text).join(' ')).not.toMatch(/\bVersion\b/);
+      // Nor does the event of any issue of the date, the one they cannot read among them: an
+      // auditor reads every event whatever the walls.
+      const events = await h.runtime.db.query<{ id: string; details: Record<string, unknown> }>(
+        `select w.id, e.details from audit.event e join rpt.weekly_issue w on w.id = e.entity_id
+          where e.action = 'weekly_report.issue' and w.as_of = $1`,
+        [first.asOf],
+      );
+      expect(events.map((e) => e.id)).toContain(first.id);
+      for (const event of events)
+        expect(Object.keys(event.details).sort(), event.id).toEqual([
+          'asOf',
+          'contentHash',
+          'files',
+          'state',
+        ]);
+      // The number stays in the row alone, as the order of the date's issues.
+      const order = await h.runtime.db.query<{ id: string; version: number }>(
+        'select id, version from rpt.weekly_issue where as_of = $1 order by version',
+        [first.asOf],
+      );
+      expect(order.map((o) => o.version)).toEqual(order.map((_, i) => i + 1));
+      expect([order[0]?.id, order.at(-1)?.id]).toEqual([first.id, kept.id]);
+    });
+
+    it("by design, at the owner's word of 2026-12-16 (decision 0031, D29 as amended, the audit trail): the trail lists the event of an issue to its roles whatever the walls, by its action, id, actor and time, and never its details", async () => {
+      await get('ops.one', `${ISSUES}/${first.id}`).expect(404);
+      // The audit trail lists every event to its roles whatever the walls (migration 0006): the
+      // action, the id, the actor and the time of the issue, and never its details, read here
+      // as the trail answers it, before a contract reads it.
+      const trail = (await get('ops.one', `/api/v1/audit/events?entityId=${first.id}`).expect(200))
+        .body as { items: Record<string, unknown>[] };
+      expect(auditPage.safeParse(trail).success).toBe(true);
       const event = trail.items.find((e) => e.action === 'weekly_report.issue');
       expect(event).toMatchObject({ entity: 'weekly_issue', entityId: first.id });
       expect(Object.keys(event ?? {}).sort()).toEqual([
@@ -1123,7 +1209,8 @@ describe('weekly issues', () => {
     const before = await listed('ops.two');
     const list = weeklyIssueList.parse((await get('ops.one', ISSUES).expect(200)).body);
     const row = list.items.find((i) => i.id === id);
-    expect(row).toMatchObject({ version: 90, positionsHeld: 1 });
+    expect(row).toMatchObject({ asOf, positionsHeld: 1 });
+    expect(await orderOf(id)).toBe(90);
     expect(row?.positionsReadable).toBe(await liveHeld('ops.one', asOf));
     // Every other issue the reader reads is still listed beside it.
     expect(list.items.length).toBeGreaterThan(1);

@@ -156,7 +156,9 @@ export const FIXED_ISSUE: FixtureContentV1 = {
 export const FIXED_ISSUE_LOCK: IssueLock = {
   version: 1,
   contentHash: '3b1f6c0a9d2e4f5a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c',
-  issuedOn: '2025-07-11',
+  // Versions 1 to 3 print the day alone, so their bytes are the ones made from the day before
+  // the lock held the time; version 4 prints the time, to the second.
+  issuedAt: '2025-07-11T14:05:09.000Z',
   positionsOnRecord: 4,
 };
 
@@ -311,7 +313,7 @@ export const CHANGED_ISSUE: FixtureContentV1 = {
 export const CHANGED_ISSUE_LOCK: IssueLock = {
   version: 2,
   contentHash: '9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b',
-  issuedOn: '2025-10-10',
+  issuedAt: '2025-10-10T08:31:42.000Z',
   positionsOnRecord: 6,
 };
 

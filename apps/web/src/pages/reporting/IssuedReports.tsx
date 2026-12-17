@@ -6,15 +6,15 @@ import { Button } from '@fluentui/react-components';
 import type { WeeklyReport } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
-import { Card, EmptyLine, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { Card, EmptyLine, SectionHeader, TableWrap } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, formatDateTime } from '../../lib/format.js';
 import { blockedTitle, useActionLog } from '../../lib/workflow.js';
 import { FILE_FORMAT_WORDS } from './packages/packages.js';
 import {
+  heldSentence,
   positionsCell,
-  positionsWords,
   useIssueWeeklyReport,
   weeklyIssuesQuery,
 } from './weekly-issues.js';
@@ -26,6 +26,8 @@ const ISSUE_ROLES = ['operations'];
  * The issued reports under the live one (docs/04 M12): operations issue the report on the page,
  * and every issue the reader can read whole is listed, newest first, each opening at its own
  * address. An issue with a position behind a wall the reader is outside is not listed at all.
+ * An issue is named by its as-of date and the time it was issued, and by no number: a number of
+ * the date's issues would count those the reader cannot read too (decision 0031, D29 as amended).
  * This section belongs to the page, not to the report, so it never prints.
  */
 export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
@@ -44,7 +46,7 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
         onSuccess: (made) =>
           log.record(
             'good',
-            `Issued version ${made.version} of the report as of ${formatDate(made.asOf)}. It holds ${positionsWords(made)}.`,
+            `Issued the report as of ${formatDate(made.asOf)} on ${formatDateTime(made.issuedAt)}. ${heldSentence(made)}`,
           ),
         onError: (error) => log.record('bad', describeActionError(error)),
       },
@@ -97,7 +99,6 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
               <thead>
                 <tr>
                   <th>As of</th>
-                  <th className="num">Version</th>
                   <th>Positions</th>
                   <th>Files</th>
                   <th>Issued by</th>
@@ -108,13 +109,15 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
                 {q.data.items.map((row) => (
                   <tr key={row.id}>
                     <td className="pb-nowrap">
-                      {/* The link's name says which issue it opens; the cell shows the date alone. */}
+                      {/* The link's name says which issue it opens, by its date and its issue
+                          time; the cell shows the date alone, and the time stands in its column. */}
                       <Link to="/reporting/issues/$id" params={{ id: row.id }}>
                         {formatDate(row.asOf)}
-                        <span className="pb-visually-hidden">, version {row.version}</span>
+                        <span className="pb-visually-hidden">
+                          , issued {formatDateTime(row.issuedAt)}
+                        </span>
                       </Link>
                     </td>
-                    <NumCell>{String(row.version)}</NumCell>
                     {/* In words, of the positions this reader can read: never a count on record. */}
                     <td className="pb-nowrap">{positionsCell(row)}</td>
                     <td className="pb-nowrap">

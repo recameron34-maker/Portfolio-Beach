@@ -78,14 +78,15 @@ const withMovers = (movers: FixtureContent['report']['movers']): FixtureContent 
 });
 
 describe('the PDF binder', () => {
-  it('gives the same bytes twice, under the as-of date and the version, with no person, producer or clock', async () => {
+  it('gives the same bytes twice, under the as-of date and the issue time, with no person, producer or clock', async () => {
     const once = render(FIXED_ISSUE, SAMPLE, FIXED_ISSUE_LOCK);
     const again = render(structuredClone(FIXED_ISSUE), structuredClone(SAMPLE), {
       ...FIXED_ISSUE_LOCK,
     });
     if ('refused' in once || 'refused' in again) throw new Error('the fixture renders');
     expect(sha256(again.bytes)).toBe(sha256(once.bytes));
-    expect(once.fileName).toBe('weekly-report-2025-07-11-v1.pdf');
+    // The sample prints no version, so the issue time names it, as it names a file of version 4.
+    expect(once.fileName).toBe('weekly-report-2025-07-11-issued-20250711-140509-utc.pdf');
     expect(once.mediaType).toBe(PDF_MEDIA_TYPE);
     expect(Buffer.from(once.bytes).toString('latin1')).not.toContain(PREPARED_FOR);
     // Only the template's title and the day of the issue.

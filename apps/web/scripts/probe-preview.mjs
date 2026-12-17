@@ -779,17 +779,30 @@ const walkExtractionRunId = reviewed.id;
 // starts the gross one after a reset.
 const packageCase = failingPackageCase(d);
 const PACKAGES = '/api/v1/report-packages';
-// The book seeds no issued weekly report either: the preview makes the one its page opens on
-// (version 1), and operations issue the report here as a person does, so the issue's route opens
-// a real issue for every user who reads each position in it.
+// The book seeds no issued weekly report either: the preview makes the one its page opens on,
+// and operations issue the report here as a person does, so the issue's route opens a real issue
+// for every user who reads each position in it.
 const walkIssue = await api('ops.one', 'POST', '/api/v1/reports/weekly/issues', {});
 const walkIssueId = walkIssue.json?.id;
+/**
+ * The name each file of an issue made now carries: its as-of date and its issue time, in UTC to
+ * the second, and no number of the date's issues (decision 0031, D29 as amended, the version).
+ */
+const namedByTime = (issue) =>
+  (issue?.files ?? []).length > 0 &&
+  issue.files.every(
+    (file) =>
+      file.fileName ===
+      `weekly-report-${issue.asOf}-issued-${issue.issuedAt.slice(0, 10).replace(/-/g, '')}-${issue.issuedAt.slice(11, 19).replace(/:/g, '')}-utc.${file.format}`,
+  );
 check(
-  'weekly report: operations issue it for the route walk (201, version 2 after the issue the preview opens on, its hash, simulated)',
+  'weekly report: operations issue it for the route walk (201, its hash, simulated), named by its as-of date and issue time: no version in the answer, and its files named by that time',
   walkIssue.status === 201 &&
-    walkIssue.json?.version === 2 &&
+    walkIssue.json !== undefined &&
+    !('version' in walkIssue.json) &&
+    namedByTime(walkIssue.json) &&
     /^[0-9a-f]{64}$/.test(walkIssue.json?.contentHash ?? ''),
-  `${walkIssue.status} ${walkIssue.json?.detail ?? ''}`,
+  `${walkIssue.status} ${walkIssue.json?.detail ?? ''} ${(walkIssue.json?.files ?? []).map((file) => file.fileName).join(', ')}`,
 );
 const walkPackage = await api(packageCase.user.externalId, 'POST', PACKAGES, {
   clientId: packageCase.client.id,
@@ -3828,16 +3841,19 @@ const shownIssue = (await api('ops.one', 'GET', `${ISSUES}/${openingIssues[0]?.i
 const shownPdf = shownIssue?.files?.find((file) => file.format === 'pdf');
 const shownFile = shownIssue?.files?.find((file) => file.format === 'xlsx');
 check(
-  'weekly report: after a reset the list holds one issue, the one the demo opens on: version 1, issued by operations, with its content hash, a PDF and a workbook; a viewer reads it too',
+  'weekly report: after a reset the list holds one issue, the one the demo opens on: issued by operations, named by its as-of date and issue time and by no number, with its content hash, a PDF and a workbook; a viewer reads it too',
   openingIssues.length === 1 &&
-    shownIssue?.version === 1 &&
+    !('version' in openingIssues[0]) &&
+    shownIssue !== undefined &&
+    !('version' in shownIssue) &&
+    namedByTime(shownIssue) &&
     /^[0-9a-f]{64}$/.test(shownIssue.contentHash ?? '') &&
     d.users.find((u) => u.displayName === shownIssue.issuedBy)?.roles.includes('operations') &&
     shownIssue.files.length === 2 &&
     shownPdf?.code === 'weekly_pdf' &&
     shownFile?.code === 'weekly_workbook' &&
     (await api('viewer.one', 'GET', `${ISSUES}/${shownIssue.id}`)).status === 200,
-  `${openingIssues.length} listed; version ${shownIssue?.version} by ${shownIssue?.issuedBy}; ${(shownIssue?.files ?? []).map((file) => file.fileName).join(', ')}`,
+  `${openingIssues.length} listed; issued ${shownIssue?.issuedAt} by ${shownIssue?.issuedBy}; ${(shownIssue?.files ?? []).map((file) => file.fileName).join(', ')}`,
 );
 const shownAnswer = await fileOf('ops.one', `${ISSUES}/${shownIssue?.id}/files/xlsx`, WORKBOOK);
 const issueBook = await sheetsOf(shownAnswer.bytes);
@@ -3879,6 +3895,28 @@ check(
     shownTotals[3] === shown(shownIssue.report.summary.nav) &&
     pdfTexts.includes(printed(shownIssue.report.summary.nav)),
   `workbook ${shownAnswer.status}, ${shownAnswer.bytes?.length} bytes; PDF ${pdfAnswer.status}, ${pdfAnswer.bytes?.length} bytes, ${issuePdf.pages.length} pages ${issuePdf.problem}; NAV ${shownTotals[3]} and ${printed(shownIssue?.report?.summary?.nav)}`,
+);
+// Both files print the issue time where the files of an issue made before printed its version.
+const issueSummary = new Map(
+  (issueBook.sheets.find((sheet) => sheet.name === 'Summary')?.rows ?? []).map((row) => [
+    row[0],
+    row[1],
+  ]),
+);
+const issueTimeShown = /^[A-Z][a-z]{2} \d{1,2}, \d{4} \d{2}:\d{2}:\d{2} UTC$/.test(
+  issueSummary.get('Issue time') ?? '',
+);
+check(
+  'weekly report: the files of the opening issue print its issue time, to the second in UTC, and no version',
+  issueTimeShown &&
+    (issueSummary.get('Issue time') ?? '').endsWith(
+      `${(shownIssue?.issuedAt ?? '').slice(11, 19)} UTC`,
+    ) &&
+    !issueSummary.has('Version') &&
+    pdfTexts.includes('Issue time') &&
+    pdfTexts.includes(issueSummary.get('Issue time')) &&
+    !pdfTexts.includes('Version'),
+  `workbook: ${issueSummary.get('Issue time')}; PDF runs: ${pdfTexts.slice(0, 12).join(' | ')}`,
 );
 await switchTo('ops.one');
 await page.goto(`${origin}/#/reporting`);
