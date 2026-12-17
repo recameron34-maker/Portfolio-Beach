@@ -3,12 +3,13 @@
 > **State of the repository when this was written (2026-12-17, head `5a520ac`, branch `pb/79-front-office-spec`, issue 79).** Read this before the rest.
 >
 > - This is a design. Nothing in it is built. It was written on a stand-in model at the owner's word of 2026-12-17, not on the builder model `CLAUDE.md` names, and it waits for the builder model's review after that model's limit resets on 2026-12-23. The builder model reads it with decision record 0040, confirms or amends both in slice S1, and builds.
-> - Numbers claimed, each checked by listing on that date (section 17): migrations from `0060` upward (`0060` to `0066` planned), decision record 0040, `docs/08` section 16, `docs/18` section 25, `docs/14` section 16, golden fixtures 45 to 50, session log entry 47. **A slice lists again before it uses a number and takes the next free one.** Lanes in flight hold migrations `0040` to `0050`.
+> - Numbers claimed, each checked by listing on that date (section 17): migrations from `0060` upward (`0060` to `0065` planned), decision record 0040, `docs/08` section 16, `docs/18` section 25, `docs/14` section 16, golden fixtures 45 to 50, session log entry 47. **A slice lists again before it uses a number and takes the next free one.** Lanes in flight hold migrations `0040` to `0050`.
 > - Where the text names a file line, find the function by name. Pages and tests move.
 > - Every worked example of section 6 was computed by hand with exact fractions and checked a second time; the fixtures of S5 and S12 reproduce them, and a fixture that proves the text wrong corrects `docs/08` in the same commit.
 > - **Nothing here about a library, a document format or a provider's interface is a fact until the slice that uses it has read the current source.**
 > - Written from reading the files named in section 22 and two reader's notes made for this task. Read only: nothing in the repository changed but this file, decision 0040, its index line and the session log; no test ran.
-> - It edits no other design document. Slice S1 writes `docs/03`, `docs/04`, `docs/05`, `docs/06`, `docs/07`, `docs/08` (section 16), `docs/14` (section 16) and `docs/18` (section 25) from it.
+> - It edits no other design document. Slice S1 writes `docs/03`, `docs/04`, `docs/05`, `docs/06`, `docs/07`, `docs/08` (section 16), `docs/14` (section 16) and `docs/18` (sections 15 and 25) from it, and narrows the parked `docs/handoff/spec-credit-funds.md` and `docs/handoff/README.md` where D25 builds part of their fund report migration early.
+> - Revised on 2026-12-17 after one adversarial review of this file and decision 0040: fourteen findings, all taken (section 23).
 
 ## 1. The owner's words and the reading taken
 
@@ -33,7 +34,7 @@ The reading taken:
 - **"background check workflow (mock provider)"**: a request on a deal that is a diligence task, a stand-in provider behind the adapter rules, and results only the entitled roles open (D6 to D10).
 - **"Relationship capture on mail fixtures"**: the built capture service gets its routes once decision 0032's two open points are settled (D14).
 - **"scores, warm paths, cooling alerts, Sponsor 360"**: three new rules in `docs/08` section 16 and one Sponsor 360 page that shows them with coverage, seats, annual meetings and the track record (D16 to D20).
-- **"Commitments, track record, pacing, advisory seats"**: commitments and pacing are built; the track record reads `mon.fund_report`, migrated here (D25, D26); advisory seats are dated records (D22).
+- **"Commitments, track record, pacing, advisory seats"**: commitments and pacing are built; the track record reads `mon.fund_report`, built here as `docs/03` and `docs/18` section 15 already design it (D25, D26); advisory seats are dated records (D22).
 - **"coverage map, AGM calendar and notes, weekly pack"**: D21, D23, D24, D28.
 - **"Exit"**: journey 6 grows to cover the background check and the drafts, and the scan tests run over every table this work adds and every log line its routes write (Group G).
 - **"reduce burn"**: the slices are small and ordered so the mechanical ones (migrations, reads, pages that follow an existing page) can be built on the stand-in, and the judgement ones (the rules of section 6, the prompts, the access policies) are marked for the builder model (section 16, "Who builds it"). Every slice reuses what exists before it adds anything (section 5.7).
@@ -44,7 +45,7 @@ This section is decision record 0040 (`docs/decisions/0040-front-office-rest.md`
 
 **D1. An LP's front office, credit parked.** Everything here serves diligence on a sponsor's deal or fund. No new credit template, credit strategy key or credit figure is added; the private credit template and the seeded credit fund deal stay as they are and nothing new targets them. There are no direct loans. _Why:_ the owner's words of 2026-12-09. _Set aside:_ a credit fund commitment's own diligence tasks, which M7 names; a later record when credit returns.
 
-**D2. Extend, never duplicate.** The deal tables of migration 0013, the four `rel` tables of 0026, `dealStageMachine`, the pipeline and relationships routes, the opportunity and sponsor pages, the preview's pipeline routes, journey 6, the weekly issue of decision 0031 and `ops.task` are extended. Each new table is one the repository lacks (section 5.7). _Why:_ rule 7. _Set aside:_ a front office module of its own beside the pipeline.
+**D2. Extend, never duplicate.** The deal tables of migration 0013, the four `rel` tables of 0026, `dealStageMachine`, the pipeline and relationships routes, the opportunity and sponsor pages, the preview's pipeline routes, journey 6, the weekly report's live page (decision 0031) and `ops.task` are extended. Each new table is one the repository lacks (section 5.7). _Why:_ rule 7. _Set aside:_ a front office module of its own beside the pipeline.
 
 **D3. Templates by deal type and fund strategy.** `diligenceTemplateFor` takes the deal type and, for a fund commitment, the fund's strategy, and looks up `<deal type>|<strategy>`, then `<deal type>`, then `default`. One strategy key is added for the seed to prove it (`deal_type.primary_fund|strategy.secondaries`, fund of funds diligence on a secondaries manager); no credit key. _Why:_ M7's lookup order. _Set aside:_ a second template file per strategy.
 
@@ -52,23 +53,23 @@ This section is decision record 0040 (`docs/decisions/0040-front-office-rest.md`
 
 **D5. Reminders are computed, not stored or sent.** A task with a due date is "due soon" within `pipeline.reminders.dueSoonDays` (default 5) and "overdue" after it, worked out at read from an injected clock, and shown on the task, the deal card and the weekly pack. No reminder row, no mail, no background job. _Why:_ decision 0028 keeps the prototype free of background jobs; a computed mark cannot go stale. _Set aside:_ scheduled email reminders (a job and a mail sender, neither approved).
 
-**D6. A background check is its own record, with one diligence task.** `deal.background_check` (docs/03 already names it) moves through the machine of `docs/18` section 25.1. Requesting one makes one diligence task in a new workstream `diligence_workstream.background_check`, required for IC when `backgroundChecks.requiredForIc` is true (default true). The task closes only through the check: the task commands answer 422 `workflow-precondition` on a task linked to a check, and the task is marked done when the check is reviewed. _Why:_ M23 ("as diligence tasks") and M7 ("appear as diligence tasks") without a second task system. _Set aside:_ a check as a task with a status text (no provider state, no restricted result).
+**D6. A background check is its own record, with one diligence task.** `deal.background_check` (docs/03 already names it) moves through the machine of `docs/18` section 25.1. Requesting one makes one diligence task in a new workstream `diligence_workstream.background_check`, required for IC when `backgroundChecks.requiredForIc` is true (default true). The task closes only through the check: the task commands answer 422 `workflow-precondition` on a task linked to a check; review marks the task done when the outcome is `clear` or `accepted_with_conditions` and leaves it open when it is `not_accepted` (D10). The task's title names the subject's kind only ("Background check: sponsor contact"), never a person, because every reader of the deal reads its tasks. _Why:_ M23 ("as diligence tasks") and M7 ("appear as diligence tasks") without a second task system. _Set aside:_ a check as a task with a status text (no provider state, no restricted result).
 
-**D7. Who a check is on.** A subject is one of: a contact of the deal's sponsor, the sponsor, or the deal's company, picked by id through the contact picker (D29) or the deal record. Never a free-text name. _Why:_ SEC-6.4 (store as little as possible) and no personal data typed outside the contact record. _Set aside:_ a free-text subject (unclassifiable, duplicates contacts).
+**D7. Who a check is on.** A subject is one of: a contact of the deal's sponsor, the sponsor, or the deal's company, picked by id through the contact picker (D29) or the deal record. Never a free-text name. The company is a subject only once the deal names its portfolio company (`deal.opportunity.portfolio_company_id` set, which most deals before closing do not) and never on a fund commitment, whose company row only stands for the fund; a request on the company before then answers 422 `workflow-precondition` ("Link the deal to its company first."), and the sponsor and its contacts can be checked meanwhile. _Why:_ SEC-6.4 (store as little as possible) and no personal data typed outside the contact record. _Set aside:_ a free-text subject (unclassifiable, duplicates contacts); making a company record when a check is requested (a record made for a deal that may never close).
 
-**D8. Results are a new data class, read by few.** `packages/db/src/classification.ts` gains `restricted_personal`. Results live in `deal.background_check_result`, read by `approver`, `auditor` and `service` only, inside the deal's wall. The deal team reads the check's state and, once reviewed, the outcome word (clear, accepted with conditions, not accepted), never the findings. This adds a data class and a table policy; no role gains or loses a permission it holds on any existing table. _Why:_ M23's test ("only roles entitled to Restricted personal data can open results"). _Set aside:_ the result as a hub document (`docs/03` says `result_document_id`): hub documents are read by the deal team under the deal's wall, so one table policy is simpler and testable.
+**D8. Results are a new data class, read by few.** `packages/db/src/classification.ts` gains `restricted_personal`. Results live in `deal.background_check_result`, read by `approver`, `auditor` and `service` only, inside the deal's wall. The deal team reads the check's state and, once reviewed, the outcome word (clear, accepted with conditions, not accepted), never the findings. The check row itself, and the task comments, are read by `deal_team`, `approver`, `auditor` and `service` inside the deal's wall, named role by role: `pb.opportunity_visible` alone admits every reader of the deal, the viewer and investor relations among them (`PIPELINE_READ_ROLES`), who must not learn who is being checked. This adds a data class and a table policy; no role gains or loses a permission it holds on any existing table. _Why:_ M23's test ("only roles entitled to Restricted personal data can open results"). _Set aside:_ the result as a hub document (`docs/03` says `result_document_id`): hub documents are read by the deal team under the deal's wall, so one table policy is simpler and testable.
 
 **D9. One provider interface, a stand-in provider.** `packages/adapters/src/background/` holds the interface and `mock.ts`, registered in `config/connections.json` (kind `mock`, kill switch `adapter.background_check`, gate per decision 0028, `sendsContent: true` for a real one). The mock answers deterministically from the subject id: most clear, one seeded subject with a finding, one that fails once. The API refuses to start in production with it (`docs/17` section 6). No real provider is named. _Why:_ `CLAUDE.md` 3c, SEC-15.1, SEC-15.4. _Set aside:_ a real provider now (a paid connector is on the "ask before" list).
 
-**D10. The IC gate is unchanged.** A check's task is a required task, so the gate at `machines.ts` (`dealStageMachine`, the Diligence to IC precondition) already counts it, and an approver can still override with a reason. _Why:_ no second gate. _Set aside:_ a separate "checks clear" precondition.
+**D10. The IC gate is unchanged, and a check not accepted holds it.** A check's task is a required task, so the gate at `machines.ts` (`diligenceGate` on `dealStageMachine`'s Diligence to IC move) already counts it while it is open: before review, and after a `not_accepted` review, which leaves it open (D6). Only an approver's override with a reason, which the gate already allows, takes such a deal to IC. The IC decision panel and the `ic_memo_section` input list every check of the deal with its outcome word (never findings), so the committee sees a condition or a refusal before it decides. _Why:_ no second gate, and a failed check must not pass in silence. _Set aside:_ marking the task done whatever the outcome (a failed check would pass the gate unseen); a separate "checks clear" precondition.
 
-**D11. Generators are prompts in the registry, drafts in one table.** Three prompt ids, `ic_memo_section`, `prescreen_deck` and `ddq_answer`, in `packages/ai/src/registry.ts`, each with instructions in `/agents/`, a strict JSON schema, an eval set with its injection suite, redaction before the call and the mock client by default. Every output is a `deal.generated_draft` row (machine `docs/18` section 25.2) shown as "AI draft". Inputs are read under the requesting person's access (SEC-8.5). A draft holding a number that is not in its input set is refused and nothing is written (rule 10, SEC-8.4). Kill switch `ai.generators`. _Why:_ M7, `docs/07`. _Set aside:_ drafts as hub documents (a draft is text people check, not a file).
+**D11. Generators are prompts in the registry, drafts in one table.** Three prompt ids, `ic_memo_section`, `prescreen_deck` and `ddq_answer`, in `packages/ai/src/registry.ts`, each with its instructions in the registry's `PROMPTS`, where the four built prompts keep theirs (`docs/07` asks for `/agents/<agent>.md`, which the repository has never followed; S1 corrects that line rather than start a second home for instructions), a strict JSON schema, an eval set with its injection suite, redaction before the call and the mock client by default. Every output is a `deal.generated_draft` row (machine `docs/18` section 25.2) shown as "AI draft". Inputs are read under the requesting person's access (SEC-8.5). A draft holding a number that is not in its input set is refused and nothing is written (rule 10, SEC-8.4). Kill switch `ai.generators`. _Why:_ M7, `docs/07`. _Set aside:_ drafts as hub documents (a draft is text people check, not a file); `/agents/` files for the new prompts only (two homes for instructions).
 
 **D12. The prescreen deck file comes from the existing writer.** An accepted prescreen draft can be written as a deck by the presentation writer of decision 0031 with a new template `prescreen_deck` in `config/report_templates.json`, one slide per section, the "AI draft" label kept on every slide. _Why:_ one writer. _Set aside:_ a second deck writer.
 
-**D13. DDQ answers come only from an approved library.** `deal.ddq_answer`: question key, question text, answer text, version, state (draft, approved, retired), author, approver; the approver may not be the author (SEC-5.6). The generator matches each pasted question to approved entries and drafts an answer that cites entry ids; a question with no match reads "No approved answer" and goes to a person. _Why:_ M7's words; no new facts in an answer. _Set aside:_ answers drafted from the deal record (would invent statements about the firm).
+**D13. DDQ answers come only from an approved library, kept for client requests, not deals.** A DDQ is a questionnaire a client (an LP in the team's vehicles) sends about the firm, and M14 routes client and DDQ requests through investor relations. The library is `rpt.ddq_answer`, beside the disclosure library: question key, question text, answer text, version, state (draft, approved, retired), author, approver; investor relations or the deal team drafts an entry, and an approver who is not the author approves or retires it (SEC-5.6). The generator matches each pasted question to approved entries and drafts an answer that cites entry ids; a question with no match reads "No approved answer" and goes to a person. Its drafts are `deal.generated_draft` rows of kind `ddq_answer` with no deal: `opportunity_id` is null for that kind and required for every other (a check). Investor relations, the deal team, approvers and auditors read the library and the DDQ drafts; investor relations and the deal team draft. The page is `/reporting/ddq`. _Why:_ M7's words (no new facts in an answer), and the answers are statements about the firm made to clients, which is investor relations' work. _Set aside:_ answers drafted from the deal record (would invent statements about the firm); DDQ drafts tied to a deal (a client's DDQ names none); a second drafts table for DDQ (rule 7).
 
-**D14. Capture gets its routes, and decision 0032's two open points close.** (a) `rel.interaction.subject_hash` is no longer written: new rows carry null, and no service, route or report reads the column, because an unsalted hash of a short subject can be guessed. Clearing the values already stored and dropping the column is deleting data, which `CLAUDE.md` section 4 keeps for the owner's word, so it waits for him (section 19); until then the column stays, unread, and the guard trigger of migration 0026 is not loosened to clear it. (b) A summary captured before a wall was raised is withheld at read: the relationships service works out, under the system actor, the names of walled records the reader is outside (deals, companies, sponsors, the list capture already builds) and leaves out every interaction whose summary names one, from lists, counts and scores alike. The routes are: opt in, opt out, capture my mailbox now, my captured items, remove one. Delegated, on the signed-in person's request, kill switch `adapter.mail` (decision 0028 D28). _Why:_ SEC-13.1, SEC-13.2, SEC-5.3. _Set aside:_ a keyed hash with a vault key (a key to manage for a column nobody reads); dropping the column now (deleting data needs the owner's word); a flag set when a wall is raised (no route raises walls, and a flag goes stale when a wall is lifted).
+**D14. Capture gets its routes, and decision 0032's two open points close.** (a) `rel.interaction.subject_hash` is no longer written: new rows carry null, and no service, route or report reads the column, because an unsalted hash of a short subject can be guessed. Migration 0026's check that a live row has a hash (`removed_at is not null or subject_hash is not null`) is dropped in migration 0061: that changes a constraint and deletes no data; the check that a removed row keeps no hash stays, and the remove command already clears a row's hash with its summary (`capture.service.ts`). Every file that writes or requires a hash changes with it (S6 lists them). Clearing the values already stored and dropping the column is deleting data, which `CLAUDE.md` section 4 keeps for the owner's word, so it waits for him (section 19); until then the column stays, unread, and the guard trigger of migration 0026 is not loosened to clear it. (b) A summary captured before a wall was raised is withheld at read: the relationships service works out, under the system actor, the names of walled records the reader is outside (deals, companies, sponsors, the list capture already builds) and leaves out every interaction whose summary names one, from lists, counts and scores alike. The routes are: opt in, opt out, capture my mailbox now, my captured items, remove one. Delegated, on the signed-in person's request, kill switch `adapter.mail` (decision 0028 D28). _Why:_ SEC-13.1, SEC-13.2, SEC-5.3. _Set aside:_ a keyed hash with a vault key (a key to manage for a column nobody reads); dropping the column now (deleting data needs the owner's word); a flag set when a wall is raised (no route raises walls, and a flag goes stale when a wall is lifted).
 
 **D15. Two new facts on the relationship record.** `rel.interaction.direction` (`inbound`, `outbound`, `mutual`), set at capture from whether the signed-in person sent the message (a meeting is mutual); the sender is still not stored. `rel.contact.seniority` (taxonomy `contact_seniority.partner`, `principal`, `vice_president`, `associate`, `other`), set by a person or the seed. _Why:_ reciprocity and seniority (M6) need them. _Set aside:_ reading seniority from the free-text title (a guess).
 
@@ -82,29 +83,29 @@ This section is decision record 0040 (`docs/decisions/0040-front-office-rest.md`
 
 **D20. Warm paths are direct ties, one introducer, then coverage.** Rule 16.4. _Why:_ what the team can act on with the data it holds. _Set aside:_ paths of two or more introducers (thin evidence, and contacts outside the sponsor are not recorded).
 
-**D21. Coverage is dated rows, changed by the approver.** `rel.coverage` (docs/03): primary, secondary and delegate per sponsor, effective from and to. A change ends the current row the day before and starts a new one in one transaction, audited, and opens an `ops.task` for the new primary owner. The warm-path owner follows at read. _Why:_ M18's acceptance. _Set aside:_ a notification table (`ops.task` already is the team's to-do list).
+**D21. Coverage is dated rows, changed by the approver.** `rel.coverage` (docs/03): primary, secondary and delegate per sponsor, effective from and to. A trigger refuses a second row in effect for one sponsor on any day, as migration 0034 does for the disclosure library, because the in-process test database cannot create the `btree_gist` extension an exclusion constraint needs; the service checks first so it can answer in a sentence. A change ends the current row the day before and starts a new one in one transaction, audited, and opens an `ops.task` for the new primary owner. The warm-path owner follows at read. _Why:_ M18's acceptance. _Set aside:_ a notification table (`ops.task` already is the team's to-do list); an exclusion constraint (needs `btree_gist`).
 
-**D22. Advisory seats are dated records.** `core.advisory_seat` (docs/03): sponsor fund, holder (a team member), seat type (`advisory_seat_type.lpac_member`, `lpac_observer`, `advisory_board`), the commitment it comes with (nullable), start and end. No states: a seat is current while it has no end. _Why:_ M17. _Set aside:_ a seat machine (nothing moves but dates).
+**D22. Advisory seats are dated records.** `mon.advisory_seat` (`docs/03` places it in `mon`): sponsor fund, holder (a team member), seat type (`advisory_seat_type.lpac_member`, `lpac_observer`, `advisory_board`), the commitment it comes with (nullable), start and end. No states: a seat is current while it has no end. _Why:_ M17. _Set aside:_ a seat machine (nothing moves but dates).
 
 **D23. The annual meeting calendar.** `rel.agm_event` with attendees in `rel.agm_attendee` (a table, not the json `docs/03` names, so each attendee is a key with a policy) and materials as links in `rel.agm_material` to hub documents. The travel-by date is the meeting date less `agm.travelByDaysBefore` (default 21), worked out at read, never stored. Attendance moves by `docs/18` section 25.3. _Why:_ M18. _Set aside:_ a stored travel-by date (moves when config changes).
 
 **D24. AGM notes are statements, from the attendee's bullets.** The `agm_notes` prompt drafts statements about the GP and its portfolio from the attendee's own bullets and the fund's record facts; it reads no meeting material, because document text is deleted after processing (SEC-6.4). The attendee who wrote the bullets approves (`docs/18` section 25.4, `docs/07` section 8). Notes text is `restricted_mnpi`. _Why:_ `docs/07`. _Set aside:_ drafting from the materials (their text is not kept).
 
-**D25. The track record reads the fund's reported record.** `mon.fund_report` and `mon.fund_report_figure` are migrated as `docs/03` describes them; `mon.fund_report_line` (credit breakdowns) is not. Figures are shown as the manager gave them (net IRR, net TVPI, net DPI and the rest), never recomputed, with source and as-of date. Rule 16.5 chooses which report counts and flags stale and inconsistent ones. No total across funds. The Track Record Builder of `docs/07` section 8 is this deterministic code, not a prompt. _Why:_ decision 0027, rule 10. _Set aside:_ a pooled IRR (needs cash flows the record does not hold); an AI builder (nothing for it to decide).
+**D25. The track record reads the fund's reported record, built as already designed.** `mon.fund_report`, `mon.fund_report_figure`, the read function `pb.fund_report_readable` and `fundReportMachine` are built exactly as `docs/03` (lines 102 and 103) and `docs/18` section 15 (decision 0027) state them: one write path, the system actor's `promote` on approval of an extraction run; read by operations, the deal team, approvers, auditors and investor relations, and for a fund held only behind a wall, only inside it. They are part of the parked credit plan's fund report migration (`docs/handoff/spec-credit-funds.md`, slice S6): this work builds that part early and leaves the rest to the parked plan (`fund_report_line`, the sponsor fund's six terms, the second read rule on a fund quarterly report's document), and S1 narrows that plan and `docs/handoff/README.md` to say so. Figure codes come from one fund report schema: the credit plan's `credit_fund_report` is renamed `fund_report`, strategy-neutral, keeping its codes; this work adds its fund-level figures (`fund_nav`, `fund_commitments`, `fund_paid_in`, `fund_distributed`, `net_irr`, `net_irr_without_facility`, `gross_irr`, `net_tvpi`, `net_dpi`) and the `ratio` kind two of them need, as that plan's section 4.6 defines it, and the parked plan later adds its credit fields and groups to the same schema. Figures are shown as the manager gave them, never recomputed, with source and as-of date. Rule 16.5 chooses which report counts and flags stale and inconsistent ones. No total across funds. The Track Record Builder of `docs/07` section 8 is this deterministic code, not a prompt. _Why:_ rule 7 (one table, one schema, one write path, one reader rule), decision 0027, rule 10. _Set aside:_ a second schema with codes of its own beside the parked one; a pooled IRR (needs cash flows the record does not hold); an AI builder (nothing for it to decide).
 
-**D26. Fund reports enter by the seed and a staged form.** A person types a report's figures into a form that writes `stg.intake_row` rows; a second person approves (SEC-5.6, rule 5) and promotion writes the report in one audited transaction. _Why:_ rule 5 without a new staging table. _Set aside:_ AI extraction of GP reports (a prompt and evals of its own, later).
+**D26. Fund reports enter by the seed now, and later only by `docs/18` section 15's path.** The one write section 15 allows is `promote`, a step of approving a Succeeded extraction run of the fund report schema, under flag `funds.reports`. That extraction is not built here, so the flag stays off and the seed writes approved reports with no run, as `docs/03` allows a seeded row. No form types a report. _Why:_ one write path (rules 5 and 7); a typed form through `stg.intake_row` would be a second path that section 15 does not allow, its staging rows are read by role with no fund wall (migration 0006, against SEC-5.3), and an intake row needs an intake file that a typed form does not have (migration 0005). _Set aside:_ a typed staged form (all three reasons); a fund report staging table of its own (a second staging path); AI extraction of GP reports now (its own prompt and evals, a later record).
 
-**D27. LP ownership that does not sum to 100% is an exception.** Rule 16.6 runs for each vehicle with a final close on or before the as-of date and writes `ops.data_exception` rows (rule ids `lp_ownership_sum`, `lp_ownership_missing`). _Why:_ M17's acceptance, small, and the exceptions list exists. _Set aside:_ leaving it for Phase 6.
+**D27. LP ownership that does not sum to 100% is an exception.** Rule 16.6 sums the ownership of every `core.lp_commitment` row of each vehicle with a final close on or before the as-of date (one row per client and vehicle, whatever close the client came in at) and writes `ops.data_exception` rows (rule ids `lp_ownership_sum`, `lp_ownership_missing`). _Why:_ M17's acceptance, small, and the exceptions list exists. _Set aside:_ leaving it for Phase 6.
 
-**D28. The weekly pack is the weekly issue with more sections.** The weekly issue of decision 0031 gains sections: annual meetings in the next 14 days with travel-by dates, IC decisions of the week with their conditions, diligence tasks overdue, background checks awaiting review (count and deal only), cooling contacts, coverage changes, new commitments of the week. Each section is read under the roles and walls of its source, as the pipeline section is (migration 0033). No AI paragraph. _Why:_ rule 7; the Weekly Pack agent's job (`docs/07` section 8) is met by lists from approved records. _Set aside:_ a second weekly document; an AI summary (a prompt and evals for little gain).
+**D28. The weekly pack is a live section of the weekly report, never part of an issue.** The weekly report's live page (each reader's own until operations issue it, `docs/18` section 23) gains a "Team meeting" section: annual meetings in the next 14 days with travel-by dates, IC decisions of the week with their conditions, diligence tasks overdue, background checks awaiting review (count and deal only), cooling contacts, coverage changes, new commitments of the week. Each part is worked out at read from what the reader may read: walled deals and sponsors are left out and not counted, and the relationship parts (cooling, coverage) appear only for readers of relationships (`pb.reads_relationships()`). An issue, its content and its files are unchanged: the pack is never frozen. No AI paragraph. _Why:_ rule 7 (one weekly page); an issue is operations' report as its issuer read it, frozen and read by whoever reads everything it names, so pack parts frozen in it would either hand relationship data to readers outside `pb.reads_relationships()` or, under a wider guard, turn most readers away from the whole issue; the Weekly Pack agent's job (`docs/07` section 8) is met by lists from approved records. _Set aside:_ a new issue content version holding the pack (404 for every reader outside any contact, sponsor or deal it names); a second weekly document; an AI summary.
 
-**D29. What M5 and M17 ask beyond `docs/09`.** Taken: the contact picker (M5's acceptance; the checks and annual meetings need it) and the LP ownership exception (D27), plus a read of fund terms already recorded in `deal.legal_term` on Sponsor 360. Not taken now: the AI summary and next steps on a deal, the admin diagnostic views, the monthly new commitment report, peer market data (M20). _Why:_ each taken item is needed by a Phase 5 line or is a stated acceptance; each left item is a feature of its own.
+**D29. What M5 and M17 ask beyond `docs/09`.** Taken: the contact picker (M5's acceptance; the checks and annual meetings need it) and the LP ownership exception (D27), plus a read of fund terms already recorded in `deal.legal_term` on Sponsor 360. Not taken now: the AI summary and next steps on a deal, the admin diagnostic views, the monthly new commitment report, peer market data (M20). _Why:_ each taken item is needed by a Phase 5 line or is a stated acceptance; each left item is a feature of its own. _Set aside:_ taking every M5 and M17 feature now (each left item is a slice of its own that no Phase 5 line needs).
 
 **D30. No calendar capture.** Meetings come from mail fixtures only. _Why:_ decision 0032 keeps calendar access for its own record. _Set aside:_ a calendar adapter now.
 
-**D31. The default profile reaches its Phase 5 volume.** `docs/14` line 22's 600 contacts and 8,000 interactions are generated in the default profile, deterministic by seed, with the scenario tags of section 12. The small profile keeps today's fourteen messages. _Why:_ the scores need history to mean anything.
+**D31. The default profile reaches its Phase 5 volume.** `docs/14` line 22's 600 contacts and 8,000 interactions are generated in the default profile, deterministic by seed, with the scenario tags of section 12. The small profile keeps today's fourteen messages. _Why:_ the scores need history to mean anything. _Set aside:_ the small profile only (scores and cooling mean nothing on fourteen messages); a separate relationships profile (a second seed path to keep in step).
 
-**D32. Built on the stand-in, reviewed by the builder model.** Each slice is reviewed twice before its commit; slices marked "builder model" in section 16 wait for it; every slice the stand-in builds is listed for the builder model's review after 2026-12-23. _Why:_ the owner's word of 2026-12-17.
+**D32. Built on the stand-in, reviewed by the builder model.** Each slice is reviewed twice before its commit; slices marked "builder model" in section 16 wait for it; every slice the stand-in builds is listed for the builder model's review after 2026-12-23. _Why:_ the owner's word of 2026-12-17. _Set aside:_ waiting for the builder model before any slice (nothing would move until 2026-12-23); building the judgement slices on the stand-in as well (the owner asked for the builder model to check the work).
 
 ## 3. Scope
 
@@ -138,21 +139,21 @@ Every new table has row-level security forced, every column classified in `packa
 | --- | --- | --- |
 | `deal.diligence_comment` (0060) | id, task_id, author_id, body (2,000 at most), created_at. Insert only; a guard trigger refuses update and delete | restricted_mnpi, as the deal |
 | `deal.diligence_task` (0060, altered) | adds `background_check_id` (nullable, unique) | as today |
-| `deal.background_check` (0060) | id, opportunity_id, subject_kind (`contact`, `sponsor`, `company`), subject_id, provider (connection key), provider_ref, state (enum of section 7), outcome (`clear`, `accepted_with_conditions`, `not_accepted`, null until reviewed), review_reason (needed for the last two), requested_by, reviewed_by, timestamps, row_version | confidential_personal |
+| `deal.background_check` (0060) | id, opportunity_id, subject_kind (`contact`, `sponsor`, `company`; `company` only once the deal's `portfolio_company_id` is set, D7), subject_id, provider (connection key), provider_ref, state (enum of section 7), outcome (`clear`, `accepted_with_conditions`, `not_accepted`, null until reviewed), review_reason (needed for the last two), requested_by, reviewed_by, timestamps, row_version | confidential_personal |
 | `deal.background_check_result` (0060) | id, check_id (unique), received_at, findings (jsonb list of category, severity, provider reference), report_blob_key. Written by `service` only | restricted_personal |
-| `rel.interaction` (0061, altered) | stops writing `subject_hash` (new rows null; the column is kept, unread, until the owner's word of section 19); adds `direction` (nullable for rows captured before) | as today |
+| `rel.interaction` (0061, altered) | stops writing `subject_hash` (new rows null; 0026's check that a live row has a hash is dropped; the column is kept, unread, until the owner's word of section 19); adds `direction` (nullable for rows captured before) | as today |
 | `rel.contact` (0061, altered) | adds `seniority` (nullable taxonomy) | as today |
-| `rel.coverage` (0062) | id, sponsor_id, primary_user_id, secondary_user_id, delegate_user_id (the last two nullable), effective_from, effective_to (nullable). An exclusion constraint keeps one row in effect per sponsor per day | internal |
-| `core.advisory_seat` (0062) | id, sponsor_fund_id, holder_id, seat_type, commitment_id (nullable), start_date, end_date (nullable), source_document_id (nullable) | internal |
+| `rel.coverage` (0062) | id, sponsor_id, primary_user_id, secondary_user_id, delegate_user_id (the last two nullable), effective_from, effective_to (nullable). A trigger refuses a second row in effect for the sponsor on any day (as 0034 does; no `btree_gist` in the test database) | internal |
+| `mon.advisory_seat` (0062) | id, sponsor_fund_id, holder_id, seat_type, commitment_id (nullable), start_date, end_date (nullable), source_document_id (nullable) | internal |
 | `rel.agm_event` (0063) | id, sponsor_id, sponsor_fund_id (nullable), meeting_date, city, format (`in_person`, `virtual`, `hybrid`), state (section 7), row_version | internal |
 | `rel.agm_attendee` (0063) | agm_event_id, user_id, rsvp (`invited`, `attending`, `declined`) | internal |
 | `rel.agm_material` (0063) | agm_event_id, document_id | internal |
 | `rel.agm_note` (0063) | id, agm_event_id, author_id, bullets (4,000 at most), statements (jsonb list of text and source), state (section 7), prompt_id, prompt_version, model_id, approved_at | restricted_mnpi |
-| `mon.fund_report` (0064) | as `docs/03` line 27 and its row, with status per `docs/18` section 15 | internal |
-| `mon.fund_report_figure` (0064) | as `docs/03`; figure codes from a new `fund_report` schema in `config/extraction_schema.json` (net_irr, net_tvpi, net_dpi, gross_irr, gross_moic, called_pct, nav, fund_size) | internal |
-| `deal.generated_draft` (0065) | id, opportunity_id, kind (`ic_memo_section`, `prescreen`, `ddq_answer`), section_key, content (jsonb per the prompt schema), sources (jsonb list of record references), state (section 7), prompt_id, prompt_version, model_id, requested_by, decided_by, row_version | restricted_mnpi |
-| `deal.ddq_answer` (0065) | id, question_key, version, question_text, answer_text (4,000 at most), state (`draft`, `approved`, `retired`), author_id, approver_id, row_version | internal |
-| weekly issue sections (0066) | no table; the read function of migration 0033 gains one predicate per new section | as their sources |
+| `mon.fund_report` (0064) | as `docs/03` line 102 states it: status by `docs/18` section 15 (`fundReportMachine`), read through `pb.fund_report_readable` | internal |
+| `mon.fund_report_figure` (0064) | as `docs/03` line 103; figure codes are the fund-level fields of the `fund_report` schema in `config/extraction_schema.json` (D25: `fund_nav`, `fund_commitments`, `fund_paid_in`, `fund_distributed`, `net_irr`, `net_irr_without_facility`, `gross_irr`, `net_tvpi`, `net_dpi`) | internal |
+| `deal.generated_draft` (0065) | id, opportunity_id (null for kind `ddq_answer` only, a check), kind (`ic_memo_section`, `prescreen`, `ddq_answer`), section_key, content (jsonb per the prompt schema), sources (jsonb list of record references), state (section 7), prompt_id, prompt_version, model_id, requested_by, decided_by, row_version | restricted_mnpi |
+| `rpt.ddq_answer` (0065) | id, question_key, version, question_text, answer_text (4,000 at most), state (`draft`, `approved`, `retired`), author_id, approver_id, row_version | internal |
+| weekly pack (no migration) | no table; a read over the sources of D28 under the reader's access | as their sources |
 
 ### 5.3 Taxonomy rows
 
@@ -166,17 +167,17 @@ Every new table has row-level security forced, every column classified in `packa
 
 | Table | Read | Write |
 | --- | --- | --- |
-| `deal.diligence_comment` | readers of the deal's tasks | deal_team, approver (insert only) |
-| `deal.background_check` | readers of the deal | deal_team (request, cancel), approver (review), service (submit, result) |
+| `deal.diligence_comment` | deal_team, approver, auditor, service, inside the deal's wall (`pb.opportunity_visible`) | deal_team, approver (insert only) |
+| `deal.background_check` | deal_team, approver, auditor, service, inside the deal's wall | deal_team (request, cancel), approver (review), service (submit, result) |
 | `deal.background_check_result` | approver, auditor, service, inside the deal's wall | service |
-| `deal.generated_draft` | deal_team, approver, auditor, inside the deal's wall | deal_team, approver |
-| `deal.ddq_answer` | deal_team, approver, auditor | deal_team (draft), approver (approve, retire) |
+| `deal.generated_draft` | a deal's kinds: deal_team, approver, auditor, inside the deal's wall; kind `ddq_answer`: investor_relations, deal_team, approver, auditor | deal_team, approver; for `ddq_answer` also investor_relations |
+| `rpt.ddq_answer` | investor_relations, deal_team, approver, auditor | investor_relations, deal_team (draft), approver (approve, retire) |
 | `rel.coverage` | the relationship readers (`pb.reads_relationships()`) | approver |
-| `core.advisory_seat` | deal_team, approver, operations, auditor, behind the sponsor's wall | deal_team, approver |
+| `mon.advisory_seat` | deal_team, approver, operations, auditor, behind the sponsor's wall | deal_team, approver |
 | `rel.agm_*` | the relationship readers | deal_team, approver; a note only by its author |
-| `mon.fund_report*` | deal_team, approver, operations, auditor, behind the sponsor's wall | service (promotion) |
+| `mon.fund_report*` | `pb.fund_report_readable`: operations, deal_team, approver, auditor, investor_relations and the system actor; a fund held only behind a wall, only inside it (`docs/03`) | the system actor (`promote`, no caller until extraction is built); the seed |
 
-Viewer, investor relations and platform admin read none of these, as for `rel.*` today.
+Viewer and platform admin read none of these. Investor relations reads the fund reports (as `docs/03` designs them) and the DDQ library and its drafts, and none of the rest, as today it reads no `rel.*` table. Checks and comments name their roles rather than follow every reader of the deal, because `pb.opportunity_visible` alone admits the viewer and investor relations (`PIPELINE_READ_ROLES`).
 
 ### 5.6 Audit and history
 
@@ -188,10 +189,12 @@ Every command writes `audit.event`; coverage changes, seat changes, check review
 | --- | --- | --- |
 | Checks as tasks | `deal.diligence_task`, its commands, the IC gate | a second task list or gate |
 | Notifying the coverage owner | `ops.task` | a notification table |
-| Fund report staging | `stg.intake_row`, `stagingMachine` | a fund report staging table |
+| Fund report entry | `docs/18` section 15's `promote` (later) and the seed | a typed form or a second staging path |
+| Fund report schema | the parked plan's schema, renamed `fund_report` | a second schema with codes of its own |
+| Drafts of DDQ answers | `deal.generated_draft`, with no deal for that kind | a second drafts table |
 | Fund report status | `docs/18` section 15 | a new status enum |
 | Deck file | the presentation writer of decision 0031 | a second writer |
-| Weekly pack | the weekly issue and its templates | a second weekly document |
+| Weekly pack | the weekly report's live page | a second weekly document, or pack parts frozen in an issue |
 | Wall names for withholding | the list `capture.service.ts` builds (`walledNames`) | a second wall matcher |
 | Relationship readers | `pb.reads_relationships()` | a new role |
 | Exceptions | `ops.data_exception` and its list | a new findings table |
@@ -231,9 +234,11 @@ Worked examples (as-of 2026-12-31, fixture 48): U1 attended two interactions wit
 
 Worked examples (as-of 2026-12-17, latest quarter end 2026-09-30, fixture 49): F1's report of 2026-06-30, quartersOld 1, current. F2's of 2025-12-31 (a superseded one of 2026-03-31 ignored): quarters 2026-03-31, 2026-06-30, 2026-09-30, quartersOld 3, **stale**. F3 with only a report of 2026-12-31: **`no_report`**. F4 with net TVPI 1.45x and net DPI 1.60x: figures shown as given, finding **`dpi_above_tvpi`**.
 
-**16.6 (lpOwnershipFindings).** Input: each vehicle's final close date and its `core.lp_commitment` rows, the as-of date, `lpOwnership.tolerance` (0). Checked: vehicles whose final close date is on or before the as-of date, on the rows of the highest closing number. Findings: `lp_ownership_missing` (any row with no percentage, with the count), else `lp_ownership_sum` when |sum - 1| > tolerance, with the sum to eight places.
+**16.6 (lpOwnershipFindings).** Input: each vehicle's final close date and all its `core.lp_commitment` rows (one per client and vehicle, `unique (client_id, vehicle_id)` in migration 0002; `closing_number` only says at which close the client came in), the as-of date, `lpOwnership.tolerance` (0). Checked: vehicles whose final close date is on or before the as-of date, over all their rows, whatever their closing numbers. Findings: `lp_ownership_missing` (any row with no percentage, with the count), else `lp_ownership_sum` when |sum - 1| > tolerance, with the sum to eight places.
 
-Worked examples (fixture 50): 0.40000000 + 0.35000000 + 0.25000000 = 1: none. 0.40 + 0.35 + 0.20: **`lp_ownership_sum`, 0.95000000**. A vehicle with no final close: not checked.
+Worked examples (fixture 50): clients at 0.40000000 and 0.35000000 who came in at close 1 and one at 0.25000000 at close 2: sum 1, none (reading only the close 2 row would wrongly report 0.25000000). 0.40 + 0.35 + 0.20: **`lp_ownership_sum`, 0.95000000**. A vehicle with no final close: not checked.
+
+Properties: the finding does not change when the rows' closing numbers are changed; adding a row with a percentage above zero never lowers the sum.
 
 ## 7. Workflow: `docs/18` section 25, "Front office records" (decision 0040)
 
@@ -249,7 +254,7 @@ States are Postgres enums; moves only through API commands that check role, segr
 | submitted, in_progress | failed | service | provider error |
 | failed | submitted | deal_team, approver, service (runbook) | switch on |
 | in_progress | complete | service | result row written in the same transaction |
-| complete | reviewed | approver | outcome set; reason when not `clear`; reviewer is not the requester (SEC-5.6); the linked task is marked done in the same transaction |
+| complete | reviewed | approver | outcome set; reason when not `clear`; reviewer is not the requester (SEC-5.6); in the same transaction the linked task is marked done for `clear` and `accepted_with_conditions` and stays open for `not_accepted` (D10) |
 | requested, submitted, in_progress, failed | cancelled | deal_team, approver | reason; the linked task is waived with that reason |
 
 **25.2 Generated draft (`deal.generated_draft.state`).** (none) to draft: deal_team, approver, switch `ai.generators` on, output valid and its numbers found in its inputs. draft to accepted: deal_team, approver; `If-Match`. draft to discarded: deal_team, approver. Accepted and discarded are final; a new draft is a new row.
@@ -258,14 +263,14 @@ States are Postgres enums; moves only through API commands that check role, segr
 
 **25.4 AGM note (`rel.agm_note.state`).** (none) to bullets (the author, an attendee, meeting held); bullets to drafted (the author; switch `ai.agm_notes` on); drafted to bullets (the author edits, the draft cleared); drafted to approved (the author only: `docs/07`); approved is final.
 
-`deal.ddq_answer` moves draft to approved (an approver who is not the author) and approved to retired (an approver); its own short table in 25.2's section. Coverage, seats and comments have no states: they are dated or append-only rows.
+`rpt.ddq_answer` moves draft to approved (an approver who is not the author) and approved to retired (an approver); its own short table in 25.2's section. Coverage, seats and comments have no states: they are dated or append-only rows.
 
 ## 8. Access and security
 
 - **SEC-5.1:** each rule above holds in the page, the route and the policy; the RLS tests and an API test per table prove the route and the policy agree.
 - **SEC-5.3:** a walled deal's checks, drafts and comments follow `pb.opportunity_visible`; a walled sponsor's coverage, seats, annual meetings and fund reports follow its wall; a summary naming a walled record is withheld from readers outside it (D14); scores, counts, warm paths and weekly pack sections are worked out from what the reader may read. A route answers 404 for what the caller may not see (`docs/17`).
-- **SEC-5.6:** a check's reviewer is not its requester; a library entry's approver is not its author; a fund report's approver is not its preparer.
-- **SEC-6.4 and rule 4:** no new column holds a mail body, subject, sender or recipient line; S6 stops writing `subject_hash`; the scan tests of `capture.test.ts` are widened in S25 to every table and log line this work adds.
+- **SEC-5.6:** a check's reviewer is not its requester; a library entry's approver is not its author.
+- **SEC-6.4 and rule 4:** no new column holds a mail body, subject, sender or recipient line; S6 stops writing `subject_hash`; the scan tests of `capture.test.ts` are widened in S24 to every table and log line this work adds.
 - **SEC-8.1 to 8.10:** the four prompts of section 11 run on the mock client by default; a real endpoint only with synthetic data and an approved endpoint; inputs redacted first; strict JSON; failures write nothing; logs carry ids and counts only; one switch per feature.
 - **SEC-13.1 to 13.3:** capture runs only for a person who opted in, on their own request, delegated; they see and remove their items; no application permission.
 - **SEC-15.1 and 15.4:** the background check provider is registered in `config/connections.json`; only the mock is built; a real one waits for the owner (section 19).
@@ -275,15 +280,15 @@ States are Postgres enums; moves only through API commands that check role, segr
 
 Words follow `docs/06`: the missing-value placeholder for a null with a plain reason beside it, "AI draft" on every draft, dates as "Dec 17, 2026", no page cites a document, a rule id or a config key.
 
-- **Opportunity, Diligence tab** (`apps/web/src/pages/pipeline/DiligenceTasks.tsx`): comments under each task; "Due soon" and "Overdue" marks; a Background checks panel (subject, state, outcome word; approvers see a Review button and the findings; others never see findings).
+- **Opportunity, Diligence tab** (`apps/web/src/pages/pipeline/DiligenceTasks.tsx`): comments under each task; "Due soon" and "Overdue" marks; a Background checks panel (subject, state, outcome word; approvers see a Review button and the findings; others never see findings); the IC decision panel lists every check with its outcome word.
 - **Opportunity, Drafts panel** (new, beside `IcDecisions.tsx`): request an IC memo section or a prescreen draft; each draft with its sources, Accept and Discard; "Write deck" on an accepted prescreen draft.
-- **DDQ library** (`/pipeline/ddq`): entries by state; approve and retire for approvers; a paste box that drafts answers from approved entries.
+- **DDQ library** (`/reporting/ddq`, beside the disclosure library; investor relations, the deal team, approvers and auditors): entries by state; approve and retire for approvers; a paste box that drafts answers from approved entries.
 - **Sponsor 360** (`/sponsors/$id`, `pages/sponsors/Relationships.tsx` loses its "not built in this version" line): warmth with each contribution; contacts with score, its four points, the cooling mark and "no recorded seniority" where so; warm paths per contact; coverage; seats; annual meetings; the track record table (vintage, fund, net IRR, net TVPI, net DPI as reported, as of, "Stale" mark, findings); fund terms already recorded.
 - **My captured items** (`/relationships/mine`): opt in or out, "Capture now", the list with Remove.
 - **Coverage map** (`/coverage`): sponsors by coverage owner; sponsors with a live deal or commitment and no coverage flagged; approvers change coverage.
 - **Annual meetings** (`/agm`): the calendar by month with travel-by dates and RSVP; a meeting's page with materials, attendees and notes (bullets, draft, approve).
 - **Exceptions**: the two LP ownership rules appear in the existing list.
-- **Weekly issue**: the new sections, under the readers' walls.
+- **Weekly report, live page**: the "Team meeting" section of D28, worked out per reader; never in an issue or its files.
 - **The preview** (`apps/web/src/preview/routes/`): every new write is simulated through the shared machines; every new read is answered from per-person recordings, as `pipeline.ts` does today.
 
 ## 10. Entry paths
@@ -291,14 +296,14 @@ Words follow `docs/06`: the missing-value placeholder for a null with a plain re
 - A check is requested on the deal page; the request command submits it to the provider in the same request (no background job). The mock answers at once; a provider that answers later is read by "Check for result" on the deal page, which the service actor runs. A failed submission is retried by a person or by the runbook of section 13.
 - Interactions enter by "Capture now" on the signed-in person's own mailbox (fixtures in the prototype).
 - Coverage, seats, annual meetings, bullets, comments, library entries: typed on their pages.
-- Fund reports: the seed, and the staged form of D26 (`/sponsors/$id/fund-reports/new`, then the intake review list).
+- Fund reports: the seed only (D26); later, approval of an extraction run (`docs/18` section 15).
 - Contacts' seniority: the contact's edit form and the seed.
 
 ## 11. AI
 
 | Prompt id | Input (after redaction) | Output schema | Eval set (`packages/ai/src/evals/`) |
 | --- | --- | --- | --- |
-| `ic_memo_section` | the deal record the requester reads, its diligence tasks (titles, states, workstreams), fit measures, the sponsor's track record rows, the section key (`overview`, `sponsor`, `diligence`, `risks`) | `{section, paragraphs[{text, sources[]}]}` | gold from `tools/synthetic`, plus the injection suite |
+| `ic_memo_section` | the deal record the requester reads, its diligence tasks (titles, states, workstreams), its checks' outcome words, fit measures, the sponsor's track record rows, the section key (`overview`, `sponsor`, `diligence`, `risks`) | `{section, paragraphs[{text, sources[]}]}` | gold from `tools/synthetic`, plus the injection suite |
 | `prescreen_deck` | the deal record and sponsor record | `{slides[{title, bullets[{text, sources[]}]}]}`, at most six slides | same |
 | `ddq_answer` | the pasted questions and the approved library entries | `{answers[{question, entryIds[], text}]}`; no entry means `text: null` | same, with questions that match nothing |
 | `agm_notes` | the author's bullets and the fund's name and vintage | `{statements[{text, bulletRefs[]}]}`; statements about the GP and portfolio, never "we discussed" | same, with personal and off-topic bullets that must be dropped |
@@ -309,18 +314,18 @@ Shared rules (`docs/07` universal rules 1 to 7): only the sources; every number 
 
 - Every scenario is deterministic by seed, uses names from `tools/synthetic` checked against the deny-list, and carries a tag.
 - Diligence: the two Diligence deals get comments, one overdue task (`overdue_task`), one due-soon task; one IC deal has a reviewed clear check, one Diligence deal a check with a finding awaiting review (`check_review`), and one a failed submission (`check_failed`).
-- Templates: the seeded fund commitment deal is on a secondaries fund and gets the strategy template (`template_by_strategy`).
+- Templates: a new sponsor fund on `strategy.secondaries` and a fund commitment deal on it at Prescreen, both generated after every existing random draw so nothing earlier moves; advancing the deal to Diligence applies the strategy template (`template_by_strategy`). The seeded fund commitment deal at Approved is unchanged.
 - Relationships (default profile): 600 contacts with seniority (5% unrecorded, `no_seniority`), 8,000 interactions over two years with direction, built as rows with synthetic summaries and no body; cases for each worked example of 16.1 to 16.4 (`score_example_a`, `cooling_contact`, `warm_path_introducer`, `coverage_fallback`); one summary that names a deal walled after it was captured (`summary_before_wall`).
 - Coverage: every sponsor with a live deal or commitment covered but one (`uncovered_sponsor`); one change dated inside the data (`coverage_change`).
 - Seats: six seats, one ended.
 - Annual meetings: twelve over a year, two inside the next 14 days, one with an approved note and one with bullets only.
 - Fund reports: four quarters for every sponsor fund with a vintage, cases F1 to F4 of 16.5 (`stale_report`, `dpi_above_tvpi`, `no_report`).
 - LP ownership: one vehicle after final close that sums to 0.95 (`lp_ownership_short`).
-- Library: ten approved entries, one draft, one retired.
+- Library: ten approved entries, one draft, one retired, written by investor relations and the deal team.
 
 ## 13. Telemetry, health and runbooks (`CLAUDE.md` section 3c)
 
-- Counters (no business content): `capture.run` and `capture.skipped` by reason (exist); `relationships.withheld` (count only); `background_check.requested`, `.submitted`, `.failed`, `.reviewed`; `generator.draft` by kind and outcome; `agm_notes.draft` by outcome; `fund_report.promoted`; `exception.lp_ownership` by rule.
+- Counters (no business content): `capture.run` and `capture.skipped` by reason (exist); `relationships.withheld` (count only); `background_check.requested`, `.submitted`, `.failed`, `.reviewed`; `generator.draft` by kind and outcome; `agm_notes.draft` by outcome; `exception.lp_ownership` by rule.
 - Health: `GET /health` gains `adapter.background_check` (state and last success time).
 - Canary: a synthetic check on a fixed synthetic subject through the mock, daily in the canary suite.
 - Runbooks (tested commands under `ops/runbooks/`): `resubmit_background_check` (moves a failed check back to submitted through the machine, refuses any other state); `rescan_lp_ownership` (runs 16.6 for one vehicle and reports findings).
@@ -337,8 +342,8 @@ Shared rules (`docs/07` universal rules 1 to 7): only the sources; every number 
 | `definitions.json` > `relationships.score`, `.seniorityWeights`, `.cooling` | section 6 settings | 16.1 to 16.4 | S5 |
 | `definitions.json` > `agm.travelByDaysBefore`, `agm.packDays` | 21, 14 | annual meetings, pack | S10 |
 | `definitions.json` > `trackRecord.staleAfterQuarters`, `lpOwnership.tolerance` | 2, 0 | 16.5, 16.6 | S12 |
-| `config/extraction_schema.json` > `schemas.fund_report` | figure codes | fund report form, promotion | S13 |
-| `config/report_templates.json` > `prescreen_deck`, weekly templates' new sections | layouts | writers | S18, S22 |
+| `config/extraction_schema.json` > `schemas.fund_report` (the parked `credit_fund_report`, renamed), its fund-level fields and the `ratio` kind | figure codes | the seed, the track record read, promotion later | S13 |
+| `config/report_templates.json` > `prescreen_deck` | layout | the presentation writer | S18 |
 
 Each file is read by `loadStrict` in `apps/api/src/composition.ts`, against its contract in `packages/contracts`, and the API refuses to start on a missing or malformed value, naming the file and path, never a value.
 
@@ -354,7 +359,6 @@ Routes (`/api/v1`, OpenAPI from `packages/contracts`, RFC 9457 problems, `If-Mat
 - `GET /coverage`, `POST /sponsors/{id}/coverage`
 - `GET /sponsors/{id}/advisory-seats`, `POST /advisory-seats`, `POST /advisory-seats/{id}/end`
 - `GET /agm-events`, `POST /agm-events`, `POST /agm-events/{id}/commands`, `POST /agm-events/{id}/notes`, `POST /agm-notes/{id}/commands` (`draft`, `edit`, `approve`)
-- `POST /fund-reports/staged` (writes intake rows), approval through the existing intake commands
 
 ## 15. What the product decides, and what it sends to a person
 
@@ -363,12 +367,12 @@ Routes (`/api/v1`, OpenAPI from `packages/contracts`, RFC 9457 problems, `If-Mat
 | Which tasks a deal starts Diligence with | D3's lookup | Adds, waives (with reason) or completes tasks |
 | Whether a task is due soon or overdue | D5 | Moves the due date |
 | Whether a check is clear | Never | The approver reviews the findings and sets the outcome |
-| Whether a deal may enter IC with checks open | The existing gate | An approver overrides with a reason |
+| Whether a deal may enter IC with a check open or not accepted | The existing gate (D10) | An approver overrides with a reason |
 | How warm a contact or a sponsor is | 16.1, 16.2 | Records seniority where it is missing |
 | Whether a contact is cooling | 16.3 | Whether to reach out |
 | Who should make an introduction | 16.4 | Whether to ask them |
 | Who covers a sponsor | Never | The approver |
-| Which fund report counts, and whether it is stale | 16.5 | Enters and approves the next report |
+| Which fund report counts, and whether it is stale | 16.5 | Approves the next report's extraction, once that is built (D26) |
 | Whether reported DPI and TVPI agree | 16.5 flags | Corrects the record or confirms the manager's figures |
 | Whether LP ownership sums to 100% | 16.6 | Corrects the commitments |
 | Whether a summary is shown to a reader | D14's withholding | Administrators set walls |
@@ -384,13 +388,13 @@ Rules for every slice: tests are written first and seen to fail; one commit per 
 
 ### Group A. The record, then one deal through diligence, a check, the IC gate and its decision
 
-**S1. The record and the documents, no code.** _Builder model._ Files: decision 0040 (confirmed, or amended with reasons), its index line, `docs/03` (section 5's tables and the column no longer written), `docs/04` (M5, M6, M7, M17, M18, M23 point here), `docs/05` (`restricted_personal`), `docs/06` (the marks and words of section 9), `docs/07` (four prompts; the Track Record Builder and Weekly Pack rows as D25 and D28 say), `docs/08` section 16 (section 6 with its examples), `docs/14` section 16, `docs/18` section 25. Acceptance: every number of section 17 listed again and still free; `bash scripts/check-style.sh` clean. Seam: `docs/08` section 16 as S1b. (large)
+**S1. The record and the documents, no code.** _Builder model._ Files: decision 0040 (confirmed, or amended with reasons), its index line, `docs/03` (section 5's tables and the column no longer written), `docs/04` (M5, M6, M7, M17, M18, M23 point here), `docs/05` (`restricted_personal`), `docs/06` (the marks and words of section 9), `docs/07` (four prompts; the instructions line as D11 says; the Track Record Builder and Weekly Pack rows as D25 and D28 say), `docs/08` section 16 (section 6 with its examples), `docs/14` section 16, `docs/18` section 25 and section 15 (the schema's new name), `docs/handoff/spec-credit-funds.md` (its S6, section 4.6 and the schema name, narrowed by D25) and `docs/handoff/README.md` (its credit funds paragraph). Acceptance: every number of section 17 listed again and still free; `bash scripts/check-style.sh` clean. Seam: `docs/08` section 16 as S1b. (large)
 
-**S2. Migration 0060: comments, checks and their results.** _Builder model_ (the new class and the result policy). Files: the migration (two tables, the task column, the result table, taxonomy, guard trigger on comments), `classification.ts`, the access matrix, Drizzle schema, `packages/workflows/src/front-office.ts` with 25.1 and its rejection tests. Acceptance, tests first: a deal team member reads a check's state and gets no row from the result table; an approver outside the deal's wall reads neither; viewer, investor relations and platform admin read none; a comment cannot be updated or deleted; every forbidden move of 25.1 is refused; `pnpm check:classification` passes. (large)
+**S2. Migration 0060: comments, checks and their results.** _Builder model_ (the new class and the result policy). Files: the migration (two tables, the task column, the result table, taxonomy, guard trigger on comments), `classification.ts`, the access matrix, Drizzle schema, `packages/workflows/src/front-office.ts` with 25.1 and its rejection tests. Acceptance, tests first: a deal team member reads a check's state and gets no row from the result table; an approver outside the deal's wall reads neither; viewer, investor relations and platform admin read no check, result or comment row of a deal they read; a check's task title names no person; a comment cannot be updated or deleted; every forbidden move of 25.1 is refused; `pnpm check:classification` passes. (large)
 
-**S3. The provider, the routes and the template step.** Files: `packages/adapters/src/background/` (interface, `mock.ts`), the connection entry, the factory in `apps/api/src/connections/factories.mock.ts`, the production refusal, `apps/api/src/pipeline/background-checks.ts`, comment routes, the contact picker, `diligenceTemplateFor` with the strategy step, `dueState` for reminders, contracts and OpenAPI. Acceptance, tests first: requesting a check makes exactly one required task; completing that task by its own command answers 422; review marks it done in one transaction; the IC gate refuses a deal with an unreviewed check and passes after review (API test bypassing the page); the picker never returns another sponsor's contact (M5's acceptance); the strategy template is chosen for the seeded secondaries fund deal and the type template otherwise; the switch off answers 409 `kill-switch`; the API refuses to start in production with the mock. Seam: picker and template step as S3b. (large)
+**S3. The provider, the routes and the template step.** Files: `packages/adapters/src/background/` (interface, `mock.ts`), the connection entry, the factory in `apps/api/src/connections/factories.mock.ts`, the production refusal, `apps/api/src/pipeline/background-checks.ts`, comment routes, the contact picker, `diligenceTemplateFor` with the strategy step, `dueState` for reminders, contracts and OpenAPI, and the seed's secondaries fund and its Prescreen deal (`tools/synthetic/src/generate.ts` and `controls.ts`, appended after every existing draw). Acceptance, tests first: requesting a check makes exactly one required task; completing that task by its own command answers 422; a review `clear` or `accepted_with_conditions` marks it done in one transaction and `not_accepted` leaves it open; the IC gate refuses a deal with an unreviewed check, passes after a `clear` or `accepted_with_conditions` review, refuses after `not_accepted` and passes that deal only on an approver's override with a reason (API tests bypassing the page); a check on the company of a deal with no `portfolio_company_id`, or of a fund commitment, answers 422; the picker never returns another sponsor's contact (M5's acceptance); advancing the seeded secondaries fund deal to Diligence applies the strategy template, and the type template applies otherwise; the small profile's earlier rows are unchanged; the switch off answers 409 `kill-switch`; the API refuses to start in production with the mock. Seam: picker and template step as S3b. (large)
 
-**S4. The Diligence tab, the preview and the thin path.** Files: `DiligenceTasks.tsx` (comments, due marks), a Background checks panel, preview routes in `apps/web/src/preview/routes/pipeline.ts`, the seed cases `check_review` and `overdue_task`, `apps/web/e2e/journey6.spec.ts` extended. Acceptance: journey 6 requests a check on one deal, receives the mock's result, is refused entry to IC, has an approver review it, enters IC and records the decision; a deal team member's page never shows findings; the preview does the same with no API. (medium)
+**S4. The Diligence tab, the preview and the thin path.** Files: `DiligenceTasks.tsx` (comments, due marks), a Background checks panel, preview routes in `apps/web/src/preview/routes/pipeline.ts`, the seed cases `check_review` and `overdue_task`, `apps/web/e2e/journey6.spec.ts` extended. Acceptance: journey 6 requests a check on one deal, receives the mock's result, is refused entry to IC, has an approver review it, enters IC and records the decision; a deal team member's page never shows findings; the IC panel shows the check's outcome word; the preview does the same with no API. (medium)
 
 _Visible at the end of Group A:_ one deal through diligence with comments, a due mark, a background check, the IC gate and the decision.
 
@@ -398,7 +402,7 @@ _Visible at the end of Group A:_ one deal through diligence with comments, a due
 
 **S5. Rules 16.1 to 16.4, tests first.** _Builder model._ Files: fixtures 45 to 48, property tests in both languages, the twin and its cross-check kinds, then `packages/calc/src/relationships.ts`. Acceptance: every worked example reproduces in both languages; the properties hold over generated cases; the score always equals the sum of its points. Seam: the twin as S5b. (large)
 
-**S6. Migration 0061 and the capture routes.** _Builder model_ (withholding). Files: the migration (add `direction`, `seniority`), `capture.service.ts` sets direction and writes no hash, the five routes of section 14, the withholding step in `relationships.service.ts`, contracts. Acceptance, tests first: a summary naming a deal is read by an outsider before the deal's wall row is inserted and not after, and the sponsor's interaction count drops for that outsider only; opt out deletes the opt-in and capture then refuses; removing an item hides it from every list and score; the scan tests of `capture.test.ts` pass through the route; a row captured through the route has a null `subject_hash`, and no code reads the column (a grep test over `apps/` and `packages/`). (medium)
+**S6. Migration 0061 and the capture routes.** _Builder model_ (withholding). Files: the migration (add `direction`, `seniority`; drop 0026's check that a live row has a hash, found by its definition since it has no name), `capture.service.ts` sets direction and writes no hash, the five routes of section 14, the withholding step in `relationships.service.ts`, contracts, and every file that writes or requires a hash: `packages/db/src/seed.ts` (the interaction schema takes no hash), `tools/synthetic/src/relationships.ts` (writes none; no other generated value moves), `packages/db/src/rls/fixture.ts`, `rls/matrix.ts` and `guards.test.ts` (inserts without it), and `seed.test.ts`, `capture.test.ts` and `relationships-read.test.ts` (their hash assertions become null assertions). Acceptance, tests first: a summary naming a deal is read by an outsider before the deal's wall row is inserted and not after, and the sponsor's interaction count drops for that outsider only; opt out deletes the opt-in and capture then refuses; removing an item hides it from every list and score; the scan tests of `capture.test.ts` pass through the route; a row captured through the route has a null `subject_hash` and is accepted by the database, and no production code reads the column (a grep test over `apps/` and `packages/` that leaves out test files, test folders and migrations). (large)
 
 **S7. Sponsor 360 relationship reads.** Files: `GET /sponsors/{id}/relationships` (warmth, contacts with scores, cooling, warm paths), its contract, read counters, `relationships-read.test.ts` widened. Acceptance: each figure equals the rule over the rows the reader may read; a walled sponsor answers 404 outside the wall; nulls carry reasons. (medium)
 
@@ -408,7 +412,7 @@ _Visible:_ Sponsor 360 with warmth, scores, cooling and warm paths; "Capture now
 
 ### Group C. Coverage, seats and annual meetings
 
-**S9. Migration 0062: coverage and seats.** Files: the migration, policies, matrix, the coverage change command (end, start, audit, `ops.task`), seat commands, contracts, routes. Acceptance, tests first: two coverage rows in effect for one sponsor on one day are refused; a change opens one task for the new owner; a target with no tie gets the new owner as its warm-path owner on the next read (M18's acceptance); only an approver changes coverage. (medium)
+**S9. Migration 0062: coverage and seats.** Files: the migration, policies, matrix, the coverage change command (end, start, audit, `ops.task`), seat commands, contracts, routes. Acceptance, tests first: two coverage rows in effect for one sponsor on one day are refused by the trigger, and the service answers first in a sentence; a change opens one task for the new owner; a target with no tie gets the new owner as its warm-path owner on the next read (M18's acceptance); only an approver changes coverage. (medium)
 
 **S10. Migration 0063: annual meetings and notes without AI.** Files: the four `rel.agm_*` tables, 25.3 and 25.4 (bullets only; the draft move waits for S20) with rejection tests, routes, the travel-by reader. Acceptance: travel-by follows config; a non-attendee cannot write bullets; RSVP cannot move after the meeting is held. (medium)
 
@@ -418,25 +422,25 @@ _Visible:_ the coverage map, the calendar with travel-by dates, seats on Sponsor
 
 ### Group D. Track record and LP ownership
 
-**S12. Rules 16.5 and 16.6, tests first.** _Builder model._ Files: fixtures 49 and 50, properties, the twin, `packages/calc/src/track-record.ts`. Acceptance: the worked examples reproduce; a superseded or future report is never chosen; figures pass through unchanged to the digit. (medium)
+**S12. Rules 16.5 and 16.6, tests first.** _Builder model._ Files: fixtures 49 and 50, properties, the twin, `packages/calc/src/track-record.ts`. Acceptance: the worked examples reproduce; a superseded or future report is never chosen; figures pass through unchanged to the digit; 16.6 sums every row of a vehicle whatever its closing number. (medium)
 
-**S13. Migration 0064: fund reports, the seed and the read.** Files: the two tables as `docs/03` states them (no `fund_report_line`), policies, the `fund_report` schema in `config/extraction_schema.json` with its contract, seed cases F1 to F4, `GET /sponsors/{id}/track-record`. Acceptance: the route reproduces example F1 to F4 from the seed; a walled sponsor's reports answer 404 outside it. (medium)
+**S13. Migration 0064: fund reports as designed, the seed and the read.** _Builder model_ (it builds part of a parked plan's migration and renames its schema). Files: `mon.fund_report`, `mon.fund_report_figure`, `pb.fund_report_readable` and their history tables exactly as `docs/03` lines 102 and 103 state them (no `fund_report_line`, no sponsor fund terms, no document read rule), `fundReportMachine` in `machines.ts` with section 15's two moves, the `ratio` kind and the fund-level fields of the `fund_report` schema in `config/extraction_schema.json` with their contract, flag `funds.reports` off, seed cases F1 to F4, `GET /sponsors/{id}/track-record`. Start from the parked plan's S6 entry and its section 4.6. Acceptance, tests first: the route reproduces examples F1 to F4 from the seed; a walled fund's reports answer 404 outside the wall; investor relations reads them and a viewer and a platform admin do not; every move but section 15's two is refused, and nobody but the system actor sends either; every seeded figure code is a field of the schema. (large)
 
-**S14. The staged form and promotion.** Files: `POST /fund-reports/staged` writing `stg.intake_row`, the promotion step in the intake service, the exceptions writer for 16.6 and the runbook `rescan_lp_ownership`. Acceptance: approving one's own staged report answers 422 `workflow-precondition`; promotion supersedes the earlier report of the same quarter in one transaction; the 0.95 vehicle appears once on the exceptions list and the runbook reports it. Seam: the LP ownership writer and runbook as S14b. (large)
+**S14. The LP ownership exceptions.** Files: the exceptions writer for 16.6 and the runbook `rescan_lp_ownership`. Acceptance: the 0.95 vehicle appears once on the exceptions list and the runbook reports it; the vehicle of fixture 50 whose clients came in at two closes does not appear. (small)
 
-**S15. Pages.** Files: Sponsor 360's track record table and fund terms, the fund report form, the exceptions list's two rule labels, preview. Acceptance: a missing figure shows the placeholder with "Not reported", a stale report its mark, `dpi_above_tvpi` its words. (medium)
+**S15. Pages.** Files: Sponsor 360's track record table and fund terms, the exceptions list's two rule labels, preview. Acceptance: a missing figure shows the placeholder with "Not reported", a stale report its mark, `dpi_above_tvpi` its words. (medium)
 
 _Visible:_ a sponsor's track record by vintage, and the LP ownership exception.
 
 ### Group E. Generators and notes
 
-**S16. Migration 0065: drafts and the library.** Files: the two tables, policies, 25.2 and the library's moves with rejection tests, routes without the AI call (a draft row only from a test seam). Acceptance: a library entry's author cannot approve it; an accepted draft cannot move. (medium)
+**S16. Migration 0065: drafts and the library.** Files: `deal.generated_draft` (`opportunity_id` null for kind `ddq_answer` only) and `rpt.ddq_answer`, policies, 25.2 and the library's moves with rejection tests, routes without the AI call (a draft row only from a test seam). Acceptance: a library entry's author cannot approve it; an accepted draft cannot move; a deal kind without a deal, or a `ddq_answer` draft with one, is refused; investor relations reads and drafts library entries and DDQ drafts and reads no deal draft. (medium)
 
-**S17. The IC memo and prescreen prompts.** _Builder model._ Files: registry entries, `/agents/ic_memo_section.md` and `/agents/prescreen_deck.md`, schemas, the number check, evals with their injection suites generated by `tools/synthetic`, the mock client's answers, routes. Acceptance: every eval passes on the mock; a draft with a number not in its inputs writes nothing and counts `number_not_in_sources`; a reader outside a deal's wall cannot request one (404); switch off answers 409. (large)
+**S17. The IC memo and prescreen prompts.** _Builder model._ Files: registry entries with their instructions in `PROMPTS` (D11), schemas, the number check, evals with their injection suites generated by `tools/synthetic`, the mock client's answers, routes. Acceptance: every eval passes on the mock; a draft with a number not in its inputs writes nothing and counts `number_not_in_sources`; a reader outside a deal's wall cannot request one (404); switch off answers 409. (large)
 
 **S18. The Drafts panel and the deck.** Files: the panel, the `prescreen_deck` template, the writer call, preview. Acceptance: every slide carries "AI draft"; the deck is written only from an accepted draft. (medium)
 
-**S19. DDQ answers.** _Builder model._ Files: the `ddq_answer` prompt, its evals (questions that match nothing), the paste route, the library page. Acceptance: no answer cites a draft or retired entry; an unmatched question reads "No approved answer". (medium)
+**S19. DDQ answers.** _Builder model._ Files: the `ddq_answer` prompt, its evals (questions that match nothing), the paste route, the library page at `/reporting/ddq`. Acceptance: no answer cites a draft or retired entry; an unmatched question reads "No approved answer"; investor relations drafts answers. (medium)
 
 **S20. AGM notes.** _Builder model._ Files: the `agm_notes` prompt, evals (personal and off-topic bullets dropped), the draft move, the meeting page's draft and approve. Acceptance: only the author approves; no statement begins as a recap ("we discussed"); logs hold no bullet text. (medium)
 
@@ -444,27 +448,25 @@ _Visible:_ an IC memo section and a prescreen deck labeled "AI draft", DDQ answe
 
 ### Group F. The weekly pack
 
-**S21. Migration 0066 and the pack's content.** Files: the read predicates for the new sections (as migration 0033 does for the pipeline section), the content builder, contracts. Acceptance: a reader who does not read relationships gets no cooling or coverage section; a walled deal's IC decision is absent outside the wall and is not counted. (medium)
+**S21. The pack's content.** Files: the content builder for D28's parts in the weekly report's live read (found by name under `apps/api/src/`), its contract. No migration and no change to issues or their files. Acceptance, tests first: a reader who does not read relationships gets no cooling or coverage part; a walled deal's IC decision is absent outside the wall and is not counted; issuing a weekly report leaves every pack part out of the issue's content and files. (medium)
 
-**S22. Templates.** Files: the next version of `weekly_workbook` and `weekly_pdf` after issue 68's (listed again first), the writers' section renderers. Acceptance: golden files of both templates; no section prints a null as zero. (medium)
-
-**S23. The page and the preview.** Files: the weekly issue page's new sections, preview recordings. Acceptance: the pack shows the two meetings inside 14 days with travel-by dates and the overdue task. (small)
+**S22. The page and the preview.** Files: the weekly page's "Team meeting" section, preview recordings. Acceptance: the section shows the two meetings inside 14 days with travel-by dates and the overdue task; an issue's files hold none of it. (small)
 
 _Visible:_ the weekly team meeting pack.
 
 ### Group G. The exit
 
-**S24. The default profile and the tags.** Files: `tools/synthetic/src/relationships.ts` (600 contacts, 8,000 interactions), the tags of section 12, the hash test, `docs/14` section 16 checked. Acceptance: the default seed loads in the time budget of `docs/12`; nothing generated before moves in the small profile. (medium)
+**S23. The default profile and the tags.** Files: `tools/synthetic/src/relationships.ts` (600 contacts, 8,000 interactions), the tags of section 12, the hash test, `docs/14` section 16 checked. Acceptance: the default seed loads in the time budget of `docs/12`; nothing generated before moves in the small profile. (medium)
 
-**S25. Journey 6 end to end and the scan tests.** Files: `journey6.spec.ts` (Sourced to Closed with diligence, a check, a draft accepted, the IC decision, closing), the scan tests widened to every table and log line of this work after a capture through the route. Acceptance: both pass in CI; the scan finds no fixture message's body text in any row or log line. (medium)
+**S24. Journey 6 end to end and the scan tests.** Files: `journey6.spec.ts` (Sourced to Closed with diligence, a check, a draft accepted, the IC decision, closing), the scan tests widened to every table and log line of this work after a capture through the route. Acceptance: both pass in CI; the scan finds no fixture message's body text in any row or log line. (medium)
 
-**S26. The documents close.** Files: `docs/09` (the four lines checked), `docs/11`, `docs/04` prototype scopes, `docs/handoff/README.md`, `docs/SESSION_LOG.md`, decision 0040's "As built". Acceptance: style and employer checks clean. (small)
+**S25. The documents close.** Files: `docs/09` (the four lines checked), `docs/11`, `docs/04` prototype scopes, `docs/handoff/README.md`, `docs/SESSION_LOG.md`, decision 0040's "As built". Acceptance: style and employer checks clean. (small)
 
 ## 17. Numbers claimed (checked by listing on 2026-12-17)
 
 | Thing | Last on disk (`main`, `5a520ac`) | Named elsewhere, not on disk | Claimed here |
 | --- | --- | --- | --- |
-| Migration | `0039_weekly_issue_no_count.sql` | `0040` to `0050` by lanes in flight | `0060` to `0066` |
+| Migration | `0039_weekly_issue_no_count.sql` | `0040` to `0050` by lanes in flight | `0060` to `0065` |
 | Decision record | 0035 | 0036 to 0039 by lanes in flight | 0040 |
 | `docs/08` section | 15 | | 16 |
 | Golden fixture | 44 (`44_cost_per_share.json`) | | 45 to 50 |
@@ -481,7 +483,7 @@ Whichever work reaches a contested number first takes it; the other takes the ne
 | --- | --- |
 | A background check's findings reach someone not entitled | The result table's policy; RLS tests per role; an API test that a deal team member's `GET .../result` answers 404; the page test in S4 |
 | A summary captured before a wall reveals the walled deal | The withholding test of S6 (before and after the wall row); the count and the score drop for the outsider only |
-| A raw mail body or subject is stored or logged | No such column; `subject_hash` no longer written and read by nothing; the widened scan tests of S25 over every row and log line |
+| A raw mail body or subject is stored or logged | No such column; `subject_hash` no longer written and read by nothing; the widened scan tests of S24 over every row and log line |
 | A score that does not add up | 16.1's property that the score equals its points; the page test in S8 |
 | Scores that mislead where history is thin | Null with `no_interactions_in_window` and `too_few_interactions`, never zero or "not cooling" |
 | An AI draft invents a number or a fact | The number check (writes nothing); evals with injection suites; "AI draft" on every draft and slide; sources listed |
@@ -489,17 +491,17 @@ Whichever work reaches a contested number first takes it; the other takes the ne
 | A stale or superseded fund report shown as current | 16.5's choice and stale mark; fixture 49's superseded and future cases |
 | Two people's views of warmth differ | By design (D16); a test that the same reader gets the same figure twice |
 | The mock provider reaches production | The startup refusal test (`docs/17` section 6) |
-| Weekly pack shows a walled deal or counts it | S21's predicates and the walled-count test |
+| Weekly pack shows a walled deal or counts it | S21's per-reader reads and the walled-count test; nothing of the pack is frozen in an issue |
+| A deal whose check was not accepted enters IC unseen | `not_accepted` leaves the task open; S3's gate tests; the outcome word on the IC panel and in the memo input |
+| A deal's other readers learn who is being checked | Role-named policies on checks and comments; a task title with no name; S2's RLS cases |
 | Numbers taken by other branches | The listing rule of section 17 |
 
 ### Open points the repository could not settle, each with its closed default
 
 | Point | Closed default |
 | --- | --- |
-| How `core.lp_commitment` records ownership after a later close (one row per client per close, or rows updated) | The rows of the highest closing number are the ownership after final close; S12 reads migrations 0002 and 0017 and corrects 16.6 if not |
 | Whether a real provider's result arrives by callback | "Check for result" polls through the service actor; a callback would need an inbound route and its own record |
-| Which figure codes a manager's quarterly report gives | The eight codes of section 5.2; a code the form lacks is not entered |
-| Whether investor relations should read the track record for client reporting | Not now; a later reporting record decides |
+| Which figure codes a manager's quarterly report gives | The fund-level codes of the `fund_report` schema (D25); the parked plan adds the rest to the same schema |
 | Interactions captured before S6 have no direction | Left out of reciprocity; a contact with only such rows is `direction_unknown` until new interactions arrive |
 | Whether the strategy key of D3 clashes with a future key | S3 checks every key against the taxonomy at startup and refuses an unknown one |
 
@@ -519,6 +521,7 @@ Whichever work reaches a contested number first takes it; the other takes the ne
 - No credit templates, credit figures or direct loans.
 - No monthly new commitment report, no AI summary of a deal, no admin diagnostic views.
 - No email or chat notifications; the team's tasks are `ops.task` rows.
+- No typed entry of fund reports, and no pack in an issue or its files.
 - No legal reading of a background check: the provider's findings are shown as given, and an approver decides.
 
 ## 21. Points considered and not taken
@@ -541,9 +544,36 @@ Whichever work reaches a contested number first takes it; the other takes the ne
 - **Scheduled reminder emails** (D5): a job and a mail sender.
 - **Paths through two or more introducers** (D20): thin evidence.
 - **Calendar capture** (D30): its own record first.
+- **A typed fund report form through `stg.intake_row`** (D26): a second write path, staging rows read without the fund's wall, and no intake file.
+- **A second fund report schema** (D25): two code sets for one record.
+- **The pack frozen in an issue** (D28): relationship data to the wrong readers, or the whole issue refused to most.
+- **An exclusion constraint on coverage** (D21): needs `btree_gist`, which the test database lacks.
+- **DDQ drafts tied to a deal** (D13): a client's DDQ names none.
+- **Instructions in `/agents/`** (D11): a second home beside the registry.
 
 ## 22. Sources read
 
 From the repository (`main` at `5a520ac`): `CLAUDE.md`; `docs/04_MODULES.md` (M5, M6, M7, M17, M18, M23); `docs/09_ROADMAP_AND_BACKLOG.md` (Phase 5); `docs/03_DATA_MODEL.md` (`mon.fund_report` and its figure, `background_check`, `advisory_seat`, `rel.*`); `docs/07_AI_AGENTS_AND_HOUSE_STYLE.md` section 8; `docs/handoff/spec-security-terms.md` (the house form); decisions 0032 and 0033 and the index; `docs/SESSION_LOG.md` (the latest entries); migrations 0002 (`core.vehicle`, `core.lp_commitment`), 0003 (`ops.task`, `ops.data_exception`) and 0026 (`rel.*`); `packages/db/src/classification.ts` and `roles.ts`; `packages/contracts/src/schemas.ts` (`diligenceTemplateFor`); `apps/api/src/relationships/capture.service.ts` (the wall names); `config/diligence_templates.json`, `connections.json`, `definitions.json` (`relationships`), `extraction_schema.json`, `report_templates.json`; `ops/runbooks/verify_report_files`. Through the two reader's notes made for this task (as built, and the rules): `docs/01`, `docs/05`, `docs/06`, `docs/08`, `docs/12`, `docs/14`, `docs/17`, `docs/18`, `docs/handoff/spec-relationships.md`, `spec-report-files.md`, migrations 0013 and 0033, `packages/workflows/src/machines.ts` and `controls-pipeline.ts`, the pipeline and relationships services, routes and pages, the preview's pipeline routes, `tools/synthetic/src/controls.ts` and `relationships.ts`, `apps/web/e2e/journey6.spec.ts`, and the API tests named in section 18.
 
+At the review: migrations 0005, 0006 and 0034; `docs/03` (the `mon` tables); `docs/18` sections 15 and 23; `docs/handoff/spec-credit-funds.md` (section 4.6, slice S6); `docs/handoff/README.md` (its credit funds paragraph); `tools/synthetic/src/generate.ts` (sponsor fund strategies) and `controls.ts` (the seeded deals); `packages/workflows/src/machines.ts` (`diligenceGate`); `packages/contracts/src/schemas.ts` (`PIPELINE_READ_ROLES`); and the files S6 names that write or require `subject_hash`.
+
 No public source was read; no provider's interface is described as fact.
+
+## 23. The review (2026-12-17)
+
+One adversarial review of this file and decision 0040 made fourteen findings. Each was checked against the repository and all were taken:
+
+1. (blocker) A null `subject_hash` broke 0026's check: migration 0061 drops that check, and S6 lists every file that writes or requires a hash, with the grep test kept to production code (D14, S6).
+2. (blocker) The fund report design differed from `docs/03`, `docs/18` section 15 and the parked credit plan: the tables, reader rule and machine are now built as designed, with one schema renamed `fund_report` (D25, D26, S13).
+3. (major) A typed form through `stg.intake_row` exposed walled figures and had no intake file: the form is dropped (D26).
+4. (major) Rule 16.6 read only the highest close: it now sums every row of a vehicle, with a two-close example (16.6, fixture 50).
+5. (major) The pack could not be frozen in an issue: it is a live, per-reader section of the weekly page (D28, S21, S22).
+6. (major) "Readers of the deal" admitted the viewer and investor relations: checks and comments name their roles (D8, 5.5, S2).
+7. (major) An exclusion constraint needs `btree_gist`: a trigger keeps coverage rows apart (D21, S9).
+8. (major) A check not accepted passed the gate: it leaves the task open and shows on the IC panel (D6, D10, 25.1, S3).
+9. (major) Nothing in the seed proved the strategy template: S3 adds a secondaries fund and a Prescreen deal after every existing draw (section 12).
+10. (major) DDQ answers were tied to deals and kept from investor relations: the library moves to `rpt`, drafts carry no deal, and the page moves to `/reporting/ddq` (D13, S16, S19).
+11. (minor) `/agents/` would be a second home for instructions: the registry keeps them, and S1 corrects `docs/07` (D11, S17).
+12. (minor) The advisory seat is `mon.advisory_seat`, and the record lists every `docs/03` change (D22, decision 0040).
+13. (minor) D29, D31 and D32 gained the alternative set aside.
+14. (minor) A company check needs a company: allowed once `portfolio_company_id` is set, never on a fund commitment (D7, S3).
