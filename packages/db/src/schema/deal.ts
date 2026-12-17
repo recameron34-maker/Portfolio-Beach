@@ -117,7 +117,8 @@ export const backgroundCheck = deal.table('background_check', {
   state: backgroundCheckState('state').notNull().default('requested'),
   /** clear, accepted_with_conditions or not_accepted; null until reviewed. */
   outcome: text('outcome'),
-  reviewReason: text('review_reason'),
+  /** Why it was cancelled; set exactly when cancelled. */
+  cancelReason: text('cancel_reason'),
   requestedBy: uuid('requested_by').notNull(),
   reviewedBy: uuid('reviewed_by'),
   reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
@@ -132,6 +133,17 @@ export const backgroundCheckResult = deal.table('background_check_result', {
   /** A list of { category, severity, reference }, as the provider gave them. */
   findings: jsonb('findings').notNull().default([]),
   reportBlobKey: text('report_blob_key'),
+  ...standardColumns,
+});
+
+/**
+ * The reason a review that is not clear gives (restricted_personal): it describes findings, so
+ * approvers, auditors and the system actor read it, never the deal team. Written once.
+ */
+export const backgroundCheckReviewReason = deal.table('background_check_review_reason', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  checkId: uuid('check_id').notNull(),
+  reason: text('reason').notNull(),
   ...standardColumns,
 });
 

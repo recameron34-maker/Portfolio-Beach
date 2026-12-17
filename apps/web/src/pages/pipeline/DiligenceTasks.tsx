@@ -17,6 +17,7 @@ import {
   Option,
 } from '@fluentui/react-components';
 import { uuid } from '@pb/contracts';
+import { BACKGROUND_CHECK_WORKSTREAM } from '@pb/workflows';
 import type { DiligenceTask, DiligenceTaskCommandBody } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
@@ -122,7 +123,10 @@ function AddTaskForm({
   const [title, setTitle] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [requiredForIc, setRequiredForIc] = useState(false);
-  const workstreams = termsOf(taxonomy.data, 'diligence_workstream');
+  // A background check makes its own task; none is typed into its workstream by hand.
+  const workstreams = termsOf(taxonomy.data, 'diligence_workstream').filter(
+    (t) => t.code !== BACKGROUND_CHECK_WORKSTREAM,
+  );
   const blocked = blockedTitle({
     allowed: mayUse(roles, PIPELINE_ROLES.createTask),
     roles: PIPELINE_ROLES.createTask,

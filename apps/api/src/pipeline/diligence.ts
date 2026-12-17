@@ -7,7 +7,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { diligenceGate as gateOf } from '@pb/workflows';
+import { BACKGROUND_CHECK_WORKSTREAM, diligenceGate as gateOf } from '@pb/workflows';
 import type { DiligenceGate } from '@pb/workflows';
 import { ProblemError } from '../common/problem.js';
 import { requireUuid } from '../common/validate.js';
@@ -111,6 +111,12 @@ export async function createTask(
   source?: { icDecisionId: string; condition: number },
 ): Promise<void> {
   await requireTaxonomyCodes(tx, [{ code: body.workstream, path: 'workstream' }]);
+  if (body.workstream === BACKGROUND_CHECK_WORKSTREAM)
+    throw new ProblemError(
+      422,
+      'workflow-precondition',
+      'workstream: a background check makes its own task; request the check instead (decision 0040, D6)',
+    );
   if (body.ownerId !== undefined) await requireAppUser(tx, body.ownerId, 'ownerId');
   const inserted = await tx
     .insert(task)

@@ -1105,6 +1105,13 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
         400,
       );
       await post('deal.one', path, { ...body, ownerId: NO_SUCH_ID }).expect(400);
+      // A background check's task is made by its check only (decision 0040, D6): its workstream
+      // holds no task typed by hand, so no free title can name the person checked.
+      await post('deal.one', path, {
+        ...body,
+        workstream: 'diligence_workstream.background_check',
+        title: 'Background check: a made-up person',
+      }).expect(422);
       const before = (await detail('deal.one', id)).gates.diligence.requiredOpen;
       const added = opportunityDetail.parse((await post('deal.one', path, body).expect(201)).body);
       expect(added.diligenceTasks.find((t) => t.title === body.title)).toMatchObject({

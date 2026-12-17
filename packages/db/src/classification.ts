@@ -220,6 +220,11 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     default: 'restricted_personal',
     retention: 'books_and_records',
   },
+  // A review's reason describes findings (decision 0040 D8, As built).
+  'deal.background_check_review_reason': {
+    default: 'restricted_personal',
+    retention: 'books_and_records',
+  },
   'deal.diligence_comment': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',

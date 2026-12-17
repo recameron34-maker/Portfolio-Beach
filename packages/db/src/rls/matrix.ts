@@ -151,9 +151,10 @@ export const READ_MATRIX: Record<string, Row> = {
   // auditors and the system actor only (restricted_personal): never by the deal team, the wall
   // member included. The history of a check is no wider than the check: approvers and auditors,
   // inside the wall, never operations; three inserts. One comment on each opportunity's task.
-  'deal.background_check': row(0, 2, 0, 2, 0, 0, 2, 3, 3),
-  'deal.background_check_history': row(0, 0, 0, 2, 0, 0, 2, 0, 0),
+  'deal.background_check': row(0, 3, 0, 3, 0, 0, 3, 5, 5),
+  'deal.background_check_history': row(0, 0, 0, 3, 0, 0, 3, 0, 0),
   'deal.background_check_result': row(0, 0, 0, 1, 0, 0, 1, 0, 2),
+  'deal.background_check_review_reason': row(0, 0, 0, 1, 0, 0, 1, 0, 2),
   'deal.diligence_comment': row(0, 1, 0, 1, 0, 0, 1, 2, 2),
   // Five lines: a vehicle-level line on each opportunity and on the open investment, and a line
   // for Client Alpha and for Client Beta on the open opportunity. A vehicle-level line follows its
@@ -681,15 +682,38 @@ export const WRITE_MATRIX: WriteCase[] = [
     allowed: ['wall_member(deal_team)'],
   },
   {
-    name: 'move the background check on the open opportunity',
+    name: "record the provider's reference on the complete background check on the open opportunity",
     sql: "update deal.background_check set provider_ref = 'mock-0001-r' where id = 'e2000000-0000-4000-8000-000000000001'",
-    // Which move each role sends is the machine's (packages/workflows front-office.ts).
-    allowed: ['deal_team', 'approver', 'wall_member(deal_team)', 'service'],
+    // The policy holds who may leave a check in each state (25.1); the machine holds the moves.
+    // A check stays complete only by the system actor's hand.
+    allowed: ['service'],
   },
   {
-    name: 'move the background check on the walled opportunity',
+    name: "record the provider's reference on the complete background check on the walled opportunity",
     sql: "update deal.background_check set provider_ref = 'mock-0002-r' where id = 'e2000000-0000-4000-8000-000000000002'",
-    allowed: ['wall_member(deal_team)', 'service'],
+    allowed: ['service'],
+  },
+  {
+    name: 'review the complete background check on the open opportunity',
+    sql: "update deal.background_check set state = 'reviewed', outcome = 'clear', reviewed_by = pb.current_user_id(), reviewed_at = now() where id = 'e2000000-0000-4000-8000-000000000001'",
+    // An approver, in their own name (25.1; SEC-5.6 holds the requester out).
+    allowed: ['approver'],
+  },
+  {
+    name: 'cancel the background check with the provider on the open opportunity',
+    sql: "update deal.background_check set state = 'cancelled', cancel_reason = 'The made-up sponsor withdrew the deal.' where id = 'e2000000-0000-4000-8000-000000000007'",
+    allowed: ['deal_team', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: 'give the reason for a review of the complete check on the open opportunity',
+    sql: "insert into deal.background_check_review_reason (check_id, reason) values ('e2000000-0000-4000-8000-000000000001', 'A made-up finding was explained.')",
+    // restricted_personal: written by an approver only.
+    allowed: ['approver'],
+  },
+  {
+    name: 'give the reason for a review of the complete check on the walled opportunity',
+    sql: "insert into deal.background_check_review_reason (check_id, reason) values ('e2000000-0000-4000-8000-000000000002', 'A made-up finding was explained.')",
+    allowed: [],
   },
   {
     name: 'write the result of the check with the provider',

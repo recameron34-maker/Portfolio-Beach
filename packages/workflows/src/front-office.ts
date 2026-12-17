@@ -63,6 +63,12 @@ export function isOpenBackgroundCheck(state: BackgroundCheckState): boolean {
 }
 
 /**
+ * The workstream of a check's task. Migration 0060 keeps every other task out of it, so no task
+ * typed by hand sits there under a title that could name the person checked.
+ */
+export const BACKGROUND_CHECK_WORKSTREAM = 'diligence_workstream.background_check';
+
+/**
  * The title of the task a check makes names the subject's kind and never a person: every reader
  * of the deal reads its tasks (D6). Migration 0060 refuses any other title on a linked task.
  */
@@ -75,6 +81,13 @@ export const BACKGROUND_CHECK_TASK_TITLES: Readonly<Record<BackgroundCheckSubjec
 export function backgroundCheckTaskTitle(kind: BackgroundCheckSubjectKind): string {
   return BACKGROUND_CHECK_TASK_TITLES[kind];
 }
+
+/**
+ * The words a cancelled check's task is waived with. Every reader of the deal reads its tasks, so
+ * the reason a person gives stays on the check (`cancel_reason`); migration 0060 refuses any other
+ * waiver on a linked task.
+ */
+export const BACKGROUND_CHECK_CANCELLED_WAIVER = 'Background check cancelled';
 
 /**
  * What a review does to the linked task, in the same transaction (D6, D10): done for clear and
@@ -184,7 +197,7 @@ export const backgroundCheckMachine: Machine<BackgroundCheckState, BackgroundChe
         reasonUnlessClear,
         notSameAs('requestedBy', 'the person who requested a check does not review it'),
       ),
-      note: 'Clear or accepted with conditions marks the task done; not accepted leaves it open.',
+      note: 'A reason other than for clear is written first, for approvers and auditors only. Clear or accepted with conditions marks the task done; not accepted leaves it open.',
     },
     ...(['requested', 'submitted', 'in_progress', 'failed'] as const).map((from) => ({
       from,
@@ -192,7 +205,7 @@ export const backgroundCheckMachine: Machine<BackgroundCheckState, BackgroundChe
       command: 'cancel' as const,
       roles: ['deal_team', 'approver'],
       precondition: requireReason,
-      note: 'The task is waived with the same reason.',
+      note: 'The reason stays on the check; the task is waived as "Background check cancelled".',
     })),
   ],
 };

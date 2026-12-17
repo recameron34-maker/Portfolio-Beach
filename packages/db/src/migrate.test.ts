@@ -405,6 +405,12 @@ describe('migrations', () => {
       { table: 'deal.background_check', policyname: 'request_check', cmd: 'INSERT' },
       { table: 'deal.background_check_result', policyname: 'read_restricted', cmd: 'SELECT' },
       { table: 'deal.background_check_result', policyname: 'write_result', cmd: 'INSERT' },
+      {
+        table: 'deal.background_check_review_reason',
+        policyname: 'read_restricted',
+        cmd: 'SELECT',
+      },
+      { table: 'deal.background_check_review_reason', policyname: 'write_reason', cmd: 'INSERT' },
       { table: 'deal.closing', policyname: 'confirm_closing', cmd: 'UPDATE' },
       { table: 'deal.closing', policyname: 'open_closing', cmd: 'INSERT' },
       { table: 'deal.closing', policyname: 'read_visible', cmd: 'SELECT' },

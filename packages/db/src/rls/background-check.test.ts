@@ -63,8 +63,15 @@ describe('deal.background_check, its result and deal.diligence_comment', () => {
 
   const NEW_CHECK = 'e2000000-0000-4000-8000-0000000000f1';
   const NEW_TASK = 'e2000000-0000-4000-8000-0000000000f2';
-  const review = (over: Partial<Record<'outcome' | 'reason' | 'by', string>> = {}): string =>
-    `update deal.background_check set state = 'reviewed', outcome = ${over.outcome ?? "'clear'"}, review_reason = ${over.reason ?? 'null'}, reviewed_by = ${over.by ?? `'${ids.users.approver}'`}, reviewed_at = now() where id = '${ids.backgroundCheckOpen}'`;
+  const review = (over: Partial<Record<'outcome' | 'by' | 'id', string>> = {}): string =>
+    `update deal.background_check set state = 'reviewed', outcome = ${over.outcome ?? "'clear'"}, reviewed_by = ${over.by ?? `'${ids.users.approver}'`}, reviewed_at = now() where id = '${over.id ?? ids.backgroundCheckOpen}'`;
+  /** The reason a review gives (restricted_personal), written before the review. */
+  const reviewReason = (check: string = ids.backgroundCheckOpen): string =>
+    `insert into deal.background_check_review_reason (check_id, reason) values ('${check}', 'A made-up finding was explained.')`;
+  const cancel = (reason = "'The made-up sponsor withdrew the deal.'"): string =>
+    `update deal.background_check set state = 'cancelled', cancel_reason = ${reason} where id = '${ids.backgroundCheckOpenInProgress}'`;
+  const linkedTask = (status = 'open'): string =>
+    `insert into deal.diligence_task (id, opportunity_id, workstream, title, required_for_ic, status, background_check_id) values ('${NEW_TASK}', '${ids.opportunityOpen}', 'diligence_workstream.background_check', 'Background check: company', true, '${status}', '${ids.backgroundCheckOpenInProgress}')`;
 
   describe('who reads what', () => {
     it("a deal team member reads a check's state and gets no row from the result table", async () => {
@@ -107,6 +114,7 @@ describe('deal.background_check, its result and deal.diligence_comment', () => {
         for (const table of [
           'deal.background_check',
           'deal.background_check_result',
+          'deal.background_check_review_reason',
           'deal.diligence_comment',
           'deal.background_check_history',
         ]) {
@@ -166,8 +174,13 @@ describe('deal.background_check, its result and deal.diligence_comment', () => {
     it('records a review with an outcome, a reason unless clear, and a reviewer who did not request it (SEC-5.6)', async () => {
       await allowed('owner', review());
       for (const outcome of ["'accepted_with_conditions'", "'not_accepted'"]) {
-        await refused('owner', /background_check_review_reason/, review({ outcome }));
-        await allowed('owner', review({ outcome, reason: "'A made-up finding was explained.'" }));
+        await refused('owner', /a review that is not clear gives its reason/, review({ outcome }));
+        await allowed('owner', reviewReason(), review({ outcome }));
+        await allowed(
+          contextOf('approver'),
+          reviewReason(),
+          review({ outcome, by: 'pb.current_user_id()' }),
+        );
       }
       await refused('owner', /background_check_outcome/, review({ outcome: 'null' }));
       await refused(
@@ -192,7 +205,7 @@ describe('deal.background_check, its result and deal.diligence_comment', () => {
       await refused(
         'owner',
         /background check .* is closed/,
-        `update deal.background_check set state = 'cancelled' where id = '${ids.backgroundCheckOpenInProgress}'`,
+        cancel(),
         `update deal.background_check set provider_ref = 'again' where id = '${ids.backgroundCheckOpenInProgress}'`,
       );
       for (const set of [
@@ -214,6 +227,181 @@ describe('deal.background_check, its result and deal.diligence_comment', () => {
         contextOf('deal_team'),
         /row-level security/,
         `insert into deal.background_check (opportunity_id, subject_kind, subject_id, provider, state, requested_by) values ('${ids.opportunityOpen}', 'sponsor', '${ids.sponsor}', 'background_check', 'requested', '${ids.users.approver}')`,
+      );
+    });
+  });
+
+  describe('who moves a check (docs/18 section 25.1, held in the policy too)', () => {
+    it('is inserted only as requested, never as reviewed or complete', async () => {
+      const insert = (state: string, extra = ''): string =>
+        `insert into deal.background_check (opportunity_id, subject_kind, subject_id, provider, state, requested_by${extra === '' ? '' : ', outcome, reviewed_by, reviewed_at'}) values ('${ids.opportunityOpen}', 'sponsor', '${ids.sponsor}', 'background_check', '${state}', pb.current_user_id()${extra})`;
+      for (const name of ['deal_team', 'approver'] as const) {
+        await refused(
+          contextOf(name),
+          /row-level security/,
+          insert('reviewed', `, 'clear', '${ids.users.auditor}', now()`),
+        );
+        await refused(contextOf(name), /row-level security/, insert('complete'));
+        await allowed(contextOf(name), insert('requested'));
+      }
+    });
+
+    it('is reviewed by an approver in their own name only, never by the deal team or the system actor', async () => {
+      for (const name of ['deal_team', 'wall_member(deal_team)', 'service'] as const) {
+        await refused(
+          contextOf(name),
+          /row-level security/,
+          review({ by: 'pb.current_user_id()' }),
+        );
+      }
+      await refused(
+        contextOf('approver'),
+        /row-level security/,
+        review({ by: `'${ids.users.auditor}'` }),
+      );
+      await allowed(contextOf('approver'), review({ by: 'pb.current_user_id()' }));
+    });
+
+    it('is accepted, failed and completed by the system actor only', async () => {
+      for (const state of ['complete', 'failed']) {
+        const move = `update deal.background_check set state = '${state}' where id = '${ids.backgroundCheckOpenInProgress}'`;
+        for (const name of ['deal_team', 'approver'] as const) {
+          await refused(contextOf(name), /row-level security/, move);
+        }
+        await allowed(contextOf('service'), move);
+      }
+    });
+
+    it('is cancelled with its reason by the deal team or an approver, never by the system actor', async () => {
+      for (const name of ['deal_team', 'approver'] as const) {
+        await allowed(contextOf(name), cancel());
+      }
+      await refused(contextOf('service'), /row-level security/, cancel());
+      await refused('owner', /background_check_cancel_reason/, cancel('null'));
+      await refused(
+        'owner',
+        /background_check_cancel_reason/,
+        `update deal.background_check set cancel_reason = 'Early.' where id = '${ids.backgroundCheckOpenInProgress}'`,
+      );
+    });
+  });
+
+  describe("a review's reason (restricted_personal)", () => {
+    it('is read by approvers, auditors and the system actor inside the wall, and by nobody else', async () => {
+      const read = 'select check_id from deal.background_check_review_reason order by check_id';
+      expect(await rowsAs('approver', read)).toEqual([{ check_id: ids.backgroundCheckReviewed }]);
+      expect(await rowsAs('auditor', read)).toEqual([{ check_id: ids.backgroundCheckReviewed }]);
+      expect(await rowsAs('service', read)).toHaveLength(2);
+      for (const name of [
+        'deal_team',
+        'wall_member(deal_team)',
+        'viewer',
+        'operations',
+        'investor_relations(A)',
+        'platform_admin',
+      ] as const) {
+        expect(await rowsAs(name, read), name).toEqual([]);
+      }
+    });
+
+    it('is written by an approver only, on a complete check, and never changed', async () => {
+      await allowed(contextOf('approver'), reviewReason());
+      for (const name of ['deal_team', 'wall_member(deal_team)', 'service'] as const) {
+        await refused(contextOf(name), /row-level security/, reviewReason());
+      }
+      await refused(
+        contextOf('approver'),
+        /row-level security/,
+        reviewReason(ids.backgroundCheckOpenInProgress),
+      );
+      await refused(
+        'owner',
+        /immutable/,
+        `update deal.background_check_review_reason set reason = 'rewritten' where check_id = '${ids.backgroundCheckReviewed}'`,
+      );
+    });
+
+    it('is not a column of the check, which the deal team reads', async () => {
+      const columns = await rowsAs(
+        'deal_team',
+        "select column_name from information_schema.columns where table_schema = 'deal' and table_name = 'background_check' and column_name = 'review_reason'",
+      );
+      expect(columns).toEqual([]);
+    });
+  });
+
+  describe("a check's task", () => {
+    it('is the only task in the background check workstream', async () => {
+      await refused(
+        contextOf('deal_team'),
+        /diligence_task_background_check_title/,
+        `insert into deal.diligence_task (opportunity_id, workstream, title) values ('${ids.opportunityOpen}', 'diligence_workstream.background_check', 'Background check: Jane Q. Madeup')`,
+      );
+    });
+
+    it('keeps its check, title, workstream and place in the IC gate, and is never deleted', async () => {
+      for (const set of [
+        'background_check_id = null',
+        "title = 'Background check: sponsor'",
+        "workstream = 'diligence_workstream.legal', background_check_id = null",
+        'required_for_ic = false',
+      ]) {
+        await refused(
+          contextOf('deal_team'),
+          /a background check's task keeps its check/,
+          linkedTask(),
+          `update deal.diligence_task set ${set} where id = '${NEW_TASK}'`,
+        );
+      }
+      // The app role holds no delete on tasks at all; the guard holds even for the owner connection.
+      await refused(
+        'owner',
+        /a background check's task keeps its check/,
+        linkedTask(),
+        `delete from deal.diligence_task where id = '${NEW_TASK}'`,
+      );
+    });
+
+    it('closes only through its check: done after a clear or conditional review, waived as cancelled', async () => {
+      await refused(contextOf('deal_team'), /closes only through its check/, linkedTask('done'));
+      const done = `update deal.diligence_task set status = 'done' where id = '${NEW_TASK}'`;
+      const waive = (reason: string): string =>
+        `update deal.diligence_task set status = 'waived', waived_reason = '${reason}' where id = '${NEW_TASK}'`;
+      await refused(contextOf('deal_team'), /closes only through its check/, linkedTask(), done);
+      await refused(
+        contextOf('deal_team'),
+        /closes only through its check/,
+        linkedTask(),
+        waive('Background check cancelled'),
+      );
+      await allowed(
+        'owner',
+        linkedTask(),
+        `update deal.background_check set state = 'complete' where id = '${ids.backgroundCheckOpenInProgress}'`,
+        review({ id: ids.backgroundCheckOpenInProgress }),
+        done,
+      );
+      await refused(
+        'owner',
+        /closes only through its check/,
+        linkedTask(),
+        `update deal.background_check set state = 'complete' where id = '${ids.backgroundCheckOpenInProgress}'`,
+        reviewReason(ids.backgroundCheckOpenInProgress),
+        review({ id: ids.backgroundCheckOpenInProgress, outcome: "'not_accepted'" }),
+        done,
+      );
+      await allowed(
+        contextOf('deal_team'),
+        linkedTask(),
+        cancel(),
+        waive('Background check cancelled'),
+      );
+      await refused(
+        contextOf('deal_team'),
+        /diligence_task_background_check_waiver/,
+        linkedTask(),
+        cancel(),
+        waive('The made-up subject withdrew.'),
       );
     });
   });

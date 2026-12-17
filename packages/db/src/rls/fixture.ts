@@ -201,6 +201,10 @@ export const ids = {
   diligenceCommentOpen: 'e2000000-0000-4000-8000-000000000005',
   diligenceCommentWalled: 'e2000000-0000-4000-8000-000000000006',
   backgroundCheckOpenInProgress: 'e2000000-0000-4000-8000-000000000007',
+  // And one reviewed check on each opportunity, not accepted, with the reason its review gave
+  // (restricted_personal, read by approvers, auditors and the system actor only).
+  backgroundCheckReviewed: 'e2000000-0000-4000-8000-000000000008',
+  backgroundCheckReviewedWalled: 'e2000000-0000-4000-8000-000000000009',
   underwritingCaseOpen: 'd0000000-0000-4000-8000-000000000001',
   underwritingCaseWalled: 'd0000000-0000-4000-8000-000000000002',
   underwritingCaseWalledDraft: 'd0000000-0000-4000-8000-000000000003',
@@ -761,6 +765,12 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.backgroundCheckOpen}', '${ids.opportunityOpen}', 'contact', '${ids.contactOpen}', 'background_check', 'mock-0001', 'complete', '${u.dealTeam}'),
       ('${ids.backgroundCheckWalled}', '${ids.opportunityWalled}', 'sponsor', '${ids.sponsor}', 'background_check', 'mock-0002', 'complete', '${u.wallMember}'),
       ('${ids.backgroundCheckOpenInProgress}', '${ids.opportunityOpen}', 'company', '${ids.company1}', 'background_check', 'mock-0003', 'in_progress', '${u.dealTeam}');
+    insert into deal.background_check (id, opportunity_id, subject_kind, subject_id, provider, provider_ref, state, outcome, requested_by, reviewed_by, reviewed_at) values
+      ('${ids.backgroundCheckReviewed}', '${ids.opportunityOpen}', 'sponsor', '${ids.sponsor}', 'background_check', 'mock-0004', 'reviewed', 'not_accepted', '${u.dealTeam}', '${u.approver}', '2024-09-12T09:00:00Z'),
+      ('${ids.backgroundCheckReviewedWalled}', '${ids.opportunityWalled}', 'contact', '${ids.contactWalled}', 'background_check', 'mock-0005', 'reviewed', 'not_accepted', '${u.wallMember}', '${u.approver}', '2024-09-12T09:00:00Z');
+    insert into deal.background_check_review_reason (check_id, reason) values
+      ('${ids.backgroundCheckReviewed}', 'A made-up finding could not be explained.'),
+      ('${ids.backgroundCheckReviewedWalled}', 'A made-up finding could not be explained.');
     insert into deal.background_check_result (id, check_id, received_at, findings, report_blob_key) values
       ('${ids.backgroundCheckResultOpen}', '${ids.backgroundCheckOpen}', '2024-09-10T09:00:00Z', '[]', 'background-checks/mock-0001.json'),
       ('${ids.backgroundCheckResultWalled}', '${ids.backgroundCheckWalled}', '2024-09-11T09:00:00Z', '[{"category": "litigation", "severity": "low", "reference": "mock-0002-1"}]', 'background-checks/mock-0002.json');

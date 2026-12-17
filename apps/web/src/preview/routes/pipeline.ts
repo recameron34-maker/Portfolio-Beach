@@ -33,6 +33,7 @@ import type {
 } from '@pb/contracts';
 import {
   ALLOCATIONS_FIXED_REFUSAL,
+  BACKGROUND_CHECK_WORKSTREAM,
   CLOSING_NOT_CONFIRMED_REFUSAL,
   CLOSING_REENTERED_REASON,
   FUND_COMMITMENT_DEAL_TYPE,
@@ -750,6 +751,11 @@ export const createDiligenceTaskRoute = defineSimRoute({
     const body = req.body;
     if (!knownCode(ctx, req.credential, body.workstream))
       return validation(instance, 'workstream', 'Unknown code');
+    if (body.workstream === BACKGROUND_CHECK_WORKSTREAM)
+      return precondition(
+        instance,
+        'workstream: a background check makes its own task; request the check instead (decision 0040, D6)',
+      );
     const owner =
       body.ownerId === undefined
         ? undefined
