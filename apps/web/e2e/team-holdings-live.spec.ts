@@ -277,8 +277,11 @@ async function signInAndRead(page: Page, walk: Walk): Promise<void> {
   await page.getByRole('button', { name: 'Read', exact: true }).click();
 }
 
+/** A phone's screen, the narrow width docs/06 asks every page to hold. */
+const PHONE = { width: 390, height: 844 } as const;
+
 /** The page as it stands holds no serious or critical WCAG 2.1 AA finding (docs/12). */
-async function expectNoSeriousViolations(page: Page): Promise<void> {
+async function expectAxeClean(page: Page, width: string): Promise<void> {
   await settled(page);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -286,7 +289,34 @@ async function expectNoSeriousViolations(page: Page): Promise<void> {
   const serious = results.violations.filter(
     (v) => v.impact === 'critical' || v.impact === 'serious',
   );
-  expect(serious.map((v) => `${v.id}: ${v.help} (${v.nodes.length})`)).toEqual([]);
+  expect(
+    serious.map((v) => `${v.id}: ${v.help} (${v.nodes.length})`),
+    `serious findings ${width}`,
+  ).toEqual([]);
+}
+
+/**
+ * The page as it stands, on the desktop screen and then on a 390px phone, holds no serious or
+ * critical WCAG 2.1 AA finding (docs/12), and on the phone it never scrolls sideways (docs/06).
+ * The desktop size comes back afterwards, so the rest of a test sees the page it saw before.
+ */
+async function expectNoSeriousViolations(page: Page): Promise<void> {
+  const desktop = page.viewportSize();
+  expect(desktop, 'the test runs on a desktop screen').not.toBeNull();
+  await expectAxeClean(page, 'on the desktop');
+  await page.setViewportSize(PHONE);
+  try {
+    // Asked until it holds: the page takes its narrow layout a moment after the window does.
+    await expect
+      .poll(
+        () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        'the page is wider than a 390px screen',
+      )
+      .toBeLessThanOrEqual(0);
+    await expectAxeClean(page, 'at 390 pixels wide');
+  } finally {
+    if (desktop !== null) await page.setViewportSize(desktop);
+  }
 }
 
 /**
