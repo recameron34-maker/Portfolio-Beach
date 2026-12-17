@@ -17,7 +17,7 @@
       "width": 1280,
       "height": 720,
       "seconds": 63.4,
-      "bytes": 2486412,
+      "bytes": 2486472,
       "narrated": true,
       "steps": [
         {
@@ -25,47 +25,47 @@
           "text": "The prototype signs in with a picker of synthetic users. Each one holds a role."
         },
         {
-          "at": 10.4,
+          "at": 10.3,
           "text": "Home: invested capital, NAV and returns for the positions this user may see."
         },
         {
-          "at": 16.3,
+          "at": 16.2,
           "text": "What needs attention comes first: watchlist flags and capital notices that are due."
         },
         {
-          "at": 22.1,
+          "at": 22,
           "text": "Exposure and the NAV trend, from Locked valuations only."
         },
         {
-          "at": 26.7,
+          "at": 26.6,
           "text": "The portfolio: every position in one grid."
         },
         {
-          "at": 30.1,
+          "at": 30,
           "text": "Search, filter by deal type, or export the grid to CSV."
         },
         {
-          "at": 34.1,
+          "at": 34,
           "text": "Opening a row shows the one-pager for that deal."
         },
         {
-          "at": 37.1,
+          "at": 37,
           "text": "The one-pager: invested capital, current NAV, gross MOIC and gross IRR."
         },
         {
-          "at": 43,
+          "at": 42.9,
           "text": "Financial performance for the latest quarter, with the prior year beside it when it is on record."
         },
         {
-          "at": 49.1,
+          "at": 49,
           "text": "Back to the portfolio, and on to the monitoring board."
         },
         {
-          "at": 52.2,
+          "at": 52.1,
           "text": "Monitoring: for each active position, whether the quarterly report is in, read and approved."
         },
         {
-          "at": 58.2,
+          "at": 58.1,
           "text": "Each row links to the report, the extraction run and the approval."
         }
       ]
