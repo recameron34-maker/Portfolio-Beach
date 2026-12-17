@@ -12,5 +12,6 @@
 /.github/                       @ORG/pb-security
 /.claude/                       @ORG/pb-security
 /docs/05_SECURITY.md            @ORG/pb-security
+/config/data_clearance.json     @ORG/pb-security
 # ORG is a placeholder. Replace it and the team names with the real GitHub organization and teams once the repo
 # moves into the employer's organization (docs/10 section 4). On a personal repo GitHub ignores unknown teams.

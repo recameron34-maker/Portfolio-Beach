@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { ProductionGuardError, StartRefusedError } from '@pb/adapters';
 import type { AdapterError } from '@pb/adapters';
-import { ADAPTER_SLOTS, connectionSettingName, connectionsConfig } from '@pb/contracts';
+import {
+  ADAPTER_SLOTS,
+  clearanceFor,
+  connectionSettingName,
+  connectionsConfig,
+  dataClearance,
+} from '@pb/contracts';
 import type { ConnectionsConfig } from '@pb/contracts';
 import { createTestDb } from '@pb/db/testing';
 import { createLogger } from '../common/logging.js';
@@ -26,8 +32,9 @@ import { startOverConfig } from './config-copy.js';
  */
 
 const CONFIG_DIR = new URL('../../../../config/', import.meta.url).pathname;
-const committed = (): ConnectionsConfig =>
-  connectionsConfig.parse(JSON.parse(readFileSync(join(CONFIG_DIR, 'connections.json'), 'utf8')));
+const readJson = (name: string): unknown =>
+  JSON.parse(readFileSync(join(CONFIG_DIR, name), 'utf8')) as unknown;
+const committed = (): ConnectionsConfig => connectionsConfig.parse(readJson('connections.json'));
 
 /** The committed registry with one implementation of the document store marked built, as a test-only change. */
 function withBuilt(registry: ConnectionsConfig, key: string, id: string): ConnectionsConfig {
@@ -55,6 +62,9 @@ function select(change: Partial<SelectionInput> = {}): ReturnType<typeof selectC
     mockIdentity: 'true',
     chosen: {},
     env: {},
+    // The top-level record of the committed clearance file: synthetic only, every gate closed.
+    clearance: clearanceFor(dataClearance.parse(readJson('data_clearance.json')), undefined),
+    prototypeFieldKey: true,
     given: {},
     ...change,
   });

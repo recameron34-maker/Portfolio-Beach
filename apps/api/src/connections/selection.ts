@@ -1,6 +1,14 @@
-import { ADAPTER_SLOTS, connectionSettingName, selectImplementation } from '@pb/contracts';
+import {
+  ADAPTER_SLOTS,
+  CLEARANCE_GATE_WORDS,
+  connectionSettingName,
+  gateOpen,
+  selectImplementation,
+} from '@pb/contracts';
 import type {
   AdapterSlot,
+  ClearanceGate,
+  ClearanceRecord,
   ConnectionEntry,
   ConnectionImplementation,
   ConnectionsConfig,
@@ -37,6 +45,10 @@ export interface SelectionInput {
   chosen: Readonly<Record<string, string | undefined>>;
   /** The environment the settings an implementation needs are read from, by name only. */
   env: Readonly<Record<string, string | undefined>>;
+  /** This installation's record in config/data_clearance.json (D24). */
+  clearance: ClearanceRecord;
+  /** Whether the key that protects bank details is the prototype's published one. */
+  prototypeFieldKey: boolean;
   /** The kind of each adapter a caller gave in place of the registry's choice (tests). */
   given: Readonly<Partial<Record<AdapterSlot, ImplementationKind>>>;
 }
@@ -64,10 +76,11 @@ function describe(entry: ConnectionEntry, impl: ConnectionImplementation): strin
 }
 
 /**
- * The selection of one installation, and the refusals of slice S5, in the order of the table of
- * section 4.6: a setting that names an implementation that does not exist or is not built (or a
- * selection setting that names no connection); sign-in set to nothing connected; the two locks
- * disagreeing; a selected implementation that lacks a setting it needs.
+ * The selection of one installation, and the refusals of slices S5 and S6, in the order of the
+ * table of section 4.6: a setting that names an implementation that does not exist or is not
+ * built (or a selection setting that names no connection); sign-in set to nothing connected; the
+ * two locks disagreeing; a selected implementation that lacks a setting it needs; then the
+ * clearance refusals (clearanceRefusals).
  */
 export function selectConnections(input: SelectionInput): Selection {
   const { registry, chosen, env, given } = input;
@@ -147,6 +160,8 @@ export function selectConnections(input: SelectionInput): Selection {
       'Sign-in is real while PB_MOCK_IDENTITY is true: the two locks disagree, so neither is trusted.',
     );
 
+  const cleared = clearanceRefusals(input, registry, selected, slots.identity.kind);
+
   const production: string[] = [];
   if (input.nodeEnv === 'production') {
     for (const slot of ADAPTER_SLOTS)
@@ -159,6 +174,53 @@ export function selectConnections(input: SelectionInput): Selection {
     slots,
     selected,
     production,
-    refusals: [...unknownOrNotBuilt, ...signInNone, ...locks, ...missingSettings],
+    refusals: [...unknownOrNotBuilt, ...signInNone, ...locks, ...missingSettings, ...cleared],
   };
+}
+
+/**
+ * The refusals of slice S6 (D24), in the order of the table of section 4.6, each naming the
+ * connection and the gate in words: a real implementation while G0 is closed for this
+ * installation; a real implementation whose own gate is closed, unless the installation is
+ * synthetic only; a real data connection (any real implementation but sign-in and the Teams app)
+ * while sign-in is the stand-in; and, outside tests, a real implementation with the prototype's
+ * field key. G5, the go-live sign-off, refuses nothing.
+ */
+function clearanceRefusals(
+  input: SelectionInput,
+  registry: ConnectionsConfig,
+  selected: Readonly<Record<string, string>>,
+  signIn: ImplementationKind,
+): string[] {
+  const { clearance } = input;
+  const where =
+    clearance.installation === null
+      ? 'this installation, which the clearance file does not name'
+      : `the installation ${clearance.installation}`;
+  const gate = (g: ClearanceGate): string => `gate ${g} (${CLEARANCE_GATE_WORDS[g]})`;
+  const noG0: string[] = [];
+  const ownGate: string[] = [];
+  const behindStandIn: string[] = [];
+  const fieldKey: string[] = [];
+  for (const entry of registry.connections) {
+    const impl = entry.implementations.find((i) => i.id === selected[entry.key]);
+    if (impl?.kind !== 'real') continue;
+    const what = describe(entry, impl);
+    if (!gateOpen(clearance, 'G0'))
+      noG0.push(`${what} is real, and ${gate('G0')} is closed for ${where}.`);
+    if (entry.gate !== 'G0' && !gateOpen(clearance, entry.gate) && !clearance.syntheticOnly)
+      ownGate.push(
+        `${what} needs ${gate(entry.gate)}, which is closed for ${where}, and the installation is not marked synthetic only.`,
+      );
+    // Sign-in and the Teams app carry no business data of their own; every other real connection does.
+    if (entry.slot !== 'identity' && entry.key !== 'teams_app' && signIn === 'mock')
+      behindStandIn.push(
+        `${what} is real while sign-in is the stand-in list of made-up people: real data needs real sign-in.`,
+      );
+    if (input.nodeEnv !== 'test' && input.prototypeFieldKey)
+      fieldKey.push(
+        `${what} is real while the key that protects bank details is the prototype's published key: PB_FIELD_KEY_HEX must hold the installation's own.`,
+      );
+  }
+  return [...noG0, ...ownGate, ...behindStandIn, ...fieldKey];
 }

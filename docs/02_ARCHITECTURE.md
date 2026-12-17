@@ -103,5 +103,5 @@ The installer, the templates and the pipeline template are specified in decision
 - **Money:** `numeric(20,2)` dollars, never floats. Units are explicit on every AI output.
 - **Idempotency:** every intake has a content hash plus a natural key. Reprocessing never duplicates.
 - **Outbox pattern:** database changes and events are committed together, so nothing is lost between the database and the queue.
-- **Feature flags:** every real-data connector checks the data clearance gate (`docs/10`).
+- **Feature flags:** every real connection checks the data clearance gate (`docs/10`) at start: the API reads `config/data_clearance.json` strictly, finds the installation's record by `PB_INSTALLATION` (an installation the file does not name is synthetic only, with every gate closed), and refuses to start, naming the connection and the gate, while a real implementation is selected and G0 is closed, while its own gate is closed and the installation is not synthetic only, while a real data connection sits behind the stand-in sign-in, or, outside tests, with the prototype's field key (decision 0028, D24).
 - **Accessibility and performance budgets:** WCAG 2.1 AA; key pages load in under 2 seconds on 150+ deals.

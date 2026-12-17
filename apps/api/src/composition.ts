@@ -11,9 +11,11 @@ import { AiError, loadExtractionSchemas } from '@pb/ai';
 import type { ExtractionSchemas, Truth } from '@pb/ai';
 import {
   ADAPTER_SLOTS,
+  clearanceFor,
   closingChecklist,
   connectionSettingName,
   connectionsConfig,
+  dataClearance,
   diligenceTemplates,
   lookthroughMapping,
   opsDropTemplates,
@@ -25,6 +27,7 @@ import {
 import type {
   ClientReports,
   AdapterSlot,
+  ClearanceRecord,
   ClosingChecklist,
   ConnectionsConfig,
   DiligenceTemplates,
@@ -56,7 +59,7 @@ import type {
 } from '@pb/report-engine';
 import { z } from 'zod';
 import type { ApiConfig } from './config.js';
-import { fieldCipherFor } from './common/fieldCipher.js';
+import { fieldCipherFor, isPrototypeFieldKey } from './common/fieldCipher.js';
 import { createLogger } from './common/logging.js';
 import type { Logger } from './common/logging.js';
 import { zodIssues } from './common/problem.js';
@@ -82,6 +85,11 @@ export interface Runtime {
   raw: AdapterSet;
   /** config/connections.json, read strictly at start (decision 0028, D1). */
   connections: ConnectionsConfig;
+  /**
+   * This installation's record in config/data_clearance.json, found by PB_INSTALLATION (D24):
+   * the top-level record, synthetic only with every gate closed, when the file does not name it.
+   */
+  clearance: ClearanceRecord;
   /** The implementation in use for each connection with something selected, by key (D2). */
   selected: Selection['selected'];
   /**
@@ -401,6 +409,18 @@ async function prototypeTruths(
   return (await loadDoor()).prototypeModelsFor(config, ai);
 }
 
+/**
+ * config/data_clearance.json: which kinds of real data each named installation is cleared for
+ * (docs/10; decision 0028, D24). Read strictly at every start: a missing or broken file stops the
+ * process, and the product never writes it.
+ */
+export function loadClearance(
+  configDir: string,
+  installation: string | undefined,
+): ClearanceRecord {
+  return clearanceFor(loadStrict(configDir, 'data_clearance.json', dataClearance), installation);
+}
+
 /** The value of each selection setting the registry's connections have, as the config schema read it. */
 function chosenIn(
   config: ApiConfig,
@@ -472,12 +492,15 @@ export async function buildRuntime(
   const clock = overrides.clock ?? new SystemClock();
   const env = overrides.env ?? process.env;
   const connections = loadConnections(config.PB_CONFIG_DIR);
+  const clearance = loadClearance(config.PB_CONFIG_DIR, config.PB_INSTALLATION);
   const selection = selectConnections({
     registry: connections,
     nodeEnv: config.NODE_ENV,
     mockIdentity: config.PB_MOCK_IDENTITY,
     chosen: chosenIn(config, connections),
     env,
+    clearance,
+    prototypeFieldKey: isPrototypeFieldKey(env),
     given: Object.fromEntries(
       ADAPTER_SLOTS.flatMap((slot) => {
         const adapter = overrides.adapters?.[slot];
@@ -558,6 +581,7 @@ export async function buildRuntime(
     adapters,
     raw: adapters,
     connections,
+    clearance,
     selected: selection.selected,
     mockUsers,
     logger,

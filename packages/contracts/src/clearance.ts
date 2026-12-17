@@ -149,6 +149,18 @@ export function clearanceFor(
   };
 }
 
+/**
+ * Each gate a connection can need, in the words a refusal and the Setup card say it in (docs/10
+ * sections 3 and 4): what the gate clears, not its name in the file.
+ */
+export const CLEARANCE_GATE_WORDS: Readonly<Record<ClearanceGate, string>> = {
+  G0: 'the approval of the stack and its tools by IT and information security',
+  G1: "the firm's own schema and configuration",
+  G2: 'internal reference data: vehicle, sponsor, fund and deal names',
+  G3: 'real documents and financials',
+  G4: 'client, LP, personal and email data',
+};
+
 /** Whether a gate is open on a record. */
 export function gateOpen(record: ClearanceRecord, gate: ClearanceGate): boolean {
   return record.gates[gate];

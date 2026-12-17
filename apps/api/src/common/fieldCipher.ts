@@ -19,6 +19,21 @@ export const FIELD_CIPHER = 'PB_FIELD_CIPHER';
 export const FIELD_KEY_OFFENDER = 'prototype field key (PB_FIELD_KEY_HEX unset)';
 
 /**
+ * Whether the key in use would be the prototype's published one: unset (so the prototype key
+ * stands in outside production), or set to that very key. A key that is set but malformed is not
+ * the prototype's; fieldCipherFor refuses it on its own terms.
+ */
+export function isPrototypeFieldKey(env: NodeJS.ProcessEnv): boolean {
+  let key: Uint8Array | null;
+  try {
+    key = fieldKeyFromEnv(env);
+  } catch {
+    return false;
+  }
+  return key === null || Buffer.from(key).equals(Buffer.from(DEV_FIELD_KEY));
+}
+
+/**
  * The cipher for this process: the environment's key, or the prototype key outside production.
  * Throws ProductionGuardError in production without a key, and the loader's own error for a key
  * that is set but not 64 hex characters.

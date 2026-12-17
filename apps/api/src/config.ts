@@ -1,4 +1,4 @@
-import { CONNECTION_NAME } from '@pb/contracts';
+import { CONNECTION_NAME, installationName } from '@pb/contracts';
 import { z } from 'zod';
 
 /** The name of an implementation in the registry; anything else is refused before it is echoed in a refusal. */
@@ -28,6 +28,11 @@ export const configSchema = z.object({
    * default. No default here: the registry holds it. A test holds these names to the registry's
    * keys (connections/selection.test.ts).
    */
+  /*
+   * The installation's name in config/data_clearance.json (decision 0028, D24). Unset, or a name
+   * the file does not hold, reads the top-level record: synthetic data only, every gate closed.
+   */
+  PB_INSTALLATION: installationName.optional(),
   PB_CONNECTION_SIGN_IN: implementationName.optional(),
   PB_CONNECTION_DOCUMENTS: implementationName.optional(),
   PB_CONNECTION_POWER_BI: implementationName.optional(),

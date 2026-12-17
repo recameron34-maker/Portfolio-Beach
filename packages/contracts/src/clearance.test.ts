@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { clearanceFor, dataClearance, gateOpen, type DataClearance } from './clearance.js';
+import {
+  CLEARANCE_GATE_WORDS,
+  clearanceFor,
+  dataClearance,
+  gateOpen,
+  type DataClearance,
+} from './clearance.js';
 import { CLEARANCE_GATES } from './connections.js';
 
 /*
@@ -180,5 +186,15 @@ describe('what the clearance contract refuses', () => {
     };
     gate.installations['example-dev']!.approvals[0]!.gate = 'G9';
     expect(dataClearance.safeParse(gate).success).toBe(false);
+  });
+});
+
+describe('the words of each gate', () => {
+  it('say what each gate a connection can need clears, in words and not by its name in the file', () => {
+    expect(Object.keys(CLEARANCE_GATE_WORDS)).toEqual([...CLEARANCE_GATES]);
+    for (const words of Object.values(CLEARANCE_GATE_WORDS)) {
+      expect(words).toMatch(/^[a-z]/);
+      expect(words).not.toMatch(/G[0-5]|_/);
+    }
   });
 });
