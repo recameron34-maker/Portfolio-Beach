@@ -262,6 +262,77 @@ describe('weekly issues', () => {
     });
   });
 
+  /**
+   * Runs `test` with a trigger whose `body` runs before each insert into rpt.weekly_issue,
+   * written as the database's owner and dropped after: a stand-in that reads what the issue
+   * step's transaction is when it writes its row, or stands for a fault there.
+   */
+  const withIssueStandIn = async (body: string, test: () => Promise<void>): Promise<void> => {
+    await h.runtime.db.exec(
+      `create function rpt.issue_stand_in() returns trigger language plpgsql as $stand$
+       begin ${body} end $stand$;
+       create trigger issue_stand_in before insert on rpt.weekly_issue
+         for each row execute function rpt.issue_stand_in();`,
+    );
+    try {
+      await test();
+    } finally {
+      await h.runtime.db.exec(
+        'drop trigger issue_stand_in on rpt.weekly_issue; drop function rpt.issue_stand_in();',
+      );
+    }
+  };
+
+  it("writes its row under the lock of its date and at read committed, which together keep two issues of one date from one place in the date's order", async () => {
+    // The lock orders two issues of a date only while each statement reads what is committed
+    // when it starts: the order is read under the lock and sees the issue the lock waited for,
+    // where one snapshot taken before the lock would miss it.
+    await withIssueStandIn(
+      `if current_setting('transaction_isolation') <> 'read committed' then
+         raise exception 'the issue was made at %', current_setting('transaction_isolation');
+       end if;
+       if not exists (
+         select 1 from pg_locks
+          where locktype = 'advisory' and granted and pid = pg_backend_pid()
+            and ((classid::bigint << 32) | objid::bigint)
+              = hashtextextended('rpt.weekly_issue:' || new.as_of::text, 0)
+       ) then
+         raise exception 'the issue was made without the lock of its date';
+       end if;
+       return new;`,
+      async () => {
+        const made = weeklyIssueDetail.parse(
+          (await issue('ops.one', { asOf: '2025-04-25' }).expect(201)).body,
+        );
+        expect(await orderOf(made.id)).toBe(1);
+      },
+    );
+  });
+
+  it('answers a fault at the place of an issue in words that name no other issue, and keeps nothing', async () => {
+    const asOf = '2025-04-18';
+    const events = (): Promise<number> =>
+      count(
+        "select count(*)::int as n from audit.event where action = 'weekly_report.issue' and details->>'asOf' = $1",
+        [asOf],
+      );
+    // Two issues of a date never take one place under the lock; if a fault ever made them, the
+    // second issuer may not be able to read the first, so the answer must not say it exists.
+    await withIssueStandIn(
+      `raise exception using errcode = 'unique_violation', message = 'a stand-in for a fault';`,
+      async () => {
+        const refused = problemDetails.parse((await issue('ops.one', { asOf }).expect(409)).body);
+        expect(refused.type.endsWith('/problems/workflow-transition')).toBe(true);
+        expect(refused.detail).toBe('The report could not be issued. Issue it again.');
+        expect(refused.detail).not.toMatch(/moment|another|issued for this date|version/i);
+      },
+    );
+    expect(
+      await count('select count(*)::int as n from rpt.weekly_issue where as_of = $1', [asOf]),
+    ).toBe(0);
+    expect(await events()).toBe(0);
+  });
+
   it('keeps its two files, a PDF and a workbook: made once at the issue, from the stored content, a template and the lock', async () => {
     expect(first.files).toEqual([
       {

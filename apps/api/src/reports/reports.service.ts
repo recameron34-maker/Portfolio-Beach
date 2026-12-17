@@ -385,6 +385,9 @@ export class ReportsService {
         // held to the end of the transaction (as a wire's next version is numbered): a second
         // issue asked at the same moment waits for the first and comes next, so no issuer is
         // refused because of an issue made a moment before, which they may not be able to read.
+        // The order is read after the lock at read committed, the transaction's level, so it
+        // sees the issue the lock waited for; one snapshot taken before the lock would not, and
+        // a test holds the step to both.
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`rpt.weekly_issue:${asOf}`}, 0))`,
         );
@@ -442,12 +445,13 @@ export class ReportsService {
       });
     } catch (error) {
       // A guard: the lock of the date gives two issues of it their places one after the other,
-      // so two that took the same place would be a fault; the second asks again.
+      // so two that took the same place would be a fault. Its words name no other issue, which
+      // the issuer may not be able to read (SEC-5.3); the issuer asks again.
       if (pgErrorCode(error) === '23505')
         throw new ProblemError(
           409,
           'workflow-transition',
-          'The report was issued for this date a moment ago. Issue it again to make another issue.',
+          'The report could not be issued. Issue it again.',
         );
       throw error;
     }
