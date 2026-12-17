@@ -7,7 +7,8 @@ import { API_PREFIX } from './route.js';
  * role lists the published wording, and investor relations and approvers the Drafts too;
  * investor relations write a Draft; an approver approves or retires a version, each command
  * narrowed by the state machine. Refusals map as on the control routes: 403 role, 409
- * transition, 422 precondition, 412 a stale If-Match, 404 a version the caller does not read.
+ * transition, 422 precondition, 412 a stale If-Match. A command by anyone but an approver is 403
+ * whatever the id, and 404 is for an id that names no version (an approver reads every version).
  */
 export const DISCLOSURE_ROUTES: readonly RouteDefinition[] = [
   {

@@ -223,8 +223,22 @@ export function buildPackageContent(
       return [line.ref, { company: p.companyName, vehicle: p.vehicleName, sponsor: p.sponsorName }];
     }),
   );
+  // An explanation is kept only for a position the package holds: one for a position that has
+  // left the quarter would keep its number, and the wall on it, on a package that no longer
+  // holds it (migration 0045).
+  const held = new Set(snapshot.lines.map((line) => line.ref));
+  const priorRelease =
+    snapshot.priorRelease === null
+      ? null
+      : {
+          ...snapshot.priorRelease,
+          explanations: Object.fromEntries(
+            Object.entries(snapshot.priorRelease.explanations).filter(([ref]) => held.has(ref)),
+          ),
+        };
   return {
     ...snapshot,
+    priorRelease,
     lines: snapshot.lines.map((line) => ({ ...line, realization: realizationOf(line.ref) })),
     contentVersion: CONTENT_VERSION,
     names: { client: source.clientName, lines },

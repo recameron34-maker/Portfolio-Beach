@@ -5,6 +5,7 @@ import { rolePrincipal, USER_ID } from '../../test/fixtures-valuations.js';
 import {
   parseExpiryDays,
   proposalFor,
+  statisticQuarterChoices,
   proposalProblems,
   STATISTIC_EXPIRY_DAYS,
   statisticFacts,
@@ -110,7 +111,14 @@ describe('the approved statistics in words', () => {
       asOf: '2025-06-30',
       expiresAt: '2026-07-15',
     });
-    expect(proposalFor('2025-06-30').asOf).toBe('2025-06-30');
+    // The clock's own day has not ended, so a quarter end on it is not offered (finding 6).
+    expect(proposalFor('2025-06-30').asOf).toBe('2025-03-31');
+    expect(proposalFor('2025-07-01').asOf).toBe('2025-06-30');
+    expect(statisticQuarterChoices('2025-06-30')[0]).toBe('2025-03-31');
+    expect(statisticQuarterChoices('')).toEqual([]);
+    expect(
+      proposalProblems({ ...proposalFor('2025-06-30'), asOf: '2025-06-30' }, '2025-06-30'),
+    ).toEqual({ asOf: 'Choose a quarter end that has ended.' });
     const form = proposalFor(REGISTER_DAY);
     expect(proposalProblems(form, REGISTER_DAY)).toEqual({});
     expect(proposalProblems({ name: '', asOf: '', expiresAt: '' }, REGISTER_DAY)).toEqual({

@@ -86,6 +86,7 @@ All financial math lives in `packages/calc` (TypeScript) and is cross-checked by
 - **Movers, footnotes and client lines:** the movers are ranked from the lines as built; every stale line gets the footnote; a client line is the position's end NAV times the client's ownership share of the position's vehicle.
 
 - A position entered during the quarter has no begin NAV by design: its line starts from zero, `QA-QTD-01` and `QA-TIE-01` pass it over, and the roll-forward runs from zero.
+- The last released package of `QA-TIE-01` is the latest package released to the client on the basis for an earlier quarter, its highest version (`packagePriorRelease`). It is the last one on record, not the last one the preparer happens to read: a generation whose preparer cannot read it is refused (`docs/18` section 5, the true last release or no package), so a package never ties to an older release in its place and never states that none was released.
 - A rule that cannot be checked for want of a figure fails and says which figure is missing. It never passes by default and never substitutes another period (rule 10).
 
 ## 8. Analytics (M20)

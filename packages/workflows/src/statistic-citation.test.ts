@@ -104,3 +104,36 @@ describe('the register judged again at approval (decision 2)', () => {
     ]);
   });
 });
+
+describe('a statistic counted again at its own as-of date (finding 6)', () => {
+  it('refuses generation when the rule no longer gives its value, naming both figures', () => {
+    const stale = statistic('2025-03-31', { recounted: '13' });
+    expect(statisticCiter([stale], '2025-08-01', LABEL)(CO, '2025-06-30')).toEqual({
+      refused:
+        'Co-investments completed as of Mar 31, 2025 reads 12, but the positions on record now count 13 at that date, so the package cannot cite it. An approver withdraws it and investor relations propose it again.',
+    });
+    // The same figure written another way, or a register not counted again, cites it.
+    expect(
+      statisticCiter(
+        [statistic('2025-03-31', { recounted: '12.0' })],
+        '2025-08-01',
+        LABEL,
+      )(CO, '2025-06-30'),
+    ).toHaveProperty('value', '12');
+    expect(
+      statisticCiter([statistic('2025-03-31')], '2025-08-01', LABEL)(CO, '2025-06-30'),
+    ).toHaveProperty('value', '12');
+  });
+
+  it('refuses approval and release of a package whose cited statistic no longer counts the same', () => {
+    const live = statistic('2025-03-31');
+    expect(
+      citedStatisticRefusals([cited(live)], [{ ...live, recounted: '13' }], '2025-08-01', LABEL),
+    ).toEqual([
+      'Co-investments completed as of Mar 31, 2025 reads 12, but the positions on record now count 13 at that date. An approver withdraws it and investor relations propose it again; then send the package back and generate it again.',
+    ]);
+    expect(
+      citedStatisticRefusals([cited(live)], [{ ...live, recounted: '12' }], '2025-08-01', LABEL),
+    ).toEqual([]);
+  });
+});

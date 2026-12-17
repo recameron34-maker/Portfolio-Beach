@@ -172,10 +172,21 @@ function approvalMadeAgain(
     ...renderers.templates,
     templates: renderers.templates.templates.filter((t) => kept.has(templateKey(t))),
   };
+  // A content that records its files names each one's template version; one that has left
+  // config is checked by its hash alone (below), so its siblings still in config are made again
+  // without it rather than refused with it (review finding 2).
+  const recorded = content.data.files;
+  const source =
+    recorded === undefined
+      ? content.data
+      : {
+          ...content.data,
+          files: recorded.filter((f) => inConfig(renderers, f.code, f.version) !== undefined),
+        };
   let files: Map<string, Uint8Array> | null = null;
   try {
     const result = renderers.packageFiles(
-      content.data,
+      source,
       templates,
       fileLockOf({
         version: record.version,
