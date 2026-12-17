@@ -60,6 +60,8 @@ export interface HarnessOptions {
    * mark config does not hold yet, say, such as the element kind a template lets be overridden.
    */
   reportTemplates?: (templates: ReportTemplates) => ReportTemplates;
+  /** Settings of the installation on top of the scratch roots, such as PB_CONNECTION_DOCUMENTS. */
+  settings?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -100,6 +102,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     PB_ACCOUNTING_ROOT: join(scratch, 'accounting'),
     PB_DROP_ROOT: join(scratch, 'drops'),
     PB_MAIL_ROOT: join(scratch, 'mail'),
+    ...options.settings,
   });
   // The document root is written before the runtime is built, so the composition loads the
   // truths and registers the prototype models over them.

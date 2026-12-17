@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ZodError } from 'zod';
+import { AdapterError } from '@pb/adapters';
 import { WORKFLOW_REFUSALS } from '@pb/contracts';
 import type { ProblemDetails } from '@pb/contracts';
 import type { TransitionResult } from '@pb/workflows';
@@ -42,8 +43,44 @@ export class ProblemError extends HttpException {
     public readonly code: string,
     detail?: string,
     public readonly errors?: { path: string; message: string }[],
+    /** Headers the answer carries beside the problem, such as Retry-After (decision 0028). */
+    public readonly headers?: Readonly<Record<string, string>>,
   ) {
     super(detail ?? TITLES[status] ?? 'Error', status);
+  }
+}
+
+/** How long to wait before trying a connection that is not answering again, when the guard did not say. */
+const DEFAULT_RETRY_AFTER_SECONDS = 30;
+
+/**
+ * A refusal of a connection's guard as the caller's problem (decision 0028, D6; docs/17 section
+ * 3), in words from the connection's name in the registry and nothing of the other system: a
+ * connection that is off answers 409 kill-switch, one with nothing connected 409 not-connected,
+ * and one that is not answering (a timeout, the breaker open, the retries spent) 503
+ * connection-unavailable with Retry-After. A write sent for retry (not_idempotent) is a
+ * programming error and stays a 500, so it is not mapped.
+ */
+export function adapterProblem(error: AdapterError): ProblemError | null {
+  const subject =
+    error.connection === undefined ? 'This connection' : `The ${error.connection} connection`;
+  switch (error.code) {
+    case 'kill_switch':
+      return new ProblemError(409, 'kill-switch', `${subject} is switched off.`);
+    case 'not_connected':
+      return new ProblemError(409, 'not-connected', `${subject} has nothing connected.`);
+    case 'timeout':
+    case 'circuit_open':
+    case 'exhausted':
+      return new ProblemError(
+        503,
+        'connection-unavailable',
+        `${subject} is not answering. Try again shortly.`,
+        undefined,
+        { 'Retry-After': String(error.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS) },
+      );
+    case 'not_idempotent':
+      return null;
   }
 }
 
@@ -132,7 +169,11 @@ export class ProblemFilter implements ExceptionFilter {
     const req = ctx.getRequest<RequestWithId>();
     const requestId = req.id ?? 'unknown';
     let problem: ProblemDetails;
+    const mapped = exception instanceof AdapterError ? adapterProblem(exception) : null;
+    if (mapped !== null) exception = mapped;
     if (exception instanceof ProblemError) {
+      for (const [name, value] of Object.entries(exception.headers ?? {}))
+        res.setHeader(name, value);
       problem = problemFor(
         exception.getStatus(),
         exception.code,

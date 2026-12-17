@@ -64,10 +64,12 @@ import { createLogger } from './common/logging.js';
 import type { Logger } from './common/logging.js';
 import { zodIssues } from './common/problem.js';
 import { factoryOf } from './connections/factories.js';
+import { guardConnections } from './connections/guards.js';
 import type { MockUser, StandIns } from './connections/factories.mock.js';
 import { missingSwitchRows, selectConnections } from './connections/selection.js';
 import type { Selection } from './connections/selection.js';
 import { documentSettingsOf, extractionSettingsOf } from './documents/settings.js';
+import { SwitchCache } from './flags/switches.js';
 import { fitFlagFloorsOf } from './pipeline/fit.js';
 import { icConditionTaskConfigOf } from './pipeline/ic.js';
 import { captureSettingsOf } from './relationships/settings.js';
@@ -76,13 +78,16 @@ import { suggestionSchemasOf, suggestionSettingsOf } from './suggestions/setting
 export interface Runtime {
   config: ApiConfig;
   db: DbHandle;
+  /** The adapter set the application uses: each guarded connection wrapped in its guard (decision 0028, D6). */
   adapters: AdapterSet;
   /**
    * The adapter set with nothing wrapped around it, for a test that reaches into a stand-in.
-   * Nothing wraps an adapter yet (the guard arrives in slice S8 of decision 0028), so today it
-   * holds the same objects as `adapters`.
+   * Since slice S8 the document store of `adapters` is wrapped in its guard and this one is not;
+   * every other slot is the same object in both until it is guarded (S10, S21).
    */
   raw: AdapterSet;
+  /** The one cache of ops.feature_flag: the guards and FlagsService read it (flags/switches.ts). */
+  switches: SwitchCache;
   /** config/connections.json, read strictly at start (decision 0028, D1). */
   connections: ConnectionsConfig;
   /**
@@ -501,7 +506,10 @@ async function composeAdapters(
  * come through one door (connections/factories.mock.ts, D5), loaded on demand, and this file
  * never imports it or the mock entry point of the adapter package statically. The guard runs
  * again on the built set, so the registry is never the only witness of what is a stand-in
- * (SEC-17.6).
+ * (SEC-17.6). Once the database is there and every switch the registry names has a row, the
+ * document store is wrapped in its connection's guard (slice S8, connections/guards.ts), on the
+ * one cache of the switches that FlagsService also reads, so a change on the flags page reaches
+ * the guard at once; the unwrapped set stays on Runtime.raw.
  */
 export async function buildRuntime(
   config: ApiConfig,
@@ -538,8 +546,8 @@ export async function buildRuntime(
     logger.error({ event: 'startup.refused', offenders: selection.refusals }, 'start refused');
     throw new StartRefusedError(selection.refusals);
   }
-  const { adapters, standIns } = await composeAdapters(config, selection, overrides, clock);
-  assertProductionSafe(adapters, {
+  const { adapters: raw, standIns } = await composeAdapters(config, selection, overrides, clock);
+  assertProductionSafe(raw, {
     NODE_ENV: config.NODE_ENV,
     PB_MOCK_IDENTITY: config.PB_MOCK_IDENTITY,
   });
@@ -553,7 +561,7 @@ export async function buildRuntime(
     },
     'connections selected',
   );
-  const truths = await prototypeTruths(config, adapters.ai, standIns);
+  const truths = await prototypeTruths(config, raw.ai, standIns);
   logger.info({ truths: truths.size }, 'document truths loaded');
 
   let db = overrides.db;
@@ -570,13 +578,15 @@ export async function buildRuntime(
     );
   }
   await refuseMissingSwitchRows(connections, db, logger);
+  const switches = new SwitchCache(db);
+  const adapters = guardConnections(raw, connections, selection, switches, clock);
   if (standIns?.adapters.identity !== undefined && standIns.mockUsers.length === 0) {
     logger.warn(
       { path: config.PB_MOCK_USERS },
       'no mock users found; run pnpm synth and pnpm db:seed:synthetic',
     );
   }
-  const mockUsers = await madeUpPeople(adapters.identity, standIns);
+  const mockUsers = await madeUpPeople(raw.identity, standIns);
   const definitions = loadDefinitions(config.PB_CONFIG_DIR);
   // The document hub and the extraction engine read their blocks at every request; a bad block
   // is refused here, before anything is served (rule 9), with the same readers.
@@ -599,7 +609,8 @@ export async function buildRuntime(
     config,
     db,
     adapters,
-    raw: adapters,
+    raw,
+    switches,
     connections,
     clearance,
     selected: selection.selected,

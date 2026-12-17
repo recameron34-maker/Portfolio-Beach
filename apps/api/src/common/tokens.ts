@@ -29,3 +29,5 @@ export const WEEKLY_FILE_RENDERER = 'PB_WEEKLY_FILE_RENDERER';
  * stand-ins (connections/factories.mock.ts) fills it; it is empty when sign-in is anything else.
  */
 export const MOCK_USERS = 'PB_MOCK_USERS';
+/** The one cache of the switches (flags/switches.ts): the guard and FlagsService read the same one. */
+export const SWITCHES = 'PB_SWITCHES';

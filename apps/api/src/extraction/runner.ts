@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, ne, sql } from 'drizzle-orm';
+import { AdapterError } from '@pb/adapters';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import {
   AiError,
@@ -425,6 +426,13 @@ export class ExtractionRunner {
     } catch (error) {
       if (error instanceof DocumentMissingError) {
         this.warn(ctx, error.cause, 'store read failed');
+        return { kind: 'error', errorKind: 'transient', errorCode: 'store_read' };
+      }
+      // The document store's guard refused the read (switched off, nothing connected, not
+      // answering): a store failure like any other, so the run is retried later and nothing is
+      // read in its place (decision 0028, D6; CLAUDE.md rule 10).
+      if (error instanceof AdapterError) {
+        this.warn(ctx, error, 'store read refused');
         return { kind: 'error', errorKind: 'transient', errorCode: 'store_read' };
       }
       if (!isPdfError(error)) throw error;

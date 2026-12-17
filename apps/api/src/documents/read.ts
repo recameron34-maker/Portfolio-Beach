@@ -1,3 +1,4 @@
+import { AdapterError } from '@pb/adapters';
 import type { DocumentStore } from '@pb/adapters';
 import { PdfError, readPdf } from '@pb/pdf';
 import type { PdfDocument } from '@pb/pdf';
@@ -57,6 +58,9 @@ export async function readStoredDocument(
   try {
     bytes = await store.read(sourceItemId);
   } catch (cause) {
+    // A refusal of the store's guard (off, nothing connected, not answering) is the connection's,
+    // not the item's: it goes on as it is, and the API says which connection refused.
+    if (cause instanceof AdapterError) throw cause;
     throw new DocumentMissingError({ cause });
   }
   return readDocument(bytes, settings);

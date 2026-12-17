@@ -4,7 +4,7 @@ import { dirname, join, posix, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import request from 'supertest';
 import ts from 'typescript';
-import { ProductionGuardError } from '@pb/adapters';
+import { ProductionGuardError, unguarded } from '@pb/adapters';
 import type { AdapterSet, IdentityProvider } from '@pb/adapters';
 import { MockAiClient, MockIdentityProvider } from '@pb/adapters/mocks';
 import { ADAPTER_SLOTS, connectionsConfig, mockUserList, problemDetails } from '@pb/contracts';
@@ -601,7 +601,10 @@ describe('when a caller gives every slot', () => {
         { db, logger: createLogger('silent'), adapters: given, mockUsers: [] },
       );
       for (const slot of ADAPTER_SLOTS) {
-        expect(runtime.adapters[slot], slot).toBe(given[slot]);
+        // The document store is wrapped in its connection's guard whatever fills the slot
+        // (slice S8, decision 0028 D6); the guard holds the given adapter, and Runtime.raw is it.
+        if (slot === 'documents') expect(unguarded(runtime.adapters[slot]), slot).toBe(given[slot]);
+        else expect(runtime.adapters[slot], slot).toBe(given[slot]);
         expect(runtime.raw[slot], slot).toBe(given[slot]);
       }
       expect(runtime.truths.size).toBe(0);

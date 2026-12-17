@@ -10,15 +10,32 @@ export type AdapterErrorCode =
   /** Nothing is connected in this slot (decision 0028, D3): every call of an absent adapter. */
   | 'not_connected';
 
+export interface AdapterErrorOptions {
+  cause?: unknown;
+  /**
+   * The connection's name in words, from the registry (decision 0028, D6): the guard puts it on
+   * every refusal it passes on, so the API can say which connection refused without a path, an
+   * address or a value.
+   */
+  connection?: string;
+  /** For a connection that is not answering: how long to wait before trying again, in seconds. */
+  retryAfterSeconds?: number;
+}
+
 export class AdapterError extends Error {
+  readonly connection: string | undefined;
+  readonly retryAfterSeconds: number | undefined;
+
   constructor(
     message: string,
     public readonly code: AdapterErrorCode,
     public readonly adapter: string,
-    options?: { cause?: unknown },
+    options?: AdapterErrorOptions,
   ) {
-    super(message, options);
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause });
     this.name = 'AdapterError';
+    this.connection = options?.connection;
+    this.retryAfterSeconds = options?.retryAfterSeconds;
   }
 }
 
@@ -85,6 +102,12 @@ export interface ResilienceOptions {
   killSwitch?: { reader: KillSwitchReader; key: string };
   /** Decides whether an error is worth retrying (default: everything except AdapterError codes that never recover). */
   isRetryable?: (error: unknown) => boolean;
+  /**
+   * Decides whether an error is the other system's answer rather than a failure to reach it (an
+   * item that is not there, say): such an error is rethrown at once as it is, never retried,
+   * never wrapped, and never counted against the breaker. Default: none is.
+   */
+  passThrough?: (error: unknown) => boolean;
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
@@ -140,6 +163,11 @@ export async function withResilience<T>(
       options.breaker?.recordSuccess();
       return result;
     } catch (error) {
+      if (options.passThrough?.(error) === true) {
+        // The other system answered: the breaker hears that it is reachable.
+        options.breaker?.recordSuccess();
+        throw error;
+      }
       lastError = error;
       options.breaker?.recordFailure();
       const retryable =

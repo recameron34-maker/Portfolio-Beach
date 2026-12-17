@@ -2,34 +2,28 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { DbHandle } from '@pb/db';
 import type { KillSwitchReader } from '@pb/adapters';
-import { DB_HANDLE } from '../common/tokens.js';
+import { DB_HANDLE, SWITCHES } from '../common/tokens.js';
+import type { SwitchCache } from './switches.js';
 
 /**
- * Feature flags and kill switches from ops.feature_flag, read with a short cache so every adapter
- * call can check its switch cheaply (docs/17 section 5). Reads bypass RLS (flags are internal);
- * writes go through the caller's context so only platform admins can change them.
+ * Feature flags and kill switches from ops.feature_flag. Reading a switch goes to the process's one
+ * cache (SwitchCache), which the guard on every connection reads too, so clearing it here after a
+ * change reaches the guard at once (docs/17 section 5). Writes go through the caller's context so
+ * only platform admins can change them.
  */
 @Injectable()
 export class FlagsService implements KillSwitchReader {
-  private cache: { at: number; flags: Map<string, boolean> } | null = null;
-  constructor(@Inject(DB_HANDLE) private readonly handle: DbHandle) {}
-
-  private async load(now: number): Promise<Map<string, boolean>> {
-    if (this.cache !== null && now - this.cache.at < 5000) return this.cache.flags;
-    const rows = await this.handle.query<{ key: string; enabled: boolean }>(
-      'select key, enabled from ops.feature_flag',
-    );
-    const flags = new Map(rows.map((r) => [r.key, r.enabled]));
-    this.cache = { at: now, flags };
-    return flags;
-  }
+  constructor(
+    @Inject(DB_HANDLE) private readonly handle: DbHandle,
+    @Inject(SWITCHES) private readonly switches: SwitchCache,
+  ) {}
 
   invalidate(): void {
-    this.cache = null;
+    this.switches.invalidate();
   }
 
   async isEnabled(key: string, now: number = Date.now()): Promise<boolean> {
-    return (await this.load(now)).get(key) ?? false;
+    return this.switches.isEnabled(key, now);
   }
 
   async list(): Promise<{ key: string; enabled: boolean; description: string }[]> {
