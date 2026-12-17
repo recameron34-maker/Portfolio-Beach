@@ -1,5 +1,5 @@
 import { DOCUMENT_STORE_METHODS, guard } from '@pb/adapters';
-import type { AdapterSet, Clock, KillSwitchReader } from '@pb/adapters';
+import type { AdapterErrorCode, AdapterSet, Clock, KillSwitchReader } from '@pb/adapters';
 import type { AdapterSlot, ConnectionEntry, ConnectionsConfig } from '@pb/contracts';
 import type { Selection } from './selection.js';
 
@@ -33,6 +33,8 @@ export function guardConnections(
   selection: Selection,
   reader: KillSwitchReader,
   clock: Clock,
+  /** Told of each refusal, by the connection's key, for the counted connection.call_refused. */
+  onRefused?: (connection: string, code: AdapterErrorCode) => void,
 ): AdapterSet {
   const documents = entryOf(registry, selection, 'documents');
   return {
@@ -44,6 +46,9 @@ export function guardConnections(
       methods: DOCUMENT_STORE_METHODS,
       connection: documents.name,
       clock,
+      ...(onRefused === undefined
+        ? {}
+        : { onRefused: (code: AdapterErrorCode) => onRefused(documents.key, code) }),
     }),
   };
 }

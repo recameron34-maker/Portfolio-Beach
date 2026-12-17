@@ -1,5 +1,6 @@
 import type { Clock } from './clock.js';
 import { AdapterError, CircuitBreaker, withResilience } from './resilience.js';
+import type { AdapterErrorCode } from './resilience.js';
 import type { MethodKind, SlotMethods } from './slots.js';
 import type { Adapter, KillSwitchReader } from './types.js';
 
@@ -37,6 +38,12 @@ export interface GuardOptions<T extends Adapter> {
   /** The connection's name in words, from the registry. */
   connection: string;
   clock: Clock;
+  /**
+   * Told the code of each refusal the guard gives (switched off, nothing connected, not
+   * answering), for the counted telemetry event connection.call_refused. Never told of an answer
+   * or of the other system's own error, which pass through as they are.
+   */
+  onRefused?: (code: AdapterErrorCode) => void;
   /** Waits between retries; the real timer unless a test gives one. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -120,7 +127,9 @@ export function guard<T extends Adapter>(adapter: T, options: GuardOptions<T>): 
           ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
         });
       } catch (error) {
-        throw error instanceof AdapterError ? named(error) : error;
+        if (!(error instanceof AdapterError)) throw error;
+        options.onRefused?.(error.code);
+        throw named(error);
       }
     };
   }

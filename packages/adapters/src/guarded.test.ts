@@ -137,6 +137,30 @@ describe('the guard on a connection', () => {
     expect(store.calls).toEqual({ list: 0, read: 0, put: 0 });
   });
 
+  it('tells its caller the code of every refusal it gives, and nothing for an answer or an own error', async () => {
+    const store = new CountingStore();
+    const refused: string[] = [];
+    const switches = new Switches(false);
+    const g = guard<DocumentStore>(store, {
+      switchKey: 'adapter.documents',
+      reader: switches,
+      resilience: RESILIENCE,
+      methods: DOCUMENT_STORE_METHODS,
+      connection: 'Document store',
+      clock: new FixedClock('2025-06-30T12:00:00Z'),
+      sleep: () => Promise.resolve(),
+      onRefused: (code) => refused.push(code),
+    });
+    await failure(g.list('inbox'));
+    switches.on = true;
+    await g.list('inbox');
+    store.failWith = new Error('no such file');
+    await failure(g.read('inbox/a.pdf'));
+    store.failWith = transient();
+    await failure(g.read('inbox/a.pdf'));
+    expect(refused).toEqual(['kill_switch', 'exhausted']);
+  });
+
   it('retries a read that could not reach the other system, and never a write', async () => {
     const store = new CountingStore();
     store.failWith = transient();

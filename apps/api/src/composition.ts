@@ -65,6 +65,7 @@ import type { Logger } from './common/logging.js';
 import { zodIssues } from './common/problem.js';
 import { factoryOf } from './connections/factories.js';
 import { guardConnections } from './connections/guards.js';
+import { RefusalCounter } from './connections/refusals.js';
 import type { MockUser, StandIns } from './connections/factories.mock.js';
 import { missingSwitchRows, selectConnections } from './connections/selection.js';
 import type { Selection } from './connections/selection.js';
@@ -593,12 +594,15 @@ export async function buildRuntime(
   }
   await refuseMissingSwitchRows(connections, db, logger);
   const switches = new SwitchCache(db);
+  const connectionClock = overrides.connectionClock ?? new SystemClock();
+  const refusals = new RefusalCounter(logger, connectionClock);
   const adapters = guardConnections(
     raw,
     connections,
     selection,
     switches,
-    overrides.connectionClock ?? new SystemClock(),
+    connectionClock,
+    (key, code) => refusals.refused(key, code),
   );
   if (standIns?.adapters.identity !== undefined && standIns.mockUsers.length === 0) {
     logger.warn(
