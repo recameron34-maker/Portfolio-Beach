@@ -1,20 +1,21 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Stamp } from './Stamp.js';
 
 /**
  * The browser tab's icon (decision 0029): the stamp's small drawing at 64px as an SVG data URI in
- * index.html. It was made once, by iconHref() below; this test makes it again the same way, so the
- * icon and the stamp cannot drift apart. When the stamp changes, put the href it prints in
- * index.html.
+ * each page the web app serves, index.html and the live Team holdings page (decision 0034, slice
+ * A6), so that no browser asks the host for a favicon. It was made once, by iconHref() below; this
+ * test makes it again the same way, so the icon and the stamp cannot drift apart. When the stamp
+ * changes, put the href it prints in every page.
  */
 
-/** The web app's index.html, whether the tests run from the repository root or from apps/web. */
-const INDEX_HTML = [resolve('apps/web/index.html'), resolve('index.html')].find((path) =>
-  existsSync(path),
-);
+/** The web app's folder, whether the tests run from the repository root or from apps/web. */
+const WEB = [resolve('apps/web'), resolve('.')].find((dir) => existsSync(join(dir, 'index.html')));
+/** The pages the web app serves. */
+const PAGES = ['index.html', 'team-holdings.html'];
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PREFIX = 'data:image/svg+xml,';
@@ -45,13 +46,12 @@ function iconHref(): string {
   return PREFIX + encoded.replace(/%2F|%3A|%3D/g, (code) => decodeURIComponent(code));
 }
 
-/** index.html's tab icon: its link element's type and href. */
-function iconInIndex(): { type: string | null; href: string | null } {
-  if (INDEX_HTML === undefined)
-    throw new Error('index.html was not found from the working directory');
-  const page = new DOMParser().parseFromString(readFileSync(INDEX_HTML, 'utf8'), 'text/html');
-  const icons = page.querySelectorAll('link[rel="icon"]');
-  expect(icons.length, 'index.html has at most one tab icon').toBeLessThanOrEqual(1);
+/** A page's tab icon: its link element's type and href. */
+function iconIn(page: string): { type: string | null; href: string | null } {
+  if (WEB === undefined) throw new Error('the web app was not found from the working directory');
+  const doc = new DOMParser().parseFromString(readFileSync(join(WEB, page), 'utf8'), 'text/html');
+  const icons = doc.querySelectorAll('link[rel="icon"]');
+  expect(icons.length, `${page} has at most one tab icon`).toBeLessThanOrEqual(1);
   return {
     type: icons[0]?.getAttribute('type') ?? null,
     href: icons[0]?.getAttribute('href') ?? null,
@@ -59,18 +59,18 @@ function iconInIndex(): { type: string | null; href: string | null } {
 }
 
 describe('the tab icon', () => {
-  it('is the small stamp as Stamp draws it, made the same way again', () => {
+  it.each(PAGES)('is the small stamp as Stamp draws it, made the same way again, in %s', (page) => {
     const expected = iconHref();
-    const { type, href } = iconInIndex();
+    const { type, href } = iconIn(page);
     expect(
       href,
-      `index.html's tab icon is not the stamp as it is drawn now; its href should be:\n${expected}\n`,
+      `${page}'s tab icon is not the stamp as it is drawn now; its href should be:\n${expected}\n`,
     ).toBe(expected);
     expect(type).toBe('image/svg+xml');
   });
 
   it('holds an SVG document that parses, whose every reference resolves inside it', () => {
-    const href = iconInIndex().href ?? '';
+    const href = iconIn('index.html').href ?? '';
     expect(href.startsWith(PREFIX)).toBe(true);
     // Nothing in the URI a URL's path may not hold, and no quote that would end the attribute.
     expect(href.slice(PREFIX.length)).toMatch(/^[A-Za-z0-9\-_.!~*'()%/:=]+$/);

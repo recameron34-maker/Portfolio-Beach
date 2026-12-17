@@ -70,6 +70,26 @@ describe('holdingsRequest', () => {
     }
   });
 
+  it("reads a status as the caller's own reason where it names one, and every other as every service's", async () => {
+    const answering =
+      (status: number): HoldingsFetch =>
+      () =>
+        Promise.resolve(new Response(null, { status }));
+    const own = { 400: 'changed_columns' } as const;
+    expect(await holdingsRequest(ADDRESS, {}, 1000, LIMITS, deps(answering(400)), own)).toEqual({
+      ok: false,
+      reason: 'changed_columns',
+    });
+    expect(await holdingsRequest(ADDRESS, {}, 1000, LIMITS, deps(answering(400)))).toEqual({
+      ok: false,
+      reason: 'unexpected',
+    });
+    expect(await holdingsRequest(ADDRESS, {}, 1000, LIMITS, deps(answering(403)), own)).toEqual({
+      ok: false,
+      reason: 'denied',
+    });
+  });
+
   it('follows no redirect, and reads the opaque answer a browser gives for one as redirected', async () => {
     let init: RequestInit | undefined;
     const fetch: HoldingsFetch = (_address, given) => {

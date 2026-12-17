@@ -80,6 +80,8 @@ async function bodyOf(response: Response, maxBytes: number): Promise<Uint8Array>
 /**
  * Fetches one address with a GET and returns its body, or the reason the read is refused.
  * `headers` carries the access token where the address needs one; a download address gets none.
+ * `refusals` reads a status the service gives a meaning of its own as the reason named, in place
+ * of the one every service shares (the table read's 400, table.ts).
  */
 export async function holdingsRequest(
   address: string,
@@ -87,6 +89,7 @@ export async function holdingsRequest(
   maxBytes: number,
   limits: Pick<HoldingsLimits, 'requestTimeoutMs' | 'maxRetries' | 'maxRetryAfterMs'>,
   deps: HoldingsRequestDeps,
+  refusals: Readonly<Partial<Record<number, HoldingsRefusalReason>>> = {},
 ): Promise<HoldingsBody> {
   const aborted = (): boolean => deps.signal?.aborted === true;
   for (let attempt = 0; ; attempt += 1) {
@@ -117,7 +120,9 @@ export async function holdingsRequest(
       }
       // A redirect is never followed: with 'manual' a browser hands back an opaque redirect.
       const reason =
-        response.type === 'opaqueredirect' ? 'redirected' : reasonOfStatus(response.status);
+        response.type === 'opaqueredirect'
+          ? 'redirected'
+          : (refusals[response.status] ?? reasonOfStatus(response.status));
       if (reason === 'busy') {
         const after = retryAfterMs(response) ?? 1000 * (attempt + 1);
         await response.body?.cancel();

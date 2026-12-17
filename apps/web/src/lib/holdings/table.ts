@@ -25,6 +25,14 @@ import type { HoldingsRequestDeps } from './request.js';
  * Nothing here saves, sends or logs a cell.
  */
 
+/**
+ * A 400 from the Web API is a column the table no longer has, or no longer holds as the query
+ * reads it: Microsoft's page on the Web API's client errors gives a 400, "Could not find a
+ * property named ...", for a query that names a column the table lacks (read for slice A6), and
+ * the query names nothing but the layout's columns and one date.
+ */
+const TABLE_REFUSALS = { 400: 'changed_columns' } as const;
+
 export interface TableReadDeps extends HoldingsRequestDeps {
   /** A Dataverse access token for the signed-in reader (slice A4 supplies it). */
   dataverseToken: () => Promise<string | null>;
@@ -55,7 +63,14 @@ export async function readTeamTable(
     // A next page's address seen before would loop for ever.
     if (seen.has(address)) return holdingsRefused('unexpected');
     seen.add(address);
-    const answer = await holdingsRequest(address, headers, limits.maxPageBytes, limits, deps);
+    const answer = await holdingsRequest(
+      address,
+      headers,
+      limits.maxPageBytes,
+      limits,
+      deps,
+      TABLE_REFUSALS,
+    );
     if (!answer.ok) return holdingsRefused(answer.reason);
     let text: string;
     try {

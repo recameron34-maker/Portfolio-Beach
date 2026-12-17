@@ -155,6 +155,17 @@ describe('readTeamTable', () => {
     });
   });
 
+  it('refuses as changed columns a query the Web API answers 400 for a column the table lacks', async () => {
+    // The body Microsoft's page on the Web API's client errors gives for such a $select.
+    const body =
+      '{"error":{"code":"0x0","message":"Could not find a property named \'synth_cost\' on type \'Microsoft.Dynamics.CRM.synth_teamholding\'."}}';
+    const { fetch } = fake([new Response(body, { status: 400 })]);
+    expect(await readTeamTable(SOURCE, '2025-12-31', LIMITS, deps(fetch))).toMatchObject({
+      ok: false,
+      refusal: { reason: 'changed_columns' },
+    });
+  });
+
   it('refuses as a timeout a page that never comes', async () => {
     const stalled: HoldingsFetch = (_address, init) =>
       new Promise((_resolve, reject) => {

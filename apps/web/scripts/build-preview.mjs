@@ -25,16 +25,20 @@ import { loadConfig } from '../../api/dist/config.js';
 import { buildPlan, dealTypeCodes, keyFor } from './preview-plan.mjs';
 import { bankDetailLeaks, bookWireInstructions, withoutSecrets } from './preview-wires.mjs';
 import { firstChunkFiles, holdsSignInLibrary } from './lib/sign-in-library.mjs';
+import {
+  RESPONDER_MARKERS,
+  SIMULATION_MARKERS,
+  STAND_IN_MARKERS,
+  buildLivePage,
+  checkLiveBundle,
+} from './lib/live-page.mjs';
 
 /** The recordings stay well inside the hosted page limit (16 MB for the page and each file). */
 const MAX_FIXTURE_BYTES = 8 * 1024 * 1024;
-/** Text only the preview simulation contains; none of it may reach the entry chunk or a production build. */
-const SIMULATION_MARKERS = ['x-pb-simulated', '__pbPreviewMisses', 'outside the recorded preview'];
-/**
- * Text only the made-up source of the Team holdings page holds (src/pages/holdings/synthetic.ts,
- * its stand-in sign-in's token): the preview carries it, and a production build never does.
- */
-const STAND_IN_MARKERS = ['synthetic-stand-in-token'];
+// The markers of scripts/lib/live-page.mjs: the preview simulation's text, which may reach neither
+// the entry chunk nor a production build, and the Team holdings page's made-up source (the
+// stand-in sign-in's token and the synthetic responder's file), which the preview carries and a
+// production build never does.
 /** Precondition messages of the transition tables in @pb/workflows. */
 const TABLE_MARKERS = [
   'the preparer cannot approve their own valuation',
@@ -384,7 +388,7 @@ process.stdout.write(
   }\n`,
 );
 const previewScripts = readdirSync(join(out, 'assets')).filter((file) => file.endsWith('.js'));
-const standInMissing = STAND_IN_MARKERS.filter(
+const standInMissing = [...STAND_IN_MARKERS, ...RESPONDER_MARKERS].filter(
   (m) => !previewScripts.some((file) => read(join('assets', file)).includes(m)),
 );
 if (standInMissing.length > 0) {
@@ -393,8 +397,8 @@ if (standInMissing.length > 0) {
   );
   process.exit(1);
 }
-const inProduction = [...SIMULATION_MARKERS, ...STAND_IN_MARKERS].filter((m) =>
-  productionCode.includes(m),
+const inProduction = [...SIMULATION_MARKERS, ...STAND_IN_MARKERS, ...RESPONDER_MARKERS].filter(
+  (m) => productionCode.includes(m),
 );
 if (inProduction.length > 0) {
   process.stderr.write(
@@ -409,6 +413,22 @@ process.stdout.write(
     : 'preview: production build checked: no simulation code; it carries the workflow transition tables because app code imports them\n',
 );
 rmSync(production, { recursive: true, force: true });
+
+// The live Team holdings page (decision 0034, slice A6), built both ways into the scratch folder
+// and deleted: the live build (what `build:live` makes once the gates are open) and the stand-in
+// build (what the end-to-end walk serves), each checked for what it must and must not hold.
+for (const standIn of [false, true]) {
+  const dir = join(scratch, standIn ? 'live-stand-in' : 'live');
+  buildLivePage(resolve(dir), { standIn });
+  const { problems, notes } = checkLiveBundle(dir, { standIn });
+  const which = standIn ? 'stand-in build' : 'live build';
+  if (problems.length > 0) {
+    process.stderr.write(`preview: the Team holdings ${which} fails: ${problems.join('; ')}\n`);
+    process.exit(1);
+  }
+  process.stdout.write(`preview: Team holdings ${which} checked: ${notes.join('; ')}\n`);
+  rmSync(dir, { recursive: true, force: true });
+}
 
 // What a publisher maps beside artifact.html, by path: every built asset and preview data file
 // (the recordings, the book, the samples), so nothing the page requests is left behind.

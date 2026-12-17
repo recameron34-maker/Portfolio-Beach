@@ -18,9 +18,11 @@
     "src/**/*.json",
     "scripts/lib/world.d.mts",
     "scripts/lib/sign-in-library.d.mts",
+    "scripts/lib/live-page.d.mts",
     "e2e/**/*.ts",
     "scripts/**/*.ts",
     "vite.config.ts",
+    "vite.live.config.ts",
     "playwright.config.ts",
     "vitest.config.ts"
   ],
