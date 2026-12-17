@@ -88,6 +88,59 @@ export const diligenceTask = deal.table('diligence_task', {
   requiredForIc: boolean('required_for_ic').notNull().default(false),
   evidenceDocumentId: uuid('evidence_document_id'),
   waivedReason: text('waived_reason'),
+  /** The background check that made this task (decision 0040, D6); it closes only through the check. */
+  backgroundCheckId: uuid('background_check_id'),
+  ...standardColumns,
+});
+
+/** docs/18 section 25.1 (decision 0040). */
+export const backgroundCheckState = deal.enum('background_check_state', [
+  'requested',
+  'submitted',
+  'in_progress',
+  'failed',
+  'complete',
+  'reviewed',
+  'cancelled',
+]);
+
+/** A background check on a deal's sponsor contact, sponsor or company, by kind and id (D7). */
+export const backgroundCheck = deal.table('background_check', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  opportunityId: uuid('opportunity_id').notNull(),
+  /** contact, sponsor or company. */
+  subjectKind: text('subject_kind').notNull(),
+  subjectId: uuid('subject_id').notNull(),
+  /** The provider's connection key. */
+  provider: text('provider').notNull(),
+  providerRef: text('provider_ref'),
+  state: backgroundCheckState('state').notNull().default('requested'),
+  /** clear, accepted_with_conditions or not_accepted; null until reviewed. */
+  outcome: text('outcome'),
+  reviewReason: text('review_reason'),
+  requestedBy: uuid('requested_by').notNull(),
+  reviewedBy: uuid('reviewed_by'),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  ...standardColumns,
+});
+
+/** The findings of a check (restricted_personal): approvers, auditors and the system actor only. */
+export const backgroundCheckResult = deal.table('background_check_result', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  checkId: uuid('check_id').notNull(),
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+  /** A list of { category, severity, reference }, as the provider gave them. */
+  findings: jsonb('findings').notNull().default([]),
+  reportBlobKey: text('report_blob_key'),
+  ...standardColumns,
+});
+
+/** A comment on a diligence task; append-only (decision 0040, D4). */
+export const diligenceComment = deal.table('diligence_comment', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  taskId: uuid('task_id').notNull(),
+  authorId: uuid('author_id').notNull(),
+  body: text('body').notNull(),
   ...standardColumns,
 });
 

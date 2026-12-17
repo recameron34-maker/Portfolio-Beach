@@ -143,6 +143,18 @@ export const READ_MATRIX: Record<string, Row> = {
   'deal.opportunity_stage_history': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'deal.diligence_task': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'deal.ic_decision': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  // Background checks and task comments (migration 0060, decision 0040 D4 and D8, SEC-5.3): read
+  // by the deal team, approvers, auditors and the system actor inside the deal's wall, named role
+  // by role, so a viewer, operations, investor relations and a platform admin read none though
+  // they read the deal. Three checks: two on the open opportunity (one complete with its result,
+  // one with the provider) and one complete on the walled one. A result is read by approvers,
+  // auditors and the system actor only (restricted_personal): never by the deal team, the wall
+  // member included. The history of a check is no wider than the check: approvers and auditors,
+  // inside the wall, never operations; three inserts. One comment on each opportunity's task.
+  'deal.background_check': row(0, 2, 0, 2, 0, 0, 2, 3, 3),
+  'deal.background_check_history': row(0, 0, 0, 2, 0, 0, 2, 0, 0),
+  'deal.background_check_result': row(0, 0, 0, 1, 0, 0, 1, 0, 2),
+  'deal.diligence_comment': row(0, 1, 0, 1, 0, 0, 1, 2, 2),
   // Five lines: a vehicle-level line on each opportunity and on the open investment, and a line
   // for Client Alpha and for Client Beta on the open opportunity. A vehicle-level line follows its
   // deal; a client line is read by whoever reads that client (migration 0017): every role that
@@ -656,6 +668,61 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'complete the diligence task on the walled opportunity',
     sql: "update deal.diligence_task set status = 'done' where id = 'b0000000-0000-4000-8000-000000000006'",
     allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'request a background check on the open opportunity',
+    sql: "insert into deal.background_check (opportunity_id, subject_kind, subject_id, provider, state, requested_by) values ('b0000000-0000-4000-8000-000000000001', 'sponsor', '20000000-0000-4000-8000-000000000001', 'background_check', 'requested', pb.current_user_id())",
+    // 25.1: the deal team and approvers request; the system actor never does.
+    allowed: ['deal_team', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: 'request a background check on the walled opportunity',
+    sql: "insert into deal.background_check (opportunity_id, subject_kind, subject_id, provider, state, requested_by) values ('b0000000-0000-4000-8000-000000000002', 'contact', 'e1000000-0000-4000-8000-000000000002', 'background_check', 'requested', pb.current_user_id())",
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'move the background check on the open opportunity',
+    sql: "update deal.background_check set provider_ref = 'mock-0001-r' where id = 'e2000000-0000-4000-8000-000000000001'",
+    // Which move each role sends is the machine's (packages/workflows front-office.ts).
+    allowed: ['deal_team', 'approver', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'move the background check on the walled opportunity',
+    sql: "update deal.background_check set provider_ref = 'mock-0002-r' where id = 'e2000000-0000-4000-8000-000000000002'",
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'write the result of the check with the provider',
+    sql: "insert into deal.background_check_result (check_id, received_at, findings) values ('e2000000-0000-4000-8000-000000000007', now(), '[]')",
+    // Written by the system actor only (restricted_personal).
+    allowed: ['service'],
+  },
+  {
+    name: 'change a background check result',
+    sql: "update deal.background_check_result set findings = '[]' where id = 'e2000000-0000-4000-8000-000000000004'",
+    // A result is never changed: no update is granted to anyone.
+    allowed: [],
+  },
+  {
+    name: 'comment on the diligence task of the open opportunity',
+    sql: "insert into deal.diligence_comment (task_id, author_id, body) values ('b0000000-0000-4000-8000-000000000005', pb.current_user_id(), 'Checked against the data room.')",
+    allowed: ['deal_team', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: 'comment on the diligence task of the walled opportunity',
+    sql: "insert into deal.diligence_comment (task_id, author_id, body) values ('b0000000-0000-4000-8000-000000000006', pb.current_user_id(), 'Checked against the data room.')",
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'edit a comment',
+    sql: "update deal.diligence_comment set body = 'rewritten' where id = 'e2000000-0000-4000-8000-000000000005'",
+    // Append-only (D4): a correction is a new comment.
+    allowed: [],
+  },
+  {
+    name: 'delete a comment',
+    sql: "delete from deal.diligence_comment where id = 'e2000000-0000-4000-8000-000000000005'",
+    allowed: [],
   },
   {
     name: 'record an IC decision on the open opportunity',

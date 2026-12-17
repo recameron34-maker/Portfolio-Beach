@@ -327,7 +327,8 @@ describe('migrations', () => {
     );
     expect(domains).toEqual([
       { domain: 'change_type', n: 9 },
-      { domain: 'diligence_workstream', n: 8 },
+      // Eight from 0013 and background_check from 0060 (decision 0040).
+      { domain: 'diligence_workstream', n: 9 },
       { domain: 'legal_term_type', n: 10 },
       { domain: 'pass_reason', n: 8 },
     ]);
@@ -398,6 +399,12 @@ describe('migrations', () => {
       { table: 'deal.allocation', policyname: 'write_delete', cmd: 'DELETE' },
       { table: 'deal.allocation', policyname: 'write_insert', cmd: 'INSERT' },
       { table: 'deal.allocation', policyname: 'write_update', cmd: 'UPDATE' },
+      // Migration 0060 (decision 0040): checks, results and comments, by named roles.
+      { table: 'deal.background_check', policyname: 'move_check', cmd: 'UPDATE' },
+      { table: 'deal.background_check', policyname: 'read_named_roles', cmd: 'SELECT' },
+      { table: 'deal.background_check', policyname: 'request_check', cmd: 'INSERT' },
+      { table: 'deal.background_check_result', policyname: 'read_restricted', cmd: 'SELECT' },
+      { table: 'deal.background_check_result', policyname: 'write_result', cmd: 'INSERT' },
       { table: 'deal.closing', policyname: 'confirm_closing', cmd: 'UPDATE' },
       { table: 'deal.closing', policyname: 'open_closing', cmd: 'INSERT' },
       { table: 'deal.closing', policyname: 'read_visible', cmd: 'SELECT' },
@@ -405,6 +412,8 @@ describe('migrations', () => {
       { table: 'deal.closing_item', policyname: 'write_delete', cmd: 'DELETE' },
       { table: 'deal.closing_item', policyname: 'write_insert', cmd: 'INSERT' },
       { table: 'deal.closing_item', policyname: 'write_update', cmd: 'UPDATE' },
+      { table: 'deal.diligence_comment', policyname: 'read_named_roles', cmd: 'SELECT' },
+      { table: 'deal.diligence_comment', policyname: 'write_comment', cmd: 'INSERT' },
       { table: 'deal.diligence_task', policyname: 'read_visible', cmd: 'SELECT' },
       { table: 'deal.diligence_task', policyname: 'write_delete', cmd: 'DELETE' },
       { table: 'deal.diligence_task', policyname: 'write_insert', cmd: 'INSERT' },

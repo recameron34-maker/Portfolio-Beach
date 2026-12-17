@@ -24,7 +24,7 @@ export const ROLE_ROWS: readonly RoleRow[] = [
   {
     role: 'operations',
     label: 'Operations',
-    sees: 'Reads every business record including clients, LP commitments, valuation history and the audit trail, and is the only role that adds clients and cash flows (it also adds taxonomy terms); it sees no walls.',
+    sees: "Reads every business record including clients, LP commitments, valuation history and the audit trail, but not a deal's background checks or task comments, and is the only role that adds clients and cash flows (it also adds taxonomy terms); it sees no walls.",
   },
   {
     role: 'approver',

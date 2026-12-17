@@ -189,6 +189,18 @@ export const ids = {
   contactWalled: 'e1000000-0000-4000-8000-000000000003',
   interactionOpen: 'e1000000-0000-4000-8000-000000000004',
   interactionWalled: 'e1000000-0000-4000-8000-000000000005',
+  // Background checks, their results and task comments (migration 0060, decision 0040 D4 and D8):
+  // a complete check on the open opportunity's sponsor contact, requested by the deal team, and a
+  // complete check on the sponsor of the walled opportunity, requested by the wall member, each
+  // with its result; a check on the open opportunity's company still with the provider, with no
+  // result yet; and a comment on each opportunity's diligence task.
+  backgroundCheckOpen: 'e2000000-0000-4000-8000-000000000001',
+  backgroundCheckWalled: 'e2000000-0000-4000-8000-000000000002',
+  backgroundCheckResultOpen: 'e2000000-0000-4000-8000-000000000003',
+  backgroundCheckResultWalled: 'e2000000-0000-4000-8000-000000000004',
+  diligenceCommentOpen: 'e2000000-0000-4000-8000-000000000005',
+  diligenceCommentWalled: 'e2000000-0000-4000-8000-000000000006',
+  backgroundCheckOpenInProgress: 'e2000000-0000-4000-8000-000000000007',
   underwritingCaseOpen: 'd0000000-0000-4000-8000-000000000001',
   underwritingCaseWalled: 'd0000000-0000-4000-8000-000000000002',
   underwritingCaseWalledDraft: 'd0000000-0000-4000-8000-000000000003',
@@ -740,6 +752,21 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.interactionOpen}', '${ids.sponsor}', null, '${u.dealTeam}'),
       ('${ids.interactionWalled}', '${ids.sponsorWalled}', '${ids.contactWalled}', null),
       ('${ids.interactionWalled}', '${ids.sponsorWalled}', null, '${u.wallMember}');
+  `);
+  // Background checks (migration 0060, decision 0040): one complete check on each opportunity,
+  // each with its result, a third in progress, and a comment on each opportunity's diligence task. Every subject and
+  // finding is made up.
+  await handle.exec(`
+    insert into deal.background_check (id, opportunity_id, subject_kind, subject_id, provider, provider_ref, state, requested_by) values
+      ('${ids.backgroundCheckOpen}', '${ids.opportunityOpen}', 'contact', '${ids.contactOpen}', 'background_check', 'mock-0001', 'complete', '${u.dealTeam}'),
+      ('${ids.backgroundCheckWalled}', '${ids.opportunityWalled}', 'sponsor', '${ids.sponsor}', 'background_check', 'mock-0002', 'complete', '${u.wallMember}'),
+      ('${ids.backgroundCheckOpenInProgress}', '${ids.opportunityOpen}', 'company', '${ids.company1}', 'background_check', 'mock-0003', 'in_progress', '${u.dealTeam}');
+    insert into deal.background_check_result (id, check_id, received_at, findings, report_blob_key) values
+      ('${ids.backgroundCheckResultOpen}', '${ids.backgroundCheckOpen}', '2024-09-10T09:00:00Z', '[]', 'background-checks/mock-0001.json'),
+      ('${ids.backgroundCheckResultWalled}', '${ids.backgroundCheckWalled}', '2024-09-11T09:00:00Z', '[{"category": "litigation", "severity": "low", "reference": "mock-0002-1"}]', 'background-checks/mock-0002.json');
+    insert into deal.diligence_comment (id, task_id, author_id, body) values
+      ('${ids.diligenceCommentOpen}', '${ids.diligenceTaskOpen}', '${u.dealTeam}', 'The quality of earnings report is in the data room.'),
+      ('${ids.diligenceCommentWalled}', '${ids.diligenceTaskWalled}', '${u.wallMember}', 'Waiting for the second draft of the report.');
   `);
   // The disclosure library (migration 0034): the reference version of basis_gross ends on 30
   // June 2024 and a version 2 written by investor relations and approved by the approver takes

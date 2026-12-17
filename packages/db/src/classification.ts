@@ -5,7 +5,19 @@
  * that no longer exists.
  */
 export type DataClass =
-  'restricted_mnpi' | 'restricted_payment' | 'confidential_personal' | 'internal' | 'public';
+  | 'restricted_mnpi'
+  | 'restricted_payment'
+  /**
+   * The findings of a background check on a person or a company (decision 0040, D8): read only
+   * by approvers, auditors and the system actor, inside the deal's wall. The line for docs/05's
+   * classification table is proposed to the owner in the decision's "As built" (decision 0034
+   * keeps docs/05 for his own words); this class narrows who reads one table and gives no role a
+   * permission it did not hold.
+   */
+  | 'restricted_personal'
+  | 'confidential_personal'
+  | 'internal'
+  | 'public';
 
 export interface TableClassification {
   /** Class for every column unless overridden. */
@@ -189,12 +201,29 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       due_date: 'internal',
       required_for_ic: 'internal',
       evidence_document_id: 'internal',
+      background_check_id: 'internal',
     },
   },
   'deal.ic_decision': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',
     columns: { memo_document_id: 'internal', recorded_by: 'confidential_personal' },
+  },
+  // Decision 0040 (migration 0060): a check names a person or a company by kind and id; its
+  // result holds the findings; a comment is what the team said about a finding, as the deal.
+  'deal.background_check': {
+    default: 'confidential_personal',
+    retention: 'books_and_records',
+    columns: { opportunity_id: 'internal', provider: 'internal', provider_ref: 'internal' },
+  },
+  'deal.background_check_result': {
+    default: 'restricted_personal',
+    retention: 'books_and_records',
+  },
+  'deal.diligence_comment': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { task_id: 'internal', author_id: 'confidential_personal' },
   },
   'deal.allocation': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'deal.closing': {
