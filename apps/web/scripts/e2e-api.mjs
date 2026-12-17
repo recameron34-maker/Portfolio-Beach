@@ -29,7 +29,9 @@ const db = await createDb({ kind: 'pglite' });
 await migrate(db);
 await loadSyntheticDataset(db, dataset);
 
-const config = loadConfig({
+// The settings are the whole environment of the start: the config is parsed from them and the
+// start reads them again, so the two never come from different places.
+const env = {
   NODE_ENV: 'test',
   PORT: process.env.PORT ?? '3101',
   PB_LOG_LEVEL: 'warn',
@@ -38,9 +40,11 @@ const config = loadConfig({
   PB_DOCUMENT_ROOT: documentRoot,
   PB_ACCOUNTING_ROOT: join(dir, 'accounting'),
   PB_DROP_ROOT: join(dir, 'drops'),
-});
+};
+const config = loadConfig(env);
 const runtime = await buildRuntime(config, {
   db,
+  env,
   clock: new FixedClock(`${dataset.asOf}T12:00:00Z`),
 });
 const app = await createApp(runtime);

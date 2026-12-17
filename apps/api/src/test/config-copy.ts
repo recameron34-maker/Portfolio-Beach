@@ -46,9 +46,9 @@ export async function startOverConfig(
       db,
       logger,
       mockUsers: [],
-      // The settings a case gives are the whole environment the start reads, so nothing of the
-      // process's own environment reaches it.
-      ...(Object.keys(settings).length === 0 ? {} : { env }),
+      // The settings are the whole environment the start reads, the same the config is parsed
+      // from, so nothing of the process's own environment reaches it.
+      env,
     }).then(
       () => null,
       (error: unknown) => error,

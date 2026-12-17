@@ -476,6 +476,10 @@ So the two vendor facts of the specification's section 4.5 read as the practice 
 - **The telemetry event `connection.call_refused` is not built.** The refusal is in the problem and in the request log; the event lands with the health page (S9).
 - **One existing test was changed, not weakened.** `apps/api/src/test/stand-ins.test.ts` checked that every slot a caller gives is used as it is; for the document store it now checks that the guard holds the given adapter and that `Runtime.raw` is it, since the specification wraps overrides too.
 
+**Group B, the review's findings (2026-12-17).** One adversarial review of slices S5 to S8; what it changed:
+
+- **The settings a start reads come from one place.** The selection was read from the config the runtime is given and the settings an implementation needs (and an unknown `PB_CONNECTION_*` name) from `process.env`, so a caller that builds its config from its own record (the API harness, the browser suite's API, the preview build) would have been refused a correctly set start once `mounted_folder` is built (S17), and an unknown selection name given through the harness was never seen. Each of those callers now passes the record its config is parsed from as `env` (`RuntimeOverrides.env` says it must), and the harness closes its database when the start is refused. The needed settings stay read from the environment, not the config, on purpose: the config gives `PB_DOCUMENT_ROOT` a default, and a default must never count as "set" for an implementation that needs the setting. Test: `apps/api/src/test/connections-start.test.ts`, "a harness start".
+
 ## Points considered and not taken
 
 Fifty findings were checked, twenty-two from the first reviewer and twenty-eight from the second. All fifty held in substance and changed the specification. This records the one claim inside a finding that did not hold, the three places where the evidence held and the two reviewers' fixes pointed opposite ways, and the one fix taken in a different form.

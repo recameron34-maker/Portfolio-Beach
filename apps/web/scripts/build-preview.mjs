@@ -131,7 +131,9 @@ if (bookBytes > MAX_FIXTURE_BYTES) {
 const db = await createDb({ kind: 'pglite' });
 await migrate(db);
 await loadSyntheticDataset(db, dataset);
-const config = loadConfig({
+// The settings are the whole environment of the start: the config is parsed from them and the
+// start reads them again, so the two never come from different places.
+const env = {
   NODE_ENV: 'test',
   PORT: '0',
   PB_LOG_LEVEL: 'silent',
@@ -139,9 +141,11 @@ const config = loadConfig({
   PB_CONFIG_DIR: fileURLToPath(new URL('../../../config/', import.meta.url)),
   PB_DOCUMENT_ROOT: join(scratch, 'documents'),
   PB_ACCOUNTING_ROOT: join(scratch, 'accounting'),
-});
+};
+const config = loadConfig(env);
 const runtime = await buildRuntime(config, {
   db,
+  env,
   clock: new FixedClock(`${dataset.asOf}T12:00:00Z`),
 });
 // The client report specs, read at start by the one parser (readClientReports), against the

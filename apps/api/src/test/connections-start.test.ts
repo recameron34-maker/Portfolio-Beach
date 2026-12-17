@@ -22,6 +22,7 @@ import { openStandIns } from '../connections/factories.mock.js';
 import { selectConnections } from '../connections/selection.js';
 import type { SelectionInput } from '../connections/selection.js';
 import { startOverConfig } from './config-copy.js';
+import { startHarness } from './harness.js';
 
 /*
  * Composition through the registry (decision 0028, slice S5; specification section 4.6): which
@@ -318,5 +319,23 @@ describe('a start through the registry', () => {
     expect(runtime!.adapters.accounting.info.name).toBe('accounting.local_folder');
     expect(readdirSync(scratch).sort()).toEqual(['accounting', 'drops']);
     expect(runtime!.selected.documents).toBe('none');
+  });
+});
+
+describe('a harness start', () => {
+  it('reads the settings it is given as the whole environment, so the selection and its checks see one source', async () => {
+    // A selection setting that names no connection, given the way a test gives any setting: the
+    // start reads it from the same settings as the selection, and refuses it in words.
+    const refusal = await startHarness({ settings: { PB_CONNECTION_TEAMS: 'none' } }).then(
+      async (h) => {
+        await h.close();
+        return null;
+      },
+      (error: unknown) => error,
+    );
+    expect(refusal).toBeInstanceOf(StartRefusedError);
+    expect((refusal as StartRefusedError).offenders).toEqual([
+      'PB_CONNECTION_TEAMS names no connection: no connection has that key.',
+    ]);
   });
 });

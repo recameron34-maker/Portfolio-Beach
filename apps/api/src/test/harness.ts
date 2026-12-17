@@ -94,7 +94,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const db = await createTestDb();
   await loadSyntheticDataset(db, dataset);
   const scratch = mkdtempSync(join(tmpdir(), 'pb-api-'));
-  const config = loadConfig({
+  // The settings are the whole environment of the start: the config is parsed from them and the
+  // start reads them again (the settings an implementation needs, an unknown selection setting,
+  // the field key), so the two never come from different places and nothing of the process's own
+  // environment reaches the start.
+  const env: Record<string, string> = {
     NODE_ENV: 'test',
     PB_LOG_LEVEL: 'silent',
     PB_CONFIG_DIR: new URL('../../../../config/', import.meta.url).pathname,
@@ -103,7 +107,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     PB_DROP_ROOT: join(scratch, 'drops'),
     PB_MAIL_ROOT: join(scratch, 'mail'),
     ...options.settings,
-  });
+  };
+  const config = loadConfig(env);
   // The document root is written before the runtime is built, so the composition loads the
   // truths and registers the prototype models over them.
   const documents = generateDocuments(dataset);
@@ -119,6 +124,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     writeFileSync(join(config.PB_MAIL_ROOT, file.fileName), file.json);
   const runtime = await buildRuntime(config, {
     db,
+    env,
     logger: createLogger('silent'),
     clock: new FixedClock(`${dataset.asOf}T12:00:00Z`),
     mockUsers: dataset.users.map((u) => ({
@@ -128,6 +134,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       roles: u.roles,
       clientIds: u.clientIds,
     })),
+  }).catch(async (error: unknown) => {
+    // A refused start leaves nothing behind: the database is closed and the scratch removed.
+    await db.close();
+    rmSync(scratch, { recursive: true, force: true });
+    throw error;
   });
   const dropped = new Set(options.withoutDefinitions ?? []);
   runtime.definitions = Object.fromEntries(

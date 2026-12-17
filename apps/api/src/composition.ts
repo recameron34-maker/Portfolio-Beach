@@ -139,7 +139,13 @@ export interface RuntimeOverrides {
   logger?: Logger;
   mockUsers?: readonly MockUser[];
   clock?: Clock;
-  /** The environment the field key is read from (PB_FIELD_KEY_HEX); process.env when omitted. */
+  /**
+   * The environment the start reads besides the config: the field key (PB_FIELD_KEY_HEX), the
+   * settings a selected implementation needs and any unknown selection setting. It must be the
+   * environment the config was parsed from, or the selection and its checks read two different
+   * sources; a caller that builds its config from its own record passes that record here.
+   * process.env when omitted.
+   */
   env?: NodeJS.ProcessEnv;
 }
 
