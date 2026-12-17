@@ -12,6 +12,7 @@ import { chromium } from '@playwright/test';
 import {
   D,
   addDays,
+  dateWords,
   latestQuarterEndOnOrBefore,
   nextQuarterEnd,
   toDollars,
@@ -3896,35 +3897,52 @@ check(
     pdfTexts.includes(printed(shownIssue.report.summary.nav)),
   `workbook ${shownAnswer.status}, ${shownAnswer.bytes?.length} bytes; PDF ${pdfAnswer.status}, ${pdfAnswer.bytes?.length} bytes, ${issuePdf.pages.length} pages ${issuePdf.problem}; NAV ${shownTotals[3]} and ${printed(shownIssue?.report?.summary?.nav)}`,
 );
-// Both files print the issue time where the files of an issue made before printed its version.
+// Both files print the issue time where the files of an issue made before printed its version:
+// the day in words, then the time to the second in UTC, as the issue's page shows it.
+const openingIssueTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(shownIssue?.issuedAt ?? '')
+  ? `${dateWords(shownIssue.issuedAt.slice(0, 10))} ${shownIssue.issuedAt.slice(11, 19)} UTC`
+  : 'no issue time';
 const issueSummary = new Map(
   (issueBook.sheets.find((sheet) => sheet.name === 'Summary')?.rows ?? []).map((row) => [
     row[0],
     row[1],
   ]),
 );
-const issueTimeShown = /^[A-Z][a-z]{2} \d{1,2}, \d{4} \d{2}:\d{2}:\d{2} UTC$/.test(
-  issueSummary.get('Issue time') ?? '',
-);
 check(
   'weekly report: the files of the opening issue print its issue time, to the second in UTC, and no version',
-  issueTimeShown &&
-    (issueSummary.get('Issue time') ?? '').endsWith(
-      `${(shownIssue?.issuedAt ?? '').slice(11, 19)} UTC`,
-    ) &&
+  issueSummary.get('Issue time') === openingIssueTime &&
     !issueSummary.has('Version') &&
     pdfTexts.includes('Issue time') &&
-    pdfTexts.includes(issueSummary.get('Issue time')) &&
+    pdfTexts.includes(openingIssueTime) &&
     !pdfTexts.includes('Version'),
-  `workbook: ${issueSummary.get('Issue time')}; PDF runs: ${pdfTexts.slice(0, 12).join(' | ')}`,
+  `expected ${openingIssueTime}; workbook: ${issueSummary.get('Issue time')}; PDF runs: ${pdfTexts.slice(0, 12).join(' | ')}`,
 );
 await switchTo('ops.one');
 await page.goto(`${origin}/#/reporting`);
 await page.getByRole('table', { name: 'Issued reports' }).waitFor();
-const issueRow = page.getByRole('table', { name: 'Issued reports' }).getByRole('row').nth(1);
+const issueList = page.getByRole('table', { name: 'Issued reports' });
+const issueRow = issueList.getByRole('row').nth(1);
 const issueRowText = await issueRow.innerText();
+const issueListHeaders = await issueList.getByRole('columnheader').allTextContents();
+// The link opens the issue by its as-of date and its issue time, and no number names it. The
+// words after the date are hidden from sight and out of the flow, so the browser's name of the
+// link may put a space before their comma.
+const issueLinkName = new RegExp(
+  `^${dateWords(shownIssue?.asOf ?? '2000-01-01')} ?, issued ${openingIssueTime}$`,
+);
+const issueLinkNamed = await issueRow.getByRole('link', { name: issueLinkName }).count();
 await issueRow.getByRole('link').click();
 await page.getByTestId('weekly-issue-files').waitFor();
+const issueHeaderText = (await page.getByTestId('weekly-issue-header').textContent()) ?? '';
+check(
+  "weekly report: the list and the issue's page name the opening issue by its as-of date and its issue time, and by no number: no Version column, its link named by the date and the time, and the page's header showing the issue time",
+  isDeepStrictEqual(issueListHeaders, ['As of', 'Positions', 'Files', 'Issued by', 'Issued']) &&
+    issueLinkNamed === 1 &&
+    !/version/i.test(issueRowText) &&
+    issueHeaderText.includes(`Issue time ${openingIssueTime}`) &&
+    !/version/i.test(issueHeaderText),
+  `${issueListHeaders.join(' | ')}; ${issueLinkNamed} link named by the time; row: ${oneLine(issueRowText)}; header: ${oneLine(issueHeaderText)}`,
+);
 const fileRows = page.getByTestId('weekly-issue-files').getByTestId('package-file');
 const pdfRow = fileRows.filter({ hasText: shownPdf?.fileName ?? 'no PDF' });
 const bookRow = fileRows.filter({ hasText: shownFile?.fileName ?? 'no workbook' });
