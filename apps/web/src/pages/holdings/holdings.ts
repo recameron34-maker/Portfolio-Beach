@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import type { MicrosoftSignIn, MicrosoftSignInState } from '../../app/signin-microsoft.js';
 import type { HoldingsProbeOutcome } from '@pb/contracts';
 import { HOLDINGS_FIELD_WORDS, holdingsRefusal, probeAddress } from '@pb/validation';
@@ -197,6 +198,8 @@ export function useSignInState(signIn: HoldingsSignIn): MicrosoftSignInState {
 /**
  * A read held in the component's state and nowhere else: dropped, and a read under way stopped,
  * on pagehide, on signing out and when the component goes (leaving the page), and on `clear`.
+ * On pagehide the page is cleared before the handler returns (flushSync), since a browser may
+ * freeze the page into its back and forward cache as soon as it does, before React's next render.
  */
 export function useHeldRead<Outcome>(signIn: HoldingsSignIn): {
   held: Outcome | null;
@@ -221,9 +224,12 @@ export function useHeldRead<Outcome>(signIn: HoldingsSignIn): {
     [signIn, clear],
   );
   useEffect(() => {
-    window.addEventListener('pagehide', clear);
+    const onPagehide = (): void => {
+      flushSync(clear);
+    };
+    window.addEventListener('pagehide', onPagehide);
     return () => {
-      window.removeEventListener('pagehide', clear);
+      window.removeEventListener('pagehide', onPagehide);
       current.current?.abort();
     };
   }, [clear]);

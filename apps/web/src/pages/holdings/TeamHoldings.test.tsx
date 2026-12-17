@@ -157,6 +157,31 @@ describe('the Team holdings page', () => {
     expect(logged.flatMap((spy) => spy.mock.calls)).toEqual([]);
   });
 
+  it('drops the rows, the layout and the check before pagehide returns, as the browser may freeze the page then', async () => {
+    renderWithQuery(<TeamHoldingsPage environment={workbookPage()} />);
+    await signIn();
+    await readFor('2025-12-31');
+    await userEvent.click(screen.getByRole('button', { name: 'Check the connection' }));
+    await screen.findByTestId('team-holdings-probe-reference');
+    await userEvent.click(screen.getByRole('button', { name: "Read the workbook's layout" }));
+    await screen.findByTestId('team-holdings-template-text');
+
+    // As a browser runs it: the event is not wrapped in act(), and what the page shows when the
+    // handler returns is what a page frozen into the back and forward cache would keep.
+    const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const wasActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      window.dispatchEvent(new Event('pagehide'));
+      expect(screen.queryByTestId('team-holdings-rows')).toBeNull();
+      expect(screen.queryByTestId('team-holdings-template-text')).toBeNull();
+      expect(screen.getByTestId('team-holdings-probe')).toBeEmptyDOMElement();
+      expect(document.body.textContent).not.toContain('Meridian');
+    } finally {
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = wasActEnvironment;
+    }
+  });
+
   it("says under the portal page's title that its source and its sign-in are made up", async () => {
     renderWithQuery(<TeamHoldingsPortalPage />);
     expect(await screen.findByTestId('team-holdings-made-up')).toHaveTextContent(MADE_UP_SOURCE);
