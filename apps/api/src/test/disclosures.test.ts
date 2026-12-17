@@ -1,3 +1,4 @@
+import { disclosureUnapprovableFrom } from '@pb/workflows';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { HighlightStyle } from '@pb/ai';
@@ -250,6 +251,21 @@ describe('the disclosure library', () => {
       type: `${PROBLEM}workflow-precondition`,
       detail: DISCLOSURE_REFUSALS.bannedPhrase(phrase),
     });
+    expect((await versionsOf('ir.one', 'no_mark')).map((v) => v.version)).toEqual([1]);
+  });
+
+  it('refuses a Draft no approval could ever put in effect, naming the day it must start after (review finding 12)', async () => {
+    const v1 = await reference('no_mark');
+    const refused = await write('ir.one', {
+      code: 'no_mark',
+      text: 'Not calculable: no locked mark at the quarter end.',
+      effectiveFrom: '1999-12-31',
+    }).expect(422);
+    expect(problem(refused.body)).toMatchObject({
+      type: `${PROBLEM}workflow-precondition`,
+      detail: disclosureUnapprovableFrom('1999-12-31', [v1]),
+    });
+    expect(problem(refused.body).detail).toContain('could never be approved');
     expect((await versionsOf('ir.one', 'no_mark')).map((v) => v.version)).toEqual([1]);
   });
 

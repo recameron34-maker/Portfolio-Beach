@@ -18,6 +18,7 @@ import {
   overrideDialogSubject,
   overrideResultWords,
   overrideRows,
+  overridesWaiting,
   OVERRIDES_BEFORE_BOXES,
   OVERRIDES_FIRST,
   OVERRIDES_IN_FORCE,
@@ -192,7 +193,7 @@ export function OverridesCard({
       <>
         <p className="pb-meta pb-pkg-note">{OVERRIDES_NOTE}</p>
         <p className="pb-meta pb-pkg-note" data-testid="package-overrides-next">
-          {rows.some((row) => row.next) ? `${OVERRIDES_NEXT} ${OVERRIDES_WAITING}` : OVERRIDES_NEXT}
+          {overridesWaiting(detail) ? `${OVERRIDES_NEXT} ${OVERRIDES_WAITING}` : OVERRIDES_NEXT}
         </p>
         <BoxesTable
           label="Realization boxes"

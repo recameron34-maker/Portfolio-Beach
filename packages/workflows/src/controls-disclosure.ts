@@ -103,6 +103,31 @@ export function disclosureClashRefusal(
   return `${lead} from ${dateWords(clash.effectiveFrom)}, on or after the first day of this version (${dateWords(draftFrom)}), and ${rule}. No last day of version ${clash.version} makes room for this version, so it cannot be approved. Investor relations can write a new version that starts after ${dateWords(clash.effectiveFrom)}.`;
 }
 
+/**
+ * Why a version first in effect on a day could never be approved, or null when it could: an
+ * approval has no end and a Retired version's last day never changes, so a new version starts
+ * after the first day of the Approved version (which is then retired before it) and after the
+ * last day of every Retired one. A write is refused with this sentence (review finding 12), so
+ * no Draft is kept that no approver can ever approve.
+ */
+export function disclosureUnapprovableFrom(
+  effectiveFrom: string,
+  versions: readonly DisclosureVersionDates[],
+): string | null {
+  const blocking = versions
+    .filter(counts)
+    .map((v) => ({ v, day: v.effectiveTo ?? v.effectiveFrom }))
+    .filter(({ day }) => effectiveFrom <= day)
+    .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))[0];
+  if (blocking === undefined) return null;
+  const { v, day } = blocking;
+  const lead =
+    v.effectiveTo === null
+      ? `Version ${v.version} of this code is in effect from ${dateWords(day)}. No last day of it makes room for a version that starts on or before that day, so such a version could never be approved.`
+      : `Version ${v.version} of this code is in effect to ${dateWords(day)}. The last day of a retired version never changes, so a version that starts on or before it could never be approved.`;
+  return `${lead} Write a version that starts after ${dateWords(day)}.`;
+}
+
 /** The version of a code in effect on a day: Approved or Retired, with the day within its dates. */
 export function disclosureInEffect<V extends DisclosureVersionDates>(
   versions: readonly V[],

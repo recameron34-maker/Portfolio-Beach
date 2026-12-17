@@ -23,16 +23,37 @@ const shipped = (): ReportTemplateFile =>
     readFileSync(new URL('../../../config/report_templates.json', import.meta.url), 'utf8'),
   ) as ReportTemplateFile;
 
-/** A small template that passes, to change one thing in. */
-const template = (blocks: TemplateBlock[], over: Partial<ReportTemplate> = {}): ReportTemplate => ({
-  code: 'sample_workbook',
-  version: 1,
-  format: 'xlsx',
-  title: 'Sample report',
-  bases: ['gross'],
-  sheets: [{ name: 'Cover', columnWidths: [20, 40, 20], blocks }],
-  ...over,
-});
+/** The sheet that prints a package's lock, which every file of a package prints once. */
+const LOCK_SHEET: ReportTemplate['sheets'][number] = {
+  name: 'Lock',
+  columnWidths: [20, 40],
+  blocks: [
+    { kind: 'field', label: 'Content hash', token: 'lock.contentHash' },
+    { kind: 'field', label: 'Approved on', token: 'lock.approvedOn' },
+  ],
+};
+
+/** A small template that passes, to change one thing in; a package's also prints its lock. */
+const template = (blocks: TemplateBlock[], over: Partial<ReportTemplate> = {}): ReportTemplate => {
+  const sheets = over.sheets ?? [{ name: 'Cover', columnWidths: [20, 40, 20], blocks }];
+  const ofPackage = (over.content ?? 'package') === 'package';
+  const printed = new Set(
+    sheets.flatMap((sheet) => sheet.blocks.map((b) => (b.kind === 'field' ? b.token : ''))),
+  );
+  const lock = {
+    ...LOCK_SHEET,
+    blocks: LOCK_SHEET.blocks.filter((b) => !printed.has(b.kind === 'field' ? b.token : '')),
+  };
+  return {
+    code: 'sample_workbook',
+    version: 1,
+    format: 'xlsx',
+    title: 'Sample report',
+    bases: ['gross'],
+    ...over,
+    sheets: ofPackage ? [...sheets, lock] : sheets,
+  };
+};
 const file = (...templates: ReportTemplate[]): ReportTemplateFile => ({
   labelMaxLength: 24,
   templates,
@@ -631,5 +652,50 @@ describe('the template versions on record', () => {
       ]),
     );
     expect(found).toEqual(ON_RECORD);
+  });
+});
+
+describe('lintTemplates, the lock and the font (review findings 9 and 22)', () => {
+  const LOCKLESS = { ...LOCK_SHEET, blocks: [] };
+  const COVER = { name: 'Cover', columnWidths: [20, 40, 20], blocks: [FIELD] };
+
+  it('refuses a file of a package that does not print its lock exactly once', () => {
+    const bare = { ...template([FIELD]), sheets: [COVER, LOCKLESS] };
+    expect(lintTemplates(file(bare))).toEqual([
+      'sample_workbook v1: a file of a package prints lock.contentHash once, not 0 times',
+      'sample_workbook v1: a file of a package prints lock.approvedOn once, not 0 times',
+    ]);
+    const twice = {
+      ...template([FIELD]),
+      sheets: [COVER, LOCK_SHEET, { ...LOCK_SHEET, name: 'Lock two' }],
+    };
+    expect(lintTemplates(file(twice))).toEqual([
+      'sample_workbook v1: a file of a package prints lock.contentHash once, not 2 times',
+      'sample_workbook v1: a file of a package prints lock.approvedOn once, not 2 times',
+    ]);
+  });
+
+  it('holds every package template version in config to its lock', () => {
+    const packages = shipped().templates.filter((t) => (t.content ?? 'package') === 'package');
+    expect(packages.length).toBeGreaterThan(0);
+    for (const t of packages)
+      expect(lintTemplates({ ...shipped(), templates: [t] }), `${t.code} v${t.version}`).toEqual(
+        [],
+      );
+  });
+
+  it('refuses a document in a font the figure measure does not cover', () => {
+    const PAGE = {
+      width: 12240,
+      height: 15840,
+      margins: { top: 1440, right: 1200, bottom: 1440, left: 1200 },
+    };
+    const doc = { format: 'docx', per: 'vehicle', page: PAGE } as const;
+    for (const font of ['Calibri', 'Arial', 'Helvetica'])
+      expect(lint([{ kind: 'title' }, FIELD], { ...doc, font })).toEqual([]);
+    for (const font of ['Verdana', 'Courier New', 'Georgia'])
+      expect(lint([{ kind: 'title' }, FIELD], { ...doc, font })).toEqual([
+        "sample_workbook v1: a document's font is one the figure measure covers (Calibri, Arial, Helvetica)",
+      ]);
   });
 });

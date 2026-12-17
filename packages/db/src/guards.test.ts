@@ -1651,7 +1651,9 @@ describe('database guards', () => {
           ),
         ).rejects.toThrow(/not an application role/);
       }
-      // The same string typed as a role would otherwise have been the system actor.
+      // The same string typed as a role would otherwise have been the system actor, who counts
+      // four rows. A viewer counts two: the open position and the one whose sponsor is walled,
+      // whose own row asks only its own wall (migration 0044 walls what is read with a sponsor).
       const n = await withUserContext(
         handle.db,
         { userId: ids.users.viewer, roles: ['viewer'] },
@@ -1662,7 +1664,7 @@ describe('database guards', () => {
           return r.rows[0]?.n;
         },
       );
-      expect(n).toBe(1);
+      expect(n).toBe(2);
     });
   });
 
@@ -1691,7 +1693,7 @@ describe('database guards', () => {
           user_id: ids.users.viewer,
           roles: 'viewer',
           client_ids: ids.clientA,
-          investments: 1,
+          investments: 2,
         });
         const inside = await asSystemActor(tx, (stx) => identity(stx));
         expect(inside).toMatchObject({
@@ -1699,14 +1701,14 @@ describe('database guards', () => {
           roles: 'service',
           client_ids: '',
           role: 'pb_app',
-          investments: 3,
+          investments: 4,
         });
         expect(await identity(tx)).toMatchObject({
           user_id: ids.users.viewer,
           roles: 'viewer',
           client_ids: ids.clientA,
           role: 'pb_app',
-          investments: 1,
+          investments: 2,
         });
       });
     });
@@ -1716,7 +1718,7 @@ describe('database guards', () => {
         await expect(asSystemActor(tx, () => Promise.reject(new Error('boom')))).rejects.toThrow(
           'boom',
         );
-        expect(await identity(tx)).toMatchObject({ user_id: ids.users.viewer, investments: 1 });
+        expect(await identity(tx)).toMatchObject({ user_id: ids.users.viewer, investments: 2 });
         // A failed statement aborts the savepoint only, never the caller's transaction.
         await expectDbRejection(
           asSystemActor(tx, async (stx) => {
@@ -1724,7 +1726,7 @@ describe('database guards', () => {
           }),
           /division by zero/,
         );
-        expect(await identity(tx)).toMatchObject({ user_id: ids.users.viewer, investments: 1 });
+        expect(await identity(tx)).toMatchObject({ user_id: ids.users.viewer, investments: 2 });
       });
     });
 

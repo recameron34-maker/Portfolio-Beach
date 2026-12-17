@@ -9,6 +9,7 @@ import {
   disclosureLibrary,
   reportPackageDetail,
   reportPackageList,
+  approvedStatistic,
   statisticRegister,
   weeklyIssueDetail,
 } from '@pb/contracts';
@@ -286,15 +287,30 @@ test('the packages journey: a failing package is started, overridden with a reas
     });
 
   /* ---- The register (decision 0031, S29): investor relations propose the co-investments
-     completed as of the quarter end, and an approver who did not propose it approves it ---- */
+     completed as of the latest quarter end that has ended (the package's own quarter end is
+     the clock's day, which has not), and an approver who did not propose it approves it ---- */
   const statistic =
-    await test.step('investor relations propose the statistic as of the quarter end, and an approver approves it', async () => {
+    await test.step('investor relations propose the statistic as of the quarter end before, and an approver approves it', async () => {
       const registerOf = async (who: string) =>
         (await apiCall(page, 'GET', '/api/v1/approved-statistics', who, statisticRegister))
           .statistics;
-      // The seeded statistic is as of the quarter before; none is as of this quarter end yet.
+      // None is as of this quarter end, a day that has not ended. The seeded statistic is as of
+      // the quarter before: an approver withdraws it, so this journey proposes it again.
       expect((await registerOf(PREPARER)).filter((s) => s.asOf === quarter)).toEqual([]);
-      const title = `Co-investments completed as of ${shownDate(quarter)}`;
+      const seeded = (await registerOf(APPROVER)).find(
+        (s) => s.state === 'Approved' && s.asOf < quarter,
+      );
+      if (seeded === undefined) throw new Error('no seeded statistic before the quarter end');
+      const before = seeded.asOf;
+      await apiCall(
+        page,
+        'POST',
+        `/api/v1/approved-statistics/${seeded.id}/commands`,
+        APPROVER,
+        approvedStatistic,
+        { command: 'withdraw', reason: 'Proposed again by the journey.' },
+      );
+      const title = `Co-investments completed as of ${shownDate(before)}`;
       await page.goto('/reporting/disclosures');
       const section = page.getByTestId('statistics');
       const said = page.getByTestId('disclosure-action-status');
@@ -303,12 +319,13 @@ test('the packages journey: a failing package is started, overridden with a reas
       await expect(form.getByRole('combobox', { name: 'Statistic' })).toHaveText(
         'Co-investments completed',
       );
-      // The quarter end of the package to come is chosen already; no field takes a value.
-      await expect(form.getByRole('combobox', { name: 'As of' })).toHaveText(shownDate(quarter));
+      // The latest quarter end that has ended is chosen already; no field takes a value.
+      await expect(form.getByRole('combobox', { name: 'As of' })).toHaveText(shownDate(before));
       await form.getByRole('button', { name: 'Propose' }).click();
       await expect(said).toContainText(`${title} was proposed with the value `);
-      const proposed = (await registerOf(PREPARER)).find((s) => s.asOf === quarter);
-      if (proposed === undefined) throw new Error('no statistic is proposed as of the quarter end');
+      const proposed = (await registerOf(PREPARER)).find((s) => s.asOf === before);
+      if (proposed === undefined)
+        throw new Error('no statistic is proposed as of the quarter end before');
       await expect(said).toHaveText(
         `${title} was proposed with the value ${proposed.value}. An approver who did not propose it approves it.`,
       );
@@ -914,7 +931,7 @@ test('the packages journey: a failing package is started, overridden with a reas
     await expect(slides).toHaveCount(0);
   });
 
-  await test.step('the vehicle document generated after cites the statistic approved for the quarter end', async () => {
+  await test.step('the vehicle document generated after cites the statistic approved for the quarter end before', async () => {
     // The content records the statistic as it was cited, and each vehicle document prints it.
     expect(approved.content?.statistics).toEqual([
       {
@@ -922,7 +939,7 @@ test('the packages journey: a failing package is started, overridden with a reas
         name: 'co_investments_completed',
         value: statistic.value,
         unit: 'count',
-        asOf: quarter,
+        asOf: statistic.asOf,
         expiresAt: statistic.expiresAt,
       },
     ]);
@@ -941,7 +958,7 @@ test('the packages journey: a failing package is started, overridden with a reas
     );
     expect(rows).toContainEqual([
       'Firm co-investments completed',
-      `${statistic.value} as of ${shownDate(quarter)}`,
+      `${statistic.value} as of ${shownDate(statistic.asOf)}`,
     ]);
   });
 

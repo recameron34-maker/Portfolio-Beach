@@ -71,7 +71,7 @@ describe('migrations', () => {
     // pb.can_see_walled (security definer) reads the wall tables as their owner, the migration
     // role, which would read no row of them if forced: enabled keeps pb_app bound (migration
     // 0009). pb.client_position_counts reads the positions and the client commitments the same
-    // way (migration 0035).
+    // way (migrations 0035 and 0044).
     expect(tables.filter((t) => !t.forced).map((t) => t.name)).toEqual([
       'core.investment',
       'core.lp_commitment',

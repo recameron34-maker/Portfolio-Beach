@@ -11,6 +11,7 @@ import {
   disclosureCommandRecord,
   disclosureMachine,
   disclosureFieldsToKeep,
+  disclosureUnapprovableFrom,
   nextDisclosureVersion,
 } from '@pb/workflows';
 import type { Recordings } from '../fixtures.js';
@@ -128,6 +129,8 @@ export const writeDisclosureRoute = defineSimRoute({
     const fields = disclosureFieldsToKeep(latest.text, body.text);
     if (fields !== null)
       return precondition(DISCLOSURE_REFUSALS.placeholders(body.code, fields), instance);
+    const never = disclosureUnapprovableFrom(body.effectiveFrom, versions);
+    if (never !== null) return precondition(never, instance);
     const written: DisclosureVersion = {
       id: ctx.env.newId(),
       code: body.code,
@@ -173,8 +176,9 @@ export const disclosureCommandRoute = defineSimRoute({
     const body = req.body;
     const library = ensureDisclosures(ctx.state, ctx.recordings);
     const target = library.get(req.params.id ?? '');
-    if (target === undefined || (target.state === 'Draft' && !readsDrafts(req.actor)))
-      return notFound(instance);
+    // Only an approver reaches here (the route's roles, 403 otherwise), and an approver reads
+    // every version, so 404 is for an id that names none.
+    if (target === undefined) return notFound(instance);
     const stale = staleIfMatch(req.headers, target.rowVersion, instance);
     if (stale !== null) return stale;
     const versions = [...library.values()].filter((v) => v.code === target.code);
