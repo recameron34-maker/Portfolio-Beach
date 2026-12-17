@@ -101,6 +101,14 @@ describe('the HTML builder', () => {
 
 describe('the tokens', () => {
   const sets = tokenSets();
+  const brand = (
+    JSON.parse(readFileSync(join(site, '..', '..', 'config', 'brand.json'), 'utf8')) as {
+      colors: {
+        brand: { primary: string; accent: string; sand: string; brass: string };
+        ui: { bg: string; card: string; text: string; muted: string; border: string };
+      };
+    }
+  ).colors;
 
   it('defines light on :root and dark twice: for the system setting unless switched to light, and when switched to dark', () => {
     const css = tokensCss();
@@ -118,22 +126,73 @@ describe('the tokens', () => {
   });
 
   it('keeps the brand colours of config/brand.json as they are in the light theme', () => {
-    const brand = JSON.parse(
-      readFileSync(join(site, '..', '..', 'config', 'brand.json'), 'utf8'),
-    ) as { colors: { brand: { primary: string; accent: string; sand: string } } };
-    expect(sets.light.primary).toBe(brand.colors.brand.primary);
-    expect(sets.light.accent).toBe(brand.colors.brand.accent);
-    expect(sets.light.sand).toBe(brand.colors.brand.sand);
+    expect(sets.light.primary).toBe(brand.brand.primary);
+    expect(sets.light.accent).toBe(brand.brand.accent);
+    expect(sets.light.sand).toBe(brand.brand.sand);
+    // Decision 0036: the page, the text, the secondary text and the rule are config's own, with
+    // no mixing; the panel band is the sand itself, and what stands apart wears the card.
+    expect(sets.light.bg).toBe(brand.ui.bg);
+    expect(sets.light.text).toBe(brand.ui.text);
+    expect(sets.light.muted).toBe(brand.ui.muted);
+    expect(sets.light.border).toBe(brand.ui.border);
+    expect(sets.light.surface).toBe(brand.brand.sand);
+    expect(sets.light.card).toBe(brand.ui.card);
+    expect(sets.light.shot).toBe(brand.ui.card);
+    expect(sets.light.deep).toBe(brand.brand.primary);
   });
 
-  it('reaches 4.5 to 1 for body text, secondary text and headings on every surface, light and dark', () => {
+  it('reaches 4.5 to 1 for body text, secondary text, headings, links and the brass labels on every surface, light and dark', () => {
     for (const set of [sets.light, sets.dark])
       for (const surface of [set.bg, set.surface, set.card]) {
         expect(contrast(set.text, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(set.muted, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(set.primary, surface)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(set.accentInk, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(set.brassInk, surface)).toBeGreaterThanOrEqual(4.5);
       }
+  });
+
+  it('keeps the focus ring at 3 to 1 on every ground it is drawn on, light and dark', () => {
+    for (const set of [sets.light, sets.dark]) {
+      // The accent, on the page, the panel band and the card.
+      for (const ground of [set.bg, set.surface, set.card])
+        expect(contrast(set.accent, ground)).toBeGreaterThanOrEqual(3);
+      // On the navy band the ring and a notice's dot are the accent lightened.
+      for (const ground of [set.deep, set.deepEnd, set.deepCard])
+        expect(contrast(set.deepFocus, ground)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('wears brass deepened or lightened, never as config holds it', () => {
+    for (const set of [sets.light, sets.dark]) {
+      // Raw brass is under 3 to 1 on the limestone page: no token carries it.
+      const values = Object.values(set).map((value) => value.toLowerCase());
+      expect(values).not.toContain(brand.brand.brass.toLowerCase());
+      // The line under the section in view is drawn in the header, on the page colour.
+      expect(contrast(set.brassLine, set.bg)).toBeGreaterThanOrEqual(3);
+      // The small label on the navy band is text.
+      for (const ground of [set.deep, set.deepEnd])
+        expect(contrast(set.deepAccent, ground)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(brand.brand.brass, brand.ui.bg)).toBeLessThan(3);
+  });
+
+  it('is the lake at night in the dark theme: navy grounds lifting off a deep page, under limestone text', () => {
+    const { dark } = sets;
+    expect(dark.surface).toBe(brand.brand.primary);
+    expect(dark.text).toBe(brand.ui.bg);
+    expect(dark.onDeep).toBe(brand.ui.bg);
+    // Each ground is lighter than the one under it: the page, the panel band, the card, the
+    // band of the controls, and that band's own card.
+    const lift = [dark.bg, dark.surface, dark.card, dark.deep, dark.deepCard].map((ground) =>
+      contrast(ground, '#000000'),
+    );
+    for (let i = 1; i < lift.length; i += 1)
+      expect(lift[i] ?? 0, `ground ${i}`).toBeGreaterThan(lift[i - 1] ?? 0);
+    // The page is navy, not the near black the old formulas gave (1.06 to 1 against black).
+    expect(lift[0] ?? 0).toBeGreaterThan(1.2);
+    // The frame around a screenshot is the card in both themes.
+    expect(dark.shot).toBe(dark.card);
   });
 
   it('computes a contrast ratio the way WCAG defines it', () => {
@@ -486,7 +545,7 @@ describe('the calmer page (issue 33)', () => {
   const named = (items: readonly { name: string; text: string }[]): string[][] =>
     items.map((item) => [escapeHtml(item.name), escapeHtml(item.text)]);
 
-  it('sets the opening in one centred column, the picture under the words on a flat band of panel grey', () => {
+  it('sets the opening in one centred column, the picture under the words on a flat band of the sand', () => {
     const opening = page.slice(page.indexOf('<section class="hero"'), page.indexOf('</section>'));
     // The order a reader meets: the notice, the name, what it is, the actions, the note, the shot.
     const order = [
@@ -511,7 +570,7 @@ describe('the calmer page (issue 33)', () => {
     expect(opens.length).toBeGreaterThan(8);
     for (const rule of opens)
       expect(rule.body, rule.selectors.join()).not.toMatch(/grid-template-columns|float\s*:/);
-    // The band: panel grey under a hairline, starting below the top of the picture. Flat.
+    // The band: the sand under a hairline, starting below the top of the picture. Flat.
     const band = declarations('.hero-band::before');
     expect(band).toMatch(/background:\s*var\(--pb-surface\)/);
     expect(band).toMatch(/border-top:\s*1px solid var\(--pb-border\)/);
@@ -816,17 +875,24 @@ describe('the head of the landing page (src/render/head.ts)', () => {
     'assets/IBMPlexSans-Medium-Latin1-B2CuUu4P.woff2',
     'assets/IBMPlexSans-SemiBold-Latin1-C_hZ-yK.woff2',
     'assets/IBMPlexMono-Regular-Latin1-BsnL3gsb.woff2',
+    'assets/CormorantGaramond-SemiBold-Latin-Co1r35X9.woff2',
+    'assets/CormorantGaramond-SemiBold-LatinExt-DaBc-lu7.woff2',
   ];
 
-  it('preloads the regular and the semibold face the opening is set in, and no other', () => {
+  it('preloads the two faces the opening is set in, its text and its title, and no other', () => {
+    // The regular of the sans and the Latin file of the display face (decision 0036): the
+    // semibold of the sans, which only the buttons wear now, loads on its own, as does the
+    // display face's extended file, which the page's words do not reach.
     expect(openingFonts(built)).toEqual([
       'assets/IBMPlexSans-Regular-Latin1-BUjEsRx4.woff2',
-      'assets/IBMPlexSans-SemiBold-Latin1-C_hZ-yK.woff2',
+      'assets/CormorantGaramond-SemiBold-Latin-Co1r35X9.woff2',
     ]);
     const preloads = siteHead(openingFonts(built)).match(/<link rel="preload"[^>]*>/g) ?? [];
     expect(preloads).toHaveLength(2);
     for (const link of preloads) {
-      expect(link).toMatch(/ href="\.\/assets\/IBMPlexSans-[A-Za-z]+-Latin1-[\w-]+\.woff2"/);
+      expect(link).toMatch(
+        / href="\.\/assets\/(IBMPlexSans-Regular-Latin1|CormorantGaramond-SemiBold-Latin)-[\w-]+\.woff2"/,
+      );
       expect(link).toContain(' as="font" type="font/woff2"');
       // A font is fetched without credentials: a preload without crossorigin is not used, and the
       // face downloads twice.
@@ -835,9 +901,13 @@ describe('the head of the landing page (src/render/head.ts)', () => {
   });
 
   it('fails a build whose stylesheet no longer sets a face it preloads', () => {
-    expect(() => openingFonts(built.filter((file) => !file.includes('SemiBold')))).toThrow(
-      /IBMPlexSans-SemiBold-Latin1/,
+    expect(() => openingFonts(built.filter((file) => !file.includes('Cormorant')))).toThrow(
+      /CormorantGaramond-SemiBold-Latin/,
     );
+    // The extended file alone does not stand in for the Latin one.
+    expect(() =>
+      openingFonts(built.filter((file) => !file.includes('CormorantGaramond-SemiBold-Latin-'))),
+    ).toThrow(/CormorantGaramond-SemiBold-Latin/);
   });
 
   it('keeps the tab icon and colours the browser bar with the page background of each theme', () => {
@@ -905,6 +975,94 @@ describe('the head of the landing page (src/render/head.ts)', () => {
   });
 });
 
+describe("the brand's colours (decision 0036)", () => {
+  /** Every rule of the stylesheet, in a media block or out of one: its selectors and its body. */
+  const rules = [...SITE_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((rule) => ({
+    selectors: (rule[1] ?? '').split(',').map((part) => part.trim()),
+    body: rule[2] ?? '',
+  }));
+  const declarations = (selector: string): string =>
+    rules
+      .filter((rule) => rule.selectors.includes(selector))
+      .map((rule) => rule.body)
+      .join('\n');
+  /** The selectors of every rule whose declarations match, in order. */
+  const selectorsWith = (pattern: RegExp): string[] =>
+    rules.filter((rule) => pattern.test(rule.body)).flatMap((rule) => rule.selectors);
+
+  it('colours a link with the accent ink, since the text is now the navy the primary is', () => {
+    const link = declarations('a');
+    expect(link).toMatch(/(^|\s)color:\s*var\(--pb-accent-ink\)/);
+    expect(link).toMatch(/text-decoration-color:\s*rgba\(var\(--pb-accent-ink-rgb\), 0\.4\)/);
+    expect(declarations('a:hover')).toMatch(/text-decoration-color:\s*var\(--pb-accent-ink\)/);
+    // What reads as a link without being an anchor in the text: the list of steps under a
+    // video, and a link of the tour under the pointer.
+    expect(declarations('.steps summary')).toMatch(/color:\s*var\(--pb-accent-ink\)/);
+    expect(declarations('.tour-nav a:hover')).toMatch(/(^|\s)color:\s*var\(--pb-accent-ink\)/);
+    // The primary is left to buttons: it colours no rule of a plain link.
+    expect(`${link}${declarations('a:hover')}`).not.toContain('--pb-primary');
+  });
+
+  it('wears brass on the small labels over a title and under the section in view, and nowhere else', () => {
+    expect(selectorsWith(/--pb-brass-ink\b/).sort()).toEqual([
+      '.eyebrow',
+      '.feature-kicker',
+      '.feature-number',
+    ]);
+    for (const label of ['.eyebrow', '.feature-kicker', '.feature-number'])
+      expect(declarations(label), label).toMatch(/color:\s*var\(--pb-brass-ink\)/);
+    // On the navy band the label is the light brass.
+    expect(selectorsWith(/--pb-deep-accent\b/)).toEqual(['.band-deep .eyebrow']);
+    expect(declarations('.band-deep .eyebrow')).toMatch(/color:\s*var\(--pb-deep-accent\)/);
+    // The line under the section in view, as the tool draws one under its current tab.
+    expect(selectorsWith(/--pb-brass-line\b/)).toEqual([".site-nav a[aria-current='true']::after"]);
+    const line = declarations(".site-nav a[aria-current='true']::after");
+    expect(line).toMatch(/height:\s*2px/);
+    expect(line).toMatch(/background:\s*var\(--pb-brass-line\)/);
+    // Raw brass has no property of its own to read.
+    expect(tokensCss()).not.toMatch(/--pb-brass:/);
+  });
+
+  it('keeps the accent for focus and for marks, and sets no word in it', () => {
+    expect(declarations(':focus-visible')).toMatch(/outline:\s*2px solid var\(--pb-accent\)/);
+    expect(declarations('.notice::before')).toMatch(/background:\s*var\(--pb-accent\)/);
+    // On the navy band both are the accent lightened, not the band's brass.
+    expect(declarations('.band-deep :focus-visible')).toMatch(
+      /outline-color:\s*var\(--pb-deep-focus\)/,
+    );
+    expect(declarations('.band-deep .notice::before')).toMatch(
+      /background:\s*var\(--pb-deep-focus\)/,
+    );
+    // The one rule that sets the accent as a colour draws the stroke of a tick, not a word.
+    expect(selectorsWith(/(^|[;\s])color:\s*var\(--pb-(accent|deep-focus)\)/)).toEqual([
+      '.ticks .icon',
+    ]);
+  });
+
+  it("draws a focused video's ring on its frame, which clips the video's own", () => {
+    // The frame cuts its video to the rounded corners, and with it the ring the video draws for
+    // itself. The frame stands on the page, where the accent is 3 to 1 in both themes.
+    expect(declarations('.video-frame')).toMatch(/overflow:\s*hidden/);
+    const ring = declarations('.video-frame:has(video:focus-visible)');
+    expect(ring).toMatch(/outline:\s*2px solid var\(--pb-accent\)/);
+    expect(ring).toMatch(/outline-offset:\s*2px/);
+  });
+
+  it('sets the panel band, the footer and a notice on the sand, and what stands apart on the card', () => {
+    expect(declarations('.band-surface')).toMatch(/--band-bg:\s*var\(--pb-surface\)/);
+    expect(declarations('.site-footer')).toMatch(/--band-bg:\s*var\(--pb-surface\)/);
+    expect(declarations('.notice')).toMatch(/background:\s*var\(--pb-surface\)/);
+    // The tour's links and the demo's card, and the frame of each screenshot and each cover.
+    for (const card of ['.tour-nav a', '.demo-card'])
+      expect(declarations(card), card).toMatch(/background:\s*var\(--pb-card\)/);
+    for (const frame of ['.shot', '.brochure-cover', '.lightbox'])
+      expect(declarations(frame), frame).toMatch(/background:\s*var\(--pb-shot\)/);
+    // The page itself and the header stay the page colour.
+    for (const page of ['body', '.site-header', '.band-plain'])
+      expect(declarations(page), page).toMatch(/(background|--band-bg):\s*var\(--pb-bg\)/);
+  });
+});
+
 describe('the look (decision 0026)', () => {
   const page = renderPage(media());
   const lost = renderNotFound(':root{--pb-bg:#ffffff}', '/');
@@ -930,6 +1088,39 @@ describe('the look (decision 0026)', () => {
     }
   });
 
+  it('sets the display face on the titles and the name only, in one weight with lining figures', () => {
+    // Decision 0036: the face is for where the brand speaks, the name and the titles. A label, a
+    // paragraph, a figure, a table, a button and a card's own heading stay in the sans.
+    const display: Record<string, string> = {};
+    for (const [, selector, body] of SITE_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!(body ?? '').includes('--pb-font-display')) continue;
+      display[(selector ?? '').trim().replace(/\s+/g, ' ')] = body ?? '';
+    }
+    expect(Object.keys(display).sort()).toEqual(
+      ['.brochure h3', '.feature h3', '.subhead', '.video h3', '.wordmark', 'h1, h2'].sort(),
+    );
+    for (const [selector, body] of Object.entries(display)) {
+      expect(body, selector).toMatch(/font-family:\s*var\(--pb-font-display\);/);
+      // One weight; the face's own figures are old-style, where a 1 reads as a capital I.
+      expect(body, selector).toMatch(/font-weight:\s*600;/);
+      expect(body, selector).toMatch(/font-variant-numeric:\s*lining-nums;/);
+      // The titles draw their letters a little closer; the name not at all.
+      expect(body, selector).toMatch(
+        selector === '.wordmark' ? /letter-spacing:\s*0;/ : /letter-spacing:\s*-0\.005em;/,
+      );
+    }
+    // No other rule changes the weight of a title, so the one bundled weight is the only one asked.
+    expect(SITE_CSS).not.toMatch(/font-style\s*:\s*italic/);
+    // The page's text and everything that does not say otherwise is the sans.
+    expect(/\nbody\s*\{([^}]*)\}/.exec(SITE_CSS)?.[1] ?? '').toMatch(
+      /font-family:\s*var\(--pb-font-ui\);/,
+    );
+    // A stylesheet names no font: the faces are declared once, in the web app's fonts.css.
+    expect(SITE_CSS.replace(/@import[^;]+;/g, '')).not.toMatch(
+      /Cormorant|Georgia|IBM Plex|(?<![\w-])serif\b/,
+    );
+  });
+
   it('keeps no beach in its small marks: no shell for an icon, no accent dash for a list point', () => {
     // The scene and the waves went; the shell that marked the synthetic data went with them.
     // A role and a control now name no icon at all: each is a name and its text (issue 33).
@@ -944,19 +1135,41 @@ describe('the look (decision 0026)', () => {
     expect(marker).not.toContain('--pb-accent');
   });
 
-  it('sets the 404 page in the product face, carried in the page itself', () => {
-    // The page is served at any address, so it can ask for no file: the two weights it uses
-    // travel inside it, and it still names no other file.
+  it('sets the 404 page in the product faces, carried in the page itself', () => {
+    // The page is served at any address, so it can ask for no file: the three faces it uses
+    // travel inside it (the sans for its text and its button, the display face for the name and
+    // the heading), and it still names no other file.
     const faces = [...lost.matchAll(/@font-face\{([^}]*)\}/g)].map((m) => m[1] ?? '');
-    expect(faces).toHaveLength(2);
-    expect(faces.map((face) => /font-weight:(\d+)/.exec(face)?.[1])).toEqual(['400', '600']);
-    const family = tokenSets().fonts.ui.split(',')[0]?.trim().replace(/"/g, '') ?? '';
-    for (const face of faces) {
-      expect(face).toContain(`font-family:'${family}'`);
+    const first = (stack: string): string => stack.split(',')[0]?.trim().replace(/"/g, '') ?? '';
+    const ui = first(tokenSets().fonts.ui);
+    const display = first(tokenSets().fonts.display);
+    expect(display).not.toBe(ui);
+    expect(
+      faces.map((face) => [
+        /font-family:'([^']+)'/.exec(face)?.[1],
+        /font-weight:(\d+)/.exec(face)?.[1],
+      ]),
+    ).toEqual([
+      [ui, '400'],
+      [ui, '600'],
+      [display, '600'],
+    ]);
+    for (const face of faces)
       expect(face).toMatch(
         /src:url\(data:font\/woff2;base64,[A-Za-z0-9+/=]{20000,}\) format\('woff2'\)/,
       );
+    // The name and the heading read the display stack, with lining figures; the body the sans.
+    const rule = (selector: string): string =>
+      new RegExp(`\\n${selector}\\{([^}]*)\\}`).exec(lost)?.[1] ?? '';
+    for (const selector of ['p\\.wordmark', 'h1']) {
+      expect(rule(selector), selector).toContain('font-family:var(--pb-font-display)');
+      expect(rule(selector), selector).toContain('font-weight:600');
+      expect(rule(selector), selector).toContain('font-variant-numeric:lining-nums');
     }
+    expect(rule('p\\.wordmark')).toContain('letter-spacing:0');
+    expect(rule('h1')).toContain('letter-spacing:-.005em');
+    expect(rule('body')).toContain('font-family:var(--pb-font-ui)');
+    expect(lost.match(/--pb-font-display/g)).toHaveLength(2);
     // No url() names a file: each carries its data, or points at the stamp's own mask, in the
     // page (#) or inside the tab icon's data (%23).
     expect(lost).not.toMatch(

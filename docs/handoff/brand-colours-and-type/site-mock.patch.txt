@@ -1,0 +1,251 @@
+diff --git a/apps/site/scripts/lib/tokens.mjs b/apps/site/scripts/lib/tokens.mjs
+index 42adcba..438a06f 100644
+--- a/apps/site/scripts/lib/tokens.mjs
++++ b/apps/site/scripts/lib/tokens.mjs
+@@ -75,17 +75,17 @@ function fontStack(names) {
+  * @param {Brand} [brand]
+  */
+ export function tokenSets(brand = readBrand()) {
+-  const { primary, accent, sand } = brand.colors.brand;
+-  const { bg, text, muted, border } = brand.colors.ui;
++  const { primary, accent, sand, brass } = brand.colors.brand;
++  const { bg, text, muted, border, card } = brand.colors.ui;
+   const black = '#000000';
+ 
+   const light = {
+     bg,
+-    surface: mix(sand, bg, 0.6), // pale sand band
++    surface: sand, // the brand's surface
+     surfaceCool: mix(primary, bg, 0.96), // cool wash
+-    card: bg,
++    card,
+     text,
+-    muted: mix(muted, black, 0.18), // secondary text, AA on bg and on every surface
++    muted,
+     border,
+     borderStrong: mix(border, black, 0.12),
+     hairline: mix(border, bg, 0.4),
+@@ -105,7 +105,9 @@ export function tokenSets(brand = readBrand()) {
+     onDeepMuted: mix(primary, bg, 0.8),
+     deepCard: mix(primary, bg, 0.07),
+     deepBorder: mix(primary, bg, 0.2),
+-    deepAccent: mix(accent, bg, 0.55),
++    deepAccent: mix(brass, '#ffffff', 0.35),
++    brassInk: mix(brass, black, 0.34),
++    brassLine: mix(brass, black, 0.13),
+     // The scene, back to front.
+     sceneSkyTop: bg,
+     sceneSky: mix(accent, bg, 0.86),
+@@ -129,34 +131,36 @@ export function tokenSets(brand = readBrand()) {
+     shotDim: '1',
+   };
+ 
+-  const nightBg = mix(primary, black, 0.74);
++  const nightBg = mix(primary, black, 0.3);
+   const dark = {
+     bg: nightBg,
+-    surface: mix(primary, black, 0.62),
+-    surfaceCool: mix(primary, black, 0.66),
+-    card: mix(primary, black, 0.52),
+-    text: mix(sand, '#ffffff', 0.45),
++    surface: primary,
++    surfaceCool: mix(primary, black, 0.15),
++    card: mix(primary, accent, 0.12),
++    text: bg,
+     muted: mix(primary, '#ffffff', 0.64),
+-    border: mix(primary, black, 0.18),
+-    borderStrong: mix(primary, '#ffffff', 0.12),
+-    hairline: mix(primary, black, 0.36),
+-    primary: mix(accent, '#ffffff', 0.52),
+-    primaryHover: mix(accent, '#ffffff', 0.68),
++    border: mix(primary, sand, 0.1),
++    borderStrong: mix(primary, sand, 0.22),
++    hairline: mix(primary, sand, 0.06),
++    primary: mix(accent, '#ffffff', 0.42),
++    primaryHover: mix(accent, '#ffffff', 0.6),
+     onPrimary: nightBg,
+     accent,
+     accentInk: mix(accent, '#ffffff', 0.42),
+-    accentWash: mix(primary, black, 0.4),
++    accentWash: mix(primary, accent, 0.08),
+     sand: mix(sand, black, 0.12),
+     onSand: nightBg,
+-    sandPale: mix(primary, black, 0.58),
+-    sandEdge: mix(primary, black, 0.2),
+-    deep: mix(primary, black, 0.44),
+-    deepEnd: mix(primary, black, 0.66),
+-    onDeep: mix(sand, '#ffffff', 0.45),
+-    onDeepMuted: mix(primary, '#ffffff', 0.68),
+-    deepCard: mix(primary, black, 0.3),
+-    deepBorder: mix(primary, black, 0.05),
+-    deepAccent: mix(accent, '#ffffff', 0.42),
++    sandPale: mix(primary, black, 0.15),
++    sandEdge: mix(primary, sand, 0.12),
++    deep: mix(primary, accent, 0.25),
++    deepEnd: mix(primary, accent, 0.12),
++    onDeep: bg,
++    onDeepMuted: mix(primary, '#ffffff', 0.7),
++    deepCard: mix(primary, accent, 0.36),
++    deepBorder: mix(primary, accent, 0.46),
++    deepAccent: mix(brass, '#ffffff', 0.35),
++    brassInk: mix(brass, '#ffffff', 0.35),
++    brassLine: mix(brass, '#ffffff', 0.1),
+     sceneSkyTop: mix(primary, black, 0.8),
+     sceneSky: mix(primary, black, 0.42),
+     sceneGlow: mix(primary, sand, 0.22),
+diff --git a/apps/site/src/render/head.ts b/apps/site/src/render/head.ts
+index f03a5d3..aa6864d 100644
+--- a/apps/site/src/render/head.ts
++++ b/apps/site/src/render/head.ts
+@@ -16,7 +16,7 @@ import type { Markup } from './html.js';
+  * paint uses the fallback face and the opening rewraps when they arrive. The medium face (the
+  * section links, the labels) loads on its own: preloading it as well measured no better.
+  */
+-const OPENING_FACES = ['IBMPlexSans-Regular-Latin1', 'IBMPlexSans-SemiBold-Latin1'] as const;
++const OPENING_FACES = ['IBMPlexSans-Regular-Latin1', 'CormorantGaramond-SemiBold-Latin'] as const;
+ 
+ /**
+  * The built files of those faces among the files of a build, by the names Vite gives them
+diff --git a/apps/site/src/styles/site.css b/apps/site/src/styles/site.css
+index ad01886..9ef0aa6 100644
+--- a/apps/site/src/styles/site.css
++++ b/apps/site/src/styles/site.css
+@@ -1254,3 +1254,46 @@ figcaption {
+     transform: none;
+   }
+ }
++
++/* ---- Mock: the brand's display face and brass (scratch only) ---------------------------- */
++h1,
++h2,
++.subhead,
++.feature h3,
++.video h3,
++.brochure h3 {
++  letter-spacing: -0.005em;
++  font-variant-numeric: lining-nums proportional-nums;
++}
++.hero h1 {
++  font-size: clamp(48px, 7.4vw, 92px);
++  line-height: 1;
++}
++h2 {
++  font-size: clamp(34px, 4.3vw, 54px);
++  line-height: 1.04;
++}
++.subhead {
++  font-size: clamp(24px, 2.4vw, 29px);
++}
++.feature h3 {
++  font-size: clamp(26px, 2.6vw, 33px);
++  line-height: 1.12;
++}
++.video h3,
++.brochure h3 {
++  font-size: clamp(24px, 2.3vw, 29px);
++}
++.wordmark {
++  font-family: var(--pb-font-display);
++  font-size: 21px;
++  letter-spacing: 0;
++}
++.eyebrow,
++.feature-kicker,
++.feature-number {
++  color: var(--pb-brass-ink);
++}
++.band-deep .eyebrow {
++  color: var(--pb-deep-accent);
++}
+diff --git a/apps/web/src/app/fonts.css b/apps/web/src/app/fonts.css
+index 41eff96..10b3bdd 100644
+--- a/apps/web/src/app/fonts.css
++++ b/apps/web/src/app/fonts.css
+@@ -93,3 +93,21 @@
+     U+01FA-01FF, U+0218-021B, U+0237, U+0259, U+1E80-1E85, U+1E9E, U+20A1, U+20A4, U+20A6,
+     U+20A8-20AA, U+20AD-20AE, U+20B1-20B2, U+20B4-20B5, U+20B8-20BA, U+20BD, U+20BF;
+ }
++
++/* Mock only: Cormorant Garamond 600 (@fontsource/cormorant-garamond 5.3.0, SIL OFL 1.1). */
++@font-face {
++  font-family: 'Cormorant Garamond';
++  font-style: normal;
++  font-weight: 600;
++  font-display: swap;
++  src: url('./fonts/CormorantGaramond-SemiBold-Latin.woff2') format('woff2');
++  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
++}
++@font-face {
++  font-family: 'Cormorant Garamond';
++  font-style: normal;
++  font-weight: 600;
++  font-display: swap;
++  src: url('./fonts/CormorantGaramond-SemiBold-LatinExt.woff2') format('woff2');
++  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
++}
+diff --git a/config/brand.json b/config/brand.json
+index 8fb6d28..93a4834 100644
+--- a/config/brand.json
++++ b/config/brand.json
+@@ -3,32 +3,34 @@
+   "theme": "default",
+   "colors": {
+     "brand": {
+-      "primary": "#1E3A5F",
+-      "accent": "#4C72D9",
+-      "sand": "#EEF0F3"
++      "primary": "#1A2C42",
++      "accent": "#5A85A8",
++      "sand": "#EAE3D6",
++      "brass": "#B39159"
+     },
+     "ui": {
+-      "bg": "#FFFFFF",
+-      "text": "#16191D",
+-      "muted": "#68707A",
+-      "border": "#DCE0E5"
++      "bg": "#F3EFE7",
++      "card": "#FBF9F5",
++      "text": "#1A2C42",
++      "muted": "#565E6B",
++      "border": "#D9D1C3"
+     },
+     "status": {
+-      "good": "#2E7D32",
++      "good": "#356E50",
+       "watch": "#B7791F",
+-      "bad": "#C62828"
++      "bad": "#9E4033"
+     },
+     "chartSeries": [
+-      "#4C72D9",
+-      "#D9782B",
+-      "#2A9D8F",
+-      "#C9A21C",
+-      "#C05C86",
+-      "#4E9A3A",
+-      "#7A5BD0",
+-      "#D94A3F"
++      "#1A2C42",
++      "#5A85A8",
++      "#9C7B45",
++      "#738260",
++      "#A95F45",
++      "#727B88",
++      "#594790",
++      "#673732"
+     ],
+-    "chartMuted": "#C7CCD1"
++    "chartMuted": "#C6BCAB"
+   },
+   "marks": {
+     "ink": "#1A2C42",
+@@ -58,7 +60,7 @@
+   },
+   "fonts": {
+     "ui": ["IBM Plex Sans", "Segoe UI", "system-ui", "sans-serif"],
+-    "display": ["IBM Plex Sans", "Segoe UI", "system-ui", "sans-serif"],
++    "display": ["Cormorant Garamond", "Georgia", "serif"],
+     "mono": ["IBM Plex Mono", "Cascadia Mono", "Consolas", "monospace"]
+   },
+   "logo": "none (text wordmark 'Portfolio Beach' in the prototype)",

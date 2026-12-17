@@ -73,7 +73,7 @@
   list-style: none;
 }
 .pb-deal-jump a {
-  color: var(--pb-brand-primary);
+  color: var(--pb-accent-ink);
   font-weight: 500;
   text-decoration: none;
 }

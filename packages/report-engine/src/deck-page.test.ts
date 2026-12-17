@@ -17,9 +17,9 @@ describe('parseBrandColors', () => {
   it('reads every colour of the brand as capitals without the sign, and refuses a block without one', () => {
     expect(Object.keys(BRAND)).toEqual(BRAND_COLOR_KEYS);
     for (const colour of Object.values(BRAND)) expect(colour).toMatch(/^[0-9A-F]{6}$/);
-    expect(BRAND['chartSeries.1']).toBe('4C72D9');
+    expect(BRAND['chartSeries.1']).toBe('1A2C42');
     const colors = BRAND_FILE.colors as Record<string, Record<string, unknown>>;
-    expect(() => parseBrandColors({ ...colors, status: { good: '#2E7D32' } })).toThrow(
+    expect(() => parseBrandColors({ ...colors, status: { good: '#356E50' } })).toThrow(
       'config/brand.json: colors.status.watch is missing or not a colour',
     );
     expect(() => parseBrandColors({ ...colors, chartMuted: 'grey' })).toThrow(

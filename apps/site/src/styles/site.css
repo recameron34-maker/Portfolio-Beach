@@ -1,8 +1,10 @@
 /* The Portfolio Beach site. Colours and fonts come only from the custom properties the build
    derives from config/brand.json (scripts/lib/tokens.mjs, light and dark); this file never
    writes a colour or a font name of its own. Sizes, radii and easings below are not colours.
-   The look is the tool's own (decision 0026, docs/06): one sans family, ink and neutral greys with
-   one accent, flat bands that meet at a hairline, frames only around pictures and what stands apart.
+   The look is the tool's own (decisions 0026 and 0036, docs/06): lake navy ink on a limestone page,
+   the sand for the panel band and the card for what stands apart, links in the accent ink, the
+   accent for focus, brass for the small label over a title and the line under the section in view.
+   Flat bands that meet at a hairline, frames only around pictures and what stands apart.
    Order: base, shared pieces, header, hero, bands, then each section, motion, small screens.
    The faces are the web app's own files, declared once in apps/web/src/app/fonts.css (decision 0026). */
 @import '../../../web/src/app/fonts.css';
@@ -80,34 +82,40 @@ ol {
   padding: 0;
   list-style: none;
 }
+/* A link is the accent as text: the text itself is the navy the primary button wears. */
 a {
-  color: var(--pb-primary);
+  color: var(--pb-accent-ink);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
-  text-decoration-color: rgba(var(--pb-primary-rgb), 0.4);
+  text-decoration-color: rgba(var(--pb-accent-ink-rgb), 0.4);
   transition:
     color var(--pb-dur-fast) var(--pb-ease),
     text-decoration-color var(--pb-dur-fast) var(--pb-ease);
 }
 a:hover {
-  text-decoration-color: var(--pb-primary);
+  text-decoration-color: var(--pb-accent-ink);
 }
 :focus-visible {
   outline: 2px solid var(--pb-accent);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
+/* The titles are set in the display face (decision 0036): its one weight, lining figures (its own
+   are old-style, where a 1 reads as a capital I) and its letters drawn a little closer. Each is
+   about a fifth larger than the sans was in its place, because the face's lower-case letters are
+   smaller at the same size. Everything else on the page stays in the sans. */
 h1,
 h2 {
   font-family: var(--pb-font-display);
   font-weight: 600;
-  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
   text-wrap: balance;
 }
 h2 {
-  font-size: clamp(28px, 3.6vw, 44px);
-  line-height: 1.1;
+  font-size: clamp(34px, 4.3vw, 54px);
+  line-height: 1.04;
 }
 p {
   text-wrap: pretty;
@@ -216,13 +224,14 @@ p {
 .icon-button:hover {
   background: rgba(var(--pb-primary-rgb), 0.08);
 }
-/* The label over a section's title: a few words in sentence case, no more. */
+/* The label over a section's title: a few words in sentence case, no more. It and the tour's
+   small labels are the only words set in brass, in its ink. */
 .eyebrow {
   margin-bottom: 8px;
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
-  color: var(--pb-muted);
+  color: var(--pb-brass-ink);
 }
 .lead {
   margin-top: 16px;
@@ -244,9 +253,10 @@ p {
 .subhead {
   font-family: var(--pb-font-display);
   font-weight: 600;
-  font-size: clamp(20px, 2vw, 24px);
+  font-variant-numeric: lining-nums;
+  font-size: clamp(24px, 2.4vw, 29px);
   line-height: 1.2;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
 }
 .ticks {
@@ -363,12 +373,16 @@ figcaption {
   gap: 24px;
   height: 100%;
 }
+/* The name is set in the display face, as in the tool: no letter spacing on a name. */
 .wordmark {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 16px;
+  font-family: var(--pb-font-display);
+  font-size: 21px;
   font-weight: 600;
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0;
   line-height: 1;
   color: var(--pb-text);
   text-decoration: none;
@@ -405,7 +419,7 @@ figcaption {
   color: var(--pb-text);
   background: rgba(var(--pb-primary-rgb), 0.06);
 }
-/* The section in view: its link in ink, underlined in the accent as the tool marks its current tab. */
+/* The section in view: its link in ink, over the brass line the tool draws under its current tab. */
 .site-nav a[aria-current='true'] {
   color: var(--pb-text);
 }
@@ -416,7 +430,7 @@ figcaption {
   right: 12px;
   bottom: 2px;
   height: 2px;
-  background: var(--pb-accent);
+  background: var(--pb-brass-line);
 }
 .site-header-actions {
   display: flex;
@@ -484,8 +498,8 @@ figcaption {
   border-left: 1px solid var(--pb-border-strong);
 }
 .hero h1 {
-  font-size: clamp(40px, 6.2vw, 76px);
-  line-height: 1.04;
+  font-size: clamp(48px, 7.4vw, 92px);
+  line-height: 1;
 }
 /* About sixty characters a line, the lines of even length. */
 .hero-lead {
@@ -509,7 +523,7 @@ figcaption {
   color: var(--pb-muted);
   text-wrap: balance;
 }
-/* The band the picture stands on: panel grey from a little way down the frame to the hairline
+/* The band the picture stands on: the sand from a little way down the frame to the hairline
    of the next section. Flat, with no shadow and no panel of its own. */
 .hero-band {
   position: relative;
@@ -530,7 +544,7 @@ figcaption {
   text-align: center;
 }
 
-/* ---- Bands: the full-width sections, alternating page and panel grey, meeting at a hairline ---- */
+/* ---- Bands: the full-width sections, alternating the page and the sand, meeting at a hairline ---- */
 .band,
 .site-footer {
   background: var(--band-bg);
@@ -668,8 +682,8 @@ figcaption {
     border-color var(--pb-dur-fast) var(--pb-ease);
 }
 .tour-nav a:hover {
-  border-color: var(--pb-primary);
-  color: var(--pb-primary);
+  border-color: var(--pb-accent-ink);
+  color: var(--pb-accent-ink);
 }
 .tour-nav span {
   font-size: 13px;
@@ -701,19 +715,20 @@ figcaption {
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
-  color: var(--pb-muted);
+  color: var(--pb-brass-ink);
 }
 .feature-number {
   font-variant-numeric: tabular-nums;
-  color: var(--pb-muted);
+  color: var(--pb-brass-ink);
 }
 .feature h3 {
   margin-bottom: 12px;
   font-family: var(--pb-font-display);
   font-weight: 600;
-  font-size: clamp(22px, 2.2vw, 28px);
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  font-variant-numeric: lining-nums;
+  font-size: clamp(26px, 2.6vw, 33px);
+  line-height: 1.12;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
   text-wrap: balance;
 }
@@ -781,19 +796,20 @@ figcaption {
   color: var(--pb-muted);
 }
 
-/* ---- Controls: the dark band ---- */
+/* ---- Controls: the navy band. Its label wears the light brass; its focus ring and its notice's
+   dot stay the accent, lightened for the navy as the brass is. ---- */
 .band-deep h2,
 .band-deep h3 {
   color: var(--pb-on-deep);
 }
 .band-deep .eyebrow {
-  color: var(--pb-on-deep-muted);
+  color: var(--pb-deep-accent);
 }
 .band-deep .lead {
   color: var(--pb-on-deep-muted);
 }
 .band-deep :focus-visible {
-  outline-color: var(--pb-deep-accent);
+  outline-color: var(--pb-deep-focus);
 }
 /* A list in two columns: each control is a title and its text under a hairline. */
 .control-grid {
@@ -823,7 +839,7 @@ figcaption {
   color: var(--pb-on-deep-muted);
 }
 .band-deep .notice::before {
-  background: var(--pb-deep-accent);
+  background: var(--pb-deep-focus);
 }
 
 /* ---- Videos ---- */
@@ -851,6 +867,12 @@ figcaption {
   overflow: hidden;
   background: var(--pb-deep);
 }
+/* The frame cuts its video to the corners, and the ring the video draws for itself with it: the
+   frame draws the ring, outside its edge, on the page. */
+.video-frame:has(video:focus-visible) {
+  outline: 2px solid var(--pb-accent);
+  outline-offset: 2px;
+}
 .video-frame video {
   width: 100%;
   aspect-ratio: 16 / 9;
@@ -867,13 +889,14 @@ figcaption {
 .video h3 {
   font-family: var(--pb-font-display);
   font-weight: 600;
-  font-size: clamp(20px, 1.9vw, 24px);
+  font-variant-numeric: lining-nums;
+  font-size: clamp(24px, 2.3vw, 29px);
   line-height: 1.2;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
 }
 .video-featured h3 {
-  font-size: clamp(22px, 2.2vw, 28px);
+  font-size: clamp(26px, 2.6vw, 33px);
 }
 .video-text > p:not(.meta) {
   color: var(--pb-muted);
@@ -893,7 +916,7 @@ figcaption {
   padding: 12px 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--pb-primary);
+  color: var(--pb-accent-ink);
   cursor: pointer;
 }
 .steps ol {
@@ -941,9 +964,10 @@ figcaption {
 .brochure h3 {
   font-family: var(--pb-font-display);
   font-weight: 600;
-  font-size: clamp(20px, 1.9vw, 24px);
+  font-variant-numeric: lining-nums;
+  font-size: clamp(24px, 2.3vw, 29px);
   line-height: 1.2;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.005em;
   color: var(--pb-text);
 }
 .brochure-text > p:not(.meta) {

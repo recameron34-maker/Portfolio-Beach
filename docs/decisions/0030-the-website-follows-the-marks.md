@@ -1,6 +1,6 @@
 # 0030: The website follows the marks
 
-- **Status:** Accepted for the prototype. Part 1 (issue 33's first pull request, from `pb/33-site-stamp`) is built, reviewed once, fixed and verified: the website takes the stamp, and its screenshots, brochures and recordings are made again from the tool as decision 0029 left it. Part 2, a calmer page (the second pull request, from `pb/33-site-calm`), is built, reviewed once, fixed and verified on the merge of both parts; its section is below
+- **Status:** Accepted for the prototype. Part 1 (issue 33's first pull request, from `pb/33-site-stamp`) is built, reviewed once, fixed and verified: the website takes the stamp, and its screenshots, brochures and recordings are made again from the tool as decision 0029 left it. Part 2, a calmer page (the second pull request, from `pb/33-site-calm`), is built, reviewed once, fixed and verified on the merge of both parts; its section is below. Its "one sans for every word of the site; no serif" is superseded by 0036 for the website's name and titles, and the colours of its bands (page white and panel grey) by 0036's limestone and sand
 - **Date:** 2026-12-09 (asked 2026-12-05)
 - **Deciders:** repo owner (the direction, 2026-12-05; the pace, 2026-12-09); the build (every decision below, under the owner's standing instruction of 2026-11-18)
 

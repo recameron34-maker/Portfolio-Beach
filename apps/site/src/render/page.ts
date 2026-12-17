@@ -158,7 +158,7 @@ function header(demoHref: string | null): Markup {
 
 /**
  * The opening, in one centred column: the notice, the name, what it is, the two actions and the
- * note. Then the product itself in a plain frame, standing on a band of panel grey that starts
+ * note. Then the product itself in a plain frame, standing on a band of the sand that starts
  * behind it.
  */
 function hero(media: Media, demoHref: string | null): Markup {

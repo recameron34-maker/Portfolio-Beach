@@ -1,5 +1,16 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { brandRamp, contrastRatio, cssName, cssVariables, derived, tokens } from '../app/theme.js';
+import {
+  brandRamp,
+  contrastRatio,
+  createTheme,
+  cssName,
+  cssVariables,
+  derived,
+  rgbTriplet,
+  tokens,
+} from '../app/theme.js';
 
 describe('theme tokens (docs/06)', () => {
   it('builds a 16-step ramp with the primary at step 80 and lighter steps above it', () => {
@@ -8,6 +19,18 @@ describe('theme tokens (docs/06)', () => {
     expect(ramp[80]).toBe(tokens.brand.primary);
     expect(ramp[160]).not.toBe(ramp[10]);
     expect(ramp[10]).toMatch(/^#[0-9a-f]{6}$/);
+  });
+  it('lightens the ramp toward the page, never toward a literal white (decision 0036)', () => {
+    const ramp = brandRamp(tokens.brand.primary);
+    // The lightest step is the primary at 8% over the page: the selected row's tint.
+    expect(ramp[160]).toBe(derived.primaryTint8);
+    const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const page = channels(tokens.ui.bg);
+    // White lifts the blue above the page's own, which is how a cool grey comes back.
+    for (const step of [90, 100, 110, 120, 130, 140, 150, 160] as const)
+      channels(ramp[step]).forEach((c, i) =>
+        expect(c, `step ${step}`).toBeLessThanOrEqual(page[i] ?? 0),
+      );
   });
   it('exposes every brand token as a CSS variable', () => {
     const css = cssVariables();
@@ -31,6 +54,8 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
 
   it('keeps every text pair the stylesheet uses at WCAG AA (docs/06)', () => {
     const bg = tokens.ui.bg;
+    const card = tokens.ui.card;
+    const sand = tokens.brand.sand;
     const text: [string, string][] = [
       [tokens.ui.text, bg],
       [tokens.ui.muted, bg],
@@ -55,20 +80,62 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
       [tokens.brand.primary, derived.sky],
       [tokens.brand.primary, derived.sea],
       [tokens.brand.primary, derived.seaDeep],
+      // The card (dialogs, menus, inputs, the current navigation item) and the sand (the rail).
+      [tokens.ui.text, card],
+      [tokens.ui.muted, card],
+      [derived.mutedStrong, card],
+      [derived.accentInk, card],
+      [tokens.ui.text, sand],
+      [tokens.ui.muted, sand],
+      [derived.mutedStrong, sand],
+      [derived.accentInk, sand],
+      // A link is the accent's ink, on a hovered and on a selected row too.
+      [derived.accentInk, derived.primaryTint4],
+      [derived.accentInk, derived.primaryTint8],
+      // A status word in a row under the pointer, and in the selected row (the watch word there
+      // takes the text colour: see the forbidden pairs).
+      [derived.goodInk, derived.primaryTint4],
+      [derived.watchInk, derived.primaryTint4],
+      [derived.badInk, derived.primaryTint4],
+      [derived.goodInk, derived.primaryTint8],
+      [derived.badInk, derived.primaryTint8],
+      [tokens.ui.text, derived.primaryTint8],
+      // The brass ink: the state word under the current step.
+      [derived.brassInk, bg],
+      [derived.brassInk, sand],
+      [derived.brassInk, card],
+      // A status word on the sand. The watch ink there is the lowest text pair held here (4.61).
+      [derived.goodInk, sand],
+      [derived.watchInk, sand],
+      [derived.badInk, sand],
     ];
     for (const [a, b] of text)
       expect(contrastRatio(a, b), `${a} on ${b}`).toBeGreaterThanOrEqual(4.5);
     const nonText: [string, string][] = [
       [tokens.brand.accent, bg],
+      [tokens.brand.accent, card],
+      [tokens.brand.accent, sand], // the focus ring on the rail
       [bg, tokens.brand.primary],
+      // The brass line under the current tab and the current step.
+      [derived.brassLine, bg],
+      [derived.brassLine, card],
     ];
-    for (const [a, b] of nonText) expect(contrastRatio(a, b)).toBeGreaterThanOrEqual(3);
+    for (const [a, b] of nonText)
+      expect(contrastRatio(a, b), `${a} on ${b}`).toBeGreaterThanOrEqual(3);
   });
 
   it('documents the pairs the stylesheet forbids', () => {
     expect(contrastRatio(tokens.brand.accent, tokens.ui.bg)).toBeLessThan(4.5); // accent is never text
     expect(contrastRatio(tokens.status.watch, tokens.ui.bg)).toBeLessThan(4.5); // raw watch is never text
-    expect(contrastRatio(tokens.ui.muted, tokens.brand.sand)).toBeLessThan(4.5); // muted never on sand
+    // Raw brass is neither text nor a line of state: the line and the ink are deepened from it,
+    // and the line stays off the sand.
+    expect(contrastRatio(tokens.brand.brass, tokens.ui.bg)).toBeLessThan(3);
+    expect(contrastRatio(tokens.brand.brass, tokens.ui.card)).toBeLessThan(3);
+    expect(contrastRatio(derived.brassLine, tokens.ui.bg)).toBeLessThan(4.5); // the line is never text
+    expect(contrastRatio(derived.brassLine, tokens.brand.sand)).toBeLessThan(3);
+    // The watch ink on the selected row's tint: a watch word there takes the text colour and its
+    // dot keeps the tone (styles.css).
+    expect(contrastRatio(derived.watchInk, derived.primaryTint8)).toBeLessThan(4.5);
     // A value inside a stacked bar: on some series colours neither the page nor the text colour
     // reaches 4.5:1, so the label sits on a plate in the page colour (charts.css).
     const bestOnSeries = Math.min(
@@ -78,5 +145,135 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
     );
     expect(bestOnSeries).toBeLessThan(4.5);
     expect(contrastRatio(tokens.ui.text, tokens.ui.bg)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('lets muted text stand on the page, the sand and the card, and the stronger muted on every tint (docs/06)', () => {
+    // The ledger grey failed on the sand; the brand's muted passes on the three plain surfaces.
+    // On a tint, secondary text stays the stronger muted: muted has 4.58:1 on the pressed tint,
+    // too little room to be a rule.
+    for (const surface of [tokens.ui.bg, tokens.brand.sand, tokens.ui.card])
+      expect(contrastRatio(tokens.ui.muted, surface), surface).toBeGreaterThanOrEqual(4.5);
+    for (const tinted of [
+      derived.primaryTint4,
+      derived.primaryTint8,
+      derived.primaryTint12,
+      derived.accentTint10,
+      derived.goodTint,
+      derived.watchTint,
+      derived.badTint,
+      derived.surface2,
+    ])
+      expect(contrastRatio(derived.mutedStrong, tinted), tinted).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('gives every chart series 3:1 against the page, the sand and the card', () => {
+    for (const series of tokens.chartSeries)
+      for (const surface of [tokens.ui.bg, tokens.brand.sand, tokens.ui.card])
+        expect(contrastRatio(series, surface), `${series} on ${surface}`).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('the focus ring on a navigation item (decision 0036)', () => {
+  /** The web app's src folder, whether the tests run from the repository root or from apps/web. */
+  const src = [resolve('apps/web/src'), resolve('src')].find((dir) =>
+    existsSync(join(dir, 'styles.css')),
+  );
+  const css = readFileSync(join(src ?? '', 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  /** `over` laid on `ground` at `alpha`, as a hex. */
+  const laid = (over: string, ground: string, alpha: number): string => {
+    const channel = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+    return `#${[0, 1, 2]
+      .map((i) =>
+        Math.round(channel(ground, i) + (channel(over, i) - channel(ground, i)) * alpha)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')}`;
+  };
+
+  it('is never drawn on the hover fill: a focused item keeps the sand under its ring', () => {
+    // The hover is the primary laid over the sand at 8%, and the ring sits on the item's own edge.
+    const hover =
+      /\.pb-nav-item:hover \{\s*background: rgba\(var\(--pb-primary-rgb\), ([\d.]+)\);/.exec(css);
+    const alpha = Number(hover?.[1]);
+    expect(alpha).toBeGreaterThan(0);
+    const fill = laid(tokens.brand.primary, tokens.brand.sand, alpha);
+    // On that fill the ring is under the 3:1 a focus ring needs, so the fill leaves while the
+    // keyboard is on the item; the current item stands on the card and keeps it.
+    expect(contrastRatio(tokens.brand.accent, fill)).toBeLessThan(3);
+    expect(css).toMatch(
+      /\.pb-nav-item:focus-visible:not\(\[aria-current='page'\]\) \{\s*background: transparent;/,
+    );
+    expect(contrastRatio(tokens.brand.accent, tokens.brand.sand)).toBeGreaterThanOrEqual(3);
+    expect(css).toMatch(/\.pb-nav-item\[aria-current='page'\] \{\s*background: var\(--pb-card\);/);
+    expect(contrastRatio(tokens.brand.accent, tokens.ui.card)).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("Fluent's theme (decision 0036)", () => {
+  const theme = createTheme() as unknown as Record<string, string>;
+  const ours = new Set(
+    [
+      ...Object.values(tokens.brand),
+      ...Object.values(tokens.ui),
+      ...Object.values(tokens.status),
+      ...Object.values(derived),
+      ...Object.values(brandRamp(tokens.brand.primary)),
+    ].map((hex) => hex.toLowerCase()),
+  );
+  const triplets = [tokens.ui.text, tokens.ui.bg, tokens.ui.card].map(rgbTriplet);
+
+  it("leaves none of Fluent's own greys, whites or blacks in a neutral or a brand slot", () => {
+    const neutral =
+      /^color(Neutral|Subtle|Transparent|Stroke|BackgroundOverlay|ScrollbarOverlay|Brand|CompoundBrand)/;
+    const slots = Object.entries(theme).filter(([slot]) => neutral.test(slot));
+    expect(slots.length).toBeGreaterThan(120);
+    const kept = slots.filter(([, value]) =>
+      value === 'transparent' || value === '#00000000'
+        ? false
+        : value.startsWith('rgba(')
+          ? !triplets.some((triplet) => value.startsWith(`rgba(${triplet}, `))
+          : !ours.has(value.toLowerCase()),
+    );
+    expect(kept).toEqual([]);
+  });
+
+  it('stands a control on the card, writes on the brand in the page colour, and links in the accent ink', () => {
+    expect(theme.colorNeutralBackground1).toBe(tokens.ui.card);
+    expect(theme.colorNeutralForegroundOnBrand).toBe(tokens.ui.bg);
+    expect(theme.colorBrandBackground).toBe(tokens.brand.primary);
+    expect(contrastRatio(tokens.ui.bg, tokens.brand.primary)).toBeGreaterThanOrEqual(4.5);
+    for (const slot of ['', 'Hover', 'Pressed', 'Selected'])
+      expect(theme[`colorBrandForegroundLink${slot}`]).toBe(derived.accentInk);
+    // An input's lower edge and a check box's frame are read against the card: 3:1 at least.
+    expect(
+      contrastRatio(theme.colorNeutralStrokeAccessible ?? '', tokens.ui.card),
+    ).toBeGreaterThanOrEqual(3);
+    // A placeholder and a field's hint are text on the card.
+    for (const slot of ['colorNeutralForeground3', 'colorNeutralForeground4'])
+      expect(contrastRatio(theme[slot] ?? '', tokens.ui.card), slot).toBeGreaterThanOrEqual(4.5);
+    for (const slot of ['colorPaletteRedForeground1', 'colorPaletteDarkOrangeForeground1'])
+      expect(contrastRatio(theme[slot] ?? '', tokens.ui.card), slot).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("gives the brand's light slots a warm token: a spinner's track, a brand tint, the inverted ground", () => {
+    // Fluent fills these from the light end of the ramp. A spinner draws its track with the
+    // contrast stroke and its tail with the primary.
+    expect(theme.colorBrandStroke2Contrast).toBe(derived.borderStrong);
+    expect(theme.colorBrandStroke2).toBe(derived.borderStrong);
+    expect(theme.colorBrandStroke1).toBe(tokens.brand.primary);
+    expect(theme.colorBrandBackground2).toBe(derived.primaryTint4);
+    expect(theme.colorBrandBackground2Hover).toBe(derived.primaryTint8);
+    expect(theme.colorBrandBackground2Pressed).toBe(derived.primaryTint12);
+    expect(theme.colorBrandBackgroundInverted).toBe(tokens.ui.card);
+    // A brand word on the inverted ground (the navy) is the page colour, as every word there is.
+    for (const slot of ['', 'Hover', 'Pressed'])
+      expect(theme[`colorBrandForegroundInverted${slot}`]).toBe(tokens.ui.bg);
+    expect(
+      contrastRatio(
+        theme.colorBrandForegroundInverted ?? '',
+        theme.colorNeutralBackgroundInverted ?? '',
+      ),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 });

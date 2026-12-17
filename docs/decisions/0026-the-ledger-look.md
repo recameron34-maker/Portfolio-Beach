@@ -1,6 +1,6 @@
 # 0026: The ledger look (one designed visual language, with motion)
 
-- **Status:** Accepted for the prototype; its three-bar mark and its sign-in without a picture are superseded by 0029
+- **Status:** Accepted for the prototype; its three-bar mark and its sign-in without a picture are superseded by 0029, and its palette (the white page, the cool greys, the cobalt accent, the chart series), "muted on the page background only" and "no serif" by 0036, which keeps its structure, its type scale for the sans, its shapes, its motion and its other usage rules
 - **Date:** 2026-11-18
 - **Deciders:** repo owner (the direction); the UI session (the values, from eight reviews of 174 screenshots)
 

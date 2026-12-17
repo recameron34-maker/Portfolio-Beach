@@ -100,7 +100,7 @@
     },
     {
       "name": "table.band",
-      "fill": "EEF0F3",
+      "fill": "EAE3D6",
       "width": 10934700
     },
     {
@@ -141,12 +141,12 @@
     },
     {
       "name": "row.1.track",
-      "fill": "EEF0F3",
+      "fill": "EAE3D6",
       "width": 2306320
     },
     {
       "name": "row.1.bar",
-      "fill": "4C72D9",
+      "fill": "1A2C42",
       "width": 2306320
     },
     {
@@ -167,12 +167,12 @@
     },
     {
       "name": "row.2.track",
-      "fill": "EEF0F3",
+      "fill": "EAE3D6",
       "width": 2306320
     },
     {
       "name": "row.2.bar",
-      "fill": "4C72D9",
+      "fill": "1A2C42",
       "width": 1345626
     },
     {
@@ -193,12 +193,12 @@
     },
     {
       "name": "row.3.track",
-      "fill": "EEF0F3",
+      "fill": "EAE3D6",
       "width": 2306320
     },
     {
       "name": "row.3.bar",
-      "fill": "4C72D9",
+      "fill": "1A2C42",
       "width": 847703
     },
     {
@@ -219,12 +219,12 @@
     },
     {
       "name": "row.4.track",
-      "fill": "EEF0F3",
+      "fill": "EAE3D6",
       "width": 0
     },
     {
       "name": "row.4.bar",
-      "fill": "4C72D9",
+      "fill": "1A2C42",
       "width": 0
     }
   ],
@@ -235,7 +235,7 @@
     },
     {
       "name": "table.band",
-      "fill": "EEF0F3",
+      "fill": "EAE3D6",
       "width": 10934700
     },
     {
@@ -284,7 +284,7 @@
     },
     {
       "name": "row.1.marker",
-      "fill": "2E7D32",
+      "fill": "356E50",
       "width": 91440
     },
     {
@@ -297,7 +297,7 @@
     },
     {
       "name": "row.1.box",
-      "fill": "EEF0F3",
+      "fill": "EAE3D6",
       "width": 1153160
     },
     {
@@ -335,7 +335,7 @@
     },
     {
       "name": "row.2.box",
-      "fill": "EEF0F3",
+      "fill": "EAE3D6",
       "width": 1153160
     },
     {
@@ -360,7 +360,7 @@
     },
     {
       "name": "row.3.marker",
-      "fill": "2E7D32",
+      "fill": "356E50",
       "width": 91440
     },
     {
@@ -373,7 +373,7 @@
     },
     {
       "name": "row.3.box",
-      "fill": "EEF0F3",
+      "fill": "EAE3D6",
       "width": 1153160
     },
     {
@@ -398,7 +398,7 @@
     },
     {
       "name": "row.4.marker",
-      "fill": "C7CCD1",
+      "fill": "C6BCAB",
       "width": 91440
     },
     {
@@ -411,7 +411,7 @@
     },
     {
       "name": "row.4.box",
-      "fill": "EEF0F3",
+      "fill": "EAE3D6",
       "width": 1153160
     },
     {
