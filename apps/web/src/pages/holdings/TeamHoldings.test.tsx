@@ -168,7 +168,7 @@ describe('the Team holdings page', () => {
 
     // As a browser runs it: the event is not wrapped in act(), and what the page shows when the
     // handler returns is what a page frozen into the back and forward cache would keep.
-    const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined };
     const wasActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
     actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
     try {
