@@ -212,6 +212,19 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     retention: 'books_and_records',
     columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
   },
+  // Our holdings and our share of a vehicle (migration 0042): our shares, our cost and our share
+  // of a vehicle are MNPI like the company's own counts, and so are the cash flow and the event a
+  // movement names. A record's key, like its version number, says nothing about the company.
+  'mon.holding_movement': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  'mon.vehicle_interest': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
   // The pipeline (migration 0013): a named deal, its sponsor, size and stage are MNPI from the day
   // it is sourced; the lead is personal; the scenario tag is test bookkeeping.
   'deal.opportunity': {

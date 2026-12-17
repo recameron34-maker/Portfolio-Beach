@@ -1,0 +1,325 @@
+-- 0042 Securities held in a company: our holdings and our share of a vehicle, and the two switches
+-- of the securities paths (decision 0035, slice S8; docs/03 "Securities held in a company",
+-- docs/18 section 24, docs/08 rules 15.5 and 15.10). mon.holding_movement is each change to what a
+-- position holds of one class (a purchase, PIK shares, a conversion in or out, a split, an
+-- exercise, a transfer, a sale, a redemption or a cancellation), with signed shares and signed
+-- cost, one row per version; mon.vehicle_interest is our share of the vehicle a position holds its
+-- shares through, on a date, one row per version (D4, D5). Nothing derived is stored: our shares on
+-- a date are the sum of the Current movements to it, times the latest Current share of the vehicle
+-- when they are held through one, and the cost relieved on a disposal is entered from the fund
+-- accounting record, never computed.
+--
+-- Both are versioned records with the life of migration 0041 (mon.check_security_record_insert and
+-- mon.check_security_record_update): every row carries the position it was entered through and
+-- that position's company, comes from an approved staged row of a securities intake of that
+-- position, starts Current, is corrected by its next version in the same transaction and withdrawn
+-- by an approver with a reason, and is never edited or deleted (SEC-9.2, SEC-9.3, SEC-9.4). A
+-- movement names a class of its own position, and when one is on record, the company event it
+-- belongs to (a capital event of the same position, by its record key) and the approved cash flow
+-- of the same position that a sale, a redemption or cash in lieu produced; the cash itself stays in
+-- mon.cash_flow. The sign of the shares and of the cost follows the kind of movement.
+--
+-- The refusal of docs/18 section 24 that migration 0041 began now covers a holding too: the Current
+-- version of a class that a Current movement names is not withdrawn, and a new version corrects it.
+--
+-- Access as in migrations 0040 and 0041 (SEC-5.1, SEC-5.3, SEC-5.4): operations, the deal team,
+-- approvers, auditors and the system actor read a row inside the wall of its position; a viewer,
+-- investor relations and a platform admin read none, and no history of one; the history is no
+-- wider than the table. The system actor alone inserts and supersedes; an approver withdraws.
+--
+-- The two switches of the securities paths (the specification's section 13, SEC-8.10): the fixed
+-- template import (on) and the reading of a term document (off; it runs only when this switch and
+-- ai.extraction are both on), flipped as every flag is, with a reason.
+--
+-- Rollback note: delete the flags securities.template_import and securities.extraction from
+-- ops.feature_flag; recreate mon.security_class_named_by as migration 0041 defines it (a Current
+-- capitalization table only); drop mon.vehicle_interest and mon.holding_movement with their history
+-- tables; drop the functions mon.guard_vehicle_interest and mon.guard_holding_movement.
+
+----------------------------------------------------------------------------------------------
+-- mon.holding_movement: a change to what the position holds of one class (D4; docs/08 rules 15.5
+-- and 15.10). Held through a vehicle, it records the vehicle's shares and cost, and our share of
+-- the vehicle is a record of its own (D5). Which fields each kind needs beyond the signs is a
+-- staging finding, not a database check.
+----------------------------------------------------------------------------------------------
+create table mon.holding_movement (
+  id uuid primary key default gen_random_uuid(),
+  -- The id of the record's first version: a correction keeps it.
+  record_key uuid not null references mon.holding_movement (id),
+  version integer not null check (version >= 1),
+  state mon.security_record_state not null default 'Current',
+  revision_reason text check (char_length(btrim(revision_reason)) between 3 and 500),
+  withdrawn_reason text check (char_length(btrim(withdrawn_reason)) between 3 and 500),
+  investment_id uuid not null references core.investment (id),
+  portfolio_company_id uuid not null references core.portfolio_company (id),
+  -- A class entered through the same position (the guard below).
+  security_class_id uuid not null references mon.security_class (id),
+  movement_date date not null,
+  movement_kind text not null references core.taxonomy_term (code) check (movement_kind like 'movement_kind.%'),
+  -- Held directly, or through a vehicle whose shares and cost these are.
+  held_via text not null references core.taxonomy_term (code) check (held_via like 'held_via.%'),
+  -- The signed change to the shares held: a sign that follows the kind (the check below).
+  shares numeric(24,8) not null check (shares <> 0),
+  -- The signed change to the cost: added, relieved, or none for PIK shares and a split.
+  cost numeric(20,2) not null,
+  currency char(3) not null default 'USD' check (currency = 'USD'),
+  -- The approved cash flow of the same position that a sale, a redemption or cash in lieu
+  -- produced, when one is on record (the guard below).
+  cash_flow_id uuid references mon.cash_flow (id),
+  -- The company event the movement belongs to: the record key of a capital event of the same
+  -- position (the guard below).
+  capital_event_key uuid references mon.capital_event (id),
+  -- Where it was read (SEC-9.4), the staged row it was promoted from, and the reading of a term
+  -- document when it came from one.
+  source_document_id uuid references doc.document (id),
+  source_page integer check (source_page >= 1),
+  source_locator text check (char_length(source_locator) <= 200),
+  source_note text check (char_length(btrim(source_note)) between 1 and 500),
+  intake_row_id uuid not null unique references stg.intake_row (id),
+  extraction_run_id uuid references doc.extraction_run (id),
+  prompt_version text,
+  model_id text,
+  -- Who submitted the staged row, everyone who corrected it, in order, and who approved it.
+  entered_by uuid not null references core.app_user (id),
+  changed_by uuid[] not null default '{}',
+  approved_by uuid not null references core.app_user (id),
+  approved_at timestamptz not null,
+  created_at timestamptz not null default now(), created_by uuid,
+  updated_at timestamptz not null default now(), updated_by uuid,
+  row_version integer not null default 1,
+  unique (record_key, version),
+  constraint first_version_is_its_record_key check ((version = 1) = (record_key = id)),
+  constraint revision_reason_from_version_2 check (version = 1 or revision_reason is not null),
+  constraint withdrawn_reason_when_withdrawn check ((state = 'Withdrawn') = (withdrawn_reason is not null)),
+  -- Shares come in on a purchase, PIK shares, a conversion in, an exercise in and a transfer in, go
+  -- out on the outs, a sale, a redemption and a cancellation, and either way on a split. A kind in
+  -- neither list is refused until this check names it.
+  constraint sign_of_shares_follows_kind check (
+    movement_kind = 'movement_kind.split'
+    or (movement_kind in ('movement_kind.purchase', 'movement_kind.pik_shares', 'movement_kind.conversion_in',
+          'movement_kind.exercise_in', 'movement_kind.transfer_in') and shares > 0)
+    or (movement_kind in ('movement_kind.conversion_out', 'movement_kind.exercise_out', 'movement_kind.transfer_out',
+          'movement_kind.sale', 'movement_kind.redemption', 'movement_kind.cancellation') and shares < 0)),
+  -- Cost is added when shares come in and relieved when they go out, and PIK shares and a split
+  -- carry none. Zero is allowed on the others: shares carried at no cost (PIK shares converted,
+  -- transferred or sold later) add or relieve none.
+  constraint sign_of_cost_follows_kind check (
+    (movement_kind in ('movement_kind.pik_shares', 'movement_kind.split') and cost = 0)
+    or (movement_kind in ('movement_kind.purchase', 'movement_kind.conversion_in', 'movement_kind.exercise_in',
+          'movement_kind.transfer_in') and cost >= 0)
+    or (movement_kind in ('movement_kind.conversion_out', 'movement_kind.exercise_out', 'movement_kind.transfer_out',
+          'movement_kind.sale', 'movement_kind.redemption', 'movement_kind.cancellation') and cost <= 0)),
+  constraint document_or_note check (source_document_id is not null or source_note is not null),
+  constraint reading_all_or_none
+    check ((extraction_run_id is null) = (prompt_version is null) and (extraction_run_id is null) = (model_id is null)),
+  -- Two people (SEC-5.6): the approver neither submitted the row nor corrected it.
+  constraint changed_by_names_people check (array_position(changed_by, null) is null),
+  constraint approver_is_not_maker check (approved_by <> entered_by and not (approved_by = any (changed_by)))
+);
+-- One Current version per record.
+create unique index holding_movement_current_record_idx on mon.holding_movement (record_key) where state = 'Current';
+create index holding_movement_investment_idx on mon.holding_movement (investment_id, movement_date);
+create index holding_movement_class_idx on mon.holding_movement (security_class_id);
+call pb.add_standard_columns_trigger('mon.holding_movement');
+
+-- What a movement names is of its own position: its class, the company event it belongs to (named
+-- by its record key, the first version, as the issue behind an adjustment is) and the cash flow
+-- (approved when the movement is written). Read under the caller's own policies, like every check
+-- of migrations 0040 and 0041: a row the caller cannot read is passed over and left to the
+-- policies, which refuse the write, and a row that does not exist to the foreign key.
+create or replace function mon.guard_holding_movement() returns trigger
+language plpgsql as $$
+declare
+  event_position uuid;
+  event_version integer;
+  flow_position uuid;
+  flow_status text;
+begin
+  if tg_op = 'UPDATE' then
+    perform mon.check_security_record_update('holding movement', to_jsonb(old), to_jsonb(new));
+    return new;
+  end if;
+  perform mon.check_security_record_insert('holding movement', tg_relid::regclass, to_jsonb(new));
+  perform mon.check_security_class_position(new.security_class_id, new.investment_id, 'the class of a holding movement');
+  if new.capital_event_key is not null then
+    select e.investment_id, e.version into event_position, event_version
+    from mon.capital_event e where e.id = new.capital_event_key;
+    if found and (event_version <> 1 or event_position <> new.investment_id) then
+      raise exception 'the company event a movement belongs to is a capital event of the same position, named by its record key'
+        using errcode = 'P0001';
+    end if;
+  end if;
+  if new.cash_flow_id is not null then
+    select f.investment_id, f.status into flow_position, flow_status
+    from mon.cash_flow f where f.id = new.cash_flow_id;
+    if found and flow_position is distinct from new.investment_id then
+      raise exception 'a movement names a cash flow of the position it is entered through' using errcode = 'P0001';
+    end if;
+    if found and flow_status <> 'record_status.approved' then
+      raise exception 'a movement names an approved cash flow, not a % one', replace(flow_status, 'record_status.', '')
+        using errcode = 'P0001';
+    end if;
+  end if;
+  return new;
+end $$;
+create trigger guard_movement before insert or update on mon.holding_movement
+  for each row execute function mon.guard_holding_movement();
+create trigger no_delete before delete on mon.holding_movement
+  for each row execute function pb.reject_mutation();
+create constraint trigger superseded_by_later_version after update on mon.holding_movement
+  deferrable initially deferred
+  for each row when (new.state = 'Superseded' and old.state <> 'Superseded')
+  execute function mon.check_security_record_superseded('holding movement');
+
+----------------------------------------------------------------------------------------------
+-- mon.vehicle_interest: our share of the vehicle a position holds its shares through, on a date
+-- (D5). Where an approved capital account statement states our share for the same date, the two
+-- are compared at staging and a difference is a finding; neither is copied into the other.
+----------------------------------------------------------------------------------------------
+create table mon.vehicle_interest (
+  id uuid primary key default gen_random_uuid(),
+  -- The id of the record's first version: a correction keeps it.
+  record_key uuid not null references mon.vehicle_interest (id),
+  version integer not null check (version >= 1),
+  state mon.security_record_state not null default 'Current',
+  revision_reason text check (char_length(btrim(revision_reason)) between 3 and 500),
+  withdrawn_reason text check (char_length(btrim(withdrawn_reason)) between 3 and 500),
+  investment_id uuid not null references core.investment (id),
+  portfolio_company_id uuid not null references core.portfolio_company (id),
+  as_of_date date not null,
+  -- Our share of the vehicle, above zero and at most the whole of it.
+  share_of_vehicle numeric(12,8) not null check (share_of_vehicle > 0 and share_of_vehicle <= 1),
+  -- Where it was read (SEC-9.4), the staged row it was promoted from, and the reading of a term
+  -- document when it came from one.
+  source_document_id uuid references doc.document (id),
+  source_page integer check (source_page >= 1),
+  source_locator text check (char_length(source_locator) <= 200),
+  source_note text check (char_length(btrim(source_note)) between 1 and 500),
+  intake_row_id uuid not null unique references stg.intake_row (id),
+  extraction_run_id uuid references doc.extraction_run (id),
+  prompt_version text,
+  model_id text,
+  -- Who submitted the staged row, everyone who corrected it, in order, and who approved it.
+  entered_by uuid not null references core.app_user (id),
+  changed_by uuid[] not null default '{}',
+  approved_by uuid not null references core.app_user (id),
+  approved_at timestamptz not null,
+  created_at timestamptz not null default now(), created_by uuid,
+  updated_at timestamptz not null default now(), updated_by uuid,
+  row_version integer not null default 1,
+  unique (record_key, version),
+  constraint first_version_is_its_record_key check ((version = 1) = (record_key = id)),
+  constraint revision_reason_from_version_2 check (version = 1 or revision_reason is not null),
+  constraint withdrawn_reason_when_withdrawn check ((state = 'Withdrawn') = (withdrawn_reason is not null)),
+  constraint document_or_note check (source_document_id is not null or source_note is not null),
+  constraint reading_all_or_none
+    check ((extraction_run_id is null) = (prompt_version is null) and (extraction_run_id is null) = (model_id is null)),
+  -- Two people (SEC-5.6): the approver neither submitted the row nor corrected it.
+  constraint changed_by_names_people check (array_position(changed_by, null) is null),
+  constraint approver_is_not_maker check (approved_by <> entered_by and not (approved_by = any (changed_by)))
+);
+-- One Current version per record, and one Current share per position and date.
+create unique index vehicle_interest_current_record_idx on mon.vehicle_interest (record_key) where state = 'Current';
+create unique index vehicle_interest_current_date_idx on mon.vehicle_interest (investment_id, as_of_date)
+  where state = 'Current';
+call pb.add_standard_columns_trigger('mon.vehicle_interest');
+
+create or replace function mon.guard_vehicle_interest() returns trigger
+language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    perform mon.check_security_record_insert('share of the vehicle', tg_relid::regclass, to_jsonb(new));
+    return new;
+  end if;
+  perform mon.check_security_record_update('share of the vehicle', to_jsonb(old), to_jsonb(new));
+  return new;
+end $$;
+create trigger guard_vehicle_interest before insert or update on mon.vehicle_interest
+  for each row execute function mon.guard_vehicle_interest();
+create trigger no_delete before delete on mon.vehicle_interest
+  for each row execute function pb.reject_mutation();
+create constraint trigger superseded_by_later_version after update on mon.vehicle_interest
+  deferrable initially deferred
+  for each row when (new.state = 'Superseded' and old.state <> 'Superseded')
+  execute function mon.check_security_record_superseded('share of the vehicle');
+
+----------------------------------------------------------------------------------------------
+-- A class in use keeps its Current versions (docs/18 section 24): the Current version of a class
+-- that a Current capitalization table or a Current holding movement names is not withdrawn; a new
+-- version corrects it. The trigger of migration 0041 (mon.keep_class_in_use) asks this function,
+-- under the caller's own policies; a table is named first, as before.
+----------------------------------------------------------------------------------------------
+create or replace function mon.security_class_named_by(named_class uuid) returns text
+language sql stable as $$
+  select case
+    when exists (
+      select 1 from mon.capital_table_line l join mon.capital_table t on t.id = l.capital_table_id
+      where l.security_class_id = named_class and t.state = 'Current')
+      then 'a Current capitalization table'
+    when exists (
+      select 1 from mon.holding_movement m where m.security_class_id = named_class and m.state = 'Current')
+      then 'a Current holding movement'
+  end
+$$;
+
+----------------------------------------------------------------------------------------------
+-- History, grants and policies, as for the records of migrations 0040 and 0041.
+----------------------------------------------------------------------------------------------
+call audit.add_history('mon.holding_movement');
+call audit.add_history('mon.vehicle_interest');
+
+-- Exactly what the policies allow: rows are inserted whole and never deleted, and a version takes
+-- only the columns of its two moves.
+grant select, insert on mon.holding_movement, mon.vehicle_interest to pb_app;
+grant update (state, withdrawn_reason) on mon.holding_movement, mon.vehicle_interest to pb_app;
+
+alter table mon.holding_movement enable row level security;
+alter table mon.holding_movement force row level security;
+alter table mon.vehicle_interest enable row level security;
+alter table mon.vehicle_interest force row level security;
+
+-- A row follows the position it was entered through, and of those who can open the position only
+-- the working roles and the system actor read it (SEC-5.4). Two update policies, one per move: the
+-- system actor supersedes and never withdraws, and an approver withdraws and never supersedes.
+create policy read_working_roles on mon.holding_movement for select to pb_app
+  using (pb.has_any_role(array['operations', 'deal_team', 'approver', 'auditor', 'service'])
+    and pb.investment_visible(investment_id));
+create policy insert_service on mon.holding_movement for insert to pb_app
+  with check (pb.has_role('service') and pb.investment_visible(investment_id));
+create policy supersede_service on mon.holding_movement for update to pb_app
+  using (pb.has_role('service') and pb.investment_visible(investment_id))
+  with check (pb.has_role('service') and pb.investment_visible(investment_id) and state = 'Superseded');
+create policy withdraw_approver on mon.holding_movement for update to pb_app
+  using (pb.has_role('approver') and pb.investment_visible(investment_id))
+  with check (pb.has_role('approver') and pb.investment_visible(investment_id) and state = 'Withdrawn');
+
+create policy read_working_roles on mon.vehicle_interest for select to pb_app
+  using (pb.has_any_role(array['operations', 'deal_team', 'approver', 'auditor', 'service'])
+    and pb.investment_visible(investment_id));
+create policy insert_service on mon.vehicle_interest for insert to pb_app
+  with check (pb.has_role('service') and pb.investment_visible(investment_id));
+create policy supersede_service on mon.vehicle_interest for update to pb_app
+  using (pb.has_role('service') and pb.investment_visible(investment_id))
+  with check (pb.has_role('service') and pb.investment_visible(investment_id) and state = 'Superseded');
+create policy withdraw_approver on mon.vehicle_interest for update to pb_app
+  using (pb.has_role('approver') and pb.investment_visible(investment_id))
+  with check (pb.has_role('approver') and pb.investment_visible(investment_id) and state = 'Withdrawn');
+
+-- The history is no wider than the table (the pattern of migrations 0027, 0040 and 0041): the three
+-- roles that read history, inside the wall of the position each image names.
+drop policy history_read on mon.holding_movement_history;
+create policy history_read on mon.holding_movement_history for select to pb_app
+  using (pb.has_any_role(array['operations', 'approver', 'auditor'])
+    and pb.investment_visible((row_image->>'investment_id')::uuid));
+drop policy history_read on mon.vehicle_interest_history;
+create policy history_read on mon.vehicle_interest_history for select to pb_app
+  using (pb.has_any_role(array['operations', 'approver', 'auditor'])
+    and pb.investment_visible((row_image->>'investment_id')::uuid));
+
+----------------------------------------------------------------------------------------------
+-- The two switches of the securities paths (the specification's section 13): a path whose switch
+-- is off answers 409 kill-switch. Neither is a connection's switch.
+----------------------------------------------------------------------------------------------
+insert into ops.feature_flag (key, enabled, description) values
+  ('securities.template_import', true, 'Kill switch for the fixed securities template import'),
+  ('securities.extraction', false, 'Kill switch for AI reading of security term documents (SEC-8.10)');

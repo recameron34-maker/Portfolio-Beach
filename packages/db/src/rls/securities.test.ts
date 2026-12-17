@@ -94,12 +94,13 @@ const DOMAINS: Record<string, readonly string[]> = {
 };
 
 /**
- * Securities held in a company (migrations 0040 and 0041, docs/18 section 24, decision 0035): the
+ * Securities held in a company (migrations 0040 to 0042, docs/18 section 24, decision 0035): the
  * sixteen taxonomy domains in plain words; the wall of the position a record was entered through
- * (D21), read by id; the read of a securities intake file; and the guard triggers and checks that
- * hold a class, its versions and its rights, and a capitalization table, its lines and a capital
- * event, to the shape promotion writes them in. The access matrix (matrix.ts) holds the counts and
- * the writes each role may make.
+ * (D21), read by id; the read of a securities intake file; the two switches of the securities
+ * paths; and the guard triggers and checks that hold a class, its versions and its rights, a
+ * capitalization table, its lines and a capital event, and a holding movement and a share of a
+ * vehicle, to the shape promotion writes them in. The access matrix (matrix.ts) holds the counts
+ * and the writes each role may make.
  */
 describe('securities held in a company', () => {
   let handle: DbHandle;
@@ -209,6 +210,57 @@ describe('securities held in a company', () => {
     effective_from: `'${SEC.openEffective}'`,
     revision_reason: "'The par value was read from the wrong line.'",
   });
+  /**
+   * A first version of a record of migrations 0041 and 0042: its own record key, from the spare
+   * staged row of the open position.
+   */
+  const firstVersion = (id: string): Record<string, string> => ({
+    id: `'${id}'`,
+    record_key: `'${id}'`,
+    version: '1',
+    investment_id: `'${ids.investment1}'`,
+    portfolio_company_id: `'${ids.company1}'`,
+    source_note: `'${SEC.sourceNote}'`,
+    intake_row_id: `'${ids.securitiesRowSpare}'`,
+    entered_by: `'${u.dealTeam}'`,
+    approved_by: `'${u.operations}'`,
+    approved_at: 'now()',
+  });
+  /** The checks the records of migrations 0041 and 0042 share, each with columns that break it. */
+  const SHARED: [string, Record<string, string>, RegExp][] = [
+    [
+      'a later version has a reason',
+      { record_key: "'f5000000-0000-4000-8000-0000000000f5'", version: '2' },
+      /revision_reason_from_version_2/,
+    ],
+    [
+      'a Current version has no withdrawn reason',
+      { withdrawn_reason: "'Not withdrawn.'" },
+      /withdrawn_reason_when_withdrawn/,
+    ],
+    ['a document or a note (SEC-9.4)', { source_note: 'null' }, /document_or_note/],
+    ['a page from one', { source_page: '0' }, /source_page_check/],
+    [
+      'a reading names its run, prompt and model together',
+      { extraction_run_id: `'${ids.extractionRunOpen}'` },
+      /reading_all_or_none/,
+    ],
+    [
+      'everyone who changed the row is a person',
+      { changed_by: `array['${u.operations2}', null]::uuid[]` },
+      /changed_by_names_people/,
+    ],
+    [
+      'the approver did not enter the row (SEC-5.6)',
+      { approved_by: `'${u.dealTeam}'` },
+      /approver_is_not_maker/,
+    ],
+    [
+      'the approver did not change the row (SEC-5.6)',
+      { changed_by: `array['${u.operations}']::uuid[]` },
+      /approver_is_not_maker/,
+    ],
+  ];
 
   describe('the taxonomy (decision 0035, D2)', () => {
     it('holds the sixteen domains of the specification, every code in plain words', async () => {
@@ -793,19 +845,6 @@ describe('securities held in a company', () => {
     const now = 'set constraints all immediate';
     const NEW_TABLE = 'f5000000-0000-4000-8000-0000000000f1';
     const NEW_EVENT = 'f5000000-0000-4000-8000-0000000000f2';
-    /** A first version: its own record key, from the spare staged row of the open position. */
-    const firstVersion = (id: string): Record<string, string> => ({
-      id: `'${id}'`,
-      record_key: `'${id}'`,
-      version: '1',
-      investment_id: `'${ids.investment1}'`,
-      portfolio_company_id: `'${ids.company1}'`,
-      source_note: `'${SEC.sourceNote}'`,
-      intake_row_id: `'${ids.securitiesRowSpare}'`,
-      entered_by: `'${u.dealTeam}'`,
-      approved_by: `'${u.operations}'`,
-      approved_at: 'now()',
-    });
     /** A new table of the open position, on a later date than its Current one, with columns changed. */
     const newTable = (over: Record<string, string> = {}): string =>
       `insert into mon.capital_table ${values({
@@ -1286,10 +1325,12 @@ describe('securities held in a company', () => {
           /class version .* is not withdrawn: a Current capitalization table names its class/,
           withdrawVersion(ids.versionWalledPreferred),
         );
-        // A Superseded table names nothing: once the Current one is withdrawn, so is the class version.
+        // A Superseded table names nothing: once the Current one is withdrawn, and the Current
+        // movement that holds the class too (migration 0042), so is the class version.
         await allowed(
           approver(),
           withdraw('capital_table', ids.capitalTableOpenV2),
+          withdraw('holding_movement', ids.movementOpenV2),
           withdrawVersion(ids.versionPreferredV2),
         );
         // A new version still corrects the class, and an event does not hold one (the common class
@@ -1402,40 +1443,6 @@ describe('securities held in a company', () => {
     });
 
     describe('the checks of a table and an event: ranges and the pairs present together (structural only)', () => {
-      const SHARED: [string, Record<string, string>, RegExp][] = [
-        [
-          'a later version has a reason',
-          { record_key: "'f5000000-0000-4000-8000-0000000000f5'", version: '2' },
-          /revision_reason_from_version_2/,
-        ],
-        [
-          'a Current version has no withdrawn reason',
-          { withdrawn_reason: "'Not withdrawn.'" },
-          /withdrawn_reason_when_withdrawn/,
-        ],
-        ['a document or a note (SEC-9.4)', { source_note: 'null' }, /document_or_note/],
-        ['a page from one', { source_page: '0' }, /source_page_check/],
-        [
-          'a reading names its run, prompt and model together',
-          { extraction_run_id: `'${ids.extractionRunOpen}'` },
-          /reading_all_or_none/,
-        ],
-        [
-          'everyone who changed the row is a person',
-          { changed_by: `array['${u.operations2}', null]::uuid[]` },
-          /changed_by_names_people/,
-        ],
-        [
-          'the approver did not enter the row (SEC-5.6)',
-          { approved_by: `'${u.dealTeam}'` },
-          /approver_is_not_maker/,
-        ],
-        [
-          'the approver did not change the row (SEC-5.6)',
-          { changed_by: `array['${u.operations}']::uuid[]` },
-          /approver_is_not_maker/,
-        ],
-      ];
       for (const [kind, insert] of [
         ['table', newTable],
         ['event', newEvent],
@@ -1542,6 +1549,730 @@ describe('securities held in a company', () => {
             shares: 'null',
             price_per_share: 'null',
             election: "'dividend_form.pik_shares'",
+          }),
+        );
+      });
+    });
+  });
+
+  /**
+   * Our holdings and our share of a vehicle (migration 0042, docs/18 section 24): the wall of the
+   * position a movement or a share was entered through, and its history; the two switches of the
+   * securities paths; what a movement names (a class and a company event of its own position, and
+   * an approved cash flow of it); the signs of shares and cost; the life of a version, as for a
+   * table; and the refusal of a withdrawal that a Current movement now joins.
+   */
+  describe('holdings and our share of a vehicle (migration 0042)', () => {
+    const approver = () => contextOf('approver');
+    const service = () => contextOf('service');
+    const approverInsideWall = () => contextOf('wall_member(deal_team)', ['approver']);
+    const now = 'set constraints all immediate';
+    const NEW_MOVEMENT = 'f5000000-0000-4000-8000-0000000000f6';
+    const NEW_SHARE = 'f5000000-0000-4000-8000-0000000000f7';
+    /** A purchase of common, held directly through the open position, with columns changed. */
+    const newMovement = (over: Record<string, string> = {}): string =>
+      `insert into mon.holding_movement ${values({
+        ...firstVersion(NEW_MOVEMENT),
+        security_class_id: `'${ids.classCommon}'`,
+        movement_date: "'2024-02-01'",
+        movement_kind: "'movement_kind.purchase'",
+        held_via: "'held_via.direct'",
+        shares: '10000',
+        cost: '60000',
+        ...over,
+      })}`;
+    /** Version 3 of the open purchase, the correction of its Current version 2, with columns changed. */
+    const movementWith = (over: Record<string, string> = {}): string =>
+      newMovement({
+        id: 'default',
+        record_key: `'${ids.movementOpenV1}'`,
+        version: '3',
+        revision_reason: "'The cost was read from the wrong line.'",
+        security_class_id: `'${ids.classPreferred}'`,
+        movement_date: `'${SEC.openEffective}'`,
+        held_via: "'held_via.vehicle'",
+        shares: '200000',
+        cost: '1950000',
+        ...over,
+      });
+    /** A share of the vehicle of the open position, later than its Current one, with columns changed. */
+    const newShare = (over: Record<string, string> = {}): string =>
+      `insert into mon.vehicle_interest ${values({
+        ...firstVersion(NEW_SHARE),
+        as_of_date: "'2024-06-30'",
+        share_of_vehicle: '0.4',
+        ...over,
+      })}`;
+    /** Version 2 of the open share of the vehicle, its correction, with columns changed. */
+    const shareWith = (over: Record<string, string> = {}): string =>
+      newShare({
+        id: 'default',
+        record_key: `'${ids.vehicleInterestOpen}'`,
+        version: '2',
+        revision_reason: "'The share was read from the statement before.'",
+        as_of_date: `'${SEC.openEffective}'`,
+        share_of_vehicle: '0.45',
+        ...over,
+      });
+    /** A cash flow of a position by its kind: the fixture gives each position one of each kind. */
+    const flowOf = (investmentId: string, kind: string): string =>
+      `(select id from mon.cash_flow where investment_id = '${investmentId}' and flow_type = 'flow_type.${kind}')`;
+    const supersede = (table: string, id: string): string =>
+      `update mon.${table} set state = 'Superseded' where id = '${id}'`;
+    const withdraw = (
+      table: string,
+      id: string,
+      reason = "'Entered through the wrong position.'",
+    ): string =>
+      `update mon.${table} set state = 'Withdrawn', withdrawn_reason = ${reason} where id = '${id}'`;
+
+    describe('the wall of the position and what is read with it (D21, SEC-5.3, SEC-5.4)', () => {
+      interface Seen {
+        movements: string[];
+        shares: string[];
+      }
+      const OPEN: Seen = {
+        movements: [ids.movementOpenV1, ids.movementOpenV2],
+        shares: [ids.vehicleInterestOpen],
+      };
+      const NOTHING: Seen = { movements: [], shares: [] };
+      const both: Seen = {
+        movements: [...OPEN.movements, ids.movementWalled],
+        shares: [...OPEN.shares, ids.vehicleInterestWalled],
+      };
+      const sorted = (x: Seen): Seen => ({
+        movements: [...x.movements].sort(),
+        shares: [...x.shares].sort(),
+      });
+
+      it('a movement and a share of the vehicle are read inside the wall of their position', async () => {
+        for (const name of ACTOR_NAMES) {
+          const ctx = contextOf(name);
+          expect(
+            {
+              movements: await idsAs(ctx, 'select id from mon.holding_movement order by id'),
+              shares: await idsAs(ctx, 'select id from mon.vehicle_interest order by id'),
+            },
+            name,
+          ).toEqual(
+            name === 'viewer' || name === 'investor_relations(A)' || name === 'platform_admin'
+              ? NOTHING
+              : name === 'wall_member(deal_team)' || name === 'service'
+                ? sorted(both)
+                : sorted(OPEN),
+          );
+        }
+      });
+
+      it('a reader of the open position adds up what is held in the company without the walled position', async () => {
+        const held = (ctx: UserContext) =>
+          withUserContext(handle.db, ctx, async (tx) => {
+            const r = await tx.execute<{ positions: number; shares: string | null }>(
+              sql.raw(
+                `select count(distinct investment_id)::int as positions, sum(shares)::text as shares from mon.holding_movement where portfolio_company_id = '${ids.company1}' and state = 'Current'`,
+              ),
+            );
+            return r.rows[0];
+          });
+        // Both positions hold the same company: the open one 200,000 shares through the vehicle,
+        // the walled follow-on 50,000.
+        for (const name of ['operations', 'deal_team', 'auditor'] as const)
+          expect(await held(contextOf(name)), name).toEqual({
+            positions: 1,
+            shares: '200000.00000000',
+          });
+        expect(await held(contextOf('wall_member(deal_team)'))).toEqual({
+          positions: 2,
+          shares: '250000.00000000',
+        });
+        expect(await held(contextOf('viewer'))).toEqual({ positions: 0, shares: null });
+      });
+
+      it('the history is no wider than the record: the three history roles, inside the wall', async () => {
+        const images = async (ctx: UserContext): Promise<Seen> => ({
+          movements: await idsAs(
+            ctx,
+            'select distinct row_id as id from mon.holding_movement_history order by 1',
+          ),
+          shares: await idsAs(
+            ctx,
+            'select distinct row_id as id from mon.vehicle_interest_history order by 1',
+          ),
+        });
+        for (const name of ACTOR_NAMES)
+          expect(await images(contextOf(name)), name).toEqual(
+            name === 'operations' || name === 'approver' || name === 'auditor'
+              ? sorted(OPEN)
+              : NOTHING,
+          );
+        expect(await images(approverInsideWall())).toEqual(sorted(both));
+      });
+    });
+
+    describe('the two switches of the securities paths (specification section 13, SEC-8.10)', () => {
+      it('the template import is on and the reading of a term document off, for every reader', async () => {
+        for (const name of ACTOR_NAMES) {
+          const flags = await withUserContext(
+            handle.db,
+            contextOf(name),
+            async (tx) =>
+              (
+                await tx.execute<{ key: string; enabled: boolean; description: string }>(
+                  sql.raw(
+                    "select key, enabled, description from ops.feature_flag where key like 'securities.%' order by key",
+                  ),
+                )
+              ).rows,
+          );
+          expect(flags, name).toEqual([
+            {
+              key: 'securities.extraction',
+              enabled: false,
+              description: 'Kill switch for AI reading of security term documents (SEC-8.10)',
+            },
+            {
+              key: 'securities.template_import',
+              enabled: true,
+              description: 'Kill switch for the fixed securities template import',
+            },
+          ]);
+        }
+      });
+    });
+
+    describe('what a movement or a share is entered through, and where it comes from (D1, D21)', () => {
+      it('a fund commitment or a credit position holds no securities: a movement or a share on one is refused', async () => {
+        for (const insert of [newMovement, newShare])
+          await refused(
+            'owner',
+            /securities are recorded through a co-investment or a continuation vehicle, not a position of deal_type\.primary_fund/,
+            insert({
+              investment_id: `'${ids.investmentFundWalled}'`,
+              portfolio_company_id: `'${ids.companyFundStandIn}'`,
+            }),
+          );
+        const credit = 'f5000000-0000-4000-8000-0000000000f8';
+        for (const insert of [newMovement, newShare])
+          await refused(
+            'owner',
+            /securities are recorded through a co-investment or a continuation vehicle, not a position of deal_type\.private_credit/,
+            `insert into core.investment (id, investment_number, vehicle_id, portfolio_company_id, sponsor_fund_id, sponsor_id, deal_type, entry_date) values ('${credit}', 'INV-0006', '${ids.vehicle}', '${ids.company2}', '${ids.sponsorFundCredit}', '${ids.sponsor}', 'deal_type.private_credit', '2024-09-30')`,
+            insert({ investment_id: `'${credit}'`, portfolio_company_id: `'${ids.company2}'` }),
+          );
+      });
+
+      it('a co-investment or a continuation vehicle, and the company of that position', async () => {
+        const cv = 'f5000000-0000-4000-8000-0000000000f9';
+        const cvClass = 'f5000000-0000-4000-8000-0000000000fa';
+        const classRow = 'f5000000-0000-4000-8000-0000000000fb';
+        const movementRow = 'f5000000-0000-4000-8000-0000000000fc';
+        const shareRow = 'f5000000-0000-4000-8000-0000000000fd';
+        const ofTheVehicle = {
+          investment_id: `'${cv}'`,
+          portfolio_company_id: `'${ids.company2}'`,
+        };
+        await allowed(
+          'owner',
+          `insert into core.investment (id, investment_number, vehicle_id, portfolio_company_id, sponsor_fund_id, sponsor_id, deal_type, entry_date) values ('${cv}', 'INV-0005', '${ids.vehicle}', '${ids.company2}', '${ids.sponsorFund}', '${ids.sponsor}', 'deal_type.cv_single_asset', '2024-09-30')`,
+          ...stagedRow(classRow, 'approved', cv),
+          ...stagedRow(movementRow, 'approved', cv),
+          ...stagedRow(shareRow, 'approved', cv),
+          classWith({ ...ofTheVehicle, id: `'${cvClass}'`, intake_row_id: `'${classRow}'` }),
+          newMovement({
+            ...ofTheVehicle,
+            security_class_id: `'${cvClass}'`,
+            held_via: "'held_via.vehicle'",
+            intake_row_id: `'${movementRow}'`,
+          }),
+          newShare({ ...ofTheVehicle, intake_row_id: `'${shareRow}'` }),
+        );
+        for (const insert of [newMovement, newShare])
+          await refused(
+            'owner',
+            /a securities record names the company of the position it was entered through/,
+            insert({ portfolio_company_id: `'${ids.company2}'` }),
+          );
+      });
+
+      it('an approved staged row of a securities intake of its own position, one row one record', async () => {
+        for (const insert of [newMovement, newShare]) {
+          await refused(
+            'owner',
+            /a securities record comes from a staged row of a securities intake, not of accounting/,
+            insert({ intake_row_id: `'${ids.intakeRowVisible}'` }),
+          );
+          await refused(
+            'owner',
+            /a securities record comes from a staged row of the position it is entered through/,
+            insert({ intake_row_id: `'${ids.securitiesRowWalledSpare}'` }),
+          );
+        }
+        const validated = 'f5000000-0000-4000-8000-0000000000fe';
+        await refused(
+          'owner',
+          /a securities record comes from an approved staged row, not one that is validated/,
+          ...stagedRow(validated, 'validated'),
+          newShare({ intake_row_id: `'${validated}'` }),
+        );
+        await refused(
+          'owner',
+          /holding_movement_intake_row_id_key/,
+          newMovement({ intake_row_id: `'${ids.securitiesRowMovement}'` }),
+        );
+        await refused(
+          'owner',
+          /vehicle_interest_intake_row_id_key/,
+          newShare({ intake_row_id: `'${ids.securitiesRowVehicleInterest}'` }),
+        );
+      });
+    });
+
+    describe('what a movement names: a class and a company event of its position, and its cash', () => {
+      it('a class of its own position, and the company event it belongs to by its record key', async () => {
+        await refused(
+          'owner',
+          /the class of a holding movement is a class of the position it is entered through/,
+          newMovement({ security_class_id: `'${ids.classWalledPreferred}'` }),
+        );
+        await refused(
+          'owner',
+          /the company event a movement belongs to is a capital event of the same position, named by its record key/,
+          newMovement({ capital_event_key: `'${ids.eventIssueWalled}'` }),
+        );
+        // A correction of the issue is named through its first version, never by its own id.
+        const later = 'f5000000-0000-4000-8000-0000000000ff';
+        await refused(
+          'owner',
+          /the company event a movement belongs to is a capital event of the same position, named by its record key/,
+          supersede('capital_event', ids.eventIssueOpen),
+          `insert into mon.capital_event ${values({
+            ...firstVersion(later),
+            record_key: `'${ids.eventIssueOpen}'`,
+            version: '2',
+            revision_reason: "'The issue price was 6.25, not 6.00.'",
+            event_date: "'2024-02-01'",
+            event_kind: "'capital_event_kind.issuance'",
+            security_class_id: `'${ids.classCommon}'`,
+            sequence: '1',
+            shares: '100000',
+            price_per_share: '6.25',
+          })}`,
+          newMovement({ capital_event_key: `'${later}'` }),
+        );
+        await allowed(service(), newMovement({ capital_event_key: `'${ids.eventIssueOpen}'` }));
+      });
+
+      it('the approved cash flow of its own position that a sale produced', async () => {
+        const sale = (cashFlow: string): string =>
+          newMovement({
+            security_class_id: `'${ids.classPreferred}'`,
+            movement_date: "'2024-01-31'",
+            movement_kind: "'movement_kind.sale'",
+            held_via: "'held_via.vehicle'",
+            shares: '-20000',
+            cost: '-200000',
+            cash_flow_id: cashFlow,
+          });
+        // Another position's cash flow, and a fund commitment's (keyed by its commitment alone).
+        for (const flow of [
+          flowOf(ids.investmentWalled, 'contribution'),
+          `'${ids.cashFlowFundWalled}'`,
+        ])
+          await refused(
+            'owner',
+            /a movement names a cash flow of the position it is entered through/,
+            sale(flow),
+          );
+        const draft = 'f5000000-0000-4000-8000-0000000000f0';
+        await refused(
+          'owner',
+          /a movement names an approved cash flow, not a draft one/,
+          `insert into mon.cash_flow (id, investment_id, flow_date, flow_type, amount) values ('${draft}', '${ids.investment1}', '2024-09-30', 'flow_type.distribution', 1000000)`,
+          sale(`'${draft}'`),
+        );
+        await allowed(service(), sale(flowOf(ids.investment1, 'distribution')));
+      });
+    });
+
+    describe('the signs of shares and cost follow the kind of movement (docs/08 rules 15.5 and 15.10)', () => {
+      const IN = ['purchase', 'conversion_in', 'exercise_in', 'transfer_in'];
+      const OUT = [
+        'conversion_out',
+        'exercise_out',
+        'transfer_out',
+        'sale',
+        'redemption',
+        'cancellation',
+      ];
+      const kind = (code: string, shares: string, cost: string): string =>
+        newMovement({ movement_kind: `'movement_kind.${code}'`, shares, cost });
+
+      it('the kinds named here are every kind of movement', () => {
+        expect([...IN, ...OUT, 'pik_shares', 'split'].sort()).toEqual(
+          [...(DOMAINS.movement_kind ?? [])].sort(),
+        );
+      });
+
+      it('shares come in on a purchase, a conversion in, an exercise in and a transfer in, adding cost or none', async () => {
+        for (const code of IN) {
+          await allowed('owner', kind(code, '100', '1000'));
+          await allowed('owner', kind(code, '100', '0'));
+          await refused('owner', /sign_of_shares_follows_kind/, kind(code, '-100', '0'));
+          await refused('owner', /sign_of_cost_follows_kind/, kind(code, '100', '-1000'));
+        }
+      });
+
+      it('shares go out on the outs, a sale, a redemption and a cancellation, relieving cost or none', async () => {
+        for (const code of OUT) {
+          await allowed('owner', kind(code, '-100', '-1000'));
+          await allowed('owner', kind(code, '-100', '0'));
+          await refused('owner', /sign_of_shares_follows_kind/, kind(code, '100', '0'));
+          await refused('owner', /sign_of_cost_follows_kind/, kind(code, '-100', '1000'));
+        }
+      });
+
+      it('PIK shares come in at no cost, and a split moves shares either way at no cost', async () => {
+        await allowed('owner', kind('pik_shares', '100', '0'));
+        await refused('owner', /sign_of_shares_follows_kind/, kind('pik_shares', '-100', '0'));
+        await refused('owner', /sign_of_cost_follows_kind/, kind('pik_shares', '100', '1000'));
+        await allowed('owner', kind('split', '900', '0'));
+        await allowed('owner', kind('split', '-50', '0'));
+        await refused('owner', /sign_of_cost_follows_kind/, kind('split', '900', '10'));
+        await refused('owner', /holding_movement_shares_check/, kind('split', '0', '0'));
+      });
+    });
+
+    describe('the life of a movement or a share of the vehicle (docs/18 section 24)', () => {
+      it('starts Current, a first version its own record key', async () => {
+        await refused(
+          'owner',
+          /a holding movement starts Current/,
+          newMovement({ state: "'Withdrawn'", withdrawn_reason: "'Entered twice.'" }),
+        );
+        await refused(
+          'owner',
+          /a share of the vehicle starts Current/,
+          newShare({ state: "'Superseded'" }),
+        );
+        await refused(
+          'owner',
+          /first_version_is_its_record_key/,
+          newMovement({ record_key: `'${ids.movementOpenV1}'` }),
+        );
+        await refused(
+          'owner',
+          /first_version_is_its_record_key/,
+          shareWith({ id: `'${NEW_SHARE}'`, record_key: `'${NEW_SHARE}'` }),
+        );
+        await allowed('owner', newMovement(), newShare());
+      });
+
+      it('a later version names its first version, through the same position, numbered after the last', async () => {
+        await refused(
+          'owner',
+          /a later version of a holding movement names the first version of its record as its record key/,
+          movementWith({ record_key: `'${ids.movementOpenV2}'` }),
+        );
+        await refused(
+          'owner',
+          /every version of a holding movement is entered through the position of its first version/,
+          movementWith({
+            investment_id: `'${ids.investmentSharedWalled}'`,
+            security_class_id: `'${ids.classWalledPreferred}'`,
+            intake_row_id: `'${ids.securitiesRowWalledSpare}'`,
+          }),
+        );
+        await refused(
+          'owner',
+          /every version of a share of the vehicle is entered through the position of its first version/,
+          shareWith({
+            investment_id: `'${ids.investmentSharedWalled}'`,
+            intake_row_id: `'${ids.securitiesRowWalledSpare}'`,
+          }),
+        );
+        for (const version of ['2', '4'])
+          await refused(
+            'owner',
+            /version 3 of a holding movement follows version 2/,
+            movementWith({ version }),
+          );
+        await refused(
+          'owner',
+          /version 2 of a share of the vehicle follows version 1/,
+          shareWith({ version: '3' }),
+        );
+      });
+
+      it('a correction supersedes the Current version in the same transaction, and two are never Current', async () => {
+        await refused(
+          service(),
+          /holding movement .* is superseded only by a later version of its record/,
+          supersede('holding_movement', ids.movementOpenV2),
+          now,
+        );
+        // Another record replaces nothing.
+        await refused(
+          service(),
+          /holding movement .* is superseded only by a later version of its record/,
+          supersede('holding_movement', ids.movementOpenV2),
+          newMovement(),
+          now,
+        );
+        await allowed(
+          service(),
+          supersede('holding_movement', ids.movementOpenV2),
+          movementWith(),
+          now,
+        );
+        await refused(
+          service(),
+          /share of the vehicle .* is superseded only by a later version of its record/,
+          supersede('vehicle_interest', ids.vehicleInterestOpen),
+          now,
+        );
+        await allowed(
+          service(),
+          supersede('vehicle_interest', ids.vehicleInterestOpen),
+          shareWith(),
+          now,
+        );
+        // Checked at the commit too: a supersession alone does not commit.
+        await expectDbRejection(
+          handle.db.transaction(async (tx) => {
+            await tx.execute(sql.raw(supersede('holding_movement', ids.movementOpenV2)));
+          }),
+          /superseded only by a later version of its record/,
+        );
+        const [movement] = await handle.query<{ state: string }>(
+          `select state from mon.holding_movement where id = '${ids.movementOpenV2}'`,
+        );
+        expect(movement?.state).toBe('Current');
+        await refused('owner', /holding_movement_current_record_idx/, movementWith());
+        // A correction of another date, so only the record's own index is broken.
+        await refused(
+          'owner',
+          /vehicle_interest_current_record_idx/,
+          shareWith({ as_of_date: "'2022-06-30'" }),
+        );
+        // One Current share per position and date: another record of the same date is refused.
+        await refused(
+          'owner',
+          /vehicle_interest_current_date_idx/,
+          newShare({ as_of_date: `'${SEC.openEffective}'` }),
+        );
+        // The walled follow-on records its own share of the date the open position's share has.
+        await allowed(
+          'owner',
+          newShare({
+            as_of_date: `'${SEC.openEffective}'`,
+            investment_id: `'${ids.investmentSharedWalled}'`,
+            intake_row_id: `'${ids.securitiesRowWalledSpare}'`,
+            entered_by: `'${u.wallMember}'`,
+            approved_by: `'${u.approver}'`,
+          }),
+        );
+      });
+
+      it('a Current version changes only by being superseded or withdrawn', async () => {
+        await refused(
+          'owner',
+          /a Current holding movement changes only by being superseded or withdrawn/,
+          `update mon.holding_movement set cost = 1950000 where id = '${ids.movementOpenV2}'`,
+        );
+        await refused(
+          'owner',
+          /superseding or withdrawing a holding movement changes its state and withdrawn reason and nothing else/,
+          `update mon.holding_movement set state = 'Superseded', shares = 20000 where id = '${ids.movementOpenV2}'`,
+        );
+        await refused(
+          'owner',
+          /superseding or withdrawing a share of the vehicle changes its state and withdrawn reason and nothing else/,
+          `update mon.vehicle_interest set state = 'Withdrawn', withdrawn_reason = 'Wrong date.', share_of_vehicle = 0.45 where id = '${ids.vehicleInterestOpen}'`,
+        );
+        // The role every request runs as may change the state and the reason and nothing else.
+        await refused(
+          approver(),
+          /permission denied/,
+          `update mon.holding_movement set shares = 20000 where id = '${ids.movementOpenV2}'`,
+        );
+        await refused(
+          service(),
+          /permission denied/,
+          `update mon.vehicle_interest set share_of_vehicle = 0.45 where id = '${ids.vehicleInterestOpen}'`,
+        );
+      });
+
+      it('an approver withdraws a Current version with a reason, and its history records it', async () => {
+        await expect(
+          withUserContext(handle.db, approver(), async (tx) => {
+            const moved = await tx.execute<{ id: string }>(
+              sql.raw(`${withdraw('holding_movement', ids.movementOpenV2)} returning id`),
+            );
+            expect(moved.rows.map((r) => r.id)).toEqual([ids.movementOpenV2]);
+            const image = await tx.execute<{ state: string; reason: string }>(
+              sql.raw(
+                `select row_image->>'state' as state, row_image->>'withdrawn_reason' as reason from mon.holding_movement_history where row_id = '${ids.movementOpenV2}' and op = 'UPDATE'`,
+              ),
+            );
+            expect(image.rows).toEqual([
+              { state: 'Withdrawn', reason: 'Entered through the wrong position.' },
+            ]);
+            throw new Rollback();
+          }),
+        ).rejects.toBeInstanceOf(Rollback);
+        await refused(
+          approver(),
+          /withdrawn_reason_when_withdrawn/,
+          `update mon.vehicle_interest set state = 'Withdrawn' where id = '${ids.vehicleInterestOpen}'`,
+        );
+        await refused(
+          approver(),
+          /withdrawn_reason_check/,
+          withdraw('vehicle_interest', ids.vehicleInterestOpen, "'No'"),
+        );
+      });
+
+      it('Superseded and Withdrawn are final, a withdrawn record takes no later version, and nothing is deleted', async () => {
+        await refused(
+          approver(),
+          /holding movement .* is Superseded and never changes/,
+          withdraw('holding_movement', ids.movementOpenV1),
+        );
+        await refused(
+          'owner',
+          /holding movement .* is Superseded and never changes/,
+          `update mon.holding_movement set state = 'Current' where id = '${ids.movementOpenV1}'`,
+        );
+        await refused(
+          approver(),
+          /share of the vehicle .* is Withdrawn and never changes/,
+          withdraw('vehicle_interest', ids.vehicleInterestOpen),
+          withdraw('vehicle_interest', ids.vehicleInterestOpen, "'Entered twice.'"),
+        );
+        await refused(
+          'owner',
+          /a withdrawn holding movement takes no later version/,
+          withdraw('holding_movement', ids.movementOpenV2),
+          movementWith(),
+        );
+        await refused(
+          'owner',
+          /a withdrawn share of the vehicle takes no later version/,
+          withdraw('vehicle_interest', ids.vehicleInterestOpen),
+          shareWith(),
+        );
+        for (const [statement, pattern] of [
+          [
+            `delete from mon.holding_movement where id = '${ids.movementOpenV1}'`,
+            /rows in holding_movement are immutable \(DELETE\)/,
+          ],
+          [
+            `delete from mon.vehicle_interest where id = '${ids.vehicleInterestOpen}'`,
+            /rows in vehicle_interest are immutable \(DELETE\)/,
+          ],
+        ] as const)
+          await refused('owner', pattern, statement);
+      });
+    });
+
+    describe('a class a Current movement holds keeps its Current version (docs/18 section 24)', () => {
+      const withdrawVersion = (id: string): string =>
+        `update mon.security_class_version set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${id}'`;
+
+      it('the Current version of a class that a Current movement names is not withdrawn', async () => {
+        // A table is named first: once it is withdrawn, the movement still holds the class.
+        await refused(
+          approver(),
+          /class version .* is not withdrawn: a Current holding movement names its class, and a new version corrects it/,
+          withdraw('capital_table', ids.capitalTableOpenV2),
+          withdrawVersion(ids.versionPreferredV2),
+        );
+        await refused(
+          approverInsideWall(),
+          /class version .* is not withdrawn: a Current holding movement names its class/,
+          withdraw('capital_table', ids.capitalTableWalled),
+          withdrawVersion(ids.versionWalledPreferred),
+        );
+        // The common class is held by nobody, until a movement holds it.
+        await allowed('owner', withdrawVersion(ids.versionCommon));
+        await refused(
+          'owner',
+          /class version .* is not withdrawn: a Current holding movement names its class/,
+          newMovement(),
+          withdrawVersion(ids.versionCommon),
+        );
+        // A Superseded or Withdrawn movement holds nothing.
+        await allowed(
+          approver(),
+          withdraw('capital_table', ids.capitalTableOpenV2),
+          withdraw('holding_movement', ids.movementOpenV2),
+          withdrawVersion(ids.versionPreferredV2),
+        );
+        // A new version still corrects the class.
+        await allowed(service(), supersedeV2, correctionOfV2, now);
+      });
+    });
+
+    describe('the checks of a movement and a share: ranges and codes (structural only)', () => {
+      for (const [kind, insert] of [
+        ['movement', newMovement],
+        ['share of the vehicle', newShare],
+      ] as const)
+        for (const [rule, over, pattern] of SHARED)
+          it(`${kind}: ${rule}`, async () => {
+            await refused('owner', pattern, insert(over));
+          });
+
+      const MOVEMENT: [string, Record<string, string>, RegExp][] = [
+        ['US dollars only', { currency: "'EUR'" }, /currency_check/],
+        [
+          'a kind of its own domain',
+          { movement_kind: "'capital_event_kind.issuance'" },
+          /movement_kind_check/,
+        ],
+        [
+          'a kind the sign checks do not name, whether or not it exists',
+          { movement_kind: "'movement_kind.gift'" },
+          /sign_of_cost_follows_kind/,
+        ],
+        [
+          'held directly or through a vehicle',
+          { held_via: "'holder_group.sponsor'" },
+          /held_via_check/,
+        ],
+        ['a way of holding that exists', { held_via: "'held_via.trust'" }, /foreign key/],
+        ['shares that move', { shares: '0' }, /holding_movement_shares_check/],
+      ];
+      for (const [rule, over, pattern] of MOVEMENT)
+        it(`movement: ${rule}`, async () => {
+          await refused('owner', pattern, newMovement(over));
+        });
+
+      it('share of the vehicle: above zero and at most the whole of it', async () => {
+        for (const share of ['0', '-0.1', '1.00000001'])
+          await refused('owner', /share_of_vehicle_check/, newShare({ share_of_vehicle: share }));
+        await allowed('owner', newShare({ share_of_vehicle: '1' }));
+        await allowed('owner', newShare({ share_of_vehicle: '0.00000001' }));
+      });
+
+      it('a movement with every field given is recorded', async () => {
+        await allowed(
+          service(),
+          newMovement({
+            security_class_id: `'${ids.classPreferred}'`,
+            movement_date: "'2024-01-31'",
+            movement_kind: "'movement_kind.sale'",
+            held_via: "'held_via.vehicle'",
+            shares: '-20000',
+            cost: '-200000',
+            cash_flow_id: flowOf(ids.investment1, 'distribution'),
+            source_document_id: `'${ids.documentOpen}'`,
+            source_page: '3',
+            source_locator: "'Schedule of investments, line 4'",
+            extraction_run_id: `'${ids.extractionRunOpen}'`,
+            prompt_version: "'1'",
+            model_id: "'mock'",
+            changed_by: `array['${u.operations2}']::uuid[]`,
           }),
         );
       });

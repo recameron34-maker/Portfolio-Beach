@@ -45,7 +45,11 @@ import type { AppRole } from '../roles.js';
  * (a Superseded and a Current version, each with a line of the preferred class), an issuance of
  * common and the anti-dilution adjustment it set off, the walled follow-on's own table with a
  * line and the issuance it bought into, and one data exception about each position's Current
- * table. Loaded as the owner, outside RLS.
+ * table; the holdings and shares of a vehicle (migration 0042): each position holds its preferred
+ * class through a vehicle, the open one's purchase corrected once (a Superseded and a Current
+ * version) and the walled one's purchase belonging to the issuance it bought into, and each
+ * records its share of that vehicle; the open common class is held by nobody. Loaded as the
+ * owner, outside RLS.
  */
 export const ids = {
   users: {
@@ -303,6 +307,21 @@ export const ids = {
   /** An exception about each position's Current table: the walled one stays inside the wall. */
   exceptionOpenCapitalTable: 'f5000000-0000-4000-8000-000000000023',
   exceptionWalledCapitalTable: 'f5000000-0000-4000-8000-000000000024',
+  // Holdings and our share of a vehicle (migration 0042), each from a staged row of its
+  // position's securities file. Each position holds its preferred class through a vehicle; the
+  // common class of the open position is held by nobody, so it stays free to withdraw.
+  /** The open position's purchase of the preferred: version 1 Superseded by version 2, which is Current. */
+  movementOpenV1: 'f5000000-0000-4000-8000-000000000025',
+  movementOpenV2: 'f5000000-0000-4000-8000-000000000026',
+  /** The walled follow-on's purchase, part of the issuance it bought into. */
+  movementWalled: 'f5000000-0000-4000-8000-000000000027',
+  vehicleInterestOpen: 'f5000000-0000-4000-8000-000000000028',
+  vehicleInterestWalled: 'f5000000-0000-4000-8000-000000000029',
+  securitiesRowMovement: 'f5000000-0000-4000-8000-00000000002a',
+  securitiesRowMovementRevision: 'f5000000-0000-4000-8000-00000000002b',
+  securitiesRowVehicleInterest: 'f5000000-0000-4000-8000-00000000002c',
+  securitiesRowWalledMovement: 'f5000000-0000-4000-8000-00000000002d',
+  securitiesRowWalledVehicleInterest: 'f5000000-0000-4000-8000-00000000002e',
 } as const;
 
 /**
@@ -863,8 +882,8 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.investmentSharedWalled}', 'INV-0004', '${ids.vehicle}', '${ids.company1}', '${ids.sponsorFund}', '${ids.sponsor}', 'deal_type.co_invest_equity', '${sec.walledEntry}');
     insert into core.walled_record (wall_id, entity, entity_id) values ('${ids.wall}', 'investment', '${ids.investmentSharedWalled}');
     insert into stg.intake_file (id, source, file_name, content_hash, received_by, received_at, row_count, status) values
-      ('${ids.securitiesFileOpen}', 'securities_form', 'Securities form entry 2024-04-15', 'fixture-securities-hash-0001', '${u.dealTeam}', '2024-04-15T09:00:00Z', 8, 'validated'),
-      ('${ids.securitiesFileWalled}', 'securities_form', 'Securities form entry 2024-08-01', 'fixture-securities-hash-0002', '${u.wallMember}', '2024-08-01T09:00:00Z', 4, 'validated'),
+      ('${ids.securitiesFileOpen}', 'securities_form', 'Securities form entry 2024-04-15', 'fixture-securities-hash-0001', '${u.dealTeam}', '2024-04-15T09:00:00Z', 11, 'validated'),
+      ('${ids.securitiesFileWalled}', 'securities_form', 'Securities form entry 2024-08-01', 'fixture-securities-hash-0002', '${u.wallMember}', '2024-08-01T09:00:00Z', 6, 'validated'),
       ('${ids.securitiesFileRefused}', 'securities_form', 'Securities form entry 2024-08-02', 'fixture-securities-hash-0003', '${u.wallMember}', '2024-08-02T09:00:00Z', 0, 'new');
     insert into stg.intake_row (id, intake_file_id, row_no, natural_key, target_entity, payload, status, reviewer_id, decided_at, promoted_at) values
       ('${ids.securitiesRowPreferred}', '${ids.securitiesFileOpen}', 1, 'INV-0001|series a preferred|${sec.openEffective}', 'security_class_version', '${openRow}', 'promoted', '${u.operations}', '2024-04-16T10:00:00Z', '2024-04-16T10:00:01Z'),
@@ -878,7 +897,12 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.securitiesRowIssue}', '${ids.securitiesFileOpen}', 7, 'INV-0001|issuance|common|2024-02-01|1', 'capital_event', '${openRow}', 'promoted', '${u.operations2}', '2024-04-20T10:05:00Z', '2024-04-20T10:05:01Z'),
       ('${ids.securitiesRowAdjustment}', '${ids.securitiesFileOpen}', 8, 'INV-0001|anti_dilution_adjustment|series a preferred|2024-02-01|2', 'capital_event', '${openRow}', 'promoted', '${u.operations2}', '2024-04-20T10:10:00Z', '2024-04-20T10:10:01Z'),
       ('${ids.securitiesRowWalledTable}', '${ids.securitiesFileWalled}', 3, 'INV-0004|capital table|${sec.walledTableDate}', 'capital_table', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:10:00Z', '2024-08-02T10:10:01Z'),
-      ('${ids.securitiesRowWalledIssue}', '${ids.securitiesFileWalled}', 4, 'INV-0004|issuance|series a preferred|${sec.walledEntry}', 'capital_event', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:15:00Z', '2024-08-02T10:15:01Z');
+      ('${ids.securitiesRowWalledIssue}', '${ids.securitiesFileWalled}', 4, 'INV-0004|issuance|series a preferred|${sec.walledEntry}', 'capital_event', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:15:00Z', '2024-08-02T10:15:01Z'),
+      ('${ids.securitiesRowMovement}', '${ids.securitiesFileOpen}', 9, 'INV-0001|series a preferred|${sec.openEffective}|purchase|20000', 'holding_movement', '${openRow}', 'promoted', '${u.operations}', '2024-04-24T10:00:00Z', '2024-04-24T10:00:01Z'),
+      ('${ids.securitiesRowMovementRevision}', '${ids.securitiesFileOpen}', 10, 'INV-0001|series a preferred|${sec.openEffective}|purchase|200000', 'holding_movement', '${openRow}', 'promoted', '${u.operations}', '2024-04-26T10:00:00Z', '2024-04-26T10:00:01Z'),
+      ('${ids.securitiesRowVehicleInterest}', '${ids.securitiesFileOpen}', 11, 'INV-0001|share of the vehicle|${sec.openEffective}', 'vehicle_interest', '${openRow}', 'promoted', '${u.operations2}', '2024-04-24T10:05:00Z', '2024-04-24T10:05:01Z'),
+      ('${ids.securitiesRowWalledMovement}', '${ids.securitiesFileWalled}', 5, 'INV-0004|series a preferred|${sec.walledEntry}|purchase|50000', 'holding_movement', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:20:00Z', '2024-08-02T10:20:01Z'),
+      ('${ids.securitiesRowWalledVehicleInterest}', '${ids.securitiesFileWalled}', 6, 'INV-0004|share of the vehicle|${sec.walledEntry}', 'vehicle_interest', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:25:00Z', '2024-08-02T10:25:01Z');
     insert into mon.security_class (id, investment_id, portfolio_company_id, short_name, security_type, intake_row_id) values
       ('${ids.classPreferred}', '${ids.investment1}', '${ids.company1}', 'Series A Preferred', 'security_type.preferred', '${ids.securitiesRowPreferred}'),
       ('${ids.classCommon}', '${ids.investment1}', '${ids.company1}', 'Common', 'security_type.common', '${ids.securitiesRowCommon}'),
@@ -932,6 +956,30 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into ops.data_exception (id, source, entity, entity_id, rule_id, severity, state) values
       ('${ids.exceptionOpenCapitalTable}', 'securities', 'mon.capital_table', '${ids.capitalTableOpenV2}', 'CAP-TIE-01', 'exception_severity.high', 'open'),
       ('${ids.exceptionWalledCapitalTable}', 'securities', 'mon.capital_table', '${ids.capitalTableWalled}', 'CAP-TIE-01', 'exception_severity.high', 'open');
+    commit;
+  `);
+  // Holdings and our share of a vehicle (migration 0042), written as promotion writes them (slice
+  // S11). Each position holds its preferred class through the sponsor's co-investment vehicle:
+  // the movements record the vehicle's shares and cost, and the share of the vehicle is a record
+  // of its own. The open purchase was entered with a zero missing and corrected by version 2 in
+  // one transaction; the walled purchase belongs to the issuance the follow-on bought into. No
+  // purchase names a cash flow: a movement names the one a sale, a redemption or cash in lieu
+  // produced.
+  const movementColumns =
+    'id, record_key, version, revision_reason, investment_id, portfolio_company_id, security_class_id, movement_date, movement_kind, held_via, shares, cost, capital_event_key, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at';
+  const vehicleShareColumns =
+    'id, record_key, version, investment_id, portfolio_company_id, as_of_date, share_of_vehicle, source_note, intake_row_id, entered_by, approved_by, approved_at';
+  await handle.exec(`
+    begin;
+    insert into mon.holding_movement (${movementColumns}) values
+      ('${ids.movementOpenV1}', '${ids.movementOpenV1}', 1, null, '${ids.investment1}', '${ids.company1}', '${ids.classPreferred}', '${sec.openEffective}', 'movement_kind.purchase', 'held_via.vehicle', 20000, 2000000, null, '${sec.sourceNote}', '${ids.securitiesRowMovement}', '${u.dealTeam}', '{}', '${u.operations}', '2024-04-24T10:00:00Z'),
+      ('${ids.movementWalled}', '${ids.movementWalled}', 1, null, '${ids.investmentSharedWalled}', '${ids.company1}', '${ids.classWalledPreferred}', '${sec.walledEntry}', 'movement_kind.purchase', 'held_via.vehicle', 50000, 500000, '${ids.eventIssueWalled}', '${sec.sourceNote}', '${ids.securitiesRowWalledMovement}', '${u.wallMember}', '{}', '${u.approver}', '2024-08-02T10:20:00Z');
+    update mon.holding_movement set state = 'Superseded' where id = '${ids.movementOpenV1}';
+    insert into mon.holding_movement (${movementColumns}) values
+      ('${ids.movementOpenV2}', '${ids.movementOpenV1}', 2, 'The share count was read with a zero missing; the vehicle bought 200,000.', '${ids.investment1}', '${ids.company1}', '${ids.classPreferred}', '${sec.openEffective}', 'movement_kind.purchase', 'held_via.vehicle', 200000, 2000000, null, '${sec.sourceNote}', '${ids.securitiesRowMovementRevision}', '${u.dealTeam}', '{${u.operations2}}', '${u.operations}', '2024-04-26T10:00:00Z');
+    insert into mon.vehicle_interest (${vehicleShareColumns}) values
+      ('${ids.vehicleInterestOpen}', '${ids.vehicleInterestOpen}', 1, '${ids.investment1}', '${ids.company1}', '${sec.openEffective}', 0.5, '${sec.sourceNote}', '${ids.securitiesRowVehicleInterest}', '${u.dealTeam}', '${u.operations2}', '2024-04-24T10:05:00Z'),
+      ('${ids.vehicleInterestWalled}', '${ids.vehicleInterestWalled}', 1, '${ids.investmentSharedWalled}', '${ids.company1}', '${sec.walledEntry}', 0.25, '${sec.sourceNote}', '${ids.securitiesRowWalledVehicleInterest}', '${u.wallMember}', '${u.approver}', '2024-08-02T10:25:00Z');
     commit;
   `);
 }

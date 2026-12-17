@@ -658,3 +658,50 @@ export const capitalEvent = mon.table('capital_event', {
   ...securityRecordSource,
   ...standardColumns,
 });
+
+/**
+ * A change to what a position holds of one class (migration 0042, D4, docs/08 rules 15.5 and
+ * 15.10), one row per version, with signed shares and signed cost whose signs follow its kind.
+ * Held through a vehicle, it records the vehicle's shares and cost; our share of the vehicle is
+ * `vehicleInterest`. The cost relieved on a disposal is entered from the fund accounting record.
+ */
+export const holdingMovement = mon.table('holding_movement', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** The id of the record's first version: a correction keeps it. */
+  recordKey: uuid('record_key').notNull(),
+  ...securityRecordLife,
+  /** A class entered through the same position. */
+  securityClassId: uuid('security_class_id').notNull(),
+  movementDate: date('movement_date').notNull(),
+  /** A `movement_kind.*` code. */
+  movementKind: text('movement_kind').notNull(),
+  /** `held_via.direct` or `held_via.vehicle`. */
+  heldVia: text('held_via').notNull(),
+  /** The signed change to the shares held; never zero. */
+  shares: shareCount('shares').notNull(),
+  /** The signed change to the cost: added, relieved, or zero for PIK shares and a split. */
+  cost: money('cost').notNull(),
+  currency: char('currency', { length: 3 }).notNull().default('USD'),
+  /** The approved cash flow of the same position that a sale, a redemption or cash in lieu produced. */
+  cashFlowId: uuid('cash_flow_id'),
+  /** The record key of the capital event of the same position that the movement belongs to. */
+  capitalEventKey: uuid('capital_event_key'),
+  ...securityRecordSource,
+  ...standardColumns,
+});
+
+/**
+ * Our share of the vehicle a position holds its shares through, on a date (migration 0042, D5),
+ * one row per version: above zero and at most one. Our look-through shares are the movements'
+ * shares times the latest Current share on or before the date.
+ */
+export const vehicleInterest = mon.table('vehicle_interest', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** The id of the record's first version: a correction keeps it. */
+  recordKey: uuid('record_key').notNull(),
+  ...securityRecordLife,
+  asOfDate: date('as_of_date').notNull(),
+  shareOfVehicle: rate('share_of_vehicle').notNull(),
+  ...securityRecordSource,
+  ...standardColumns,
+});
