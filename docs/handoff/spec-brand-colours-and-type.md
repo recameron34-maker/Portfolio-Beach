@@ -32,7 +32,7 @@ No employer information: no firm name, no city and no real place. The brand's en
   2. *Covers and media* (section 5): the recordings' cover, the brochures' covers, the media made again, then the demo and the website's private preview republished.
 - **Merging.** A merge to `main` publishes the website. Ask the owner to merge the two together, or the second right after the first, so the live site does not show the new colours around old screenshots for long.
 - **Review.** Each pull request gets one adversarial review, whose findings are fixed, and one final verification (handoff section 4).
-- **Reference.** `docs/handoff/brand-colours-and-type/` holds the new `colors` and `fonts` blocks and a mock of the website's part, built and looked at by the planning session; its README says what it is and is not.
+- **Reference.** `docs/handoff/brand-colours-and-type/` held the new `colors` and `fonts` blocks and a mock of the website's part, built and looked at by the planning session; its README said what it was and was not. Pull request 2 deleted it, as that README asked; it is in the history (`git show b61f40d`).
 
 ## 3. The colours (pull request 1)
 
