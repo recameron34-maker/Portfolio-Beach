@@ -2,6 +2,7 @@ import { Controller, Get, Inject, Param, Query, Req } from '@nestjs/common';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { asOfQuery, securitiesAtMarkQuery } from '@pb/contracts';
 import type {
+  CapitalStructure,
   PositionSecurities,
   SecuritiesAtMark,
   SecuritiesPayoff,
@@ -14,7 +15,7 @@ import { parseOrProblem, requireUuid } from '../common/validate.js';
 import { SecuritiesService } from './securities.service.js';
 
 /**
- * The reads of a position's securities (decision 0035, slice S9). The role lists mirror the
+ * The reads of a position's securities (decision 0035, slices S9 and S9b). The role lists mirror the
  * contract's SECURITIES_ROUTES (routes-securities.ts): the working roles read the records, and
  * row-level security decides which positions and classes a caller sees. A malformed id is simply
  * not found: existence is never revealed, and the database never sees garbage.
@@ -78,6 +79,24 @@ export class SecuritiesController {
       id,
       periodEnd,
       this.adapters.clock.today(),
+    );
+  }
+
+  @Get('investments/:id/capital-structure')
+  @Roles('operations', 'deal_team', 'approver', 'auditor')
+  capitalStructure(
+    @Param('id') id: string,
+    @Query() query: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<CapitalStructure> {
+    requireUuid(id, 'Investment not found');
+    const { asOf } = parseOrProblem(asOfQuery, query, 'query');
+    return this.service.capitalStructure(
+      principal,
+      req.id ?? 'unknown',
+      id,
+      asOf ?? this.adapters.clock.today(),
     );
   }
 

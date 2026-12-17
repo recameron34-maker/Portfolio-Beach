@@ -2,12 +2,12 @@ import { readFileSync } from 'node:fs';
 import type { Harness } from './harness.js';
 
 /*
- * The growth stack of docs/08 section 15 (worked examples 10, 13 and 14; golden fixtures 41 to 43)
- * written onto a made-up co-investment, as promotion writes records (slice S11): each record from a
- * staged row of a securities form file of its position, entered by one person and approved by
- * another, a correction superseding the Current version in one transaction. Until the synthetic
+ * The growth stack of docs/08 section 15 (worked examples 8, 10, 13 and 14; golden fixtures 39 to
+ * 43) written onto a made-up co-investment, as promotion writes records (slice S11): each record
+ * from a staged row of a securities form file of its position, entered by one person and approved
+ * by another, a correction superseding the Current version in one transaction. Until the synthetic
  * cases of slice S12 seed these records, the reads are proven from this, read straight from the
- * fixture file so the two cannot drift. Every company, class, figure and note is made up.
+ * fixture files so the two cannot drift. Every company, class, holder, figure and note is made up.
  *
  * A walled follow-on on the same company records its own Series C and its own purchase, so the
  * reads can show that nothing is totalled across positions (D21).
@@ -54,21 +54,39 @@ interface GrowthRecord {
   movements: StatedMovement[];
 }
 
-const fixture = (
-  name: string,
-): { input: { records: Record<string, GrowthRecord> } } & {
+interface Fixture {
+  input: { records: Record<string, GrowthRecord>; cases: { name: string }[] };
   expected: { results: unknown[] };
-} =>
+}
+const fixture = (name: string): Fixture =>
   JSON.parse(
     readFileSync(new URL(`../../../../packages/calc/fixtures/${name}`, import.meta.url), 'utf8'),
-  ) as { input: { records: Record<string, GrowthRecord> } } & {
-    expected: { results: unknown[] };
-  };
+  ) as Fixture;
 
 /** Example 14's answer (fixture 43, its first case) and example 13's (fixture 42, its first). */
 export const EXAMPLE_14 = fixture('43_mark_and_tie_out.json').expected.results[0];
 export const EXAMPLE_13 = fixture('42_payoff_curve.json').expected.results[0];
 const GROWTH = fixture('43_mark_and_tie_out.json').input.records.growth!;
+const SHARES = fixture('39_shares_on_a_date.json');
+/**
+ * Example 8's answer (fixture 39): the growth table rolled to the date of example 14. The two
+ * events fixture 43 adds to the record, a new conversion price and a transfer between holders,
+ * change no count (rule 15.5).
+ */
+export const EXAMPLE_8 =
+  SHARES.expected.results[SHARES.input.cases.findIndex((c) => c.name.startsWith('example 8:'))];
+/** The growth record's table as its fixture states it. */
+export const GROWTH_TABLE = GROWTH.tables[0]!;
+/** Who holds two classes of the table, as a table may say: common in four groups, A in two. */
+export const HOLDER_GROUPS: Record<string, Record<string, string>> = {
+  common: {
+    heldBySponsor: '0',
+    heldByManagement: '900000',
+    heldByCoInvestors: '0',
+    heldByOthers: '90000',
+  },
+  'series-a': { heldBySponsor: '500000', heldByOthers: '200000' },
+};
 
 /** The date the growth stack is read on, and the mark and the quarter of example 14. */
 export const GROWTH_DATE = GROWTH.asOf;
@@ -83,6 +101,11 @@ export const EARLY_MARK = { periodEnd: '2025-03-31', fairValue: '1000000.00' };
 export const DRAFT_PERIOD = '2026-12-31';
 /** Common bought from a founder after example 14's period end, at 15.00 a share. */
 export const LATER_PURCHASE = { movementDate: '2026-11-16', shares: '20000', cost: '300000.00' };
+/**
+ * Options at 40.00 forfeited after every other date the reads are proven on, by a notice that
+ * gives no pool after it: from that date the pool is not known, while every count stands.
+ */
+export const LATE_FORFEITURE = { eventDate: '2027-01-29', shares: '-25000' };
 
 const id = (n: number): string => `5ec09000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 
@@ -116,6 +139,9 @@ export const SECURITIES_KIT = {
   commonV1: id(0x120),
   commonV2: id(0x121),
   seriesCRight: id(0x122),
+  /** The growth record's capitalization table, and the late forfeiture's record key. */
+  tableId: id(0x500),
+  forfeitureKey: id(0x602),
   /** The record key of each fixture event and movement, by its fixture key. */
   keys: Object.fromEntries(
     [...GROWTH.events.map((e) => e.key), ...GROWTH.movements.map((m) => m.key)].map((key, n) => [
@@ -244,9 +270,12 @@ export async function writeGrowthStack(h: Harness): Promise<void> {
   }
   const seriesCVersion = versionIds.get('series-c')!;
   const correctionRow = stagedRow(openFile, P, k.positionNumber, 'security_class_version');
-  const [table] = GROWTH.tables;
-  if (table === undefined) throw new Error('the growth record has no table');
-  const tableId = id(0x500);
+  const table = GROWTH_TABLE;
+  const tableId = k.tableId;
+  const groups = (classId: string): string =>
+    ['heldBySponsor', 'heldByManagement', 'heldByCoInvestors', 'heldByOthers']
+      .map((group) => HOLDER_GROUPS[classId]?.[group] ?? 'null')
+      .join(', ');
   const tableRow = stagedRow(openFile, P, k.positionNumber, 'capital_table');
   const eventInserts = GROWTH.events.map((e) => {
     const key = k.keys[e.key]!;
@@ -260,6 +289,11 @@ export async function writeGrowthStack(h: Harness): Promise<void> {
     return `insert into mon.holding_movement (id, record_key, version, investment_id, portfolio_company_id, security_class_id, movement_date, movement_kind, held_via, shares, cost, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
       values ('${key}', '${key}', 1, '${P}', '${company}', '${k.classIds[m.classId]!}', '${m.movementDate}', '${m.movementKind}', '${m.heldVia}', ${m.shares}, ${m.cost}, '${SOURCE_NOTE}', '${rowId}', '${enteredBy}', '{}', '${approvedBy}', now());`;
   });
+  const forfeitureRow = stagedRow(openFile, P, k.positionNumber, 'capital_event');
+  eventInserts.push(
+    `insert into mon.capital_event (id, record_key, version, investment_id, portfolio_company_id, event_date, event_kind, security_class_id, shares, source_note, intake_row_id, entered_by, approved_by, approved_at)
+      values ('${k.forfeitureKey}', '${k.forfeitureKey}', 1, '${P}', '${company}', '${LATE_FORFEITURE.eventDate}', 'capital_event_kind.option_forfeiture', '${k.classIds['options-40']!}', ${LATE_FORFEITURE.shares}, '${SOURCE_NOTE}', '${forfeitureRow}', '${enteredBy}', '${approvedBy}', now());`,
+  );
   // A later purchase of common, from a founder after the mark of example 14: the holding grows and
   // the mark does not, for the mark covers what was held at its period end.
   const laterRow = stagedRow(openFile, P, k.positionNumber, 'holding_movement');
@@ -304,8 +338,8 @@ export async function writeGrowthStack(h: Harness): Promise<void> {
     begin;
     insert into mon.capital_table (id, record_key, version, investment_id, portfolio_company_id, as_of_date, is_complete, reserved_unissued_options, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
       values ('${tableId}', '${tableId}', 1, '${P}', '${company}', '${table.asOfDate}', ${table.isComplete}, ${table.reservedUnissuedOptions}, '${SOURCE_NOTE}', '${tableRow}', '${enteredBy}', '{}', '${approvedBy}', now());
-    insert into mon.capital_table_line (id, capital_table_id, investment_id, portfolio_company_id, security_class_id, outstanding) values
-      ${table.lines.map((line, n) => `('${id(0x510 + n)}', '${tableId}', '${P}', '${company}', '${k.classIds[line.classId]!}', ${line.outstanding})`).join(',\n      ')};
+    insert into mon.capital_table_line (id, capital_table_id, investment_id, portfolio_company_id, security_class_id, outstanding, held_by_sponsor, held_by_management, held_by_co_investors, held_by_others) values
+      ${table.lines.map((line, n) => `('${id(0x510 + n)}', '${tableId}', '${P}', '${company}', '${k.classIds[line.classId]!}', ${line.outstanding}, ${groups(line.classId)})`).join(',\n      ')};
     ${eventInserts.join('\n    ')}
     ${movementInserts.join('\n    ')}
     insert into mon.holding_movement (id, record_key, version, investment_id, portfolio_company_id, security_class_id, movement_date, movement_kind, held_via, shares, cost, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)

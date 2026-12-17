@@ -6,6 +6,7 @@ import {
   OWNERSHIP_REASONS,
   PAYOFF_CHANGES,
   SECURITIES_FINDINGS,
+  SHARES_REASONS,
   SECURITIES_TERMS,
   SECURITIES_TERM_REASONS,
   TIE_OUT_REASONS,
@@ -353,6 +354,105 @@ export const positionSecurities = z.object({
   calcVersion: z.string(),
 });
 export type PositionSecurities = z.infer<typeof positionSecurities>;
+
+/** A line of a capitalization table as recorded: the count of a class and, where given, who holds it. */
+const capitalTableLine = z.object({
+  classId: uuid,
+  outstanding: decimalString,
+  heldBySponsor: maybe,
+  heldByManagement: maybe,
+  heldByCoInvestors: maybe,
+  heldByOthers: maybe,
+});
+
+/** One class of the stack as rule 15.7 reads it on the date. */
+export const stackClass = z.object({
+  classId: uuid,
+  securityType: z.string().nullable(),
+  role: z.enum(WATERFALL_ROLES),
+  units: figure,
+  ours: maybe,
+  rank: z.number().int().nullable(),
+  /** What a unit of a claim is owed, and what the class is owed in all (its preference total). */
+  claim: maybe,
+  claimTotal: maybe,
+  participation: code,
+  capBasis: code,
+  cap: maybe,
+  ratio: maybe,
+  convertible: z.boolean(),
+  kept: maybe,
+  strike: maybe,
+});
+
+/**
+ * GET /investments/{id}/capital-structure: the company's capital structure as recorded through the
+ * position (D21) on a date. The waterfall at the reported company value is read on the stack of
+ * that quarter's end, and the one at the mark on the stack of the mark's period end (rule 15.9).
+ */
+export const capitalStructure = z.object({
+  investmentId: uuid,
+  asOf: isoDate,
+  /** The Current table on or before the date, as recorded; null when there is none. */
+  table: z
+    .object({
+      id: uuid,
+      version: z.number().int(),
+      asOfDate: isoDate,
+      isComplete: z.boolean(),
+      reservedUnissuedOptions: maybe,
+      lines: z.array(capitalTableLine),
+    })
+    .nullable(),
+  /**
+   * That table rolled to the date by the events after it (rule 15.5): each class's count and the
+   * pool, with what stops the count (`missing`) and what leaves the pool unknown (`poolMissing`).
+   */
+  outstanding: z.object({
+    complete: z.boolean().nullable(),
+    pool: maybe,
+    classes: z.array(z.object({ classId: uuid, outstanding: figure })),
+    reason: z.enum(SHARES_REASONS).nullable(),
+    missing: z.array(recordLacking),
+    poolMissing: z.array(recordLacking),
+    findings: z.array(securitiesFinding),
+  }),
+  /**
+   * The stack the waterfall reads, most senior first (the claims by rank, then the residual, then
+   * the classes over it); empty when it gives none, and then `reason` and `missing` say why.
+   */
+  stack: z.array(stackClass),
+  ...stackNotes,
+  reason: z.enum(WATERFALL_REASONS).nullable(),
+  /** The payoff curve of the stack (rule 15.8): every breakpoint, then the end point, or none beside its reason. */
+  curve: z.object({
+    points: z.array(payoffPoint),
+    oursReason: z.enum(['no_vehicle_share']).nullable(),
+    reason: z.enum(WATERFALL_REASONS).nullable(),
+  }),
+  /** The latest approved quarter on or before the date, never an entry snapshot, and the waterfall at its value. */
+  reported: z.object({
+    periodEnd: isoDate.nullable(),
+    ev: maybe,
+    netDebt: maybe,
+    value: maybe,
+    reason: z.enum(['no_reported_value']).nullable(),
+    waterfall: waterfallAllocation.nullable(),
+  }),
+  /** The latest Locked mark on or before the date, the company value it implies and the waterfall there. */
+  mark: z.object({
+    periodEnd: isoDate.nullable(),
+    mark: maybe,
+    impliedValue: maybe,
+    upperEnd: maybe,
+    endless: z.boolean(),
+    reason: z.enum(MARK_REASONS).nullable(),
+    atImplied: waterfallAllocation.nullable(),
+    atUpperEnd: waterfallAllocation.nullable(),
+  }),
+  calcVersion: z.string(),
+});
+export type CapitalStructure = z.infer<typeof capitalStructure>;
 
 /** A right of a class version, in plain words with its page (D3). */
 export const securityRight = z.object({

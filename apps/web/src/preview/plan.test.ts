@@ -440,6 +440,9 @@ describe('the recording plan', () => {
     expect(paths('investment waterfall at the mark')).toEqual(
       each((id) => `/api/v1/investments/${id}/securities/at-mark`),
     );
+    expect(paths('investment capital structure')).toEqual(
+      each((id) => `/api/v1/investments/${id}/capital-structure`),
+    );
     expect(paths('security class detail')).toEqual([`/api/v1/security-classes/${CLASS}`]);
     expect(paths('vehicle detail')).toEqual([`/api/v1/vehicles/${VEH}`]);
     expect(paths('sponsor detail')).toEqual([`/api/v1/sponsors/${SPO}`]);

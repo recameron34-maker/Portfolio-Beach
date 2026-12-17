@@ -58,4 +58,15 @@ export const SECURITIES_ROUTES: readonly RouteDefinition[] = [
     query: s.securitiesAtMarkQuery,
     response: s.securitiesAtMark,
   },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/investments/{id}/capital-structure`,
+    summary:
+      "A position's company as recorded through the position on a date: the Current table as recorded and rolled to the date, the stack the waterfall reads with each claim's total, the payoff curve's breakpoints, and the waterfall at the position's reported company value (the latest approved quarter on or before the date) and at the company value its latest Locked mark implies, each on the stack of its own period end, or what is missing by class (404 when not visible; 422 for a position that holds no securities)",
+    tags: ['portfolio'],
+    roles: [...READERS],
+    auth: true,
+    query: asOfQuery,
+    response: s.capitalStructure,
+  },
 ];

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import {
   CALC_VERSION,
@@ -8,15 +8,30 @@ import {
   costPerShare,
   figuresAsTheyTravel,
   holdingsOnDate,
+  latestPeriod,
   markOnDate,
   ownershipOnDate,
   payoffCurveOnDate,
+  reportedCompanyValue,
   restatedForSplits,
   securityPreference,
+  sharesOutstanding,
+  waterfallOnDate,
+  waterfallStack,
+  WATERFALL_ROLES,
   ZERO,
 } from '@pb/calc';
-import type { CapitalEvent, Decimal, MarkReason, MarkResult, RecordLacking } from '@pb/calc';
 import type {
+  CapitalEvent,
+  Decimal,
+  MarkReason,
+  MarkResult,
+  PeriodRow,
+  RecordLacking,
+  WaterfallRole,
+} from '@pb/calc';
+import type {
+  CapitalStructure,
   PositionSecurities,
   SecuritiesAtMark,
   SecuritiesConfig,
@@ -62,7 +77,6 @@ const CONVERTING_TYPES: readonly string[] = [
   'security_type.convertible_note',
   'security_type.safe',
 ];
-const APPROVED = 'record_status.approved';
 
 /** A position that holds securities of its company, or the refusal (D1). */
 async function positionOf(tx: Tx, id: string): Promise<{ id: string; dealType: string }> {
@@ -103,29 +117,58 @@ async function lockedMark(
   return marks.find((m) => m.state === 'Locked' && m.periodEnd === at.periodEnd) ?? null;
 }
 
-/**
- * The sponsor's reported figures of one quarter of the position: its approved row for exactly
- * that period end, never an entry snapshot (docs/08 section 4) nor another quarter.
- */
-async function reportedQuarter(
-  tx: Tx,
-  investmentId: string,
-  periodEnd: string,
-): Promise<{ ev: string | null; netDebt: string | null }> {
-  const q = schema.quarterlyPerformance;
-  const [row] = await tx
-    .select({ ev: q.ev, netDebt: q.netDebt })
-    .from(q)
-    .where(
-      and(
-        eq(q.investmentId, investmentId),
-        eq(q.periodEnd, periodEnd),
-        eq(q.status, APPROVED),
-        eq(q.isEntrySnapshot, false),
-      ),
-    );
-  return row ?? { ev: null, netDebt: null };
+/** A quarter of the position's sponsor-reported figures, as the period rules read it. */
+interface Quarter extends PeriodRow {
+  ev: string | null;
+  netDebt: string | null;
 }
+
+/**
+ * The position's quarterly rows, as the period rules of docs/08 sections 4 and 5 read them
+ * (latestPeriod): only an approved row counts, and an entry snapshot never does.
+ */
+async function quartersOf(tx: Tx, investmentId: string): Promise<Quarter[]> {
+  const q = schema.quarterlyPerformance;
+  const rows = await tx
+    .select({
+      periodEnd: q.periodEnd,
+      status: q.status,
+      isEntrySnapshot: q.isEntrySnapshot,
+      ev: q.ev,
+      netDebt: q.netDebt,
+    })
+    .from(q)
+    .where(eq(q.investmentId, investmentId));
+  return rows.map((row) => ({ ...row, status: row.status.replace('record_status.', '') }));
+}
+
+/** The reported quarter of exactly one period end, never another quarter (CLAUDE.md rule 10). */
+const quarterOf = (quarters: readonly Quarter[], periodEnd: string): Quarter | null =>
+  latestPeriod(
+    quarters.filter((q) => q.periodEnd === periodEnd),
+    periodEnd,
+  );
+
+/** A class's role in the stack: rule 15.7 gives each class one of three, and no other. */
+function roleOf(role: string): WaterfallRole {
+  const known = WATERFALL_ROLES.find((r) => r === role);
+  if (known === undefined) throw new Error(`Not a role of a waterfall: ${role}`);
+  return known;
+}
+
+interface Seniority {
+  rank: number | null;
+  role: WaterfallRole;
+  classId: string;
+}
+/**
+ * The stack most senior first, as the capital structure page lists it: the claims by rank, then
+ * the residual, then the classes over it, each by its id within its place.
+ */
+const bySeniority = (a: Seniority, b: Seniority): number =>
+  (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER) ||
+  WATERFALL_ROLES.indexOf(a.role) - WATERFALL_ROLES.indexOf(b.role) ||
+  (a.classId < b.classId ? -1 : a.classId > b.classId ? 1 : 0);
 
 /** The version of a class in effect on a date: the latest Current one effective by then. */
 function inEffectOn<V extends { effectiveFrom: string }>(versions: readonly V[], asOf: string) {
@@ -487,8 +530,7 @@ export class SecuritiesService {
         periodEnd === undefined ? { onOrBefore: today } : { periodEnd },
       );
       const read = locked?.periodEnd ?? periodEnd ?? null;
-      const quarter =
-        read === null ? { ev: null, netDebt: null } : await reportedQuarter(tx, position.id, read);
+      const quarter = read === null ? null : quarterOf(await quartersOf(tx, position.id), read);
       await audit({
         action: 'investment.securities.at_mark.read',
         entity: 'core.investment',
@@ -499,16 +541,16 @@ export class SecuritiesService {
         asOf: read ?? today,
         ...stackOf(records),
         mark: locked?.fairValue ?? null,
-        ev: quarter.ev,
-        netDebt: quarter.netDebt,
+        ev: quarter?.ev ?? null,
+        netDebt: quarter?.netDebt ?? null,
         tolerancePct,
         toleranceUsd,
       });
       return {
         investmentId: position.id,
         periodEnd: read,
-        ev: quarter.ev,
-        netDebt: quarter.netDebt,
+        ev: quarter?.ev ?? null,
+        netDebt: quarter?.netDebt ?? null,
         tolerancePct,
         toleranceUsd,
         ...figuresAsTheyTravel(result),
@@ -525,5 +567,140 @@ export class SecuritiesService {
             : 'outside',
     });
     return answer;
+  }
+
+  /**
+   * The company's capital structure as recorded through the position on a date (section 9 of the
+   * specification): the Current table as recorded and rolled to the date (rule 15.5), the stack
+   * the waterfall reads (15.7) and its payoff curve (15.8), and the waterfall at the position's
+   * reported company value (the latest approved quarter on or before the date, docs/08 section 4)
+   * and at the company value its latest Locked mark implies (15.9). Each of those two is read on
+   * the stack of its own period end, as 15.9 reads a mark, never on another date's.
+   */
+  async capitalStructure(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    asOf: string,
+  ): Promise<CapitalStructure> {
+    const started = performance.now();
+    const answer = await this.db.run(principal, requestId, async (tx, audit) => {
+      const position = await positionOf(tx, id);
+      const records = await loadPositionSecurities(tx, position.id);
+      const locked = await lockedMark(tx, position.id, { onOrBefore: asOf });
+      const quarter = latestPeriod(await quartersOf(tx, position.id), asOf);
+      await audit({
+        action: 'investment.capital_structure.read',
+        entity: 'core.investment',
+        entityId: position.id,
+      });
+      return this.structureOf(position.id, asOf, records, locked, quarter);
+    });
+    this.told('capital_structure', started, { result: answer.reason ?? 'calculated' });
+    return answer;
+  }
+
+  private structureOf(
+    investmentId: string,
+    asOf: string,
+    records: Awaited<ReturnType<typeof loadPositionSecurities>>,
+    locked: ValuationRow | null,
+    quarter: Quarter | null,
+  ): CapitalStructure {
+    const stack = stackOf(records);
+    // The stack's own date is the table's: tableDate travels once, beside the stack.
+    const { tableDate, ...outstanding } = sharesOutstanding({ asOf, ...stack });
+    const { classes, reason, ...notes } = waterfallStack({ asOf, ...stack });
+    const curve = payoffCurveOnDate({ asOf, ...stack, reach: this.config.payoffCurve.reach });
+    const table = records.tables.find((t) => t.table.asOfDate === tableDate) ?? null;
+    const value = quarter === null ? null : reportedCompanyValue(quarter.ev, quarter.netDebt);
+    const reported =
+      quarter === null || value === null
+        ? null
+        : waterfallOnDate({ asOf: quarter.periodEnd, ...stack, value });
+    const mark = markOnDate({
+      asOf: locked?.periodEnd ?? asOf,
+      ...stack,
+      mark: locked?.fairValue ?? null,
+      ev: null,
+      netDebt: null,
+      tolerancePct: this.config.tieOut.tolerancePct,
+      toleranceUsd: this.config.tieOut.toleranceUsd,
+    });
+    return figuresAsTheyTravel({
+      investmentId,
+      asOf,
+      table:
+        table === null
+          ? null
+          : {
+              id: table.table.id,
+              version: table.table.version,
+              asOfDate: table.table.asOfDate,
+              isComplete: table.table.isComplete,
+              reservedUnissuedOptions: table.table.reservedUnissuedOptions,
+              lines: table.lines.map((line) => ({
+                classId: line.securityClassId,
+                outstanding: line.outstanding,
+                heldBySponsor: line.heldBySponsor,
+                heldByManagement: line.heldByManagement,
+                heldByCoInvestors: line.heldByCoInvestors,
+                heldByOthers: line.heldByOthers,
+              })),
+            },
+      outstanding,
+      stack: classes
+        .map((row) => ({
+          classId: row.classId,
+          securityType: row.securityType,
+          role: roleOf(row.role),
+          units: row.units,
+          ours: row.ours,
+          rank: row.rank,
+          claim: row.claim,
+          claimTotal: row.claim === null ? null : row.claim.times(row.units),
+          participation: row.participation,
+          capBasis: row.capBasis,
+          cap: row.cap,
+          ratio: row.ratio,
+          convertible: row.convertible,
+          kept: row.kept,
+          strike: row.strike,
+        }))
+        .sort(bySeniority),
+      ...notes,
+      reason,
+      curve: { points: curve.points, oursReason: curve.oursReason, reason: curve.reason },
+      reported: {
+        periodEnd: quarter?.periodEnd ?? null,
+        ev: quarter?.ev ?? null,
+        netDebt: quarter?.netDebt ?? null,
+        value,
+        reason: value === null ? ('no_reported_value' as const) : null,
+        waterfall:
+          reported === null
+            ? null
+            : {
+                price: reported.price,
+                residual: reported.residual,
+                converted: reported.converted,
+                classes: reported.classes,
+                ourPayout: reported.ourPayout,
+                oursReason: reported.oursReason,
+                reason: reported.reason,
+              },
+      },
+      mark: {
+        periodEnd: locked?.periodEnd ?? null,
+        mark: mark.mark,
+        impliedValue: mark.impliedValue,
+        upperEnd: mark.upperEnd,
+        endless: mark.endless,
+        reason: mark.reason,
+        atImplied: mark.atImplied,
+        atUpperEnd: mark.atUpperEnd,
+      },
+      calcVersion: CALC_VERSION,
+    });
   }
 }

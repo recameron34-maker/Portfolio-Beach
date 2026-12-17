@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   auditPage,
+  capitalStructure,
   positionSecurities,
   securitiesAtMark,
   securitiesPayoff,
@@ -17,10 +18,14 @@ import type { Harness } from './harness.js';
 import {
   DRAFT_PERIOD,
   EARLY_MARK,
+  EXAMPLE_8,
   EXAMPLE_13,
   EXAMPLE_14,
   EXAMPLE_14_QUARTER,
   GROWTH_DATE,
+  GROWTH_TABLE,
+  HOLDER_GROUPS,
+  LATE_FORFEITURE,
   LATER_PURCHASE,
   SECURITIES_KIT as K,
   withFixtureNames,
@@ -28,10 +33,11 @@ import {
 } from './securities-kit.js';
 
 /*
- * The reads of a position's securities (decision 0035, slice S9; docs/08 section 15). The growth
- * stack of worked examples 10, 13 and 14 is written onto a made-up co-investment from golden
+ * The reads of a position's securities (decision 0035, slices S9 and S9b; docs/08 section 15). The
+ * growth stack of worked examples 10, 13 and 14 is written onto a made-up co-investment from golden
  * fixtures 42 and 43, and the routes must give the fixtures' answers back from those records:
- * example 14 at the mark, example 13's curve, and example 15's cost per share. Every figure a
+ * example 14 at the mark, example 13's curve, example 15's cost per share, and example 8's shares
+ * on a date (fixture 39) on the capital structure page. Every figure a
  * rule cannot give is null beside its reason; the walled follow-on on the same company shows that
  * no answer totals a company across positions (D21), and the roles that read no securities record
  * are refused.
@@ -61,6 +67,12 @@ function conforms<T>(schema: { parse: (value: unknown) => T }, body: unknown): T
   expect(parsed).toEqual(body);
   return parsed;
 }
+
+/** A figure as the database states it, without the trailing zeros of its column's scale. */
+const plain = (figure: string | null): string | null =>
+  figure?.includes('.') === true ? figure.replace(/\.?0+$/, '') : figure;
+const byClass = (a: { classId: unknown }, b: { classId: unknown }): number =>
+  String(a.classId).localeCompare(String(b.classId));
 
 /** The fields an answer of the library has, from a route's answer that carries more beside them. */
 const fieldsOf = (answer: object, like: object): Record<string, unknown> =>
@@ -364,11 +376,214 @@ describe('the class page', () => {
   });
 });
 
+describe('the capital structure of a position (slice S9b)', () => {
+  type Row = Record<string, unknown>;
+  const example14 = EXAMPLE_14 as { atReported: { classes: Row[] } } & Row;
+  /** What a class of the stack and a class of an allocation both state. */
+  const STATED = [
+    'classId',
+    'securityType',
+    'role',
+    'units',
+    'ours',
+    'rank',
+    'claim',
+    'ratio',
+    'strike',
+  ];
+  const stated = (row: Row): Row => Object.fromEntries(STATED.map((key) => [key, row[key]]));
+
+  it('on the date of example 14: the table as recorded and rolled (example 8), the stack, the curve of example 13 and both waterfalls of example 14', async () => {
+    const res = await get('deal.one', `${open}/capital-structure?asOf=${GROWTH_DATE}`).expect(200);
+    const answer = conforms(capitalStructure, res.body);
+    expect(answer).toMatchObject({ investmentId: K.positionId, asOf: GROWTH_DATE });
+    // The Current table on or before the date as recorded, with who holds what where it says so.
+    expect(answer.table).toMatchObject({
+      id: K.tableId,
+      version: 1,
+      asOfDate: GROWTH_TABLE.asOfDate,
+      isComplete: true,
+    });
+    expect(plain(answer.table!.reservedUnissuedOptions)).toBe(GROWTH_TABLE.reservedUnissuedOptions);
+    const lines = answer.table!.lines.map(
+      (line) =>
+        withFixtureNames({
+          classId: line.classId,
+          outstanding: plain(line.outstanding),
+          heldBySponsor: plain(line.heldBySponsor),
+          heldByManagement: plain(line.heldByManagement),
+          heldByCoInvestors: plain(line.heldByCoInvestors),
+          heldByOthers: plain(line.heldByOthers),
+        }) as Row & { classId: string },
+    );
+    expect(lines.sort(byClass)).toEqual(
+      [...GROWTH_TABLE.lines].sort(byClass).map((line) => ({
+        classId: line.classId,
+        outstanding: line.outstanding,
+        heldBySponsor: HOLDER_GROUPS[line.classId]?.heldBySponsor ?? null,
+        heldByManagement: HOLDER_GROUPS[line.classId]?.heldByManagement ?? null,
+        heldByCoInvestors: HOLDER_GROUPS[line.classId]?.heldByCoInvestors ?? null,
+        heldByOthers: HOLDER_GROUPS[line.classId]?.heldByOthers ?? null,
+      })),
+    );
+    // Example 8: the table rolled to the date by the events after it.
+    const { tableDate: rolledFrom, ...rolled } = EXAMPLE_8 as Row;
+    expect(rolledFrom).toBe(GROWTH_TABLE.asOfDate);
+    expect(withFixtureNames(answer.outstanding)).toEqual(rolled);
+    // The stack the waterfall reads is the one example 14's allocation states, class by class,
+    // with each claim's total: Series A's 18.6048896 a share on 700,000 shares.
+    expect(answer).toMatchObject({ tableDate: GROWTH_TABLE.asOfDate, reason: null });
+    const stack = withFixtureNames(answer.stack) as Row[];
+    // Most senior first: Series C ranks 1, A and B rank 2, then common and the options over it.
+    expect(stack.map((row) => row.classId)).toEqual([
+      'series-c',
+      'series-a',
+      'series-b',
+      'common',
+      'options-2',
+      'options-40',
+    ]);
+    expect(stack.map((row) => row.classId).sort()).toEqual(
+      example14.atReported.classes.map((row) => row.classId).sort(),
+    );
+    for (const row of stack) {
+      const paid = example14.atReported.classes.find((p) => p.classId === row.classId)!;
+      expect(stated(row), String(row.classId)).toEqual(stated(paid));
+    }
+    const claimTotals = Object.fromEntries(stack.map((row) => [row.classId, row.claimTotal]));
+    expect(claimTotals).toMatchObject({
+      'series-a': '13023422.72',
+      'series-c': '5000000',
+      common: null,
+      'options-2': null,
+      'options-40': null,
+    });
+    for (const key of ['missing', 'notModeled', 'rightsNotModeled', 'findings']) {
+      expect(withFixtureNames((answer as unknown as Row)[key]), key).toEqual(example14[key]);
+    }
+    // Example 13: the breakpoints of the curve, then its end point.
+    const curve = EXAMPLE_13 as Row;
+    expect(withFixtureNames(answer.curve)).toEqual({
+      points: curve.points,
+      oursReason: curve.oursReason,
+      reason: curve.reason,
+    });
+    expect(answer.curve.points.length).toBeGreaterThan(2);
+    // Example 14: the waterfall at the reported company value of the quarter, and at the mark's.
+    expect(answer.reported).toMatchObject({
+      periodEnd: GROWTH_DATE,
+      ev: EXAMPLE_14_QUARTER.ev,
+      netDebt: EXAMPLE_14_QUARTER.netDebt,
+      value: example14.reportedValue,
+      reason: null,
+    });
+    expect(withFixtureNames(answer.reported.waterfall)).toEqual(example14.atReported);
+    expect(withFixtureNames(answer.mark)).toEqual({
+      periodEnd: GROWTH_DATE,
+      mark: example14.mark,
+      impliedValue: example14.impliedValue,
+      upperEnd: example14.upperEnd,
+      endless: example14.endless,
+      reason: example14.reason,
+      atImplied: example14.atImplied,
+      atUpperEnd: example14.atUpperEnd,
+    });
+  });
+
+  it('later, each waterfall stays on the stack of its own period end, past a draft quarter and a draft mark', async () => {
+    const answer = conforms(
+      capitalStructure,
+      (await get('ops.one', `${open}/capital-structure?asOf=${DRAFT_PERIOD}`).expect(200)).body,
+    );
+    // On the date, the stack counts the common bought after example 14's period end.
+    expect(answer.stack.find((row) => row.classId === K.classIds.common)!.ours).toBe('40000');
+    // The latest approved quarter and the latest Locked mark on or before the date are example
+    // 14's, each read on the stack of its period end, when we held 20,000 common.
+    expect(answer.reported).toMatchObject({
+      periodEnd: GROWTH_DATE,
+      ev: EXAMPLE_14_QUARTER.ev,
+      netDebt: EXAMPLE_14_QUARTER.netDebt,
+      value: example14.reportedValue,
+    });
+    expect(withFixtureNames(answer.reported.waterfall)).toEqual(example14.atReported);
+    expect(answer.mark).toMatchObject({ periodEnd: GROWTH_DATE, mark: '3300000', reason: null });
+    expect(withFixtureNames(answer.mark.atImplied)).toEqual(example14.atImplied);
+  });
+
+  it('on the day of a forfeiture whose notice gives no pool: the counts stand, and the pool is null beside the event that leaves it unknown', async () => {
+    const answer = conforms(
+      capitalStructure,
+      (
+        await get('deal.one', `${open}/capital-structure?asOf=${LATE_FORFEITURE.eventDate}`).expect(
+          200,
+        )
+      ).body,
+    );
+    expect(answer.outstanding).toMatchObject({
+      complete: true,
+      pool: null,
+      reason: null,
+      missing: [],
+    });
+    expect(answer.outstanding.poolMissing).toEqual([
+      { record: 'event', key: K.forfeitureKey, terms: ['poolAfter'] },
+    ]);
+    // 100,000 options at 40.00 less the 25,000 forfeited; the waterfall does not read the pool.
+    const options40 = K.classIds['options-40'];
+    expect(answer.outstanding.classes.find((row) => row.classId === options40)!.outstanding).toBe(
+      '75000',
+    );
+    expect(answer.reason).toBeNull();
+    expect(answer.stack.find((row) => row.classId === options40)!.units).toBe('75000');
+  });
+
+  it('before the table: no count, no stack and no curve; an entry snapshot is no reported value, and the early mark has no holding', async () => {
+    const answer = conforms(
+      capitalStructure,
+      (await get('deal.one', `${open}/capital-structure`).expect(200)).body,
+    );
+    expect(answer).toMatchObject({
+      asOf: h.dataset.asOf,
+      table: null,
+      outstanding: {
+        complete: null,
+        pool: null,
+        classes: [],
+        reason: 'stack_incomplete',
+        missing: [],
+        poolMissing: [],
+        findings: [],
+      },
+      stack: [],
+      tableDate: null,
+      reason: 'stack_incomplete',
+      curve: { points: [], oursReason: null, reason: 'stack_incomplete' },
+      reported: {
+        periodEnd: null,
+        ev: null,
+        netDebt: null,
+        value: null,
+        reason: 'no_reported_value',
+        waterfall: null,
+      },
+      mark: {
+        periodEnd: EARLY_MARK.periodEnd,
+        mark: '1000000',
+        impliedValue: null,
+        reason: 'no_shares_held',
+        atImplied: null,
+        atUpperEnd: null,
+      },
+    });
+  });
+});
+
 describe('who reads the securities of a position', () => {
   const paths = [
     `${open}/securities`,
     `${open}/securities/payoff`,
     `${open}/securities/at-mark`,
+    `${open}/capital-structure`,
     `/api/v1/security-classes/${K.classIds.common}`,
   ];
 
@@ -386,6 +601,7 @@ describe('who reads the securities of a position', () => {
       `${walled}/securities`,
       `${walled}/securities/payoff`,
       `${walled}/securities/at-mark`,
+      `${walled}/capital-structure`,
       `/api/v1/security-classes/${K.walledClassId}`,
     ];
     for (const who of ['deal.one', 'ops.one', 'audit.one']) {
@@ -405,8 +621,10 @@ describe('who reads the securities of a position', () => {
       `/api/v1/investments/${nothing}/securities`,
       `/api/v1/investments/${nothing}/securities/payoff`,
       `/api/v1/investments/${nothing}/securities/at-mark`,
+      `/api/v1/investments/${nothing}/capital-structure`,
       `/api/v1/security-classes/${nothing}`,
       '/api/v1/investments/not-an-id/securities',
+      '/api/v1/investments/not-an-id/capital-structure',
       '/api/v1/security-classes/not-an-id',
     ]) {
       await get('deal.one', path).expect(404);
@@ -416,7 +634,12 @@ describe('who reads the securities of a position', () => {
   it('a private credit position holds no securities: 422 validation (D1)', async () => {
     const credit = h.dataset.investments.find((i) => i.dealType === 'deal_type.private_credit');
     expect(credit).toBeDefined();
-    for (const route of ['securities', 'securities/payoff', 'securities/at-mark']) {
+    for (const route of [
+      'securities',
+      'securities/payoff',
+      'securities/at-mark',
+      'capital-structure',
+    ]) {
       const res = await get('deal.one', `/api/v1/investments/${credit!.id}/${route}`).expect(422);
       expect(res.body.type).toMatch(/validation$/);
     }
@@ -427,6 +650,7 @@ describe('who reads the securities of a position', () => {
       [`${open}/securities`, 'investment.securities.read', K.positionId],
       [`${open}/securities/payoff`, 'investment.securities.payoff.read', K.positionId],
       [`${open}/securities/at-mark`, 'investment.securities.at_mark.read', K.positionId],
+      [`${open}/capital-structure`, 'investment.capital_structure.read', K.positionId],
       [`/api/v1/security-classes/${K.classIds.common}`, 'security_class.read', K.classIds.common],
     ] as const;
     for (const [n, [path, action, entityId]] of reads.entries()) {
@@ -448,6 +672,7 @@ describe('who reads the securities of a position', () => {
     await get('deal.one', `${open}/securities?asOf=2026-02-30`).expect(400);
     await get('deal.one', `${open}/securities/at-mark?periodEnd=soon`).expect(400);
     await get('deal.one', `${open}/securities/payoff?asOf=2026-09-30&extra=1`).expect(400);
+    await get('deal.one', `${open}/capital-structure?asOf=2026-13-01`).expect(400);
   });
 });
 
@@ -476,6 +701,28 @@ describe('no answer totals a company across positions (D21)', () => {
     expect(walledAnswer.mark.reason).toBe('no_locked_mark');
     expect(walledAnswer.ownership.tableDate).toBeNull();
   });
+
+  it('the capital structure of one company is the one each position records, never the two put together', async () => {
+    const openStructure = capitalStructure.parse(
+      (await get('deal.three', `${open}/capital-structure?asOf=${GROWTH_DATE}`).expect(200)).body,
+    );
+    expect(openStructure.stack).toHaveLength(6);
+    expect(JSON.stringify(openStructure)).not.toContain(K.walledClassId);
+    const walledStructure = capitalStructure.parse(
+      (await get('deal.three', `${walled}/capital-structure?asOf=${GROWTH_DATE}`).expect(200)).body,
+    );
+    // The follow-on records no table and no mark or quarter: nothing is borrowed from the other.
+    expect(walledStructure).toMatchObject({
+      table: null,
+      stack: [],
+      reason: 'stack_incomplete',
+      reported: { periodEnd: null, reason: 'no_reported_value', waterfall: null },
+      mark: { periodEnd: null, reason: 'no_locked_mark', atImplied: null },
+    });
+    const walledText = JSON.stringify(walledStructure);
+    expect(walledText).not.toContain(K.positionId);
+    for (const classId of Object.values(K.classIds)) expect(walledText).not.toContain(classId);
+  });
 });
 
 describe('telemetry', () => {
@@ -484,6 +731,7 @@ describe('telemetry', () => {
     try {
       await get('deal.one', `${open}/securities/at-mark?periodEnd=${GROWTH_DATE}`).expect(200);
       await get('deal.one', `${open}/securities/payoff?asOf=2025-06-30`).expect(200);
+      await get('deal.one', `${open}/capital-structure?asOf=${GROWTH_DATE}`).expect(200);
       const lines = info.mock.calls
         .map((call) => call[0])
         .filter(
@@ -495,6 +743,7 @@ describe('telemetry', () => {
       expect(lines.map(({ duration_ms: _ms, ...line }) => line)).toEqual([
         { event: 'securities.read', route: 'at_mark', result: 'calculated', tie_out: 'within' },
         { event: 'securities.read', route: 'payoff', result: 'stack_incomplete' },
+        { event: 'securities.read', route: 'capital_structure', result: 'calculated' },
       ]);
       for (const line of lines) expect(typeof line.duration_ms).toBe('number');
     } finally {
