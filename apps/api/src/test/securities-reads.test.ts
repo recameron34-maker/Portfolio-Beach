@@ -27,11 +27,13 @@ import {
   HOLDER_GROUPS,
   LATE_FORFEITURE,
   LATER_PURCHASE,
+  QUARTER_SHIFTS,
   SECURITIES_KIT as K,
   SOURCE_NOTE,
   VEHICLE_SHARE,
   withFixtureNames,
   writeGrowthStack,
+  writeQuarterShifts,
 } from './securities-kit.js';
 
 /*
@@ -319,6 +321,57 @@ describe('every figure a rule cannot give is null beside its reason', () => {
     expect(answer.points).toEqual([]);
     expect(answer.tableDate).toBeNull();
     expect(answer.reason).toBe('stack_incomplete');
+  });
+});
+
+describe('the quarter a mark is read against: its own calendar quarter (docs/08 section 5)', () => {
+  const Q = QUARTER_SHIFTS;
+  beforeAll(async () => {
+    await writeQuarterShifts(h);
+  });
+  const atMark = async (periodEnd: string) =>
+    conforms(
+      securitiesAtMark,
+      (
+        await get(
+          'deal.one',
+          `/api/v1/investments/${Q.positionId}/securities/at-mark?periodEnd=${periodEnd}`,
+        ).expect(200)
+      ).body,
+    );
+
+  it('a quarter reported three days off its mark is the same quarter, and a quarter end named finds the mark that reports for it', async () => {
+    // The position holds nothing, so no waterfall: what is read is the mark and the quarter.
+    expect(await atMark(Q.early.mark.periodEnd)).toMatchObject({
+      periodEnd: Q.early.mark.periodEnd,
+      mark: '500000',
+      ev: Q.early.quarter.ev,
+      netDebt: Q.early.quarter.netDebt,
+      reportedValue: '17000000',
+      reason: 'no_shares_held',
+    });
+    // The quarter end names the mark dated three days before it, as the mark's own date does.
+    for (const named of [Q.markEarly.quarter.periodEnd, Q.markEarly.mark.periodEnd]) {
+      expect(await atMark(named)).toMatchObject({
+        periodEnd: Q.markEarly.mark.periodEnd,
+        mark: '600000',
+        ev: Q.markEarly.quarter.ev,
+        netDebt: Q.markEarly.quarter.netDebt,
+        reportedValue: '19500000',
+      });
+    }
+  });
+
+  it('never a quarter past the tolerance, and never an entry snapshot, however near', async () => {
+    for (const pair of [Q.tooEarly, Q.entry]) {
+      expect(await atMark(pair.mark.periodEnd)).toMatchObject({
+        periodEnd: pair.mark.periodEnd,
+        mark: plain(pair.mark.fairValue),
+        ev: null,
+        netDebt: null,
+        reportedValue: null,
+      });
+    }
   });
 });
 

@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import {
+  addDays,
+  alignedQuarterEnd,
   CALC_VERSION,
   commonSharesPerUnit,
   conversionRatioWords,
@@ -9,6 +11,8 @@ import {
   figuresAsTheyTravel,
   holdingsOnDate,
   latestPeriod,
+  latestQuarterEndOnOrBefore,
+  lockedNear,
   markOnDate,
   ownershipOnDate,
   payoffCurveOnDate,
@@ -41,9 +45,10 @@ import type {
 import { loadPeopleNames, loadPositionSecurities, loadSecurityClassHistory, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { EQUITY_DEAL_TYPES } from '@pb/workflows';
+import { configInteger } from '../common/definitions.js';
 import type { Logger } from '../common/logging.js';
 import { ProblemError } from '../common/problem.js';
-import { LOGGER, SECURITIES_CONFIG } from '../common/tokens.js';
+import { DEFINITIONS, LOGGER, SECURITIES_CONFIG } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { latestLockedValuation } from '../portfolio/metrics.js';
 import type { ValuationRow } from '../portfolio/metrics.js';
@@ -62,8 +67,16 @@ import type { StackRecords } from './records.js';
  *
  * The mark (rule 15.9) is the position's own Locked fair value for a period end, set against the
  * stack rolled to that period end and the sponsor's reported company value of that same quarter,
- * never another period's (CLAUDE.md rule 10).
+ * never another period's (CLAUDE.md rule 10). A period end within the quarter-end tolerance of
+ * docs/08 section 5 reports for its calendar quarter end (alignedQuarterEnd), as everywhere else
+ * a mark meets a quarter: a sponsor closing its books a few days early or late is the same quarter.
  */
+
+/** Calculation settings from config/definitions.json (docs/03 section 4); only the key this service reads. */
+interface Definitions {
+  priorYearPeriodEndToleranceDays?: unknown;
+  [key: string]: unknown;
+}
 
 const INVESTMENT_NOT_FOUND = 'Investment not found';
 const CLASS_NOT_FOUND = 'Security class not found';
@@ -94,12 +107,13 @@ async function positionOf(tx: Tx, id: string): Promise<{ id: string; dealType: s
 /**
  * The position's Locked mark for a period end, or its latest on or before a date: the NAV date
  * rule the rest of the API reads (latestLockedValuation), so a share is valued at the mark the
- * position's NAV is.
+ * position's NAV is. A quarter end named means the quarter, as on the valuation board: the Locked
+ * mark that reports for it (lockedNear); any other date names the mark of that day.
  */
 async function lockedMark(
   tx: Tx,
   investmentId: string,
-  at: { periodEnd: string } | { onOrBefore: string },
+  at: { periodEnd: string; toleranceDays: number } | { onOrBefore: string },
 ): Promise<ValuationRow | null> {
   const v = schema.valuation;
   const marks: ValuationRow[] = await tx
@@ -114,7 +128,11 @@ async function lockedMark(
     .where(eq(v.investmentId, investmentId))
     .orderBy(asc(v.periodEnd), asc(v.version));
   if ('onOrBefore' in at) return latestLockedValuation(marks, at.onOrBefore);
-  return marks.find((m) => m.state === 'Locked' && m.periodEnd === at.periodEnd) ?? null;
+  const { periodEnd, toleranceDays } = at;
+  if (latestQuarterEndOnOrBefore(periodEnd) === periodEnd) {
+    return lockedNear(marks, periodEnd, toleranceDays);
+  }
+  return marks.find((m) => m.state === 'Locked' && m.periodEnd === periodEnd) ?? null;
 }
 
 /** A quarter of the position's sponsor-reported figures, as the period rules read it. */
@@ -142,12 +160,24 @@ async function quartersOf(tx: Tx, investmentId: string): Promise<Quarter[]> {
   return rows.map((row) => ({ ...row, status: row.status.replace('record_status.', '') }));
 }
 
-/** The reported quarter of exactly one period end, never another quarter (CLAUDE.md rule 10). */
-const quarterOf = (quarters: readonly Quarter[], periodEnd: string): Quarter | null =>
-  latestPeriod(
-    quarters.filter((q) => q.periodEnd === periodEnd),
-    periodEnd,
+/**
+ * The reported quarter of a period end: an approved quarter that reports for the same calendar
+ * quarter end (alignedQuarterEnd, within the tolerance of docs/08 section 5), never an entry
+ * snapshot and never another quarter's (CLAUDE.md rule 10); the latest of them if there are two.
+ * Every date that reports for a quarter end lies within the tolerance after it, so the period rule
+ * (latestPeriod, approved only) reads them all up to that bound.
+ */
+function quarterFor(
+  quarters: readonly Quarter[],
+  periodEnd: string,
+  toleranceDays: number,
+): Quarter | null {
+  const reportsFor = alignedQuarterEnd(periodEnd, toleranceDays);
+  return latestPeriod(
+    quarters.filter((q) => alignedQuarterEnd(q.periodEnd, toleranceDays) === reportsFor),
+    addDays(reportsFor, toleranceDays),
   );
+}
 
 /** A class's role in the stack: rule 15.7 gives each class one of three, and no other. */
 function roleOf(role: string): WaterfallRole {
@@ -204,8 +234,17 @@ export class SecuritiesService {
   constructor(
     private readonly db: DbService,
     @Inject(SECURITIES_CONFIG) private readonly config: SecuritiesConfig,
+    @Inject(DEFINITIONS) private readonly definitions: Definitions,
     @Inject(LOGGER) private readonly logger: Logger,
   ) {}
+
+  /** The quarter-end tolerance every read of a quarter shares (docs/08 section 5), the valuation board's. */
+  private toleranceDays(): number {
+    return configInteger(
+      this.definitions.priorYearPeriodEndToleranceDays,
+      'priorYearPeriodEndToleranceDays',
+    );
+  }
 
   /** Telemetry of a read: its route, the waterfall's result by reason code and its latency. */
   private told(route: string, started: number, fields: Record<string, string>): void {
@@ -566,16 +605,18 @@ export class SecuritiesService {
   ): Promise<SecuritiesAtMark> {
     const started = performance.now();
     const { tolerancePct, toleranceUsd } = this.config.tieOut;
+    const toleranceDays = this.toleranceDays();
     const answer = await this.db.run(principal, requestId, async (tx, audit) => {
       const position = await positionOf(tx, id);
       const records = await loadPositionSecurities(tx, position.id);
       const locked = await lockedMark(
         tx,
         position.id,
-        periodEnd === undefined ? { onOrBefore: today } : { periodEnd },
+        periodEnd === undefined ? { onOrBefore: today } : { periodEnd, toleranceDays },
       );
       const read = locked?.periodEnd ?? periodEnd ?? null;
-      const quarter = read === null ? null : quarterOf(await quartersOf(tx, position.id), read);
+      const quarter =
+        read === null ? null : quarterFor(await quartersOf(tx, position.id), read, toleranceDays);
       await audit({
         action: 'investment.securities.at_mark.read',
         entity: 'core.investment',

@@ -114,6 +114,39 @@ export const VEHICLE_SHARE = { asOfDate: '2026-06-30', shareOfVehicle: '0.25' };
 
 const id = (n: number): string => `5ec09000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 
+/**
+ * A third co-investment, of a second made-up company, holding nothing: its Locked marks and
+ * approved quarters show which quarter rule 15.9 reads a mark against. A period end within the
+ * quarter-end tolerance of docs/08 section 5 (seven days in config/definitions.json) reports for
+ * its calendar quarter end, so each pair below but the last two is one quarter.
+ */
+export const QUARTER_SHIFTS = {
+  companyId: id(0x800),
+  companyName: 'Synthetic Quarter Shift Co',
+  positionId: id(0x801),
+  positionNumber: 'INV-0965',
+  /** The quarter end's mark, and its quarter reported three days early. */
+  early: {
+    mark: { periodEnd: '2026-03-31', fairValue: '500000.00' },
+    quarter: { periodEnd: '2026-03-28', ev: '21000000.00', netDebt: '4000000.00' },
+  },
+  /** A mark dated three days early, and its quarter on the quarter end. */
+  markEarly: {
+    mark: { periodEnd: '2026-06-27', fairValue: '600000.00' },
+    quarter: { periodEnd: '2026-06-30', ev: '23000000.00', netDebt: '3500000.00' },
+  },
+  /** A quarter ten days early: past the tolerance, it reports for no quarter end. */
+  tooEarly: {
+    mark: { periodEnd: '2026-09-30', fairValue: '700000.00' },
+    quarter: { periodEnd: '2026-09-20', ev: '25000000.00', netDebt: '3000000.00' },
+  },
+  /** The entry snapshot, three days before a mark: never a reported value. */
+  entry: {
+    mark: { periodEnd: '2025-12-31', fairValue: '400000.00' },
+    quarter: { periodEnd: '2025-12-28', ev: '20000000.00', netDebt: '4500000.00' },
+  },
+} as const;
+
 /** The fixture's class ids, in their own order: the record's ids sort the same way. */
 const CLASS_NAMES = [...GROWTH.classes.map((c) => c.id)].sort();
 const SHORT_NAMES: Record<string, string> = {
@@ -389,4 +422,58 @@ export async function writeGrowthStack(h: Harness): Promise<void> {
      values ($1, $2, '40000000.00', '8000000.00', true, 'record_status.approved', $3, now())`,
     [P, EARLY_MARK.periodEnd, wallApprover],
   );
+}
+
+/** Writes the third co-investment of QUARTER_SHIFTS, its Locked marks and its quarters, as the owner. */
+export async function writeQuarterShifts(h: Harness): Promise<void> {
+  const q = QUARTER_SHIFTS;
+  const like = h.dataset.investments.find((i) => i.dealType === 'deal_type.co_invest_equity');
+  if (like === undefined) throw new Error('no co-investment in the dataset');
+  const user = (externalId: string): string => {
+    const found = h.dataset.users.find((u) => u.externalId === externalId);
+    if (found === undefined) throw new Error(`no user ${externalId}`);
+    return found.id;
+  };
+  await h.runtime.db.query(
+    'insert into core.portfolio_company (id, name, canonical_name) values ($1, $2, $3)',
+    [q.companyId, q.companyName, q.companyName.toLowerCase()],
+  );
+  await h.runtime.db.query(
+    `insert into core.investment (id, investment_number, vehicle_id, portfolio_company_id, sponsor_fund_id, sponsor_id, deal_type, entry_date, currency)
+     values ($1, $2, $3, $4, $5, $6, 'deal_type.co_invest_equity', '2025-12-28', 'USD')`,
+    [
+      q.positionId,
+      q.positionNumber,
+      like.vehicleId,
+      q.companyId,
+      like.sponsorFundId,
+      like.sponsorId,
+    ],
+  );
+  for (const pair of [q.early, q.markEarly, q.tooEarly, q.entry]) {
+    await h.runtime.db.query(
+      `insert into mon.valuation (investment_id, period_end, version, method, fair_value, state, lock_hash, prepared_by, deal_team_approved_by, approved_by, approved_at)
+       values ($1, $2, 1, 'valuation_method.sponsor_mark', $3, 'Locked', 'crafted-for-a-test', $4, $5, $6, now())`,
+      [
+        q.positionId,
+        pair.mark.periodEnd,
+        pair.mark.fairValue,
+        user('ops.two'),
+        user('deal.two'),
+        user('head.one'),
+      ],
+    );
+    await h.runtime.db.query(
+      `insert into mon.quarterly_performance (investment_id, period_end, ev, net_debt, is_entry_snapshot, status, approved_by, approved_at)
+       values ($1, $2, $3, $4, $5, 'record_status.approved', $6, now())`,
+      [
+        q.positionId,
+        pair.quarter.periodEnd,
+        pair.quarter.ev,
+        pair.quarter.netDebt,
+        pair === q.entry,
+        user('head.one'),
+      ],
+    );
+  }
 }

@@ -189,7 +189,11 @@ export const securitiesPayoff = z.object({
 });
 export type SecuritiesPayoff = z.infer<typeof securitiesPayoff>;
 
-/** The period end of a Locked mark; the latest Locked one on or before today when none is named. */
+/**
+ * The period end of a Locked mark: a calendar quarter end names the Locked mark that reports for
+ * that quarter (within the quarter-end tolerance of docs/08 section 5), any other date the mark of
+ * that day; the latest Locked one on or before today when none is named.
+ */
 export const securitiesAtMarkQuery = z.object({ periodEnd: isoDate.optional() }).strict();
 
 /**
@@ -205,7 +209,10 @@ export const securitiesAtMark = z.object({
    * when none is named and the position has no Locked mark on or before today.
    */
   periodEnd: isoDate.nullable(),
-  /** The approved quarterly figures of that same period, as recorded; null when not recorded. */
+  /**
+   * The approved quarterly figures that report for the same quarter as that period end (within the
+   * quarter-end tolerance, never an entry snapshot), as recorded; null when none is recorded.
+   */
   ev: maybe,
   netDebt: maybe,
   /** `securities.tieOut` of config/securities.json. */
