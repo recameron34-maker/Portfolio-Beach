@@ -41,11 +41,11 @@ ${nav('onboarding', 'Onboarding', '/secret/onboarding')}${nav('walkthrough', 'Fi
 <span class="status watch">Prototype</span><span class="rule" title="${rule}">${rule}</span>
 <span class="phone username"></span><div class="user wide"><div class="who"><span class="avatar"></span><span class="username"></span></div>${roles}</div>
 <form method="post" action="/secret/logout"><button class="link">Lock Lab</button></form></header>`;
-function page(title, body, signedIn = true) {
+function page(title, body, signedIn = true, notice = rule) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title} | Portfolio Beach</title><link rel="icon" href="<!--portfolio-stamp-->"><!--portfolio-theme--></head>
 <body><a class="skip" href="#main">Skip to content</a>
-${signedIn ? shell : `<header class="bar signin">${brand}<span class="muted">Private Lab with mock roles and synthetic portfolio data.</span></header>`}
+${signedIn ? shell.replaceAll(rule, notice) : `<header class="bar signin">${brand}<span class="muted">Private Lab with mock roles and synthetic portfolio data.</span></header>`}
 <main id="main" tabindex="-1">${body}</main>
 ${signedIn ? '</div><script type="module" src="/secret/workspace.js"></script>' : ''}</body></html>`;
 }
@@ -81,26 +81,48 @@ export function connector(ready) {
   return page(
     'PE data connection',
     `<div class="trail"><a href="/secret#team-pe">Private equity</a> / Data</div>
- <h1>PE data connection</h1><p class="intro">Review holdings by vehicle before sending the sample schedule to Finance.</p>
- <div class="split"><section><h2>Dataverse rehearsal</h2><p>Test the MCP read against three synthetic positions for Sep 30, 2026.</p>
- <div class="field"><label for="scenario">Test scenario</label><div class="row" style="justify-content:flex-start"><select id="scenario"><option value="ok">Complete extract</option><option value="denied">Read access denied</option><option value="missing">Missing fair value</option></select><button id="demo" disabled>Run sample read</button></div></div></section>
- <section><h2>Company Dataverse</h2><p id="connection">${ready === true ? 'Configured. Sign in with your approved company account to read holdings.' : ready === false ? 'The administrator configuration needs correction.' : 'Awaiting company approval and administrator configuration.'}</p>
- <div class="actions"><button id="signin" disabled>Sign in with Microsoft</button><a href="#setup">Connection setup</a></div>
- <div id="live-actions" hidden><div class="field"><label for="asof">Reporting date</label><input type="date" id="asof"></div>
- <div class="actions"><button id="read">Read company holdings</button><button class="quiet" id="disconnect">Disconnect and clear</button></div></div></section></div>
- <section><h2>Holdings review</h2>
- <p id="review-status" role="status">Choose a data source to begin.</p><div id="results" class="scroll"></div>
- <small>Company results are read-only. They clear when you disconnect or leave and never enter the sample book.</small></section>
+ <div class="row"><h1>PE data connection</h1><a id="setup-link" href="#setup">Connection setup</a></div>
+ <p class="intro">Use synthetic positions for the trial. Compare one reporting date with the source schedule.</p>
+ <div class="split" id="trial">
+ <section><div class="row"><h2>Company Dataverse</h2><span class="status" id="trial-state">${ready === true ? 'Configured' : 'Setup needed'}</span></div>
+ <p id="connection">${ready === true ? 'Configured. Sign in with your company account to test access.' : ready === false ? 'The administrator configuration needs correction.' : 'Prepare a test mapping for an approved Dataverse sandbox. The administrator controls sign-in.'}</p>
+ <div class="actions" id="signin-actions"><button id="signin" disabled>Sign in with Microsoft</button>${ready === true ? '' : '<a href="#setup">Prepare mapping</a>'}</div>
+ <div id="live-actions" hidden>
+ <div class="actions"><button id="check">Test connection</button><button class="quiet" id="disconnect">Disconnect and clear</button></div>
+ <p class="hint" id="test-status" role="status"></p>
+ </div></section>
+ <section id="live-read" hidden><h2>Read holdings</h2>
+ <p>One date, up to 100 holdings. Reads go directly to Microsoft.</p>
+ <div class="field"><label for="asof">Reporting date</label><div class="actions"><input type="date" id="asof" autocomplete="off" disabled><button id="read" disabled>Read trial holdings</button></div></div>
+ <details><summary>Inspect the read</summary><pre id="query"></pre></details></section>
+ <section id="rehearsal"><div class="row"><h2>Dataverse rehearsal</h2><span class="status">Synthetic</span></div><p>Test the same read against three sample positions for Sep 30, 2026.</p>
+ <div class="field"><label for="scenario">Test scenario</label><div class="actions"><select id="scenario"><option value="ok">Complete extract</option><option value="denied">Read access denied</option><option value="missing">Missing fair value</option></select><button class="quiet" id="demo-check" disabled>Test sample connection</button><button id="demo" disabled>Run sample read</button></div></div></section></div>
+ <section id="review"><div class="row"><h2>Holdings review</h2><div id="filters" class="actions" hidden></div></div>
+ <p id="review-status" role="status">Sign in for the read-only trial or run a sample read.</p>
+ <div id="totals"></div><div id="results"></div>
+ <div id="controls"></div>
+ <p class="hint">Trial results clear on disconnect, sign-in expiry or leaving this page. Only synthetic holdings can enter Finance review or the Power Apps rehearsal.</p></section>
  <div id="sample-actions" class="split" hidden><section><h2>Finance review</h2><p id="stage-status"></p><div class="actions"><button id="stage-pe">Stage PE holdings</button><a href="/secret#reviews">View submissions</a></div></section>
  <section><h2>Power Apps rehearsal</h2><p id="handoff-status" role="status">Check whether the assistance tool is available for these sample holdings.</p>
  <div class="actions"><button class="quiet" id="discover">Test Power Apps</button><button id="handoff" hidden>Simulate review request</button></div></section></div>
-  <details id="setup"><summary>Set up an approved Microsoft connection</summary><ol>
-  <li>Register a single-tenant Entra app. Choose the Single-page application platform and set the redirect URI to <code>https://cameroncastle.com${pe}</code>.</li>
-  <li>Grant delegated Dynamics CRM <code>mcp.tools</code> permission, obtain company consent and assign the reader access to the approved Dataverse records.</li>
-  <li>In Power Platform admin center, enable Dataverse Model Context Protocol for the environment and add the app’s client ID under Advanced Settings.</li>
-  <li>Have the site administrator set the private Worker settings with the approved environment and holdings column map. The connector reads up to 100 positions per date.<details><summary>View settings template</summary><pre id="template"></pre><p>Replace the example identifiers and logical names in the private Worker settings. Use a date-only reporting column and a three-letter currency code.</p></details></li>
-  <li>Sign in above, choose a date and review the returned holdings. Use the <a href="/secret/walkthrough#guide">Power Apps rehearsal</a> to explore the separate assistance workflow.</li>
-  </ol><a href="${docs}" rel="noreferrer">Microsoft’s remote MCP client setup</a></details>
-  `,
+ <details id="setup"><summary>Set up the Microsoft trial</summary>
+ <ol>
+ <li>Register a single-tenant Microsoft Entra app. Select Single-page application and add the redirect URI <code>https://cameroncastle.com${pe}</code>.</li>
+ <li>Grant delegated Dynamics CRM <code>mcp.tools</code> permission with tenant consent. Give the reader read-only access to the trial table.</li>
+ <li>In Power Platform admin center, open the environment’s Settings, then Product and Features. Enable Dataverse Model Context Protocol and allow the client ID in Advanced Settings.</li>
+ </ol>
+ <a href="${docs}" rel="noreferrer">Microsoft’s registration guide</a>
+ <section><h2>${ready ? 'Active field mapping' : 'Prepare the field mapping'}</h2>
+ <p>${ready ? 'The site administrator controls the approved destination and column names.' : 'Enter sandbox identifiers and logical names only. Keep passwords, keys and records out of this form. Drafts stay in this tab and cannot change the live connection.'}</p>
+ <div id="mapping"></div>
+ <p class="hint">Map a unique holding ID, plain text vehicle and three-letter currency code, two amounts in that currency and a date-only reporting column. Use logical names, including the publisher prefix.</p>
+ <div id="draft" hidden><div class="actions"><button id="prepare">Validate mapping</button><button id="reset-map" class="quiet">Clear draft</button></div>
+ <p id="map-status" role="status"></p><div id="prepared" hidden>
+ <pre id="template"></pre><button class="quiet" id="copy-map">Copy settings</button></div></div></section>
+ <section><h2>Run the trial</h2><p>For a synthetic trial, the administrator can save the test mapping in the private Worker secret <code>PE_DATAVERSE_CONFIG</code> and reload this page. Keep company records and production settings out of the Lab.</p>
+ <p>Sign in, test the connection, then read one approved reporting date. Compare the returned totals with an independent source report.</p>
+ <a href="#trial">Back to connection</a></section></details>`,
+    true,
+    'Read-only PE trial. Rehearsal roles apply only to sample data.',
   );
 }

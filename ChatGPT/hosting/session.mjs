@@ -34,14 +34,21 @@ async function verified(session, publicKey) {
   }
 }
 
-/** @param {string|null} cookieHeader @param {string} publicKey */
-export function authorized(cookieHeader, publicKey) {
-  const session = cookieHeader
+/** @param {string|null} cookieHeader */
+function cookieSession(cookieHeader) {
+  return cookieHeader
     ?.split(';')
     .map((item) => item.trim())
     .find((item) => item.startsWith(cookieName + '='))
     ?.slice(cookieName.length + 1);
-  return verified(session, publicKey);
+}
+export function authorized(cookieHeader, publicKey) {
+  return verified(cookieSession(cookieHeader), publicKey);
+}
+// Only called after signature verification on this same request.
+export function sessionRemaining(cookieHeader) {
+  const issued = Number(cookieSession(cookieHeader).split('.')[0]);
+  return Math.max(0, issued + maxAgeSeconds * 1000 - Date.now());
 }
 
 /** @param {string|null} code The 32-byte signing seed, used only during unlock. @param {string} publicKey */

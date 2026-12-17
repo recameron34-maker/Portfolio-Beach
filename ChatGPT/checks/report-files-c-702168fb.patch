@@ -1,0 +1,258 @@
+diff --git a/apps/web/src/pages/reporting/packages/PackageDetail.test.tsx b/apps/web/src/pages/reporting/packages/PackageDetail.test.tsx
+index 42f364f1..7e1d65e2 100644
+--- a/apps/web/src/pages/reporting/packages/PackageDetail.test.tsx
++++ b/apps/web/src/pages/reporting/packages/PackageDetail.test.tsx
+@@ -19,7 +19,6 @@ import {
+   PKG_ID,
+   PKG_PERIOD,
+   PKG_PERSON,
+-  realizedContentFixture,
+   realizedDetailFixture,
+ } from '../../../test/fixtures-packages.js';
+ import { activePositions, rolePrincipal } from '../../../test/fixtures-valuations.js';
+@@ -161,10 +160,7 @@ describe('a reporting package page', () => {
+   });
+
+   it('names in its release gate the version of the calculations that made the figures, and the placeholder for a content that never recorded one (S15)', async () => {
+-    const recorded = generatedDetailFixture(
+-      {},
+-      currentContentFixture(),
+-    );
++    const recorded = generatedDetailFixture({}, currentContentFixture());
+     open(recorded);
+     const who = await screen.findByRole('table', { name: 'Who moved the package' });
+     expect(within(who).getByRole('row', { name: /Calculation version/ })).toHaveTextContent(
+diff --git a/apps/web/src/pages/reporting/packages/PackageDetail.tsx b/apps/web/src/pages/reporting/packages/PackageDetail.tsx
+index 80025b9a..63337d01 100644
+--- a/apps/web/src/pages/reporting/packages/PackageDetail.tsx
++++ b/apps/web/src/pages/reporting/packages/PackageDetail.tsx
+@@ -89,12 +89,7 @@ import {
+   totalsRows,
+   WHO_READS_PACKAGES,
+ } from './packages.js';
+-import type {
+-  FigureCell,
+-  FindingResult,
+-  PositionNames,
+-  SinceInceptionCells,
+-} from './packages.js';
++import type { FigureCell, FindingResult, PositionNames, SinceInceptionCells } from './packages.js';
+ import { PackageStateBadge } from './Packages.js';
+ import './packages.css';
+
+@@ -689,8 +684,7 @@ function TotalsCard({ content }: { content: ReportPackageContent | null }): Reac
+           </TableWrap>
+           {share === undefined ? null : (
+             <p className="pb-meta" data-testid="package-totals-client-share">
+-              Client share of NAV, all positions:{' '}
+-              <FigureText cell={totalCell(share)} />
++              Client share of NAV, all positions: <FigureText cell={totalCell(share)} />
+             </p>
+           )}
+           {sinceCells === null ? null : (
+diff --git a/apps/web/src/pages/reporting/packages/packages.cards.test.ts b/apps/web/src/pages/reporting/packages/packages.cards.test.ts
+index 158d2a8c..48abf3cc 100644
+--- a/apps/web/src/pages/reporting/packages/packages.cards.test.ts
++++ b/apps/web/src/pages/reporting/packages/packages.cards.test.ts
+@@ -351,7 +351,9 @@ describe('the totals of a package in words (docs/08 section 17)', () => {
+     expect(entityWords('QA-TOT-01', 'vehicle:VEH-II:gainLoss', names)).toBe(
+       'Beach Co-Invest Fund II, gain or loss total',
+     );
+-    expect(entityWords('QA-TOT-01', 'vehicle:VEH-9:endNav', names)).toBe('A vehicle, end NAV total');
++    expect(entityWords('QA-TOT-01', 'vehicle:VEH-9:endNav', names)).toBe(
++      'A vehicle, end NAV total',
++    );
+     expect(entityWords('QA-TOT-01', 'total:clientShare', names)).toBe('Client share total');
+     expect(entityWords('QA-TOT-01', 'package', names)).toBe('Whole package');
+   });
+@@ -367,7 +369,10 @@ describe('the totals of a package in words (docs/08 section 17)', () => {
+       irrFlag: 'no_valuation' as const,
+     };
+     const none = sinceInceptionCells(base);
+-    expect(none.totalValue).toEqual({ text: MISSING, why: 'Not calculable this quarter: no end NAV' });
++    expect(none.totalValue).toEqual({
++      text: MISSING,
++      why: 'Not calculable this quarter: no end NAV',
++    });
+     expect(none.moic.text).toBe(MISSING);
+     expect(none.irr.why).toBe('Not calculable this quarter: no end NAV');
+     const nothing = sinceInceptionCells({
+@@ -378,7 +383,10 @@ describe('the totals of a package in words (docs/08 section 17)', () => {
+       irrFlag: 'same_sign',
+     });
+     expect(nothing.moic).toEqual({ text: MISSING, why: 'Not calculable: nothing invested' });
+-    expect(nothing.irr).toEqual({ text: MISSING, why: 'Not calculable: the cash flows give no rate' });
++    expect(nothing.irr).toEqual({
++      text: MISSING,
++      why: 'Not calculable: the cash flows give no rate',
++    });
+     const short = sinceInceptionCells({
+       ...base,
+       totalValue: '110',
+diff --git a/apps/web/src/pages/reporting/packages/packages.ts b/apps/web/src/pages/reporting/packages/packages.ts
+index 7d3df338..f93d540a 100644
+--- a/apps/web/src/pages/reporting/packages/packages.ts
++++ b/apps/web/src/pages/reporting/packages/packages.ts
+@@ -409,7 +409,8 @@ export function gainLossCell(line: ReportPackageLine): FigureCell {
+ export const NOT_CALCULABLE_THIS_QUARTER = 'Not calculable this quarter: no end NAV';
+ const NOTHING_INVESTED = 'Not calculable: nothing invested';
+ const NO_RATE = 'Not calculable: the cash flows give no rate';
+-const NOT_MEANINGFUL = 'Not meaningful: held under a year, or the cash flows give more than one rate';
++const NOT_MEANINGFUL =
++  'Not meaningful: held under a year, or the cash flows give more than one rate';
+
+ /**
+  * A total as the content stores it: the figure, or the placeholder naming the positions that
+@@ -490,7 +491,11 @@ export function sinceInceptionCells(figures: SinceFigures): SinceInceptionCells
+     moic:
+       figures.grossMoic !== null
+         ? { text: formatMoic(figures.grossMoic) }
+-        : missing(figures.moicReason === 'nothing_invested' ? NOTHING_INVESTED : NOT_CALCULABLE_THIS_QUARTER),
++        : missing(
++            figures.moicReason === 'nothing_invested'
++              ? NOTHING_INVESTED
++              : NOT_CALCULABLE_THIS_QUARTER,
++          ),
+     irr,
+   };
+ }
+diff --git a/apps/web/src/test/fixtures-packages.ts b/apps/web/src/test/fixtures-packages.ts
+index c88d4327..9b5c227f 100644
+--- a/apps/web/src/test/fixtures-packages.ts
++++ b/apps/web/src/test/fixtures-packages.ts
+@@ -357,12 +357,12 @@ export function currentContentFixture(withoutEndNav = false): ReportPackageConte
+   const lines = realized.lines.map((line) =>
+     withoutEndNav && line.ref === 'INV-0002' ? { ...line, endNav: null, gainLoss: null } : line,
+   );
+-  const clientLines = realized.clientLines.filter(
+-    (c) => !withoutEndNav || c.ref !== 'INV-0002',
+-  );
++  const clientLines = realized.clientLines.filter((c) => !withoutEndNav || c.ref !== 'INV-0002');
+   const flows = (contributed: string, received = '0') => [
+     { date: '2022-03-31', kind: 'contribution' as const, amount: `-${contributed}` },
+-    ...(received === '0' ? [] : [{ date: '2024-06-28', kind: 'distribution' as const, amount: received }]),
++    ...(received === '0'
++      ? []
++      : [{ date: '2024-06-28', kind: 'distribution' as const, amount: received }]),
+   ];
+   const figures = packageFigures(lines, clientLines, {
+     clientRef: CLIENT_ID.alpha,
+diff --git a/apps/worker-py/src/calc_check/package.py b/apps/worker-py/src/calc_check/package.py
+index d448dd09..677b585b 100644
+--- a/apps/worker-py/src/calc_check/package.py
++++ b/apps/worker-py/src/calc_check/package.py
+@@ -636,9 +636,7 @@ def check_totals(snap: dict[str, Any]) -> list[dict[str, Any]]:
+         since_refs = [line["ref"] for line in since["lines"]]
+         if since_refs != refs:
+             out.append(
+-                _finding(
+-                    rule, "total:sinceInception", False, str(len(refs)), str(len(since_refs))
+-                )
++                _finding(rule, "total:sinceInception", False, str(len(refs)), str(len(since_refs)))
+             )
+         else:
+             for field in ("invested", "distributions"):
+@@ -654,22 +652,19 @@ def check_totals(snap: dict[str, Any]) -> list[dict[str, Any]]:
+                         )
+                     )
+             lacking = sorted(line["ref"] for line in since["lines"] if line["totalValue"] is None)
+-            want_total = (
+-                {"value": None, "missing": lacking}
++            total_value = (
++                None
+                 if lacking
+-                else {
+-                    "value": _text(
+-                        sum((cast_figure(line["totalValue"]) for line in since["lines"]), ZERO)
+-                    ),
+-                    "missing": [],
+-                }
++                else _text(sum((cast_figure(line["totalValue"]) for line in since["lines"]), ZERO))
+             )
+-            have_total = {"value": since["total"]["totalValue"], "missing": since["total"]["missing"]}
++            want_total = {"value": total_value, "missing": lacking}
++            have_total = {
++                "value": since["total"]["totalValue"],
++                "missing": since["total"]["missing"],
++            }
+             if not _same(want_total, have_total):
+                 out.append(
+-                    _finding(
+-                        rule, "total:totalValue", False, want_total["value"], have_total["value"]
+-                    )
++                    _finding(rule, "total:totalValue", False, total_value, have_total["value"])
+                 )
+     except PackageError:
+         out.append(_finding(rule, "package", False))
+diff --git a/packages/contracts/src/reporting.test.ts b/packages/contracts/src/reporting.test.ts
+index cf912134..619bdd58 100644
+--- a/packages/contracts/src/reporting.test.ts
++++ b/packages/contracts/src/reporting.test.ts
+@@ -597,9 +597,9 @@ describe('the content of a package: read by version', () => {
+     expect(content).toEqual(six);
+     expect(contentVersionOf(content)).toBe(6);
+     // Version 6 must say which calculations made its figures, and no earlier version may.
+-    expect(
+-      reportPackageContent.safeParse({ ...five, contentVersion: 6, ...FIGURES }).success,
+-    ).toBe(false);
++    expect(reportPackageContent.safeParse({ ...five, contentVersion: 6, ...FIGURES }).success).toBe(
++      false,
++    );
+     expect(reportPackageContent.safeParse({ ...five, calcVersion: '0.1.0' }).success).toBe(false);
+     expect(reportPackageContent.safeParse({ ...six, calcVersion: '' }).success).toBe(false);
+     // The version is part of the canonical text the content hash is taken over.
+diff --git a/packages/report-engine/src/totals.test.ts b/packages/report-engine/src/totals.test.ts
+index 8abfea5b..22fea068 100644
+--- a/packages/report-engine/src/totals.test.ts
++++ b/packages/report-engine/src/totals.test.ts
+@@ -108,7 +108,11 @@ describe("the content's totals (docs/08 17.1 and 17.3)", () => {
+       ['VEH-2', ['INV-C'], '45'],
+     ]);
+     // The same rule the calculations hold, over the same lines.
+-    const vehicleOf: Record<string, string> = { 'INV-A': 'VEH-1', 'INV-B': 'VEH-1', 'INV-C': 'VEH-2' };
++    const vehicleOf: Record<string, string> = {
++      'INV-A': 'VEH-1',
++      'INV-B': 'VEH-1',
++      'INV-C': 'VEH-2',
++    };
+     const worked = packageTotals(c.lines.map((l) => ({ ...l, vehicleRef: vehicleOf[l.ref]! })));
+     expect(c.totals.overall).toEqual(worked.overall);
+     expect(c.totals.vehicles.map((v) => v.totals)).toEqual(worked.vehicles.map((v) => v.totals));
+@@ -129,7 +133,11 @@ describe("the content's totals (docs/08 17.1 and 17.3)", () => {
+     });
+     expect(c.totals.overall.endNav).toEqual({ value: null, missing: ['INV-D'] });
+     expect(c.totals.overall.contributions.value).toBe('10');
+-    expect(c.totals.clientShare).toEqual({ clientRef: 'CLIENT-1', value: null, missing: ['INV-D'] });
++    expect(c.totals.clientShare).toEqual({
++      clientRef: 'CLIENT-1',
++      value: null,
++      missing: ['INV-D'],
++    });
+     expect(c.sinceInception.total.totalValue).toBeNull();
+     expect(c.sinceInception.total.missing).toEqual(['INV-D']);
+     expect(tot(runReportQa(c, QA))).toEqual([
+@@ -157,7 +165,11 @@ describe("the content's totals (docs/08 17.1 and 17.3)", () => {
+         { vehicleRef: 'VEH-2', ownershipPct: null },
+       ],
+     });
+-    expect(c.totals.clientShare).toEqual({ clientRef: 'CLIENT-1', value: null, missing: ['INV-C'] });
++    expect(c.totals.clientShare).toEqual({
++      clientRef: 'CLIENT-1',
++      value: null,
++      missing: ['INV-C'],
++    });
+   });
+ });
+
+diff --git a/packages/report-engine/src/totals.ts b/packages/report-engine/src/totals.ts
+index 3f0aaf6b..d25c68f5 100644
+--- a/packages/report-engine/src/totals.ts
++++ b/packages/report-engine/src/totals.ts
+@@ -185,7 +185,6 @@ const same = (a: PackageTotal, b: PackageTotal): boolean =>
+   a.missing.length === b.missing.length &&
+   a.missing.every((ref, i) => ref === b.missing[i]);
+
+-
+ /**
+  * QA-TOT-01 (docs/08 section 7): every total the snapshot records equals the sum of the stored
+  * lines of its column, digit for digit, and is missing exactly when 17.1 (or 17.3, 17.5) says,

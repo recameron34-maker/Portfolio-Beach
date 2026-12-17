@@ -1,0 +1,166 @@
+diff --git a/packages/db/src/rls/fixture.ts b/packages/db/src/rls/fixture.ts
+--- a/packages/db/src/rls/fixture.ts
++++ b/packages/db/src/rls/fixture.ts
+@@ -37,12 +37,8 @@
+  * and one the walled position too, each with the file kept at its approval; the distribution log
+  * (migration 0038): two Released packages of client Alpha, one holding the open position and
+-<<<<<<< 86026da1
+  * one the walled position too, each with its served file and one record of its sending; the wall
+  * on a sponsor (migration 0044): a position of the sponsor behind the wall, itself on no wall, a
+  * package of client Alpha that holds it and a weekly issue that holds it and names no deal.
+- * Loaded as the owner, outside RLS.
+-=======
+- * one the walled position too, each with its served file and one record of its sending; the
+- * securities held in a company (migration 0040): the company of the open position is held by a
++ * Securities (migration 0040) include the open position's company, which also has a
+  * walled follow-on position too, and each records its own classes from a securities form file,
+  * the open one a preferred class corrected once (a Superseded and a Current version, the Current
+@@ -58,5 +54,4 @@
+  * records its share of that vehicle; the open common class is held by nobody. Loaded as the
+  * owner, outside RLS.
+->>>>>>> aba2b277
+  */
+ export const ids = {
+@@ -265,5 +260,4 @@
+   distributionReleasedA: 'f3000000-0000-4000-8000-000000000006',
+   distributionReleasedWalledA: 'f3000000-0000-4000-8000-000000000007',
+-<<<<<<< 86026da1
+   // The wall on a sponsor is the wall on its positions (migration 0044, decision 0031, D17 as
+   // amended). A position of the sponsor behind the wall, entered after the quarter ends the
+@@ -282,8 +276,7 @@
+   overrideDroppedWalledA: 'f2000000-0000-4000-8000-000000000003',
+   qaResultOverrideDroppedA: 'c0000000-0000-4000-8000-000000000016',
+-=======
+   // Securities held in a company (migration 0040, decision 0035, D21). A follow-on co-investment
+-  // in the company of the open position, walled by the fixture wall, and entered after every
+-  // date the position counts are asked about. Each position records its own classes, each from
++  // in the company of the open position, walled by the fixture wall and entered on the
++  // same date as the sponsor position. Each position records its own classes, each from
+   // a securities form file of its own (one staged row per record, all promoted, and one spare
+   // approved row for the writes the matrix tries); a third securities file was refused whole
+@@ -349,5 +342,4 @@
+   securitiesRowWalledMovement: 'f5000000-0000-4000-8000-00000000002d',
+   securitiesRowWalledVehicleInterest: 'f5000000-0000-4000-8000-00000000002e',
+->>>>>>> aba2b277
+ } as const;
+
+@@ -901,5 +893,4 @@
+       ('${ids.distributionReleasedWalledA}', '${ids.packageReleasedWalledA}', '${ids.reportFileReleasedWalledA}', 1, '${FIXTURE_FILE.sha256}', 'Rowan Castellanos', '2023-05-16', null, '${u.operations}', '2023-05-16T16:00:00Z');
+   `);
+-<<<<<<< 86026da1
+   // The wall on a sponsor (migration 0044): a position of the sponsor behind the wall, on no wall
+   // of its own, with the package and the weekly issue that hold it. The issue is one made after
+@@ -925,5 +916,5 @@
+     insert into rpt.qa_result (id, package_id, run_no, rule, entity_ref, expected, actual, passed, detail) values
+       ('${ids.qaResultOverrideDroppedA}', '${ids.packageOverrideDroppedA}', 2, 'QA-OVR-01', 'INV-0002', null, null, false, 'The realization of INV-0002 Tidewater Diagnostics is overridden, and this generation does not hold the position.');
+-=======
++  `);
+   // Securities held in a company (migration 0040): the walled follow-on in the company of the
+   // open position, then one securities form file per position, each record written as promotion
+@@ -936,5 +927,5 @@
+   const sec = FIXTURE_SECURITIES;
+   const openRow = securitiesPayload(ids.investment1, 'INV-0001');
+-  const walledRow = securitiesPayload(ids.investmentSharedWalled, 'INV-0004');
++  const walledRow = securitiesPayload(ids.investmentSharedWalled, 'INV-0007');
+   const preferredColumns =
+     'investment_id, portfolio_company_id, effective_from, name_in_documents, votes_as_converted, par_value, original_issue_price, seniority_rank, preference_multiple, preference_base, participation, dividend_rate, dividend_cumulative, dividend_form, compounding, day_count, accrual_start_date, first_compounding_date, accrued_in_preference, convertible, conversion_price, conversion_numerator, accrued_on_conversion, conversion_price_places, anti_dilution, anti_dilution_counts_preferred, anti_dilution_counts_options, anti_dilution_counts_pool, anti_dilution_counts_warrants, source_note';
+@@ -944,5 +935,5 @@
+     begin;
+     insert into core.investment (id, investment_number, vehicle_id, portfolio_company_id, sponsor_fund_id, sponsor_id, deal_type, entry_date) values
+-      ('${ids.investmentSharedWalled}', 'INV-0004', '${ids.vehicle}', '${ids.company1}', '${ids.sponsorFund}', '${ids.sponsor}', 'deal_type.co_invest_equity', '${sec.walledEntry}');
++      ('${ids.investmentSharedWalled}', 'INV-0007', '${ids.vehicle}', '${ids.company1}', '${ids.sponsorFund}', '${ids.sponsor}', 'deal_type.co_invest_equity', '${sec.walledEntry}');
+     insert into core.walled_record (wall_id, entity, entity_id) values ('${ids.wall}', 'investment', '${ids.investmentSharedWalled}');
+     insert into stg.intake_file (id, source, file_name, content_hash, received_by, received_at, row_count, status) values
+@@ -955,17 +946,17 @@
+       ('${ids.securitiesRowPreferredRevision}', '${ids.securitiesFileOpen}', 3, 'INV-0001|series a preferred|${sec.openEffective}|2', 'security_class_version', '${openRow}', 'promoted', '${u.operations}', '2024-04-18T10:00:00Z', '2024-04-18T10:00:01Z'),
+       ('${ids.securitiesRowSpare}', '${ids.securitiesFileOpen}', 4, 'INV-0001|series b preferred|2024-04-01', 'security_class_version', '${openRow}', 'approved', '${u.operations}', '2024-04-18T11:00:00Z', null),
+-      ('${ids.securitiesRowWalledPreferred}', '${ids.securitiesFileWalled}', 1, 'INV-0004|series a preferred|${sec.openEffective}', 'security_class_version', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:00:00Z', '2024-08-02T10:00:01Z'),
+-      ('${ids.securitiesRowWalledSpare}', '${ids.securitiesFileWalled}', 2, 'INV-0004|common|${sec.openEffective}', 'security_class_version', '${walledRow}', 'approved', '${u.approver}', '2024-08-02T10:05:00Z', null),
++      ('${ids.securitiesRowWalledPreferred}', '${ids.securitiesFileWalled}', 1, 'INV-0007|series a preferred|${sec.openEffective}', 'security_class_version', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:00:00Z', '2024-08-02T10:00:01Z'),
++      ('${ids.securitiesRowWalledSpare}', '${ids.securitiesFileWalled}', 2, 'INV-0007|common|${sec.openEffective}', 'security_class_version', '${walledRow}', 'approved', '${u.approver}', '2024-08-02T10:05:00Z', null),
+       ('${ids.securitiesRowTable}', '${ids.securitiesFileOpen}', 5, 'INV-0001|capital table|${sec.openTableDate}', 'capital_table', '${openRow}', 'promoted', '${u.operations}', '2024-04-20T10:00:00Z', '2024-04-20T10:00:01Z'),
+       ('${ids.securitiesRowTableRevision}', '${ids.securitiesFileOpen}', 6, 'INV-0001|capital table|${sec.openTableDate}|2', 'capital_table', '${openRow}', 'promoted', '${u.operations}', '2024-04-22T10:00:00Z', '2024-04-22T10:00:01Z'),
+       ('${ids.securitiesRowIssue}', '${ids.securitiesFileOpen}', 7, 'INV-0001|issuance|common|2024-02-01|1', 'capital_event', '${openRow}', 'promoted', '${u.operations2}', '2024-04-20T10:05:00Z', '2024-04-20T10:05:01Z'),
+       ('${ids.securitiesRowAdjustment}', '${ids.securitiesFileOpen}', 8, 'INV-0001|anti_dilution_adjustment|series a preferred|2024-02-01|2', 'capital_event', '${openRow}', 'promoted', '${u.operations2}', '2024-04-20T10:10:00Z', '2024-04-20T10:10:01Z'),
+-      ('${ids.securitiesRowWalledTable}', '${ids.securitiesFileWalled}', 3, 'INV-0004|capital table|${sec.walledTableDate}', 'capital_table', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:10:00Z', '2024-08-02T10:10:01Z'),
+-      ('${ids.securitiesRowWalledIssue}', '${ids.securitiesFileWalled}', 4, 'INV-0004|issuance|series a preferred|${sec.walledEntry}', 'capital_event', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:15:00Z', '2024-08-02T10:15:01Z'),
++      ('${ids.securitiesRowWalledTable}', '${ids.securitiesFileWalled}', 3, 'INV-0007|capital table|${sec.walledTableDate}', 'capital_table', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:10:00Z', '2024-08-02T10:10:01Z'),
++      ('${ids.securitiesRowWalledIssue}', '${ids.securitiesFileWalled}', 4, 'INV-0007|issuance|series a preferred|${sec.walledEntry}', 'capital_event', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:15:00Z', '2024-08-02T10:15:01Z'),
+       ('${ids.securitiesRowMovement}', '${ids.securitiesFileOpen}', 9, 'INV-0001|series a preferred|${sec.openEffective}|purchase|20000', 'holding_movement', '${openRow}', 'promoted', '${u.operations}', '2024-04-24T10:00:00Z', '2024-04-24T10:00:01Z'),
+       ('${ids.securitiesRowMovementRevision}', '${ids.securitiesFileOpen}', 10, 'INV-0001|series a preferred|${sec.openEffective}|purchase|200000', 'holding_movement', '${openRow}', 'promoted', '${u.operations}', '2024-04-26T10:00:00Z', '2024-04-26T10:00:01Z'),
+       ('${ids.securitiesRowVehicleInterest}', '${ids.securitiesFileOpen}', 11, 'INV-0001|share of the vehicle|${sec.openEffective}', 'vehicle_interest', '${openRow}', 'promoted', '${u.operations2}', '2024-04-24T10:05:00Z', '2024-04-24T10:05:01Z'),
+-      ('${ids.securitiesRowWalledMovement}', '${ids.securitiesFileWalled}', 5, 'INV-0004|series a preferred|${sec.walledEntry}|purchase|50000', 'holding_movement', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:20:00Z', '2024-08-02T10:20:01Z'),
+-      ('${ids.securitiesRowWalledVehicleInterest}', '${ids.securitiesFileWalled}', 6, 'INV-0004|share of the vehicle|${sec.walledEntry}', 'vehicle_interest', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:25:00Z', '2024-08-02T10:25:01Z');
++      ('${ids.securitiesRowWalledMovement}', '${ids.securitiesFileWalled}', 5, 'INV-0007|series a preferred|${sec.walledEntry}|purchase|50000', 'holding_movement', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:20:00Z', '2024-08-02T10:20:01Z'),
++      ('${ids.securitiesRowWalledVehicleInterest}', '${ids.securitiesFileWalled}', 6, 'INV-0007|share of the vehicle|${sec.walledEntry}', 'vehicle_interest', '${walledRow}', 'promoted', '${u.approver}', '2024-08-02T10:25:00Z', '2024-08-02T10:25:01Z');
+     insert into mon.security_class (id, investment_id, portfolio_company_id, short_name, security_type, intake_row_id) values
+       ('${ids.classPreferred}', '${ids.investment1}', '${ids.company1}', 'Series A Preferred', 'security_type.preferred', '${ids.securitiesRowPreferred}'),
+@@ -1046,5 +1037,4 @@
+       ('${ids.vehicleInterestWalled}', '${ids.vehicleInterestWalled}', 1, '${ids.investmentSharedWalled}', '${ids.company1}', '${sec.walledEntry}', 0.25, '${sec.sourceNote}', '${ids.securitiesRowWalledVehicleInterest}', '${u.wallMember}', '${u.approver}', '2024-08-02T10:25:00Z');
+     commit;
+->>>>>>> aba2b277
+   `);
+ }
+diff --git a/packages/db/src/rls/matrix.ts b/packages/db/src/rls/matrix.ts
+--- a/packages/db/src/rls/matrix.ts
++++ b/packages/db/src/rls/matrix.ts
+@@ -71,13 +71,7 @@
+  */
+ export const READ_MATRIX: Record<string, Row> = {
+-  // Four positions: the open one, the walled one, the walled fund position (migration 0025) and
+-<<<<<<< 86026da1
+-  // the position of the walled sponsor (migration 0044), which is on no wall of its own: the
+-  // row is every signed-in reader's, and what holds it follows the wall of its sponsor.
+-  'core.investment': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
+-=======
+-  // the walled follow-on in the company of the open one (migration 0040).
+-  'core.investment': row(1, 1, 1, 1, 1, 1, 1, 4, 4),
+->>>>>>> aba2b277
++  // Five positions including the open, walled and walled fund positions.
++  // The sponsor position has no position-level wall. The follow-on position is walled.
++  'core.investment': row(2, 2, 2, 2, 2, 2, 2, 5, 5),
+   // The second sponsor is behind the wall (the contacts and interactions fixture).
+   'core.sponsor': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+diff --git a/packages/db/src/rls/matrix.test.ts b/packages/db/src/rls/matrix.test.ts
+--- a/packages/db/src/rls/matrix.test.ts
++++ b/packages/db/src/rls/matrix.test.ts
+@@ -81,5 +81,5 @@
+         'select count(*)::int as n from core.investment',
+       );
+-      expect(rows[0]?.n).toBe(4);
++      expect(rows[0]?.n).toBe(5);
+     });
+   });
+@@ -724,6 +724,6 @@
+       expect(await asked('2024-06-30')).toEqual([onlyAt(3)]);
+       expect(await asked('2023-12-31')).toEqual([onlyAt(2)]);
+-      // The position of the walled sponsor was entered in July 2024: four on record from then.
+-      expect(await asked('2024-09-30')).toEqual([onlyAt(4)]);
++      // The sponsor position and the walled follow-on both entered on July 15.
++      expect(await asked('2024-09-30')).toEqual([onlyAt(5)]);
+       // Entitled to client Alpha only: nothing about client Beta, which holds the same positions.
+       expect(await asked('2024-06-30', [ids.clientB])).toEqual([TRIED.map(() => null)]);
+@@ -764,5 +764,5 @@
+         ).toEqual([onlyAt(3)]);
+         // The system actor reads every wall.
+-        expect(await answers('service', '2024-09-30', [ids.clientA], TRIED)).toEqual([onlyAt(4)]);
++        expect(await answers('service', '2024-09-30', [ids.clientA], TRIED)).toEqual([onlyAt(5)]);
+       } finally {
+         await handle.exec(`
+@@ -779,5 +779,5 @@
+           TRIED,
+         ),
+-      ).toEqual([onlyAt(4)]);
++      ).toEqual([onlyAt(5)]);
+     });
+
+diff --git a/packages/db/src/rls/securities.test.ts b/packages/db/src/rls/securities.test.ts
+--- a/packages/db/src/rls/securities.test.ts
++++ b/packages/db/src/rls/securities.test.ts
+@@ -405,5 +405,5 @@
+       `insert into stg.intake_row (intake_file_id, row_no, natural_key, target_entity, payload, status) values ('${file}', ${rowNo}, 'test|${file}|${rowNo}', 'security_class_version', '${payload}', 'new')`;
+     const OPEN_ROW = securitiesPayload(ids.investment1, 'INV-0001');
+-    const WALLED_ROW = securitiesPayload(ids.investmentSharedWalled, 'INV-0004');
++    const WALLED_ROW = securitiesPayload(ids.investmentSharedWalled, 'INV-0007');
+     const moveSpareTo = (file: string): string =>
+       `update stg.intake_row set intake_file_id = '${file}', row_no = 90 where id = '${ids.securitiesRowSpare}'`;

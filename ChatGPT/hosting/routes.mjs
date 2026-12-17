@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- plain JavaScript shared by Workers and Node tests, with JSDoc contracts */
-import { configuration, sample } from './config.mjs';
-import { authorized, unlock, clearCookie } from './session.mjs';
+import { configuration, patterns, sample } from './config.mjs';
+import { authorized, sessionRemaining, unlock, clearCookie } from './session.mjs';
 import { gate, connector, workspace } from './pages.mjs';
 const start = '/secret',
   pe = start + '/pe-portal',
@@ -116,16 +116,25 @@ function fixtureReply(input, fixture, mode) {
 }
 /**
  * @param {(request: Request, env: object, ctx?: object) => Promise<Response>} publicFetch
- * @param {{book: string, onboarding: string, client: string, protocol: string, verifier: string, fixture: object, close: object, workflow: string, workspaceScript: string, styles: string, lake: string, stamp: string, series: string, portals: string, comparison: string}} files
+ * @param {{book: string, onboarding: string, client: string, protocol: string, verifier: string, fixture: object, close: object, workflow: string, workspaceScript: string, styles: string, palette: object, displayFace: string, lake: string, stamp: string, series: string, portals: string, comparison: string}} files
  */
 export function createHandler(publicFetch, files) {
   const theme = files.book.match(/<style>([\s\S]*?:root\{[^}]+\})/)?.[1] ?? '';
   const fontLicense =
     files.book.match(/<script type="text\/plain" id="font-license">[\s\S]*?<\/script>/)?.[0] ?? '';
+  // The offline walkthrough contains an older snapshot. Hosted views follow the repo theme.
+  const colors = files.palette;
+  const tokens = Object.entries({ ...colors.brand, ...colors.ui, ...colors.status })
+    .map(([key, value]) => '--' + key + ':' + value)
+    .join(';');
   const brand =
     '<style>' +
     theme +
-    ':root{--series:' +
+    ':root{' +
+    tokens +
+    ';--display-face:' +
+    (files.displayFace || 'Georgia,serif') +
+    ';--series:' +
     files.series +
     ';--comparison:' +
     files.comparison +
@@ -248,7 +257,13 @@ export function createHandler(publicFetch, files) {
         200,
         'text/javascript; charset=utf-8',
       );
-    if (p === pe + '/config') return json({ sample, company });
+    if (p === pe + '/config')
+      return json({
+        sample,
+        company,
+        patterns,
+        remaining: sessionRemaining(req.headers.get('cookie')),
+      });
     if (p === pe) return reply(connector(company ? true : misconfigured ? false : null));
     if (p === onboard)
       return reply(

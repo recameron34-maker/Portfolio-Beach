@@ -18,6 +18,10 @@ The six investment portals share a handoff to Finance. Each approved schedule re
 
 Download the interactive layout and open it in a browser to explore six investment teams, five operating teams and their shared CFO book. The layout is an offline proposal. Use the PE scenario selector to see how a sponsor decision affects the book.
 
+**PE trial** · [Connection setup](https://cameroncastle.com/secret/pe-portal#setup) · [Setup preview](previews/PE-setup.png) · [Reconciliation preview](previews/PE-trial.png) · [December 17 checks](checks/2026-12-17.md)
+
+Choose **Test sample connection** to verify tool discovery without requesting rows. Run the September sample to compare the three holdings, $26M cost and $28.8M fair value with the source. The trial screenshot uses simulated Microsoft responses. The separate Team holdings page has its own access and deployment requirements.
+
 Start in [PE data connection](https://cameroncastle.com/secret/pe-portal). Run a sample read, stage the three holdings, then switch to Finance sponsor to see the impact on the CFO totals before approving. The [hosted guide](hosting/README.md) covers the full quarter end and the prerequisites for read-only access to Dataverse.
 
 ![Interactive CFO book after the PE schedule is approved](previews/CFO-book.png)

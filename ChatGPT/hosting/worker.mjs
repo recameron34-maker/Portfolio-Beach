@@ -16,6 +16,7 @@ import financeStyles from './finance-styles.txt';
 import portals from './portals.txt';
 import portalStyles from './portal-styles.txt';
 import styles from './ledger.txt';
+import display from './display.txt';
 import stamp from './stamp.txt';
 import lake from './lake.txt';
 import brand from '../../config/brand.json';
@@ -26,7 +27,9 @@ export default {
     close,
     workflow,
     workspaceScript,
-    styles: styles + portalStyles,
+    styles: display + styles + portalStyles,
+    palette: brand.colors,
+    displayFace: brand.fonts.display?.join(', '),
     portals,
     finance,
     outlook,

@@ -44,10 +44,16 @@ The eight sample evidence reviews are tracked separately from financial approval
 
 The Worker serves the signed-in shell and synthetic schedules under `/secret`. Company results are read-only, held separately in memory and never eligible to stage, export or release. Live Power Apps writes are unavailable. Do not enter company information into the rehearsal.
 
-## Connect an approved Dataverse environment
+## Run the PE trial
 
-1. Obtain company approval for this website origin to display holdings on the reader's device. Register a single-tenant Microsoft Entra SPA with redirect URI `https://cameroncastle.com/secret/pe-portal`. Grant delegated Dynamics CRM `mcp.tools` and the appropriate read role. In Power Platform admin center, enable Dataverse MCP and allow the app's client ID. [Microsoft registration instructions](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-other-clients)
-2. Set the Worker secret `PE_DATAVERSE_CONFIG` through the deployment administrator. Use the following shape, substituting the approved commercial-cloud environment, app identifiers and logical names. Use date-only and ISO currency-code text columns. Keep the actual settings outside Git.
+Open [PE data connection](https://cameroncastle.com/secret/pe-portal) with the owner code. **Test sample connection** checks discovery without reading holdings. **Run sample read** exercises a dated read and reconciliation using three synthetic holdings. No Microsoft login or company account is needed. The September sample has cost 26,000,000 and fair value 28,800,000 in USD. Try changing the last amount by one cent, then test the two failure scenarios.
+
+[Decision 0034](https://github.com/recameron34-maker/Portfolio-Beach/blob/main/docs/decisions/0034-real-data-paths.md) sets the company-record path apart from the Lab. Use synthetic test positions here. The separate Team holdings reader uses Microsoft Graph for a designated workbook or the Dataverse Web API for a designated table. Its hosting, clearance and identity requirements still apply. Lab sign-in, a sample tie-out or approval of a rehearsal cannot open those gates.
+
+### Microsoft sandbox
+
+1. In an approved synthetic sandbox, register a single-tenant Microsoft Entra SPA with redirect URI `https://cameroncastle.com/secret/pe-portal`. Grant delegated Dynamics CRM `mcp.tools` with tenant consent. Limit the reader to the test table with a read-only security role. Enable Dataverse MCP and allow the app client ID in the environment’s Advanced Settings. Check any metering with the administrator. [Microsoft registration instructions](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-other-clients)
+2. Open [Connection setup](https://cameroncastle.com/secret/pe-portal#setup) and validate test identifiers and logical names. This checks syntax and distinct columns locally. It sends no fields to the server. For a configured trial the administrator places the JSON in the private Worker secret `PE_DATAVERSE_CONFIG`. Editing the form cannot change the allowed destination. Keep settings outside Git. Use a flattened table with text for vehicle and uppercase currency code, a unique holding ID, amounts with up to four decimal places and a date-only column.
 
 ```json
 {
@@ -67,8 +73,10 @@ The Worker serves the signed-in shell and synthetic schedules under `/secret`. C
 }
 ```
 
-3. Open PE data connection, sign in and choose a reporting date. The browser uses authorization code with PKCE, discovers the GA `read_query` tool and sends a fixed SELECT to the configured environment's `/api/mcp`. Confirm tenant CORS permits this SPA origin and exposes the MCP session header if the server requires sessions. The portal supports JSON or SSE messages and JSON row results. Schema changes, access denials and extracts above 100 records stop the review. Test with approved sample data before enabling company use.
-4. Review returned rows in the tab. Disconnect or leave the page to clear them. The app holds the delegated token in memory and sends it only to that Dataverse environment. The short-lived PKCE transaction uses session storage. The Worker serves the application and sample data. Company reads go directly from the browser to Microsoft. Power Apps assistance and CFO publishing remain separate rehearsal workflows.
+3. Sign in and select **Test connection**. This uses delegated authorization code with PKCE. It initializes MCP, lists tools and validates the input schema of `read_query`. It does not invoke a tool. Verify the tenant permits browser CORS for the site origin, the protocol header, and the session ID header if required. If cross-origin access fails, stop and consult the administrator.
+4. Choose a date and expand **Inspect the read** to see the fixed SELECT. **Read trial holdings** checks the configuration again, rediscovers the tool and reads directly from the configured environment’s `/api/mcp`. It requests one extra row to detect overflow. The review stops for known partial responses, ambiguous output, more than 100 holdings, invalid dates, duplicate IDs or malformed fields. A successful tool check alone proves neither table access nor completeness.
+5. Review each currency and vehicle. Compare the count, cost and fair value across all vehicles for each currency with a separate report for the same date. No exchange rates are assumed. A match checks those three totals only. Consult the source for row-level sign-off.
+6. Disconnect to clear. Trial holdings, totals and the bearer token are in memory only. A one-time PKCE transaction in tab session storage expires after ten minutes. A trial ends on exit, on locking the Lab, or at the earliest of token expiry, owner session expiry and 30 minutes. Disconnecting does not end Microsoft single sign-on. Trial rows never reach the Worker, CFO book, exports or Power Apps.
 
 ## Owner access and checks
 
@@ -84,6 +92,6 @@ For the browser journey, run `apps/site/node_modules/.bin/wrangler deploy --dry-
 
 ## Refresh the sample and artwork
 
-Run `node ChatGPT/hosting/export-lake.mjs` from the repo with site dependencies installed. It extracts the stamp from the web app and bundles the existing LakeScene component and geometry for inline SVG drawing at the reader’s local time. The browser module and stylesheet sources use the Worker’s built-in text loader. The Worker supplies the app palette and embedded IBM Plex Sans fonts.
+Run `node ChatGPT/hosting/export-lake.mjs` from the repo with site dependencies installed. It bundles the licensed Cormorant Garamond wordmark face when present, extracts the stamp from the web app and bundles the existing LakeScene component and geometry for inline SVG drawing at the reader’s local time. The browser module and stylesheet sources use the Worker’s built-in text loader. The Worker supplies the app palette and embedded IBM Plex Sans fonts.
 
 The development branch includes the Python scenario generator. On that branch, run `python3 ChatGPT/lab/secret/export_close.py` and format `ChatGPT/hosting/close.json` with the repository's Prettier. The export verifies every synthetic team's totals against the controller schedule. Keep the generated schedule and the PE sample together when promoting the hosting folder.

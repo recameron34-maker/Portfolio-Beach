@@ -8,20 +8,23 @@ const file = (name) => readFile(new URL(name, import.meta.url), 'utf8');
 const protocol = await file('protocol.txt');
 // The source is the checked-in browser module at the fixed path above.
 // eslint-disable-next-line no-unsanitized/method
-const { readHoldings, query } = await import(
+const { readHoldings, query, checkConnection, units, amount, totals, reconcile } = await import(
   'data:text/javascript;base64,' + Buffer.from(protocol).toString('base64')
 );
 const pair = generateKeyPairSync('ed25519');
 const key = pair.privateKey.export({ format: 'jwk' }).d;
 const verifier = pair.publicKey.export({ format: 'jwk' }).x;
 const fixture = JSON.parse(await file('../lab/secret/portal_fixture.json'));
+const theme = JSON.parse(await file('../../config/brand.json'));
 const files = {
+  palette: theme.colors,
+  displayFace: theme.fonts.display?.join(', '),
   protocol,
   verifier,
   fixture,
-  series: JSON.parse(await file('../../config/brand.json')).colors.chartSeries[0],
+  series: theme.colors.chartSeries[0],
   styles: (await file('ledger.txt')) + (await file('portal-styles.txt')),
-  comparison: JSON.parse(await file('../../config/brand.json')).colors.chartSeries[1],
+  comparison: theme.colors.chartSeries[1],
   portals: await file('portals.txt'),
   finance: await file('finance.txt'),
   outlook: await file('outlook.txt'),
@@ -70,6 +73,7 @@ test('public routing and locked endpoints', async () => {
     pe,
     pe + '/config',
     pe + '/client.js',
+    pe + '/protocol.js',
     '/secret/onboarding',
     '/secret/close.json',
     '/secret/workflow.js',
@@ -143,12 +147,16 @@ test('book links, onboarding, HEAD and company configuration', async () => {
   );
   const live = await get(pe, { cookie }, { PE_DATAVERSE_CONFIG: JSON.stringify(cfg) });
   assert.match(live.headers.get('content-security-policy'), /https:\/\/sample.crm4.dynamics.com/);
-  assert.match(await live.text(), /Configured. Sign in/);
+  const markup = await live.text();
+  assert.match(markup, /Configured. Sign in/);
+  assert.ok(markup.includes('--bg:' + theme.colors.ui.bg));
 });
 test('mapping rejects untrusted origins, bad IDs and injected identifiers', () => {
   assert.deepEqual(configuration(JSON.stringify(cfg)), cfg);
   for (const change of [
     { tenant: [] },
+    { secret: 'unexpected' },
+    { columns: { ...sample.columns, extra: 'lab_extra' } },
     { client: 'common' },
     { origin: cfg.origin + '@other.example' },
     { origin: cfg.origin + '/x' },
@@ -216,6 +224,8 @@ function remote(mode) {
         name: 'read_query',
         inputSchema: { type: 'object', properties: { sql: { type: 'string' } }, required: ['sql'] },
       };
+      if (mode === 'drift') tool.inputSchema.required.push('environment');
+      if (mode === 'ambiguous') tool.inputSchema.properties.query = { type: 'string' };
       result = params.cursor
         ? { tools: mode === 'missing' ? [] : [tool] }
         : { tools: [], nextCursor: 'second' };
@@ -232,7 +242,16 @@ function remote(mode) {
       if (mode === 'null') rows[0].lab_fairvalueusd = null;
       if (mode === 'overflow') rows = Array(101).fill(rows[0]);
       if (mode === 'wrong-date') rows[0].lab_asof = '2025-09-30';
+      if (mode === 'precision') rows[0].lab_costusd = '1.12345';
       result = { structuredContent: { rows } };
+      if (mode === 'paged') result.structuredContent['@odata.nextLink'] = 'private';
+      if (mode === 'partial') result.structuredContent.isTruncated = true;
+      if (mode === 'outer') result.nextCursor = 'next';
+      if (mode === 'conflict') result.structuredContent.value = [];
+      if (mode === 'short') result.structuredContent.totalCount = 40;
+      if (mode === 'text')
+        result = { content: [{ type: 'text', text: JSON.stringify({ value: rows }) }] };
+      if (mode === 'invalid') return new Response('private non-JSON content', { headers });
       if (mode === 'sse')
         return new Response(
           'data: ' +
@@ -250,6 +269,14 @@ function remote(mode) {
   };
   return {
     calls,
+    discover: (overrides = {}) =>
+      checkConnection({
+        endpoint: cfg.origin + '/api/mcp',
+        token: 'synthetic-token',
+        mapping: cfg,
+        fetcher,
+        ...overrides,
+      }),
     run: () =>
       readHoldings({
         endpoint: cfg.origin + '/api/mcp',
@@ -261,7 +288,7 @@ function remote(mode) {
   };
 }
 test('delegated transport handles SSE, sessions, pagination and structured rows', async () => {
-  for (const mode of ['json', 'sse']) {
+  for (const mode of ['json', 'sse', 'text']) {
     const r = remote(mode);
     assert.equal((await r.run()).length, 3);
     assert.equal(r.calls.at(-1), 'delete');
@@ -275,10 +302,89 @@ test('denial, drift, bad RPC ids and unsafe rows stop the import', async () => {
     'duplicate',
     'null',
     'overflow',
+    'partial',
+    'outer',
+    'paged',
+    'conflict',
+    'short',
+    'precision',
     'wrong-date',
   ]) {
     const r = remote(mode);
     await assert.rejects(r.run());
     assert.equal(r.calls.at(-1), 'delete');
   }
+});
+
+test('discovery checks the read schema without invoking a tool and always closes its session', async () => {
+  for (const mode of ['json', 'drift', 'ambiguous', 'missing']) {
+    const r = remote(mode);
+    if (mode === 'json')
+      assert.deepEqual(await r.discover(), { version: '2025-06-18', parameter: 'sql' });
+    else await assert.rejects(r.discover(), /read_query/);
+    assert.deepEqual(r.calls, [
+      'initialize',
+      'notifications/initialized',
+      'tools/list',
+      'tools/list',
+      'delete',
+    ]);
+  }
+});
+test('no transport on cancelled requests, missing tokens or changed destinations', async () => {
+  const r = remote('json');
+  for (const change of [
+    { endpoint: origin + pe + '/rehearsal' },
+    { endpoint: cfg.origin + '/api/mcp?other' },
+    { endpoint: 'https://other.crm4.dynamics.com/api/mcp' },
+    {
+      mapping: { ...cfg, origin: 'https://other.invalid' },
+      endpoint: 'https://other.invalid/api/mcp',
+    },
+    { token: '' },
+    { signal: AbortSignal.abort() },
+  ])
+    await assert.rejects(r.discover(change));
+  assert.deepEqual(r.calls, []);
+  assert.throws(() => query({ ...cfg, table: 'other; UPDATE' }, fixture.as_of), /column/);
+  assert.throws(
+    () => query({ ...cfg, columns: { ...cfg.columns, id: 'x, other' } }, fixture.as_of),
+    /column/,
+  );
+  await assert.rejects(remote('invalid').run(), {
+    message: 'The MCP response was not valid JSON.',
+  });
+});
+test('signed-in settings pin one destination, never accept a posted or query string override', async () => {
+  const env = { PE_DATAVERSE_CONFIG: JSON.stringify(cfg) };
+  const r = await get(pe + '/config?origin=https://other.crm.dynamics.com', { cookie }, env);
+  const config = await r.json();
+  assert.deepEqual(config.company, cfg);
+  assert.ok(config.remaining > 0 && config.remaining <= 8 * 60 * 60 * 1000);
+  assert.match(r.headers.get('cache-control'), /no-store/);
+  assert.equal(
+    (await post(pe + '/config', JSON.stringify(cfg), { cookie }, 'application/json')).status,
+    405,
+  );
+  assert.equal((await get(pe + '/config', {}, env)).status, 401);
+  assert.equal(await (await get('/', { cookie }, env)).text(), 'public');
+  assert.doesNotMatch(await (await get(pe, {}, env)).text(), /sample.crm|lab_peholding/);
+});
+test('control totals compare the complete group per currency without floating point rounding', () => {
+  const [eur, usd] = totals([
+    { currency: 'USD', cost: 0.1, fairValue: '-0.0010' },
+    { currency: 'EUR', cost: 700, fairValue: 800 },
+    { currency: 'USD', cost: 0.2, fairValue: 1100.1111 },
+  ]);
+  assert.equal(eur.count, 1);
+  assert.equal(amount(usd.cost), '0.30');
+  assert.equal(amount(usd.fairValue), '1,100.1101');
+  assert.equal(amount(units('-12.2')), '-12.20');
+  assert.equal(units('1.23456'), null);
+  const source = { count: '2', cost: '0.3000', fairValue: '1,100.1101' };
+  assert.match(reconcile(usd, source), /three totals match/);
+  assert.match(reconcile(usd, { ...source, fairValue: '1100.11' }), /fair value 0.0001/);
+  assert.match(reconcile(usd, { ...source, count: '3' }), /count -1/);
+  assert.match(reconcile(usd, { ...source, count: '' }), /Enter all/);
+  assert.match(reconcile(usd, { ...source, cost: '1,00' }), /whole count/);
 });
