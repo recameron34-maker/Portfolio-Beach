@@ -186,7 +186,7 @@ Two suggestions are the same when their basis, their value (or their reason for 
 **The commands** (`POST /valuation-suggestions/{id}/commands`, operations, idempotent, `If-Match` on the suggestion's row version). A command takes the advisory lock of the position and quarter, then the row. In the order it answers: 404 for a suggestion the caller cannot see; 412 for a stale `If-Match`; 409 for a command the state does not allow (a decided suggestion); 409 while the switch is off (`accept` and `applyToDraft`); 409 once the figures have moved; 422 for a precondition, in the valuation workflow's words (no value, a version already in progress, no Draft open). The Draft's inputs take the keys `suggestion.id`, `.basis`, `.value`, `.periodEnd`, `.documentId`, `.page`, `.runId`, `.input.<key>` for each input and `.crossCheck.<basis>` for each other source with a value, as text, in place of any an earlier suggestion left. A Draft can take a second suggestion after the first: both stay Accepted on it and the source reviewers of both are barred.
 
 ## 15. Fund report (`mon.fund_report.status`, decision 0027)
-The fund as its manager reports it for one quarter: the record an approved run of a fund report schema (`credit_fund_report`) is promoted into. `fundReportMachine` in `packages/workflows/src/machines.ts`.
+The fund as its manager reports it for one quarter: the record an approved run of a fund report schema (`fund_report`: the strategy-neutral name decision 0040 D25 gives the parked plan's `credit_fund_report`, its codes unchanged) is promoted into. Decision 0040 builds this machine and the two tables early, in its migration 0064, and until extraction of the schema is built the seed writes Approved reports with no run. `fundReportMachine` in `packages/workflows/src/machines.ts`.
 
 | From | To | Who | Preconditions |
 |---|---|---|---|
@@ -334,3 +334,47 @@ A correction is a new version with a reason, and promoting it supersedes the ver
 Forbidden, each with a rejection test: any command on Superseded or Withdrawn; an edit of any column of a Current row other than its state and withdrawn reason (the guard trigger, tested in SQL too); `supersede` sent by a person; `withdraw` by any role but approver, or with no reason; `flag` from validated with no reason, or by a role that cannot approve; approving a row one submitted or corrected; approving a revision whose predecessor is no longer Current (approval and promotion roll back together, the row stays validated, the answer is 422 `workflow-precondition`, and the reviewer flags it back).
 
 **Rules a person never states.** Which classes convert, the accreted preference, as-converted shares, ownership, the roll-forward, the proposed PIK share count and the proposed adjusted price are computed (`docs/08` section 15); a person records what the documents say and approves what another entered.
+
+## 25. Front office records (decision 0040)
+Background checks, generated drafts, annual meetings and their notes, and the DDQ answer library. States are Postgres enums; a move happens only through an API command that checks the role, segregation of duties and the preconditions, and writes `audit.event` and an outbox event. The typed tables are in `packages/workflows/src/front-office.ts`, shared by the API, the preview and the tests. Every move not listed is forbidden and has a rejection test. Section 25.1 is built with its migration (0060, slice S2); 25.2 to 25.4 are written here before their code (slices S10, S16, S20).
+
+### 25.1 Background check (`deal.background_check.state`)
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| (none) | requested | deal_team, approver | `request`: the deal is in Screening, Prescreen, Diligence or IC; the subject is valid for the deal (a contact of its sponsor, the sponsor, or its company once `portfolio_company_id` is set and never on a fund commitment, else 422 "Link the deal to its company first."); no open check on the same subject and deal. In the same transaction one required diligence task in `diligence_workstream.background_check` is made, linked to the check and titled by the subject's kind only |
+| requested | submitted | service | `submit`: switch `adapter.background_check` on |
+| submitted | in_progress | service | `accept`: the provider accepted the request |
+| submitted, in_progress | failed | service | `fail`: the provider answered with an error |
+| failed | submitted | deal_team, approver, service (the runbook `resubmit_background_check`) | `resubmit`: switch on |
+| in_progress | complete | service | `complete`: the result row is written in the same transaction |
+| complete | reviewed | approver | `review`: an outcome (`clear`, `accepted_with_conditions`, `not_accepted`); a reason when it is not `clear`; the reviewer is not the requester (SEC-5.6). In the same transaction the linked task is marked done for `clear` and `accepted_with_conditions` and stays open for `not_accepted` |
+| requested, submitted, in_progress, failed | cancelled | deal_team, approver | `cancel`: a reason; the linked task is waived with that reason |
+
+A check is open while it is requested, submitted, in progress, failed or complete, and closed once reviewed or cancelled; both are terminal. The linked task closes only through the check: the task's own commands answer 422 `workflow-precondition` on it. A check not accepted keeps its task open, so the IC gate of section 4 counts it and only an approver's override with a reason takes the deal to IC. Forbidden, each with a rejection test: any move out of reviewed or cancelled; complete to cancelled (a result exists and needs a review); a person sending `submit`, `accept`, `fail` or `complete`; the service sending `request`, `review` or `cancel`; any role but approver sending `review`; a review by the check's requester; a review with no outcome, or with an outcome other than `clear` and no reason; a cancel with no reason; any command to a deal the sender reads outside its wall (404).
+
+### 25.2 Generated draft (`deal.generated_draft.state`) and the DDQ answer library (`rpt.ddq_answer.state`)
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| (none) | draft | deal_team, approver; for kind `ddq_answer` also investor_relations | Switch `ai.generators` on; the output is valid against its schema and every number in it is found in its inputs (else nothing is written, `number_not_in_sources`); a deal kind names a deal the requester reads, and `ddq_answer` names none |
+| draft | accepted | deal_team, approver; for kind `ddq_answer` also investor_relations | `accept`, `If-Match` |
+| draft | discarded | deal_team, approver; for kind `ddq_answer` also investor_relations | `discard` |
+
+Accepted and discarded are final; a new draft is a new row. Investor relations creates or moves no draft of a deal kind (`ic_memo_section`, `prescreen`).
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| (none) | draft | investor_relations, deal_team | A library entry: question key, question text, answer text |
+| draft | approved | approver | The approver is not the author (SEC-5.6) |
+| approved | retired | approver | |
+
+Only approved entries are input to a DDQ draft; retired is final.
+
+### 25.3 Annual meeting (`rel.agm_event.state`)
+(none) to planned; planned to held, on or after the meeting date; planned to cancelled, with a reason. An attendee's RSVP moves among invited, attending and declined while the meeting is planned, and never after. Who: deal_team, approver.
+
+### 25.4 AGM note (`rel.agm_note.state`)
+(none) to bullets: the author, an attendee, once the meeting is held. Bullets to drafted: the author, switch `ai.agm_notes` on. Drafted to bullets: the author edits, and the draft is cleared. Drafted to approved: the author only (`docs/07` section 8). Approved is final.
+
+Coverage, advisory seats and task comments have no states: coverage and seats are dated rows and comments are append-only.

@@ -1,6 +1,6 @@
 # 07: AI Agents and House Style
 
-All agents are rebuilt as **code-defined AI services** in `packages/ai` (prompt registry, JSON schemas, model client, evals).  The runtime model for each agent is set in config (`agentModels`), and an agent moves to Fable only after approval and a passing eval. Store every agent's instructions in `/agents/<agent>.md` with a version header. Changes go through a pull request.
+All agents are rebuilt as **code-defined AI services** in `packages/ai` (prompt registry, JSON schemas, model client, evals).  The runtime model for each agent is set in config (`agentModels`), and an agent moves to Fable only after approval and a passing eval. Every agent's instructions live with its prompt id in the registry's `PROMPTS` (`packages/ai/src/registry.ts`), versioned per prompt, with its JSON schema and its eval set beside it; there is no second home for instructions (decision 0040, D11, which corrects an earlier line naming an `/agents/` folder the repository never had). Changes go through a pull request.
 
 ## 1. Agent inventory
 
@@ -9,7 +9,8 @@ All agents are rebuilt as **code-defined AI services** in `packages/ai` (prompt 
 | Quarterly Report Processor | New | Extract 15 fields + commentary from sponsor quarterly PDFs | PDF from the OneDrive / Hub folder | Typed JSON with page citations to staging then review |
 | GP Engagement Summarizer | New | 1 to 2 sentence summary of a sponsor email, following discretion rules | Email subject/body (secure input) | `rel.interaction.ai_summary` |
 | Market Intelligence | New | Q&A over the `/Market Research` SharePoint folder | Question | Cited answer |
-| Prescreen Deck Build-Guide | New | Build-guide for prescreen decks | Deal staging record | Slide guide (one pass, no stop-and-confirm gate, deal team pulled from the record) |
+| Prescreen Deck Build-Guide | Designed (prompt `prescreen_deck`, decision 0040 D11 and D12) | Build-guide for prescreen decks | The deal and sponsor records the requester reads, redacted | At most six slides of bullets with their sources (one pass, no stop-and-confirm gate, deal team pulled from the record), a `deal.generated_draft` row labeled "AI draft"; an accepted draft is written as a deck by the existing presentation writer |
+| IC Memo Section | Designed (prompt `ic_memo_section`, decision 0040 D11) | Draft one IC memo section (overview, sponsor, diligence, risks) | The deal record, its diligence tasks, its checks' outcome words (never findings), fit measures and the sponsor's track record rows the requester reads, redacted | Paragraphs with their sources, a `deal.generated_draft` row labeled "AI draft"; a number not in the inputs refuses the draft |
 | Document Classifier | New | Tag documents | File + filename + sender | Tags + confidence |
 | Primary Fund Extractor | New | GP fund report / capital account extraction | PDF | Fund metrics + cash flows |
 | Capital Account Statement Extractor | Built (prototype model) | Extract the eleven lines of a capital account statement, position-level or fund-level, with page citations and no narrative (prompt `capital_account_extraction`, schema `capital_account_statement`, decision 0023) | PDF from the document hub | Typed JSON with page citations to staging then review; approval promotes nothing |
@@ -19,7 +20,7 @@ All agents are rebuilt as **code-defined AI services** in `packages/ai` (prompt 
 | Missed-Items Classifier | New | Find unanswered requests and deadlines | Pre-filtered mail metadata | Task suggestions |
 | Ask Portfolio Beach | New | Natural-language Q&A over the user's permitted Platform data | Question | Answer + record links |
 | IRR Sheet Reviewer | Designed | Check IRR workbooks for errors | Workbook | Issue list |
-| DDQ Drafter | New | Draft DDQ answers in house style from the answer library | Question set | Draft answers + sources |
+| DDQ Drafter | Designed (prompt `ddq_answer`, decision 0040 D13) | Draft DDQ answers in house style from the answer library | Pasted questions and the approved entries of `rpt.ddq_answer` only | Draft answers citing entry ids, a `deal.generated_draft` row with no deal; a question no approved entry answers gets no text and goes to a person |
 
 ## 2. Universal agent rules (include in every agent)
 1. Answer only from provided sources. If the data is missing, say so ("not calculable this quarter" or "not provided in source"). **Never invent numbers.**
@@ -62,7 +63,7 @@ All agents are rebuilt as **code-defined AI services** in `packages/ai` (prompt 
 | Agent | Job | Guardrails |
 |---|---|---|
 | Notice Extractor | Read capital call / distribution notices (ILPA-aware) | Never fills wire fields; output goes to staging only |
-| AGM Notes | Draft AGM notes from materials + attendee bullets | Written as statements about the GP and portfolio, not a meeting recap; attendee approves |
+| AGM Notes | Draft AGM notes from the attendee's own bullets and the fund's name and vintage (prompt `agm_notes`, decision 0040 D24; meeting materials are not read, since their text is not kept) | Written as statements about the GP and portfolio, not a meeting recap; personal and off-topic bullets dropped; the attendee who wrote the bullets approves |
 | Report QA Explainer | Explain failed QA checks in plain language | Read-only; never changes numbers |
-| Track Record Builder | Assemble GP track record tables from reports | Reads the reported record of each fund (`mon.fund_report`, decision 0027), not a table of its own; cites source and as-of date for every figure |
-| Weekly Pack | Summarize the week's pipeline, capital activity, AGMs, approvals | Pulls only from approved records |
+| Track Record Builder | Assemble GP track record tables from reports | Deterministic code, not a prompt (decision 0040, D25: nothing in it is for a model to decide): rule 16.5 of `docs/08` over the reported record of each fund (`mon.fund_report`, decision 0027), not a table of its own; figures as reported, never recomputed; cites source and as-of date for every figure |
+| Weekly Pack | Summarize the week's pipeline, capital activity, AGMs, approvals | Lists, not a prompt (decision 0040, D28): a live "Team meeting" section of the weekly report's page, worked out per reader from approved records under the reader's roles and walls, never frozen in an issue; no AI paragraph |

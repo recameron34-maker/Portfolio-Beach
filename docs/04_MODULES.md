@@ -89,6 +89,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Diagnostic views available only to admins on an admin route.
 - AI summary and suggested next steps at the top of each deal (labeled AI draft).
 - Portfolio fit on each opportunity (asked by the owner, decision 0018): seven draft measures from 0 to 100, worked out from recorded figures by the rules of `docs/08` section 8, drawn as a radar chart with the figure and the rule behind each score beside it. A measure with no recorded input has no score.
+- Phase 5 (decision 0040, D29): the contact picker is built with the background checks (a request names a contact of the deal's own sponsor); the AI summary and next steps and the admin diagnostic views are not taken in Phase 5, each a slice of its own later.
 **Prototype scope:** fully built.
 **Depends on:** M1.
 **AC**
@@ -105,6 +106,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Relationship score (nightly, explainable): recency, frequency, reciprocity, breadth across team, seniority weights in config.
 - Warm paths, cooling-contact alerts (interaction below the contact's normal pattern), Sponsor 360 page.
 - Opt-in per user; users can view and remove their captured items.
+- Phase 5 (decision 0040, D14 to D20, D30, D31): the capture routes (opt in and out, capture my mailbox now, my captured items, remove one) on the mail fixtures, delegated and on the person's own request; no calendar capture. Scores are not nightly: each read works the rules of `docs/08` section 16 (16.1 score with four parts, 16.2 sponsor warmth by seniority weight, 16.3 cooling against the contact's own median gap, 16.4 warm paths) out over the interactions the reader may read, so readers behind different walls may rightly see different figures. A summary that names a record behind a wall the reader is outside is withheld from lists, counts and scores. Interactions record their direction and contacts their seniority.
 **Prototype scope:** synthetic mailbox fixtures.
 **Depends on:** M1.
 **AC**
@@ -121,6 +123,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Generators: prescreen deck (one pass from the record), IC memo sections, DDQ answers from an approved answer library, all labeled AI draft.
 - IC Decision record; conditions become tasks: each condition of an approval is an open diligence task of the deal lead, made once only (decision 0033).
 - Background check requests (M23) appear as diligence tasks.
+- Phase 5 (decision 0040, D3 to D13): the template step by fund strategy (`<deal type>|<strategy>`, then the deal type, then the default); comments are append-only rows; reminders are worked out at read (due soon within config days, overdue), with no stored reminder, mail or job; a background check makes one required task that closes only through the check, and a check not accepted keeps it open, so only an approver's override passes the IC gate; the IC memo section and prescreen generators write rows labeled "AI draft" from the prompt registry, and a draft holding a number not in its inputs writes nothing; DDQ answers are drafted only from approved entries of a library kept for client requests (`/reporting/ddq`), not from a deal.
 **Prototype scope:** fully built; generators use the mock AI client.
 **Depends on:** M5.
 **AC**
@@ -248,10 +251,12 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 **Features:** commitment record (target, hard cap, final size updates, close date, vehicle split); LP commitments to firm vehicles with closing number and ownership percentage after each close (equalization handled in M16); monthly new commitment report with approval; GP track record by vintage (read from the reported record of each fund, `mon.fund_report`, not from a table of its own: decision 0027); fund terms; pacing plan and exposure targets (config); advisory seats; market reference data on peer programs.
 **Prototype scope:** built so far for pacing and exposure targets (decision 0033): the "Pacing and targets" tab of Analytics, with commitments by fund vintage against the plan of each vehicle and held NAV by sector and geography against target ranges, both from `config/pacing.json` and `docs/08` section 14, and each line outside its plan or range flagged. It is actuals against plan, not a forecast.
 **Depends on:** M1. **AC:** pacing view flags targets out of range from config; a vehicle whose LP ownership percentages do not sum to 100% after final close appears on the exceptions list.
+**Phase 5 (decision 0040, D22, D25 to D27, D29):** the GP track record reads `mon.fund_report` as `docs/03` designs it (figures as the manager reported them, never recomputed, with source and as-of date, a stale report marked, no total across funds; rule 16.5), and reports enter by the seed until extraction of the `fund_report` schema is built; advisory seats are dated records; the LP ownership exception sums every LP commitment of a vehicle after its final close, whatever close each client came in at (rule 16.6); fund terms already recorded are read on Sponsor 360. The monthly new commitment report and peer market data are not taken in Phase 5.
 
 ## M18. GP Coverage, Annual Meetings and Notes
 **Features:** coverage map with delegates and effective dates; AGM calendar with RSVP, attendees and travel-by date (config days); materials filed to the hub; AGM notes drafted as statements about the GP and portfolio (not a meeting recap) and approved by the attendee; weekly team meeting pack.
 **Depends on:** M6. **AC:** a coverage change updates warm-path owners and notifies the coverage owner.
+**Phase 5 (decision 0040, D21, D23, D24, D28):** coverage is dated rows changed by an approver, the notice to the new owner an `ops.task`; the AGM calendar has attendees and materials as rows and a travel-by date worked out from config; AGM notes are drafted from the attendee's own bullets only and approved by that attendee; the weekly team meeting pack is a live "Team meeting" section of the weekly report's page, worked out per reader and never part of an issue or its files, with no AI paragraph.
 
 ## M19. Client Compliance, Disclosures and Approved Statistics
 **Features:** affiliated-party consent workflow that blocks closing until recorded; versioned disclosure library referenced by ID from templates; automatic stale-valuation footnotes; approved statistics register (value, as-of, source query, approver, expiry); distribution log.
@@ -275,3 +280,4 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 ## M23. Background Check Workflow
 **Features:** request, track and store background checks as diligence tasks; provider adapter (mock in prototype); results stored as Restricted with limited access.
 **Depends on:** M7. **AC:** only roles entitled to Restricted personal data can open results (test).
+**Phase 5 (decision 0040, D6 to D10):** a check is on a contact of the deal's sponsor, the sponsor, or the deal's company once it is linked, chosen by id, never typed as a name; its result is in a table of its own in the class `restricted_personal`, read by approvers, auditors and the system actor inside the deal's wall; the check row itself is read by the deal team, approvers, auditors and the system actor inside the wall (never by a viewer or investor relations, though they read the deal); an approver who did not request it reviews it and sets the outcome; one stand-in provider behind the adapter rules, with a kill switch, refused in production. A real provider is a paid connector and the owner's choice.
