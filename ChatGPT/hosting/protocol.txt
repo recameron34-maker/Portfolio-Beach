@@ -7,9 +7,17 @@ export function query(mapping, day) {
   )
     throw Error('Enter a valid reporting date.');
   const c = mapping.columns;
+  const columns = [c.id, c.name, c.vehicle, c.cost, c.fairValue, c.currency, c.asOf];
+  if (
+    [mapping.table, ...columns].some(
+      (key) => typeof key !== 'string' || !/^[a-z][a-z0-9_]{0,119}$/i.test(key),
+    ) ||
+    new Set(columns.map((key) => key.toLowerCase())).size !== 7
+  )
+    throw Error('Check the approved table and column names.');
   return (
     'SELECT TOP 101 ' +
-    [c.id, c.name, c.vehicle, c.cost, c.fairValue, c.currency, c.asOf].join(', ') +
+    columns.join(', ') +
     ' FROM ' +
     mapping.table +
     ' WHERE ' +
@@ -72,7 +80,7 @@ async function readReply(response, id) {
     await reader.cancel().catch(() => {});
   }
 }
-async function withTool({ endpoint, token, fetcher = fetch }, toolName, run) {
+async function withTool({ endpoint, token, fetcher = fetch, signal: cancel }, toolName, run) {
   const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
   let id = 0,
     version,
@@ -84,13 +92,15 @@ async function withTool({ endpoint, token, fetcher = fetch }, toolName, run) {
     ...(session && { 'Mcp-Session-Id': session }),
     ...(version && { 'MCP-Protocol-Version': version }),
   });
-  const signal = AbortSignal.timeout(30000);
+  const timeout = AbortSignal.timeout(30000);
+  const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
   const options = {
     redirect: 'error',
     cache: 'no-store',
     credentials: token ? 'omit' : 'same-origin',
   };
   async function send(method, params, notification = false) {
+    signal.throwIfAborted();
     const message = { jsonrpc: '2.0', method, params };
     if (!notification) message.id = ++id;
     const r = await fetcher(endpoint, {
@@ -105,7 +115,12 @@ async function withTool({ endpoint, token, fetcher = fetch }, toolName, run) {
     if (!r.ok) throw Error('The MCP endpoint returned HTTP ' + r.status + '.');
     if (method === 'initialize') session = r.headers.get('Mcp-Session-Id');
     if (notification) return;
-    return readReply(r, message.id);
+    try {
+      return await readReply(r, message.id);
+    } catch (error) {
+      if (error instanceof SyntaxError) throw Error('The MCP response was not valid JSON.');
+      throw error;
+    }
   }
   try {
     const hello = await send('initialize', {
@@ -139,7 +154,7 @@ async function withTool({ endpoint, token, fetcher = fetch }, toolName, run) {
     } while (cursor);
     if (found.length !== 1)
       throw Error('The approved ' + toolName + ' tool is unavailable or ambiguous.');
-    return await run(found[0].inputSchema, send);
+    return await run(found[0].inputSchema, send, version);
   } finally {
     if (session)
       await fetcher(endpoint, {
@@ -151,24 +166,58 @@ async function withTool({ endpoint, token, fetcher = fetch }, toolName, run) {
   }
 }
 
-export function readHoldings(options) {
+function validateDestination({ endpoint, mapping, token }) {
+  if (
+    !mapping.origin &&
+    !token &&
+    /^(?:https:\/\/cameroncastle\.com)?\/secret\/pe-portal\/rehearsal(?:\?scenario=(?:ok|denied|missing))?$/.test(
+      endpoint,
+    )
+  )
+    return;
+  if (
+    !/^https:\/\/[a-z0-9]+(?:-[a-z0-9]+)*\.crm[0-9]*\.dynamics\.com$/.test(mapping.origin) ||
+    endpoint !== mapping.origin + '/api/mcp' ||
+    typeof token !== 'string' ||
+    !token.trim()
+  )
+    throw Error('Use the configured Dataverse endpoint and sign in again.');
+}
+
+function readParameter(schema) {
+  const candidates = Object.keys(schema?.properties ?? {}).filter(
+    (k) =>
+      /^(sql_?query|query|sql|query_?text)$/i.test(k) && schema.properties[k]?.type === 'string',
+  );
+  if (
+    schema?.type !== 'object' ||
+    !Array.isArray(schema.required ?? []) ||
+    candidates.length !== 1 ||
+    (schema.required ?? []).some((k) => k !== candidates[0])
+  )
+    throw Error('The read_query input schema needs administrator review.');
+
+  return candidates[0];
+}
+
+// Discovery must never invoke a tool, even when the approved tool is present.
+export async function checkConnection(options) {
+  validateDestination(options);
+  return withTool(options, 'read_query', (schema, _send, version) => ({
+    version,
+    parameter: readParameter(schema),
+  }));
+}
+
+export async function readHoldings(options) {
+  validateDestination(options);
   const { mapping, day } = options;
   const sql = query(mapping, day);
   return withTool(options, 'read_query', async (schema, send) => {
-    const candidates = Object.keys(schema?.properties ?? {}).filter(
-      (k) =>
-        /^(sql_?query|query|sql|query_?text)$/i.test(k) && schema.properties[k]?.type === 'string',
-    );
-    if (
-      schema?.type !== 'object' ||
-      !Array.isArray(schema.required ?? []) ||
-      candidates.length !== 1 ||
-      (schema.required ?? []).some((k) => k !== candidates[0])
-    )
-      throw Error('The read_query input schema needs administrator review.');
+    const parameter = readParameter(schema);
     const result = await send('tools/call', {
       name: 'read_query',
-      arguments: { [candidates[0]]: sql },
+      arguments: { [parameter]: sql },
     });
     if (result.isError !== undefined && result.isError !== false)
       throw Error(
@@ -184,43 +233,69 @@ export function readHoldings(options) {
         throw Error('The query returned a format this portal cannot review.');
       }
     }
-    const rows = Array.isArray(data) ? data : (data?.rows ?? data?.value ?? data?.records);
+    const sets = Array.isArray(data)
+      ? [data]
+      : [data?.rows, data?.value, data?.records].filter(Array.isArray);
+    const rows = sets[0];
     if (
-      data?.nextLink ||
-      data?.['@odata.nextLink'] ||
-      data?.hasMore ||
-      data?.hasMoreRecords ||
-      data?.moreRecords ||
-      data?.nextCursor ||
-      !Array.isArray(rows) ||
-      rows.length > 100
+      sets.length !== 1 ||
+      rows.length > 100 ||
+      [result, data].some(
+        (part) =>
+          part?.nextLink ||
+          part?.['@odata.nextLink'] ||
+          part?.hasMore ||
+          part?.hasMoreRecords ||
+          part?.moreRecords ||
+          part?.nextCursor ||
+          part?.continuationToken ||
+          part?.truncated ||
+          part?.isTruncated ||
+          (part?.totalCount != null && Number(part.totalCount) !== rows.length),
+      )
     )
-      throw Error('Expected a complete extract of up to 100 holdings.');
+      throw Error(
+        'Expected a complete extract of up to 100 holdings. Check the date and any paging limits.',
+      );
     const c = mapping.columns,
       ids = new Set();
-    return rows.map((row) => {
-      const texts = [c.id, c.name, c.vehicle, c.currency, c.asOf];
-      const amounts = [c.cost, c.fairValue];
-      if (
-        !row ||
-        texts.some((k) => typeof row[k] !== 'string' || !row[k].trim() || row[k].length > 500) ||
-        !/^[A-Z]{3}$/.test(row[c.currency]) ||
-        (row[c.asOf] !== day &&
-          ![day + 'T00:00:00Z', day + 'T00:00:00.000Z'].includes(row[c.asOf])) ||
-        ids.has(row[c.id].trim().toLowerCase()) ||
-        amounts.some(
-          (k) =>
-            !(
-              typeof row[k] === 'number' ||
-              (typeof row[k] === 'string' && /^-?\d+(\.\d+)?$/.test(row[k]))
-            ) ||
-            !Number.isFinite(Number(row[k])) ||
-            Math.abs(Number(row[k])) > Number.MAX_SAFE_INTEGER,
-        )
-      )
-        throw Error('Review stopped. A record has missing, duplicate or unexpected values.');
+    return rows.map((row, index) => {
+      // Identify a field for the administrator without echoing a record or raw MCP error.
+      const stop = (issue) => {
+        throw Error('Review stopped at row ' + (index + 1) + '. ' + issue);
+      };
+      for (const [key, label] of [
+        [c.id, 'holding ID'],
+        [c.name, 'holding name'],
+        [c.vehicle, 'vehicle'],
+        [c.currency, 'currency'],
+        [c.asOf, 'reporting date'],
+      ]) {
+        if (typeof row?.[key] !== 'string' || !row[key].trim() || row[key].length > 500)
+          stop('Check the ' + label + ' column. Expected nonempty text.');
+      }
+      if (!/^[A-Z]{3}$/.test(row[c.currency])) stop('Expected a three-letter currency code.');
+      if (!(
+        row[c.asOf] === day ||
+        (row[c.asOf].startsWith(day) &&
+          /^T00:00:00(?:\.0{1,7})?(?:Z|\+00:00)?$/.test(row[c.asOf].slice(10)))
+      ))
+        stop('The reporting date does not match the requested day.');
+      if (ids.has(row[c.id].trim().toLowerCase())) stop('Duplicate holding ID.');
+      if (units(row[c.cost]) === null)
+        stop('Check cost. Expected an amount with up to four decimals.');
+      if (units(row[c.fairValue]) === null)
+        stop('Check fair value. Expected an amount with up to four decimals.');
       ids.add(row[c.id].trim().toLowerCase());
-      return Object.fromEntries(Object.entries(c).map(([field, key]) => [field, row[key]]));
+      return {
+        id: row[c.id].trim(),
+        name: row[c.name].trim(),
+        vehicle: row[c.vehicle].trim(),
+        cost: row[c.cost],
+        fairValue: row[c.fairValue],
+        currency: row[c.currency],
+        asOf: day,
+      };
     });
   });
 }
@@ -242,4 +317,64 @@ export function rehearsePowerApps(submit, fetcher = fetch) {
       return 'Needs Attention · Review September PE holdings · Simulated request sent.';
     },
   );
+}
+
+// Dataverse Money supports up to four decimal places. Sum exact 1/10000 units
+// and never combine currencies. Reject numbers beyond reliable JSON precision.
+export function units(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  const text = String(value);
+  if (!/^-?\d{1,16}(?:\.\d{1,4})?$/.test(text) || Math.abs(Number(value)) > Number.MAX_SAFE_INTEGER)
+    return null;
+  const [whole, fraction = ''] = text.replace('-', '').split('.');
+  const magnitude = BigInt(whole + fraction.padEnd(4, '0'));
+  if (
+    typeof value === 'number' &&
+    fraction &&
+    BigInt(whole + fraction) > BigInt(Number.MAX_SAFE_INTEGER)
+  )
+    return null;
+  return text.startsWith('-') ? -magnitude : magnitude;
+}
+
+export function amount(value) {
+  const n = value < 0n ? -value : value;
+  let fraction = String(n % 10000n).padStart(4, '0');
+  while (fraction.length > 2 && fraction.endsWith('0')) fraction = fraction.slice(0, -1);
+  return (value < 0n ? '-' : '') + (n / 10000n).toLocaleString('en-US') + '.' + fraction;
+}
+
+export function totals(rows) {
+  const byCurrency = new Map();
+  for (const { currency, cost, fairValue } of rows) {
+    const group = byCurrency.get(currency) ?? { currency, count: 0, cost: 0n, fairValue: 0n };
+    group.count++;
+    group.cost += units(cost);
+    group.fairValue += units(fairValue);
+    byCurrency.set(currency, group);
+  }
+  return [...byCurrency.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+export function reconcile(group, expected) {
+  const raw = [expected.count, expected.cost, expected.fairValue].map((v) => v.trim());
+  if (!raw.every(Boolean)) return 'Enter all three source totals.';
+  const [count, cost, fairValue] = [
+    Number(raw[0]),
+    ...raw
+      .slice(1)
+      .map((value) =>
+        units(value.replace(/^-?\d{1,3}(?:,\d{3})+(?:\.\d{1,4})?$/, (m) => m.replaceAll(',', ''))),
+      ),
+  ];
+  if (!/^\d{1,9}$/.test(raw[0]) || cost === null || fairValue === null)
+    return 'Use a whole count and amounts with up to four decimals.';
+  const differences = [];
+  if (group.count !== count) differences.push('count ' + (group.count - count));
+  if (group.cost !== cost) differences.push('cost ' + amount(group.cost - cost));
+  if (group.fairValue !== fairValue)
+    differences.push('fair value ' + amount(group.fairValue - fairValue));
+  return differences.length
+    ? 'Difference (Lab less source) · ' + differences.join(' · ')
+    : 'All three totals match.';
 }
