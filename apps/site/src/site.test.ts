@@ -1412,6 +1412,15 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
     );
     expect(overlay).toContain('root.insertBefore(ripple, title);');
     expect(overlay).not.toContain('root.append(ripple)');
+    // A faint pixel changes its opacity every 200ms, so Chromium's screencast keeps sending
+    // frames and a still page is never recorded mid-fade. It cannot be seen: its colour is 0.2%
+    // of the text colour, the same in both states, and it lies under the card.
+    expect(overlay).toContain(
+      '#pbd-beat { position: absolute; left: 0; top: 0; width: 1px; height: 1px; background: rgba(var(--pb-text-rgb), 0.002); opacity: 0.5; }',
+    );
+    expect(overlay).toContain('#pbd-beat.on { opacity: 0.6; }');
+    expect(overlay).toContain("globalThis.setInterval(() => beat.classList.toggle('on'), 200);");
+    expect(overlay).toContain('root.append(style, beat, ring, cursor, caption, title);');
     // The tokens it is handed hold for the overlay alone, and they define every one it reads.
     expect(overlay).toContain("${options.tokens.replaceAll(':root{', '#pbd-root{')}");
     const handed = `${lightTokensCss()}\n${motionTokensCss()}`;

@@ -55,6 +55,8 @@ html { scrollbar-width: none; }
 .pbd-ripple.out { transform: scale(1.5); opacity: 0; }
 #pbd-ring { position: absolute; border-radius: 12px; border: 3px solid var(--pb-accent); box-shadow: 0 0 0 6px rgba(var(--pb-accent-rgb), 0.18), 0 10px 30px -12px rgba(var(--pb-primary-rgb), 0.5); opacity: 0; transition: opacity 120ms ease; }
 #pbd-ring.on { opacity: 1; }
+#pbd-beat { position: absolute; left: 0; top: 0; width: 1px; height: 1px; background: rgba(var(--pb-text-rgb), 0.002); opacity: 0.5; }
+#pbd-beat.on { opacity: 0.6; }
 #pbd-title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 112px; text-align: center; background: var(--pb-deep); opacity: 1; transition: opacity 320ms ease; }
 #pbd-title.off { opacity: 0; }
 #pbd-title:not(.set) > p { visibility: hidden; }
@@ -129,7 +131,17 @@ html { scrollbar-width: none; }
   captionText.id = 'pbd-caption-text';
   caption.append(captionText);
 
-  root.append(style, ring, cursor, caption, title);
+  // Chromium's screencast sends a frame only when the page paints, and skips one that comes
+  // before the last is acknowledged, so the end of a fade could be lost and a still page then
+  // recorded mid-fade until something else moved (once, a caption held at two thirds of its
+  // brightness for five seconds). A pixel at the corner changes its opacity every 200ms, so the
+  // frames keep coming and what the page settles on is recorded within one beat. It cannot be
+  // seen: at most one level of 255 off the page under it, the same in both states (a change of
+  // its colour this faint sends no frame), and under the card while the card is up.
+  const beat = doc.createElement('div');
+  beat.id = 'pbd-beat';
+
+  root.append(style, beat, ring, cursor, caption, title);
   // The card's words stay hidden until the title's face has loaded (or a second has gone by), so
   // no frame shows them in a fallback face and the title never rewraps once a recording has
   // begun. The cover's motion starts two frames after they show.
@@ -155,6 +167,7 @@ html { scrollbar-width: none; }
     if (doc.documentElement === null) return false;
     doc.documentElement.append(root);
     globalThis.requestAnimationFrame(go);
+    globalThis.setInterval(() => beat.classList.toggle('on'), 200);
     return true;
   };
   if (!mount()) {
