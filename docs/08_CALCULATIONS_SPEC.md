@@ -473,3 +473,82 @@ It also holds the case that corrected this rule: a class that keeps more than it
 **Golden files.** 36 accrual and preference; 37 PIK shares; 38 conversion and anti-dilution; 39 shares on a date and the tie-out; 40 ownership; 41 the waterfall; 42 the payoff curve; 43 the mark; 44 cost. Each uses `"tolerance": "0"`, `input.cases` and `expected.results`, and a `refused` list for `invalid_securities_input`. Files 39 to 43 name their records once (`input.records`; 42 and 43 name the records of 41): a case that names one states only what differs from it. File 42 (`42_payoff_curve`) holds the curve of a record at a reach (rule `curve`) and of a prepared stack (rule `prepared`); file 43 (`43_mark_and_tie_out`) the mark of a record (rule `mark`), the implied value of a prepared stack (rule `implied`) and the reported company value alone (rule `reported`). All run in the TypeScript tests and in the Python cross-check, agreeing to ten places. `CALC_VERSION` stays: no existing function's result moves.
 
 **The twin.** `apps/worker-py/src/calc_check/securities.py`, which works in exact fractions and rounds only where a rule rounds (decision 0035), registered in `fixtures.py`'s handlers; the cross-check generator (`packages/calc/src/cross-check/generate.ts`) gains the kinds `accrual`, `pik_shares`, `anti_dilution`, `waterfall` and `payoff_and_mark` (the curve and the implied values of the waterfall kind's stacks, and the curve and the mark of its records), 40 cases each. In the library every whole compounding period calls `capitalizePik` of section 10; no second copy of the PIK roll is written, and a test spies on the call. The twin does not call the Decimal `capitalize_pik`: a property compares its whole periods with that roll at ten places.
+
+## 16. Relationships, track record and LP ownership (M6, M17, M18, decision 0040)
+Written before its code (decision 0040, slice S1): rules 16.1 to 16.4 are built tests first in its slice S5 and rules 16.5 and 16.6 in its slice S12, and nothing uses a rule before its golden fixture, its property tests and its Python cross-check pass. The figures a person reads on Sponsor 360, the coverage map and the exceptions list. Pure functions in `packages/calc/src/relationships.ts` (16.1 to 16.4) and `packages/calc/src/track-record.ts` (16.5, 16.6), with the Python twin `apps/worker-py/src/calc_check/relationships.py`.
+
+- **Dates:** calendar days between UTC dates. The as-of date is passed in, never read from a clock.
+- **Rounding:** one decimal place, half away from zero, where a rule says "rounded". Results travel as decimal strings (section 1).
+- **Never invented:** a missing input gives `null` with its reason, the first of the reasons a rule lists that applies; never a zero, a default or a nearer period.
+- **Worked out at read** (decision 0040, D16): each read runs the rule over the rows the reader may read, so readers behind different walls may rightly see different figures, and the same reader gets the same figure twice. Nothing is stored and no job runs.
+- **Settings are config** (`config/definitions.json` > `relationships`, `trackRecord`, `lpOwnership`), read through their contract and passed in by the caller; the API refuses to start on a missing or malformed value.
+
+**16.1 Contact score (`contactScore`).** Input: the contact's interactions the reader may read (date, direction, the team members who attended), the as-of date, and the settings `windowDays` (365), `recencyHorizonDays` (180), `frequencyTarget` (12), `breadthTarget` (3) and `weights` (recency 30, frequency 30, reciprocity 20, breadth 20).
+- Window: the interactions on a day d days before the as-of date with 0 <= d < `windowDays`. n is their count and d_last the d of the latest.
+- Parts: recency = max(0, 1 - d_last / `recencyHorizonDays`); frequency = min(1, n / `frequencyTarget`); reciprocity = 1 - |in - out| / (in + out), where an inbound interaction counts once in, an outbound once out, a mutual one (a meeting) once in and once out, and one with no direction in neither; breadth = min(1, k / `breadthTarget`), k the distinct team members who attended.
+- Points of a part = its weight x the part, rounded. Score = the sum of the rounded points, so the parts shown always sum to the score shown (M6).
+- Output: the score, the four points, n, in, out and k.
+- Reasons, in order: `no_interactions_in_window`; `direction_unknown` (no interaction in the window has a direction, so in + out = 0).
+- Refused: weights that do not sum to 100 (the API refuses to start).
+
+Worked examples (as of 2026-12-31, fixture 45):
+1. Contact A: eight interactions in the window, the latest 30 days before; three inbound emails, three outbound, two meetings (in 5, out 5); two team members attended. Recency 1 - 30/180 = 5/6, points 25.0. Frequency 8/12, points 20.0. Reciprocity 1, points 20.0. Breadth 2/3, points 13.333..., 13.3. **Score 78.3.**
+2. Contact B: one inbound email 200 days before, one team member. Recency 0, points 0.0. Frequency 1/12, points 2.5. Reciprocity 1 - 1/1 = 0, points 0.0. Breadth 1/3, points 6.666..., 6.7. **Score 9.2.**
+3. Contact C: no interaction in the window. **null, `no_interactions_in_window`.**
+
+Properties: the score equals the sum of its points; each point lies between 0 and its weight; adding an interaction never lowers frequency or breadth; moving the as-of date later with no new interaction never raises recency.
+
+**16.2 Sponsor warmth (`sponsorWarmth`).** Input: the sponsor's contacts with their 16.1 scores as displayed, their seniority, and `seniorityWeights` (partner 1.0, principal 0.75, vice_president 0.5, associate 0.25, other 0.25).
+- Counted: the contacts with a score and a recorded seniority. W is the sum of their weights.
+- Contribution of each = score x weight / W, rounded. Warmth = the sum of the rounded contributions.
+- Output: the warmth, each contribution, and the contacts left out, counted by reason (`no_score`, `no_seniority`; a contact with neither is counted under `no_score`).
+- Reason: `no_scored_contacts` (none counted).
+
+Worked example (fixture 46): A (partner, 78.3), B (vice president, 9.2), C (principal, no score), D (no seniority, 40.0). W = 1.5. A contributes 78.3 x 1.0 / 1.5 = 52.2; B 9.2 x 0.5 / 1.5 = 3.0666..., 3.1. **Warmth 55.3**; left out: one `no_score`, one `no_seniority`.
+
+Properties: the warmth equals the sum of its contributions; it lies between the lowest and the highest counted score, within 0.05 per counted contact.
+
+**16.3 Cooling (`coolingFinding`).** Input: the contact's interaction dates within `cooling.patternWindowDays` (730) before the as-of date, and the settings `minInteractions` (4), `factor` (2) and `minDays` (30).
+- Gaps: the days between consecutive dates in order (zero allowed). m is their median (the mean of the two middle gaps when their count is even). s is the days from the latest interaction to the as-of date.
+- Cooling when s > `factor` x m and s >= `minDays`.
+- Output: cooling (true or false), m and s, so the page can say "usually about every m days; s days since".
+- Reason: `too_few_interactions` (fewer than `minInteractions` dates): never "not cooling".
+
+Worked examples (fixture 47): dates 2026-08-18, 2026-09-07, 2026-10-02 and 2026-11-01 give gaps 20, 25 and 30, m = 25. As of 2026-12-31, s = 60 > 50 and >= 30: **cooling**. As of 2026-12-15, s = 44 <= 50: **not cooling**. With only the latest three dates: **null, `too_few_interactions`**.
+
+Properties: for the same dates, the finding is monotone in s; doubling every gap and s together leaves the finding unchanged while s stays at or above `minDays`.
+
+**16.4 Warm paths (`warmPaths`).** Input: a target contact, the interactions the reader may read with their attendees (contacts and team members), the sponsor's coverage row in effect on the as-of date, and 16.1's settings.
+- Tie(u, c), for a team member u and a contact c: 16.1's recency and frequency worked out on the interactions in the window that u attended with c, combined as 100 x (w_recency x recency + w_frequency x frequency) / (w_recency + w_frequency), rounded.
+- Direct ties: every u with at least one such interaction with the target in the window.
+- Introducers, only when there is no direct tie: each contact c of the same sponsor who attended an interaction with the target in the window, with each u's tie to c.
+- Order: the strength, highest first, then the later shared interaction, then the user id.
+- Owner: the first direct tie; else the member of the first introducer path; else the coverage owner, labeled coverage; else none, `no_path`. Paths through two or more introducers are not sought (decision 0040, D20).
+
+Worked examples (as of 2026-12-31, fixture 48): U1 attended two interactions with T, the latest 45 days before: recency 0.75, frequency 1/6, tie 100 x (22.5 + 5) / 60 = 45.833..., **45.8**. U2 attended one, 10 days before: recency 17/18, frequency 1/12, tie 100 x (28.333... + 2.5) / 60 = 51.388..., **51.4**. Owner U2, then U1. Target T2 has no direct tie; contact C of the same sponsor met T2 30 days before and U1's tie to C is 45.8: **U1 through C, 45.8**. Target T3 has no tie and no introducer, and the coverage owner is P: **P, labeled coverage**; after a coverage change to Q in effect on the as-of date: **Q** (M18).
+
+Properties: a direct tie always outranks an introducer path; a coverage change moves only the coverage fallback.
+
+**16.5 Track record (`trackRecord`).** Input: the sponsor's funds (id, name, vintage), their fund reports (period end, status) with their figures, the as-of date, and `trackRecord.staleAfterQuarters` (2).
+- For each fund, the report is the latest `approved` one with a period end on or before the as-of date; a superseded report or one dated after the as-of date is never chosen.
+- quartersOld = the count of calendar quarter ends after its period end, up to and including the latest quarter end on or before the as-of date. Stale when quartersOld > `staleAfterQuarters`.
+- Figures are returned as stored, to the digit, never recomputed or converted.
+- Findings: `dpi_above_tvpi` when the reported net DPI exceeds the reported net TVPI.
+- Order: vintage, then name; funds with no vintage last.
+- Reasons: for a fund, `no_report`; for a figure the report lacks, `not_reported`. No total across funds.
+
+Worked examples (as of 2026-12-17, the latest quarter end 2026-09-30, fixture 49): F1's report of 2026-06-30: quartersOld 1, current. F2's of 2025-12-31 (a superseded one of 2026-03-31 ignored): quarter ends 2026-03-31, 2026-06-30 and 2026-09-30, quartersOld 3, **stale**. F3 has only a report of 2026-12-31: **`no_report`**. F4 reports net TVPI 1.45x and net DPI 1.60x: both shown as given, finding **`dpi_above_tvpi`**.
+
+Properties: figures pass through unchanged; adding a report dated after the as-of date changes nothing.
+
+**16.6 LP ownership (`lpOwnershipFindings`).** Input: each vehicle's final close date and all its `core.lp_commitment` rows (one per client and vehicle; `closing_number` says only at which close the client came in), the as-of date, and `lpOwnership.tolerance` (0).
+- Checked: each vehicle whose final close date is on or before the as-of date, over all its rows, whatever their closing numbers. A vehicle with no final close date is not checked.
+- Findings, in order: `lp_ownership_missing` (a row with no ownership percentage, with the count); else `lp_ownership_sum` when |sum - 1| > `tolerance`, with the sum to eight places.
+
+Worked examples (fixture 50): clients at 0.40000000 and 0.35000000 who came in at close 1 and one at 0.25000000 at close 2: the sum is 1.00000000, **no finding** (reading only the close 2 row would wrongly report 0.25000000). 0.40 + 0.35 + 0.20: **`lp_ownership_sum`, 0.95000000**. A vehicle with no final close: **not checked**.
+
+Properties: the finding does not change when the rows' closing numbers change; adding a row with a percentage above zero never lowers the sum.
+
+**Golden files.** 45 contact score; 46 sponsor warmth; 47 cooling; 48 warm paths; 49 track record; 50 LP ownership. Each uses `"tolerance": "0"`, `input.cases` and `expected.results`, and a `refused` list where a rule refuses; a fixture that proves this text wrong corrects it in the same commit.
+
+**The twin.** `apps/worker-py/src/calc_check/relationships.py`, working in exact fractions and rounding only where a rule rounds, registered in `fixtures.py`'s handlers; the cross-check generator gains one kind per rule.
