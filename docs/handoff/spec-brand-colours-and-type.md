@@ -56,7 +56,7 @@ No employer information: no firm name, no city and no real place. The brand's en
 | `chartMuted` | #C7CCD1 | #C6BCAB | The quiet series: 1.64:1 on the page, as the old grey was on white (1.62) |
 | `fonts.display` | the Plex stack | `["Cormorant Garamond", "Georgia", "serif"]` | Section 4 |
 
-`fonts.ui`, `fonts.mono`, `marks`, `logo` and `missingValue` stay. The exact blocks are `brand-colors.json.txt` in the reference folder.
+`fonts.ui`, `fonts.mono`, `marks`, `logo` and `missingValue` stay. The exact blocks were `brand-colors.json.txt` in the reference folder, which pull request 2 deleted (it is in the history, `git show b61f40d`); they are in `config/brand.json` now.
 
 ### 3.2 What the formulas give
 
@@ -141,7 +141,7 @@ The licence is the SIL Open Font License 1.1, "Copyright 2015 The Cormorant Proj
 ## 7. Checks
 
 - The checks of a UI change (handoff section 11) and the whole browser suite once, `e2e/a11y.spec.ts` in light and in dark; the preview built and its probe; the website's four checks and `check:artifact`; `pnpm exec vitest run` covering the report engine's tests; `node --test "ChatGPT/hosting/*.test.mjs"` for the Lab, which reads chart series 1 and 2 (the build corrected this command: given the folder alone, Node takes it as one module to load and fails); `bash scripts/check-style.sh` and `pnpm check:employer-data` before every commit.
-- **Look, before and after,** at 1440 and 390 pixels: the app's sign-in, home, the portfolio grid, a one-pager, a Locked valuation, the monitoring board, the vehicles list, a dialog, a menu, a drop-down, the phone bar and its drawer; the website in light and dark (`apps/site/scripts/shoot-site.mjs`); a brochure; a recording's first seconds. Hunt for cool greys left by Fluent, white left where the page is now limestone, and brass anywhere section 3.3 does not put it. The reference folder's mock shows roughly where the website's part should land.
+- **Look, before and after,** at 1440 and 390 pixels: the app's sign-in, home, the portfolio grid, a one-pager, a Locked valuation, the monitoring board, the vehicles list, a dialog, a menu, a drop-down, the phone bar and its drawer; the website in light and dark (`apps/site/scripts/shoot-site.mjs`); a brochure; a recording's first seconds. Hunt for cool greys left by Fluent, white left where the page is now limestone, and brass anywhere section 3.3 does not put it. The reference folder's mock showed roughly where the website's part should land (the folder is in the history since pull request 2 deleted it, `git show b61f40d`).
 
 ## 8. Done when
 
