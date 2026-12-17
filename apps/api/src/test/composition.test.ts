@@ -1,15 +1,20 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { ProductionGuardError } from '@pb/adapters';
 import { DEV_FIELD_KEY, FieldCipher } from '@pb/db';
 import { FIELD_KEY_OFFENDER, fieldCipherFor } from '../common/fieldCipher.js';
 import { loadMockUsers } from '../composition.js';
 
-/** A users file in a scratch folder, shaped as tools/synthetic writes it (with keys the loader ignores). */
+/**
+ * A users file in a scratch folder, shaped as tools/synthetic writes it (with keys the loader
+ * ignores). The folder is removed when the test that made it finishes.
+ */
 const usersFile = (users: unknown): string => {
-  const path = join(mkdtempSync(join(tmpdir(), 'pb-users-')), 'dataset.json');
+  const dir = mkdtempSync(join(tmpdir(), 'pb-users-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'dataset.json');
   writeFileSync(path, JSON.stringify({ asOf: '2025-06-30', users }));
   return path;
 };
