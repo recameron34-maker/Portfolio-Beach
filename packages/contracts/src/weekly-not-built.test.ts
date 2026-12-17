@@ -94,9 +94,11 @@ describe('the blocks the weekly report does not build', () => {
       'weekly_pdf v1',
       'weekly_pdf v2',
       'weekly_pdf v3',
+      'weekly_pdf v4',
       'weekly_workbook v1',
       'weekly_workbook v2',
       'weekly_workbook v3',
+      'weekly_workbook v4',
     ]);
     expect(blocksNamed(namesIn(weekly))).toEqual([]);
 

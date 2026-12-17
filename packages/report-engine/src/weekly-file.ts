@@ -109,34 +109,56 @@ export type WeeklyFileContent =
   WeeklyIssueContentV1<WeeklyFileReport> | WeeklyIssueContentV2<WeeklyFileReportV2>;
 
 /**
- * What ties a kept file to the issue it was made at: the issue's version, the hash of its
- * content, the day it was issued (UTC), and, for an issue kept before the amendment of D29
- * (decision 0031), how many positions were held on record that day, which versions 1 and 2 of
- * the templates print. An issue made since keeps none (null): that count took in positions a
- * reader of the file may not read (SEC-5.3), and version 3 prints no count of the book.
+ * What ties a kept file to the issue it was made at: the hash of its content and the time it was
+ * issued, and two things only the files of earlier template versions print. The version is the
+ * order of the issue among the issues of its date, which versions 1 to 3 print and name the file
+ * by; a lock made from an answer holds none (null), since an answer never gives the order and
+ * version 4 prints the issue time in its place and is named by it (decision 0031, "Amended:
+ * D29", the version). The count on record is how many positions were held on record on the
+ * issue's day, which versions 1 and 2 print; an issue made since the amendment of D29 keeps none
+ * (null): that count took in positions a reader of the file may not read (SEC-5.3).
  */
 export interface IssueLock {
-  version: number;
+  version: number | null;
   contentHash: string;
-  issuedOn: string;
+  /** The issue time, an instant in UTC to the millisecond, as `Date.prototype.toISOString` writes it. */
+  issuedAt: string;
   positionsOnRecord: number | null;
 }
 
-/** The lock of an issue; the API and the static preview both make it here. */
+/** The lock of an issue; the API, the static preview and the runbook all make it here. */
 export function issueLockOf(issue: {
-  version: number;
+  /** The order of the issue among those of its date, which only the row keeps; none in an answer. */
+  version?: number | null;
   contentHash: string;
-  /** The issue time as an ISO timestamp in UTC. */
+  /** The issue time as an ISO timestamp. */
   issuedAt: string;
   /** The count on record an issue kept before the amendment of D29; none since. */
   positionsOnRecord?: number | null;
 }): IssueLock {
   return {
-    version: issue.version,
+    version: issue.version ?? null,
     contentHash: issue.contentHash,
-    issuedOn: new Date(issue.issuedAt).toISOString().slice(0, 10),
+    issuedAt: new Date(issue.issuedAt).toISOString(),
     positionsOnRecord: issue.positionsOnRecord ?? null,
   };
+}
+
+/** The UTC day and time of the issue time of a lock, to the second. */
+function issueTimeOf(lock: IssueLock): { day: string; time: string } {
+  const at = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})\.\d{3}Z$/.exec(lock.issuedAt);
+  if (at?.[1] === undefined || at[2] === undefined)
+    throw new Error('the issue time of a lock is an instant in UTC, as issueLockOf writes it');
+  return { day: at[1], time: at[2] };
+}
+
+/**
+ * The issue time in the words a file prints it in, "Jul 11, 2025 14:05:09 UTC": the day as
+ * every date of the file reads, then the time to the second in UTC, as the issue's page shows it.
+ */
+export function issueTimeWords(lock: IssueLock): string {
+  const { day, time } = issueTimeOf(lock);
+  return `${dateWords(day)} ${time} UTC`;
 }
 
 /**
@@ -241,17 +263,54 @@ function countOnRecord(lock: IssueLock): number {
   return lock.positionsOnRecord;
 }
 
+/**
+ * The version a file of versions 1 to 3 prints, and names itself by: the row's, which a lock
+ * made from an answer does not hold. A template that prints it refuses such a lock, rather than
+ * print a number the issue's readers are not told.
+ */
+function versionOf(lock: IssueLock): number {
+  if (lock.version === null)
+    throw new Error(
+      'the lock holds no version of the issue: a file that prints one is made again from the row that keeps it',
+    );
+  return lock.version;
+}
+
+/** Whether a template prints the version of the issue, as versions 1 to 3 do: their files are named by it. */
+function printsVersion(template: ReportTemplate): boolean {
+  return template.sheets.some((sheet) =>
+    sheet.blocks.some((block) => block.kind === 'field' && block.token === 'issue.version'),
+  );
+}
+
+/**
+ * The name of an issue's file: the as-of date and the issue time, in UTC to the second
+ * ("weekly-report-2025-06-30-issued-20250711-140509-utc.pdf"), in the lower case letters, digits,
+ * dots and hyphens the database holds a kept file's name to (migration 0028). A file of a
+ * template that prints the version (versions 1 to 3, kept before the issue time named an issue)
+ * is named by it, as it always was, so a kept file is made again under its own name.
+ */
+function fileNameOf(content: WeeklyFileContent, template: ReportTemplate, lock: IssueLock): string {
+  const asOf = content.report.asOf;
+  if (printsVersion(template))
+    return `weekly-report-${asOf}-v${versionOf(lock)}.${template.format}`;
+  const { day, time } = issueTimeOf(lock);
+  const stamp = `${day.replaceAll('-', '')}-${time.replaceAll(':', '')}-utc`;
+  return `weekly-report-${asOf}-issued-${stamp}.${template.format}`;
+}
+
 /** The stage a deal settles in when it is passed on (the deal machine's, docs/18). */
 const PASSED = 'Passed';
 
 const ISSUE: Readonly<Record<WeeklyTokensOf<'issue'>, (bound: Bound) => Value>> = {
   'issue.asOf': (b) => dateWords(b.content.report.asOf),
   'issue.periodEnd': (b) => dateWords(b.content.report.periodEnd),
-  'issue.version': (b) => String(b.lock.version),
+  'issue.version': (b) => String(versionOf(b.lock)),
   'issue.positionsHeld': (b) => String(positionsHeld(b.content)),
   'issue.positionsOnRecord': (b) => String(countOnRecord(b.lock)),
   'issue.contentHash': (b) => b.lock.contentHash,
-  'issue.issuedOn': (b) => dateWords(b.lock.issuedOn),
+  'issue.issuedOn': (b) => dateWords(issueTimeOf(b.lock).day),
+  'issue.issuedAt': (b) => issueTimeWords(b.lock),
   'issue.calcVersion': (b) => b.content.report.calcVersion,
   'pipeline.activityDays': (b) => String(sectionsOf(b.content).pipeline.activityDays),
 };
@@ -538,15 +597,17 @@ export type WeeklyFileRenderer = (
   lock: IssueLock,
 ) => WeeklyRenderResult;
 
-/** A renderer with its settings from config. The as-of date and the version name the file. */
+/** A renderer with its settings from config. The as-of date and the issue time name the file. */
 export function weeklyFileRenderer(settings: RenderSettings): WeeklyFileRenderer {
   return (content, template, lock) => {
     const cells = bindWeeklyTemplate(template, content, lock, settings);
+    const fileName = fileNameOf(content, template, lock);
     let bytes: Uint8Array;
     if (template.format === 'pdf') {
       // The binder refuses what a PDF cannot hold by its place and its position; the day of
-      // the issue is the only date the document carries.
-      bytes = writePdf(bindPdf(template, cells, lock.issuedOn, weeklyRowRefs(template, content)));
+      // the issue is the only date the document's information carries.
+      const { day } = issueTimeOf(lock);
+      bytes = writePdf(bindPdf(template, cells, day, weeklyRowRefs(template, content)));
     } else {
       try {
         bytes = writeStyledWorkbook(cells);
@@ -559,7 +620,7 @@ export function weeklyFileRenderer(settings: RenderSettings): WeeklyFileRenderer
     }
     if (bytes.length > settings.maxBytes) return { refused: 'too_large' };
     return {
-      fileName: `weekly-report-${content.report.asOf}-v${lock.version}.${template.format}`,
+      fileName,
       mediaType: template.format === 'pdf' ? PDF_MEDIA_TYPE : XLSX_MEDIA_TYPE,
       bytes,
     };

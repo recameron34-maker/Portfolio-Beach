@@ -271,20 +271,33 @@ describe('the workbook of a weekly issue', () => {
     }
   });
 
-  it('issueLockOf makes the lock of an issue: its day is the UTC date of the issue time', () => {
+  it('issueLockOf makes the lock of an issue: its issue time is the instant in UTC, and it holds the version only where the row gives it', () => {
     expect(
       issueLockOf({
         version: 3,
         contentHash: FIXED_ISSUE_LOCK.contentHash,
-        issuedAt: '2025-07-11T23:59:59.999Z',
+        issuedAt: '2025-07-12T01:59:59.999+02:00',
         positionsOnRecord: 9,
       }),
     ).toEqual({
       version: 3,
       contentHash: FIXED_ISSUE_LOCK.contentHash,
-      issuedOn: '2025-07-11',
+      issuedAt: '2025-07-11T23:59:59.999Z',
       positionsOnRecord: 9,
     });
+    // An answer names no version (decision 0031, D29 as amended, the version): a lock made from
+    // one holds none, which the files of version 4 do not print.
+    expect(
+      issueLockOf({ contentHash: FIXED_ISSUE_LOCK.contentHash, issuedAt: '2025-07-11T09:00:00Z' }),
+    ).toEqual({
+      version: null,
+      contentHash: FIXED_ISSUE_LOCK.contentHash,
+      issuedAt: '2025-07-11T09:00:00.000Z',
+      positionsOnRecord: null,
+    });
+    expect(() =>
+      issueLockOf({ contentHash: FIXED_ISSUE_LOCK.contentHash, issuedAt: 'not a time' }),
+    ).toThrow(RangeError);
     // An issue made since the amendment of D29 (decision 0031) keeps no count on record.
     for (const kept of [{}, { positionsOnRecord: null }])
       expect(
@@ -298,15 +311,15 @@ describe('the workbook of a weekly issue', () => {
   });
 
   it('an issue is made with the highest version of each weekly template, and no template of a package', () => {
-    const next: ReportTemplate = { ...V1, version: 4 };
+    const next: ReportTemplate = { ...V1, version: 5 };
     const found = weeklyTemplatesOf({ ...TEMPLATES, templates: [next, ...TEMPLATES.templates] });
     expect(found.map((t) => [t.code, t.version])).toEqual([
-      ['weekly_pdf', 3],
-      ['weekly_workbook', 4],
+      ['weekly_pdf', 4],
+      ['weekly_workbook', 5],
     ]);
     expect(weeklyTemplatesOf(TEMPLATES).map((t) => [t.code, t.version])).toEqual([
-      ['weekly_pdf', 3],
-      ['weekly_workbook', 3],
+      ['weekly_pdf', 4],
+      ['weekly_workbook', 4],
     ]);
   });
 

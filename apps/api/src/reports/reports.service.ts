@@ -350,13 +350,13 @@ export class ReportsService {
   /**
    * Issues the report (docs/18 section 23): the report as the issuer reads it for the date, its
    * positions as the lines of the content, the content's hash, and how many positions it holds.
-   * The next version of the date is read by the system actor, which reads every issue; one
-   * number comes back, so a gap in the versions a reader reads says another issue of the date
-   * exists: the known residual of decision 0031 (D29 as amended, the version), whose fix, an
-   * issue named by its issue time, is a slice not yet built (docs/05 SEC-5.3).
-   * No count of the positions on record is kept (migration 0039): each reader
-   * is told how many of the positions they can read it holds (decision 0031, D29 as amended;
-   * SEC-5.3).
+   * The row's version, the order of the date's issues, is counted by the system actor over every
+   * issue of the date, read or not, so it stays in the row and is never answered, printed or put
+   * in a file's name: a gap in it would tell a reader that an issue they cannot read exists. An
+   * issue is named to its readers by its as-of date and its issue time (decision 0031, D29 as
+   * amended, the version; SEC-5.3).
+   * No count of the positions on record is kept (migration 0039): each reader is told how many
+   * of the positions they can read it holds (decision 0031, D29 as amended; SEC-5.3).
    */
   async issue(principal: Principal, requestId: string, asOf: string): Promise<WeeklyIssueDetail> {
     const step = attempt(weeklyIssueMachine, 'NotIssued', 'issue', {
@@ -381,6 +381,16 @@ export class ReportsService {
         // The canonical JSON of @pb/contracts: the text the static preview hashes too.
         const contentHash = createHash('sha256').update(canonicalJson(content)).digest('hex');
         const held = positionsHeld(content);
+        // The issues of one date take their places one after the other, under a lock of the date
+        // held to the end of the transaction (as a wire's next version is numbered): a second
+        // issue asked at the same moment waits for the first and comes next, so no issuer is
+        // refused because of an issue made a moment before, which they may not be able to read.
+        // The order is read after the lock at read committed, the transaction's level, so it
+        // sees the issue the lock waited for; one snapshot taken before the lock would not, and
+        // a test holds the step to both.
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`rpt.weekly_issue:${asOf}`}, 0))`,
+        );
         const version = await asSystemActor(tx, async (stx) => {
           const latest = await stx
             .select({ n: sql<number>`coalesce(max(${issue.version}), 0)::int` })
@@ -414,15 +424,15 @@ export class ReportsService {
           entityId: kept.id,
           details: {
             asOf,
-            version,
             contentHash,
-            // No count: an auditor reads every event, and a count of an issue's positions says
-            // what a wall hides from them (decision 0031, D29 as amended; SEC-5.3).
+            // No count and no version: an auditor reads every event, and a count of an issue's
+            // positions, or the order of the date's issues, says what a wall hides from them
+            // (decision 0031, D29 as amended; SEC-5.3).
             state: { before: 'NotIssued', after: step.to },
             files,
           },
         });
-        this.logger.info({ event: 'weekly.issued', version }, 'weekly report issued');
+        this.logger.info({ event: 'weekly.issued' }, 'weekly report issued');
         return {
           ...this.summaryOf(
             kept,
@@ -434,12 +444,14 @@ export class ReportsService {
         };
       });
     } catch (error) {
-      // Two issues of one date at the same moment took the same version: the second asks again.
+      // A guard: the lock of the date gives two issues of it their places one after the other,
+      // so two that took the same place would be a fault. Its words name no other issue, which
+      // the issuer may not be able to read (SEC-5.3); the issuer asks again.
       if (pgErrorCode(error) === '23505')
         throw new ProblemError(
           409,
           'workflow-transition',
-          'The report was issued for this date a moment ago. Issue it again for the next version.',
+          'The report could not be issued. Issue it again.',
         );
       throw error;
     }
@@ -455,7 +467,10 @@ export class ReportsService {
     return this.db.run(principal, requestId, (tx) => weeklyIssueNotes(tx, asOf, this.templates));
   }
 
-  /** The issues the caller reads every position of (row-level security decides), newest first. */
+  /**
+   * The issues the caller reads every position of (row-level security decides), newest first:
+   * by as-of date, then by the order of the date's issues, which the row alone keeps.
+   */
   issues(principal: Principal, requestId: string): Promise<WeeklyIssueList> {
     return this.db.run(principal, requestId, async (tx) => {
       const rows = await this.issueRows(tx).orderBy(desc(issue.asOf), desc(issue.version));
@@ -535,9 +550,10 @@ export class ReportsService {
   /**
    * The system step of an issue (docs/18 section 23): renders one file for each weekly
    * template, at its highest version, from the stored content, that template and the lock, and
-   * keeps it with the issue's hash and issue time. A file over the size limit is not kept and
-   * the issue stands without it; a figure a file cannot hold ends the issue with a 422 that
-   * names the cell and never its value.
+   * keeps it with the issue's hash and issue time. The lock holds the row's version, which a
+   * file of versions 1 to 3 printed; version 4 prints the issue time and is named by it. A file
+   * over the size limit is not kept and the issue stands without it; a figure a file cannot hold
+   * ends the issue with a 422 that names the cell and never its value.
    */
   private async keepFiles(tx: Tx, kept: IssueRecord): Promise<MadeFile[]> {
     const content = weeklyIssueContent.parse(kept.content);
@@ -682,7 +698,6 @@ export class ReportsService {
       id: row.id,
       asOf: row.asOf,
       periodEnd: row.periodEnd,
-      version: row.version,
       contentHash: row.contentHash,
       positionsHeld: row.positionsHeld,
       positionsReadable: counted.readable,

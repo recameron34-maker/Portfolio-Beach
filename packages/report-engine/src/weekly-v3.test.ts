@@ -85,7 +85,7 @@ async function pdfTextOf(bytes: Uint8Array, version: number): Promise<Map<string
 }
 
 describe('version 3 of the files of a weekly issue', () => {
-  it('is version 2 of each file less its count on record, passes the lint, and is what an issue keeps', () => {
+  it('is version 2 of each file less its count on record and passes the lint; an issue made now keeps version 4', () => {
     for (const code of [WORKBOOK, PDF]) {
       const before = shipped(code, 2);
       const printsCount = (block: ReportTemplate['sheets'][number]['blocks'][number]): boolean =>
@@ -101,9 +101,10 @@ describe('version 3 of the files of a weekly issue', () => {
       });
     }
     expect(lintTemplates(TEMPLATES)).toEqual([]);
+    // An issue kept version 3 until an issue was named by its issue time (weekly-v4.test.ts).
     expect(weeklyTemplatesOf(TEMPLATES).map((t) => [t.code, t.version, t.format])).toEqual([
-      ['weekly_pdf', 3, 'pdf'],
-      ['weekly_workbook', 3, 'xlsx'],
+      ['weekly_pdf', 4, 'pdf'],
+      ['weekly_workbook', 4, 'xlsx'],
     ]);
   });
 

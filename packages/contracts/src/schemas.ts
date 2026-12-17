@@ -1431,12 +1431,16 @@ export type WeeklyIssueLines = z.infer<typeof weeklyIssueLines>;
 export const weeklyIssueBody = z.object({ asOf: isoDate.optional() }).strict();
 export type WeeklyIssueBody = z.infer<typeof weeklyIssueBody>;
 
+/**
+ * An issue as its readers know it: named by its as-of date and the time it was issued, and by
+ * no number. The row keeps the order of a date's issues, counted over every one of them, read or
+ * not, so it is never answered: a gap in it would tell a reader that an issue they cannot read
+ * exists (decision 0031, D29 as amended, the version; SEC-5.3).
+ */
 export const weeklyIssueSummary = z.object({
   id: uuid,
   asOf: isoDate,
   periodEnd: isoDate,
-  /** A second issue of a date is version 2, and so on. */
-  version: z.number().int().min(1),
   /** SHA-256 of the content's canonical JSON, hex (SEC-9.3). */
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),
   /** The positions the issue holds: its lines held on the as-of date. */
@@ -1449,13 +1453,14 @@ export const weeklyIssueSummary = z.object({
    */
   positionsReadable: z.number().int().min(0),
   issuedBy: z.string(),
+  /** The issue time, an ISO timestamp in UTC: with the as-of date, what names the issue. */
   issuedAt: z.string(),
   /** The files made at the issue, by template code; each is read from the file route by its format. */
   files: z.array(reportFile),
 });
 export type WeeklyIssueSummary = z.infer<typeof weeklyIssueSummary>;
 
-/** The issues the caller reads (every position in each), newest first. */
+/** The issues the caller reads (every position in each), newest first: by as-of date, then the latest issued. */
 export const weeklyIssueList = z.object({ items: z.array(weeklyIssueSummary) });
 export type WeeklyIssueList = z.infer<typeof weeklyIssueList>;
 

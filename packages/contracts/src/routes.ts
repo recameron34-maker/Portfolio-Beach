@@ -314,7 +314,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: 'POST',
     path: `${API_PREFIX}/reports/weekly/issues`,
     summary:
-      'Issue the weekly report as the caller reads it for a date (docs/18 section 23): frozen with its hash, a new version when the date was issued before',
+      'Issue the weekly report as the caller reads it for a date (docs/18 section 23): frozen with its hash, and named by its as-of date and issue time, beside any earlier issue of the date',
     tags: ['reporting'],
     roles: ['operations'],
     auth: true,

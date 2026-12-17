@@ -37,6 +37,12 @@ function of(rows: WeeklyRows, kind: TokenKind = 'text'): WeeklyTokenSpec {
 export const WEEKLY_TOKENS = {
   'issue.asOf': of('issue'),
   'issue.periodEnd': of('issue'),
+  /**
+   * The order of the issue among the issues of its date, counted over every one of them, read or
+   * not: printed by versions 1 to 3 alone, the versions the files of an issue kept before an issue
+   * was named by its issue time were made from (decision 0031, "Amended: D29", the version).
+   * Version 4 prints the issue time in its place.
+   */
   'issue.version': of('issue', 'integer'),
   /** The lines of the content held on the as-of date. */
   'issue.positionsHeld': of('issue', 'integer'),
@@ -48,6 +54,8 @@ export const WEEKLY_TOKENS = {
   'issue.positionsOnRecord': of('issue', 'integer'),
   'issue.contentHash': of('issue'),
   'issue.issuedOn': of('issue'),
+  /** The time the issue was made, to the second, in UTC: what names an issue to its readers. */
+  'issue.issuedAt': of('issue'),
   'issue.calcVersion': of('issue'),
   /** The days, ending on the as-of date, whose closes and passes the pipeline section lists. */
   'pipeline.activityDays': of('issue', 'integer'),

@@ -15,6 +15,7 @@ import {
   weeklyNotesOf,
   weeklyTemplatesOf,
 } from '@pb/report-engine';
+import { readPdf } from '@pb/pdf';
 import { readWorkbook } from '@pb/xlsx';
 import { addDays, dateWords } from '@pb/calc';
 import type { DisclosureVersion } from '@pb/contracts';
@@ -23,7 +24,7 @@ import { disclosureCiter } from '@pb/workflows';
 import { disclosureLibraryFixture } from '../test-fixtures.js';
 import brand from '../../../../../config/brand.json';
 import definitions from '../../../../../config/definitions.json';
-import { browserInflateRaw } from '../../lib/inflate.js';
+import { browserInflate, browserInflateRaw } from '../../lib/inflate.js';
 import { previewReportTemplates } from './reportPackages.js';
 import { OPENING_ISSUE_ID, previewWeeklyWords } from './weeklyIssues.js';
 import { generateDataset, previewBook } from '@pb/synthetic';
@@ -289,12 +290,12 @@ interface Session {
 function session(account = false): Session {
   return sessionWith(fixtures(account));
 }
-function sessionWith(world: PreviewFixtures): Session {
+function sessionWith(world: PreviewFixtures, now: () => string = () => NOW): Session {
   const state = createPreviewState();
   let ids = 0;
   const env = {
     newId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
-    now: () => NOW,
+    now,
   };
   // The tests of the gate start from no issue: the one the area opens on has its own test.
   return {
@@ -379,7 +380,6 @@ describe('weekly issues in the preview', () => {
     expect(first).toMatchObject({
       asOf: AS_OF,
       periodEnd: AS_OF,
-      version: 1,
       issuedBy: USERS.ops.displayName,
       issuedAt: NOW,
     });
@@ -435,12 +435,13 @@ describe('weekly issues in the preview', () => {
     }
   });
 
-  it('a second issue of the date is a new version; the list is newest first and the first is as it was', async () => {
-    const { f } = session();
+  it('a second issue of the date is a new issue beside the first; the list is newest first and the first is as it was', async () => {
+    const { f, state } = session();
     const ops = USERS.ops.externalId;
     const first = issued(await issue(f, ops));
     const second = issued(await issue(f, ops, { asOf: AS_OF }));
-    expect(second.version).toBe(2);
+    // The session keeps the order of the date's issues, which breaks the tie of one issue time.
+    expect([first.id, second.id].map((id) => state.weeklyIssues.get(id)?.version)).toEqual([1, 2]);
     expect(await listed(f, ops)).toEqual([second.id, first.id]);
     expect(weeklyIssueDetail.parse((await read(f, ops, first.id)).json)).toEqual(first);
   });
@@ -540,16 +541,58 @@ describe('weekly issues in the preview', () => {
     expect(await listed(f, USERS.dealWall.externalId)).toEqual([inside.id]);
   });
 
-  it('known residual, stated and not yet closed (decision 0031, D29 as amended, the version): versions count every issue of a date, so an operator outside the wall whose list is empty is told version 2', async () => {
-    // This test pins what is, as the API's does: when an issue is named by its issue time (the
-    // decision's fix), the answer holds no version and this test is rewritten.
-    const { f } = session();
-    const inside = issued(await issue(f, USERS.all.externalId));
-    expect(inside.version).toBe(1);
-    expect(await listed(f, USERS.ops.externalId)).toEqual([]);
-    const next = issued(await issue(f, USERS.ops.externalId));
-    expect(next.version).toBe(2);
-    expect(await listed(f, USERS.ops.externalId)).toEqual([next.id]);
+  it('an issue is named by its as-of date and its issue time, and by no number: an operator outside the wall, whose list is empty, is told nothing that says an issue of the date exists (decision 0031, D29 as amended, the version)', async () => {
+    // The clock moves between the two issues, as it does between two people's clicks.
+    let now = NOW;
+    const { f, state } = sessionWith(fixtures(), () => now);
+    const ops = USERS.ops.externalId;
+    const insideAnswer = await issue(f, USERS.all.externalId);
+    const inside = issued(insideAnswer);
+    expect(insideAnswer.json).not.toHaveProperty('version');
+    expect(await listed(f, ops)).toEqual([]);
+    now = '2025-07-04T09:41:27.000Z';
+    const answer = await issue(f, ops);
+    const next = issued(answer);
+    // The answers as sent, before a contract reads them: the issue, the list and its page.
+    expect(answer.json).not.toHaveProperty('version');
+    const rows = ((await send(f, ops, 'GET', ISSUES)).json as { items: Record<string, unknown>[] })
+      .items;
+    expect(rows.map((row) => row.id)).toEqual([next.id]);
+    expect(rows[0]).not.toHaveProperty('version');
+    expect((await read(f, ops, next.id)).json).not.toHaveProperty('version');
+    // Each issue's files are named by its date and its own issue time.
+    expect(inside.files.map((file) => file.fileName)).toEqual([
+      `weekly-report-${AS_OF}-issued-20250704-093000-utc.pdf`,
+      `weekly-report-${AS_OF}-issued-20250704-093000-utc.xlsx`,
+    ]);
+    expect(next.files.map((file) => file.fileName)).toEqual([
+      `weekly-report-${AS_OF}-issued-20250704-094127-utc.pdf`,
+      `weekly-report-${AS_OF}-issued-20250704-094127-utc.xlsx`,
+    ]);
+    // Its files print the issue time where an earlier version of the templates printed a number.
+    const workbook = await readWorkbook((await fileOf(f, ops, filePath(next.id))).bytes, {
+      inflateRaw: browserInflateRaw,
+    });
+    const fields = new Map(
+      (workbook.sheets.find((sheet) => sheet.name === 'Summary')?.rows ?? []).map((row) => [
+        row[0],
+        row[1],
+      ]),
+    );
+    expect(fields.get('Issue time')).toBe('Jul 4, 2025 09:41:27 UTC');
+    expect(fields.has('Version')).toBe(false);
+    const pdf = await readPdf((await fileOf(f, ops, filePath(next.id, 'pdf'))).bytes, {
+      inflate: browserInflate,
+    });
+    expect(pdf.pages[0]?.text).toContain('Issue time Jul 4, 2025 09:41:27 UTC');
+    expect(pdf.pages.map((page) => page.text).join(' ')).not.toMatch(/\bVersion\b/);
+    // Nor does the activity say it of either issue.
+    const events = state.audit.filter((e) => e.action === 'weekly_report.issue');
+    expect(events.map((e) => e.entityId)).toEqual([inside.id, next.id]);
+    for (const event of events)
+      expect(Object.keys(event.details ?? {}).sort()).toEqual(['asOf', 'contentHash', 'files']);
+    // The number stays in the session's row alone, as the order of the date's issues.
+    expect([inside.id, next.id].map((id) => state.weeklyIssues.get(id)?.version)).toEqual([1, 2]);
   });
 
   it("a reader who does not read a client's separate account gets 404 for an issue whose notice is read through it, and for both files", async () => {
@@ -739,14 +782,14 @@ describe('weekly issues in the preview', () => {
     // As the API's event: a count would say what a wall hides from a reader of the activity.
     expect(state.audit[0]?.details).toEqual({
       asOf: AS_OF,
-      version: 1,
       contentHash: first.contentHash,
       files: 2,
     });
   });
 
   it('an issue keeps its PDF and its workbook: the bytes the API keeps for the same content and lock', async () => {
-    const { f } = session();
+    let now = NOW;
+    const { f } = sessionWith(fixtures(), () => now);
     const ops = USERS.ops.externalId;
     const first = issued(await issue(f, ops));
     const content = buildWeeklyIssueContent(
@@ -765,20 +808,20 @@ describe('weekly issues in the preview', () => {
     expect(first.files).toEqual([
       {
         code: 'weekly_pdf',
-        templateVersion: 3,
+        templateVersion: 4,
         format: 'pdf',
         title: 'Weekly report',
-        fileName: `weekly-report-${AS_OF}-v1.pdf`,
+        fileName: `weekly-report-${AS_OF}-issued-20250704-093000-utc.pdf`,
         mediaType: PDF_MEDIA_TYPE,
         bytes: pdf.bytes.length,
         sha256: await sha256Hex(pdf.bytes),
       },
       {
         code: 'weekly_workbook',
-        templateVersion: 3,
+        templateVersion: 4,
         format: 'xlsx',
         title: 'Weekly report',
-        fileName: `weekly-report-${AS_OF}-v1.xlsx`,
+        fileName: `weekly-report-${AS_OF}-issued-20250704-093000-utc.xlsx`,
         mediaType: WORKBOOK_MEDIA_TYPE,
         bytes: rendered.bytes.length,
         sha256: await sha256Hex(rendered.bytes),
@@ -788,10 +831,11 @@ describe('weekly issues in the preview', () => {
     expect(weeklyIssueList.parse((await send(f, ops, 'GET', ISSUES)).json).items[0]?.files).toEqual(
       first.files,
     );
+    now = '2025-07-04T09:45:00.000Z';
     const second = issued(await issue(f, ops));
     expect(second.files.map((file) => file.fileName)).toEqual([
-      `weekly-report-${AS_OF}-v2.pdf`,
-      `weekly-report-${AS_OF}-v2.xlsx`,
+      `weekly-report-${AS_OF}-issued-20250704-094500-utc.pdf`,
+      `weekly-report-${AS_OF}-issued-20250704-094500-utc.xlsx`,
     ]);
     expect(weeklyIssueDetail.parse((await read(f, ops, first.id)).json).files).toEqual(first.files);
 
@@ -799,7 +843,7 @@ describe('weekly issues in the preview', () => {
     expect(got.status).toBe(200);
     expect(got.headers.get('content-type')).toBe(WORKBOOK_MEDIA_TYPE);
     expect(got.headers.get('content-disposition')).toBe(
-      `attachment; filename="weekly-report-${AS_OF}-v1.xlsx"`,
+      `attachment; filename="weekly-report-${AS_OF}-issued-20250704-093000-utc.xlsx"`,
     );
     expect(got.headers.get('cache-control')).toBe('no-store');
     expect(got.bytes).toEqual(rendered.bytes);
@@ -808,7 +852,7 @@ describe('weekly issues in the preview', () => {
     expect(gotPdf.status).toBe(200);
     expect(gotPdf.headers.get('content-type')).toBe(PDF_MEDIA_TYPE);
     expect(gotPdf.headers.get('content-disposition')).toBe(
-      `attachment; filename="weekly-report-${AS_OF}-v1.pdf"`,
+      `attachment; filename="weekly-report-${AS_OF}-issued-20250704-093000-utc.pdf"`,
     );
     expect(gotPdf.bytes).toEqual(pdf.bytes);
     // A figure in the file is the content's own decimal string: the pooled totals, read back.
@@ -822,15 +866,15 @@ describe('weekly issues in the preview', () => {
     ]);
   });
 
-  it("the area opens on an issue the simulation makes itself: operations' own, version 1, with its two files, before anyone issues", async () => {
+  it("the area opens on an issue the simulation makes itself: operations' own, with its two files, before anyone issues", async () => {
     const state = createPreviewState();
     const f = createPreviewFetch(fixtures(), never, { env: { now: () => NOW }, state, book });
     const ops = USERS.ops.externalId;
     const first = weeklyIssueList.parse((await send(f, ops, 'GET', ISSUES)).json).items;
     // Of the people who may issue, the one whose report names the fewest positions: the issue
     // is then read by the readers within the wall and by those outside it.
-    expect(first.map((i) => [i.id, i.version, i.issuedBy, i.positionsHeld])).toEqual([
-      [OPENING_ISSUE_ID, 1, USERS.ops.displayName, onRecord.length - 1],
+    expect(first.map((i) => [i.id, i.issuedBy, i.positionsHeld, i.issuedAt])).toEqual([
+      [OPENING_ISSUE_ID, USERS.ops.displayName, onRecord.length - 1, NOW],
     ]);
     expect(first[0]?.files.map((file) => file.format)).toEqual(['pdf', 'xlsx']);
     for (const who of [USERS.viewer, USERS.all, USERS.dealWall]) {
@@ -840,9 +884,9 @@ describe('weekly issues in the preview', () => {
     }
     // It is made once, through the route a person's issue takes, and is on the activity.
     expect(state.audit.filter((e) => e.action === 'weekly_report.issue')).toHaveLength(1);
-    // A person's issue of the date is the next version.
+    // A person's issue of the date comes next in the order of its date, which no answer holds.
     const mine = issued(await issue(f, ops));
-    expect(mine.version).toBe(2);
+    expect(state.weeklyIssues.get(mine.id)?.version).toBe(2);
     expect(await listed(f, ops)).toEqual([mine.id, OPENING_ISSUE_ID]);
   });
 

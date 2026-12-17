@@ -18,7 +18,7 @@ import { refusalFixture, rolePrincipal, sentPosts } from '../../test/fixtures-va
 import { renderWithQuery } from '../../test/render.js';
 import { uuid, weeklyReportFixture } from '../assistants/test-support.js';
 import { WeeklyIssuePage, WeeklyReportPage } from './Reporting.js';
-import { positionsCell, positionsSentence, positionsWords } from './weekly-issues.js';
+import { heldSentence, positionsCell, positionsSentence, positionsWords } from './weekly-issues.js';
 
 const ISSUE_ID = uuid(901);
 
@@ -31,18 +31,18 @@ const ME = '/api/v1/auth/me';
 const WEEKLY = '/api/v1/reports/weekly';
 const ISSUES = '/api/v1/reports/weekly/issues';
 const HASH = 'ab12'.repeat(16);
-/** The workbook an issue keeps, as its summary lists it. */
+/** The workbook an issue keeps, as its summary lists it: named by the as-of date and issue time. */
 const FILE = packageFileFixture({
   code: 'weekly_workbook',
   title: 'Weekly report',
-  fileName: 'weekly-report-2025-06-30-v1.xlsx',
+  fileName: 'weekly-report-2025-06-30-issued-20250701-153000-utc.xlsx',
 });
 /** The PDF the same issue keeps. */
 const PDF_FILE = packageFileFixture({
   code: 'weekly_pdf',
   format: 'pdf',
   title: 'Weekly report',
-  fileName: 'weekly-report-2025-06-30-v1.pdf',
+  fileName: 'weekly-report-2025-06-30-issued-20250701-153000-utc.pdf',
   mediaType: PDF_MEDIA_TYPE,
 });
 
@@ -50,7 +50,6 @@ const summary = (over: Partial<WeeklyIssueSummary> = {}): WeeklyIssueSummary => 
   id: ISSUE_ID,
   asOf: '2025-06-30',
   periodEnd: '2025-06-30',
-  version: 1,
   contentHash: HASH,
   positionsHeld: 3,
   positionsReadable: 5,
@@ -94,15 +93,20 @@ describe('the issued reports of the weekly report page', () => {
     expect(() => weeklyIssueDetail.parse(detail())).not.toThrow();
   });
 
-  it('lists each issue with its version, who issued it and how many positions it holds', async () => {
-    const earlier = summary({ id: uuid(902), asOf: '2025-06-23', positionsHeld: 5 });
-    open(['viewer'], ok({ items: [summary({ version: 2, files: [FILE] }), earlier] }));
+  it('lists each issue by its as-of date and issue time, with who issued it and how many positions it holds', async () => {
+    const earlier = summary({
+      id: uuid(902),
+      asOf: '2025-06-23',
+      positionsHeld: 5,
+      issuedAt: '2025-06-24T08:05:00.000Z',
+    });
+    open(['viewer'], ok({ items: [summary({ files: [FILE] }), earlier] }));
     const table = await screen.findByRole('table', { name: 'Issued reports' });
     expect(
       within(table)
         .getAllByRole('columnheader')
         .map((th) => th.textContent),
-    ).toEqual(['As of', 'Version', 'Positions', 'Files', 'Issued by', 'Issued']);
+    ).toEqual(['As of', 'Positions', 'Files', 'Issued by', 'Issued']);
     const [first, second] = within(table).getAllByRole('row').slice(1);
     // The row says what files the issue keeps; one that keeps none says so in a word.
     expect(first).toHaveTextContent('Excel workbook');
@@ -114,11 +118,16 @@ describe('the issued reports of the weekly report page', () => {
     expect(second).toHaveTextContent('All 5 you can read');
     expect(second).not.toHaveTextContent('of the');
     expect(table).not.toHaveTextContent('on record');
-    // Each issue opens at its own address; the link names the date and the version.
-    expect(within(first!).getByRole('link', { name: 'Jun 30, 2025, version 2' })).toHaveAttribute(
-      'href',
-      `/reporting/issues/${ISSUE_ID}`,
-    );
+    // Each issue opens at its own address; the link names the date and the issue time, and no
+    // number of the date's issues, which would count those the reader cannot read too.
+    expect(
+      within(first!).getByRole('link', { name: 'Jun 30, 2025, issued Jul 1, 2025 15:30:00 UTC' }),
+    ).toHaveAttribute('href', `/reporting/issues/${ISSUE_ID}`);
+    expect(
+      within(second!).getByRole('link', { name: 'Jun 23, 2025, issued Jun 24, 2025 08:05:00 UTC' }),
+    ).toHaveAttribute('href', `/reporting/issues/${uuid(902)}`);
+    expect(first).toHaveTextContent('Jul 1, 2025 15:30:00 UTC');
+    expect(table).not.toHaveTextContent(/version/i);
     // The list is the page's, not the report's: it stays off paper, and shows no identifier.
     expect(screen.getByTestId('weekly-issues').closest('.pb-no-print')).not.toBeNull();
     expect(table).not.toHaveTextContent(ISSUE_ID);
@@ -146,7 +155,7 @@ describe('the issued reports of the weekly report page', () => {
     issued.push(summary());
     await userEvent.click(button);
     expect(await screen.findByTestId('issue-status')).toHaveTextContent(
-      'Issued version 1 of the report as of Jun 30, 2025. It holds 3 of the 5 positions you can read.',
+      'Issued the report as of Jun 30, 2025 on Jul 1, 2025 15:30:00 UTC. It holds 3 of the 5 positions you can read.',
     );
     // The as-of date sent is the one of the report on the page: what was read is what is issued.
     expect(sentPosts()).toEqual([[ISSUES, { asOf: '2025-06-30' }]]);
@@ -182,14 +191,19 @@ describe('an issued weekly report', () => {
   const at = `${ISSUES}/${ISSUE_ID}`;
 
   it('shows the report as it was issued, with who issued it, when, and its hash', async () => {
-    mockApi({ [at]: ok(detail({ version: 2 })) });
+    mockApi({ [at]: ok(detail()) });
     renderWithQuery(<WeeklyIssuePage />);
     await screen.findByTestId('weekly-tiles');
     const header = screen.getByTestId('weekly-issue-header');
     expect(header).toHaveTextContent('Issued weekly report');
     expect(
       [...header.querySelectorAll('.pb-meta-list > span')].map((item) => item.textContent),
-    ).toEqual(['Period and as-of date Jun 30, 2025', 'Version 2', 'Issued by Ops One']);
+    ).toEqual([
+      'Period and as-of date Jun 30, 2025',
+      'Issue time Jul 1, 2025 15:30:00 UTC',
+      'Issued by Ops One',
+    ]);
+    expect(header).not.toHaveTextContent(/version/i);
     expect(within(header).getByRole('link', { name: 'Weekly report' })).toHaveAttribute(
       'href',
       '/reporting',
@@ -336,7 +350,7 @@ describe('an issued weekly report', () => {
     expect(new Headers(asked[0]?.[1]?.headers).get('accept')).toBe(PDF_MEDIA_TYPE);
     // A page is drawn from the file's own text, each run where the file places it.
     const page = within(row).getByRole('group', {
-      name: 'Page 1 of weekly-report-2025-06-30-v1.pdf',
+      name: `Page 1 of ${PDF_FILE.fileName}`,
     });
     expect(page.getAttribute('viewBox')).toBe('0 0 792 612');
     // Its full size, which a phone draws it at (and scrolls sideways) so its type reads.
@@ -349,7 +363,7 @@ describe('an issued weekly report', () => {
     );
     await userEvent.click(within(row).getByRole('tab', { name: 'Page 2' }));
     expect(
-      within(row).getByRole('group', { name: 'Page 2 of weekly-report-2025-06-30-v1.pdf' }),
+      within(row).getByRole('group', { name: `Page 2 of ${PDF_FILE.fileName}` }),
     ).toHaveTextContent('Notes');
   });
 
@@ -421,6 +435,19 @@ describe("the words of an issue's count (decision 0031, D29 as amended; SEC-5.3)
     expect(positionsCell(counted(0, 0))).toBe('None');
     expect(positionsWords(counted(0, 1))).toBe('not the one position you can read');
     expect(positionsCell(counted(0, 1))).toBe('Not the one you can read');
+    // Never "It holds not the one position": that case is a sentence of its own.
+    expect(positionsSentence(counted(0, 1))).toBe(
+      'It does not hold the one position you can read as of Jun 30, 2025. An issue holds the positions its issuer could read when it was issued.',
+    );
+    expect(heldSentence(counted(0, 1))).toBe('It does not hold the one position you can read.');
+    expect(positionsSentence(counted(1, 1))).toBe(
+      'It holds the one position you can read as of Jun 30, 2025.',
+    );
+    expect(positionsSentence(counted(0, 0))).toBe('It holds no positions as of Jun 30, 2025.');
+    expect(positionsSentence(counted(0, 4))).toBe(
+      'It holds none of the 4 positions you can read as of Jun 30, 2025. An issue holds the positions its issuer could read when it was issued.',
+    );
+    expect(heldSentence(counted(3, 5))).toBe('It holds 3 of the 5 positions you can read.');
     expect(positionsWords(counted(0, 4))).toBe('none of the 4 positions you can read');
     expect(positionsCell(counted(0, 4))).toBe('None of the 4 you can read');
   });

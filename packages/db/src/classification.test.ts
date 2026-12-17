@@ -39,6 +39,15 @@ describe('data classification (SEC-2.1)', () => {
     expect(classify({ schema: 'nope', table: 'x', column: 'y' })).toBeNull();
   });
 
+  it("classifies a weekly issue's counts of what a wall hides as restricted MNPI: the count on record and the order of a date's issues (decision 0031, D29 as amended)", () => {
+    // Each counts past the walls (positions on record, every issue of the date, read or not),
+    // so neither is answered, shown or logged.
+    for (const column of ['positions_on_record', 'version'])
+      expect(classify({ schema: 'rpt', table: 'weekly_issue', column }), column).toBe(
+        'restricted_mnpi',
+      );
+  });
+
   it('reports unclassified and stale entries', () => {
     const report = checkClassification([
       { schema: 'core', table: 'mystery', column: 'id' },

@@ -516,7 +516,6 @@ describe('the two sections on an issued report', () => {
     id: ISSUE_ID,
     asOf: '2025-06-30',
     periodEnd: '2025-06-30',
-    version: 1,
     contentHash: 'ab12'.repeat(16),
     positionsHeld: 3,
     positionsReadable: 3,
