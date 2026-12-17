@@ -63,6 +63,8 @@ export const HOLDINGS_PAGE_WORDS = {
     'Nothing read here is saved or sent anywhere. The rows stay on this page and are cleared when you leave it, sign out or pick another date.',
   checkedAgainst:
     'The figures are as the source holds them: checked for shape, type and any control total in the source, not against the fund accounting record or the Locked marks.',
+  /** What a rule of the rows says when no row was read for it to check. */
+  noRowsRule: 'Not run: no row was read',
 } as const;
 
 /** What the page says, under what was read, of the unit the source writes its figures in. */

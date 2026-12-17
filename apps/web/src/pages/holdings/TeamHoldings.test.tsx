@@ -91,18 +91,19 @@ describe('the Team holdings page', () => {
     expect(kelpwood?.[8]).toBe('The fair value is blank');
     expect(cellsOf(rows)[0]?.slice(5, 9)).toEqual(['$1.0M', '$1.3M', 'Dec 31, 2025', 'None']);
 
+    // A tie leaves no difference, an exact zero; a total not compared has none to show.
     expect(cellsOf(screen.getByTestId('team-holdings-totals'))).toEqual([
-      ['EUR', 'Cost', 'EUR 1,250,000.00', 'EUR 1,250,000.00', 'tied to the total', ''],
+      ['EUR', 'Cost', 'EUR 1,250,000.00', 'EUR 1,250,000.00', 'tied to the total', 'EUR 0.00'],
       [
         'EUR',
         'Fair value',
         'Not calculable',
         'EUR 1,390,000.00',
         'not compared with the total',
-        '',
+        MISSING,
       ],
-      ['USD', 'Cost', '$3,500,000.00', '$3,500,000.00', 'tied to the total', ''],
-      ['USD', 'Fair value', '$4,350,000.50', '$4,350,000.50', 'tied to the total', ''],
+      ['USD', 'Cost', '$3,500,000.00', '$3,500,000.00', 'tied to the total', '$0.00'],
+      ['USD', 'Fair value', '$4,350,000.50', '$4,350,000.50', 'tied to the total', '$0.00'],
     ]);
     expect(
       screen.getByText(
@@ -153,6 +154,44 @@ describe('the Team holdings page', () => {
       'tied to the total',
     ]);
     expect(totals[3]?.slice(2, 4)).toEqual(['$4,350,000,500.00', '$4,350,000,500.00']);
+  });
+
+  it('says when the rows read are not as of the date read, rather than give them that date', async () => {
+    renderWithQuery(<TeamHoldingsPage environment={workbookPage()} />);
+    await signIn();
+    // The made-up workbook's rows are as of Dec 31, 2025, whatever date is picked.
+    const rows = await readFor('2025-09-30');
+    const status = screen.getByTestId('team-holdings-status');
+    expect(status).toHaveTextContent('4 rows for Sep 30, 2025, read');
+    expect(status).toHaveTextContent('None of them is as of that date.');
+    expect(status).not.toHaveTextContent('as of Sep 30, 2025');
+    expect(cellsOf(rows)[0]?.[8]).toContain('not the date that was read');
+  });
+
+  it('says so when no row is read, and runs no rule of the rows on nothing', async () => {
+    const config = teamHoldingsConfig.parse(tableConfig);
+    const none: HoldingsFetch = () =>
+      Promise.resolve(new Response('{"@odata.count":0,"value":[]}'));
+    const page = { ...workbookPage(), config, fetch: none, sha256Hex: null };
+    renderWithQuery(<TeamHoldingsPage environment={page} />);
+    await signIn();
+    fireEvent.change(screen.getByLabelText('As of'), { target: { value: '2025-09-30' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Read' }));
+    expect(await screen.findByTestId('team-holdings-no-rows')).toHaveTextContent(
+      'No row was read. The source holds no row as of Sep 30, 2025',
+    );
+    expect(screen.getByTestId('team-holdings-status')).toHaveTextContent(
+      'No row as of Sep 30, 2025, read',
+    );
+    expect(screen.queryByTestId('team-holdings-rows')).toBeNull();
+    expect(screen.queryByTestId('team-holdings-totals')).toBeNull();
+    expect(screen.getByTestId('team-holdings-no-totals')).toHaveTextContent('No total');
+    // Nothing was read for the rules of the rows to pass: they say they did not run.
+    const results = ruleResults();
+    for (const rule of HOLDINGS_RULES)
+      if (!rule.needsBook && rule.category !== 'totals_tie')
+        expect(results[rule.id], rule.id).toBe(HOLDINGS_PAGE_WORDS.noRowsRule);
+    expect(Object.values(results)).not.toContain('Passed');
   });
 
   it('holds the rows in the page alone and clears them on another date, on pagehide, on signing out and on leaving', async () => {

@@ -23,6 +23,7 @@ import type {
 } from '@pb/validation';
 import {
   CheckList,
+  EmptyLine,
   Field,
   Notice,
   NumCell,
@@ -220,18 +221,36 @@ function HoldingsReader({ environment }: { environment: TeamHoldingsEnvironment 
   );
 }
 
-/** What was read and when: the file and its last change, or the table's pages. */
+/**
+ * What was read and when: the file and its last change, or the table's pages. The rows are given
+ * the date read only when every one of them is as of it; otherwise the line says how many are not
+ * (a workbook holds the rows it holds, whatever date is picked).
+ */
 function readLine(read: HoldingsRead): string {
-  const rows = plural(read.check.rows.length, 'row');
+  const count = read.check.rows.length;
+  const date = formatDate(read.asOf);
+  const offDate = read.check.rows.filter(({ row }) => row.periodEnd !== read.asOf).length;
+  const rows =
+    count === 0
+      ? `No row as of ${date}`
+      : `${plural(count, 'row')} ${offDate === 0 ? 'as of' : 'for'} ${date}`;
+  const notOfDate =
+    offDate === 0
+      ? ''
+      : offDate === count
+        ? count === 1
+          ? ' It is not as of that date.'
+          : ' None of them is as of that date.'
+        : ` ${offDate} of them ${offDate === 1 ? 'is' : 'are'} not as of that date.`;
   const when = formatDateTime(read.readAt);
   if (read.source.connection === 'team_tables')
-    return `${rows} as of ${formatDate(read.asOf)}, read ${when} from the table in ${plural(read.source.pages, 'page')}.`;
+    return `${rows}, read ${when} from the table in ${plural(read.source.pages, 'page')}.${notOfDate}`;
   const file = read.source.name ?? 'the workbook';
   const changed =
     read.source.modifiedAt === null
       ? ''
       : `, last changed ${formatDateTime(read.source.modifiedAt)}`;
-  return `${rows} as of ${formatDate(read.asOf)}, read ${when} from ${file}${changed}.`;
+  return `${rows}, read ${when} from ${file}${changed}.${notOfDate}`;
 }
 
 /**
@@ -246,55 +265,15 @@ function ReadView({ read, unit }: { read: HoldingsRead; unit: HoldingsFigureUnit
   const check = read.check;
   return (
     <>
-      <TableWrap label="Rows read">
-        <table className="pb-table" aria-label="Rows read" data-testid="team-holdings-rows">
-          <thead>
-            <tr>
-              <th scope="col" className="num">
-                Row
-              </th>
-              <th scope="col">{holdingsFieldLabel('investmentNumber')}</th>
-              <th scope="col">{holdingsFieldLabel('companyName')}</th>
-              <th scope="col">{holdingsFieldLabel('vehicle')}</th>
-              <th scope="col">{holdingsFieldLabel('currency')}</th>
-              <th scope="col" className="num">
-                {holdingsFieldLabel('cost')}
-              </th>
-              <th scope="col" className="num">
-                {holdingsFieldLabel('fairValue')}
-              </th>
-              <th scope="col">{holdingsFieldLabel('periodEnd')}</th>
-              <th scope="col">Findings</th>
-            </tr>
-          </thead>
-          <tbody>
-            {check.rows.map(({ row, findings }) => {
-              const currency = holdingsCurrency(row);
-              return (
-                <tr key={row.rowNo}>
-                  <NumCell>{String(row.rowNo)}</NumCell>
-                  <td>{row.investmentNumber ?? MISSING}</td>
-                  <td>{row.companyName ?? MISSING}</td>
-                  <td>{row.vehicle ?? MISSING}</td>
-                  <td>{row.currency ?? MISSING}</td>
-                  <NumCell>{figure(row.cost, currency, unit)}</NumCell>
-                  <NumCell>{figure(row.fairValue, currency, unit)}</NumCell>
-                  <td className="pb-nowrap">
-                    {isCalendarDate(row.periodEnd ?? '')
-                      ? formatDate(row.periodEnd)
-                      : (row.periodEnd ?? MISSING)}
-                  </td>
-                  <td>
-                    {findings.length === 0
-                      ? 'None'
-                      : findings.map((found, i) => <p key={i}>{found.message}</p>)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </TableWrap>
+      {check.rows.length === 0 ? (
+        <EmptyLine
+          title="No row was read"
+          detail={`The source holds no row as of ${formatDate(read.asOf)}.`}
+          testId="team-holdings-no-rows"
+        />
+      ) : (
+        <RowsTable check={check} unit={unit} />
+      )}
       <Totals check={check} unit={unit} />
       <SectionHeader>Rules</SectionHeader>
       <CheckList
@@ -309,6 +288,60 @@ function ReadView({ read, unit }: { read: HoldingsRead; unit: HoldingsFigureUnit
         ]}
       />
     </>
+  );
+}
+
+function RowsTable({ check, unit }: { check: HoldingsCheck; unit: HoldingsFigureUnit }): ReactNode {
+  return (
+    <TableWrap label="Rows read">
+      <table className="pb-table" aria-label="Rows read" data-testid="team-holdings-rows">
+        <thead>
+          <tr>
+            <th scope="col" className="num">
+              Row
+            </th>
+            <th scope="col">{holdingsFieldLabel('investmentNumber')}</th>
+            <th scope="col">{holdingsFieldLabel('companyName')}</th>
+            <th scope="col">{holdingsFieldLabel('vehicle')}</th>
+            <th scope="col">{holdingsFieldLabel('currency')}</th>
+            <th scope="col" className="num">
+              {holdingsFieldLabel('cost')}
+            </th>
+            <th scope="col" className="num">
+              {holdingsFieldLabel('fairValue')}
+            </th>
+            <th scope="col">{holdingsFieldLabel('periodEnd')}</th>
+            <th scope="col">Findings</th>
+          </tr>
+        </thead>
+        <tbody>
+          {check.rows.map(({ row, findings }) => {
+            const currency = holdingsCurrency(row);
+            return (
+              <tr key={row.rowNo}>
+                <NumCell>{String(row.rowNo)}</NumCell>
+                <td>{row.investmentNumber ?? MISSING}</td>
+                <td>{row.companyName ?? MISSING}</td>
+                <td>{row.vehicle ?? MISSING}</td>
+                <td>{row.currency ?? MISSING}</td>
+                <NumCell>{figure(row.cost, currency, unit)}</NumCell>
+                <NumCell>{figure(row.fairValue, currency, unit)}</NumCell>
+                <td className="pb-nowrap">
+                  {isCalendarDate(row.periodEnd ?? '')
+                    ? formatDate(row.periodEnd)
+                    : (row.periodEnd ?? MISSING)}
+                </td>
+                <td>
+                  {findings.length === 0
+                    ? 'None'
+                    : findings.map((found, i) => <p key={i}>{found.message}</p>)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </TableWrap>
   );
 }
 
@@ -328,7 +361,8 @@ function ruleLine(check: HoldingsCheck, rule: HoldingsRuleEntry): CheckRow {
     result,
   });
   if (found > 0) return line(plural(found, 'finding'), 'watch');
-  if (rule.category !== 'totals_tie') return line('Passed', 'good');
+  if (rule.category !== 'totals_tie')
+    return check.rows.length === 0 ? line(HOLDINGS_PAGE_WORDS.noRowsRule) : line('Passed', 'good');
   const ties = check.totals.flatMap((total) => [total.cost.tie, total.fairValue.tie]);
   if (ties.every((tie) => tie === 'no_total')) return line(HOLDINGS_TIE_WORDS.no_total);
   if (rule.id !== 'TH-TIE-01') return line('Passed', 'good');
@@ -342,6 +376,9 @@ function Totals({ check, unit }: { check: HoldingsCheck; unit: HoldingsFigureUni
   /** A sum, a total or a difference as a full amount, every digit shown. */
   const exact = (value: string | null, currency: string): string =>
     formatExactIn(holdingsFullAmount(value, unit), currency);
+  /** A tie leaves an exact zero; a total not compared, or none, has no difference to show. */
+  const difference = (total: HoldingsFieldTotal, currency: string): string =>
+    total.tie === 'tied' ? exact('0', currency) : exact(total.difference, currency);
   const line = (currency: string, label: string, total: HoldingsFieldTotal): ReactNode => (
     <tr key={`${currency} ${label}`}>
       <td>{currency}</td>
@@ -349,7 +386,7 @@ function Totals({ check, unit }: { check: HoldingsCheck; unit: HoldingsFigureUni
       <td className="num">{total.sum === null ? 'Not calculable' : exact(total.sum, currency)}</td>
       <NumCell>{exact(total.controlTotal, currency)}</NumCell>
       <td>{HOLDINGS_TIE_WORDS[total.tie]}</td>
-      <td className="num">{total.difference === null ? '' : exact(total.difference, currency)}</td>
+      <NumCell>{difference(total, currency)}</NumCell>
     </tr>
   );
   return (
@@ -365,36 +402,48 @@ function Totals({ check, unit }: { check: HoldingsCheck; unit: HoldingsFigureUni
           {found.message}
         </Notice>
       ))}
-      <TableWrap label="Totals by currency">
-        <table
-          className="pb-table"
-          aria-label="Totals by currency"
-          data-testid="team-holdings-totals"
-        >
-          <thead>
-            <tr>
-              <th scope="col">Currency</th>
-              <th scope="col">Figure</th>
-              <th scope="col" className="num">
-                Sum of the rows
-              </th>
-              <th scope="col" className="num">
-                The source&apos;s total
-              </th>
-              <th scope="col">Tie-out</th>
-              <th scope="col" className="num">
-                Difference
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {check.totals.flatMap((total) => [
-              line(total.currency, holdingsFieldLabel('cost'), total.cost),
-              line(total.currency, holdingsFieldLabel('fairValue'), total.fairValue),
-            ])}
-          </tbody>
-        </table>
-      </TableWrap>
+      {check.totals.length === 0 ? (
+        <EmptyLine
+          title="No total"
+          detail={
+            check.rows.length === 0
+              ? 'No row was read, and the source holds no total of its own for the date.'
+              : 'No row read carries a currency code.'
+          }
+          testId="team-holdings-no-totals"
+        />
+      ) : (
+        <TableWrap label="Totals by currency">
+          <table
+            className="pb-table"
+            aria-label="Totals by currency"
+            data-testid="team-holdings-totals"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Currency</th>
+                <th scope="col">Figure</th>
+                <th scope="col" className="num">
+                  Sum of the rows
+                </th>
+                <th scope="col" className="num">
+                  The source&apos;s total
+                </th>
+                <th scope="col">Tie-out</th>
+                <th scope="col" className="num">
+                  Difference
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {check.totals.flatMap((total) => [
+                line(total.currency, holdingsFieldLabel('cost'), total.cost),
+                line(total.currency, holdingsFieldLabel('fairValue'), total.fairValue),
+              ])}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
     </>
   );
 }
