@@ -1,0 +1,1103 @@
+{
+  "id": "52_package_totals",
+  "function": "package_totals",
+  "note": "The package's totals and its since-inception figures, by hand (docs/08 section 17, rules 17.1 to 17.5; decision 0031, S16). Totals: each column summed over the lines, overall and for each vehicle; a column with a missing addend has no total and names the lines that lack it; a line entered in the quarter adds nothing to the opening value. Client share: the client's lines summed the same way. Since inception, for one line and pooled over several: invested is what was paid in, distributions what came back, total value distributions plus the end NAV, gross MOIC total value over invested, and gross IRR the XIRR of the flows with the end NAV as the last flow on the period end. Sums and MOIC are compared to the letter as they travel; the IRR within the tolerance. Every refusal is invalid_package_input. Worked examples 1 to 5 of section 17 are the first cases of their rules.",
+  "input": {
+    "totals": [
+      {
+        "name": "worked example 1: three lines of one vehicle, one entered in the quarter",
+        "lines": [
+          {
+            "ref": "INV-1",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "11900000.00",
+            "contributions": "300000.00",
+            "distributions": "0.00",
+            "gainLoss": "250950.25",
+            "endNav": "12450950.25"
+          },
+          {
+            "ref": "INV-2",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "4200000.00",
+            "contributions": "0.00",
+            "distributions": "125000.50",
+            "gainLoss": "0.00",
+            "endNav": "4074999.50"
+          },
+          {
+            "ref": "INV-3",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": true,
+            "beginNav": null,
+            "contributions": "8000000.00",
+            "distributions": "0.00",
+            "gainLoss": "310000.00",
+            "endNav": "8310000.00"
+          }
+        ]
+      },
+      {
+        "name": "worked example 2: line 2 has no end NAV and no gain",
+        "lines": [
+          {
+            "ref": "INV-1",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "11900000.00",
+            "contributions": "300000.00",
+            "distributions": "0.00",
+            "gainLoss": "250950.25",
+            "endNav": "12450950.25"
+          },
+          {
+            "ref": "INV-2",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "4200000.00",
+            "contributions": "0.00",
+            "distributions": "125000.50",
+            "gainLoss": null,
+            "endNav": null
+          },
+          {
+            "ref": "INV-3",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": true,
+            "beginNav": null,
+            "contributions": "8000000.00",
+            "distributions": "0.00",
+            "gainLoss": "310000.00",
+            "endNav": "8310000.00"
+          }
+        ]
+      },
+      {
+        "name": "two vehicles, given out of order; the overall total is the sum of the two",
+        "lines": [
+          {
+            "ref": "INV-5",
+            "vehicleRef": "V-2",
+            "enteredInPeriod": false,
+            "beginNav": "500000.00",
+            "contributions": "0.00",
+            "distributions": "500000.00",
+            "gainLoss": "0.00",
+            "endNav": "0.00"
+          },
+          {
+            "ref": "INV-3",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": true,
+            "beginNav": null,
+            "contributions": "8000000.00",
+            "distributions": "0.00",
+            "gainLoss": "310000.00",
+            "endNav": "8310000.00"
+          },
+          {
+            "ref": "INV-4",
+            "vehicleRef": "V-2",
+            "enteredInPeriod": false,
+            "beginNav": "2000000.00",
+            "contributions": "0.00",
+            "distributions": "0.00",
+            "gainLoss": "-150000.75",
+            "endNav": "1849999.25"
+          },
+          {
+            "ref": "INV-1",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "11900000.00",
+            "contributions": "300000.00",
+            "distributions": "0.00",
+            "gainLoss": "250950.25",
+            "endNav": "12450950.25"
+          },
+          {
+            "ref": "INV-2",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "4200000.00",
+            "contributions": "0.00",
+            "distributions": "125000.50",
+            "gainLoss": "0.00",
+            "endNav": "4074999.50"
+          }
+        ]
+      },
+      {
+        "name": "a line of zeros changes no total",
+        "lines": [
+          {
+            "ref": "INV-1",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "11900000.00",
+            "contributions": "300000.00",
+            "distributions": "0.00",
+            "gainLoss": "250950.25",
+            "endNav": "12450950.25"
+          },
+          {
+            "ref": "INV-2",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "4200000.00",
+            "contributions": "0.00",
+            "distributions": "125000.50",
+            "gainLoss": "0.00",
+            "endNav": "4074999.50"
+          },
+          {
+            "ref": "INV-3",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": true,
+            "beginNav": null,
+            "contributions": "8000000.00",
+            "distributions": "0.00",
+            "gainLoss": "310000.00",
+            "endNav": "8310000.00"
+          },
+          {
+            "ref": "INV-0",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "0.00",
+            "contributions": "0.00",
+            "distributions": "0.00",
+            "gainLoss": "0.00",
+            "endNav": "0.00"
+          }
+        ]
+      },
+      {
+        "name": "a line held before the quarter with no begin NAV is missing from that total, never zero",
+        "lines": [
+          {
+            "ref": "INV-1",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": null,
+            "contributions": "300000.00",
+            "distributions": "0.00",
+            "gainLoss": null,
+            "endNav": "12450950.25"
+          },
+          {
+            "ref": "INV-2",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "4200000.00",
+            "contributions": "0.00",
+            "distributions": "125000.50",
+            "gainLoss": "0.00",
+            "endNav": "4074999.50"
+          },
+          {
+            "ref": "INV-3",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": true,
+            "beginNav": null,
+            "contributions": "8000000.00",
+            "distributions": "0.00",
+            "gainLoss": "310000.00",
+            "endNav": "8310000.00"
+          }
+        ]
+      },
+      {
+        "name": "no line",
+        "lines": []
+      }
+    ],
+    "clientShare": [
+      {
+        "name": "worked example 3: the client owns 20 percent",
+        "lines": [
+          {
+            "ref": "INV-1",
+            "nav": "2490190.05"
+          },
+          {
+            "ref": "INV-2",
+            "nav": "814999.90"
+          },
+          {
+            "ref": "INV-3",
+            "nav": "1662000.00"
+          }
+        ]
+      },
+      {
+        "name": "a line with no client line, so no total",
+        "lines": [
+          {
+            "ref": "INV-3",
+            "nav": "1662000.00"
+          },
+          {
+            "ref": "INV-2",
+            "nav": null
+          },
+          {
+            "ref": "INV-1",
+            "nav": "2490190.05"
+          }
+        ]
+      },
+      {
+        "name": "no line",
+        "lines": []
+      }
+    ],
+    "sinceInception": [
+      {
+        "name": "worked example 4: invested 10,300,000.00, distributions 1,500,000.00, end NAV 12,450,950.25",
+        "periodEnd": "2026-06-30",
+        "line": {
+          "ref": "L-A",
+          "endNav": "12450950.25",
+          "flows": [
+            {
+              "date": "2024-03-15",
+              "kind": "contribution",
+              "amount": "-10000000.00"
+            },
+            {
+              "date": "2025-11-20",
+              "kind": "contribution",
+              "amount": "-300000.00"
+            },
+            {
+              "date": "2026-02-10",
+              "kind": "distribution",
+              "amount": "1500000.00"
+            }
+          ]
+        }
+      },
+      {
+        "name": "worked example 5: 10,000,000.00 in, 11,000,000.00 a year of 365 days later",
+        "periodEnd": "2026-09-30",
+        "line": {
+          "ref": "L-E",
+          "endNav": "11000000.00",
+          "flows": [
+            {
+              "date": "2025-09-30",
+              "kind": "contribution",
+              "amount": "-10000000.00"
+            }
+          ]
+        }
+      },
+      {
+        "name": "no end NAV: not calculable this quarter",
+        "periodEnd": "2026-06-30",
+        "line": {
+          "ref": "L-A",
+          "endNav": null,
+          "flows": [
+            {
+              "date": "2024-03-15",
+              "kind": "contribution",
+              "amount": "-10000000.00"
+            },
+            {
+              "date": "2025-11-20",
+              "kind": "contribution",
+              "amount": "-300000.00"
+            },
+            {
+              "date": "2026-02-10",
+              "kind": "distribution",
+              "amount": "1500000.00"
+            }
+          ]
+        }
+      },
+      {
+        "name": "nothing invested",
+        "periodEnd": "2026-06-30",
+        "line": {
+          "ref": "L-N",
+          "endNav": "100000.00",
+          "flows": [
+            {
+              "date": "2026-01-10",
+              "kind": "distribution",
+              "amount": "50000.00"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a fee and a flow after the period end are not read; under a year the rate is flagged",
+        "periodEnd": "2026-06-30",
+        "line": {
+          "ref": "L-F",
+          "endNav": "1050000.00",
+          "flows": [
+            {
+              "date": "2026-07-15",
+              "kind": "distribution",
+              "amount": "200000.00"
+            },
+            {
+              "date": "2025-12-31",
+              "kind": "contribution",
+              "amount": "-1000000.00"
+            },
+            {
+              "date": "2026-03-31",
+              "kind": "fee",
+              "amount": "-25000.00"
+            }
+          ]
+        }
+      },
+      {
+        "name": "exited at zero: total value is what came back, no terminal flow",
+        "periodEnd": "2026-06-30",
+        "line": {
+          "ref": "L-X",
+          "endNav": "0.00",
+          "flows": [
+            {
+              "date": "2023-06-30",
+              "kind": "contribution",
+              "amount": "-2000000.00"
+            },
+            {
+              "date": "2026-05-20",
+              "kind": "distribution",
+              "amount": "2600000.00"
+            }
+          ]
+        }
+      },
+      {
+        "name": "interest and a recallable distribution count as distributions",
+        "periodEnd": "2026-06-30",
+        "line": {
+          "ref": "L-R",
+          "endNav": "480000.00",
+          "flows": [
+            {
+              "date": "2025-01-15",
+              "kind": "contribution",
+              "amount": "-500000.00"
+            },
+            {
+              "date": "2025-06-30",
+              "kind": "interest",
+              "amount": "10000.00"
+            },
+            {
+              "date": "2025-09-30",
+              "kind": "recallable",
+              "amount": "40000.00"
+            }
+          ]
+        }
+      }
+    ],
+    "sinceInceptionTotal": [
+      {
+        "name": "two lines pooled",
+        "periodEnd": "2026-06-30",
+        "lines": [
+          {
+            "ref": "L-B",
+            "endNav": "4200000.00",
+            "flows": [
+              {
+                "date": "2025-06-30",
+                "kind": "contribution",
+                "amount": "-4000000.00"
+              }
+            ]
+          },
+          {
+            "ref": "L-A",
+            "endNav": "12450950.25",
+            "flows": [
+              {
+                "date": "2024-03-15",
+                "kind": "contribution",
+                "amount": "-10000000.00"
+              },
+              {
+                "date": "2025-11-20",
+                "kind": "contribution",
+                "amount": "-300000.00"
+              },
+              {
+                "date": "2026-02-10",
+                "kind": "distribution",
+                "amount": "1500000.00"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a line with no end NAV: the pooled value, multiple and rate are missing",
+        "periodEnd": "2026-06-30",
+        "lines": [
+          {
+            "ref": "L-A",
+            "endNav": "12450950.25",
+            "flows": [
+              {
+                "date": "2024-03-15",
+                "kind": "contribution",
+                "amount": "-10000000.00"
+              },
+              {
+                "date": "2025-11-20",
+                "kind": "contribution",
+                "amount": "-300000.00"
+              },
+              {
+                "date": "2026-02-10",
+                "kind": "distribution",
+                "amount": "1500000.00"
+              }
+            ]
+          },
+          {
+            "ref": "L-B",
+            "endNav": null,
+            "flows": [
+              {
+                "date": "2025-06-30",
+                "kind": "contribution",
+                "amount": "-4000000.00"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "one line pooled is that line",
+        "periodEnd": "2026-06-30",
+        "lines": [
+          {
+            "ref": "L-A",
+            "endNav": "12450950.25",
+            "flows": [
+              {
+                "date": "2024-03-15",
+                "kind": "contribution",
+                "amount": "-10000000.00"
+              },
+              {
+                "date": "2025-11-20",
+                "kind": "contribution",
+                "amount": "-300000.00"
+              },
+              {
+                "date": "2026-02-10",
+                "kind": "distribution",
+                "amount": "1500000.00"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "no line",
+        "periodEnd": "2026-06-30",
+        "lines": []
+      }
+    ],
+    "refused": [
+      {
+        "rule": "totals",
+        "lines": [
+          {
+            "ref": "INV-1",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "11900000.00",
+            "contributions": "300000.00",
+            "distributions": "0.00",
+            "gainLoss": "250950.25",
+            "endNav": "12450950.25"
+          },
+          {
+            "ref": "INV-1",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "11900000.00",
+            "contributions": "300000.00",
+            "distributions": "0.00",
+            "gainLoss": "250950.25",
+            "endNav": "12450950.25"
+          }
+        ]
+      },
+      {
+        "rule": "totals",
+        "lines": [
+          {
+            "ref": "INV-1",
+            "vehicleRef": "V-1",
+            "enteredInPeriod": false,
+            "beginNav": "11900000.00",
+            "contributions": "300000.00",
+            "distributions": "0.00",
+            "gainLoss": "250950.25",
+            "endNav": "12,450,950.25"
+          }
+        ]
+      },
+      {
+        "rule": "clientShare",
+        "lines": [
+          {
+            "ref": "INV-1",
+            "nav": "abc"
+          }
+        ]
+      },
+      {
+        "rule": "clientShare",
+        "lines": [
+          {
+            "ref": "INV-1",
+            "nav": "1.00"
+          },
+          {
+            "ref": "INV-1",
+            "nav": "2.00"
+          }
+        ]
+      },
+      {
+        "rule": "sinceInception",
+        "periodEnd": "2026-06-30",
+        "line": {
+          "ref": "L-G",
+          "endNav": "1.00",
+          "flows": [
+            {
+              "date": "2026-01-01",
+              "kind": "gift",
+              "amount": "5.00"
+            }
+          ]
+        }
+      },
+      {
+        "rule": "sinceInception",
+        "periodEnd": "2026-06-30",
+        "line": {
+          "ref": "L-G",
+          "endNav": "1e5",
+          "flows": []
+        }
+      },
+      {
+        "rule": "sinceInceptionTotal",
+        "periodEnd": "2026-06-30",
+        "lines": [
+          {
+            "ref": "L-A",
+            "endNav": "12450950.25",
+            "flows": [
+              {
+                "date": "2024-03-15",
+                "kind": "contribution",
+                "amount": "-10000000.00"
+              },
+              {
+                "date": "2025-11-20",
+                "kind": "contribution",
+                "amount": "-300000.00"
+              },
+              {
+                "date": "2026-02-10",
+                "kind": "distribution",
+                "amount": "1500000.00"
+              }
+            ]
+          },
+          {
+            "ref": "L-A",
+            "endNav": "12450950.25",
+            "flows": [
+              {
+                "date": "2024-03-15",
+                "kind": "contribution",
+                "amount": "-10000000.00"
+              },
+              {
+                "date": "2025-11-20",
+                "kind": "contribution",
+                "amount": "-300000.00"
+              },
+              {
+                "date": "2026-02-10",
+                "kind": "distribution",
+                "amount": "1500000.00"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "totals": [
+      {
+        "overall": {
+          "beginNav": {
+            "value": "16100000",
+            "missing": []
+          },
+          "contributions": {
+            "value": "8300000",
+            "missing": []
+          },
+          "distributions": {
+            "value": "125000.5",
+            "missing": []
+          },
+          "gainLoss": {
+            "value": "560950.25",
+            "missing": []
+          },
+          "endNav": {
+            "value": "24835949.75",
+            "missing": []
+          }
+        },
+        "vehicles": [
+          {
+            "vehicleRef": "V-1",
+            "totals": {
+              "beginNav": {
+                "value": "16100000",
+                "missing": []
+              },
+              "contributions": {
+                "value": "8300000",
+                "missing": []
+              },
+              "distributions": {
+                "value": "125000.5",
+                "missing": []
+              },
+              "gainLoss": {
+                "value": "560950.25",
+                "missing": []
+              },
+              "endNav": {
+                "value": "24835949.75",
+                "missing": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "overall": {
+          "beginNav": {
+            "value": "16100000",
+            "missing": []
+          },
+          "contributions": {
+            "value": "8300000",
+            "missing": []
+          },
+          "distributions": {
+            "value": "125000.5",
+            "missing": []
+          },
+          "gainLoss": {
+            "value": null,
+            "missing": ["INV-2"]
+          },
+          "endNav": {
+            "value": null,
+            "missing": ["INV-2"]
+          }
+        },
+        "vehicles": [
+          {
+            "vehicleRef": "V-1",
+            "totals": {
+              "beginNav": {
+                "value": "16100000",
+                "missing": []
+              },
+              "contributions": {
+                "value": "8300000",
+                "missing": []
+              },
+              "distributions": {
+                "value": "125000.5",
+                "missing": []
+              },
+              "gainLoss": {
+                "value": null,
+                "missing": ["INV-2"]
+              },
+              "endNav": {
+                "value": null,
+                "missing": ["INV-2"]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "overall": {
+          "beginNav": {
+            "value": "18600000",
+            "missing": []
+          },
+          "contributions": {
+            "value": "8300000",
+            "missing": []
+          },
+          "distributions": {
+            "value": "625000.5",
+            "missing": []
+          },
+          "gainLoss": {
+            "value": "410949.5",
+            "missing": []
+          },
+          "endNav": {
+            "value": "26685949",
+            "missing": []
+          }
+        },
+        "vehicles": [
+          {
+            "vehicleRef": "V-1",
+            "totals": {
+              "beginNav": {
+                "value": "16100000",
+                "missing": []
+              },
+              "contributions": {
+                "value": "8300000",
+                "missing": []
+              },
+              "distributions": {
+                "value": "125000.5",
+                "missing": []
+              },
+              "gainLoss": {
+                "value": "560950.25",
+                "missing": []
+              },
+              "endNav": {
+                "value": "24835949.75",
+                "missing": []
+              }
+            }
+          },
+          {
+            "vehicleRef": "V-2",
+            "totals": {
+              "beginNav": {
+                "value": "2500000",
+                "missing": []
+              },
+              "contributions": {
+                "value": "0",
+                "missing": []
+              },
+              "distributions": {
+                "value": "500000",
+                "missing": []
+              },
+              "gainLoss": {
+                "value": "-150000.75",
+                "missing": []
+              },
+              "endNav": {
+                "value": "1849999.25",
+                "missing": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "overall": {
+          "beginNav": {
+            "value": "16100000",
+            "missing": []
+          },
+          "contributions": {
+            "value": "8300000",
+            "missing": []
+          },
+          "distributions": {
+            "value": "125000.5",
+            "missing": []
+          },
+          "gainLoss": {
+            "value": "560950.25",
+            "missing": []
+          },
+          "endNav": {
+            "value": "24835949.75",
+            "missing": []
+          }
+        },
+        "vehicles": [
+          {
+            "vehicleRef": "V-1",
+            "totals": {
+              "beginNav": {
+                "value": "16100000",
+                "missing": []
+              },
+              "contributions": {
+                "value": "8300000",
+                "missing": []
+              },
+              "distributions": {
+                "value": "125000.5",
+                "missing": []
+              },
+              "gainLoss": {
+                "value": "560950.25",
+                "missing": []
+              },
+              "endNav": {
+                "value": "24835949.75",
+                "missing": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "overall": {
+          "beginNav": {
+            "value": null,
+            "missing": ["INV-1"]
+          },
+          "contributions": {
+            "value": "8300000",
+            "missing": []
+          },
+          "distributions": {
+            "value": "125000.5",
+            "missing": []
+          },
+          "gainLoss": {
+            "value": null,
+            "missing": ["INV-1"]
+          },
+          "endNav": {
+            "value": "24835949.75",
+            "missing": []
+          }
+        },
+        "vehicles": [
+          {
+            "vehicleRef": "V-1",
+            "totals": {
+              "beginNav": {
+                "value": null,
+                "missing": ["INV-1"]
+              },
+              "contributions": {
+                "value": "8300000",
+                "missing": []
+              },
+              "distributions": {
+                "value": "125000.5",
+                "missing": []
+              },
+              "gainLoss": {
+                "value": null,
+                "missing": ["INV-1"]
+              },
+              "endNav": {
+                "value": "24835949.75",
+                "missing": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "overall": {
+          "beginNav": {
+            "value": "0",
+            "missing": []
+          },
+          "contributions": {
+            "value": "0",
+            "missing": []
+          },
+          "distributions": {
+            "value": "0",
+            "missing": []
+          },
+          "gainLoss": {
+            "value": "0",
+            "missing": []
+          },
+          "endNav": {
+            "value": "0",
+            "missing": []
+          }
+        },
+        "vehicles": []
+      }
+    ],
+    "clientShare": [
+      {
+        "value": "4967189.95",
+        "missing": []
+      },
+      {
+        "value": null,
+        "missing": ["INV-2"]
+      },
+      {
+        "value": "0",
+        "missing": []
+      }
+    ],
+    "sinceInception": [
+      {
+        "invested": "10300000",
+        "distributions": "1500000",
+        "totalValue": "13950950.25",
+        "grossMoic": "1.3544611893",
+        "moicReason": null,
+        "grossIrr": "0.1473720415",
+        "irrFlag": null,
+        "missing": []
+      },
+      {
+        "invested": "10000000",
+        "distributions": "0",
+        "totalValue": "11000000",
+        "grossMoic": "1.1",
+        "moicReason": null,
+        "grossIrr": "0.1",
+        "irrFlag": null,
+        "missing": []
+      },
+      {
+        "invested": "10300000",
+        "distributions": "1500000",
+        "totalValue": null,
+        "grossMoic": null,
+        "moicReason": "no_end_nav",
+        "grossIrr": null,
+        "irrFlag": "no_valuation",
+        "missing": ["L-A"]
+      },
+      {
+        "invested": "0",
+        "distributions": "50000",
+        "totalValue": "150000",
+        "grossMoic": null,
+        "moicReason": "nothing_invested",
+        "grossIrr": null,
+        "irrFlag": "same_sign",
+        "missing": []
+      },
+      {
+        "invested": "1000000",
+        "distributions": "0",
+        "totalValue": "1050000",
+        "grossMoic": "1.05",
+        "moicReason": null,
+        "grossIrr": "0.1033919267",
+        "irrFlag": "short_period",
+        "missing": []
+      },
+      {
+        "invested": "2000000",
+        "distributions": "2600000",
+        "totalValue": "2600000",
+        "grossMoic": "1.3",
+        "moicReason": null,
+        "grossIrr": "0.0950177519",
+        "irrFlag": null,
+        "missing": []
+      },
+      {
+        "invested": "500000",
+        "distributions": "50000",
+        "totalValue": "530000",
+        "grossMoic": "1.06",
+        "moicReason": null,
+        "grossIrr": "0.0431824305",
+        "irrFlag": null,
+        "missing": []
+      }
+    ],
+    "sinceInceptionTotal": [
+      {
+        "invested": "14300000",
+        "distributions": "1500000",
+        "totalValue": "18150950.25",
+        "grossMoic": "1.2692972203",
+        "moicReason": null,
+        "grossIrr": "0.1347431789",
+        "irrFlag": null,
+        "missing": []
+      },
+      {
+        "invested": "14300000",
+        "distributions": "1500000",
+        "totalValue": null,
+        "grossMoic": null,
+        "moicReason": "no_end_nav",
+        "grossIrr": null,
+        "irrFlag": "no_valuation",
+        "missing": ["L-B"]
+      },
+      {
+        "invested": "10300000",
+        "distributions": "1500000",
+        "totalValue": "13950950.25",
+        "grossMoic": "1.3544611893",
+        "moicReason": null,
+        "grossIrr": "0.1473720415",
+        "irrFlag": null,
+        "missing": []
+      },
+      {
+        "invested": "0",
+        "distributions": "0",
+        "totalValue": "0",
+        "grossMoic": null,
+        "moicReason": "nothing_invested",
+        "grossIrr": null,
+        "irrFlag": "insufficient_flows",
+        "missing": []
+      }
+    ],
+    "refused": [
+      "invalid_package_input",
+      "invalid_package_input",
+      "invalid_package_input",
+      "invalid_package_input",
+      "invalid_package_input",
+      "invalid_package_input",
+      "invalid_package_input"
+    ]
+  },
+  "tolerance": "0.0000000001"
+}

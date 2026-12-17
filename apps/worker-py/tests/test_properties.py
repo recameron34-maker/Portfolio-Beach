@@ -17,6 +17,7 @@ from calc_check import (
     marks,
     multiples,
     pacing,
+    package,
     rollup,
     securities,
 )
@@ -2587,3 +2588,80 @@ def test_a_mark_that_is_the_cent_of_a_level_of_our_curve_is_read_on_a_level_stre
         "reason": None,
     }
     assert _implied(none, Fraction(1, 100))["reason"] == securities.MARK_ABOVE_PAYOFF
+
+
+# docs/08 section 17: the package's totals and since-inception figures.
+_cents = st.integers(min_value=0, max_value=4_000_000_000).map(
+    lambda c: f"{c // 100}.{c % 100:02d}"
+)
+
+
+@st.composite
+def package_lines(draw: st.DrawFn) -> list[dict[str, Any]]:
+    count = draw(st.integers(min_value=0, max_value=6))
+    lines = []
+    for n in range(count):
+        begin = draw(_cents)
+        contributions = draw(_cents)
+        distributions = draw(_cents)
+        gain = draw(st.integers(min_value=-(10**9), max_value=10**9))
+        end = Decimal(begin) + Decimal(contributions) - Decimal(distributions) + Decimal(gain) / 100
+        lines.append(
+            {
+                "ref": f"P-{n:02d}",
+                "vehicleRef": draw(st.sampled_from(["V-1", "V-2"])),
+                "enteredInPeriod": False,
+                "beginNav": begin,
+                "contributions": contributions,
+                "distributions": distributions,
+                "gainLoss": str(Decimal(gain) / 100),
+                "endNav": str(end),
+            }
+        )
+    return lines
+
+
+@given(package_lines(), st.randoms(use_true_random=False))
+def test_package_totals_ignore_order_roll_forward_and_sum_by_vehicle(
+    lines: list[dict[str, Any]], rnd: Any
+) -> None:
+    totals = package.package_totals(lines)
+    shuffled = list(lines)
+    rnd.shuffle(shuffled)
+    assert package.package_totals(shuffled) == totals
+    o = {k: Decimal(v["value"]) for k, v in totals["overall"].items()}
+    assert o["beginNav"] + o["contributions"] - o["distributions"] + o["gainLoss"] == o["endNav"]
+    for column, overall in totals["overall"].items():
+        by_vehicle = sum(
+            (Decimal(v["totals"][column]["value"]) for v in totals["vehicles"]), Decimal(0)
+        )
+        assert by_vehicle == Decimal(overall["value"])
+
+
+@given(package_lines(), st.data())
+def test_a_missing_addend_names_its_line_and_gives_no_total(
+    lines: list[dict[str, Any]], data: st.DataObject
+) -> None:
+    assume(lines)
+    at = data.draw(st.integers(min_value=0, max_value=len(lines) - 1))
+    column = data.draw(st.sampled_from(["contributions", "distributions", "gainLoss", "endNav"]))
+    lines[at] = {**lines[at], column: None}
+    total = package.package_totals(lines)["overall"][column]
+    assert total == {"value": None, "missing": [lines[at]["ref"]]}
+
+
+@given(st.lists(_cents, min_size=1, max_size=5), _cents, st.randoms(use_true_random=False))
+def test_since_inception_pooled_over_one_line_is_that_line_and_ignores_order(
+    paid: list[str], nav: str, rnd: Any
+) -> None:
+    flows = [
+        {"date": f"202{n % 5}-0{n % 9 + 1}-15", "kind": "contribution", "amount": f"-{a}"}
+        for n, a in enumerate(paid)
+    ]
+    line = {"ref": "L-1", "endNav": nav, "flows": flows}
+    one = package.since_inception(line, "2026-06-30")
+    assert package.since_inception_total([line], "2026-06-30") == one
+    shuffled = list(flows)
+    rnd.shuffle(shuffled)
+    assert package.since_inception({**line, "flows": shuffled}, "2026-06-30") == one
+    assert Decimal(one["totalValue"]) == Decimal(one["distributions"]) + Decimal(nav)

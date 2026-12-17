@@ -13,7 +13,19 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, cast
 
-from calc_check import CTX, credit, fit, fund, marks, multiples, pacing, pme, rollup, securities
+from calc_check import (
+    CTX,
+    credit,
+    fit,
+    fund,
+    marks,
+    multiples,
+    pacing,
+    package,
+    pme,
+    rollup,
+    securities,
+)
 from calc_check import attribution as attr
 from calc_check import bridge as vc
 from calc_check import suggestion as sg
@@ -225,8 +237,33 @@ def check_case(case: dict[str, Any]) -> list[str]:
             answered = securities.mark_case(implied)
             problems.extend(uw.differences(answered, ts["implied"][at], f"implied[{at}]"))
         problems.extend(uw.differences(securities.mark_case(inp["mark"]), ts["mark"], "mark"))
+    elif kind == "package_totals":
+        problems.extend(_check_package(inp, ts, tol))
     else:
         problems.append(f"unknown kind {kind}")
+    return problems
+
+
+def _check_package(inp: dict[str, Any], ts: dict[str, Any], tol: Decimal) -> list[str]:
+    """docs/08 section 17: sums and multiples to the letter; the IRR, a solver's root, to `tol`."""
+    end = inp["periodEnd"]
+    problems = uw.differences(package.package_totals(inp["lines"]), ts["totals"], "totals")
+    problems.extend(
+        uw.differences(package.client_share_total(inp["share"]), ts["clientShare"], "clientShare")
+    )
+    answers = [
+        (f"sinceInception[{n}]", package.since_inception(line, end), ts["sinceInception"][n])
+        for n, line in enumerate(inp["inception"])
+    ]
+    pooled = package.since_inception_total(inp["inception"], end)
+    answers.append(("sinceInceptionTotal", pooled, ts["sinceInceptionTotal"]))
+    for label, mine, theirs in answers:
+        rest = {k: v for k, v in mine.items() if k != "grossIrr"}
+        problems.extend(
+            uw.differences(rest, {k: v for k, v in theirs.items() if k != "grossIrr"}, label)
+        )
+        if not _agree(_dec(mine["grossIrr"]), _dec(theirs["grossIrr"]), tol):
+            problems.append(f"{label}.grossIrr {mine['grossIrr']} vs ts {theirs['grossIrr']}")
     return problems
 
 

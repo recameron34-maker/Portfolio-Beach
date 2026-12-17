@@ -73,6 +73,13 @@ import type {
   ReportedReturns,
 } from '../fund.js';
 import { exposureAgainstRanges, pacingByVintage } from '../pacing.js';
+import {
+  clientShareTotal,
+  packageTotals,
+  sinceInception,
+  sinceInceptionTotal,
+} from '../package.js';
+import type { PackageTotalLine, SinceInceptionLine } from '../package.js';
 import type { ExposureLineInput, ExposureRange, PacingInput } from '../pacing.js';
 import {
   antiDilutionAdjustment,
@@ -2023,6 +2030,74 @@ function run(seed: number, perKind: number): Case[] {
         ),
         curveOnDate: figuresAsTheyTravel(onDate),
         mark: figuresAsTheyTravel(markOnDate({ ...record, ...marked })),
+      },
+    });
+  }
+  // The package's totals and since-inception figures (docs/08 section 17), last again so every
+  // earlier kind keeps its cases. A few lines in up to three vehicles, now and then a line entered
+  // in the quarter (no opening value) or a figure missing; a client's share of each line's NAV;
+  // and each line's flows of every kind over a few years, some after the period end, with now and
+  // then no end NAV or an end NAV of zero (exited), and the lines pooled.
+  for (let i = 0; i < perKind; i++) {
+    const periodEnd = pick(['2026-03-31', '2026-06-30', '2026-09-30']);
+    const count = int(1, 6);
+    const refs = Array.from({ length: count }, (_, n) => `P-${String(count - n).padStart(2, '0')}`);
+    const maybe = (): string | null => (rnd() < 0.06 ? null : amount(0, 40_000_000));
+    const lines: PackageTotalLine[] = refs.map((ref) => {
+      const entered = rnd() < 0.2;
+      return {
+        ref,
+        vehicleRef: pick(['V-1', 'V-2', 'V-3']),
+        enteredInPeriod: entered,
+        beginNav: entered ? null : maybe(),
+        contributions: maybe(),
+        distributions: maybe(),
+        gainLoss: rnd() < 0.06 ? null : D(amount(0, 8_000_000)).minus('3000000').toFixed(2),
+        endNav: maybe(),
+      };
+    });
+    const share = refs.map((ref) => ({
+      ref,
+      nav: rnd() < 0.08 ? null : D(amount(0, 20_000_000)).times('0.2').toFixed(2),
+    }));
+    const inception: SinceInceptionLine[] = refs.map((ref) => {
+      const flows = Array.from({ length: int(1, 6) }, (_, n) => {
+        const kind =
+          n === 0
+            ? 'contribution'
+            : pick([
+                'contribution',
+                'distribution',
+                'interest',
+                'principal',
+                'recallable',
+                'fee',
+                'expense',
+              ] as const);
+        const sign = kind === 'contribution' || kind === 'fee' || kind === 'expense' ? '-' : '';
+        return {
+          date: addDays('2022-01-01', int(0, 1800)),
+          kind,
+          amount: `${sign}${amount(1_000, 9_000_000)}`,
+        };
+      });
+      const exited = rnd() < 0.1;
+      return {
+        ref,
+        endNav: rnd() < 0.08 ? null : exited ? '0.00' : amount(0, 30_000_000),
+        flows,
+      };
+    });
+    cases.push({
+      id: id++,
+      kind: 'package_totals',
+      tolerance: '0.0000000001',
+      input: { periodEnd, lines, share, inception },
+      result: {
+        totals: packageTotals(lines),
+        clientShare: clientShareTotal(share),
+        sinceInception: inception.map((line) => sinceInception(line, periodEnd)),
+        sinceInceptionTotal: sinceInceptionTotal(inception, periodEnd),
       },
     });
   }

@@ -11,6 +11,7 @@ import {
   antiDilutionAdjustment,
   asConvertedShares,
   bandIndexOf,
+  clientShareTotal,
   capitalizePik,
   cashOnCash,
   commitmentAccount,
@@ -52,6 +53,7 @@ import {
   netDebtToEbitda,
   netValueChange,
   ownershipOnDate,
+  packageTotals,
   pacingByVintage,
   parRollForward,
   payoffCurve,
@@ -70,6 +72,8 @@ import {
   securityPreference,
   sharesOutstanding,
   sinceEntryMeasures,
+  sinceInception,
+  sinceInceptionTotal,
   sourceCrossCheck,
   splitFindings,
   statementMark,
@@ -141,6 +145,7 @@ import type {
   WaterfallAllocationInput,
   WaterfallInput,
   WaterfallStackInput,
+  SinceInceptionFigures,
   WaterfallTerms,
 } from './index.js';
 
@@ -1420,6 +1425,48 @@ describe('golden fixtures', () => {
             expectClose(r.nav, e.nav, tol);
             expectClose(r.unfunded, e.unfunded, tol);
           });
+          break;
+        }
+        case 'package_totals': {
+          // docs/08 section 17 (decision 0031, S16). Sums and MOIC travel to the letter; the IRR,
+          // found by a solver, is held within the file's tolerance.
+          type Rule = 'totals' | 'clientShare' | 'sinceInception' | 'sinceInceptionTotal';
+          type Case = Record<string, unknown> & { name?: string; rule?: Rule };
+          const input = fx.input as Record<Rule, Case[]> & { refused: Case[] };
+          const expected = fx.expected as Record<Rule, unknown[]> & { refused: unknown[] };
+          const run = (rule: Rule, c: Case): unknown => {
+            const periodEnd = c.periodEnd as string;
+            switch (rule) {
+              case 'totals':
+                return packageTotals(c.lines as Parameters<typeof packageTotals>[0]);
+              case 'clientShare':
+                return clientShareTotal(c.lines as Parameters<typeof clientShareTotal>[0]);
+              case 'sinceInception':
+                return sinceInception(c.line as Parameters<typeof sinceInception>[0], periodEnd);
+              case 'sinceInceptionTotal':
+                return sinceInceptionTotal(
+                  c.lines as Parameters<typeof sinceInceptionTotal>[0],
+                  periodEnd,
+                );
+            }
+          };
+          const rules: Rule[] = ['totals', 'clientShare', 'sinceInception', 'sinceInceptionTotal'];
+          for (const rule of rules) {
+            expect(input[rule].length, rule).toBe(expected[rule].length);
+            input[rule].forEach((c, i) => {
+              const got = run(rule, c);
+              const want = expected[rule][i] as Record<string, unknown>;
+              if (rule === 'sinceInception' || rule === 'sinceInceptionTotal') {
+                const { grossIrr, ...rest } = got as SinceInceptionFigures;
+                const { grossIrr: wantIrr, ...wantRest } = want;
+                expect(rest, c.name).toEqual(wantRest);
+                expectClose(grossIrr === null ? null : D(grossIrr), wantIrr, tol);
+              } else {
+                expect(got, c.name).toEqual(want);
+              }
+            });
+          }
+          expect(refusals(input.refused, (c) => run(c.rule!, c))).toEqual(expected.refused);
           break;
         }
         case 'report_package_engine': {

@@ -683,7 +683,7 @@ def _agrees(mine: Any, want: Any, tol: str, label: str) -> None:
 
 
 def _report_package_engine(inp: dict[str, Any], exp: dict[str, Any], tol: str) -> None:
-    """Fixture 51: the report engine's lines and the release gate's rules (docs/08 section 7)."""
+    """Fixture 51: the report engine's lines and the release gate's rules (docs/08 item 51)."""
     _agrees(package.snapshot(inp["snapshot"]), exp["snapshot"], tol, "snapshot")
     assert len(inp["rules"]) == len(exp["rules"])
     for case, want in zip(inp["rules"], exp["rules"], strict=True):
@@ -696,6 +696,33 @@ def _report_package_engine(inp: dict[str, Any], exp: dict[str, Any], tol: str) -
         expected = [{k: v for k, v in w.items() if k != "rule"} for w in want]
         assert all(w["rule"] == case["rule"] for w in want), case["name"]
         _agrees(found, expected, tol, case["name"])
+
+
+def _package_rule(rule: str, case: dict[str, Any]) -> Any:
+    if rule == "totals":
+        return package.package_totals(case["lines"])
+    if rule == "clientShare":
+        return package.client_share_total(case["lines"])
+    if rule == "sinceInception":
+        return package.since_inception(case["line"], case["periodEnd"])
+    return package.since_inception_total(case["lines"], case["periodEnd"])
+
+
+def _package_totals(inp: dict[str, Any], exp: dict[str, Any], tol: str) -> None:
+    """Fixture 52: the package's totals and since-inception figures (docs/08 section 17)."""
+    for rule in ("totals", "clientShare", "sinceInception", "sinceInceptionTotal"):
+        assert len(inp[rule]) == len(exp[rule]), rule
+        for case, want in zip(inp[rule], exp[rule], strict=True):
+            _agrees(_package_rule(rule, case), want, tol, case["name"])
+    refused: list[str | None] = []
+    for case in inp["refused"]:
+        try:
+            _package_rule(case["rule"], case)
+            refused.append(None)
+        except package.PackageError as error:
+            refused.append(error.code)
+    if refused != exp["refused"]:
+        raise MismatchError(f"52 refused: {refused} vs {exp['refused']}")
 
 
 HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
@@ -737,4 +764,5 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "credit_ratios": _credit_ratios,
     "takahashi_alexander": _ta,
     "report_package_engine": _report_package_engine,
+    "package_totals": _package_totals,
 }
