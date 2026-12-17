@@ -76,6 +76,12 @@ describe('the command of diagnose_team_holdings', () => {
     expect(code).toBe(1);
   });
 
+  it("exits 1 for a cancelled sign-in, since it names the step of the firm's agreement", () => {
+    const { code, out } = run(['team_workbooks', 'sign_in_cancelled']);
+    expect(JSON.parse(out[0]!)).toMatchObject({ failure: 'reader', fix: true });
+    expect(code).toBe(1);
+  });
+
   it('exits 0 when there is nothing to change', () => {
     for (const args of [
       ['team_workbooks', 'connected'],

@@ -73,9 +73,6 @@ export const FAILURES = [
 ] as const;
 export type TeamHoldingsFailure = (typeof FAILURES)[number];
 
-/** The failures with nothing for IT or the site's administrator to change. */
-const NOTHING_TO_CHANGE: readonly TeamHoldingsFailure[] = ['none', 'reader', 'busy'];
-
 interface Diagnosis {
   failure: TeamHoldingsFailure;
   /** The registry's steps to confirm, in the order to confirm them. */
@@ -185,7 +182,7 @@ export interface DiagnoseTeamHoldingsReport {
   /** The steps of connecting that fix it, quoted from the registry, in the order to confirm them. */
   steps: NamedStep[];
   next: string;
-  /** True when a step is named for IT or the site's administrator to take. */
+  /** True when a step is named for IT or the site's administrator to take (steps is not empty). */
   fix: boolean;
 }
 
@@ -255,7 +252,9 @@ export function diagnoseTeamHoldings(
     failure: diagnosis.failure,
     steps,
     next: diagnosis.next,
-    fix: !NOTHING_TO_CHANGE.includes(diagnosis.failure),
+    // A fix is a named step, whatever the kind: a cancelled sign-in is the reader's own at
+    // first, but Microsoft hands a refused agreement back the same way, so its step is named.
+    fix: steps.length > 0,
   };
 }
 

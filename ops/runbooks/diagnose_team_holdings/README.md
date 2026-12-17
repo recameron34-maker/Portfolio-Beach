@@ -41,10 +41,10 @@ One line of JSON on stdout:
 |---|---|
 | `connection`, `outcome` | The two words it was given. |
 | `record` | The outcome in the registry's terms (`passed`, `failed` or `skipped`, with its reason), as a recorded check of the connection would say it once the page moves behind the API. |
-| `failure` | The kind of failure: `none`, `reader` (the reader signs in, or cancelled the sign-in), `busy`, `consent`, `denied`, `cors` (at the sign-in or at the service), `reach`, `registration` or `configuration`. |
+| `failure` | The kind of failure: `none`, `reader` (the reader signs in, or cancelled the sign-in), `busy`, `consent`, `denied`, `cors` (at the sign-in or at the service), `reach`, `registration` or `configuration`. A cancelled sign-in is `reader` but still names step 2, the firm's agreement: Microsoft hands a refused agreement back as a cancelled sign-in when the reader leaves its approval page. |
 | `steps` | The registry's own steps of connecting that fix it, by number, with who takes each and the registry's own words, in the order to confirm them. |
 | `next` | What to do, in a sentence or two. |
-| `fix` | `true` when a step is named for IT or the site's administrator to take. |
+| `fix` | `true` when a step is named for IT or the site's administrator to take, whatever the kind of failure. |
 
 Exit code 0: nothing for IT or the site's administrator to change. 1: a step is named. 2: nothing
 was diagnosed (the two words are missing or not ones the page shows, or the registry cannot be read

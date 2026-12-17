@@ -63,7 +63,8 @@ describe('diagnose_team_holdings against the committed registry', () => {
         const numbers = report.steps.map((step) => step.step);
         expect(new Set(numbers).size).toBe(numbers.length);
         expect(report.next).not.toMatch(/[\u2013\u2014]/);
-        expect(report.fix).toBe(!['none', 'reader', 'busy'].includes(report.failure));
+        // A fix is exactly a named step: the exit code says so to whoever runs the runbook.
+        expect(report.fix).toBe(report.steps.length > 0);
       }
   });
 
@@ -121,6 +122,17 @@ describe('diagnose_team_holdings against the committed registry', () => {
       [5, 3],
     ]);
     expect(stepText('team_workbooks', 'not_found')).toContain('read role on the one workbook');
+  });
+
+  it("names the firm's agreement for a sign-in the reader says they did not cancel, and calls it a fix", () => {
+    // Microsoft hands a refused agreement back as a cancelled sign-in when the reader leaves its
+    // approval page, so the step is named and the runbook exits as one that names a step.
+    for (const connection of TEAM_HOLDINGS_CONNECTIONS) {
+      const report = diagnose(connection, 'sign_in_cancelled');
+      expect(report.failure).toBe('reader');
+      expect(report.steps.map((step) => [step.step, step.who])).toEqual([[2, 'it_admin']]);
+      expect(report.fix).toBe(true);
+    }
   });
 
   it('names nothing to change when the page was connected, nobody was signed in, or the service was busy', () => {
