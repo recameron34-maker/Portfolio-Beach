@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   auditPage,
   canonicalJson,
@@ -331,6 +331,20 @@ describe('weekly issues', () => {
       await count('select count(*)::int as n from rpt.weekly_issue where as_of = $1', [asOf]),
     ).toBe(0);
     expect(await events()).toBe(0);
+  });
+
+  it("logs an issue by its event alone: no version, no count and no date, since the order of a date's issues counts those a wall hides (SEC-5.3)", async () => {
+    const info = vi.spyOn(h.runtime.logger, 'info');
+    let lines: unknown[];
+    try {
+      await issue('ops.one', { asOf: '2025-04-11' }).expect(201);
+      lines = info.mock.calls
+        .map((call) => call[0])
+        .filter((line) => (line as { event?: unknown }).event === 'weekly.issued');
+    } finally {
+      info.mockRestore();
+    }
+    expect(lines).toEqual([{ event: 'weekly.issued' }]);
   });
 
   it('keeps its two files, a PDF and a workbook: made once at the issue, from the stored content, a template and the lock', async () => {
