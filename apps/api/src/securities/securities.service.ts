@@ -178,6 +178,27 @@ function inEffectOn<V extends { effectiveFrom: string }>(versions: readonly V[],
 const classLacking = (classId: string, terms: readonly RecordLacking['terms'][number][]) =>
   terms.length === 0 ? [] : [{ record: 'class' as const, key: classId, terms: [...terms] }];
 
+/** Where a record was read (SEC-9.4): its document and page, or its note, its staged row and reading. */
+const sourceOf = (row: {
+  sourceDocumentId: string | null;
+  sourcePage: number | null;
+  sourceLocator: string | null;
+  sourceNote: string | null;
+  intakeRowId: string;
+  extractionRunId: string | null;
+  promptVersion: string | null;
+  modelId: string | null;
+}) => ({
+  documentId: row.sourceDocumentId,
+  page: row.sourcePage,
+  locator: row.sourceLocator,
+  note: row.sourceNote,
+  intakeRowId: row.intakeRowId,
+  extractionRunId: row.extractionRunId,
+  promptVersion: row.promptVersion,
+  modelId: row.modelId,
+});
+
 @Injectable()
 export class SecuritiesService {
   constructor(
@@ -325,6 +346,11 @@ export class SecuritiesService {
       };
     });
 
+    // The share of the vehicle the figures read: one Current record per position and date.
+    const share =
+      holdings.shareDate === null
+        ? undefined
+        : records.vehicleInterests.find((v) => v.asOfDate === holdings.shareDate);
     return figuresAsTheyTravel({
       investmentId,
       asOf,
@@ -332,7 +358,34 @@ export class SecuritiesService {
         share: holdings.shareOfVehicle,
         asOfDate: holdings.shareDate,
         reason: holdings.reason,
+        record:
+          share === undefined
+            ? null
+            : {
+                id: share.id,
+                recordKey: share.recordKey,
+                version: share.version,
+                rowVersion: share.rowVersion,
+                source: sourceOf(share),
+              },
       },
+      movements: records.movements
+        .filter((m) => m.movementDate <= asOf)
+        .map((m) => ({
+          id: m.id,
+          recordKey: m.recordKey,
+          version: m.version,
+          rowVersion: m.rowVersion,
+          classId: m.securityClassId,
+          movementDate: m.movementDate,
+          movementKind: m.movementKind,
+          heldVia: m.heldVia,
+          shares: m.shares,
+          cost: m.cost,
+          cashFlowId: m.cashFlowId,
+          capitalEventKey: m.capitalEventKey,
+          source: sourceOf(m),
+        })),
       ownership: {
         tableDate: ownership.tableDate,
         pool: ownership.pool,
@@ -442,6 +495,7 @@ export class SecuritiesService {
         versions: history.versions.map((v) => ({
           id: v.id,
           version: v.version,
+          rowVersion: v.rowVersion,
           state: v.state,
           revisionReason: v.revisionReason,
           withdrawnReason: v.withdrawnReason,
@@ -456,16 +510,7 @@ export class SecuritiesService {
               sourcePage: r.sourcePage,
               sourceLocator: r.sourceLocator,
             })),
-          source: {
-            documentId: v.sourceDocumentId,
-            page: v.sourcePage,
-            locator: v.sourceLocator,
-            note: v.sourceNote,
-            intakeRowId: v.intakeRowId,
-            extractionRunId: v.extractionRunId,
-            promptVersion: v.promptVersion,
-            modelId: v.modelId,
-          },
+          source: sourceOf(v),
           enteredBy: person(v.enteredBy),
           changedBy: v.changedBy.map(person),
           approvedBy: person(v.approvedBy),
@@ -636,6 +681,7 @@ export class SecuritiesService {
           : {
               id: table.table.id,
               version: table.table.version,
+              rowVersion: table.table.rowVersion,
               asOfDate: table.table.asOfDate,
               isComplete: table.table.isComplete,
               reservedUnissuedOptions: table.table.reservedUnissuedOptions,

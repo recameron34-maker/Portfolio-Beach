@@ -28,6 +28,8 @@ import {
   LATE_FORFEITURE,
   LATER_PURCHASE,
   SECURITIES_KIT as K,
+  SOURCE_NOTE,
+  VEHICLE_SHARE,
   withFixtureNames,
   writeGrowthStack,
 } from './securities-kit.js';
@@ -330,9 +332,10 @@ describe('the class page', () => {
       shortName: 'Common',
       securityType: 'security_type.common',
     });
-    expect(answer.versions.map((v) => [v.id, v.version, v.state])).toEqual([
-      [K.commonV1, 1, 'Superseded'],
-      [K.commonV2, 2, 'Current'],
+    // Each version carries its own row version (docs/17 section 3): superseding version 1 moved it.
+    expect(answer.versions.map((v) => [v.id, v.version, v.state, v.rowVersion])).toEqual([
+      [K.commonV1, 1, 'Superseded', 2],
+      [K.commonV2, 2, 'Current', 1],
     ]);
     const [first, second] = answer.versions;
     expect(first!.revisionReason).toBeNull();
@@ -376,6 +379,105 @@ describe('the class page', () => {
   });
 });
 
+describe('the records the holdings read, for the Securities tab (S13)', () => {
+  /** The staged row and the row version a record holds, read as the owner. */
+  const recorded = async (table: string, recordId: string) => {
+    const [row] = await h.runtime.db.query<{ intake_row_id: string; row_version: number }>(
+      `select intake_row_id, row_version from mon.${table} where id = $1`,
+      [recordId],
+    );
+    return row!;
+  };
+  const noted = (intakeRowId: string) => ({
+    documentId: null,
+    page: null,
+    locator: null,
+    note: SOURCE_NOTE,
+    intakeRowId,
+    extractionRunId: null,
+    promptVersion: null,
+    modelId: null,
+  });
+
+  it('every Current movement on or before the date, oldest first, with its keys, row version and source', async () => {
+    const answer = conforms(
+      positionSecurities,
+      (await get('deal.one', `${open}/securities?asOf=${GROWTH_DATE}`).expect(200)).body,
+    );
+    // The movements rule 15.10's purchases name by record key; the later purchase comes after the date.
+    expect(answer.movements.map((m) => withFixtureNames(m.recordKey))).toEqual([
+      'buy-c',
+      'buy-common',
+    ]);
+    expect(answer.movements.map((m) => m.recordKey).sort()).toEqual(
+      answer.classes.flatMap((c) => c.cost.purchases.map((p) => p.key)).sort(),
+    );
+    const [buyC, buyCommon] = answer.movements;
+    expect(buyC).toMatchObject({
+      id: K.keys['buy-c'],
+      version: 1,
+      rowVersion: 1,
+      classId: K.classIds['series-c'],
+      movementDate: '2026-02-15',
+      movementKind: 'movement_kind.purchase',
+      heldVia: 'held_via.direct',
+      cashFlowId: null,
+      capitalEventKey: null,
+    });
+    expect([plain(buyC!.shares), plain(buyC!.cost)]).toEqual(['80000', '2000000']);
+    expect([buyCommon!.classId, plain(buyCommon!.shares), plain(buyCommon!.cost)]).toEqual([
+      K.classIds.common,
+      '20000',
+      '80000',
+    ]);
+    for (const movement of answer.movements) {
+      const row = await recorded('holding_movement', movement.id);
+      expect(movement.source).toEqual(noted(row.intake_row_id));
+      expect(movement.rowVersion).toBe(row.row_version);
+    }
+    // From its date the later purchase of common is read too, last.
+    const later = conforms(
+      positionSecurities,
+      (await get('deal.one', `${open}/securities?asOf=${LATER_PURCHASE.movementDate}`).expect(200))
+        .body,
+    );
+    expect(later.movements.map((m) => m.recordKey)).toEqual([
+      K.keys['buy-c'],
+      K.keys['buy-common'],
+      K.laterPurchaseKey,
+    ]);
+  });
+
+  it('our share of the vehicle names the record it was read from, with its source, from its date on', async () => {
+    const before = conforms(
+      positionSecurities,
+      (await get('ops.one', `${open}/securities?asOf=2026-06-29`).expect(200)).body,
+    );
+    expect(before.vehicle).toEqual({ share: null, asOfDate: null, reason: null, record: null });
+    const answer = conforms(
+      positionSecurities,
+      (await get('ops.one', `${open}/securities?asOf=${GROWTH_DATE}`).expect(200)).body,
+    );
+    const row = await recorded('vehicle_interest', K.vehicleShareId);
+    expect(answer.vehicle).toEqual({
+      share: VEHICLE_SHARE.shareOfVehicle,
+      asOfDate: VEHICLE_SHARE.asOfDate,
+      reason: null,
+      record: {
+        id: K.vehicleShareId,
+        recordKey: K.vehicleShareId,
+        version: 1,
+        rowVersion: row.row_version,
+        source: noted(row.intake_row_id),
+      },
+    });
+    // Every movement is held directly, so the share moves no figure.
+    for (const cls of answer.classes) {
+      expect([cls.holding.viaVehicle, cls.holding.lookThrough]).toEqual(['0', '0']);
+    }
+  });
+});
+
 describe('the capital structure of a position (slice S9b)', () => {
   type Row = Record<string, unknown>;
   const example14 = EXAMPLE_14 as { atReported: { classes: Row[] } } & Row;
@@ -401,6 +503,7 @@ describe('the capital structure of a position (slice S9b)', () => {
     expect(answer.table).toMatchObject({
       id: K.tableId,
       version: 1,
+      rowVersion: 1,
       asOfDate: GROWTH_TABLE.asOfDate,
       isComplete: true,
     });

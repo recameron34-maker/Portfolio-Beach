@@ -252,6 +252,43 @@ const purchasePrice = z.object({
   restatedPrice: maybe,
 });
 
+/**
+ * Where a record was read (SEC-9.4): the document and page, or the note, and the staged row and
+ * the reading of a term document that brought it.
+ */
+const recordSource = z.object({
+  documentId: uuid.nullable(),
+  page: z.number().int().nullable(),
+  locator: z.string().nullable(),
+  note: z.string().nullable(),
+  intakeRowId: uuid,
+  extractionRunId: uuid.nullable(),
+  promptVersion: z.string().nullable(),
+  modelId: z.string().nullable(),
+});
+
+/**
+ * A Current movement of our holding (rule 15.5) as recorded: what moved, when and how it is held,
+ * its cash flow and company event, and where it was read. `recordKey` is the key a purchase of
+ * `cost.purchases` names; `rowVersion` is the tag a change sends back as If-Match (docs/17 section 3).
+ */
+export const holdingMovementRead = z.object({
+  id: uuid,
+  recordKey: uuid,
+  version: z.number().int(),
+  rowVersion: z.number().int(),
+  classId: uuid,
+  movementDate: isoDate,
+  movementKind: z.string(),
+  heldVia: z.string(),
+  shares: decimalString,
+  cost: decimalString,
+  cashFlowId: uuid.nullable(),
+  capitalEventKey: uuid.nullable(),
+  source: recordSource,
+});
+export type HoldingMovementRead = z.infer<typeof holdingMovementRead>;
+
 /** One class recorded through the position, with our holding of it and its figures on the date. */
 export const securityHolding = z.object({
   classId: uuid,
@@ -325,12 +362,26 @@ export type SecurityHolding = z.infer<typeof securityHolding>;
 export const positionSecurities = z.object({
   investmentId: uuid,
   asOf: isoDate,
-  /** Our share of the vehicle we hold through, the latest on or before the date (rule 15.5). */
+  /**
+   * Our share of the vehicle we hold through, the latest on or before the date (rule 15.5), and
+   * the record it was read from, with its source; null when no share is on record by then.
+   */
   vehicle: z.object({
     share: maybe,
     asOfDate: isoDate.nullable(),
     reason: z.enum(['no_vehicle_share']).nullable(),
+    record: z
+      .object({
+        id: uuid,
+        recordKey: uuid,
+        version: z.number().int(),
+        rowVersion: z.number().int(),
+        source: recordSource,
+      })
+      .nullable(),
   }),
+  /** Every Current movement on or before the date, oldest first: the ones the figures read. */
+  movements: z.array(holdingMovementRead),
   /** Rule 15.6 for the stack the position records: both measures, each with its own reason. */
   ownership: z.object({
     tableDate: isoDate.nullable(),
@@ -398,6 +449,7 @@ export const capitalStructure = z.object({
     .object({
       id: uuid,
       version: z.number().int(),
+      rowVersion: z.number().int(),
       asOfDate: isoDate,
       isComplete: z.boolean(),
       reservedUnissuedOptions: maybe,
@@ -469,22 +521,15 @@ export const securityRight = z.object({
 export const securityClassVersionRead = z.object({
   id: uuid,
   version: z.number().int(),
+  /** The record's row version, the tag a change sends back as If-Match (docs/17 section 3). */
+  rowVersion: z.number().int(),
   state: z.enum(['Current', 'Superseded', 'Withdrawn']),
   revisionReason: z.string().nullable(),
   withdrawnReason: z.string().nullable(),
   terms: securityTerms,
   rights: z.array(securityRight),
   /** Where the terms were read: the document and page, and the intake row and reading that brought them. */
-  source: z.object({
-    documentId: uuid.nullable(),
-    page: z.number().int().nullable(),
-    locator: z.string().nullable(),
-    note: z.string().nullable(),
-    intakeRowId: uuid,
-    extractionRunId: uuid.nullable(),
-    promptVersion: z.string().nullable(),
-    modelId: z.string().nullable(),
-  }),
+  source: recordSource,
   enteredBy: person,
   changedBy: z.array(person),
   approvedBy: person,

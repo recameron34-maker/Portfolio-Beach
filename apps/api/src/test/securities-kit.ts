@@ -106,6 +106,11 @@ export const LATER_PURCHASE = { movementDate: '2026-11-16', shares: '20000', cos
  * gives no pool after it: from that date the pool is not known, while every count stands.
  */
 export const LATE_FORFEITURE = { eventDate: '2027-01-29', shares: '-25000' };
+/**
+ * Our share of a vehicle, recorded while every movement of the position is held directly: no figure
+ * reads it, and the holdings read carries it with its source from its date on.
+ */
+export const VEHICLE_SHARE = { asOfDate: '2026-06-30', shareOfVehicle: '0.25' };
 
 const id = (n: number): string => `5ec09000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 
@@ -142,6 +147,9 @@ export const SECURITIES_KIT = {
   /** The growth record's capitalization table, and the late forfeiture's record key. */
   tableId: id(0x500),
   forfeitureKey: id(0x602),
+  /** The later purchase of common, and the vehicle share's record. */
+  laterPurchaseKey: id(0x601),
+  vehicleShareId: id(0x700),
   /** The record key of each fixture event and movement, by its fixture key. */
   keys: Object.fromEntries(
     [...GROWTH.events.map((e) => e.key), ...GROWTH.movements.map((m) => m.key)].map((key, n) => [
@@ -151,7 +159,8 @@ export const SECURITIES_KIT = {
   ) as Record<string, string>,
 } as const;
 
-const SOURCE_NOTE = 'Synthetic terms written for a read test; no document.';
+/** Where every kit record says it was read: no document. */
+export const SOURCE_NOTE = 'Synthetic terms written for a read test; no document.';
 const snake = (key: string): string => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 const literal = (value: string | number | boolean | null): string =>
   value === null
@@ -297,7 +306,8 @@ export async function writeGrowthStack(h: Harness): Promise<void> {
   // A later purchase of common, from a founder after the mark of example 14: the holding grows and
   // the mark does not, for the mark covers what was held at its period end.
   const laterRow = stagedRow(openFile, P, k.positionNumber, 'holding_movement');
-  const later = id(0x601);
+  const later = k.laterPurchaseKey;
+  const vehicleRow = stagedRow(openFile, P, k.positionNumber, 'vehicle_interest');
   movementInserts.push(
     `insert into mon.holding_movement (id, record_key, version, investment_id, portfolio_company_id, security_class_id, movement_date, movement_kind, held_via, shares, cost, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
       values ('${later}', '${later}', 1, '${P}', '${company}', '${k.classIds.common!}', '${LATER_PURCHASE.movementDate}', 'movement_kind.purchase', 'held_via.direct', ${LATER_PURCHASE.shares}, ${LATER_PURCHASE.cost}, '${SOURCE_NOTE}', '${laterRow}', '${enteredBy}', '{}', '${approvedBy}', now());`,
@@ -344,6 +354,8 @@ export async function writeGrowthStack(h: Harness): Promise<void> {
     ${movementInserts.join('\n    ')}
     insert into mon.holding_movement (id, record_key, version, investment_id, portfolio_company_id, security_class_id, movement_date, movement_kind, held_via, shares, cost, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
       values ('${walledMovement}', '${walledMovement}', 1, '${k.walledId}', '${company}', '${k.walledClassId}', '2026-02-15', 'movement_kind.purchase', 'held_via.direct', 10000, 250000.00, '${SOURCE_NOTE}', '${walledMovementRow}', '${wallMember}', '{}', '${wallApprover}', now());
+    insert into mon.vehicle_interest (id, record_key, version, investment_id, portfolio_company_id, as_of_date, share_of_vehicle, source_note, intake_row_id, entered_by, changed_by, approved_by, approved_at)
+      values ('${k.vehicleShareId}', '${k.vehicleShareId}', 1, '${P}', '${company}', '${VEHICLE_SHARE.asOfDate}', ${VEHICLE_SHARE.shareOfVehicle}, '${SOURCE_NOTE}', '${vehicleRow}', '${enteredBy}', '{}', '${approvedBy}', now());
     commit;
   `);
 
