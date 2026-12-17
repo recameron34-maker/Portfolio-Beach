@@ -1511,7 +1511,9 @@ describe('reporting packages in the preview: what the page session keeps', () =>
     const d = await run(f, 'ir.one', draft.id, { command: 'submit' });
     const real = globalThis.crypto;
     // A page opened over plain http has no SubtleCrypto.
-    vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => real.getRandomValues(a) });
+    vi.stubGlobal('crypto', {
+      getRandomValues: (a: Uint8Array<ArrayBuffer>) => real.getRandomValues(a),
+    });
     try {
       const refused = await command(f, 'head.one', draft.id, { command: 'approve' });
       expect(refused.status).toBe(503);
@@ -3101,7 +3103,9 @@ describe('reporting packages in the preview: the package the demo opens on', () 
     ).toEqual([]);
     const real = globalThis.crypto;
     // A page opened over plain http has no SubtleCrypto, so nothing could be approved.
-    vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => real.getRandomValues(a) });
+    vi.stubGlobal('crypto', {
+      getRandomValues: (a: Uint8Array<ArrayBuffer>) => real.getRandomValues(a),
+    });
     try {
       const plain = session(generated, book, true);
       expect(
