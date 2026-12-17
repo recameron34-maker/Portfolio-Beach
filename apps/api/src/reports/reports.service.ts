@@ -381,6 +381,13 @@ export class ReportsService {
         // The canonical JSON of @pb/contracts: the text the static preview hashes too.
         const contentHash = createHash('sha256').update(canonicalJson(content)).digest('hex');
         const held = positionsHeld(content);
+        // The issues of one date take their places one after the other, under a lock of the date
+        // held to the end of the transaction (as a wire's next version is numbered): a second
+        // issue asked at the same moment waits for the first and comes next, so no issuer is
+        // refused because of an issue made a moment before, which they may not be able to read.
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`rpt.weekly_issue:${asOf}`}, 0))`,
+        );
         const version = await asSystemActor(tx, async (stx) => {
           const latest = await stx
             .select({ n: sql<number>`coalesce(max(${issue.version}), 0)::int` })
@@ -434,8 +441,8 @@ export class ReportsService {
         };
       });
     } catch (error) {
-      // Two issues of one date at the same moment took the same place in the date's order: the
-      // second asks again.
+      // A guard: the lock of the date gives two issues of it their places one after the other,
+      // so two that took the same place would be a fault; the second asks again.
       if (pgErrorCode(error) === '23505')
         throw new ProblemError(
           409,
