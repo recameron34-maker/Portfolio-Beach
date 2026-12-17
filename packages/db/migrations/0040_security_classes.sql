@@ -24,16 +24,23 @@
 --
 -- Also here: the sixteen taxonomy domains the records use, each code with its plain words in a
 -- new column core.taxonomy_term.plain_words (null for the domains that existed before; the
--- accounting import and export read no column of that table), and the read policy of
+-- accounting import and export read no column of that table), and the read and update policies of
 -- stg.intake_file narrowed for the three securities sources: such a file holds one position's
--- rows and is read only by someone who reads a row of it.
+-- rows and is read and changed only by someone who reads a row of it. So that no row opens a file
+-- to someone outside its wall, a staged row goes only into a file its writer reads (or from the
+-- system actor), and a row of a securities file names its position, the one of every row of its
+-- file (a trigger). Every other source stages as before.
 --
 -- Rollback note: drop mon.security_right, mon.security_class_version and mon.security_class with
 -- their history tables, the functions mon.guard_security_right, mon.guard_security_class_version,
 -- mon.check_class_version_superseded, mon.guard_security_class, mon.check_security_source and
--- mon.check_security_position, and the type mon.security_record_state; recreate read_review on
--- stg.intake_file as migration 0006 defines it (the five roles only); delete the taxonomy terms of
--- the sixteen domains below and drop the column core.taxonomy_term.plain_words.
+-- mon.check_security_position, and the type mon.security_record_state; drop the trigger
+-- one_position_per_securities_file on stg.intake_row and the function stg.check_securities_row;
+-- recreate read_review and write_update on stg.intake_file as migration 0006 defines them and
+-- review_update on it as migration 0007 does (the roles only), write_insert on stg.intake_row as
+-- migration 0006 defines it and write_update and review_update on it as migration 0009 does;
+-- delete the taxonomy terms of the sixteen domains below and drop the column
+-- core.taxonomy_term.plain_words.
 
 ----------------------------------------------------------------------------------------------
 -- Reference data: the plain words of a code, and the sixteen domains (decision 0035, D2).
@@ -317,6 +324,12 @@ create table mon.security_class_version (
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
   unique (class_id, version),
+  -- Every figure is a number: NaN orders above every number, so a range check alone passes it.
+  constraint figures_are_numbers check ('NaN'::numeric <> all (array[
+    votes_per_share, par_value, original_issue_price, preference_multiple, preference_stated_amount,
+    participation_cap_multiple, minimum_multiple, minimum_return_rate, dividend_rate, pik_issue_price,
+    conversion_price, conversion_ratio_stated, exercise_price, participation_threshold,
+    sale_repayment_multiple, sale_conversion_price, valuation_cap, discount_rate])),
   constraint revision_reason_from_version_2 check (version = 1 or revision_reason is not null),
   constraint withdrawn_reason_when_withdrawn check ((state = 'Withdrawn') = (withdrawn_reason is not null)),
   -- The pairs: present exactly together, or never together.
@@ -558,3 +571,81 @@ create policy read_review on stg.intake_file for select to pb_app
   using (pb.has_any_role(array['operations', 'deal_team', 'approver', 'auditor', 'service'])
     and (source not in ('securities_form', 'securities_template', 'securities_reading')
       or exists (select 1 from stg.intake_row r where r.intake_file_id = intake_file.id)));
+-- An update with no WHERE clause meets the update policies alone, so they carry the same clause:
+-- a file its writer does not read is not changed either. The roles stay as migrations 0006 and
+-- 0007 set them.
+drop policy write_update on stg.intake_file;
+create policy write_update on stg.intake_file for update to pb_app
+  using (pb.has_any_role(array['operations', 'service'])
+    and (source not in ('securities_form', 'securities_template', 'securities_reading')
+      or exists (select 1 from stg.intake_row r where r.intake_file_id = intake_file.id)))
+  with check (pb.has_any_role(array['operations', 'service'])
+    and (source not in ('securities_form', 'securities_template', 'securities_reading')
+      or exists (select 1 from stg.intake_row r where r.intake_file_id = intake_file.id)));
+drop policy review_update on stg.intake_file;
+create policy review_update on stg.intake_file for update to pb_app
+  using (pb.has_role('deal_team')
+    and (source not in ('securities_form', 'securities_template', 'securities_reading')
+      or exists (select 1 from stg.intake_row r where r.intake_file_id = intake_file.id)))
+  with check (pb.has_role('deal_team')
+    and (source not in ('securities_form', 'securities_template', 'securities_reading')
+      or exists (select 1 from stg.intake_row r where r.intake_file_id = intake_file.id)));
+
+-- A row would open its file to whoever reads the row, so a row goes, by insert or by update, only
+-- into a file its writer reads; the system actor, which stages every securities intake, writes
+-- the first row of a file that no one reads yet. Every source reads its file at once but a
+-- securities one, so nothing else changes. The roles and the wall clauses of migrations 0006
+-- and 0009 stay.
+drop policy write_insert on stg.intake_row;
+create policy write_insert on stg.intake_row for insert to pb_app
+  with check (pb.has_any_role(array['operations', 'service'])
+    and (pb.has_role('service')
+      or exists (select 1 from stg.intake_file f where f.id = intake_row.intake_file_id)));
+drop policy write_update on stg.intake_row;
+create policy write_update on stg.intake_row for update to pb_app
+  using (pb.has_any_role(array['operations', 'service']) and pb.intake_row_visible(payload))
+  with check (pb.has_any_role(array['operations', 'service']) and pb.intake_row_visible(payload)
+    and (pb.has_role('service')
+      or exists (select 1 from stg.intake_file f where f.id = intake_row.intake_file_id)));
+drop policy review_update on stg.intake_row;
+create policy review_update on stg.intake_row for update to pb_app
+  using (pb.has_role('deal_team') and pb.intake_row_visible(payload))
+  with check (pb.has_role('deal_team') and pb.intake_row_visible(payload)
+    and exists (select 1 from stg.intake_file f where f.id = intake_row.intake_file_id));
+
+-- And whoever writes it, a row of a securities file names the position it was filed for, the
+-- position of every other row of its file: an unlinked row would be every reviewer's, and a row of
+-- another position that position's readers', and either would open the file to them. Checked once
+-- the statement's rows are written, so the first row of a new file is checked too, and under the
+-- writer's own row-level security: a writer other than the system actor reads the file (the
+-- policies above), so reads its rows, all of one position; the system actor reads every row.
+create or replace function stg.check_securities_row() returns trigger
+language plpgsql as $$
+declare
+  file_source text;
+  position_id uuid;
+begin
+  select f.source into file_source from stg.intake_file f where f.id = new.intake_file_id;
+  if not found then
+    raise exception 'a staged row is written only into a file its writer reads' using errcode = '42501';
+  end if;
+  if file_source not in ('securities_form', 'securities_template', 'securities_reading') then
+    return null;
+  end if;
+  position_id := (new.payload->'link'->>'investmentId')::uuid;
+  if position_id is null then
+    raise exception 'a row of a securities intake names the position it was filed for'
+      using errcode = 'check_violation';
+  end if;
+  if exists (
+    select 1 from stg.intake_row r
+    where r.intake_file_id = new.intake_file_id and r.id <> new.id
+      and (r.payload->'link'->>'investmentId')::uuid is distinct from position_id
+  ) then
+    raise exception 'a securities intake file holds the rows of one position'
+      using errcode = 'check_violation';
+  end if;
+  return null;
+end $$;
+create trigger one_position_per_securities_file after insert or update of intake_file_id, payload
+  on stg.intake_row for each row execute function stg.check_securities_row();

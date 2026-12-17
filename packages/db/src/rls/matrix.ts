@@ -10,6 +10,7 @@ import {
   fixtureIssueContent,
   ids,
   PACKAGE_NOTE_SCOPE,
+  securitiesPayload,
 } from './fixture.js';
 
 /**
@@ -479,6 +480,14 @@ export const WRITE_MATRIX: WriteCase[] = [
     // The wall on the investment is the wall on its staged row (migration 0009): only a member or
     // the system actor can act on it; everyone else is shown no such row.
     allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'put a staged row into the securities file of the walled position',
+    sql: `insert into stg.intake_row (intake_file_id, row_no, natural_key, target_entity, payload, status) values ('${ids.securitiesFileWalled}', 90, 'INV-0004|matrix', 'security_class_version', '${securitiesPayload(ids.investmentSharedWalled, 'INV-0004')}', 'new')`,
+    // A row would open its file to whoever reads the row, so a file takes a row only from someone
+    // who reads it, or from the system actor that stages it (migration 0040). Operations outside
+    // the wall reads nothing of the walled file; the wall member is deal team, which imports nothing.
+    allowed: ['service'],
   },
   {
     name: 'insert a company alias',

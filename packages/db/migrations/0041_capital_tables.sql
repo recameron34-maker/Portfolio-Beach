@@ -26,10 +26,11 @@
 -- relations and a platform admin read none, and no history of one; the history is no wider than the
 -- table. The system actor alone inserts and supersedes; an approver withdraws. An exception about a
 -- capitalization table (ops.data_exception, entity mon.capital_table) is read only by someone who
--- reads that table.
+-- reads that table, and an exception is worked only by someone who reads it.
 --
 -- Rollback note: recreate read_all on ops.data_exception as migration 0014 defines it (the five
--- clauses without mon.capital_table); drop the trigger keep_class_in_use on
+-- clauses without mon.capital_table) and write_update on it as migration 0010 defines it (the role
+-- check only); drop the trigger keep_class_in_use on
 -- mon.security_class_version; drop mon.capital_event, mon.capital_table_line and mon.capital_table
 -- with their history tables; drop the functions mon.keep_class_in_use, mon.security_class_named_by,
 -- mon.guard_capital_event, mon.guard_capital_table_line, mon.keep_tied_table, mon.guard_capital_table,
@@ -183,6 +184,8 @@ create table mon.capital_table (
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
   unique (record_key, version),
+  -- Every figure is a number: NaN orders above every number, so a range check alone passes it.
+  constraint figures_are_numbers check ('NaN'::numeric <> all (array[reserved_unissued_options])),
   constraint first_version_is_its_record_key check ((version = 1) = (record_key = id)),
   constraint revision_reason_from_version_2 check (version = 1 or revision_reason is not null),
   constraint withdrawn_reason_when_withdrawn check ((state = 'Withdrawn') = (withdrawn_reason is not null)),
@@ -256,6 +259,10 @@ create table mon.capital_table_line (
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
   unique (capital_table_id, security_class_id),
+  -- Every count is a number: NaN orders above every number and equals itself, so it would pass both
+  -- checks below.
+  constraint figures_are_numbers check ('NaN'::numeric <> all (array[
+    outstanding, held_by_sponsor, held_by_management, held_by_co_investors, held_by_others])),
   -- When all four groups are given they are the whole count, and the groups given never exceed it.
   constraint holder_groups_sum_to_outstanding check (
     held_by_sponsor is null or held_by_management is null or held_by_co_investors is null or held_by_others is null
@@ -354,6 +361,10 @@ create table mon.capital_event (
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
   unique (record_key, version),
+  -- Every figure is a number: NaN orders above every number, so a range check alone passes it.
+  constraint figures_are_numbers check ('NaN'::numeric <> all (array[
+    shares, counter_shares, price_per_share, split_from, split_to, new_conversion_price,
+    dividend_per_share, pool_after])),
   constraint first_version_is_its_record_key check ((version = 1) = (record_key = id)),
   constraint revision_reason_from_version_2 check (version = 1 or revision_reason is not null),
   constraint withdrawn_reason_when_withdrawn check ((state = 'Withdrawn') = (withdrawn_reason is not null)),
@@ -510,12 +521,29 @@ create policy history_read on mon.capital_event_history for select to pb_app
 -- document, an extraction run or a change request by that record's own policy. The roll-forward of
 -- docs/08 rule 15.5 opens an exception about a capitalization table when a new table does not tie;
 -- the same rule now covers it, so an exception about a walled position's table stays inside the
--- wall and is read by no one who reads no table (SEC-5.3, SEC-5.4). The update policy and the column
--- grant are unchanged: an exception the reader cannot see cannot be worked.
+-- wall and is read by no one who reads no table (SEC-5.3, SEC-5.4). An update with no WHERE clause
+-- meets the update policy alone, so it carries the same clauses: operations works only the
+-- exceptions it reads. The column grant of migration 0010 is unchanged.
 ----------------------------------------------------------------------------------------------
 drop policy read_all on ops.data_exception;
 create policy read_all on ops.data_exception for select to pb_app
   using (pb.is_authenticated()
+    and (entity <> 'stg.intake_row' or exists (select 1 from stg.intake_row r where r.id = entity_id))
+    and (entity <> 'stg.valuation' or exists (select 1 from stg.valuation v where v.id = entity_id))
+    and (entity <> 'doc.extraction_run' or exists (select 1 from doc.extraction_run x where x.id = entity_id))
+    and (entity <> 'doc.document' or exists (select 1 from doc.document d where d.id = entity_id))
+    and (entity <> 'mon.deal_change_request' or exists (select 1 from mon.deal_change_request c where c.id = entity_id))
+    and (entity <> 'mon.capital_table' or exists (select 1 from mon.capital_table t where t.id = entity_id)));
+drop policy write_update on ops.data_exception;
+create policy write_update on ops.data_exception for update to pb_app
+  using (pb.has_role('operations')
+    and (entity <> 'stg.intake_row' or exists (select 1 from stg.intake_row r where r.id = entity_id))
+    and (entity <> 'stg.valuation' or exists (select 1 from stg.valuation v where v.id = entity_id))
+    and (entity <> 'doc.extraction_run' or exists (select 1 from doc.extraction_run x where x.id = entity_id))
+    and (entity <> 'doc.document' or exists (select 1 from doc.document d where d.id = entity_id))
+    and (entity <> 'mon.deal_change_request' or exists (select 1 from mon.deal_change_request c where c.id = entity_id))
+    and (entity <> 'mon.capital_table' or exists (select 1 from mon.capital_table t where t.id = entity_id)))
+  with check (pb.has_role('operations')
     and (entity <> 'stg.intake_row' or exists (select 1 from stg.intake_row r where r.id = entity_id))
     and (entity <> 'stg.valuation' or exists (select 1 from stg.valuation v where v.id = entity_id))
     and (entity <> 'doc.extraction_run' or exists (select 1 from doc.extraction_run x where x.id = entity_id))

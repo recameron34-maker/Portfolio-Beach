@@ -88,6 +88,8 @@ create table mon.holding_movement (
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
   unique (record_key, version),
+  -- Every figure is a number: NaN orders above every number, so the sign checks alone pass it.
+  constraint figures_are_numbers check ('NaN'::numeric <> all (array[shares, cost])),
   constraint first_version_is_its_record_key check ((version = 1) = (record_key = id)),
   constraint revision_reason_from_version_2 check (version = 1 or revision_reason is not null),
   constraint withdrawn_reason_when_withdrawn check ((state = 'Withdrawn') = (withdrawn_reason is not null)),
@@ -208,6 +210,8 @@ create table mon.vehicle_interest (
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
   unique (record_key, version),
+  -- The share is a number (its range check refuses NaN too; this check holds every table to it).
+  constraint figures_are_numbers check ('NaN'::numeric <> all (array[share_of_vehicle])),
   constraint first_version_is_its_record_key check ((version = 1) = (record_key = id)),
   constraint revision_reason_from_version_2 check (version = 1 or revision_reason is not null),
   constraint withdrawn_reason_when_withdrawn check ((state = 'Withdrawn') = (withdrawn_reason is not null)),

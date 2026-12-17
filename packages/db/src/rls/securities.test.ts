@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { createTestDb } from '../testing.js';
 import type { DbHandle } from '../client.js';
-import { withUserContext } from '../context.js';
+import { asSystemActor, withUserContext } from '../context.js';
 import type { Tx, UserContext } from '../context.js';
 import { expectDbRejection } from '../test-utils.js';
 import { actors, FIXTURE_SECURITIES, ids, loadFixture, securitiesPayload } from './fixture.js';
@@ -397,13 +397,20 @@ describe('securities held in a company', () => {
       );
     });
 
+    const NEW_FILE = 'f5000000-0000-4000-8000-0000000000a2';
+    const insertFile = (id: string, source: string): string =>
+      `insert into stg.intake_file (id, source, file_name, content_hash) values ('${id}', '${source}', 'Fixture file ${id}', 'hash-${id}')`;
+    /** A staged row in a file, with its payload as JSON text. */
+    const rowIn = (file: string, payload: string, rowNo = 90): string =>
+      `insert into stg.intake_row (intake_file_id, row_no, natural_key, target_entity, payload, status) values ('${file}', ${rowNo}, 'test|${file}|${rowNo}', 'security_class_version', '${payload}', 'new')`;
+    const OPEN_ROW = securitiesPayload(ids.investment1, 'INV-0001');
+    const WALLED_ROW = securitiesPayload(ids.investmentSharedWalled, 'INV-0004');
+    const moveSpareTo = (file: string): string =>
+      `update stg.intake_row set intake_file_id = '${file}', row_no = 90 where id = '${ids.securitiesRowSpare}'`;
+
     it('an accounting file with no row is read at once, a securities file once a row of it is', async () => {
       const accounting = 'f5000000-0000-4000-8000-0000000000a1';
-      const securities = 'f5000000-0000-4000-8000-0000000000a2';
-      const insertFile = (id: string, source: string): string =>
-        `insert into stg.intake_file (id, source, file_name, content_hash) values ('${id}', '${source}', 'Fixture file ${id}', 'hash-${id}')`;
-      const insertRow = (rowNo: number, investmentId: string, number: string): string =>
-        `insert into stg.intake_row (intake_file_id, row_no, natural_key, target_entity, payload, status) values ('${securities}', ${rowNo}, 'test|${number}', 'security_class_version', '${securitiesPayload(investmentId, number)}', 'new')`;
+      const walledFile = 'f5000000-0000-4000-8000-0000000000a3';
       const operations = contextOf('operations');
       await expect(
         withUserContext(handle.db, operations, async (tx) => {
@@ -413,15 +420,21 @@ describe('securities held in a company', () => {
                 sql.raw(`select id from stg.intake_file where id = '${id}'`),
               )
             ).rows.map((r) => r.id);
+          const asService = (statement: string): Promise<void> =>
+            asSystemActor(tx, async (stx) => {
+              await stx.execute(sql.raw(statement));
+            });
           await tx.execute(sql.raw(insertFile(accounting, 'accounting')));
           expect(await seen(accounting)).toEqual([accounting]);
-          await tx.execute(sql.raw(insertFile(securities, 'securities_form')));
-          expect(await seen(securities)).toEqual([]);
+          // The system actor stages a securities intake (decision 0035): the file, then its rows.
+          await asService(insertFile(NEW_FILE, 'securities_form'));
+          await asService(insertFile(walledFile, 'securities_form'));
+          expect(await seen(NEW_FILE)).toEqual([]);
           // A row of the walled position is no row this reader reads.
-          await tx.execute(sql.raw(insertRow(1, ids.investmentSharedWalled, 'INV-0004')));
-          expect(await seen(securities)).toEqual([]);
-          await tx.execute(sql.raw(insertRow(2, ids.investment1, 'INV-0001')));
-          expect(await seen(securities)).toEqual([securities]);
+          await asService(rowIn(walledFile, WALLED_ROW, 1));
+          expect(await seen(walledFile)).toEqual([]);
+          await asService(rowIn(NEW_FILE, OPEN_ROW, 1));
+          expect(await seen(NEW_FILE)).toEqual([NEW_FILE]);
           throw new Rollback();
         }),
       ).rejects.toBeInstanceOf(Rollback);
@@ -429,8 +442,113 @@ describe('securities held in a company', () => {
       await refused(
         operations,
         /row-level security/,
-        `${insertFile(securities, 'securities_template')} returning id`,
+        `${insertFile(NEW_FILE, 'securities_template')} returning id`,
       );
+    });
+
+    it('takes no row from anyone who does not read it, so no row opens it to them (SEC-5.3)', async () => {
+      const operations = contextOf('operations');
+      // Unlinked, of the open position or of the walled one: the walled file takes none of theirs.
+      for (const payload of ['{}', OPEN_ROW, WALLED_ROW])
+        await refused(operations, /row-level security/, rowIn(ids.securitiesFileWalled, payload));
+      // Nor does a row of theirs move into it, from either role that updates staged rows.
+      await refused(operations, /row-level security/, moveSpareTo(ids.securitiesFileWalled));
+      await refused(
+        contextOf('deal_team'),
+        /row-level security/,
+        moveSpareTo(ids.securitiesFileWalled),
+      );
+      // The walled file still reads as nothing to them; inside the wall, operations writes to it.
+      expect(
+        await idsAs(
+          operations,
+          `select id from stg.intake_file where id = '${ids.securitiesFileWalled}'`,
+        ),
+      ).toEqual([]);
+      await allowed(operations, rowIn(ids.securitiesFileOpen, OPEN_ROW));
+      await allowed(
+        contextOf('wall_member(deal_team)', ['operations']),
+        rowIn(ids.securitiesFileWalled, WALLED_ROW),
+      );
+      // An accounting file is every reviewer's, and its rows need no link.
+      await allowed(operations, rowIn(ids.intakeFile, '{}'));
+    });
+
+    it("holds one position's rows, each naming it, whoever writes them", async () => {
+      const service = contextOf('service');
+      const insider = contextOf('wall_member(deal_team)', ['operations']);
+      // A row that names no position is every reviewer's, and would open its file to them.
+      for (const [ctx, file] of [
+        [service, ids.securitiesFileOpen],
+        [insider, ids.securitiesFileWalled],
+      ] as const)
+        await refused(ctx, /names the position it was filed for/, rowIn(file, '{}'));
+      await refused(
+        service,
+        /names the position it was filed for/,
+        `update stg.intake_row set payload = '{}' where id = '${ids.securitiesRowSpare}'`,
+      );
+      // A row of another position would open the file to that position's readers.
+      await refused(
+        service,
+        /holds the rows of one position/,
+        rowIn(ids.securitiesFileWalled, OPEN_ROW),
+      );
+      await refused(
+        insider,
+        /holds the rows of one position/,
+        rowIn(ids.securitiesFileOpen, WALLED_ROW),
+      );
+      await refused(
+        service,
+        /holds the rows of one position/,
+        `update stg.intake_row set payload = '${WALLED_ROW}' where id = '${ids.securitiesRowSpare}'`,
+      );
+      await refused(
+        service,
+        /holds the rows of one position/,
+        moveSpareTo(ids.securitiesFileWalled),
+      );
+      // Two positions in one new file, in one statement.
+      await refused(
+        service,
+        /holds the rows of one position/,
+        insertFile(NEW_FILE, 'securities_reading'),
+        `${rowIn(NEW_FILE, OPEN_ROW, 1)}, ('${NEW_FILE}', 2, 'test|two', 'security_class_version', '${WALLED_ROW}', 'new')`,
+      );
+      await allowed(
+        service,
+        insertFile(NEW_FILE, 'securities_reading'),
+        `${rowIn(NEW_FILE, OPEN_ROW, 1)}, ('${NEW_FILE}', 2, 'test|two', 'security_class_version', '${OPEN_ROW}', 'new')`,
+      );
+    });
+
+    it('a blind update reaches no securities file its writer does not read (SEC-5.3)', async () => {
+      const findings = (tx: Tx) =>
+        asSystemActor(tx, async (stx) =>
+          Object.fromEntries(
+            (
+              await stx.execute<{ id: string; findings: unknown }>(
+                sql.raw(
+                  `select id, findings from stg.intake_file where id in ('${ids.securitiesFileOpen}', '${ids.securitiesFileWalled}')`,
+                ),
+              )
+            ).rows.map((r) => [r.id, r.findings]),
+          ),
+        );
+      for (const name of ['operations', 'deal_team'] as const)
+        await expect(
+          withUserContext(handle.db, contextOf(name), async (tx) => {
+            const before = await findings(tx);
+            await tx.execute(
+              sql.raw(`update stg.intake_file set findings = '[{"code": "TEST-01"}]'::jsonb`),
+            );
+            const after = await findings(tx);
+            expect(after[ids.securitiesFileOpen], name).toEqual([{ code: 'TEST-01' }]);
+            expect(after[ids.securitiesFileWalled], name).toEqual(before[ids.securitiesFileWalled]);
+            throw new Rollback();
+          }),
+        ).rejects.toBeInstanceOf(Rollback);
     });
   });
 
@@ -798,6 +916,13 @@ describe('securities held in a company', () => {
       ],
       ['US dollars only', { currency: "'EUR'" }, /currency_check/],
       ['a discount below one', { discount_rate: '1' }, /discount_rate_check/],
+      // NaN orders above every number, so a range check alone passes it.
+      ['a figure is a number, never NaN', { votes_per_share: "'NaN'" }, /figures_are_numbers/],
+      [
+        'a multiple is a number, never NaN',
+        { preference_multiple: "'NaN'" },
+        /figures_are_numbers/,
+      ],
       ['a rank from one', { seniority_rank: '0' }, /seniority_rank_check/],
       ['a code of its own domain', { participation: "'compounding.none'" }, /participation_check/],
       ['a code that exists', { day_count: "'day_count.actual_366'" }, /foreign key/],
@@ -1006,6 +1131,41 @@ describe('securities held in a company', () => {
           }),
         ).rejects.toBeInstanceOf(Rollback);
       });
+
+      it('an exception the reader does not read is not worked either, even by a blind update', async () => {
+        const walled = [
+          ids.exceptionWalledCapitalTable,
+          ids.exceptionWalledRow,
+          ids.exceptionWalledDocument,
+          ids.exceptionWalledRun,
+          ids.exceptionWalledChangeRequest,
+        ];
+        const tickets = (tx: Tx) =>
+          asSystemActor(tx, async (stx) =>
+            Object.fromEntries(
+              (
+                await stx.execute<{ id: string; external_ticket: string | null }>(
+                  sql.raw(
+                    `select id, external_ticket from ops.data_exception where id in (${[...walled, ids.exceptionOpenCapitalTable].map((x) => `'${x}'`).join(', ')})`,
+                  ),
+                )
+              ).rows.map((r) => [r.id, r.external_ticket]),
+            ),
+          );
+        await expect(
+          withUserContext(handle.db, contextOf('operations'), async (tx) => {
+            const before = await tickets(tx);
+            expect(Object.keys(before).length).toBe(walled.length + 1);
+            await tx.execute(
+              sql.raw("update ops.data_exception set external_ticket = 'HD-TEST-1'"),
+            );
+            const after = await tickets(tx);
+            expect(after[ids.exceptionOpenCapitalTable]).toBe('HD-TEST-1');
+            for (const id of walled) expect(after[id], id).toBe(before[id]);
+            throw new Rollback();
+          }),
+        ).rejects.toBeInstanceOf(Rollback);
+      });
     });
 
     describe('the holder groups of a line: counts only, never names (SEC-6.4)', () => {
@@ -1039,6 +1199,19 @@ describe('securities held in a company', () => {
         );
         await refused('owner', /held_by_others_check/, lineWith({ held_by_others: '-1' }));
         await refused('owner', /outstanding_check/, lineWith({ outstanding: '-1' }));
+        // NaN orders above every number and equals itself, so it passes both sums: every count refuses it.
+        await refused('owner', /figures_are_numbers/, lineWith({ outstanding: "'NaN'" }));
+        await refused(
+          'owner',
+          /figures_are_numbers/,
+          lineWith({
+            outstanding: "'NaN'",
+            held_by_sponsor: "'NaN'",
+            held_by_management: "'NaN'",
+            held_by_co_investors: "'NaN'",
+            held_by_others: "'NaN'",
+          }),
+        );
         await allowed(
           'owner',
           lineWith({ held_by_sponsor: '900000', held_by_co_investors: '200000' }),
@@ -1452,11 +1625,16 @@ describe('securities held in a company', () => {
             await refused('owner', pattern, insert(over));
           });
 
-      it('table: an option pool from zero', async () => {
+      it('table: an option pool from zero, and a number', async () => {
         await refused(
           'owner',
           /reserved_unissued_options_check/,
           newTable({ reserved_unissued_options: '-1' }),
+        );
+        await refused(
+          'owner',
+          /figures_are_numbers/,
+          newTable({ reserved_unissued_options: "'NaN'" }),
         );
       });
 
@@ -1491,6 +1669,8 @@ describe('securities held in a company', () => {
         ['a price from zero', { price_per_share: '-1' }, /price_per_share_check/],
         ['a dividend from zero', { dividend_per_share: '-0.5' }, /dividend_per_share_check/],
         ['a pool from zero', { pool_after: '-1' }, /pool_after_check/],
+        ['shares are a number, never NaN', { shares: "'NaN'" }, /figures_are_numbers/],
+        ['a price is a number, never NaN', { price_per_share: "'NaN'" }, /figures_are_numbers/],
         ['a sequence from one', { sequence: '0' }, /sequence_check/],
         [
           'an election is a form, never itself an election',
@@ -2242,6 +2422,8 @@ describe('securities held in a company', () => {
         ],
         ['a way of holding that exists', { held_via: "'held_via.trust'" }, /foreign key/],
         ['shares that move', { shares: '0' }, /holding_movement_shares_check/],
+        ['shares are a number, never NaN', { shares: "'NaN'" }, /figures_are_numbers/],
+        ['a cost is a number, never NaN', { cost: "'NaN'" }, /figures_are_numbers/],
       ];
       for (const [rule, over, pattern] of MOVEMENT)
         it(`movement: ${rule}`, async () => {
@@ -2251,6 +2433,11 @@ describe('securities held in a company', () => {
       it('share of the vehicle: above zero and at most the whole of it', async () => {
         for (const share of ['0', '-0.1', '1.00000001'])
           await refused('owner', /share_of_vehicle_check/, newShare({ share_of_vehicle: share }));
+        await refused(
+          'owner',
+          /share_of_vehicle_check|figures_are_numbers/,
+          newShare({ share_of_vehicle: "'NaN'" }),
+        );
         await allowed('owner', newShare({ share_of_vehicle: '1' }));
         await allowed('owner', newShare({ share_of_vehicle: '0.00000001' }));
       });
@@ -2276,6 +2463,107 @@ describe('securities held in a company', () => {
           }),
         );
       });
+    });
+  });
+
+  /**
+   * What holds across the eight tables of migrations 0040 to 0042, read from the catalog so that a
+   * policy or a column added later is held to it too: the wall of the position is in every clause
+   * of every policy (an update with no WHERE clause meets only the update policy's own clause),
+   * and every figure refuses NaN, which orders above every number and so passes a range check.
+   */
+  describe('across the securities records (SEC-5.3, docs/08 section 15)', () => {
+    const TABLES = [
+      'security_class',
+      'security_class_version',
+      'security_right',
+      'capital_table',
+      'capital_table_line',
+      'capital_event',
+      'holding_movement',
+      'vehicle_interest',
+    ];
+
+    it('every clause of every policy on a record or its history carries the wall of its position', async () => {
+      const policies = await handle.query<{
+        tablename: string;
+        policyname: string;
+        qual: string | null;
+        with_check: string | null;
+      }>(
+        "select tablename, policyname, qual, with_check from pg_policies where schemaname = 'mon' and tablename = any($1) order by tablename, policyname",
+        [[...TABLES, ...TABLES.map((t) => `${t}_history`)]],
+      );
+      for (const table of TABLES)
+        for (const name of [table, `${table}_history`])
+          expect(
+            policies.some((p) => p.tablename === name),
+            name,
+          ).toBe(true);
+      for (const p of policies) {
+        const wall = p.tablename.endsWith('_history')
+          ? /pb\.investment_visible\(\(\(row_image ->> 'investment_id'::text\)\)::uuid\)/
+          : /pb\.investment_visible\(investment_id\)/;
+        expect(p.qual ?? p.with_check, `${p.tablename} ${p.policyname}`).not.toBeNull();
+        for (const clause of [p.qual, p.with_check])
+          if (clause !== null) expect(clause, `${p.tablename} ${p.policyname}`).toMatch(wall);
+      }
+    });
+
+    it('a blind withdrawal by an approver outside the wall leaves the walled records Current', async () => {
+      // The two tables whose fixture rows are all Current, so a withdrawal of every row is lawful.
+      for (const [table, walled] of [
+        ['capital_event', ids.eventIssueWalled],
+        ['vehicle_interest', ids.vehicleInterestWalled],
+      ] as const)
+        await expect(
+          withUserContext(handle.db, contextOf('approver'), async (tx) => {
+            await tx.execute(
+              sql.raw(
+                `update mon.${table} set state = 'Withdrawn', withdrawn_reason = 'Withdrawn by a test of the wall.'`,
+              ),
+            );
+            const states = await asSystemActor(
+              tx,
+              async (stx) =>
+                (
+                  await stx.execute<{ id: string; state: string }>(
+                    sql.raw(`select id, state::text as state from mon.${table} order by id`),
+                  )
+                ).rows,
+            );
+            expect(states.length, table).toBeGreaterThan(1);
+            for (const row of states)
+              expect(row.state, `${table} ${row.id}`).toBe(
+                row.id === walled ? 'Current' : 'Withdrawn',
+              );
+            throw new Rollback();
+          }),
+        ).rejects.toBeInstanceOf(Rollback);
+    });
+
+    it('every figure of a record refuses NaN, by the check of its table', async () => {
+      const columns = await handle.query<{ table_name: string; column_name: string }>(
+        "select table_name, column_name from information_schema.columns where table_schema = 'mon' and data_type = 'numeric' and table_name = any($1) order by table_name, ordinal_position",
+        [TABLES],
+      );
+      const checks = await handle.query<{ table_name: string; definition: string }>(
+        "select r.relname as table_name, pg_get_constraintdef(c.oid) as definition from pg_constraint c join pg_class r on r.oid = c.conrelid join pg_namespace n on n.oid = r.relnamespace where n.nspname = 'mon' and c.conname = 'figures_are_numbers' and r.relname = any($1)",
+        [TABLES],
+      );
+      const definition = Object.fromEntries(checks.map((c) => [c.table_name, c.definition]));
+      expect(Object.keys(definition).sort()).toEqual(
+        [...new Set(columns.map((c) => c.table_name))].sort(),
+      );
+      expect(columns.length).toBeGreaterThan(30);
+      for (const { table_name, column_name } of columns) {
+        expect(definition[table_name], `${table_name}.${column_name}`).toMatch(
+          /^CHECK \(\('NaN'::numeric <> ALL \(ARRAY\[/,
+        );
+        expect(definition[table_name], `${table_name}.${column_name}`).toMatch(
+          new RegExp(`[\\[ ]${column_name}[,\\]]`),
+        );
+      }
     });
   });
 });
