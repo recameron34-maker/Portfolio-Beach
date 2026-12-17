@@ -454,7 +454,9 @@ describe('valuation version screen', () => {
     expect(screen.getByText('No open change requests')).toBeInTheDocument();
   });
 
-  it('shows the hash a Reopened version was locked with, in place of "Not locked"', async () => {
+  it('shows the hash a Reopened version was locked with, in place of "Not locked", and no seal', async () => {
+    // A Reopened version keeps the SHA-256 it was locked with, so a seal could be drawn from it.
+    const { lockHash } = sealedDetail();
     mockApi(
       routes(['viewer'], {
         [detailPath(VAL_ID.locked)]: ok(
@@ -462,6 +464,7 @@ describe('valuation version screen', () => {
             state: 'Reopened',
             reopenReason: 'Quarterly financials restated',
             lockText: null,
+            lockHash,
           }),
         ),
       }),
@@ -469,8 +472,9 @@ describe('valuation version screen', () => {
     renderWithQuery(<ValuationDetailPage />);
     const lock = await screen.findByTestId('valuation-lock');
     expect(within(lock).getByText('Reopened after its lock')).toBeInTheDocument();
-    expect(within(lock).getByText('h-00000104')).toHaveClass('pb-val-hash');
+    expect(within(lock).getByText(lockHash)).toHaveClass('pb-val-hash');
     expect(within(lock).queryByText('Not locked')).not.toBeInTheDocument();
+    expect(within(lock).queryByRole('img')).not.toBeInTheDocument();
   });
 
   it('engraves a seal from a SHA-256 lock hash before the lock text, and a plain load leaves it still', async () => {

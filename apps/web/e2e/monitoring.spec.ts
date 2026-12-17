@@ -259,8 +259,9 @@ test('operations reads the board, sees the late report turn late then missing, t
     );
   }
 
-  // A quarter the record approved reads as approved; the seed records no time, so the
-  // placeholder stands where the date would (rule 10), and a run awaiting review reads pending.
+  // A quarter the record approved reads as approved; the seed records no time, so the page says
+  // the date is not recorded where the date would be (rule 10), and a run awaiting review reads
+  // pending.
   const approved = board.rows.find((r) => r.approval === 'approved');
   expect(approved, 'the seed approves at least one quarter on the board').toBeDefined();
   if (approved !== undefined) {
@@ -268,7 +269,7 @@ test('operations reads the board, sees the late report turn late then missing, t
     await expect(row).toContainText('Approved');
     await expect(row.locator('td').last()).toContainText(
       approved.approvedAt === null
-        ? brand.missingValue
+        ? 'date not recorded'
         : shownDate(approved.approvedAt.slice(0, 10)),
     );
   }

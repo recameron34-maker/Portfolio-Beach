@@ -218,9 +218,14 @@ describe('the approved statistics register in the preview', () => {
     for (const [dates, detail] of [
       [
         { asOf: '2025-09-30' },
-        'a statistic is proposed as of today or an earlier day, never a day still to come',
+        'a statistic is proposed as of a day that has ended, never today or a day still to come',
       ],
-      [{ asOf: '2025-06-30', expiresAt: '2025-06-30' }, 'a statistic expires after its as-of date'],
+      // The clock's own day has not ended (finding 6).
+      [
+        { asOf: '2025-06-30' },
+        'a statistic is proposed as of a day that has ended, never today or a day still to come',
+      ],
+      [{ asOf: '2025-03-31', expiresAt: '2025-03-31' }, 'a statistic expires after its as-of date'],
       [{ expiresAt: '2025-06-29' }, 'a statistic is proposed with an expiry of today or later'],
     ] as const)
       expect(problemOf(await propose(f, RELATIONS.externalId, { ...body, ...dates }))).toEqual({

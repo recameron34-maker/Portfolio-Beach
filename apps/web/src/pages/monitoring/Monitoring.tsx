@@ -125,7 +125,8 @@ function ReportCell({ row }: { row: MonitoringBoardRow }): ReactNode {
  * When the report is due, and under the date how early, late or far off it is, for every report:
  * quiet for a report received or still expected, in the report's own ink (watch or bad) once it is
  * late or missing. A row with no due date has no expected report: not yet, while the quarter's are
- * not generated, and none at all once they are.
+ * not generated, and none on record once they are (none may be due, or the position came on the
+ * books after the quarter was generated).
  */
 function DueCell({ row, generated }: { row: MonitoringBoardRow; generated: boolean }): ReactNode {
   const age = ageLabel(row.documentStatus, row.ageDays);
@@ -133,7 +134,7 @@ function DueCell({ row, generated }: { row: MonitoringBoardRow; generated: boole
   return (
     <td className="pb-nowrap">
       {row.dueDate === null ? (
-        <span className="pb-meta">{generated ? 'No report expected' : 'Not set yet'}</span>
+        <span className="pb-meta">{generated ? 'None on record' : 'Not set yet'}</span>
       ) : (
         formatDate(row.dueDate)
       )}
@@ -191,8 +192,9 @@ function ApprovalCell({ row }: { row: MonitoringBoardRow }): ReactNode {
 /**
  * Why a row has no due date, said once above the board. With no expected report on any row the
  * quarter's were not generated, and generating them on Expected documents sets the dates. Once
- * some are, a row without one has no report expected (its sponsor fund has no statement due, or
- * it has no sponsor fund), and generating again would not change that.
+ * some are, a row without one has none on record: its sponsor fund may have no statement due, or
+ * the position came on the books after the quarter was generated (a closing converted later), when
+ * generating again adds it. The page cannot tell which, so it says both.
  */
 function NotGeneratedLine({ rows }: { rows: readonly MonitoringBoardRow[] }): ReactNode {
   const n = rows.filter((r) => r.expectedDocumentId === null).length;
@@ -206,7 +208,11 @@ function NotGeneratedLine({ rows }: { rows: readonly MonitoringBoardRow[] }): Re
           <Link to="/documents/expected">Expected documents</Link>.
         </>
       ) : (
-        `${plural(n, 'position')} ${n === 1 ? 'has' : 'have'} no report expected for this quarter, so no due date.`
+        <>
+          {plural(n, 'position')} {n === 1 ? 'has' : 'have'} no expected report on record for this
+          quarter. Generating the quarter again on{' '}
+          <Link to="/documents/expected">Expected documents</Link> adds any now due.
+        </>
       )}
     </p>
   );

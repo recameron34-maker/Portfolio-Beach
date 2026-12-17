@@ -13,6 +13,7 @@ import type { ClosingState, DealStage, ReportingPackageState } from './machines.
 import {
   MACHINES,
   PACKAGE_POSITIONS_UNREAD,
+  PACKAGE_PRIOR_RELEASE_UNREAD,
   SUPERSEDED_REASONS,
   capitalNoticeMachine,
   closingMachine,
@@ -90,6 +91,7 @@ const happyRecord = {
   supersededReason: 'better_source',
   // The preparer of a package reads every position of its client (decision 0031 S11).
   readsEveryPosition: true,
+  readsPriorRelease: true,
   // A disclosure version another person wrote, clashing with no other version, retired in June.
   origin: 'written',
   writtenBy: OPS,
@@ -107,10 +109,13 @@ const happyRecord = {
   elementWords: 'the realization of INV-0001',
   overriddenBy: [],
   overriddenSinceGeneration: [],
-  // A statistic another person proposed as of March 2025, read in June 2025, expiring in 2030.
+  // A statistic another person proposed as of March 2025, read in June 2025, expiring in 2030,
+  // whose rule still counts its value at its as-of date.
   asOf: '2025-03-31',
   expiresAt: '2030-06-30',
   today: '2025-06-30',
+  value: '12',
+  recounted: '12',
 };
 
 interface CtxOverrides {
@@ -847,17 +852,32 @@ describe('reporting package, documents and extraction (docs/18 sections 5 to 7)'
         ctx(roles, { record }),
       );
     for (const from of ['Draft', 'QAFailed'] as const) {
-      expect(generation(from, { readsEveryPosition: true })).toEqual({
+      expect(generation(from, { readsEveryPosition: true, readsPriorRelease: true })).toEqual({
         ok: true,
         to: 'Generated',
       });
       // Fewer positions read than are on record, and a record that does not say so: refused,
       // so the control never passes by default.
       for (const record of [{ readsEveryPosition: false }, {}, { readsEveryPosition: 'yes' }])
-        expect(generation(from, record), `${from} ${JSON.stringify(record)}`).toEqual({
+        expect(
+          generation(from, { ...record, readsPriorRelease: true }),
+          `${from} ${JSON.stringify(record)}`,
+        ).toEqual({
           ok: false,
           code: 'precondition',
           message: `reporting_package: ${PACKAGE_POSITIONS_UNREAD}`,
+        });
+      // The release the package ties to is the last one on record, read by its preparer
+      // (decision 0031, "Amended: S11, the prior release"): a record that does not say so is
+      // refused as well, so neither control passes by default.
+      for (const record of [{ readsPriorRelease: false }, {}, { readsPriorRelease: 'yes' }])
+        expect(
+          generation(from, { ...record, readsEveryPosition: true }),
+          `${from} ${JSON.stringify(record)}`,
+        ).toEqual({
+          ok: false,
+          code: 'precondition',
+          message: `reporting_package: ${PACKAGE_PRIOR_RELEASE_UNREAD}`,
         });
       // The system actor is held to the same rule.
       expect(generation(from, {}, ['service']).ok).toBe(false);

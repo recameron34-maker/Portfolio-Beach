@@ -107,8 +107,15 @@ describe('rpt.override', () => {
 
     it('a history reader inside the wall reads its image; outside it, the images of the open package only', async () => {
       const images = `select distinct row_id as id from rpt.override_history order by 1`;
+      // With the override of the package whose change log alone still names the walled
+      // position (migration 0044): its image stays inside the wall as the package does.
       expect(await idsAs(contextOf('wall_member(deal_team)', ['approver']), images)).toEqual(
-        [ids.overrideWithdrawnA, ids.overrideLiveA, OVERRIDE_WALLED].sort(),
+        [
+          ids.overrideWithdrawnA,
+          ids.overrideLiveA,
+          ids.overrideDroppedWalledA,
+          OVERRIDE_WALLED,
+        ].sort(),
       );
       for (const name of ['operations', 'approver', 'auditor'] as const)
         expect(await idsAs(contextOf(name), images), name).toEqual(

@@ -1,13 +1,17 @@
 import type { TransitionResult } from './machine.js';
 import type { ReportingPackageCommand, ReportingPackageState } from './machines.js';
-import { PACKAGE_POSITIONS_UNREAD, reportingPackageMachine } from './machines.js';
+import {
+  PACKAGE_POSITIONS_UNREAD,
+  PACKAGE_PRIOR_RELEASE_UNREAD,
+  reportingPackageMachine,
+} from './machines.js';
 
 /*
  * What the reporting package machine reads beyond the state and the roles (docs/18 section 5),
  * written once for the API and the static preview: who prepared a package, for the segregation
- * of duties (SEC-5.6), whether its preparer reads every position of its client (decision 0031
- * S11, SEC-5.3), and which steps are investor relations' own, for the entitlement to the client
- * (SEC-5.2).
+ * of duties (SEC-5.6), whether its preparer reads every position of its client and the release
+ * it ties to (decision 0031 S11 and its amendment, SEC-5.3), and which steps are investor
+ * relations' own, for the entitlement to the client (SEC-5.2).
  */
 
 /**
@@ -36,6 +40,11 @@ export interface PackageCommandRecord {
    * false unless both counts were given and the read is exactly the count on record.
    */
   readsEveryPosition: boolean;
+  /**
+   * Whether the person generating reads the release the package ties to: false unless both
+   * picks were given and name the same release, or both found none.
+   */
+  readsPriorRelease: boolean;
 }
 
 /**
@@ -50,17 +59,59 @@ export interface PackageLogEntry {
 /**
  * The two counts of a generation (decision 0031 S11), taken from one snapshot of the book in the
  * transaction that reads it for the package: how many positions a package of the client holds
- * on the period end, counted as the book is (pb.client_position_counts, walled positions too),
- * and how many of them the preparer's own read returned, by the snapshot's rule
- * (packagePositionCount in @pb/report-engine).
+ * on the period end, counted as the book is (walled positions too), and how many of them the
+ * preparer's own read returned, by the snapshot's rule (packagePositionCount in
+ * @pb/report-engine). The database never gives the first as a number (migration 0044):
+ * pb.client_position_counts answers only whether it is the count of the read, so the API knows
+ * the count on record when the answer is yes, and not otherwise. The static preview holds the
+ * whole synthetic book and counts both itself.
  */
 export interface PackagePositionCounts {
-  /** Null when the count was not answered: the caller is not entitled to the client. */
+  /**
+   * Null when the count on record is not known: the database answered that it is not the count
+   * of the read, or did not answer (the caller is not one a generation runs as).
+   */
   onRecord: number | null;
   read: number;
 }
 
+/** A release by what names it among the releases of a client on a basis: its quarter and its version. */
+export interface PackageReleaseRef {
+  periodEnd: string;
+  version: number;
+}
+
+/**
+ * The two picks of a generation (decision 0031, "Amended: S11, the prior release"), taken in the
+ * transaction that reads the book for the package: the release the package ties to (the latest
+ * earlier quarter released to the client on the basis, its highest version: packagePriorRelease
+ * in @pb/report-engine), picked among the releases on record, walled ones too, and picked among
+ * those the preparer's own read returned. Null where a pick finds no release. The API reads the
+ * first as the system actor and keeps only the quarter and the version, to compare; the static
+ * preview holds every package of the session and picks both itself.
+ */
+export interface PackagePriorRelease {
+  onRecord: PackageReleaseRef | null;
+  read: PackageReleaseRef | null;
+}
+
 const unique = (values: readonly string[]): string[] => [...new Set(values)].sort();
+
+const isRelease = (value: PackageReleaseRef): boolean =>
+  value.periodEnd !== '' && Number.isInteger(value.version) && value.version >= 1;
+
+/**
+ * Whether the two picks name one release: the same quarter and version, or none on either side.
+ * A read that finds a release the record does not hold is the record's read gone wrong, and a
+ * pick that is no release is never one: both are refused, never passed.
+ */
+const sameRelease = (prior: PackagePriorRelease): boolean =>
+  prior.onRecord === null || prior.read === null
+    ? prior.onRecord === null && prior.read === null
+    : isRelease(prior.onRecord) &&
+      isRelease(prior.read) &&
+      prior.onRecord.periodEnd === prior.read.periodEnd &&
+      prior.onRecord.version === prior.read.version;
 
 const isCount = (value: number | null): value is number =>
   value !== null && Number.isInteger(value) && value >= 0;
@@ -77,6 +128,10 @@ const isCount = (value: number | null): value is number =>
  * longer than the count means the count went wrong (a definer that reads no row answers zero),
  * so it is refused too, as is a count that is missing or is no count: the control never passes
  * by default.
+ * For a generation the caller also gives the two picks of the release the package ties to, and
+ * the machine refuses it unless they name the same release: a preparer who cannot read the last
+ * release would tie the package to an older one, or to none (decision 0031, "Amended: S11, the
+ * prior release"). Picks that are missing are refused as well.
  */
 export function packageCommandRecord(
   pkg: {
@@ -87,6 +142,7 @@ export function packageCommandRecord(
     positionNames?: ReadonlyMap<string, string> | undefined;
   },
   positions?: PackagePositionCounts,
+  priorRelease?: PackagePriorRelease,
 ): PackageCommandRecord {
   const runs = pkg.changeLog.filter((entry) => entry.elementId === undefined);
   const lastRun = pkg.changeLog.reduce(
@@ -109,6 +165,7 @@ export function packageCommandRecord(
       isCount(positions.onRecord) &&
       isCount(positions.read) &&
       positions.read === positions.onRecord,
+    readsPriorRelease: priorRelease !== undefined && sameRelease(priorRelease),
   };
 }
 
@@ -116,19 +173,33 @@ export function packageCommandRecord(
 export const PACKAGE_POSITIONS_PROBLEM = 'package-positions-unread';
 
 /**
- * How the API and the static preview answer a refusal of the package machine that is "every
- * position or no package" (decision 0031 S11): 422 with a problem code of its own beside the
- * package's other refusals, and the sentence alone, which names no position, company, deal or
- * wall and gives no count. Null for every other result: the machine's own mapping answers it.
+ * The problem code of a generation refused because its preparer does not read the release the
+ * package ties to.
  */
-export function packagePositionsRefusal(
+export const PACKAGE_PRIOR_RELEASE_PROBLEM = 'package-prior-release-unread';
+
+/** The two sentences a generation is refused with for what its preparer does not read, each with its code. */
+const GENERATION_REFUSALS: readonly { code: string; detail: string }[] = [
+  { code: PACKAGE_POSITIONS_PROBLEM, detail: PACKAGE_POSITIONS_UNREAD },
+  { code: PACKAGE_PRIOR_RELEASE_PROBLEM, detail: PACKAGE_PRIOR_RELEASE_UNREAD },
+];
+
+/**
+ * How the API and the static preview answer a refusal of the package machine for what the
+ * preparer of a generation does not read: "every position or no package" (decision 0031 S11)
+ * and "the true last release or no package" (its amendment). Each is 422 with a problem code of
+ * its own beside the package's other refusals, and the sentence alone, which names no position,
+ * company, deal or wall and gives no count. Null for every other result: the machine's own
+ * mapping answers it.
+ */
+export function packageGenerationRefusal(
   result: TransitionResult<string>,
 ): { status: 422; code: string; detail: string } | null {
-  return !result.ok &&
-    result.code === 'precondition' &&
-    result.message === `${reportingPackageMachine.name}: ${PACKAGE_POSITIONS_UNREAD}`
-    ? { status: 422, code: PACKAGE_POSITIONS_PROBLEM, detail: PACKAGE_POSITIONS_UNREAD }
-    : null;
+  if (result.ok || result.code !== 'precondition') return null;
+  const refusal = GENERATION_REFUSALS.find(
+    ({ detail }) => result.message === `${reportingPackageMachine.name}: ${detail}`,
+  );
+  return refusal === undefined ? null : { status: 422, ...refusal };
 }
 
 /**

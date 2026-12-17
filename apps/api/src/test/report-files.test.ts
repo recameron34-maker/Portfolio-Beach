@@ -624,6 +624,58 @@ describe('reporting packages: the kept file', () => {
     expect(done.fileRefusal).toBeNull();
   });
 
+  it('a reader outside the wall on the sponsor of a position in the package gets 404 from the detail and every file route, and a member of that wall is served as before (migration 0044)', async () => {
+    const ref = approved.content?.lines[0]?.ref;
+    const sponsorId = h.dataset.investments.find((i) => i.investmentNumber === ref)?.sponsorId;
+    if (sponsorId === undefined) throw new Error('no position');
+    const document = documentsOf(approved)[0]!;
+    const deck = approved.files.find((f) => f.code === DECK)!;
+    // Written as the database owner: walls have no route in the prototype. A wall of the
+    // sponsor alone, with the second operator on it, who reads every client.
+    const wall = await h.runtime.db.query<{ id: string }>(
+      "insert into core.wall (name, description) values ('Sponsor of a position test wall', 'One sponsor alone.') returning id",
+    );
+    const walled = [wall[0]?.id ?? '', sponsorId];
+    await h.runtime.db.query(
+      "insert into core.walled_record (wall_id, entity, entity_id) values ($1, 'sponsor', $2)",
+      walled,
+    );
+    await h.runtime.db.query(
+      "insert into core.wall_member (wall_id, user_id) select $1, id from core.app_user where external_id = 'ops.two'",
+      [walled[0]],
+    );
+    try {
+      // The preparer, operations, the auditor and the approver are outside the sponsor's wall.
+      for (const who of ['ir.one', 'ops.one', 'audit.one', 'head.one']) {
+        await get(who, `${BASE}/${approved.id}`).expect(404);
+        const refused = await get(who, `${BASE}/${approved.id}/files/${CODE}`).expect(404);
+        expect(problemDetails.parse(refused.body).detail, who).toBe(FILE_NOT_FOUND);
+        for (const kept of documentsOf(approved)) {
+          const hidden = await get(who, documentPath(approved.id, kept.vehicleRef!)).expect(404);
+          expect(problemDetails.parse(hidden.body).detail, who).toBe(FILE_NOT_FOUND);
+        }
+        const slides = await get(who, `${BASE}/${approved.id}/files/${DECK}`).expect(404);
+        expect(problemDetails.parse(slides.body).detail, who).toBe(FILE_NOT_FOUND);
+      }
+      expect((await read('ops.two', approved.id)).files).toEqual(approved.files);
+      const res = await download('ops.two', approved.id).expect(200);
+      expect(sha256(res.body as Buffer)).toBe(approved.files[0]!.sha256);
+      const inside = await downloadDocument('ops.two', approved.id, document.vehicleRef!).expect(
+        200,
+      );
+      expect(sha256(inside.body as Buffer)).toBe(document.sha256);
+      const slides = await download('ops.two', approved.id, DECK).expect(200);
+      expect(sha256(slides.body as Buffer)).toBe(deck.sha256);
+    } finally {
+      // The sponsor comes out from behind the wall, so the test below starts as it did.
+      await h.runtime.db.query(
+        'delete from core.walled_record where wall_id = $1 and entity_id = $2',
+        walled,
+      );
+    }
+    expect((await read('ir.one', approved.id)).files).toEqual(approved.files);
+  });
+
   it('a reader not entitled to the client, or outside a wall of any position in the package, gets 404 from the detail and the file route', async () => {
     // Investor relations of another client: the package and its file do not exist for them.
     await get('ir.two', `${BASE}/${approved.id}`).expect(404);
