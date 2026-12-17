@@ -36,7 +36,7 @@ import {
   shownDate,
 } from './lib/preview.mjs';
 import { serveStatic } from './lib/serve.mjs';
-import { postmarkInline, standardStampInline } from './lib/stamp.mjs';
+import { checkPostmarkDate, postmarkInline, standardStampInline } from './lib/stamp.mjs';
 import { lightTokensCss, motionTokensCss } from './lib/tokens.mjs';
 
 const OUT = join(MEDIA_DIR, 'videos');
@@ -76,6 +76,9 @@ const framesDir = arg('--frames');
 const log = (line) => process.stdout.write(`${line}\n`);
 
 const asOf = previewAsOf();
+// The cover's postmark is dated with the data the recordings show (decision 0036): stop before
+// anything is recorded or removed when its file says another date.
+checkPostmarkDate(asOf);
 const quarter = quarterEndOnOrBefore(asOf);
 const tokens = `${lightTokensCss()}\n${motionTokensCss()}`;
 

@@ -7,10 +7,12 @@ import type { UnderwritingAnswer } from '../scripts/lib/choose-shots.mjs';
 import { SMALLER_WIDTHS } from '../scripts/lib/shot-widths.mjs';
 import {
   FILE_MARKS,
+  checkPostmarkDate,
   fileMarkSvg,
   iconHrefIn,
   inlineFrom,
   inlineFromFile,
+  postmarkDate,
   postmarkInline,
   stampInline,
   stampSvg,
@@ -1564,6 +1566,36 @@ describe("the mark: the web app's stamp (decisions 0029 and 0030)", () => {
       ),
     ).toThrow(/"pb-mark-perforations" 3 times, not 2/);
     expect(() => postmarkInline(150, 'Two words')).toThrow(/cannot end an id/);
+  });
+
+  it("stops the recordings before they start when the cover's postmark is dated otherwise than their data", () => {
+    // The postmark's file shows a date (its two centred lines, "30 JUN" and "2025"), which its
+    // label names in words: the two read as one date.
+    const svg = fileMarkSvg('postmark');
+    const dated = postmarkDate();
+    const [year = 0, month = 0, day = 0] = dated.split('-').map(Number);
+    const words = new Date(Date.UTC(year, month - 1, day)).toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    expect(svg).toContain(`aria-label="Data as of ${words}."`);
+    expect(postmarkDate(svg.replace('>30 JUN<', '>1 OCT<'))).toBe(`${year}-10-01`);
+    expect(() => postmarkDate(svg.replace('>30 JUN<', '>30 JUNE<'))).toThrow(/shows no date/);
+    // The recordings read the as-of date of the preview as it is built: the same date passes, any
+    // other stops the run and says how to render the file again.
+    expect(() => checkPostmarkDate(dated)).not.toThrow();
+    expect(() => checkPostmarkDate('2031-09-30')).toThrow(
+      new RegExp(`is dated ${dated}, and the data the recordings show is as of 2031-09-30`),
+    );
+    // record-demos.mjs checks it as soon as it has read that date, before it removes a recording
+    // or speaks a caption.
+    const recorder = readFileSync(join(site, 'scripts', 'record-demos.mjs'), 'utf8');
+    const check = recorder.indexOf('\ncheckPostmarkDate(asOf);\n');
+    expect(check).toBeGreaterThan(recorder.indexOf('\nconst asOf = previewAsOf();\n'));
+    expect(check).toBeLessThan(recorder.indexOf('rmSync(OUT'));
+    expect(check).toBeLessThan(recorder.indexOf('openNarration('));
   });
 });
 

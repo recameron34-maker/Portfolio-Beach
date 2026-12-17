@@ -149,3 +149,38 @@ export function standardStampInline(size, slot) {
 export function postmarkInline(width, slot) {
   return inlineFromFile(fileMarkSvg('postmark'), FILE_MARKS.postmark, width, slot);
 }
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/**
+ * The date the postmark's file shows, as YYYY-MM-DD: its day and month ("30 JUN") and its year
+ * ("2025"), the two centred lines inside its rings. Fails when the file shows no such date.
+ * @param {string} [svg] the postmark's file
+ */
+export function postmarkDate(svg = fileMarkSvg('postmark')) {
+  const lines = [...svg.matchAll(/<text [^>]*text-anchor="middle"[^>]*>([^<]*)<\/text>/g)].map(
+    (m) => m[1] ?? '',
+  );
+  const dayMonth = /^(\d{1,2}) ([A-Z]{3})$/.exec(lines[0] ?? '');
+  const year = /^\d{4}$/.exec(lines[1] ?? '')?.[0];
+  const month = MONTHS.indexOf(dayMonth?.[2] ?? '');
+  if (lines.length !== 2 || dayMonth === null || year === undefined || month === -1)
+    throw new Error(`the postmark shows no date: ${JSON.stringify(lines)}`);
+  return `${year}-${String(month + 1).padStart(2, '0')}-${(dayMonth[1] ?? '').padStart(2, '0')}`;
+}
+
+/**
+ * Stops a run of the recordings whose cover would date its postmark otherwise than the data the
+ * recordings show (decision 0036). The file is rendered from the dataset the web project's test
+ * makes (static-marks.test.tsx), and the recordings show the preview as it is built, so the two
+ * dates are compared here, with the preview's own.
+ * @param {string} asOf the as-of date of the data the recordings show, as YYYY-MM-DD
+ * @param {string} [svg] the postmark's file
+ */
+export function checkPostmarkDate(asOf, svg = fileMarkSvg('postmark')) {
+  const dated = postmarkDate(svg);
+  if (dated !== asOf)
+    throw new Error(
+      `the cover's postmark (apps/web/src/components/marks/postmark.svg) is dated ${dated}, and the data the recordings show is as of ${asOf}. Render it again for ${asOf}: make PREVIEW_AS_OF in apps/web/src/components/marks/static-marks.test.tsx the as-of date of the dataset apps/web/scripts/build-preview.mjs builds, run that test, save the file it prints, then record again.`,
+    );
+}

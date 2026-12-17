@@ -13,8 +13,9 @@ import { Stamp } from './Stamp.js';
  * scripts cannot render a component (decision 0030, its second option), so each was rendered once
  * from its component into the SVG file beside it. This test renders each again the same way and
  * compares, as tab-icon.test.tsx does for the small stamp, so a file cannot drift from its
- * component. When a component changes, or the as-of date of the preview's data, the test fails and
- * prints the new file: save it in place of the old one, then make the covers again.
+ * component. When a component changes, or the synthetic data's own as-of date (the date the
+ * preview's dataset takes, PREVIEW_AS_OF below), the test fails and prints the new file: save it
+ * in place of the old one, then make the covers again.
  */
 
 /** This folder, whether the tests run from the repository root or from apps/web. */
@@ -25,9 +26,12 @@ const HERE = [resolve('apps/web/src/components/marks'), resolve('src/components/
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /**
- * The as-of date of the data the recordings show, read where the preview reads it: the preview is
- * recorded from the small synthetic dataset with seed 42 (apps/web/scripts/build-preview.mjs), and
- * its pages, its rules and the recordings read that dataset's as-of date.
+ * The as-of date of the data the recordings show, made as the preview makes its dataset: the small
+ * synthetic profile with seed 42 and no date of its own (apps/web/scripts/build-preview.mjs), whose
+ * as-of date the preview's pages, its rules and the recordings read. This is a copy of that call,
+ * so a change there passes here; the recordings catch it, since they compare this file's date
+ * with the preview's as it is built and stop when the two differ (checkPostmarkDate in
+ * apps/site/scripts/lib/stamp.mjs).
  */
 const PREVIEW_AS_OF = generateDataset({ profile: 'small', seed: 42 }).asOf;
 
