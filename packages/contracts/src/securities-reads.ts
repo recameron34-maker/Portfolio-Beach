@@ -1,0 +1,402 @@
+import { z } from 'zod';
+import {
+  COST_REASONS,
+  LACKING_RECORDS,
+  MARK_REASONS,
+  OWNERSHIP_REASONS,
+  PAYOFF_CHANGES,
+  SECURITIES_FINDINGS,
+  SECURITIES_TERMS,
+  SECURITIES_TERM_REASONS,
+  TIE_OUT_REASONS,
+  WATERFALL_REASONS,
+  WATERFALL_ROLES,
+} from '@pb/calc';
+import { decimalString, isoDate, person, uuid } from './schemas.js';
+
+/*
+ * The reads of the securities a position holds in its company (decision 0035, slice S9; docs/08
+ * section 15). Every figure is worked out at read time by the rules of @pb/calc from the Current
+ * records entered through the position (D8, D21), and travels as a decimal string at ten places,
+ * or null beside the first reason the rule gives. A read answers one position: none totals our
+ * holdings in a company across positions. A record's own terms travel as the record holds them.
+ */
+
+/** A figure as it travels: a decimal string held to ten places. */
+const figure = decimalString;
+/** A figure the answer may not give: null beside its reason. */
+const maybe = decimalString.nullable();
+/** A taxonomy code of the record (`docs/03`, the sixteen domains of decision 0035). */
+const code = z.string().nullable();
+
+/** A securities term a rule found missing, named as the record's column in camel case. */
+export const securitiesTerm = z.enum(SECURITIES_TERMS);
+
+/** A record that lacks terms a rule needs: a table by its date, an event by its key, a class by its id. */
+export const recordLacking = z.object({
+  record: z.enum(LACKING_RECORDS),
+  key: z.string(),
+  terms: z.array(securitiesTerm),
+});
+export type RecordLackingRead = z.infer<typeof recordLacking>;
+
+/** Something a record states that cannot be right; the answer is still given beside it (rule 15.5). */
+export const securitiesFinding = z.object({
+  code: z.enum(SECURITIES_FINDINGS),
+  classId: uuid.nullable(),
+  eventKey: z.string().nullable(),
+  shares: maybe,
+});
+
+/**
+ * Every term of one version of a class as the record holds it (decision 0035, section 4): null
+ * is a term the documents did not give, never a usual value.
+ */
+export const securityTerms = z.object({
+  effectiveFrom: isoDate,
+  nameInDocuments: z.string(),
+  currency: z.string(),
+  votesPerShare: maybe,
+  votesAsConverted: z.boolean().nullable(),
+  parValue: maybe,
+  originalIssuePrice: maybe,
+  underlyingClassId: uuid.nullable(),
+  seniorityRank: z.number().int().nullable(),
+  preferenceMultiple: maybe,
+  preferenceBase: code,
+  preferenceStatedAmount: maybe,
+  participation: code,
+  participationCapMultiple: maybe,
+  participationCapBasis: code,
+  minimumMultiple: maybe,
+  minimumReturnRate: maybe,
+  dividendRate: maybe,
+  dividendCumulative: z.boolean().nullable(),
+  dividendForm: code,
+  dividendElectionDefault: code,
+  compounding: code,
+  dayCount: code,
+  accrualStartDate: isoDate.nullable(),
+  firstCompoundingDate: isoDate.nullable(),
+  accruedInPreference: z.boolean().nullable(),
+  pikIssuePrice: maybe,
+  fractionalShareRule: code,
+  fractionalPlaces: z.number().int().nullable(),
+  convertible: z.boolean().nullable(),
+  conversionPrice: maybe,
+  conversionRatioStated: maybe,
+  conversionNumerator: code,
+  accruedOnConversion: code,
+  conversionPricePlaces: z.number().int().nullable(),
+  antiDilution: code,
+  antiDilutionCountsPreferred: z.boolean().nullable(),
+  antiDilutionCountsOptions: z.boolean().nullable(),
+  antiDilutionCountsPool: z.boolean().nullable(),
+  antiDilutionCountsWarrants: z.boolean().nullable(),
+  exercisePrice: maybe,
+  expiryDate: isoDate.nullable(),
+  participationThreshold: maybe,
+  maturityDate: isoDate.nullable(),
+  saleRepaymentMultiple: maybe,
+  saleConversionPrice: maybe,
+  /** Shown only: no rule reads it. */
+  valuationCap: maybe,
+  /** Shown only: no rule reads it. */
+  discountRate: maybe,
+});
+export type SecurityTerms = z.infer<typeof securityTerms>;
+
+/** What the records of a stack leave out of a waterfall, a curve or a mark, beside the answer. */
+const stackNotes = {
+  /** The date of the Current table rolled to the date; null when none is on or before it. */
+  tableDate: isoDate.nullable(),
+  missing: z.array(recordLacking),
+  /** The classes no rule models, and those with a Current right that changes the waterfall. */
+  notModeled: z.array(uuid),
+  rightsNotModeled: z.array(uuid),
+  findings: z.array(securitiesFinding),
+};
+
+/** What one class is paid at a company value (rule 15.7). */
+export const waterfallClassPayout = z.object({
+  classId: uuid,
+  securityType: z.string().nullable(),
+  role: z.enum(WATERFALL_ROLES),
+  units: figure,
+  rank: z.number().int().nullable(),
+  claim: maybe,
+  ratio: maybe,
+  strike: maybe,
+  convertsAbove: maybe,
+  sharesUpTo: maybe,
+  converted: z.boolean(),
+  claimPaid: figure,
+  shared: figure,
+  payout: figure,
+  perUnit: figure,
+  ours: maybe,
+  ourPayout: maybe,
+});
+
+/** The waterfall at one company value (rule 15.7): the price per common share and who is paid what. */
+export const waterfallAllocation = z.object({
+  price: maybe,
+  residual: maybe,
+  /** The classes converted, in the order they converted. */
+  converted: z.array(uuid),
+  classes: z.array(waterfallClassPayout),
+  ourPayout: maybe,
+  oursReason: z.enum(['no_vehicle_share']).nullable(),
+  reason: z.enum(WATERFALL_REASONS).nullable(),
+});
+export type WaterfallAllocationRead = z.infer<typeof waterfallAllocation>;
+
+/** One breakpoint of the payoff curve (rule 15.8): what changes there and who is paid what. */
+export const payoffPoint = z.object({
+  value: figure,
+  price: figure,
+  changes: z.array(
+    z.object({
+      code: z.enum(PAYOFF_CHANGES),
+      classId: uuid.nullable(),
+      rank: z.number().int().nullable(),
+    }),
+  ),
+  classes: z.array(
+    z.object({
+      classId: uuid,
+      converted: z.boolean(),
+      payout: figure,
+      perUnit: figure,
+      ourPayout: maybe,
+    }),
+  ),
+  ourPayout: maybe,
+});
+
+/** Rule 15.8 for a position on a date: every breakpoint of the stack it records, then the end point. */
+export const securitiesPayoff = z.object({
+  investmentId: uuid,
+  asOf: isoDate,
+  /** `securities.payoffCurve.reach` of config/securities.json. */
+  reach: decimalString,
+  ...stackNotes,
+  points: z.array(payoffPoint),
+  oursReason: z.enum(['no_vehicle_share']).nullable(),
+  reason: z.enum(WATERFALL_REASONS).nullable(),
+  calcVersion: z.string(),
+});
+export type SecuritiesPayoff = z.infer<typeof securitiesPayoff>;
+
+/** The period end of a Locked mark; the latest Locked one on or before today when none is named. */
+export const securitiesAtMarkQuery = z.object({ periodEnd: isoDate.optional() }).strict();
+
+/**
+ * Rule 15.9 for a position: the company value its Locked mark implies, the waterfall there (the
+ * value per share of every class), and the mark against the waterfall at the position's own
+ * reported company value for the same period (approved quarterly ev less net debt). A difference
+ * outside the tolerance is shown, never adjusted.
+ */
+export const securitiesAtMark = z.object({
+  investmentId: uuid,
+  /**
+   * The period end read: the Locked mark's, or the one named when it has no Locked mark; null
+   * when none is named and the position has no Locked mark on or before today.
+   */
+  periodEnd: isoDate.nullable(),
+  /** The approved quarterly figures of that same period, as recorded; null when not recorded. */
+  ev: maybe,
+  netDebt: maybe,
+  /** `securities.tieOut` of config/securities.json. */
+  tolerancePct: decimalString,
+  toleranceUsd: decimalString,
+  ...stackNotes,
+  mark: maybe,
+  impliedValue: maybe,
+  /** Where a level stretch at the mark ends; null for one value and for a stretch that never ends. */
+  upperEnd: maybe,
+  endless: z.boolean(),
+  atImplied: waterfallAllocation.nullable(),
+  atUpperEnd: waterfallAllocation.nullable(),
+  reason: z.enum(MARK_REASONS).nullable(),
+  reportedValue: maybe,
+  atReported: waterfallAllocation.nullable(),
+  difference: maybe,
+  differenceOfMark: maybe,
+  tolerance: maybe,
+  ties: z.boolean().nullable(),
+  tieOutReason: z.enum(TIE_OUT_REASONS).nullable(),
+  calcVersion: z.string(),
+});
+export type SecuritiesAtMark = z.infer<typeof securitiesAtMark>;
+
+/** One measure of ownership (rule 15.6): its total, our units in it and our fraction, or its reason. */
+const ownershipMeasure = z.object({
+  total: maybe,
+  ours: maybe,
+  ownership: maybe,
+  reason: z.enum(OWNERSHIP_REASONS).nullable(),
+});
+
+/** One purchase of a class: what it cost a share, then and in the shares of the date (rule 15.10). */
+const purchasePrice = z.object({
+  key: uuid,
+  movementDate: isoDate,
+  heldVia: z.string(),
+  shares: figure,
+  cost: figure,
+  pricePaid: figure,
+  splitFactor: maybe,
+  restatedShares: maybe,
+  restatedPrice: maybe,
+});
+
+/** One class recorded through the position, with our holding of it and its figures on the date. */
+export const securityHolding = z.object({
+  classId: uuid,
+  shortName: z.string(),
+  securityType: z.string(),
+  /** The Current version in effect on the date, with its terms; null when none is in effect yet. */
+  versionId: uuid.nullable(),
+  version: z.number().int().nullable(),
+  terms: securityTerms.nullable(),
+  /** Rule 15.5: our shares held directly, the vehicle's shares, and our part of them. */
+  holding: z.object({ direct: figure, viaVehicle: figure, lookThrough: maybe, held: maybe }),
+  /** Rule 15.1, for a preferred class: the preference a share, its accreted amount and what has accrued. */
+  preference: z
+    .object({
+      perShare: maybe,
+      accreted: maybe,
+      accrued: maybe,
+      reason: z.enum(SECURITIES_TERM_REASONS).nullable(),
+      missing: z.array(recordLacking),
+    })
+    .nullable(),
+  /** Common shares a unit converts into (rules 15.3 and 15.6), for a class that may convert. */
+  conversion: z
+    .object({
+      perUnit: maybe,
+      /** "2:1" when whole, four decimals otherwise. */
+      words: z.string().nullable(),
+      reason: z.enum(['term_missing', 'instrument_not_modeled']).nullable(),
+      missing: z.array(recordLacking),
+    })
+    .nullable(),
+  /**
+   * Rule 15.6: the class's count rolled to the date, what the whole class counts for in each
+   * measure, and our units of it; null when the roll gives the class no count.
+   */
+  ownership: z
+    .object({
+      outstanding: figure,
+      ratio: maybe,
+      asConverted: maybe,
+      fullyDiluted: maybe,
+      ours: maybe,
+    })
+    .nullable(),
+  /** Rule 15.10: each purchase, our shares and their cost, and the average cost of a share held. */
+  cost: z.object({
+    purchases: z.array(purchasePrice),
+    held: maybe,
+    cost: maybe,
+    averageCost: maybe,
+    reason: z.enum(COST_REASONS).nullable(),
+    missing: z.array(recordLacking),
+  }),
+  /**
+   * Rule 15.9 at the latest Locked mark on or before the date: the value of a share of the class
+   * at the company value the mark implies (the lower end of a range), and our payout of the class
+   * there, our part of the mark, on what we held at its period end (a class the mark's stack
+   * leaves out is paid nothing). `valueReason` is the mark's reason when it gives no value.
+   */
+  valuePerShare: maybe,
+  value: maybe,
+  valueReason: z.enum(MARK_REASONS).nullable(),
+  /** Rule 15.10: the value of a share at the mark over the average cost of a share held. */
+  valueToCost: maybe,
+  /** 15.10's own reasons first (`no_cost` among them), then the mark's, as the rule orders them. */
+  valueToCostReason: z.enum([...MARK_REASONS, 'no_cost']).nullable(),
+});
+export type SecurityHolding = z.infer<typeof securityHolding>;
+
+/** GET /investments/{id}/securities: what the position holds, class by class, on a date. */
+export const positionSecurities = z.object({
+  investmentId: uuid,
+  asOf: isoDate,
+  /** Our share of the vehicle we hold through, the latest on or before the date (rule 15.5). */
+  vehicle: z.object({
+    share: maybe,
+    asOfDate: isoDate.nullable(),
+    reason: z.enum(['no_vehicle_share']).nullable(),
+  }),
+  /** Rule 15.6 for the stack the position records: both measures, each with its own reason. */
+  ownership: z.object({
+    tableDate: isoDate.nullable(),
+    pool: maybe,
+    asConverted: ownershipMeasure,
+    fullyDiluted: ownershipMeasure,
+    missing: z.array(recordLacking),
+    notModeled: z.array(uuid),
+    findings: z.array(securitiesFinding),
+  }),
+  /** The latest Locked mark on or before the date, and the company value it implies (rule 15.9). */
+  mark: z.object({
+    periodEnd: isoDate.nullable(),
+    mark: maybe,
+    impliedValue: maybe,
+    upperEnd: maybe,
+    endless: z.boolean(),
+    reason: z.enum(MARK_REASONS).nullable(),
+  }),
+  classes: z.array(securityHolding),
+  calcVersion: z.string(),
+});
+export type PositionSecurities = z.infer<typeof positionSecurities>;
+
+/** A right of a class version, in plain words with its page (D3). */
+export const securityRight = z.object({
+  id: uuid,
+  rightType: z.string(),
+  summary: z.string(),
+  /** Whether it changes who gets what in a sale of the company today: then no waterfall is given. */
+  affectsWaterfall: z.boolean(),
+  sourcePage: z.number().int().nullable(),
+  sourceLocator: z.string().nullable(),
+});
+
+/** One version of a class's terms: its terms, rights and source, and who entered, changed and approved it, when and why. */
+export const securityClassVersionRead = z.object({
+  id: uuid,
+  version: z.number().int(),
+  state: z.enum(['Current', 'Superseded', 'Withdrawn']),
+  revisionReason: z.string().nullable(),
+  withdrawnReason: z.string().nullable(),
+  terms: securityTerms,
+  rights: z.array(securityRight),
+  /** Where the terms were read: the document and page, and the intake row and reading that brought them. */
+  source: z.object({
+    documentId: uuid.nullable(),
+    page: z.number().int().nullable(),
+    locator: z.string().nullable(),
+    note: z.string().nullable(),
+    intakeRowId: uuid,
+    extractionRunId: uuid.nullable(),
+    promptVersion: z.string().nullable(),
+    modelId: z.string().nullable(),
+  }),
+  enteredBy: person,
+  changedBy: z.array(person),
+  approvedBy: person,
+  approvedAt: z.string(),
+});
+
+/** GET /security-classes/{id}: every version of a class, oldest first. */
+export const securityClassRead = z.object({
+  id: uuid,
+  investmentId: uuid,
+  shortName: z.string(),
+  securityType: z.string(),
+  versions: z.array(securityClassVersionRead),
+});
+export type SecurityClassRead = z.infer<typeof securityClassRead>;
