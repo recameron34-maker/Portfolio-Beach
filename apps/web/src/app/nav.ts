@@ -86,6 +86,7 @@ export const DATA_LINKS: { label: string; to: string }[] = [
   { label: 'Intake', to: '/data/intake' },
   { label: 'Weekly values', to: '/data/weekly' },
   { label: 'Look-through', to: '/data/lookthrough' },
+  { label: 'Team holdings', to: '/data/team-holdings' },
   { label: 'Exceptions', to: '/data/exceptions' },
 ];
 

@@ -1,0 +1,293 @@
+import type { AccountInfo, AuthenticationResult } from '@azure/msal-browser';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { columnLetters } from '@pb/xlsx';
+import tableConfig from '../../../../../config/team_holdings_table.json';
+import workbookConfig from '../../../../../config/team_holdings_workbook.json';
+import {
+  HOLDINGS_NOT_CHECKED_WORDS,
+  HOLDINGS_REFUSAL_WORDS,
+  HOLDINGS_RULES,
+  teamHoldingsConfig,
+} from '@pb/validation';
+import type { HoldingsField, TeamHoldingsWorkbookSource } from '@pb/validation';
+import { nodeInflateRaw } from '@pb/xlsx/node';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { startMicrosoftSignIn } from '../../app/signin-microsoft.js';
+import type { SignInClient, SignInLibrary } from '../../app/signin-microsoft.js';
+import { MISSING } from '../../lib/format.js';
+import type { HoldingsFetch } from '../../lib/holdings/request.js';
+import { renderWithQuery } from '../../test/render.js';
+import { HOLDINGS_PAGE_WORDS } from './holdings.js';
+import type { TeamHoldingsEnvironment } from './holdings.js';
+import { MADE_UP_SOURCE, standInSignIn, syntheticTeamHoldings } from './synthetic.js';
+import { TeamHoldingsPage } from './TeamHoldings.js';
+import { TeamHoldingsPortalPage } from './TeamHoldingsPortal.js';
+
+/*
+ * The Team holdings page (decision 0034, slice A5) on made-up rows: the portal's made-up workbook
+ * behind its stand-in sign-in, and a made-up table behind Microsoft's sign-in with its library
+ * replaced, as the sign-in's own tests replace it. Nothing here reaches a network.
+ */
+
+const TEMPLATE = (teamHoldingsConfig.parse(workbookConfig).source as TeamHoldingsWorkbookSource)
+  .template!;
+const workbookPage = (): TeamHoldingsEnvironment => ({
+  ...syntheticTeamHoldings(),
+  signIn: standInSignIn(),
+  inflateRaw: nodeInflateRaw,
+});
+
+/** Every key and value in the tab's storage and its cookies, to compare before and after. */
+const storage = (): string =>
+  JSON.stringify([{ ...window.sessionStorage }, { ...window.localStorage }, document.cookie]);
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+});
+
+const signIn = () =>
+  userEvent.click(screen.getByRole('button', { name: 'Sign in with Microsoft' }));
+async function readFor(date: string): Promise<HTMLElement> {
+  fireEvent.change(screen.getByLabelText('As of'), { target: { value: date } });
+  await userEvent.click(screen.getByRole('button', { name: 'Read' }));
+  return screen.findByTestId('team-holdings-rows');
+}
+const cellsOf = (table: HTMLElement): string[][] =>
+  [...table.querySelectorAll('tbody tr')].map((tr) =>
+    [...tr.querySelectorAll('td')].map((td) => td.textContent ?? ''),
+  );
+/** What the rules list says of each rule, by the rule's id. */
+function ruleResults(): Record<string, string | undefined> {
+  const lines = [...screen.getByTestId('team-holdings-rules').querySelectorAll('tbody tr')];
+  return Object.fromEntries(
+    HOLDINGS_RULES.map((rule) => {
+      const line = lines.find((tr) => tr.querySelector('th')?.textContent === rule.title);
+      return [rule.id, line?.querySelector('.pb-check-value')?.textContent ?? undefined];
+    }),
+  );
+}
+
+describe('the Team holdings page', () => {
+  it('reads the rows for a date and checks them: the placeholder and its reason, totals per currency, the rules', async () => {
+    renderWithQuery(<TeamHoldingsPage environment={workbookPage()} />);
+    expect(screen.getByText(HOLDINGS_PAGE_WORDS.nothingSaved)).toBeInTheDocument();
+    expect(screen.getByText(HOLDINGS_PAGE_WORDS.checkedAgainst)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Read' })).toBeDisabled();
+    await signIn();
+    expect(screen.getByTestId('team-holdings-sign-in')).toHaveTextContent('Synthetic Reader');
+
+    const rows = await readFor('2025-12-31');
+    expect(screen.getByTestId('team-holdings-status')).toHaveTextContent(
+      '4 rows as of Dec 31, 2025, read',
+    );
+    const kelpwood = cellsOf(rows).find((cells) => cells.includes('Kelpwood Health'));
+    expect(kelpwood?.slice(5, 7)).toEqual(['EUR 0.8M', MISSING]);
+    expect(kelpwood?.[8]).toBe('The fair value is blank');
+    expect(cellsOf(rows)[0]?.slice(5, 9)).toEqual(['$1.0M', '$1.3M', 'Dec 31, 2025', 'None']);
+
+    expect(cellsOf(screen.getByTestId('team-holdings-totals'))).toEqual([
+      ['EUR', 'Cost', 'EUR 1,250,000.00', 'EUR 1,250,000.00', 'tied to the total', ''],
+      [
+        'EUR',
+        'Fair value',
+        'Not calculable',
+        'EUR 1,390,000.00',
+        'not compared with the total',
+        '',
+      ],
+      ['USD', 'Cost', '$3,500,000.00', '$3,500,000.00', 'tied to the total', ''],
+      ['USD', 'Fair value', '$4,350,000.50', '$4,350,000.50', 'tied to the total', ''],
+    ]);
+    expect(
+      screen.getByText(
+        'The total of the fair value in EUR was not compared: not every row in EUR carries a plain number there',
+      ),
+    ).toBeInTheDocument();
+    // Each rule with its result; the rows' tie to the totals passed for the three totals it
+    // compared, and the fourth, not compared, is the other tie rule's finding.
+    const results = ruleResults();
+    const expected: Record<string, string> = {
+      'TH-REQ-06': '1 finding',
+      'TH-TIE-01': 'Passed for 3 of 4 totals',
+      'TH-TIE-02': '1 finding',
+    };
+    for (const rule of HOLDINGS_RULES)
+      expect(results[rule.id], rule.id).toBe(
+        rule.needsBook ? HOLDINGS_NOT_CHECKED_WORDS : (expected[rule.id] ?? 'Passed'),
+      );
+    // The page reads and shows; it has no command that exports, stages, approves or asks an AI.
+    const commands = screen.getAllByRole('button').map((button) => button.textContent ?? '');
+    expect(
+      commands.filter((name) => /export|stage|approve|download|\bai\b|ask/i.test(name)),
+    ).toEqual([]);
+  });
+
+  it('holds the rows in the page alone and clears them on another date, on pagehide, on signing out and on leaving', async () => {
+    const before = storage();
+    const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation(() => undefined),
+    );
+    const view = renderWithQuery(<TeamHoldingsPage environment={workbookPage()} />);
+    await signIn();
+    await readFor('2025-12-31');
+    fireEvent.change(screen.getByLabelText('As of'), { target: { value: '2025-09-30' } });
+    expect(screen.queryByTestId('team-holdings-rows')).toBeNull();
+
+    await readFor('2025-12-31');
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(screen.queryByTestId('team-holdings-rows')).toBeNull();
+
+    await readFor('2025-12-31');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out of Microsoft' }));
+    expect(screen.queryByTestId('team-holdings-rows')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Read' })).toBeDisabled();
+
+    await signIn();
+    await readFor('2025-12-31');
+    view.unmount();
+    expect(document.body.textContent).not.toContain('Meridian');
+    expect(storage()).toBe(before);
+    // Nothing read was written to the console either.
+    expect(logged.flatMap((spy) => spy.mock.calls)).toEqual([]);
+  });
+
+  it("says under the portal page's title that its source and its sign-in are made up", async () => {
+    renderWithQuery(<TeamHoldingsPortalPage />);
+    expect(await screen.findByTestId('team-holdings-made-up')).toHaveTextContent(MADE_UP_SOURCE);
+    expect(screen.getByTestId('team-holdings-sign-in')).toHaveTextContent(
+      'You are not signed in with Microsoft.',
+    );
+  });
+
+  it('offers only the template view while no template is written, and writes one from the marks', async () => {
+    const page = workbookPage();
+    const source = { ...(page.config.source as TeamHoldingsWorkbookSource), template: null };
+    renderWithQuery(
+      <TeamHoldingsPage environment={{ ...page, config: { ...page.config, source } }} />,
+    );
+    expect(screen.getByText(HOLDINGS_REFUSAL_WORDS.no_template)).toBeInTheDocument();
+    expect(screen.queryByLabelText('As of')).toBeNull();
+    await signIn();
+    await userEvent.click(screen.getByRole('button', { name: "Read the workbook's layout" }));
+    expect(await screen.findByTestId('team-holdings-signature')).toHaveTextContent(
+      TEMPLATE.headerHash,
+    );
+    expect(screen.getByText(/Its sheets: Holdings, Notes\./)).toBeInTheDocument();
+
+    const fields: (HoldingsField | null)[] = ['investmentNumber', 'companyName', 'vehicle', null];
+    fields.push('currency', 'cost', 'fairValue', 'periodEnd');
+    for (const [i, field] of fields.entries())
+      if (field !== null)
+        await userEvent.selectOptions(
+          screen.getByLabelText(`Field carried by column ${columnLetters(i)}`),
+          field,
+        );
+    expect(screen.getByText(/^Complete: /)).toBeInTheDocument();
+    const text = screen.getByTestId<HTMLTextAreaElement>('team-holdings-template-text').value;
+    expect(JSON.parse(text)).toMatchObject({
+      template: { header: TEMPLATE.header, headerHash: TEMPLATE.headerHash },
+    });
+    // The view reads the layout, never a row.
+    expect(document.body.textContent).not.toContain('Meridian');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out of Microsoft' }));
+    expect(screen.queryByTestId('team-holdings-signature')).toBeNull();
+  });
+});
+
+/** Microsoft's library replaced: it keeps the account's tokens under its own keys, in the storage its configuration names. */
+const KEY = 'fake-library.';
+const READER: AccountInfo = {
+  homeAccountId: 'synthetic-reader.home',
+  environment: 'login.microsoftonline.com',
+  tenantId: tableConfig.signIn.tenantId,
+  username: 'reader@synthetic-team.example',
+  localAccountId: 'synthetic-reader',
+  name: 'Synthetic Reader',
+};
+const fakeLibrary = (): Promise<SignInLibrary> =>
+  Promise.resolve({
+    needsInteraction: () => false,
+    client: (configuration) => {
+      const store =
+        configuration.cache?.cacheLocation === 'sessionStorage'
+          ? window.sessionStorage
+          : window.localStorage;
+      let accounts: AccountInfo[] = [];
+      // Only the account and the token of a result are read; the rest of it is the library's.
+      const result = (token: string): AuthenticationResult => {
+        store.setItem(`${KEY}${token}`, token);
+        return { account: READER, accessToken: token } as AuthenticationResult;
+      };
+      const client: SignInClient = {
+        handleRedirectPromise: () => {
+          accounts = [READER];
+          return Promise.resolve(result('synthetic-first-token'));
+        },
+        getAllAccounts: () => accounts,
+        getActiveAccount: () => accounts[0] ?? null,
+        setActiveAccount: () => undefined,
+        acquireTokenSilent: () => Promise.resolve(result('synthetic-token')),
+        acquireTokenRedirect: () => Promise.resolve(),
+        loginRedirect: () => Promise.resolve(),
+        clearCache: () => {
+          accounts = [];
+          for (const key of Object.keys(store)) if (key.startsWith(KEY)) store.removeItem(key);
+          return Promise.resolve();
+        },
+      };
+      return Promise.resolve(client);
+    },
+  });
+
+/** A made-up Web API answer: one page of one row. */
+const tableAnswer: HoldingsFetch = () =>
+  Promise.resolve(
+    new Response(
+      '{"@odata.count":1,"value":[{"synth_investmentnumber":"INV-0001",' +
+        '"synth_companyname":"Meridian Data Partners","synth_vehicle":"Synthetic Co-Invest Fund I",' +
+        '"synth_currency":"USD","synth_cost":1000000.0000,"synth_fairvalue":1250000.5000,' +
+        '"synth_asof":"2025-12-31"}]}',
+    ),
+  );
+
+describe("what the page keeps in the reader's browser", () => {
+  it("is nothing but the sign-in library's own keys, for a table read through Microsoft's sign-in", async () => {
+    const config = teamHoldingsConfig.parse(tableConfig);
+    const signIn = await startMicrosoftSignIn(config, {
+      address: 'https://synthetic-host.example/team-holdings/',
+      library: fakeLibrary,
+    });
+    const page = { ...workbookPage(), config, signIn, fetch: tableAnswer, sha256Hex: null };
+    renderWithQuery(<TeamHoldingsPage environment={page} />);
+    expect(screen.getByTestId('team-holdings-sign-in')).toHaveTextContent('Synthetic Reader');
+    expect(screen.queryByRole('button', { name: "Read the workbook's layout" })).toBeNull();
+    await readFor('2025-12-31');
+    expect(cellsOf(screen.getByTestId('team-holdings-totals'))[1]?.slice(2, 5)).toEqual([
+      '$1,250,000.50',
+      MISSING,
+      'not tied to a total',
+    ]);
+    // A table holds no total of its own, so the tie-out's rules pass nothing: they say so.
+    const results = ruleResults();
+    expect([results['TH-TIE-01'], results['TH-TIE-02'], results['TH-REQ-01']]).toEqual([
+      'not tied to a total',
+      'not tied to a total',
+      'Passed',
+    ]);
+    const keys = Object.keys(window.sessionStorage);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.filter((key) => !key.startsWith(KEY))).toEqual([]);
+    expect(window.localStorage).toHaveLength(0);
+    expect(document.cookie).toBe('');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out of Microsoft' }));
+    expect(window.sessionStorage).toHaveLength(0);
+    expect(screen.queryByTestId('team-holdings-rows')).toBeNull();
+  });
+});

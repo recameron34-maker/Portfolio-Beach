@@ -30,6 +30,11 @@ import { firstChunkFiles, holdsSignInLibrary } from './lib/sign-in-library.mjs';
 const MAX_FIXTURE_BYTES = 8 * 1024 * 1024;
 /** Text only the preview simulation contains; none of it may reach the entry chunk or a production build. */
 const SIMULATION_MARKERS = ['x-pb-simulated', '__pbPreviewMisses', 'outside the recorded preview'];
+/**
+ * Text only the made-up source of the Team holdings page holds (src/pages/holdings/synthetic.ts,
+ * its stand-in sign-in's token): the preview carries it, and a production build never does.
+ */
+const STAND_IN_MARKERS = ['synthetic-stand-in-token'];
 /** Precondition messages of the transition tables in @pb/workflows. */
 const TABLE_MARKERS = [
   'the preparer cannot approve their own valuation',
@@ -378,7 +383,19 @@ process.stdout.write(
       : `it loads later, from ${libraryChunks.join(', ')}`
   }\n`,
 );
-const inProduction = SIMULATION_MARKERS.filter((m) => productionCode.includes(m));
+const previewScripts = readdirSync(join(out, 'assets')).filter((file) => file.endsWith('.js'));
+const standInMissing = STAND_IN_MARKERS.filter(
+  (m) => !previewScripts.some((file) => read(join('assets', file)).includes(m)),
+);
+if (standInMissing.length > 0) {
+  process.stderr.write(
+    `preview: the preview lacks the made-up Team holdings source (${standInMissing.join(', ')})\n`,
+  );
+  process.exit(1);
+}
+const inProduction = [...SIMULATION_MARKERS, ...STAND_IN_MARKERS].filter((m) =>
+  productionCode.includes(m),
+);
 if (inProduction.length > 0) {
   process.stderr.write(
     `preview: the production build carries simulation code (${inProduction.join(', ')})\n`,

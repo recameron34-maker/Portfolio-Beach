@@ -47,8 +47,8 @@ export interface HoldingsRowRule extends Rule<HoldingsRuleContext> {
   needsBook: false;
 }
 
-/** How a finding names each field, in a sentence that starts "The ...". */
-const FIELD_WORDS: Record<HoldingsField, string> = {
+/** Each field in the words of a sentence ("the fair value is blank"), for the rules and the page. */
+export const HOLDINGS_FIELD_WORDS: Record<HoldingsField, string> = {
   investmentNumber: 'investment number',
   companyName: 'company name',
   periodEnd: 'as-of date',
@@ -95,7 +95,7 @@ export function holdingsCurrency(row: Pick<HoldingsRow, 'currency'>): string | n
 
 /** "investment number and as-of date", for a sentence. */
 const wordsOf = (fields: readonly HoldingsField[]): string =>
-  fields.map((field) => FIELD_WORDS[field]).join(' and ');
+  fields.map((field) => HOLDINGS_FIELD_WORDS[field]).join(' and ');
 
 /* ---- Required ---- */
 const TH_REQ_01: HoldingsRowRule = {
@@ -115,7 +115,9 @@ const TH_REQ_01: HoldingsRowRule = {
     return (['investmentNumber', 'companyName'] as const)
       .filter((field) => keyFields.includes(field) && row[field] === null)
       .map((field) =>
-        finding(TH_REQ_01, `The ${FIELD_WORDS[field]} keys the row and is blank`, { field }),
+        finding(TH_REQ_01, `The ${HOLDINGS_FIELD_WORDS[field]} keys the row and is blank`, {
+          field,
+        }),
       );
   },
 };
@@ -124,10 +126,12 @@ const required = (id: string, field: HoldingsField): HoldingsRowRule => {
     id,
     category: 'required',
     severity: 'error',
-    title: `The ${FIELD_WORDS[field]} is present`,
+    title: `The ${HOLDINGS_FIELD_WORDS[field]} is present`,
     needsBook: false,
     check: ({ row }) =>
-      row[field] === null ? finding(rule, `The ${FIELD_WORDS[field]} is blank`, { field }) : null,
+      row[field] === null
+        ? finding(rule, `The ${HOLDINGS_FIELD_WORDS[field]} is blank`, { field })
+        : null,
   };
   return rule;
 };
@@ -180,7 +184,7 @@ const TH_TYPE_03: HoldingsRowRule = {
     ).map((field) =>
       finding(
         TH_TYPE_03,
-        `The ${FIELD_WORDS[field]} is not a plain number (digits, a sign and a decimal point only, ${HOLDINGS_FIGURE_MAX_CHARS} characters at most)`,
+        `The ${HOLDINGS_FIELD_WORDS[field]} is not a plain number (digits, a sign and a decimal point only, ${HOLDINGS_FIGURE_MAX_CHARS} characters at most)`,
         { field, expected: 'a decimal number', actual: row[field] ?? '' },
       ),
     ),
@@ -192,12 +196,12 @@ const notNegative = (id: string, field: HoldingsMoneyField): HoldingsRowRule => 
     id,
     category: 'ranges',
     severity: 'error',
-    title: `The ${FIELD_WORDS[field]} is not negative`,
+    title: `The ${HOLDINGS_FIELD_WORDS[field]} is not negative`,
     needsBook: false,
     check: ({ row }) => {
       const value = holdingsFigure(row[field]);
       return value?.lt(0) === true
-        ? finding(rule, `The ${FIELD_WORDS[field]} is negative`, {
+        ? finding(rule, `The ${HOLDINGS_FIELD_WORDS[field]} is negative`, {
             field,
             expected: '0 or more',
             actual: row[field] ?? '',
@@ -409,7 +413,7 @@ export function holdingsTotals(
       const value = holdingsFigure(row[field]);
       sum = sum === null || value === null ? null : sum.plus(value);
     }
-    const what = `the ${FIELD_WORDS[field]} in ${currency}`;
+    const what = `the ${HOLDINGS_FIELD_WORDS[field]} in ${currency}`;
     const base = { sum: sum === null ? null : textOf(sum), controlTotal: null, difference: null };
     const entry = named.find((total) => total.currency === currency && total.field === field);
     if (entry === undefined) return { ...base, tie: 'no_total' };
@@ -447,7 +451,7 @@ export function holdingsTotals(
     findings.push(
       finding(
         TH_TIE_01,
-        `The rows in ${currency} add up to ${textOf(sum)} in ${FIELD_WORDS[field]}; the source's own total reads ${held} (${places}): a difference of ${textOf(difference.abs())}`,
+        `The rows in ${currency} add up to ${textOf(sum)} in ${HOLDINGS_FIELD_WORDS[field]}; the source's own total reads ${held} (${places}): a difference of ${textOf(difference.abs())}`,
         { field, expected: held, actual: textOf(sum) },
       ),
     );

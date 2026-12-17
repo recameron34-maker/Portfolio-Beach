@@ -636,5 +636,31 @@ for (const width of [1280, 390]) {
       await signInAs(page, 'ops.one', d);
       await scanPages(page, await stageExtractionPages(page));
     });
+
+    // Decision 0034, slice A5: the Team holdings page reads the portal's made-up workbook in the
+    // browser through its stand-in sign-in and calls no API, so no later spec sees a change. The
+    // rows and the template view are scanned, and the tab's storage and cookies are as they were.
+    test(`a reader: the Team holdings rows and the template view @a11y`, async ({ page }) => {
+      await signInAs(page, 'ops.one', d);
+      await page.goto('/data/team-holdings');
+      const kept = async (): Promise<string> =>
+        JSON.stringify([
+          await page.evaluate(() => [{ ...sessionStorage }, { ...localStorage }]),
+          await page.context().cookies(),
+        ]);
+      await page.getByTestId('team-holdings').waitFor();
+      const before = await kept();
+      await page.getByRole('button', { name: 'Sign in with Microsoft' }).click();
+      await page.getByLabel('As of').fill('2025-12-31');
+      await page.getByRole('button', { name: 'Read', exact: true }).click();
+      await expect(page.getByTestId('team-holdings-rows')).toContainText('Kelpwood Health');
+      await expectNoSeriousViolations(page);
+      await page.getByRole('button', { name: "Read the workbook's layout" }).click();
+      await page.getByTestId('team-holdings-signature').waitFor();
+      await expectNoSeriousViolations(page);
+      const wider = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      expect(wider, 'the page is wider than the screen').toBeLessThanOrEqual(0);
+      expect(await kept()).toBe(before);
+    });
   });
 }

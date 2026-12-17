@@ -32,6 +32,7 @@ import {
   Settings16Regular,
   SignOut20Regular,
   Sparkle16Regular,
+  Table16Regular,
   TagMultiple16Regular,
   Warning16Regular,
 } from '@fluentui/react-icons';
@@ -69,6 +70,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
   '/data/intake': <ArrowImport16Regular />,
   '/data/weekly': <CalendarWorkWeek16Regular />,
   '/data/lookthrough': <Eye16Regular />,
+  '/data/team-holdings': <Table16Regular />,
   '/data/exceptions': <Warning16Regular />,
 };
 

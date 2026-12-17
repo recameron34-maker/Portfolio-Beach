@@ -40,6 +40,7 @@ import { ExceptionDetailPage } from '../pages/exceptions/ExceptionDetail.js';
 import { ExceptionsPage } from '../pages/exceptions/Exceptions.js';
 import { parseExceptionsSearch } from '../pages/exceptions/exceptions.js';
 import { LookthroughPage } from '../pages/lookthrough/Lookthrough.js';
+import { TeamHoldingsPortalPage } from '../pages/holdings/TeamHoldingsPortal.js';
 import { LookthroughRunPage } from '../pages/lookthrough/LookthroughRun.js';
 import { MonitoringPage } from '../pages/monitoring/Monitoring.js';
 import { ActivityTab } from '../pages/deal/ActivityTab.js';
@@ -250,6 +251,7 @@ const dataWeeklyFileRoute = createRoute({
     search.duplicate === true || search.duplicate === 'true' ? { duplicate: true } : {},
 });
 const dataLookthroughRoute = child('/data/lookthrough', LookthroughPage);
+const dataTeamHoldingsRoute = child('/data/team-holdings', TeamHoldingsPortalPage);
 /** A reconcile run; `duplicate` in the search says the reconcile that led here staged nothing new. */
 const dataLookthroughRunRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -347,6 +349,7 @@ const routeTree = rootRoute.addChildren([
     dataWeeklyFileRoute,
     dataLookthroughRoute,
     dataLookthroughRunRoute,
+    dataTeamHoldingsRoute,
     dataExceptionsRoute,
     dataExceptionRoute,
   ]),

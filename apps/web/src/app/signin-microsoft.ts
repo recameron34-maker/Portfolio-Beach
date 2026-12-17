@@ -4,7 +4,7 @@ import type {
   Configuration,
   IPublicClientApplication,
 } from '@azure/msal-browser';
-import type { HoldingsReadOutcome, TeamHoldingsConfig, TeamHoldingsSource } from '@pb/validation';
+import type { HoldingsRefusalReason, TeamHoldingsConfig, TeamHoldingsSource } from '@pb/validation';
 
 /*
  * The reader's Microsoft sign-in, in the reader's own browser (decision 0034, Option A, slice
@@ -164,6 +164,18 @@ export type MicrosoftSignInState =
 /** A token function as the readers take it (graphToken of the workbook reader, dataverseToken of the table reader). */
 export type TokenFunction = () => Promise<string | null>;
 
+/**
+ * What a read through the sign-in comes to, as far as the sign-in looks at it: whole, or refused
+ * with one of the read's reasons. A read of the rows (HoldingsReadOutcome) and the template view's
+ * read of a workbook's layout are both of this shape, and both take the one silent retry.
+ */
+export type SignedReadOutcome =
+  { ok: true } | { ok: false; refusal: { reason: HoldingsRefusalReason } };
+
+/** Whether a read was refused for the sign-in: the one refusal a silent renewal can help. */
+const refusedForSignIn = (outcome: SignedReadOutcome): boolean =>
+  !outcome.ok && outcome.refusal.reason === 'sign_in';
+
 export interface MicrosoftSignIn {
   /** The one scope every token is asked for. */
   readonly scope: string;
@@ -182,9 +194,9 @@ export interface MicrosoftSignIn {
    * read was refused for the sign-in and a silent renewal can help; never a third time. When the
    * second read is refused for the sign-in too, the state asks the reader to sign in again.
    */
-  read: (
-    attempt: (token: TokenFunction) => Promise<HoldingsReadOutcome>,
-  ) => Promise<HoldingsReadOutcome>;
+  read: <Outcome extends SignedReadOutcome>(
+    attempt: (token: TokenFunction) => Promise<Outcome>,
+  ) => Promise<Outcome>;
   /** The interactive fallback: the page leaves for Microsoft's sign-in page and comes back to itself. */
   signIn: () => Promise<void>;
   /**
@@ -311,17 +323,19 @@ export async function startMicrosoftSignIn(
       };
     },
     token,
-    read: async (attempt) => {
+    read: async <Outcome extends SignedReadOutcome>(
+      attempt: (token: TokenFunction) => Promise<Outcome>,
+    ): Promise<Outcome> => {
       const first = await attempt(token);
       // A renewal without the reader helps only when an account is at hand and Microsoft has not
       // asked for the reader: otherwise the page offers the sign-in instead.
-      if (first.ok || first.refusal.reason !== 'sign_in') return first;
+      if (!refusedForSignIn(first)) return first;
       if (account === null || state.status === 'sign_in_again') return first;
       const second = await attempt(() => silent(TOKEN_POLICY.retry));
       // Refused for the sign-in again, with a renewed token or with none: nothing silent can
       // help, so the reader is asked to sign in again, which is the interactive fallback.
       const asked = account;
-      if (!second.ok && second.refusal.reason === 'sign_in' && asked !== null) askAgain(asked);
+      if (refusedForSignIn(second) && asked !== null) askAgain(asked);
       return second;
     },
     signIn: async () => {

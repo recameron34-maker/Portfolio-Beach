@@ -132,6 +132,19 @@ export function formatMoneyMIn(value: string | null | undefined, currency: strin
 }
 
 /**
+ * An amount in its own currency with every digit it has, two places at least and none rounded
+ * away: 1250000.5 in EUR -> "EUR 1,250,000.50". For a sum set beside the total it is compared
+ * with, where a rounded cent could hide the difference that is shown next to it.
+ */
+export function formatExactIn(value: string | null | undefined, currency: string): string {
+  if (value === null || value === undefined || !DECIMAL_PATTERN.test(value)) return MISSING;
+  const negative = value.startsWith('-');
+  const [whole = '0', fraction = ''] = (negative ? value.slice(1) : value).split('.');
+  const amount = `${groupThousands(whole)}.${fraction.padEnd(2, '0')}`;
+  return `${negative ? '-' : ''}${currency === 'USD' ? '$' : `${currency} `}${amount}`;
+}
+
+/**
  * $M label for a number the chart kit hands back (axis tooltips and table twins). The number is
  * the API's decimal string passed through Number for geometry, never the result of arithmetic.
  */

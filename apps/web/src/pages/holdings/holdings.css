@@ -1,0 +1,17 @@
+/* The Team holdings page (pages/holdings): the sign-in line, the signature and the text to copy. */
+.pb-holdings-sign-in {
+  align-items: center;
+}
+.pb-holdings-sign-in > p {
+  margin: 0;
+}
+/* A signature is 64 characters with no space: it wraps rather than widen the page on a phone. */
+.pb-holdings-signature {
+  overflow-wrap: anywhere;
+}
+.pb-holdings-text {
+  width: 100%;
+}
+.pb-holdings-text textarea {
+  font-family: var(--pb-font-mono);
+}
