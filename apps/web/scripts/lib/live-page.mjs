@@ -27,8 +27,11 @@ export const SIMULATION_MARKERS = [
 export const STAND_IN_MARKERS = ['synthetic-stand-in-token'];
 /** Text only the synthetic responder holds: the made-up workbook's file name. */
 export const RESPONDER_MARKERS = ['synthetic-team-holdings.xlsx'];
-/** Text only the portal holds: its mock identity's storage key and its recordings' address. */
-export const PORTAL_MARKERS = ['pb.credential', 'preview/fixtures.json'];
+/**
+ * Text only the portal holds: its mock identity's storage key, its recordings' address and the
+ * route of its mock sign-in (the API's route table, which the live page bundles none of).
+ */
+export const PORTAL_MARKERS = ['pb.credential', 'preview/fixtures.json', 'auth/mock-users'];
 /** Text only the router's links hold: a build that has it carries the router. */
 const ROUTER_MARKER = 'hashScrollIntoView';
 

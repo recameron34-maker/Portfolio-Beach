@@ -4,6 +4,7 @@
   "private": true,
   "description": "API contracts shared by the web app, add-ins and the API (docs/17 section 3): zod schemas, the route table and the OpenAPI 3.1 builder",
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

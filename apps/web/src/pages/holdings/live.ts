@@ -1,4 +1,6 @@
-import definitions from '../../../../../config/definitions.json';
+// The two keys of the definitions the read's limits come from, by name, so the live page bundles
+// those alone and not the rest of the file.
+import { intake, teamHoldings } from '../../../../../config/definitions.json';
 import {
   holdingsLimitsFrom,
   teamHoldingsConfig,
@@ -99,7 +101,7 @@ export async function startLivePage(start: LivePageStart): Promise<LivePage> {
     status: 'ready',
     environment: {
       config: configuration,
-      limits: holdingsLimitsFrom(definitions),
+      limits: holdingsLimitsFrom({ teamHoldings, intake }),
       signIn: started.signIn,
       ...start.platform,
     },
