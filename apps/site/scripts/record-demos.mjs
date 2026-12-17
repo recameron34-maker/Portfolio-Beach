@@ -25,7 +25,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ffmpegPath, launchChromium } from './lib/browser.mjs';
-import { CAPTION_HEIGHT, director, installOverlay } from './lib/demo-overlay.mjs';
+import { CAPTION_HEIGHT, COVER, director, installOverlay } from './lib/demo-overlay.mjs';
 import { estimatedSeconds, openNarration } from './lib/narration.mjs';
 import {
   MEDIA_DIR,
@@ -36,8 +36,8 @@ import {
   shownDate,
 } from './lib/preview.mjs';
 import { serveStatic } from './lib/serve.mjs';
-import { stampInline } from './lib/stamp.mjs';
-import { lightTokensCss } from './lib/tokens.mjs';
+import { checkPostmarkDate, postmarkInline, standardStampInline } from './lib/stamp.mjs';
+import { lightTokensCss, motionTokensCss } from './lib/tokens.mjs';
 
 const OUT = join(MEDIA_DIR, 'videos');
 const SIZE = { width: 1280, height: 720 };
@@ -58,9 +58,13 @@ const MAX_SECONDS = narrate ? 90 : 60;
  * The second encoding: VP8 again (what every browser that plays WebM plays), at a constant
  * quality under a ceiling of 480 kilobits a second, which keeps a one-minute recording under
  * about 4 MB while the text of the pages and the caption bar stay sharp. Screen recordings are
- * mostly still frames, so most of them come out well below the ceiling.
+ * mostly still frames, so most of them come out well below the ceiling. The quantizer stops at 36:
+ * the limestone page and the sand are pale, warm greys, and above 36 a flat stretch of them drifts
+ * toward a cool grey or a pink for seconds at a time, most of all after the navy cover fades
+ * (measured on a take of the valuation recording: the page's mean colour moved up to 6 levels of
+ * 255 from the recording as made at 46, and 3 at most at 36, for about a tenth more bytes).
  */
-const ENCODE = ['-c:v', 'libvpx', '-b:v', '480k', '-crf', '12', '-qmin', '4', '-qmax', '46'];
+const ENCODE = ['-c:v', 'libvpx', '-b:v', '480k', '-crf', '12', '-qmin', '4', '-qmax', '36'];
 const ENCODE_PACE = ['-deadline', 'good', '-cpu-used', '1', '-g', '125', '-auto-alt-ref', '1'];
 const compress = !process.argv.includes('--no-compress');
 const arg = (name) => {
@@ -72,8 +76,11 @@ const framesDir = arg('--frames');
 const log = (line) => process.stdout.write(`${line}\n`);
 
 const asOf = previewAsOf();
+// The cover's postmark is dated with the data the recordings show (decision 0036): stop before
+// anything is recorded or removed when its file says another date.
+checkPostmarkDate(asOf);
 const quarter = quarterEndOnOrBefore(asOf);
-const tokens = lightTokensCss();
+const tokens = `${lightTokensCss()}\n${motionTokensCss()}`;
 
 /**
  * @typedef {ReturnType<typeof director>} Director
@@ -918,7 +925,9 @@ async function take(demo, attempt) {
   });
   await context.addInitScript(installOverlay, {
     tokens,
-    stamp: stampInline(32, 'title'),
+    stamp: standardStampInline(COVER.stamp.size, 'cover'),
+    postmark: postmarkInline(COVER.postmark.width, 'cover'),
+    cover: COVER,
     title: demo.title,
     subtitle: demo.subtitle,
     captionHeight: CAPTION_HEIGHT,

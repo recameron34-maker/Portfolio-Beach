@@ -16,8 +16,8 @@
       "poster": "tour.webp",
       "width": 1280,
       "height": 720,
-      "seconds": 62.4,
-      "bytes": 2239282,
+      "seconds": 63.4,
+      "bytes": 2486472,
       "narrated": true,
       "steps": [
         {
@@ -29,43 +29,43 @@
           "text": "Home: invested capital, NAV and returns for the positions this user may see."
         },
         {
-          "at": 16.3,
+          "at": 16.2,
           "text": "What needs attention comes first: watchlist flags and capital notices that are due."
         },
         {
-          "at": 22.1,
+          "at": 22,
           "text": "Exposure and the NAV trend, from Locked valuations only."
         },
         {
-          "at": 26.7,
+          "at": 26.6,
           "text": "The portfolio: every position in one grid."
         },
         {
-          "at": 30.2,
+          "at": 30,
           "text": "Search, filter by deal type, or export the grid to CSV."
         },
         {
-          "at": 34.2,
+          "at": 34,
           "text": "Opening a row shows the one-pager for that deal."
         },
         {
-          "at": 37.1,
+          "at": 37,
           "text": "The one-pager: invested capital, current NAV, gross MOIC and gross IRR."
         },
         {
-          "at": 43,
+          "at": 42.9,
           "text": "Financial performance for the latest quarter, with the prior year beside it when it is on record."
         },
         {
-          "at": 49.2,
+          "at": 49,
           "text": "Back to the portfolio, and on to the monitoring board."
         },
         {
-          "at": 52.3,
+          "at": 52.1,
           "text": "Monitoring: for each active position, whether the quarterly report is in, read and approved."
         },
         {
-          "at": 58.3,
+          "at": 58.1,
           "text": "Each row links to the report, the extraction run and the approval."
         }
       ]
@@ -78,44 +78,44 @@
       "poster": "valuation.webp",
       "width": 1280,
       "height": 720,
-      "seconds": 54.3,
-      "bytes": 2245642,
+      "seconds": 55.2,
+      "bytes": 2489104,
       "narrated": true,
       "steps": [
         {
-          "at": 4.3,
+          "at": 4.2,
           "text": "The valuation board. One active position has no mark for this quarter yet."
         },
         {
-          "at": 9,
+          "at": 9.1,
           "text": "Operations starts a draft: the position, the method and the fair value."
         },
         {
-          "at": 18.5,
+          "at": 18.4,
           "text": "Operations prepares it."
         },
         {
-          "at": 20.9,
+          "at": 20.8,
           "text": "Next, the deal team. The person who prepared a valuation can never approve it."
         },
         {
-          "at": 27.5,
+          "at": 27.2,
           "text": "Last, an approver selects the version and locks it from the batch bar."
         },
         {
-          "at": 36.8,
+          "at": 36.3,
           "text": "The version screen shows what the lock covers."
         },
         {
-          "at": 39.5,
+          "at": 39,
           "text": "The lock is a SHA-256 hash over the version, the method, its inputs and the fair value."
         },
         {
-          "at": 46,
+          "at": 45.6,
           "text": "Three decisions by three different people."
         },
         {
-          "at": 48.9,
+          "at": 48.5,
           "text": "Reports read Locked valuations only. A correction reopens one into a new version."
         }
       ]
@@ -128,8 +128,8 @@
       "poster": "capital-call.webp",
       "width": 1280,
       "height": 720,
-      "seconds": 59.3,
-      "bytes": 1945780,
+      "seconds": 59,
+      "bytes": 2163532,
       "narrated": true,
       "steps": [
         {
@@ -149,27 +149,27 @@
           "text": "Operations reviews the call and drafts the trade ticket."
         },
         {
-          "at": 22.8,
+          "at": 22.6,
           "text": "The release is blocked. The wire changed inside the hold window, and a preparer cannot approve their own ticket."
         },
         {
-          "at": 29.2,
+          "at": 29.1,
           "text": "A second operations person opens the proposed instruction in the wire register."
         },
         {
-          "at": 34.4,
+          "at": 34.1,
           "text": "They call back on a number sourced independently, and record the result."
         },
         {
-          "at": 39.1,
+          "at": 38.7,
           "text": "The new version is verified and active. The earlier one is superseded."
         },
         {
-          "at": 43.6,
+          "at": 43.2,
           "text": "Inside the hold window the release needs a third person: an approver who touched neither step."
         },
         {
-          "at": 51.6,
+          "at": 51.2,
           "text": "The ticket is approved against the verified instruction. Bank details stay masked outside the wire register."
         }
       ]
@@ -182,8 +182,8 @@
       "poster": "deal.webp",
       "width": 1280,
       "height": 720,
-      "seconds": 54.1,
-      "bytes": 2110539,
+      "seconds": 54,
+      "bytes": 2268755,
       "narrated": true,
       "steps": [
         {
@@ -191,11 +191,11 @@
           "text": "The pipeline: every deal by stage. This one is in diligence."
         },
         {
-          "at": 7.7,
+          "at": 7.6,
           "text": "The gate: no investment committee while a required task is open."
         },
         {
-          "at": 11.7,
+          "at": 11.6,
           "text": "The deal team completes the required tasks."
         },
         {
@@ -203,23 +203,23 @@
           "text": "An approver takes it to committee and records the decision."
         },
         {
-          "at": 25.9,
+          "at": 25.8,
           "text": "Operations opens the closing with one close date."
         },
         {
-          "at": 33.4,
+          "at": 33.1,
           "text": "The allocation leads with the commitment and the amount received against it."
         },
         {
-          "at": 37.8,
+          "at": 37.5,
           "text": "Client lines sit beneath their vehicle, in a breakdown that opens on request."
         },
         {
-          "at": 42.7,
+          "at": 42.4,
           "text": "Documents received, allocations tied: operations confirms the closing."
         },
         {
-          "at": 47.5,
+          "at": 47.2,
           "text": "The deal closes and becomes a position. It carries no figure yet: nothing is invented."
         }
       ]
@@ -232,8 +232,8 @@
       "poster": "documents.webp",
       "width": 1280,
       "height": 720,
-      "seconds": 55.8,
-      "bytes": 2289730,
+      "seconds": 56.6,
+      "bytes": 2631366,
       "narrated": true,
       "steps": [
         {
@@ -253,31 +253,31 @@
           "text": "Extraction: a batch reads the financial reports of the quarter."
         },
         {
-          "at": 21.2,
+          "at": 21.1,
           "text": "In the prototype a mock model answers. Each run waits for a reviewer."
         },
         {
-          "at": 27.8,
+          "at": 27.6,
           "text": "Every value in a run carries its page, a short quote and a confidence."
         },
         {
-          "at": 32.3,
+          "at": 32.1,
           "text": "Click a value to see where it was read: the page, with the quote highlighted."
         },
         {
-          "at": 37.6,
+          "at": 37.4,
           "text": "Clean values are accepted in one go. Flagged ones are decided one by one."
         },
         {
-          "at": 42.6,
+          "at": 42.3,
           "text": "The reviewer approves with a reason. Nothing reaches the record before this."
         },
         {
-          "at": 47.2,
+          "at": 46.9,
           "text": "The deal team now reads the quarter on the position."
         },
         {
-          "at": 51.4,
+          "at": 51.1,
           "text": "The approved figures link back to the document and the page they came from."
         }
       ]
@@ -291,7 +291,7 @@
       "width": 1280,
       "height": 720,
       "seconds": 55.4,
-      "bytes": 2030104,
+      "bytes": 2122589,
       "narrated": true,
       "steps": [
         {
@@ -303,7 +303,7 @@
           "text": "The tiles split it by driver: EBITDA growth, multiple expansion, debt paydown, and mark and timing."
         },
         {
-          "at": 15.6,
+          "at": 15.5,
           "text": "A bridge walks from invested capital to value now."
         },
         {
@@ -319,19 +319,19 @@
           "text": "Measured here on enterprise value, the like-for-like view."
         },
         {
-          "at": 32.3,
+          "at": 32.2,
           "text": "A filter to one vehicle. Every figure is rolled up again over its positions."
         },
         {
-          "at": 37.1,
+          "at": 36.9,
           "text": "Entry metrics keeps the filter: performance by entry purchase multiple band and by entry net leverage band."
         },
         {
-          "at": 43.8,
+          "at": 43.7,
           "text": "Back on Value creation, a company in the table opens its deal."
         },
         {
-          "at": 49,
+          "at": 48.9,
           "text": "On the deal’s Performance tab, the value creation card shows the bridge for that one company."
         }
       ]

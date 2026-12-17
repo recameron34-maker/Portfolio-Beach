@@ -6,7 +6,10 @@
    One .page is one sheet: 8.5 by 11 inches, nothing flows from one to the next.
 
    The look is the site's and the tool's (docs/06): a plain page with hairline rules, labels in
-   sentence case with no tracking, a state as a dot and a word, no pill, no scene. */
+   sentence case with no tracking, a state as a dot and a word, no pill, no scene. The brand's
+   (decision 0036): the cover on the page colour with the stamp's standard drawing, the inner
+   sheets on the card colour, near white, for printing; the titles in the display face, the small
+   labels in the brass ink and one short brass rule, under the cover's title. */
 @import '../../web/src/app/fonts.css';
 
 @page {
@@ -58,6 +61,9 @@ svg {
   padding: 0.62in 0.66in 0.78in;
   overflow: hidden;
   break-after: page;
+  background: var(--pb-card);
+}
+.page.cover {
   background: var(--pb-bg);
 }
 .page:last-child {
@@ -98,7 +104,7 @@ svg {
   font-size: 8pt;
   font-weight: 500;
   letter-spacing: 0;
-  color: var(--pb-muted);
+  color: var(--pb-brass-ink);
 }
 .page-foot {
   position: absolute;
@@ -120,36 +126,62 @@ svg {
   white-space: nowrap;
 }
 
-/* ---- The cover: a plain opening on the page, closed by a hairline ---- */
-/* The wordmark and the prototype marker on one line, as the tool's top bar sets them; then the
-   brochure's label, its title and one sentence. No picture: the product's own screens follow. */
+/* ---- The cover: the brand's opening on the page colour, closed by a hairline ---- */
+/* The stamp's standard drawing with the name, and the prototype marker, on one line, as the tool's
+   top bar sets them; then the brochure's label, its title over a short brass rule and one
+   sentence. No picture: the product's own screens follow. The prototype notice stands at the foot,
+   as on every sheet. */
 .cover-head {
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 2.23in;
-  margin: 0 0 20pt;
-  padding: 0 0 20pt;
+  margin: 0 0 16pt;
+  padding: 0 0 16pt;
   border-bottom: 0.75pt solid var(--pb-border);
 }
 /* The name stays at the head of the sheet; the title stands on the rule that closes the cover. */
 .cover-head .wordmark {
+  gap: 10pt;
   margin-bottom: auto;
+  font-size: 17pt;
+}
+/* The standard drawing, with "pb", at 48pt (the file scripts/make-brochures.mjs sets here). Its
+   paper is three quarters of its box wide: drawn out by an eighth of the box on each side, the
+   paper sits on the text edge. */
+.cover-head .wordmark > .mark {
+  width: 48pt;
+  height: 48pt;
+  margin-inline: -6pt;
+  transform: none;
 }
 .kicker {
+  margin-top: 12pt;
   margin-bottom: 6pt;
   font-size: 9pt;
   font-weight: 500;
   letter-spacing: 0;
-  color: var(--pb-muted);
+  color: var(--pb-brass-ink);
 }
 h1 {
   font-family: var(--pb-font-display);
   font-weight: 600;
-  font-size: 30pt;
-  line-height: 1.06;
-  letter-spacing: -0.02em;
+  font-size: 36pt;
+  line-height: 1.04;
+  letter-spacing: -0.005em;
+  font-variant-numeric: lining-nums;
+  text-wrap: balance;
   color: var(--pb-text);
+}
+/* The brand's one ornament: a short brass rule under the cover's title, as a line marks the current
+   tab in the tool. */
+h1::after {
+  content: '';
+  display: block;
+  width: 54pt;
+  height: 1.5pt;
+  margin-top: 11pt;
+  background: var(--pb-brass-line);
 }
 .subtitle {
   max-width: 6.8in;
@@ -158,11 +190,12 @@ h1 {
   line-height: 1.4;
   color: var(--pb-muted);
 }
-/* The prototype marker: a dot and the words, as the tool and the site show it. */
+/* The prototype marker: a dot and the words, as the tool and the site show it, level with the
+   stamp's middle. */
 .chip {
   position: absolute;
   right: 0;
-  top: 2pt;
+  top: 18pt;
   display: inline-flex;
   align-items: center;
   gap: 4.5pt;
@@ -185,9 +218,11 @@ h2 {
   margin-bottom: 8pt;
   font-family: var(--pb-font-display);
   font-weight: 600;
-  font-size: 15pt;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  font-size: 18pt;
+  line-height: 1.12;
+  letter-spacing: -0.005em;
+  font-variant-numeric: lining-nums;
+  text-wrap: balance;
   color: var(--pb-text);
 }
 h3 {
@@ -285,10 +320,10 @@ p + p {
   border-radius: 4.5pt;
   background: var(--pb-surface);
 }
-/* The closing box: the same quiet band, set off by a hairline rather than a tint of the accent. */
+/* The closing box: set off by a hairline on the sheet's own colour rather than by a band. */
 .box.cool {
   border: 0.75pt solid var(--pb-border);
-  background: var(--pb-bg);
+  background: none;
 }
 .card {
   padding: 8.5pt 10.5pt 9.5pt;
@@ -310,7 +345,7 @@ p + p {
   font-size: 9pt;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--pb-muted);
+  color: var(--pb-brass-ink);
 }
 .step p {
   font-size: 8pt;
