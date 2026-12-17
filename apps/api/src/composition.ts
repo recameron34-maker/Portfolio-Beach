@@ -138,7 +138,15 @@ export interface RuntimeOverrides {
   adapters?: Partial<AdapterSet>;
   logger?: Logger;
   mockUsers?: readonly MockUser[];
+  /** Business time: today, as-of dates, the times written on rows. */
   clock?: Clock;
+  /**
+   * The clock the connections' breakers wait on, the machine's own when omitted. It is never the
+   * business clock: under a fixed business clock (every API harness, the browser suite's API, the
+   * preview build) an open breaker would otherwise never close, and its Retry-After would be
+   * false. The timeouts and the switch cache run on the machine's time too.
+   */
+  connectionClock?: Clock;
   /**
    * The environment the start reads besides the config: the field key (PB_FIELD_KEY_HEX), the
    * settings a selected implementation needs and any unknown selection setting. It must be the
@@ -585,7 +593,13 @@ export async function buildRuntime(
   }
   await refuseMissingSwitchRows(connections, db, logger);
   const switches = new SwitchCache(db);
-  const adapters = guardConnections(raw, connections, selection, switches, clock);
+  const adapters = guardConnections(
+    raw,
+    connections,
+    selection,
+    switches,
+    overrides.connectionClock ?? new SystemClock(),
+  );
   if (standIns?.adapters.identity !== undefined && standIns.mockUsers.length === 0) {
     logger.warn(
       { path: config.PB_MOCK_USERS },

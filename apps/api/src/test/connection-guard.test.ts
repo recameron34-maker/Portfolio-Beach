@@ -225,4 +225,18 @@ describe('the guard on the document store (decision 0028, D6)', () => {
       read.mockRestore();
     }
   });
+  it('recovers once the breaker has waited its time, on the clock of the machine even when business time is fixed', async () => {
+    // The 503 case above left the breaker open. Business time (the harness's fixed clock) never
+    // moves; the breaker waits on the machine's own clock, so once its 30 seconds have passed the
+    // store is asked again and the routes answer.
+    const route = CONNECTION_ROUTES[1]!;
+    await call(route).expect(503);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    try {
+      vi.setSystemTime(Date.now() + 31_000);
+      for (const each of CONNECTION_ROUTES) await call(each).expect(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
