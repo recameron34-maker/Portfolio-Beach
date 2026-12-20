@@ -317,7 +317,53 @@ export async function connect(desk, refreshRole, ui, lockChannel) {
       status(e.message);
     }
   };
+  let closePortfolio;
+  function offerPortfolio(rows) {
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.textContent = 'Open PE portfolio';
+    open.onclick = async () => {
+      open.disabled = true;
+      try {
+        const { openPortfolio } = await import('./portfolio.js');
+        if (!open.isConnected || !token) return;
+        if (Date.now() >= expires) return expire();
+        const dialog = document.createElement('dialog');
+        dialog.className = 'book-dialog';
+        dialog.setAttribute('aria-label', 'Dataverse portfolio');
+        const exit = document.createElement('button');
+        exit.type = 'button';
+        exit.textContent = 'Back to connection';
+        exit.className = 'link';
+        const root = document.createElement('div');
+        dialog.append(exit, root);
+        document.body.append(dialog);
+        let destroy;
+        closePortfolio = () => {
+          destroy?.();
+          dialog.close();
+          dialog.remove();
+          closePortfolio = undefined;
+        };
+        exit.onclick = closePortfolio;
+        dialog.addEventListener('cancel', (e) => {
+          e.preventDefault();
+          closePortfolio?.();
+        });
+        dialog.showModal();
+        destroy = openPortfolio(root, rows);
+      } catch {
+        closePortfolio?.();
+        if (open.isConnected)
+          status('Could not open this portfolio. Check your session and the schedule.');
+      } finally {
+        open.disabled = false;
+      }
+    };
+    el('controls').append(open);
+  }
   function clear() {
+    closePortfolio?.();
     sampleReady = false;
     for (const id of ['filters', 'totals', 'results', 'controls']) el(id).replaceChildren();
     el('filters').hidden = true;
@@ -585,7 +631,8 @@ export async function connect(desk, refreshRole, ui, lockChannel) {
           (groups.length > 1 ? ' · Review each currency separately.' : ''),
       );
       reviewTable(rows, ui, live);
-      if (!live) {
+      if (live) offerPortfolio(rows);
+      else {
         validateExtract(desk.fixture, rows);
         sampleReady = true;
         refreshStage();

@@ -2,6 +2,21 @@
 
 Open [the Lab](https://cameroncastle.com/secret) with the owner code. The interactive CFO book starts with six synthetic holdings worth $37.0M across five teams as of Sep 30, 2026. It supports a rehearsal in a single browser tab. Switch between Team analyst, Operations analyst, Finance sponsor, Reporting and CFO to rehearse a handoff. They provide no separation of duties or access control between individuals. The source and fixtures in this repository are public.
 
+## Open a private PE portfolio
+
+[PE portfolio](https://cameroncastle.com/secret/pe-portal/portfolio) starts empty. The public homepage and recorded demo keep their own data. Use synthetic trial schedules only. No file, row, value or note goes to the Worker. This page uses a first-party session check and the repository’s browser XLSX reader. It has no database, multi-user approvals, automatic sync or writeback.
+
+1. Sign in to the Lab, choose **PE portfolio** under **Data** and download the Excel template. Fill the Holdings sheet or choose a UTF-8 CSV with headers. Use full currency amounts and a stable investment ID, unique across vehicles for each date. Cost, fair value, currency, reporting date, ID, name and vehicle are required. Use YYYY-MM-DD dates, the standard Excel date system and up to four decimal places. Supply values or verify the last saved formula results.
+2. Optionally put independent source counts, cost and fair value on **Control totals**, one row per reporting date and currency. An incomplete set, a duplicate or a difference blocks import. Without controls, check displayed totals manually against the source.
+3. Choose a worksheet and confirm column matches. **Validate holdings** checks every row. **Open portfolio** applies the complete schedule. The combined book supports 10,000 positions across dates. A file and its expanded workbook parts must each fit within 24 MB. **Import** adds dates and asks before replacing all vehicles and currencies for an existing date.
+4. Switch reporting date and currency. **Investments** searches the underlying schedule. Choose an investment to compare marks by ID across periods and apply a dated review note. **Exposure** groups by vehicle, sponsor, sector or strategy. **Review** surfaces concentrations, markdowns, large movements and notes. Changes compare reported values with the preceding available schedule in that currency. They include cash flows and changes in holdings. They are not returns.
+5. Supply cumulative paid in and distributions to calculate DPI, RVPI and TVPI. The portal divides distributions, fair value, and their sum respectively by paid in. A missing input leaves the affected multiple blank. **Reports** downloads a reconciliation and schedule for one date and currency.
+6. **Save workbook** downloads all dates, currencies and applied notes with totals for checking the next import. The totals on this copy come from the saved rows. Keep this file private. Reopen it through **Choose file**. Refreshing, leaving, clearing, locking or session expiry removes the in-memory book. The CFO rehearsal never receives these rows.
+
+A successful Dataverse sandbox read offers **Open PE portfolio** for the same returned rows. It stays read-only and supports the seven mapped fields, one date and up to 100 rows. It cannot import, export, edit or stage data. Closing the view returns to the connection. Disconnect and expiry clear the results.
+
+After changing the portfolio source, run `node ChatGPT/hosting/portfolio/bundle.mjs` from the mounted checkout with dependencies installed and commit the regenerated `portfolio.txt` with the source. Browser checks cover the CSV to XLSX round trip and the Dataverse view using intercepted synthetic responses.
+
 ## Plan across asset classes
 
 Open [Firm AUM](https://cameroncastle.com/secret#aum) in the CFO book. The planning model starts at $101.8B. The position book starts at $37M. Planning decisions have their own history and never create holdings, change fair values, affect release checks or enter the released CSV.
