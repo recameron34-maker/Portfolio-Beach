@@ -23,7 +23,11 @@ const files = {
   verifier,
   fixture,
   series: theme.colors.chartSeries[0],
-  styles: (await file('ledger.txt')) + (await file('portal-styles.txt')),
+  styles:
+    (await file('ledger.txt')) +
+    (await file('portal-styles.txt')) +
+    (await file('portfolio-styles.txt')),
+  portfolio: await file('portfolio.txt'),
   comparison: theme.colors.chartSeries[1],
   portals: await file('portals.txt'),
   finance: await file('finance.txt'),
@@ -71,6 +75,9 @@ test('public routing and locked endpoints', async () => {
     '/secret',
     '/secret/',
     pe,
+    pe + '/portfolio',
+    pe + '/portfolio.js',
+    pe + '/session',
     pe + '/config',
     pe + '/client.js',
     pe + '/protocol.js',
@@ -130,6 +137,26 @@ test('unlock, destination, wrong key, origin, expiry, key rotation', async () =>
     /Max-Age=0/,
   );
   assert.equal((await get('/secret', { cookie }, { PE_OWNER_PUBLIC_KEY: 'invalid' })).status, 401);
+});
+test('private portfolio has a dedicated sign-in destination, no company connections or file upload route', async () => {
+  const path = pe + '/portfolio';
+  assert.ok((await (await get(path)).text()).includes('value="' + path + '"'));
+  const opened = await post(
+    '/secret/unlock',
+    new URLSearchParams({ code: key, next: path }).toString(),
+  );
+  assert.equal(opened.headers.get('location'), path);
+  const page = await get(path, { cookie }, { PE_DATAVERSE_CONFIG: JSON.stringify(cfg) });
+  assert.equal(page.status, 200);
+  assert.ok(page.headers.get('content-security-policy').includes("connect-src 'self';"));
+  const html = await page.text();
+  assert.match(html, /id="private-portfolio"/);
+  assert.doesNotMatch(html, /workspace[.]js/);
+  assert.equal(await (await get(pe + '/portfolio.js', { cookie })).text(), files.portfolio);
+  assert.equal((await post(path, '', { cookie })).status, 405);
+  const session = await (await get(pe + '/session', { cookie })).json();
+  assert.deepEqual(Object.keys(session), ['remaining']);
+  assert.ok(session.remaining > 0 && session.remaining <= 8 * 3600000);
 });
 test('book links, onboarding, HEAD and company configuration', async () => {
   assert.match(await (await get('/secret', { cookie })).text(), /href="\/secret\/pe-portal"/);

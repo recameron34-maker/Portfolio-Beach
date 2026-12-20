@@ -76,7 +76,7 @@ async function check(configured) {
         localRequests++;
         assert.doesNotMatch(
           r.url() + (r.postData() || '') + (headers.authorization || ''),
-          /Mock holding|mock-read|TEMPORARY-MAPPING|4125000|example\.crm\.dynamics\.com/,
+          /Juniper Trial|Valuation checked|Mock holding|mock-read|TEMPORARY-MAPPING|4125000|example\.crm\.dynamics\.com/,
         );
         const response = await worker.dispatchFetch(u.href, {
           method: r.method(),
@@ -482,6 +482,115 @@ async function check(configured) {
       await title('Private equity');
       await link('PE data connection');
     }
+    if (configured) {
+      await link('PE portfolio');
+      await title('Private equity');
+      await screenFits();
+      await capture('PE-import');
+      const file = page.getByLabel('Holdings file');
+      const header =
+        'Position ID,Company,Vehicle,Cost,Fair value,Currency,Reporting date,Strategy,Sector,Sponsor,Paid in,Distributions,Unfunded';
+      const first =
+        'T01,Juniper Trial,Fund III,4125000.75,5125000.25,USD,2026-09-30,Buyout,Healthcare,Orchard,4100000,385000,120000';
+      const openCsv = async (records) => {
+        await file.setInputFiles({
+          name: 'positions.csv',
+          mimeType: 'text/csv',
+          buffer: Buffer.from([header, ...records].join('\n')),
+        });
+        await button('Validate holdings');
+      };
+      const downloadFile = async (label) => {
+        const event = page.waitForEvent('download');
+        await button(label);
+        const d = await event;
+        return {
+          name: d.suggestedFilename(),
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          buffer: readFileSync(await d.path()),
+        };
+      };
+      const start = localRequests;
+      const template = await downloadFile('Download Excel template');
+      assert.ok(template.buffer.length > 200);
+      await openCsv([first, first]);
+      await page.getByText(/already appears/).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Open portfolio' }).count(), 0);
+      await openCsv([
+        first,
+        'T02,Cove Trial,Fund II,3210000,3100000.10,USD,2026-09-30,Buyout,Industrials,Cardinal,3100000,210000,450000',
+        'T03,Granite Trial,Fund III,1430000,2100000,USD,2026-09-30,Growth,Technology,Orchard,1510000,220000,210000',
+        'T04,Lark Trial,Fund I,950000,1125000,USD,2026-09-30,Growth,Technology,Fern,880000,100000,310000',
+        'T05,Alder Trial,Fund II,805000,1045000,USD,2026-09-30,Secondary,Services,Cardinal,815000,50000,400000',
+        'T06,Linden Trial,Fund I,2500000,2700000,EUR,2026-09-30,Buyout,Services,Fern,2500000,110000,310000',
+        'T01,Juniper Trial,Fund III,4125000,4080000,USD,2026-06-30,Buyout,Healthcare,Orchard,4100000,200000,180000',
+      ]);
+      await button('Open portfolio');
+      const metrics = page.locator('.pe-book .figures');
+      assert.match(await metrics.innerText(), /12,495,000.35/);
+      await screenFits();
+      await capture('PE-portfolio');
+      for (const width of [320, 390, 768]) {
+        await page.setViewportSize({ width, height: 900 });
+        await screenFits();
+        if (width === 390) await capture('PE-portfolio-phone');
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.getByLabel('Currency', { exact: true }).selectOption('EUR');
+      assert.match(await metrics.innerText(), /2,700,000.00/);
+      await page.getByLabel('Reporting date', { exact: true }).selectOption('2026-06-30');
+      assert.match(await metrics.innerText(), /4,080,000.00/);
+      await page.getByLabel('Reporting date', { exact: true }).selectOption('2026-09-30');
+      await button('Exposure');
+      await page.getByLabel('Group by').selectOption('sector');
+      await button('Technology');
+      assert.equal(await page.locator('tbody tr').count(), 2);
+      await button('Investments');
+      await page.getByLabel('Find investments').fill('Juniper');
+      assert.equal(await page.locator('tbody tr').count(), 1);
+      await button('Juniper Trial');
+      assert.equal(await page.locator('tbody tr').count(), 2);
+      await page.locator('textarea').fill('Valuation checked');
+      await button('Apply note');
+      await button('Review');
+      await page.getByText('Valuation checked').waitFor();
+      await button('Reports');
+      const report = await downloadFile('Download report');
+      assert.match(report.name, /2026-09-30-USD.xlsx/);
+      const saved = await downloadFile('Save workbook');
+      assert.equal(localRequests, start);
+      assert.doesNotMatch(
+        await page.evaluate(() =>
+          JSON.stringify([globalThis.localStorage, globalThis.sessionStorage]),
+        ),
+        /Juniper Trial|Valuation checked|4125000/,
+      );
+      await page.reload();
+      await file.waitFor({ state: 'attached' });
+      assert.doesNotMatch(await page.locator('main').innerText(), /Juniper Trial/);
+      await file.setInputFiles(saved);
+      await button('Validate holdings');
+      await page.getByText('Control totals match').waitFor();
+      await button('Open portfolio');
+      assert.match(await metrics.innerText(), /12,495,000.35/);
+      await button('Review');
+      await page.getByText('Valuation checked').waitFor();
+      await button('Import');
+      await openCsv([first]);
+      const apply = page.getByRole('button', { name: 'Update portfolio' });
+      assert.ok(await apply.isDisabled());
+      await page.getByRole('checkbox').check();
+      await apply.click();
+      assert.match(await metrics.innerText(), /5,125,000.25/);
+      await page.evaluate(() => {
+        const c = new globalThis.BroadcastChannel('pb-lab-lock');
+        c.postMessage('locked');
+        c.close();
+      });
+      await page.getByText(/Lab session ended/).waitFor();
+      assert.doesNotMatch(await page.locator('main').innerText(), /Juniper Trial/);
+      await page.goto(origin + path);
+    }
     await button('Test sample connection');
     await page.getByText(/Sample connection passed/).waitFor();
     assert.equal(await page.locator('#results tbody tr').count(), 0);
@@ -541,6 +650,16 @@ async function check(configured) {
       await page.evaluate(() => globalThis.scrollTo(0, 0));
       await page.locator('h1').click();
       await capture('PE-trial');
+      await button('Open PE portfolio');
+      const dialog = page.getByRole('dialog');
+      await dialog.getByText('Mock holding').waitFor();
+      assert.match(await dialog.locator('.figures').innerText(), /12,040,000.51/);
+      assert.equal(await dialog.getByRole('button', { name: 'Save workbook' }).count(), 0);
+      await dialog.getByLabel('Currency', { exact: true }).selectOption('EUR');
+      assert.match(await dialog.locator('.figures').innerText(), /2,700,000.00/);
+      await button('Back to connection');
+      assert.equal(await dialog.count(), 0);
+      assert.equal(requests, 7);
       for (const width of [320, 390, 768, 1280]) {
         await page.setViewportSize({ width, height: 900 });
         await screenFits();

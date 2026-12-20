@@ -4,6 +4,8 @@ import book from '../previews/Finance.html';
 import onboarding from '../previews/Onboarding.html';
 import fixture from '../lab/secret/portal_fixture.json';
 import owner from './owner.json';
+import portfolio from './portfolio.txt';
+import portfolioStyles from './portfolio-styles.txt';
 import client from './client.txt';
 import protocol from './protocol.txt';
 
@@ -27,7 +29,8 @@ export default {
     close,
     workflow,
     workspaceScript,
-    styles: display + styles + portalStyles,
+    styles: display + styles + portalStyles + portfolioStyles,
+    portfolio,
     palette: brand.colors,
     displayFace: brand.fonts.display?.join(', '),
     portals,

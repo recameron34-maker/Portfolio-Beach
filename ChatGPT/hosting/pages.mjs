@@ -32,6 +32,7 @@ ${nav('home', 'CFO book')}${nav('positions', 'Positions')}${nav('teams', 'Team p
 <div id="portal-navigation"></div><div class="navgroup">Quarter end</div>
 ${nav('reviews', 'Submissions')}${nav('checks', 'Surveillance')}${nav('reporting', 'Reporting')}${nav('history', 'Activity')}
 <div class="navgroup">Data</div>
+<a href="${pe}/portfolio">${icon('positions')}PE portfolio</a>
 ${nav('pe', 'PE data connection', pe)}
 <div class="navgroup">Walkthroughs</div>
 ${nav('onboarding', 'Onboarding', '/secret/onboarding')}${nav('walkthrough', 'Finance guide', '/secret/walkthrough')}
@@ -77,12 +78,20 @@ export function workspace() {
     '<p role="status">Opening the September book…</p><noscript>Enable JavaScript to use the Lab.</noscript>',
   );
 }
+export function privatePortfolio() {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PE portfolio | Portfolio Beach</title><link rel="icon" href="<!--portfolio-stamp-->"><!--portfolio-theme--></head>
+<body><a class="skip" href="#private-portfolio">Skip to content</a>
+<header class="bar book-bar">${brand}<div class="actions"><a href="/secret">Private Lab</a><a href="${pe}">PE data connection</a><form method="post" action="/secret/logout"><button class="link">Lock Lab</button></form></div></header>
+<main id="private-portfolio" tabindex="-1"><p role="status">Opening private equity…</p><noscript>Enable JavaScript to use the portfolio.</noscript></main>
+<script type="module" src="${pe}/portfolio.js"></script></body></html>`;
+}
 export function connector(ready) {
   return page(
     'PE data connection',
     `<div class="trail"><a href="/secret#team-pe">Private equity</a> / Data</div>
  <div class="row"><h1>PE data connection</h1><a id="setup-link" href="#setup">Connection setup</a></div>
- <p class="intro">Use synthetic positions for the trial. Compare one reporting date with the source schedule.</p>
+ <p class="intro">Use synthetic positions for the trial. Compare one reporting date with the source schedule. <a href="${pe}/portfolio">Open PE portfolio from Excel or CSV</a>.</p>
  <div class="split" id="trial">
  <section><div class="row"><h2>Company Dataverse</h2><span class="status" id="trial-state">${ready === true ? 'Configured' : 'Setup needed'}</span></div>
  <p id="connection">${ready === true ? 'Configured. Sign in with your company account to test access.' : ready === false ? 'The administrator configuration needs correction.' : 'Prepare a test mapping for an approved Dataverse sandbox. The administrator controls sign-in.'}</p>

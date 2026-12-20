@@ -2,6 +2,10 @@
 
 The Lab models a company-wide portal in which investment teams own their workspaces and contribute approved positions to one CFO book. Team names, reporting classes and September 2026 balances are illustrative. Open the [hosted Lab](https://cameroncastle.com/secret) with your owner code. You can switch between Team analyst, Operations analyst, Finance sponsor, Reporting and CFO in a single tab. For separate participant sessions, use the local Lab’s invitation flow below.
 
+**[Open PE portfolio](https://cameroncastle.com/secret/pe-portal/portfolio)** · [Excel template](previews/Portfolio-Beach-holdings.xlsx) · [Import](previews/PE-import.png) · [Desktop](previews/PE-portfolio.png) · [Phone](previews/PE-portfolio-phone.png)
+
+Start with an empty portfolio inside the private Lab. Load an Excel or CSV schedule of synthetic trial holdings, validate the columns and check totals by currency and date. Save the workbook before leaving to keep your history and applied notes. The Dataverse trial opens a read-only view of a successful sandbox read. The public demo and the CFO rehearsal remain separate. [Workflow and limits](hosting/README.md#open-a-private-pe-portfolio) · [Trial checks](checks/2026-12-20.md)
+
 **CFO workspace** · [Firm AUM](https://cameroncastle.com/secret#aum) · [Edit assumptions](https://cameroncastle.com/secret#assumptions) · [Scenarios](https://cameroncastle.com/secret#scenarios) · [Close status](https://cameroncastle.com/secret#close)
 
 Explore a $101.8B illustrative planning mix across six asset classes. The model uses rounded public chart estimates and an assumed $1B asset-based lending allocation within private and structured credit. Submit an estimate from [Public credit](https://cameroncastle.com/secret#team-bonds/outlook), switch to CFO and review the effect on the firm total. Scenario changes and planning approvals stay separate from the quarter-end book.
