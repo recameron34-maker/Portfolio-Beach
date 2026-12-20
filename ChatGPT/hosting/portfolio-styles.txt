@@ -194,3 +194,73 @@ body:has(.book-dialog[open]) {
     display: block;
   }
 }
+
+.pe-book .book-modal {
+  width: min(780px, calc(100vw - 24px));
+  max-height: 90dvh;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+.pe-book .book-modal:not(:has(.book-fields)) {
+  max-width: 460px;
+}
+.pe-book .book-modal::backdrop {
+  background: color-mix(in srgb, var(--primary) 42%, transparent);
+}
+.pe-book .book-modal .book-field {
+  margin-top: 12px;
+}
+.pe-book .book-modal .book-fields .book-field {
+  margin: 0;
+}
+.pe-book .book-modal [role='alert']:not(:empty) {
+  margin: 12px 0;
+}
+.pe-book .book-modal :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+.pe-book .book-saving {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+.pe-book .book-saving p {
+  margin: 0;
+}
+@media (max-width: 759px) {
+  .pe-book .book-modal {
+    padding: 16px;
+  }
+  .pe-book .book-modal .actions {
+    position: sticky;
+    bottom: -16px;
+    background: var(--bg);
+    padding-block: 12px;
+    border-top: 1px solid var(--line);
+  }
+}
+.book-expiry {
+  color: var(--watch-ink);
+  padding: 8px var(--gutter);
+  max-width: 1320px;
+  margin: auto;
+}
+.pe-book .scroll + .book-field {
+  margin-top: 12px;
+}
+.pe-book .book-modal .book-fields {
+  align-items: start;
+}
+.pe-book .book-modal .book-field:has(textarea) {
+  grid-column: span 2;
+}
+@media (max-width: 559px) {
+  .pe-book .book-modal .book-field:has(textarea) {
+    grid-column: auto;
+  }
+}

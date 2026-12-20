@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  replacementReview,
+  revise,
   checkControls,
   reconcileSheet,
   totalsHeader,
@@ -16,6 +18,8 @@ import {
   reviewFlags,
   workbookRows,
 } from './portfolio/book.mjs';
+
+import { deviceKey, seal, unseal, autosaver } from './portfolio/device.mjs';
 
 const header = [
   'Investment number',
@@ -121,4 +125,102 @@ test('control totals reconcile every date and currency, with no tolerance or par
     ['B', 'Two', 'I', '9999999999999999', '2', 'USD', line[6]],
   );
   assert.ok(checkControls(big, [controls[0], ...reconcileSheet(big)]).matched);
+});
+
+const entry = {
+  id: 'T-101',
+  name: 'Fictional fund',
+  vehicle: 'Test I',
+  cost: '4500.20',
+  fairValue: '7000.0001',
+  currency: 'USD',
+  asOf: '2026-09-30',
+  note: 'Review complete',
+};
+test('a manual edit is atomic, respects dated IDs, and preserves the previous values', () => {
+  const initial = revise([], entry);
+  const prior = revise(initial.book, { ...entry, asOf: '2026-06-30' });
+  assert.throws(() => revise(prior.book, { ...entry, id: ' t-101 ' }), /already exists/);
+  assert.throws(
+    () => revise(prior.book, { ...entry, fairValue: '3.12345' }, initial.row),
+    /four decimals/,
+  );
+  assert.throws(() => revise(prior.book, entry, prior.row), /already exists/);
+  const changed = revise(prior.book, { ...entry, fairValue: '1.00' }, initial.row);
+  assert.equal(changed.book.length, 2);
+  assert.equal(money(changed.row.fairValue), '1.00');
+  assert.equal(money(prior.book[0].fairValue), '7,000.0001');
+  assert.equal(changed.book[1], prior.row);
+  assert.throws(() => revise(changed.book, entry, initial.row), /changed/);
+});
+test('device copy round trips validated records using a separate non-exportable key', async () => {
+  const pass = 'synthetic test ' + crypto.randomUUID();
+  await assert.rejects(deviceKey('short'), /12 to 256/);
+  await assert.rejects(deviceKey('a'.repeat(43)), /separate/);
+  const credentials = await deviceKey(pass);
+  assert.equal(credentials.key.extractable, false);
+  const book = revise([], entry).book;
+  const record = await seal(book, credentials);
+  assert.deepEqual(Object.keys(record).sort(), ['iv', 'payload', 'revision', 'salt', 'version']);
+  assert.notDeepEqual((await seal(book, credentials)).iv, record.iv);
+  assert.deepEqual((await unseal(record, pass)).rows, book);
+  await assert.rejects(unseal(record, 'another synthetic test'), /Could not unlock/);
+  await assert.rejects(unseal(null, pass), /No saved portfolio/);
+});
+test('autosave serializes edits and retries failures without advancing the last good revision', async () => {
+  const { book } = revise([], entry);
+  const credentials = await deviceKey('synthetic ' + crypto.randomUUID());
+  const writes = [];
+  let rejectNext = true;
+  let result = Promise.withResolvers();
+  const writer = autosaver(
+    credentials,
+    null,
+    (state) => {
+      if (state !== 'pending') result.resolve(state);
+    },
+    async (change) => {
+      if (rejectNext) {
+        rejectNext = false;
+        throw Error('Quota exceeded');
+      }
+      writes.push(change);
+    },
+  );
+  writer.update(book);
+  assert.equal(await result.promise, 'failed');
+  result = Promise.withResolvers();
+  writer.update(book);
+  writer.update(revise(book, { ...entry, cost: '100' }, book[0]).book);
+  writer.update(revise(book, { ...entry, cost: '200' }, book[0]).book);
+  assert.equal(await result.promise, 'saved');
+  assert.equal(writes.length, 2);
+  assert.equal(writes[0].expected, null);
+  assert.equal(writes[1].expected, writes[0].record.revision);
+  await writer.remove();
+  assert.deepEqual(writes[2], { expected: writes[1].record.revision, record: null });
+  writer.stop();
+  writer.update(book);
+  assert.equal(writes.length, 3);
+});
+
+test('replacement review exposes dropped currencies and carries notes only on matching date, currency and ID when selected', () => {
+  const first = revise([], entry);
+  const second = revise(first.book, { ...entry, id: 'M02', currency: 'EUR' });
+  const both = revise(second.book, { ...entry, asOf: '2026-06-30' }).book;
+  const incoming = revise([], { ...entry, id: ' t-101 ', note: '', fairValue: '7800' }).book;
+  const review = replacementReview(both, incoming);
+  assert.equal(review.changes.length, 2);
+  assert.equal(review.changes[1].currency, 'EUR');
+  assert.equal(review.changes[1].removed, 1);
+  assert.equal(review.changes[1].newValue, 0n);
+  assert.equal(review.count, 1);
+  assert.equal(review.withNotes()[0].note, entry.note);
+  assert.equal(incoming[0].note, '');
+  assert.equal(merge(both, review.withNotes(), true).length, 2);
+});
+test('incomplete controls and bare years do not silently become valid schedules', () => {
+  const book = revise([], entry).book;
+  assert.ok(checkControls(book, [reconcileSheet(book)[0]]).problems.length);
+  assert.equal(rows([...line.slice(0, 6), '2026']).length, 0);
 });
