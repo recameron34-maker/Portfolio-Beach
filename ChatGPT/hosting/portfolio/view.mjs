@@ -3,6 +3,8 @@ import { readWorkbook, readLayout, writeStyledWorkbook } from '../../../packages
 import { browserInflateRaw } from '../../../apps/web/src/lib/inflate.ts';
 import {
   keys,
+  revise,
+  replacementReview,
   totalsHeader,
   reconcileSheet,
   checkControls,
@@ -23,6 +25,7 @@ import {
   reviewFlags,
 } from './book.mjs';
 
+import { accessDevice, deviceKey, unseal, autosaver } from './device.mjs';
 const { document, Option, window, location } = globalThis;
 const maxFileBytes = 24 * 1024 * 1024;
 const base = '/secret/pe-portal';
@@ -175,7 +178,8 @@ const template = () =>
     },
   ]);
 
-const coverage = (rows) => grid(totalsHeader, reconcileSheet(rows), [2, 3, 4, 5, 6, 7]);
+const coverage = (rows) =>
+  paging(reconcileSheet(rows), (slice) => grid(totalsHeader, slice, [2, 3, 4, 5, 6, 7]));
 
 function importForm(root, book, accept, alive) {
   const pane = div('book-prompt');
@@ -258,14 +262,62 @@ function importForm(root, book, accept, alive) {
             : null,
         );
       } else {
-        const old = periods(book);
-        const overlap = periods(positions).filter((day) => old.includes(day));
+        const old = new Set(periods(book));
+        const overlap = periods(positions).filter((day) => old.has(day));
+        const review = replacementReview(book, positions);
+        let preserve = false;
+        const replaceInfo = overlap.length
+          ? section(
+              'Impact of replacing existing dates',
+              hint(
+                'The incoming file replaces every position for these dates. Review removals and changed notes, including currencies missing from the new file.',
+              ),
+              paging(review.changes, (subset) =>
+                grid(
+                  [
+                    'Date',
+                    'Currency',
+                    'Current fair value',
+                    'Incoming fair value',
+                    'Added',
+                    'Removed',
+                    'Notes removed or changed',
+                  ],
+                  subset.map((r) => [
+                    r.date,
+                    r.currency,
+                    money(r.oldValue),
+                    money(r.newValue),
+                    r.added,
+                    r.removed,
+                    r.notesLost,
+                  ]),
+                  [2, 3, 4, 5, 6],
+                ),
+              ),
+              review.count
+                ? field(
+                    'When the incoming note is blank',
+                    select(
+                      'When the incoming note is blank',
+                      [
+                        ['replace', 'Use incoming notes only'],
+                        ['keep', 'Keep matching prior notes (' + review.count + ')'],
+                      ],
+                      'replace',
+                      (v) => (preserve = v === 'keep'),
+                    ),
+                  )
+                : null,
+            )
+          : null;
         const replace = node('input', { type: 'checkbox' });
         const apply = button(
           book.length ? 'Update portfolio' : 'Open portfolio',
           () => {
             try {
-              accept(merge(book, positions, replace.checked), positions);
+              const incoming = preserve ? review.withNotes() : positions;
+              accept(merge(book, incoming, replace.checked), incoming);
             } catch (e) {
               status.textContent = e.message;
             }
@@ -287,6 +339,7 @@ function importForm(root, book, accept, alive) {
               ' unmapped columns ignored.',
           ),
           coverage(positions),
+          replaceInfo,
           overlap.length
             ? node(
                 'label',
@@ -355,7 +408,19 @@ function importForm(root, book, accept, alive) {
           { name: 'CSV', rows: parseCsv(new TextDecoder('utf-8', { fatal: true }).decode(data)) },
         ];
       if (!active()) return;
-      const controls = choices.find((s) => s.name.toLowerCase() === 'control totals')?.rows;
+      const matches = choices.filter(
+        (s) =>
+          s.name
+            .trim()
+            .toLowerCase()
+            .replace(/[ _-]+/g, ' ') === 'control totals',
+      );
+      if (matches.length > 1) throw Error('Multiple control worksheets.');
+      const controls = matches[0]?.rows;
+      const initial = Math.max(
+        0,
+        choices.findIndex((s) => s.name.trim().toLowerCase() === 'holdings'),
+      );
       const choose = (i) => mapping(choices[i], excel, controls);
       if (choices.length > 1)
         sheets.append(
@@ -364,7 +429,7 @@ function importForm(root, book, accept, alive) {
             select(
               'Worksheet',
               choices.map((s, i) => [String(i), s.name]),
-              '0',
+              String(initial),
               choose,
             ),
           ),
@@ -372,7 +437,7 @@ function importForm(root, book, accept, alive) {
       status.textContent = excel
         ? 'Workbook opened locally. Check the worksheet and any cached formula values.'
         : 'CSV opened locally. Review the column matches.';
-      choose(0);
+      choose(initial);
     } catch (e) {
       if (active())
         status.textContent = excel
@@ -449,6 +514,262 @@ export function openPortfolio(root, trial) {
     book = result.positions;
   }
   root.classList.add('pe-book');
+
+  let undo = null,
+    device = null,
+    dirty = false,
+    deviceState = '',
+    lastNote,
+    pendingNote,
+    editing = false;
+  const saving = node('div', { class: 'book-saving', role: 'status' });
+  function promptLeave(e) {
+    if (active && (dirty || editing || deviceState === 'pending')) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+  }
+  if (!live) window.addEventListener('beforeunload', promptLeave);
+  function onSave(state, message) {
+    if (!active) return;
+    if (state === 'saved' && pendingNote) return;
+    deviceState = state;
+
+    if (state === 'saved') {
+      dirty = false;
+      saving.replaceChildren(
+        badge('Saved on this device', 'good'),
+        button('Delete device copy', forget, 'link'),
+      );
+    } else if (state === 'pending')
+      saving.replaceChildren(badge('Saving encrypted copy…', 'watch'));
+    else
+      saving.replaceChildren(
+        badge('Device save failed', 'watch'),
+        hint(message),
+        button('Retry save', () => device.update(book), 'link'),
+      );
+  }
+  function detach() {
+    clearTimeout(pendingNote);
+    pendingNote = null;
+    device?.stop();
+    device = null;
+    deviceState = '';
+    saving.replaceChildren();
+  }
+  async function forget() {
+    if (
+      !window.confirm(
+        'Delete the encrypted copy from this browser? Your open portfolio will remain in this tab. Save a workbook before leaving.',
+      )
+    )
+      return;
+    const current = device;
+    try {
+      await current.remove();
+      if (!active || current !== device) return;
+      detach();
+      dirty = true;
+      render();
+    } catch (e) {
+      if (active && current === device) onSave('failed', e.message);
+    }
+  }
+  function modal(name) {
+    const dialog = node('dialog', { class: 'book-modal', 'aria-label': name });
+    const error = node('p', { role: 'alert' });
+    const close = () => {
+      editing = false;
+      dialog.close();
+      dialog.remove();
+    };
+    const cancel = button('Cancel', close);
+    dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      close();
+    });
+    root.append(dialog);
+    dialog.append(heading(name));
+    return { dialog, error, close, cancel };
+  }
+  function protect(restoring) {
+    const { dialog, error, close, cancel } = modal(
+      restoring ? 'Open saved portfolio' : 'Enable encrypted autosave',
+    );
+    const pass = () =>
+      node('input', { type: 'password', autocomplete: 'off', maxlength: 256, spellcheck: 'false' });
+    const first = pass(),
+      second = pass();
+    const valid = () => active && dialog.isConnected;
+    const submit = button(
+      restoring ? 'Unlock saved copy' : 'Enable autosave',
+      async () => {
+        if (!restoring && first.value !== second.value) {
+          error.textContent = 'Passphrases must match.';
+          return;
+        }
+        submit.disabled = true;
+        const secret = first.value;
+        first.value = second.value = '';
+        error.textContent = restoring ? 'Unlocking…' : 'Preparing encrypted storage…';
+        try {
+          if (restoring) {
+            const record = await accessDevice();
+            if (!valid()) return;
+            const opened = await unseal(record, secret);
+            if (!valid()) return;
+            device = autosaver(opened.credentials, opened.revision, onSave);
+            book = opened.rows;
+            onSave('saved');
+          } else {
+            if (await accessDevice())
+              throw Error(
+                'This browser already has a saved portfolio. Save a workbook, clear this tab and open the saved copy instead.',
+              );
+            if (!valid()) return;
+            const credentials = await deviceKey(secret);
+            if (!valid()) return;
+            device = autosaver(credentials, null, onSave);
+            device.update(book);
+          }
+          close();
+          changeTab('Overview');
+        } catch (e) {
+          if (valid()) {
+            error.textContent = e.message;
+            submit.disabled = false;
+            first.focus();
+          }
+        }
+      },
+      '',
+    );
+    dialog.append(
+      hint(
+        restoring
+          ? 'Use your separate portfolio passphrase. It stays on this device.'
+          : 'Changes will be saved in this browser after you apply them. Choose a separate passphrase of at least 12 characters. Keep a workbook backup. Clearing site data or losing the passphrase means losing access to this copy.',
+      ),
+      field('Portfolio passphrase', first),
+    );
+    if (!restoring) dialog.append(field('Confirm passphrase', second));
+    dialog.append(error, actions(submit, cancel));
+    dialog.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+        e.preventDefault();
+        submit.click();
+      }
+    });
+    dialog.showModal();
+    first.focus();
+  }
+  function update(next, action, groupNote = null) {
+    if (!active || live) return;
+    if (!groupNote || groupNote !== lastNote)
+      undo = book.length ? { book, action, day, currency } : null;
+    lastNote = groupNote;
+    book = next;
+    dirty = true;
+    clearTimeout(pendingNote);
+    pendingNote = null;
+    if (device) {
+      if (groupNote) {
+        onSave('pending');
+        pendingNote = setTimeout(() => {
+          pendingNote = null;
+          if (active) device?.update(book);
+        }, 400);
+      } else device.update(book);
+    }
+  }
+  function revert() {
+    const before = undo;
+    if (!before) return;
+    update(before.book, '');
+    undo = null;
+    day = before.day;
+    currency = before.currency;
+    changeTab('Overview');
+  }
+  function editor(original = null) {
+    const { dialog, error, close, cancel } = modal(original ? 'Edit investment' : 'Add investment');
+    const initial = original
+      ? workbookRows([original])[1]
+      : keys.map((k) => (k === 'asOf' ? day : k === 'currency' ? currency : ''));
+    const inputs = keys.map((k, i) => {
+      const el = node(k === 'note' ? 'textarea' : 'input', {
+        type: k === 'asOf' ? 'date' : k === 'note' ? undefined : 'text',
+        autocomplete: 'off',
+        spellcheck: 'false',
+        maxlength: k === 'note' ? 1500 : 255,
+        required: required.includes(k),
+        'aria-label': fields[k][0],
+      });
+      el.value = initial[i] ?? '';
+      el.oninput = () => {
+        editing = true;
+        error.textContent = '';
+      };
+      return el;
+    });
+    const apply = button(
+      original ? 'Apply changes' : 'Add to portfolio',
+      () => {
+        if (!active || !dialog.isConnected) return;
+        try {
+          const values = Object.fromEntries(keys.map((k, i) => [k, inputs[i].value]));
+          const result = revise(book, values, original);
+          if (
+            original &&
+            (original.asOf !== result.row.asOf || identity(original) !== identity(result.row)) &&
+            !window.confirm(
+              'Move this position to the new ID or date? This will replace the original record.',
+            )
+          )
+            return;
+          update(result.book, original ? 'edit' : 'addition');
+          day = result.row.asOf;
+          currency = result.row.currency;
+          close();
+          changeTab('Overview');
+        } catch (e) {
+          error.textContent = e.message;
+        }
+      },
+      '',
+    );
+    dialog.append(
+      hint(
+        'Use synthetic schedules only. Enter full amounts in one currency. Fields marked * are required.',
+      ),
+      div(
+        'book-fields',
+        inputs.map((input, i) =>
+          field(fields[keys[i]][0] + (required.includes(keys[i]) ? ' *' : ''), input),
+        ),
+      ),
+      error,
+      actions(apply, cancel),
+    );
+    dialog.showModal();
+    inputs[0].focus();
+  }
+  function removeSelected() {
+    if (
+      book.length <= 1 ||
+      !selected ||
+      !window.confirm('Remove this investment for ' + dateLabel(selected.asOf) + ' only?')
+    )
+      return;
+    update(
+      book.filter((r) => r !== selected),
+      'removal',
+    );
+    if (!book.some((r) => r.asOf === day)) day = null;
+    changeTab('Overview');
+  }
+
   function changeTab(next, match = null) {
     tab = next;
     selected = null;
@@ -457,18 +778,31 @@ export function openPortfolio(root, trial) {
     render();
   }
   function clear() {
+    if (deviceState === 'pending') {
+      window.alert('Wait for the encrypted save to finish.');
+      return;
+    }
+
     if (
       !window.confirm(
-        'Clear this portfolio and all notes from this tab? Save a workbook first if you need a copy.',
+        deviceState === 'failed'
+          ? 'Device save failed. Close this portfolio and discard unsaved changes?'
+          : device
+            ? 'Close this tab’s portfolio? The encrypted device copy will stay saved.'
+            : 'Clear this portfolio and all notes from this tab? Save a workbook first if you need a copy.',
       )
     )
       return;
+    detach();
+    undo = null;
+    dirty = false;
     book = [];
     day = currency = null;
     changeTab('Overview');
   }
   function accept(combined, added) {
-    book = combined;
+    if (book.length) update(combined, 'import');
+    else book = combined;
     day = periods(added)[0];
     currency = null;
     changeTab('Overview');
@@ -492,9 +826,13 @@ export function openPortfolio(root, trial) {
           'Start with a holdings schedule or reopen a saved portfolio. Use synthetic trial data only.',
         ),
         hint(
-          'Save a workbook before leaving. Closing, refreshing or locking the Lab clears the portfolio.',
+          'Save a workbook or enable encrypted autosave to keep your work after closing the Lab.',
         ),
-        actions(link('Connect to Dataverse', base)),
+        actions(
+          button('Add investment', () => editor(), ''),
+          button('Open saved portfolio', () => protect(true)),
+          link('Connect to Dataverse', base),
+        ),
       );
       showImport();
       return;
@@ -526,6 +864,7 @@ export function openPortfolio(root, trial) {
     function download(name, sheets) {
       try {
         save(name + '.xlsx', sheets);
+        if (name.startsWith('Portfolio-Beach-')) dirty = false;
         status.textContent = 'Workbook prepared. Check your downloads.';
       } catch {
         status.textContent =
@@ -536,7 +875,9 @@ export function openPortfolio(root, trial) {
       hint(
         live
           ? 'One Microsoft read. Disconnecting, leaving or locking the Lab clears this view.'
-          : 'Save a workbook to keep your holdings and notes. Leaving this page or locking the Lab clears them.',
+          : device
+            ? 'Device storage is limited to this browser. Keep a workbook backup.'
+            : 'Save a workbook or enable encrypted autosave before leaving. Changes stay in this tab until saved.',
       ),
       head(
         actions(
@@ -577,9 +918,19 @@ export function openPortfolio(root, trial) {
                 ]),
               '',
             ),
-            button('Clear', clear),
+            button('Add investment', () => editor()),
+            button(device ? 'Close portfolio' : 'Clear', clear),
           ),
       ),
+      !live &&
+        actions(
+          device ? saving : button('Enable encrypted autosave', () => protect(false), 'link'),
+          button('Undo', revert, 'link', {
+            'data-undo': '',
+            hidden: !undo,
+            title: undo ? 'Undo last ' + undo.action : 'No changes',
+          }),
+        ),
       status,
     );
     const tabs = [
@@ -611,7 +962,28 @@ export function openPortfolio(root, trial) {
         r.note,
       );
       const saved = node('p', { role: 'status' });
-      input.oninput = () => (saved.textContent = 'Unsaved changes');
+      const group = Symbol();
+      const index = book.indexOf(r);
+      const apply = () => {
+        const value = input.value.trim();
+        if (value === selected.note) return;
+        const next = [...book];
+        selected = { ...selected, note: value };
+        next[index] = selected;
+        update(next, 'note', group);
+        const undoButton = root.querySelector('[data-undo]');
+        undoButton.hidden = !undo;
+        undoButton.title = 'Undo last note';
+        saved.textContent = device
+          ? 'Applied to this date.'
+          : 'Applied to this date. Save workbook to keep it.';
+      };
+      input.oninput = () => {
+        input.value = input.value.replace(/[\p{Cc}\uFFFE\uFFFF]/gu, (c) =>
+          /^[\n\r\t]$/.test(c) ? c : '',
+        );
+        apply();
+      };
       return section(
         'Review note',
         field('For ' + dateLabel(day), input),
@@ -619,8 +991,12 @@ export function openPortfolio(root, trial) {
           button(
             'Apply note',
             () => {
-              r.note = input.value.trim();
-              saved.textContent = 'Applied to this date. Save workbook to keep it.';
+              apply();
+              if (device && pendingNote) {
+                clearTimeout(pendingNote);
+                pendingNote = null;
+                device.update(book);
+              }
             },
             '',
           ),
@@ -680,7 +1056,14 @@ export function openPortfolio(root, trial) {
           ),
         ),
       );
-      if (!live) root.append(noteEditor(r));
+      if (!live)
+        root.append(
+          actions(
+            button('Edit investment', () => editor(selected)),
+            book.length > 1 && button('Remove investment', removeSelected),
+          ),
+          noteEditor(r),
+        );
       return;
     }
     function positions(list, review = false) {
@@ -985,6 +1368,9 @@ export function openPortfolio(root, trial) {
   render();
   return () => {
     active = false;
+    if (!live) window.removeEventListener('beforeunload', promptLeave);
+    detach();
+    undo = null;
     book = [];
     selected = null;
     root.replaceChildren();
@@ -994,12 +1380,21 @@ export function openPortfolio(root, trial) {
 async function start(root) {
   let destroy,
     timer,
+    warningTimer,
     deadline = Infinity,
     closed = false;
+  const warning = node(
+    'p',
+    { role: 'alert', class: 'book-expiry', hidden: true },
+    'The Lab will lock in less than five minutes. Finish your edits and save a workbook now.',
+  );
+  root.before(warning);
   const channel =
     typeof BroadcastChannel === 'function' ? new BroadcastChannel('pb-lab-lock') : null;
   function close(message) {
     closed = true;
+    clearTimeout(warningTimer);
+    warning.remove();
     clearTimeout(timer);
     destroy?.();
     destroy = undefined;
@@ -1038,6 +1433,13 @@ async function start(root) {
       if (!Number.isFinite(deadline) || deadline <= Date.now()) return lock();
       clearTimeout(timer);
       timer = setTimeout(lock, deadline - Date.now());
+      clearTimeout(warningTimer);
+      warningTimer = setTimeout(
+        () => {
+          warning.hidden = false;
+        },
+        Math.max(0, deadline - Date.now() - 300000),
+      );
       if (!destroy) destroy = openPortfolio(root);
     } catch {
       if (!destroy && !closed)

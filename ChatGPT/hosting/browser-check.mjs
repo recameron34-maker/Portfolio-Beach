@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import { realpathSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { generateKeyPairSync, createHash } from 'node:crypto';
+import { generateKeyPairSync, createHash, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { sample } from './config.mjs';
 
@@ -76,7 +76,7 @@ async function check(configured) {
         localRequests++;
         assert.doesNotMatch(
           r.url() + (r.postData() || '') + (headers.authorization || ''),
-          /Juniper Trial|Valuation checked|Mock holding|mock-read|TEMPORARY-MAPPING|4125000|example\.crm\.dynamics\.com/,
+          /Manual Trial|Revised in first tab|Local test only|Juniper Trial|Valuation checked|Mock holding|mock-read|TEMPORARY-MAPPING|4125000|example\.crm\.dynamics\.com/,
         );
         const response = await worker.dispatchFetch(u.href, {
           method: r.method(),
@@ -579,9 +579,19 @@ async function check(configured) {
       await openCsv([first]);
       const apply = page.getByRole('button', { name: 'Update portfolio' });
       assert.ok(await apply.isDisabled());
+      const impact = page
+        .locator('section')
+        .filter({ has: page.getByRole('heading', { name: 'Impact of replacing existing dates' }) })
+        .last();
+      await impact.getByText('EUR', { exact: true }).waitFor();
+      await page.getByLabel('When the incoming note is blank').selectOption('keep');
       await page.getByRole('checkbox').check();
       await apply.click();
       assert.match(await metrics.innerText(), /5,125,000.25/);
+      await button('Review');
+      await page.getByText('Valuation checked').waitFor();
+      await button('Undo');
+      assert.match(await metrics.innerText(), /12,495,000.35/);
       await page.evaluate(() => {
         const c = new globalThis.BroadcastChannel('pb-lab-lock');
         c.postMessage('locked');
@@ -589,6 +599,130 @@ async function check(configured) {
       });
       await page.getByText(/Lab session ended/).waitFor();
       assert.doesNotMatch(await page.locator('main').innerText(), /Juniper Trial/);
+
+      const press = (tab, name) => tab.getByRole('button', { name, exact: true }).click();
+      const pass = 'Local test only ' + randomUUID();
+      const savedState = (tab) => tab.getByText('Saved on this device', { exact: true }).waitFor();
+      const restore = async (tab, failFirst = false) => {
+        await press(tab, 'Open saved portfolio');
+        const pw = tab.getByLabel('Portfolio passphrase');
+        if (failFirst) {
+          await pw.fill('Wrong trial passphrase');
+          await press(tab, 'Unlock saved copy');
+          await tab.getByText(/Could not unlock/).waitFor();
+          assert.doesNotMatch(await tab.locator('main').innerText(), /Manual Trial/);
+        }
+        await pw.fill(pass);
+        await press(tab, 'Unlock saved copy');
+        await savedState(tab);
+      };
+      await page.reload();
+      await button('Add investment');
+      const form = page.getByRole('dialog');
+      const fill = (label, value) => form.getByLabel(label, { exact: true }).fill(value);
+      for (const [label, value] of Object.entries({
+        'Investment ID': 'M01',
+        'Investment name': 'Manual Trial',
+        Vehicle: 'Vehicle X',
+        Cost: '150.20',
+        'Fair value': '220.1001',
+        Currency: 'USD',
+        'Reporting date': '2026-09-30',
+      }))
+        await fill(label, value);
+      await page.setViewportSize({ width: 320, height: 730 });
+      await screenFits();
+      assert.ok(await form.evaluate((d) => d.scrollWidth <= d.clientWidth));
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await capture('PE-entry');
+      await button('Add to portfolio');
+      assert.match(await metrics.innerText(), /220.1001/);
+      await button('Add investment');
+      for (const [label, value] of Object.entries({
+        'Investment ID': 'm01',
+        'Investment name': 'Duplicate',
+        Vehicle: 'Vehicle X',
+        Cost: '20',
+        'Fair value': '1',
+      }))
+        await fill(label, value);
+      await button('Add to portfolio');
+      await page.getByText(/already exists on that date/).waitFor();
+      await fill('Investment ID', 'M02');
+      await fill('Investment name', 'Another Trial');
+      await button('Add to portfolio');
+      assert.match(await metrics.innerText(), /221.1001/);
+      await button('Another Trial');
+      page.once('dialog', (d) => d.accept());
+      await button('Remove investment');
+      assert.match(await metrics.innerText(), /220.1001/);
+      await button('Undo');
+      assert.match(await metrics.innerText(), /221.1001/);
+      await button('Manual Trial');
+      await button('Edit investment');
+      await fill('Fair value', '1.00001');
+      await button('Apply changes');
+      await page.getByText(/up to four decimals/).waitFor();
+      await fill('Fair value', '250.20');
+      await button('Apply changes');
+      assert.match(await metrics.innerText(), /251.20/);
+      await button('Manual Trial');
+      await page.locator('textarea').fill('Keep this note');
+      await button('Review');
+      await page.getByText('Keep this note').waitFor();
+      const beforeDevice = localRequests;
+      await button('Enable encrypted autosave');
+      await fill('Portfolio passphrase', pass);
+      await fill('Confirm passphrase', pass);
+      await button('Enable autosave');
+      await savedState(page);
+      assert.equal(localRequests, beforeDevice);
+      await page.reload();
+      await file.waitFor({ state: 'attached' });
+      assert.doesNotMatch(await page.locator('main').innerText(), /Manual Trial|Keep this note/);
+      await restore(page, true);
+      assert.match(await metrics.innerText(), /251.20/);
+      await button('Review');
+      await page.getByText('Keep this note').waitFor();
+      const second = await context.newPage();
+      second.setDefaultTimeout(6500);
+      await second.goto(origin + path + '/portfolio');
+      await restore(second);
+      await button('Manual Trial');
+      await page.locator('textarea').fill('Revised in first tab');
+      await savedState(page);
+      await press(second, 'Manual Trial');
+      await second.locator('textarea').fill('Stale edit');
+      await second.getByText(/changed in another tab/).waitFor();
+      await second.close();
+      await page.reload();
+      await restore(page);
+      await button('Review');
+      await page.getByText('Revised in first tab').waitFor();
+      assert.doesNotMatch(await page.locator('main').innerText(), /Stale edit/);
+      await page.evaluate(() => {
+        const c = new globalThis.BroadcastChannel('pb-lab-lock');
+        c.postMessage('locked');
+        c.close();
+      });
+      await page.getByText(/Lab session ended/).waitFor();
+      assert.doesNotMatch(
+        await page.locator('main').innerText(),
+        /Manual Trial|Revised in first tab/,
+      );
+      await page.reload();
+      await restore(page);
+      page.once('dialog', (d) => d.accept());
+      await button('Delete device copy');
+      await page.getByRole('button', { name: 'Enable encrypted autosave' }).waitFor();
+      page.once('dialog', (d) => d.accept());
+      await button('Clear');
+      await button('Open saved portfolio');
+      await fill('Portfolio passphrase', pass);
+      await button('Unlock saved copy');
+      await page.getByText(/No saved portfolio/).waitFor();
+      await button('Cancel');
+
       await page.goto(origin + path);
     }
     await button('Test sample connection');
@@ -652,6 +786,14 @@ async function check(configured) {
       await capture('PE-trial');
       await button('Open PE portfolio');
       const dialog = page.getByRole('dialog');
+      await dialog.getByRole('heading', { name: 'Private equity', exact: true }).waitFor();
+      for (const name of [
+        'Edit investment',
+        'Add investment',
+        'Enable encrypted autosave',
+        'Open saved portfolio',
+      ])
+        assert.equal(await dialog.getByRole('button', { name }).count(), 0);
       await dialog.getByText('Mock holding').waitFor();
       assert.match(await dialog.locator('.figures').innerText(), /12,040,000.51/);
       assert.equal(await dialog.getByRole('button', { name: 'Save workbook' }).count(), 0);

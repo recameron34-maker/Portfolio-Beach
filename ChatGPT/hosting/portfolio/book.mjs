@@ -92,6 +92,8 @@ export function parseCsv(source) {
 
 function dateOf(value, excel) {
   let day = value;
+  if (/^(19|20|21)\d\d(?:\.0+)?$/.test(value))
+    throw Error('A year alone is ambiguous. Use YYYY-MM-DD.');
   if (excel && /^\d{4,5}(?:\.0+)?$/.test(day)) {
     day = new Date(Date.UTC(1899, 11, 30) + Number(day) * 86400000).toISOString().slice(0, 10);
   }
@@ -326,13 +328,14 @@ export const totalsHeader = [
 
 export function checkControls(positions, controls) {
   const problems = [];
-  if (!controls.slice(1).some((row) => row.some((v) => cell(v))))
-    return { matched: false, problems };
+  if (!controls.some((row) => row.some((v) => cell(v)))) return { matched: false, problems };
   if (totalsHeader.slice(0, 5).some((name, i) => normalized(name) !== normalized(controls[0][i])))
     return {
       matched: false,
       problems: ['Use the five column headings in the template’s Control totals sheet.'],
     };
+  if (!controls.slice(1).some((row) => row.some((v) => cell(v))))
+    return { matched: false, problems };
   const expected = new Map(reconcileSheet(positions).map((r) => [r[0] + ' ' + r[1], r]));
   const seen = new Set();
   for (const [i, row] of controls.entries()) {
@@ -365,4 +368,68 @@ export function checkControls(positions, controls) {
   for (const key of expected.keys())
     if (!seen.has(key)) problems.push('Missing control for ' + key + '.');
   return { matched: !problems.length, problems };
+}
+
+// Apply an edit to exactly one dated position. The original book remains usable for undo.
+export function revise(book, values, original = null) {
+  if (original && !book.includes(original))
+    throw Error('This investment changed. Reopen it before editing.');
+  if (!original && book.length >= limit) throw Error('The combined book exceeds 10,000 positions.');
+  const data = [keys, keys.map((k) => values[k] ?? '')];
+  const { positions, problems } = readSchedule(data, suggest(keys), { excel: false, strict: true });
+  if (problems.length) throw Error(problems[0].replace(/^Row 2 · /, ''));
+  const row = positions[0];
+  if (book.some((r) => r !== original && r.asOf === row.asOf && identity(r) === identity(row)))
+    throw Error(
+      'This investment ID already exists on that date. Edit the existing position or enter a different ID.',
+    );
+  return { row, book: original ? book.map((r) => (r === original ? row : r)) : [...book, row] };
+}
+
+// Only dates in the incoming schedule are replaced. Make omitted currencies,
+// missing investments and changed notes visible before the user confirms.
+export function replacementReview(book, source) {
+  const dates = new Set(periods(source));
+  const existing = book.filter((row) => dates.has(row.asOf));
+  const overlap = new Set(periods(existing));
+  const key = (r) => r.asOf + ' ' + r.currency + ' ' + identity(r);
+  const prior = new Map(existing.map((r) => [key(r), r]));
+  const next = new Map(source.map((r) => [key(r), r]));
+  const by = new Map();
+  function line(row) {
+    const name = row.asOf + ' ' + row.currency;
+    if (!by.has(name))
+      by.set(name, {
+        date: row.asOf,
+        currency: row.currency,
+        oldValue: 0n,
+        newValue: 0n,
+        removed: 0,
+        added: 0,
+        notesLost: 0,
+      });
+    return by.get(name);
+  }
+  for (const row of existing) {
+    const s = line(row),
+      replacement = next.get(key(row));
+    s.oldValue += row.fairValue;
+    if (!replacement) s.removed++;
+    if (row.note && row.note !== replacement?.note) s.notesLost++;
+  }
+  const keepNotes = new Map();
+  for (const row of source) {
+    if (!overlap.has(row.asOf)) continue;
+    const s = line(row),
+      old = prior.get(key(row));
+    s.newValue += row.fairValue;
+    if (!old) s.added++;
+    if (old?.note && !row.note) keepNotes.set(row, old.note);
+  }
+  return {
+    changes: [...by.values()],
+    count: keepNotes.size,
+    withNotes: () =>
+      source.map((row) => (keepNotes.has(row) ? { ...row, note: keepNotes.get(row) } : row)),
+  };
 }
