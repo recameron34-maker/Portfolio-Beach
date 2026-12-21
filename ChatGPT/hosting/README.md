@@ -13,6 +13,12 @@ Open [the Lab](https://cameroncastle.com/secret) with the owner code. The intera
 3. The owner manages members and edits. Editors import, correct and submit. Reviewers inspect the complete draft, return it with a reason or approve it for PE readers. Readers can open and export only the latest approval. All roles can see the entire book for their version, including notes. There are no per-deal barriers or enterprise identity integration. Verify membership independently.
 4. A five-minute sign-in challenge becomes an eight-hour session after successful verification. Five incorrect second factors pause the account for five minutes. Each login replaces the previous session for that account. Member access ends after 30 days. Sign out separately from the Lab.
 
+### Temporary PE owner code
+
+The owner may use a temporary short code followed by the existing authenticator. Before pairing, the owner needs the full PE key once. A short code cannot create an owner, show a pairing key, replace a factor or grant a session. The Lab shortcut and its sessions stay separate.
+
+Under **Manage access** open **Owner short code**. Enter the full PE owner key to set, renew or disable a shortcut. Codes are case-sensitive, expire in seven days and are throttled after repeated failed attempts. Keep the full key in a password manager. Changing the PE key invalidates the shortcut.
+
 ### Load and publish
 
 1. An owner or editor chooses **Import Excel** and **Download Excel template**. Use the 14 Holdings columns and optional independent control totals. Open **Input map** to find the sheets for each area. **Field guide** explains the 84 supporting sheets, Holdings and Control totals. Fill only the ones you need. Keep investment IDs stable across dates. Use the exact sheet titles and supply linked records together.

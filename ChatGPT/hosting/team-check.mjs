@@ -214,9 +214,26 @@ async function check(shared) {
     await status(personal, path + '/members', null, 401);
     await personal.context().close();
     contexts.pop();
+    const temporary = 'U9';
+    const configure = await owner.evaluate(
+      async ({ key, shortcut }) =>
+        (
+          await fetch('/secret/team/shortcut', {
+            method: 'POST',
+            body: new URLSearchParams({ code: key, shortcut }),
+          })
+        ).status,
+      { key: peCode, shortcut: temporary },
+    );
+    assert.equal(configure, 200);
     await owner.goto(origin + path);
-    await owner.locator('#code').fill(peCode);
+    await owner.locator('#code').fill(temporary);
     await btn(owner, 'Login');
+    await show(owner, 'Pair your authenticator');
+    assert.equal(await owner.locator('#setup-key').count(), 0);
+    await status(owner, path + '/state', null, 401);
+    await owner.locator('#code').fill(peCode);
+    await btn(owner, 'Continue');
     await owner.locator('#setup-key').waitFor();
     await status(owner, path + '/state', null, 401);
     await owner.locator('#organization').fill('Example Capital');
@@ -338,7 +355,7 @@ async function check(shared) {
     await btn(owner, 'Sign out');
     await owner.locator('#code').waitFor();
     await status(owner, path + '/state', null, 401);
-    await owner.locator('#code').fill(peCode);
+    await owner.locator('#code').fill(temporary);
     await btn(owner, 'Login');
     await owner.locator('#otp').waitFor();
     assert.equal(await owner.locator('#setup-key').count(), 0);

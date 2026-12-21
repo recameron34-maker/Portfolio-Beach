@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- shared Worker and Node module */
-// The optional temporary owner code lives in a separate named Durable Object.
-// Only a session signed with the full owner key may set, replace or disable it.
+// The Lab and PE store their optional shortcuts in different named Durable Objects.
+// A PE match only identifies the owner for the separate authenticator challenge.
 const hour = 3600000;
 const lifetime = 8 * hour;
 const encoder = new TextEncoder();
@@ -108,7 +108,7 @@ export async function quickStore(kv, input, now = Date.now()) {
       kv.put(key, { ...state, sessions: active.filter((s) => s !== found) });
     return { ok: true };
   }
-  if (operation !== 'login' || !valid(code)) return {};
+  if (!['login', 'match'].includes(operation) || !valid(code)) return {};
   if (state.blocked > now) return { retry: Math.ceil((state.blocked - now) / 1000) };
   if ((await proof(code, state.salt)) !== state.proof) {
     state.failures++;
@@ -119,6 +119,10 @@ export async function quickStore(kv, input, now = Date.now()) {
     }
     kv.put(key, state);
     return state.blocked > now ? { retry: Math.ceil((state.blocked - now) / 1000) } : {};
+  }
+  if (operation === 'match') {
+    kv.put(key, { ...state, failures: 0, blocked: 0 });
+    return { expires: state.expires };
   }
   const until = Math.min(state.expires, now + lifetime);
   kv.put(key, {
