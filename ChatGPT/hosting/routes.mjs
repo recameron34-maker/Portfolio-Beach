@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- plain JavaScript shared by Workers and Node tests, with JSDoc contracts */
+import { team, serveTeam } from './team/routes.mjs';
 import { configuration, patterns, sample } from './config.mjs';
 import { authorized, sessionRemaining, unlock, clearCookie } from './session.mjs';
 import { gate, connector, workspace, privatePortfolio } from './pages.mjs';
@@ -8,7 +9,8 @@ const start = '/secret',
   guide = start + '/walkthrough',
   onboard = start + '/onboarding';
 const origin = 'https://cameroncastle.com';
-const allowedReturn = (path) => ([pe, portfolio, onboard, guide].includes(path) ? path : start);
+const allowedReturn = (path) =>
+  [team, pe, portfolio, onboard, guide].includes(path) ? path : start;
 async function smallBody(req, limit) {
   let length = 0,
     body = '';
@@ -185,6 +187,8 @@ export function createHandler(publicFetch, files) {
     if (req.method === 'POST' && req.headers.get('origin') !== origin)
       return text('Origin rejected.', 403);
     const verifier = env.PE_OWNER_PUBLIC_KEY ?? files.verifier;
+    if (p === team || p.startsWith(team + '/'))
+      return serveTeam(req, env, verifier, files, { reply, text, json, nonce, smallBody });
     if (req.method === 'POST' && p === start + '/unlock') {
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded')
         return text('Form required.', 415);

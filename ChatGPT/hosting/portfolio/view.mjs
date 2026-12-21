@@ -494,7 +494,8 @@ function paging(rows, render) {
   return area;
 }
 
-export function openPortfolio(root, trial) {
+export function openPortfolio(root, trial, team = null) {
+  const readonly = !!trial || !!team?.readonly;
   const live = !!trial;
   let active = true,
     book = [],
@@ -512,6 +513,19 @@ export function openPortfolio(root, trial) {
     if (result.problems.length || !result.positions.length)
       throw Error('Check the source before opening this schedule.');
     book = result.positions;
+  }
+  if (team) {
+    if (team.rows.length) {
+      const result = readSchedule([keys, ...team.rows], suggest(keys), {
+        excel: false,
+        strict: true,
+      });
+      if (result.problems.length || result.positions.length !== team.rows.length)
+        throw Error('The saved schedule could not be validated.');
+      book = result.positions;
+    }
+    team.snapshot = () => workbookRows(book).slice(1);
+    team.totals = () => coverage(book);
   }
   root.classList.add('pe-book');
 
@@ -665,12 +679,13 @@ export function openPortfolio(root, trial) {
     first.focus();
   }
   function update(next, action, groupNote = null) {
-    if (!active || live) return;
+    if (!active || readonly) return;
     if (!groupNote || groupNote !== lastNote)
       undo = book.length ? { book, action, day, currency } : null;
     lastNote = groupNote;
     book = next;
     dirty = true;
+    team?.changed();
     clearTimeout(pendingNote);
     pendingNote = null;
     if (device) {
@@ -801,7 +816,7 @@ export function openPortfolio(root, trial) {
     changeTab('Overview');
   }
   function accept(combined, added) {
-    if (book.length) update(combined, 'import');
+    if (book.length || team) update(combined, 'import');
     else book = combined;
     day = periods(added)[0];
     currency = null;
@@ -815,11 +830,28 @@ export function openPortfolio(root, trial) {
     root.replaceChildren();
     const title = node('h1', { tabindex: -1 }, 'Private equity');
     root.append(
-      head(title, badge(live ? 'Dataverse · read only' : 'Local workbook', live ? 'good' : '')),
+      head(
+        title,
+        badge(
+          team ? team.label : live ? 'Dataverse · read only' : 'Local workbook',
+          live ? 'good' : '',
+        ),
+      ),
     );
     title.focus({ preventScroll: true });
     if (!live) window.scrollTo(0, 0);
     else root.closest('dialog')?.scrollTo(0, 0);
+    if (!book.length && team) {
+      if (readonly) root.append(hint(team.empty));
+      else {
+        root.append(
+          hint('Enter a position or import a synthetic schedule to start the book.'),
+          actions(button('Add investment', () => editor(), '')),
+        );
+        showImport();
+      }
+      return;
+    }
     if (!book.length) {
       root.append(
         hint(
@@ -864,7 +896,11 @@ export function openPortfolio(root, trial) {
     function download(name, sheets) {
       try {
         save(name + '.xlsx', sheets);
-        if (name.startsWith('Portfolio-Beach-')) dirty = false;
+        if (
+          (!team && name.startsWith('Portfolio-Beach-')) ||
+          (team?.personal && name.startsWith('PE-workbook-'))
+        )
+          dirty = false;
         status.textContent = 'Workbook prepared. Check your downloads.';
       } catch {
         status.textContent =
@@ -873,11 +909,13 @@ export function openPortfolio(root, trial) {
     }
     root.append(
       hint(
-        live
-          ? 'One Microsoft read. Disconnecting, leaving or locking the Lab clears this view.'
-          : device
-            ? 'Device storage is limited to this browser. Keep a workbook backup.'
-            : 'Save a workbook or enable encrypted autosave before leaving. Changes stay in this tab until saved.',
+        team
+          ? team.hint
+          : live
+            ? 'One Microsoft read. Disconnecting, leaving or locking the Lab clears this view.'
+            : device
+              ? 'Device storage is limited to this browser. Keep a workbook backup.'
+              : 'Save a workbook or enable encrypted autosave before leaving. Changes stay in this tab until saved.',
       ),
       head(
         actions(
@@ -906,7 +944,7 @@ export function openPortfolio(root, trial) {
             button(
               'Save workbook',
               () =>
-                download('Portfolio-Beach-' + dates[0], [
+                download((team ? team.filename + '-' : 'Portfolio-Beach-') + dates[0], [
                   overviewSheet(book),
                   {
                     name: 'Control totals',
@@ -918,19 +956,24 @@ export function openPortfolio(root, trial) {
                 ]),
               '',
             ),
-            button('Add investment', () => editor()),
-            button(device ? 'Close portfolio' : 'Clear', clear),
+            !readonly && button('Add investment', () => editor()),
+            (!team || team.personal) && button(device ? 'Close portfolio' : 'Clear', clear),
           ),
       ),
-      !live &&
-        actions(
-          device ? saving : button('Enable encrypted autosave', () => protect(false), 'link'),
-          button('Undo', revert, 'link', {
-            'data-undo': '',
-            hidden: !undo,
-            title: undo ? 'Undo last ' + undo.action : 'No changes',
-          }),
-        ),
+      readonly
+        ? ''
+        : actions(
+            team
+              ? null
+              : device
+                ? saving
+                : button('Enable encrypted autosave', () => protect(false), 'link'),
+            button('Undo', revert, 'link', {
+              'data-undo': '',
+              hidden: !undo,
+              title: undo ? 'Undo last ' + undo.action : 'No changes',
+            }),
+          ),
       status,
     );
     const tabs = [
@@ -938,7 +981,7 @@ export function openPortfolio(root, trial) {
       'Investments',
       'Exposure',
       'Review',
-      ...(live ? [] : ['Reports', 'Import']),
+      ...(live ? [] : readonly ? ['Reports'] : ['Reports', 'Import']),
     ];
     root.append(
       node(
@@ -974,9 +1017,12 @@ export function openPortfolio(root, trial) {
         const undoButton = root.querySelector('[data-undo]');
         undoButton.hidden = !undo;
         undoButton.title = 'Undo last note';
-        saved.textContent = device
-          ? 'Applied to this date.'
-          : 'Applied to this date. Save workbook to keep it.';
+        saved.textContent =
+          team && !team.personal
+            ? 'Draft changed. Save draft to share this note.'
+            : device
+              ? 'Applied to this date.'
+              : 'Applied to this date. Save workbook to keep it.';
       };
       input.oninput = () => {
         input.value = input.value.replace(/[\p{Cc}\uFFFE\uFFFF]/gu, (c) =>
@@ -1056,7 +1102,8 @@ export function openPortfolio(root, trial) {
           ),
         ),
       );
-      if (!live)
+      if (team && readonly && r.note) root.append(section('Review note', hint(r.note)));
+      if (!readonly)
         root.append(
           actions(
             button('Edit investment', () => editor(selected)),
@@ -1316,7 +1363,7 @@ export function openPortfolio(root, trial) {
       update();
     } else if (tab === 'Reports' && !live) {
       const report = () =>
-        download('Valuation-' + day + '-' + currency, [
+        download((team ? team.filename + '-' : '') + 'Valuation-' + day + '-' + currency, [
           {
             name: 'Summary',
             rows: [
@@ -1368,6 +1415,9 @@ export function openPortfolio(root, trial) {
   render();
   return () => {
     active = false;
+    if (team) {
+      team.snapshot = team.totals = null;
+    }
     if (!live) window.removeEventListener('beforeunload', promptLeave);
     detach();
     undo = null;
