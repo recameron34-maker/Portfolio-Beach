@@ -1,12 +1,23 @@
-# PE trial with a shared Excel book
+# Private equity team book and Excel imports
 
 [Login](https://cameroncastle.com/secret/team/portal) · [Blank template](../previews/Portfolio-Beach-PE-template.xlsx) · [Worked example](../previews/Portfolio-Beach-PE-example.xlsx)
 
-The public homepage offers **Login** next to **Open the demo**. The two entry points have separate data. Owners and editors can save, reviewers can review, and Finance can see the last approved book. Give each participant a separate trial code through **Manage access**. Use synthetic records only. A trial code does not verify corporate identity.
+Choose **Login** on the homepage. Use a PE code and authenticator. The owner sets the private organization name during first setup and issues individual codes from **Manage access**. Editors and the owner can save and submit. Reviewers return or approve. PE readers see only the approved version. The public demo, the old trial book and other teams have no link to this book. See [access and recovery](../hosting/README.md#pe-storage-and-operations).
+
+## First load
+
+[First sign-in walkthrough](../previews/PE-portal-setup.png) · [Validation review](../previews/PE-portal-import.png) · [Save receipt](../previews/PE-portal-saved.png)
+
+These screenshots use the isolated example book. Your first sign-in opens an empty portfolio.
+
+1. Use the **blank template** with authorized PE records. Leave the worked example in local tests. Start with Holdings and independent Control totals by date and currency. The Input map and Field guide describe supporting registers.
+2. Choose **Import Excel**, **Validate holdings**, **Save to portal**, then **Confirm save**. Wait for **Verified on server**. Compare the displayed totals with your independent source.
+3. Open **Data** to review position issues and workbook coverage. For a register-only update, supply the full updated sheets and leave Holdings empty. Select **Validate supporting sheets**. A populated register replaces that entire register. Missing and empty registers are retained.
+4. Use the team book to submit and review the version. Only a separate reviewer can release it to PE readers. Keep unencrypted exports inside approved storage.
 
 ## Map existing sources offline
 
-[Download the source-review workbook](../previews/Portfolio-Beach-source-review.xlsx) in a separate copy. The Fields tab lists the input columns by worksheet. Record the source system, source field and owner role for each required mapping. The Review tab counts confirmations, gaps, external systems and remaining items by area. Additional needs holds requirements absent from the workbook. Keep completed mappings within the approved environment. Never import this review file into the trial or commit a filled copy.
+[Download the source-review workbook](../previews/Portfolio-Beach-source-review.xlsx) in a separate copy. The Fields tab lists the input columns by worksheet. Record the source system, source field and owner role for each required mapping. The Review tab counts confirmations, gaps, external systems and remaining items by area. Additional needs holds requirements absent from the workbook. Keep completed mappings within the approved environment. Never import this review file into the portal or commit a filled copy.
 
 Regenerate the empty checklist from the main checkout with `python3 <path-to-this-folder>/pe-source-review.py` and the openpyxl and XlsxWriter libraries. It reads the published blank template's Field guide.
 
@@ -14,14 +25,14 @@ Regenerate the empty checklist from the main checkout with `python3 <path-to-thi
 
 - **Personal portfolio** stores the open book in the browser. Keep the original tab open and use **Save workbook**. If encrypted autosave was enabled, use **Open saved portfolio** in the same browser profile with the separate passphrase. An Excel download is a local copy.
 - **Team book** stores confirmed shared saves on the server. Check **Working book** and **Activity**. Check the version and date before importing a replacement. If the page reports a conflict, download a backup of pending changes before refreshing.
-- **Login** reads the same team book. A blank Finance view is expected until the first approval. A personal workbook or Dataverse preview never silently populates the shared book.
+- **Login** reads the same team book. A blank reader view is expected until the first approval. A personal workbook or Dataverse preview never silently populates the shared book.
 
-## Rehearse the handoff
+## Rehearse the handoff in a local test environment
 
-1. In an empty trial, sign in as owner or editor. Open **Import Excel**, select the worked example and **Validate holdings**. Expect six dated positions, four currency and date control totals, 32 supporting sheets and 62 supporting records. Review any exclusions and proposed replacements. The template has 89 tabs including the Input map, Field guide, Instructions, Control totals and Holdings.
+1. In an isolated local test, sign in as owner or editor. Open **Import Excel**, select the worked example and **Validate holdings**. Expect six dated positions, four currency and date control totals, 32 supporting sheets and 62 supporting records. Review any exclusions and proposed replacements. The template has 89 tabs including the Input map, Field guide, Instructions, Control totals and Holdings.
 2. Choose **Save to portal** and **Confirm save**. Look for [the server receipt](../previews/PE-portal-saved.png). Choose **Open PE portal**, sign out and sign in again. The stored version should be unchanged.
 3. For September 30, 2026, check [two USD positions](../previews/PE-portal-positions.png) totaling 7,700,000.12. Open [Trial Cedar](../previews/PE-portal-history.png) and compare June and September marks. Switch to EUR for one position worth 1,600,000.00. Review [Sponsors](../previews/PE-portal-sponsors.png). The registers cover all dates and currencies.
-4. Open **Team book**, choose **Submit for review** and have a separate reviewer approve it. Verify the approval in a Finance session. A new draft should leave Finance on the last approval.
+4. Open **Team book**, choose **Submit for review** and have a separate reviewer approve it. Verify the approval in a PE reader session. A new draft should leave PE readers on the last approval.
 5. For a second import, use the same investment IDs. Each incoming date replaces all holdings for that date. Each supplied, populated supporting sheet replaces the entire register. Omitted and blank supporting sheets leave previous data in place. A repeated import needs confirmation before replacement.
 
 ## Coverage and limits
@@ -32,7 +43,7 @@ Read the [scope and exclusions](../hosting/portal/COVERAGE.md) before planning a
 
 The 14 Holdings fields feed schedule values and history. The 996 supporting columns cover 84 registers for portfolio detail, pipeline, sponsors, documents, valuations, capital activity, reporting, analytics and data quality. The field guide gives required columns, types and links. The supporting registers are read-only. Spreadsheet rows cannot provide a document body, grant access, execute trades, authorize payments or substitute for the review workflow. Company use requires the approved hosting and identity controls in [decision 0034](https://github.com/recameron34-maker/Portfolio-Beach/blob/main/docs/decisions/0034-real-data-paths.md).
 
-The shared save limit is 2 MB of JSON, 10,000 dated holdings and 20,000 supporting rows. The workbook reader accepts up to 24 MB and 96 worksheets. Downloaded backups are unencrypted.
+The shared save limit is 8 MB of JSON, 10,000 dated holdings and 20,000 supporting rows. The workbook reader accepts up to 24 MB and 96 worksheets. Downloaded backups are unencrypted.
 
 ## Local verification
 

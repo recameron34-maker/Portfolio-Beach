@@ -202,6 +202,118 @@ function PositionChecks() {
     </details>
   );
 }
+function WorkbookCoverage({ choose }) {
+  const areas = [...new Set(tables.map(([, d]) => d.area))];
+  return (
+    <section>
+      <dl className="pe-figs">
+        {[
+          ['Reporting dates', periods(data.rows).length],
+          ['Dated positions', data.rows.length],
+          [
+            'Supporting records',
+            Object.values(data.tables).reduce((total, rows) => total + rows.length, 0),
+          ],
+          ['Positions to check', data.issues.length],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value.toLocaleString('en-US')}</dd>
+          </div>
+        ))}
+      </dl>
+      <PositionChecks />
+      <details className="pe-message">
+        <summary>Workbook coverage by area</summary>
+        <p>
+          Choose a worksheet to inspect its records. Empty optional sheets are available for later
+          imports.
+        </p>
+        {areas.map((area) => {
+          const group = tables.filter(([, d]) => d.area === area);
+          return (
+            <div key={area}>
+              <SectionHeader>
+                {area} · {group.filter(([key]) => data.tables[key]?.length).length} of{' '}
+                {group.length} sheets
+              </SectionHeader>
+              <div className="pe-actions">
+                {group.map(([key, d]) => (
+                  <button
+                    key={key}
+                    onClick={() => {
+                      choose(key);
+                      document.getElementById('register').scrollIntoView({ block: 'start' });
+                    }}
+                  >
+                    {d.title} · {data.tables[key]?.length || 0}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </details>
+    </section>
+  );
+}
+function GettingStarted({ book, approved }) {
+  if (approved || !canEdit())
+    return (
+      <>
+        <PageHeader title={approved ? 'Awaiting approval' : 'Awaiting a draft'} />
+        <p className="pe-message">
+          {approved
+            ? 'Your PE portfolio will appear here once a reviewer approves the first version.'
+            : 'An editor must save and submit the first draft for your review.'}
+        </p>
+      </>
+    );
+  return (
+    <>
+      <PageHeader title="Start your portfolio" meta={book.organization + ' · Private equity'} />
+      <p>
+        Prepare the first reporting date for your team. Only authorized PE members can access the
+        saved book.
+      </p>
+      <ol className="pe-steps">
+        <li>
+          <strong>Prepare your schedule</strong>
+          <p>
+            Download the template from the import screen. Start with Holdings and independent
+            Control totals for each date and currency.
+          </p>
+        </li>
+        <li>
+          <strong>Link your records</strong>
+          <p>
+            Use the Input map for companies, sponsors, commitments, valuations and cash flows. Keep
+            the same investment IDs across reporting dates. Supporting sheets can follow later.
+          </p>
+        </li>
+        <li>
+          <strong>Validate and save</strong>
+          <p>
+            Review any differences. Choose Save to portal, then Confirm save. Check the server
+            receipt before leaving the page.
+          </p>
+        </li>
+        <li>
+          <strong>Release to PE readers</strong>
+          <p>
+            {book.role === 'owner' && (
+              <>
+                <a href={base + '#members'}>Invite a reviewer</a> and give them their own code.{' '}
+              </>
+            )}
+            Submit the book for independent review. Readers see the approved copy while editors work
+            on the next draft.
+          </p>
+        </li>
+      </ol>
+    </>
+  );
+}
 function Area({ area }) {
   const available = area === 'Data' ? tables : tables.filter(([, d]) => d.area === area);
   const [name, change] = useState(
@@ -219,7 +331,7 @@ function Area({ area }) {
           ' sheets populated'
         }
       />
-      {area === 'Data' && <PositionChecks />}
+      {area === 'Data' && <WorkbookCoverage choose={change} />}
       {area === 'Analytics' && (
         <>
           <SectionHeader>
@@ -228,7 +340,7 @@ function Area({ area }) {
           <Exposure group="sector" />
         </>
       )}
-      <div className="pe-actions">
+      <div className="pe-actions" id="register">
         <label>
           Worksheet{' '}
           <select aria-label="Worksheet" value={name} onChange={(e) => change(e.target.value)}>
@@ -351,7 +463,7 @@ function View() {
   const area =
     nav.find((n) => path === n.to || path.startsWith(n.to + '/')) ||
     nav.find((n) => n.label === 'Portfolio');
-  const approved = published || book.role === 'finance';
+  const approved = published || book.role === 'reader';
   const dates = periods(data.rows);
   const currencies = (d) =>
     [...new Set(data.rows.filter((r) => r.asOf === d).map((r) => r.currency))].sort();
@@ -377,7 +489,7 @@ function View() {
             </Link>
           </div>
           <nav aria-label="Private equity" className="pb-nav">
-            <div className="pb-nav-group-label">Private equity</div>
+            <div className="pb-nav-group-label">{book.organization} · Private equity</div>
             {nav.map((n) => (
               <Link
                 to={n.to}
@@ -398,8 +510,8 @@ function View() {
               </a>
             )}
             {book.role === 'owner' && (
-              <a className="pb-nav-item" href="/secret">
-                Private Lab
+              <a className="pb-nav-item" href={base + '#members'}>
+                Manage access
               </a>
             )}
           </nav>
@@ -407,8 +519,10 @@ function View() {
       </aside>
       <header className="pe-top">
         <Badge tone="brand">
-          {approved
-            ? 'Approved'
+          {approved || book.phase === 'approved'
+            ? book.approved
+              ? 'Approved'
+              : 'Awaiting approval'
             : book.phase === 'submitted'
               ? 'In review'
               : book.phase === 'returned'
@@ -416,13 +530,16 @@ function View() {
                 : 'Working draft'}{' '}
           · v{book.version}
         </Badge>
-        <span>{book.role === 'owner' ? 'Lab owner' : book.alias + ' · ' + book.role}</span>
+        <span>
+          {book.organization} ·{' '}
+          {book.role === 'owner' ? 'PE owner' : book.alias + ' · ' + book.role}
+        </span>
         <span className="pe-spacer"></span>
         <button onClick={() => location.reload()}>Refresh</button>
         <form
           action={base + '/logout'}
           method="post"
-          onSubmit={() => channel?.postMessage(book.role === 'owner' ? 'locked' : 'team-locked')}
+          onSubmit={() => channel?.postMessage('team-locked')}
         >
           <button>Sign out</button>
         </form>
@@ -437,9 +554,19 @@ function View() {
                 (book.savedAt ? ' · ' + fmt(book.savedAt) : '')
               : 'No saved positions'}
           </span>
-          {book.role !== 'finance' && (
+          {book.role !== 'reader' && (
             <a href={base + '/portal' + (approved ? '' : '?approved=1')}>
               {approved ? 'Working book' : 'Approved book'}
+            </a>
+          )}
+          {!approved && book.phase === 'submitted' && book.role === 'reviewer' && (
+            <a className="pe-primary" href={base}>
+              Review submission
+            </a>
+          )}
+          {!approved && book.phase === 'approved' && ['owner', 'editor'].includes(book.role) && (
+            <a className="pe-primary" href={base}>
+              Open next draft in team book
             </a>
           )}
           {canEdit() && (
@@ -448,6 +575,9 @@ function View() {
             </a>
           )}
         </div>
+        {book.feedback && !approved && (
+          <p className="pe-message">Reviewer feedback · {book.feedback}</p>
+        )}
         {dates.length ? (
           <>
             <div className="pe-actions" key={selection}>
@@ -486,20 +616,11 @@ function View() {
             )}
           </>
         ) : (
-          <>
-            <PageHeader title={approved ? 'Awaiting approval' : 'Start your portfolio'} />
-            <p className="pe-message">
-              {approved
-                ? 'Finance will see the schedule once a reviewer approves it.'
-                : canEdit()
-                  ? 'Open Import Excel to download the full PE template or load a workbook. Validate it, choose Save to portal, then Confirm save.'
-                  : 'An editor must save the first draft before it appears here.'}
-            </p>
-          </>
+          <GettingStarted book={book} approved={approved} />
         )}
         <p className="pe-footer">
-          Private equity team trial · Use synthetic records only. Supplemental sheets are read-only
-          evidence. Imported decisions never grant access or release funds.
+          {book.organization} · Private equity only. Supporting sheets are read-only evidence.
+          Imported decisions never grant access or release funds.
         </p>
       </main>
     </div>
@@ -507,7 +628,7 @@ function View() {
 }
 
 const root = document.getElementById('root');
-const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pb-lab-lock') : null;
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pb-pe-lock') : null;
 const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 let locked = false,
   app,

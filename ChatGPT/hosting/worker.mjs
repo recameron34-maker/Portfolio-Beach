@@ -1,3 +1,4 @@
+import peOwner from './team/owner.json';
 import publicSite from '../../apps/site/src/worker/index.ts';
 import { createHandler } from './routes.mjs';
 import book from '../previews/Finance.html';
@@ -99,6 +100,7 @@ export default {
     onboarding,
     fixture,
     verifier: owner.publicKey,
+    adminDigest: peOwner.digest,
     client,
     protocol,
   }),

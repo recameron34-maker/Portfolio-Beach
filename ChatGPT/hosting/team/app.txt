@@ -3,7 +3,7 @@ import { openPortfolio } from './portfolio.js';
 const base = '/secret/team';
 const home = document.getElementById('team-home');
 const user = document.getElementById('team-user');
-const names = { owner: 'Owner', editor: 'Editor', reviewer: 'Reviewer', finance: 'Finance' };
+const names = { owner: 'Owner', editor: 'Editor', reviewer: 'Reviewer', reader: 'Reader' };
 const labels = {
   draft: 'Draft',
   submitted: 'In review',
@@ -72,7 +72,7 @@ const note = tag('p', { class: 'team-note', role: 'status' });
 const stage = div('team-stage'),
   body = div('team-body');
 const menu = tag('nav', { 'aria-label': 'Team workspace', class: 'book-tabs' });
-const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pb-lab-lock') : null;
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pb-pe-lock') : null;
 function clear() {
   dispose?.();
   dispose = null;
@@ -102,7 +102,7 @@ if (channel)
     if (e.data === 'locked' || e.data === 'team-locked') lock();
   };
 document.querySelector('.bar form').onsubmit = () => {
-  channel?.postMessage(actor?.role === 'owner' ? 'locked' : 'team-locked');
+  channel?.postMessage('team-locked');
   lock();
 };
 window.addEventListener('pagehide', lock);
@@ -112,9 +112,9 @@ window.addEventListener('pageshow', (e) => {
 async function api(path, input) {
   if (locked) throw Error();
   const payload = input ? JSON.stringify(input) : undefined;
-  if (path === 'save' && new TextEncoder().encode(payload).length > 2 * 1024 * 1024)
+  if (path === 'save' && new TextEncoder().encode(payload).length > 8 * 1024 * 1024)
     throw Error(
-      'Draft exceeds 2 MB. Nothing was sent. Download a workbook backup before reducing the schedule.',
+      'Draft exceeds 8 MB. Nothing was sent. Download a workbook backup before reducing the schedule.',
     );
   const response = await fetch(base + '/' + path, {
     method: input ? 'POST' : 'GET',
@@ -190,7 +190,7 @@ function switchTab(next) {
 }
 function tabs() {
   const options =
-    actor.role === 'finance'
+    actor.role === 'reader'
       ? [['published', 'Approved book']]
       : [
           ['state', 'Working book'],
@@ -199,6 +199,9 @@ function tabs() {
         ];
   if (actor.role === 'owner') options.push(['members', 'Manage access']);
   menu.replaceChildren(
+    ...(tab === 'members' || tab === 'activity'
+      ? [tag('a', { href: base + '/portal' }, 'Open PE portal')]
+      : []),
     ...options.map(([key, name]) =>
       btn(name, () => switchTab(key), 'link', { 'aria-current': tab === key ? 'page' : undefined }),
     ),
@@ -242,7 +245,7 @@ async function load(next, verified) {
     label: published ? 'Approved schedule' : labels[data.phase] + ' · v' + data.version,
     filename: 'PE-' + (published ? 'approved' : data.phase) + '-v' + data.version,
     empty: published
-      ? 'No approved positions yet. A reviewer must approve a submitted schedule before Finance can see it.'
+      ? 'No approved positions yet. A reviewer must approve a submitted schedule before PE readers can see it.'
       : 'An editor can enter positions or import a workbook to start the schedule.',
     hint: editable
       ? 'Save draft shares the complete schedule with your team. Save workbook downloads a separate copy.'
@@ -277,9 +280,9 @@ async function transition(operation, input = {}) {
   note.textContent = {
     save: 'Shared draft saved.',
     submit: 'Submitted. Editors cannot change this version during review.',
-    approve: 'Approved. Finance can now open this version.',
+    approve: 'Approved. PE readers can now open this version.',
     return: 'Returned to the editors.',
-    restart: 'New draft opened. Finance retains the last approved version.',
+    restart: 'New draft opened. PE readers retain the last approved version.',
   }[operation];
 }
 function decide(kind) {
@@ -287,7 +290,7 @@ function decide(kind) {
   const reason = tag('input', { type: 'text', maxlength: 300, autocomplete: 'off' });
   const issue = tag('p', { role: 'alert' });
   const title = {
-    approve: 'Approve for Finance',
+    approve: 'Approve for PE readers',
     submit: 'Submit for review',
     return: 'Return to editors',
     save: 'Save shared draft',
@@ -301,7 +304,7 @@ function decide(kind) {
       }
       const input =
         kind === 'save'
-          ? { rows: panel.snapshot(), tables: panel.tables, synthetic: true }
+          ? { rows: panel.snapshot(), tables: panel.tables, peAuthorized: true }
           : kind === 'return'
             ? { reason: reason.value.trim() }
             : {};
@@ -314,9 +317,9 @@ function decide(kind) {
     head(title),
     hint(
       kind === 'save'
-        ? 'Confirm this entire schedule is synthetic and approved for storage in this trial. All dates and currencies will be shared with editors and reviewers.'
+        ? 'Confirm that all positions, supporting records and notes are authorized for PE team storage on Cloudflare. Editors and reviewers can read and export the full book.'
         : kind === 'approve'
-          ? 'Finance will see this entire schedule, including notes, across all dates and currencies.'
+          ? 'PE readers will see this entire schedule, including notes, across all dates and currencies.'
           : 'This decision covers the whole saved schedule across all dates and currencies.',
     ),
     panel.totals(),
@@ -363,7 +366,7 @@ function workflow() {
 
   if (tab === 'published') {
     stage.replaceChildren(
-      head('Finance'),
+      head('Approved book'),
       controls,
       hint(receipt),
       hint(
@@ -384,7 +387,7 @@ function workflow() {
     );
   } else if (book.phase === 'submitted' && actor.role === 'reviewer') {
     controls.append(
-      btn('Approve for Finance', () => decide('approve'), ''),
+      btn('Approve for PE readers', () => decide('approve'), ''),
       btn('Return to editors', () => decide('return')),
     );
   } else if (book.phase === 'approved' && editable)
@@ -394,12 +397,12 @@ function workflow() {
     : book.phase === 'submitted'
       ? 'Waiting for a reviewer. The submitted schedule is locked.'
       : book.phase === 'approved'
-        ? 'Finance can view this version. A new draft leaves it available.'
+        ? 'PE readers can view this version. A new draft leaves it available.'
         : book.phase === 'returned'
           ? 'Correct the returned schedule, then save before submitting again.'
           : book.rows.length
             ? 'Draft is visible to editors and reviewers.'
-            : 'Add your first trial holdings below.';
+            : 'Add your first holdings below.';
   stage.replaceChildren(
     div(
       'row',
@@ -420,13 +423,13 @@ function members(rows) {
   const role = tag(
     'select',
     {},
-    ['editor', 'reviewer', 'finance'].map((k) => tag('option', { value: k }, names[k])),
+    ['editor', 'reviewer', 'reader'].map((k) => tag('option', { value: k }, names[k])),
   );
   const create = btn(
     'Create team code',
     () =>
       void task(async () => {
-        if (!alias.value.trim()) throw Error('Enter a trial alias.');
+        if (!alias.value.trim()) throw Error('Enter a team member name.');
         const name = alias.value.trim(),
           title = names[role.value];
         const created = await api('invite', { alias: name, role: role.value });
@@ -454,7 +457,10 @@ function members(rows) {
               stamp(created.expires) +
               '.',
           ),
-          field('Team link', tag('input', { readonly: true, value: location.origin + base })),
+          field(
+            'Team link',
+            tag('input', { readonly: true, value: location.origin + base + '/portal' }),
+          ),
           field('Team code', output),
           div(
             'actions',
@@ -474,27 +480,28 @@ function members(rows) {
   body.append(
     head('Team access'),
     hint(
-      'Give each person a unique alias and code. Codes expire in seven days. Signing in on another device ends the previous session. Never share the owner code.',
+      'Give each authorized PE member an individual code through a secure channel. Members pair an authenticator on first login. Codes expire in 30 days. A new login ends the previous session.',
     ),
     div(
       'team-roles',
       ...[
         ['Editor', 'Enter positions, share drafts and submit for review.'],
-        ['Reviewer', 'Inspect submissions, request corrections and approve for Finance.'],
-        ['Finance', 'Read and export only the most recently approved book.'],
+        ['Reviewer', 'Inspect submissions, request corrections and approve for PE readers.'],
+        ['Reader', 'Read and export only the most recently approved book.'],
       ].map(([name, text]) => div('team-role', tag('strong', {}, name), hint(text))),
     ),
-    div('actions', field('Trial alias', alias), field('Role', role), create),
+    div('actions', field('Team member', alias), field('Role', role), create),
     tag(
       'section',
       {},
       head('Active and expired codes'),
       rows.length
         ? table(
-            ['Alias', 'Role', 'Expires', 'Access'],
+            ['Member', 'Role', 'Authenticator', 'Expires', 'Access'],
             rows.map((r) => [
               r.alias,
               names[r.role],
+              r.enrolled ? 'Paired' : 'Pending',
               stamp(r.expires),
               btn(
                 'Revoke',
@@ -516,55 +523,20 @@ function members(rows) {
           ),
     ),
   );
-  const reset = tag('input', {
-    type: 'text',
-    autocomplete: 'off',
-    'aria-label': 'Confirm trial reset',
-  });
-  body.append(
-    tag(
-      'details',
-      {},
-      tag('summary', {}, 'End the trial'),
-      hint(
-        'Clear the working and approved schedules, activity, team codes and sessions. Download a backup first. Type END TRIAL to confirm.',
-      ),
-      div(
-        'actions',
-        reset,
-        btn(
-          'Clear shared trial',
-          () =>
-            void task(async () => {
-              if (reset.value !== 'END TRIAL') throw Error('Type END TRIAL to clear the trial.');
-              const current = await api('pulse');
-              if (
-                !window.confirm(
-                  'Permanently clear version ' + current.version + ' and revoke all team codes?',
-                )
-              )
-                return;
-              await api('reset', { version: current.version, confirm: reset.value });
-              await load('members');
-            }),
-        ),
-      ),
-    ),
-  );
 }
 async function start() {
   await pulse();
   if (locked) return;
-  user.textContent = actor.role === 'owner' ? 'Lab owner' : actor.alias + ' · ' + names[actor.role];
+  user.textContent = actor.role === 'owner' ? 'PE owner' : actor.alias + ' · ' + names[actor.role];
   home.classList.add('pe-book');
   home.replaceChildren(
     div(
       'row',
-      tag('h1', {}, 'PE team book'),
+      tag('h1', {}, actor.organization + ' · PE team book'),
       btn('Refresh', () => switchTab(tab || 'state')),
     ),
     hint(
-      'Shared trial · Use synthetic data only. Saved positions, supporting sheets and notes are stored on Cloudflare.',
+      'Private equity only · Saved positions, supporting sheets and notes are stored on Cloudflare. The public demo and other teams have no access.',
     ),
     menu,
     note,
@@ -575,7 +547,15 @@ async function start() {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void pulse();
   });
-  await task(() => load(actor.role === 'finance' ? 'published' : 'state'));
+  await task(() =>
+    load(
+      actor.role === 'owner' && location.hash === '#members'
+        ? 'members'
+        : actor.role === 'reader'
+          ? 'published'
+          : 'state',
+    ),
+  );
   if (location.hash === '#import' && panel && !panel.readonly && book?.rows.length)
     Array.from(body.querySelectorAll('button'))
       .find((b) => b.textContent === 'Import')

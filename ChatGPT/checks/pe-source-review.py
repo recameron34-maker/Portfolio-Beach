@@ -1,4 +1,4 @@
-"""Build the offline field mapping checklist from the blank Lab workbook.
+"""Build the offline field mapping checklist from the blank PE workbook.
 
 Run from the main checkout with openpyxl and XlsxWriter installed. No business records are read.
 """
@@ -112,7 +112,7 @@ for offset, note in enumerate([
     'Confirmed means a source field and owner are known. It does not certify the values or authorize the use of real data.',
     'Gap means an input is needed but unavailable. External means it belongs in an approved system outside the workbook.',
     'Record any requirement missing from the list on Additional needs. Review gaps and exceptions before any transfer.',
-    'Import only the separate synthetic PE template into the trial. This checklist contains no portfolio records.'
+    'Use the separate PE template for approved imports. This mapping checklist stays offline.'
 ], 2):
     summary.merge_range(total + offset, 0, total + offset, 7, note, sub)
     summary.set_row(total + offset, 33)

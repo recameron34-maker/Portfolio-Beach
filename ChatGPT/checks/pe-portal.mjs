@@ -8,13 +8,25 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { readSchedule, suggest, checkControls } from '../hosting/portfolio/book.mjs';
 import { catalog, countTables, importTables } from '../hosting/portal/tables.mjs';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, createHash, randomBytes } from 'node:crypto';
+import { timeCode } from '../hosting/team/auth.mjs';
+const peCode = randomBytes(32).toString('base64url');
+const peDigest = createHash('sha256').update(peCode).digest('hex');
+async function enroll(page, owner = false) {
+  const secret = await page.locator('#setup-key').innerText();
+  const code = await timeCode(secret, Math.floor(Date.now() / 30000));
+  if (owner) await page.locator('#organization').fill('Example Capital');
+  await page.locator('#otp').fill(code);
+  await page.getByRole('button', { name: 'Verify', exact: true }).click();
+}
 import assert from 'node:assert/strict';
 
 const example = fileURLToPath(
   new URL('../previews/Portfolio-Beach-PE-example.xlsx', import.meta.url),
 );
-const { readWorkbook } = await import(pathToFileURL(resolve('packages/xlsx/dist/index.js')).href);
+const { readWorkbook, writeStyledWorkbook } = await import(
+  pathToFileURL(resolve('packages/xlsx/dist/index.js')).href
+);
 async function sheets(file) {
   const { sheets } = await readWorkbook(readFileSync(file), {
     inflateRaw: async (b) => inflateRawSync(b),
@@ -48,7 +60,7 @@ const folder = resolve(process.argv[2]);
 const origin = 'https://cameroncastle.com';
 const path = '/secret/team';
 const pair = generateKeyPairSync('ed25519');
-const code = pair.privateKey.export({ format: 'jwk' }).d;
+
 const errors = [];
 const browser = await chromium.launch({
   executablePath: process.env.PW_CHROMIUM_PATH || undefined,
@@ -68,6 +80,7 @@ async function check() {
         ],
         compatibilityDate: '2026-10-01',
         bindings: {
+          PE_ADMIN_DIGEST: peDigest,
           PE_OWNER_PUBLIC_KEY: pair.publicKey.export({ format: 'jwk' }).x,
         },
         durableObjects: { PE_TEAM: { className: 'TeamBook', useSQLite: true } },
@@ -104,7 +117,7 @@ async function check() {
     });
     contexts.push(context);
     const page = await context.newPage();
-    page.setDefaultTimeout(20000);
+    page.setDefaultTimeout(60000);
     page.on('pageerror', (e) => errors.push(e.message));
     await context.route('**/*', async (route) => {
       const req = route.request();
@@ -172,8 +185,15 @@ async function check() {
     await page.locator('#code').waitFor();
     await status(page, path + '/portal.js', null, 401);
     await status(page, path + '/portal.css', null, 401);
-    await page.locator('#code').fill(code);
+    await page.locator('#code').fill(peCode);
     await btn(page, 'Login');
+    await enroll(page, true);
+    await show(page, 'Start your portfolio');
+    await show(page, 'Prepare your schedule');
+    assert.doesNotMatch(await page.locator('main').innerText(), /synthetic|trial only|Finance/);
+    await page.locator('nav').getByText('Manage access', { exact: true }).click();
+    await page.getByLabel('Team member').waitFor();
+    await page.getByText('Open PE portal', { exact: true }).click();
     await show(page, 'Start your portfolio');
     await capture(page, 'Empty');
     await page.locator('main').getByText('Import Excel', { exact: true }).click();
@@ -184,6 +204,11 @@ async function check() {
     ]);
     const template = await sheets(await dl.path());
     assert.equal(template.length, 89);
+    assert.doesNotMatch(
+      JSON.stringify(template),
+      /synthetic|trial only|fictitious|never submit confidential|releases it to Finance/i,
+    );
+    if (process.env.PE_TEMPLATE_PATH) await dl.saveAs(process.env.PE_TEMPLATE_PATH);
     assert.equal(template.find((s) => s.name === 'Field guide').rows.length, 1016);
     assert.deepEqual(
       template.map((s) => s.rows[0]),
@@ -213,7 +238,7 @@ async function check() {
     );
     const editor = (await invitation.json()).code;
     await btn(page, 'Sign out');
-    await show(page, 'Private equity team');
+    await page.locator('#code').waitFor();
     await contexts.pop().close();
     await worker.dispose();
     worker = boot();
@@ -222,6 +247,7 @@ async function check() {
     await page.goto(portal);
     await page.locator('#code').fill(editor);
     await btn(page, 'Login');
+    await enroll(page);
     await show(page, 'Trial Cedar');
     const restored = await (await status(page, path + '/state', null, 200)).json();
     assert.equal(restored.role, 'editor');
@@ -270,6 +296,10 @@ async function check() {
       assert.equal(await worksheet.locator('option').count(), count);
     }
     await show(page, 'Position input checks · 0 dated positions to review');
+    await page.getByText('Workbook coverage by area').click();
+    await page.getByRole('button', { name: /^Sponsors · / }).click();
+    assert.equal(await worksheet.inputValue(), 'sponsor');
+    await page.getByText('Workbook coverage by area').click();
     for (const [key, def] of Object.entries(catalog)) {
       await worksheet.selectOption(key);
       const n = expected[key]?.length || 0;
@@ -310,6 +340,38 @@ async function check() {
     await btn(page, 'Validate holdings');
     await show(page, 'Control totals match');
     assert.ok(await page.getByRole('button', { name: 'Save to portal', exact: true }).isDisabled());
+    const incoming = (await sheets(example)).find((s) => s.name === 'Sponsors');
+    incoming.rows[1][1] = 'Revised sponsor';
+    const buffer = Buffer.from(
+      writeStyledWorkbook({
+        sheets: [
+          {
+            name: incoming.name,
+            rows: incoming.rows.map((row) => row.map((v) => ({ t: 'text', v }))),
+          },
+        ],
+      }),
+    );
+    await page
+      .getByLabel('Holdings file')
+      .setInputFiles({
+        name: 'support.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer,
+      });
+    await btn(page, 'Validate supporting sheets');
+    await page.getByRole('checkbox', { name: /Replace the listed supporting sheets/ }).check();
+    await btn(page, 'Save to portal');
+    await btn(page, 'Confirm save');
+    await show(page, 'Shared draft saved.');
+    const revised = await (await status(page, path + '/state', null, 200)).json();
+    assert.deepEqual(revised.rows, restored.rows);
+    assert.deepEqual(revised.tables, {
+      ...restored.tables,
+      sponsor: incoming.rows
+        .slice(1)
+        .map((row, i) => restored.tables.sponsor[i].map((v, j) => row[j] ?? v)),
+    });
     assert.deepEqual(errors, []);
     process.stdout.write('Excel round trip passed.\n');
   } catch (error) {

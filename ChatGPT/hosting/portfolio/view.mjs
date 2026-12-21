@@ -164,7 +164,7 @@ const template = (full = false) =>
         ...(full
           ? [
               [
-                'PE team book · Synthetic trial only. Use aliases. No company records, emails or bank details.',
+                'Private equity team · Use approved PE records only. Exclude bank details, credentials and personal contact data.',
               ],
               [
                 'Fill Holdings first. See Field guide for the required columns on each optional sheet.',
@@ -179,7 +179,7 @@ const template = (full = false) =>
                 'Use record_status.approved for approved cash flows. Other or missing statuses are excluded from IRR.',
               ],
               [
-                'Never submit confidential data. Supporting sheets are reference records, including planned features.',
+                'Keep this workbook in approved storage. Upload through Login > Import Excel. Never share it in the Lab or public demo.',
               ],
               [
                 'Use the same investment ID as Investment number and Investment ID on related sheets.',
@@ -191,7 +191,10 @@ const template = (full = false) =>
                 'Each populated supporting sheet replaces the entire sheet. Blank and absent sheets are preserved.',
               ],
               [
-                'After validation choose Save to portal and confirm the shared draft. A reviewer releases it to Finance.',
+                'To update supporting sheets alone, leave Holdings empty and validate against your saved positions.',
+              ],
+              [
+                'After validation choose Save to portal and confirm the shared draft. A separate reviewer releases it to PE readers.',
               ],
             ]
           : []),
@@ -258,7 +261,8 @@ function importForm(root, book, accept, alive, team) {
   );
   let attempt = 0;
   function mapping(sheet, excel, controls) {
-    const table = sheet.rows;
+    const registersOnly = !sheet;
+    const table = registersOnly ? workbookRows(book) : sheet.rows;
     const header = table[0] ?? [];
     if (!header.length || header.length > 120 || table.length < 2) {
       pane.replaceChildren(
@@ -283,14 +287,16 @@ function importForm(root, book, accept, alive, team) {
     );
     const unused = () => header.filter((_, i) => !Object.values(map).includes(i)).length;
     const validate = () => {
-      const { positions, problems } = readSchedule(table, map, { excel, strict: !excel });
+      const { positions, problems } = registersOnly
+        ? { positions: book, problems: [] }
+        : readSchedule(table, map, { excel, strict: !excel });
       const checked = controls && !problems.length ? checkControls(positions, controls) : null;
       if (checked) for (const problem of checked.problems) problems.push(problem);
       let extras = { tables: team?.tables, changes: [] },
         gaps = [];
       if (!problems.length && shared)
         try {
-          const combined = merge(book, positions, true);
+          const combined = registersOnly ? book : merge(book, positions, true);
           extras = importTables(supporting, team.tables, combined);
           gaps = inputIssues(combined, extras.tables);
         } catch (error) {
@@ -316,7 +322,7 @@ function importForm(root, book, accept, alive, team) {
         );
       } else {
         const old = new Set(periods(book));
-        const overlap = periods(positions).filter((day) => old.has(day));
+        const overlap = registersOnly ? [] : periods(positions).filter((day) => old.has(day));
         const review = replacementReview(book, positions);
         let preserve = false;
         const replaceInfo = overlap.length
@@ -370,7 +376,11 @@ function importForm(root, book, accept, alive, team) {
         function stage(saveNow) {
           try {
             const incoming = preserve ? review.withNotes() : positions;
-            accept(merge(book, incoming, replace.checked), incoming, extras.tables);
+            accept(
+              registersOnly ? book : merge(book, incoming, replace.checked),
+              incoming,
+              extras.tables,
+            );
             if (saveNow) team.confirmSave();
           } catch (error) {
             status.textContent = error.message;
@@ -455,6 +465,17 @@ function importForm(root, book, accept, alive, team) {
       }
       results.scrollIntoView({ block: 'nearest' });
     };
+    if (registersOnly) {
+      pane.replaceChildren(
+        heading('Update supporting sheets'),
+        hint(
+          'Holdings will stay unchanged. Check the supplied sheets against all positions in the working book.',
+        ),
+        actions(button('Validate supporting sheets', validate, '')),
+        results,
+      );
+      return;
+    }
     pane.replaceChildren(
       heading('Match columns'),
       hint(
@@ -526,6 +547,23 @@ function importForm(root, book, accept, alive, team) {
               s.name.trim().toLowerCase(),
             ),
         );
+      const populated = supporting.filter((s) =>
+        s.rows.slice(1).some((r) => r.some((c) => c.trim())),
+      );
+      if (
+        shared &&
+        book.length &&
+        populated.length &&
+        (!candidates.length ||
+          (candidates.length === 1 &&
+            candidates[0].s.name.trim().toLowerCase() === 'holdings' &&
+            !candidates[0].s.rows.slice(1).some((row) => row.some((c) => c.trim()))))
+      ) {
+        ignored = [];
+        status.textContent = 'Workbook opened locally. No incoming holdings.';
+        mapping(null, excel, controls);
+        return;
+      }
       if (!candidates.length) {
         status.textContent =
           'Include a Holdings sheet with the dates and investment IDs for these records.';
@@ -534,9 +572,6 @@ function importForm(root, book, accept, alive, team) {
       const initial = (
         candidates.find(({ s }) => s.name.trim().toLowerCase() === 'holdings') || candidates[0]
       ).i;
-      const populated = supporting.filter((s) =>
-        s.rows.slice(1).some((r) => r.some((c) => c.trim())),
-      );
       if (populated.length && !shared) {
         status.textContent =
           'This workbook contains linked PE sheets. Use the shared team book to retain them.';
@@ -587,7 +622,7 @@ function importForm(root, book, accept, alive, team) {
         ? hint(
             'Full PE template · Holdings, Control totals, a field guide and ' +
               Object.keys(catalog).length +
-              ' linked sheets. Use the sheets you need. Shared drafts are limited to 2 MB of data.',
+              ' linked sheets. Once holdings are saved you can import supporting sheets on their own. Shared drafts are limited to 8 MB of data.',
           )
         : null,
       hint(
@@ -893,7 +928,8 @@ export function openPortfolio(root, trial, team = null) {
     );
     dialog.append(
       hint(
-        'Use synthetic schedules only. Enter full amounts in one currency. Fields marked * are required.',
+        (team?.tables ? '' : 'Use synthetic schedules only. ') +
+          'Enter full amounts in one currency. Fields marked * are required.',
       ),
       div(
         'book-fields',
@@ -983,7 +1019,7 @@ export function openPortfolio(root, trial, team = null) {
       if (readonly) root.append(hint(team.empty));
       else {
         root.append(
-          hint('Enter a position or import a synthetic schedule to start the book.'),
+          hint('Enter a position or import a schedule to start the book.'),
           actions(button('Add investment', () => editor(), '')),
         );
         showImport();
@@ -1054,7 +1090,7 @@ export function openPortfolio(root, trial, team = null) {
             ? 'One Microsoft read. Disconnecting, leaving or locking the Lab clears this view.'
             : device
               ? 'Device storage is limited to this browser. Keep a workbook backup.'
-              : 'Personal tab only. To share a synthetic schedule, save a workbook and import it in the PE team book.',
+              : 'Personal tab only. Keep demo records separate from the PE team book.',
       ),
       head(
         actions(

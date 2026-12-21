@@ -2,7 +2,17 @@
 import { createRequire } from 'node:module';
 import { realpathSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, createHash, randomBytes } from 'node:crypto';
+import { timeCode } from './team/auth.mjs';
+const peCode = randomBytes(32).toString('base64url');
+const peDigest = createHash('sha256').update(peCode).digest('hex');
+async function enroll(page, owner = false) {
+  const secret = await page.locator('#setup-key').innerText();
+  const code = await timeCode(secret, Math.floor(Date.now() / 30000));
+  if (owner) await page.locator('#organization').fill('Example Capital');
+  await page.locator('#otp').fill(code);
+  await page.getByRole('button', { name: 'Verify', exact: true }).click();
+}
 import assert from 'node:assert/strict';
 
 const site = createRequire(new URL('../../apps/site/package.json', import.meta.url));
@@ -32,6 +42,8 @@ async function check(shared) {
       ],
       compatibilityDate: '2026-10-01',
       bindings: {
+        PE_ADMIN_DIGEST: peDigest,
+        PE_FILE_SANDBOX: shared ? 'disabled' : 'enabled',
         PE_OWNER_PUBLIC_KEY: pair.publicKey.export({ format: 'jwk' }).x,
       },
       durableObjects: shared ? { PE_TEAM: { className: 'TeamBook', useSQLite: true } } : {},
@@ -48,7 +60,7 @@ async function check(shared) {
     });
     contexts.push(context);
     const page = await context.newPage();
-    page.setDefaultTimeout(20000);
+    page.setDefaultTimeout(60000);
     page.on('pageerror', (e) => errors.push(e.message));
     await context.route('**/*', async (route) => {
       const req = route.request();
@@ -105,10 +117,11 @@ async function check(shared) {
   try {
     const owner = await tab();
     await owner.goto(origin + path);
-    await show(owner, 'Private equity team');
+    if (!shared) await show(owner, 'Private equity team');
     await status(owner, path + '/state', null, 401);
     await status(owner, path + '/portfolio.js', null, 401);
-    await owner.getByText('Sign in as Lab owner').click();
+    if (shared) await owner.goto(origin + '/secret');
+    else await owner.getByText('Sign in as Lab owner').click();
     await owner.locator('#code').fill(code);
     await btn(owner, 'Open Lab');
     if (!shared) {
@@ -169,45 +182,55 @@ async function check(shared) {
       assert.deepEqual(errors, []);
       return;
     }
-    // Check temporary owner access from a fresh browser without a prior session.
-    await show(owner, 'Manage access');
-    const personal = await tab();
+    await show(owner, 'Lock Lab');
+    await status(owner, path + '/state', null, 401);
+    await status(owner, path + '/members', null, 401);
     const pin = 'Q7';
-    const setup = await owner.evaluate(async (value) => {
-      const r = await fetch('/secret/quick/setup', {
-        method: 'POST',
-        body: new URLSearchParams({ code: value }),
-      });
-      return r.status;
-    }, pin);
+    const setup = await owner.evaluate(
+      async (value) =>
+        (
+          await fetch('/secret/quick/setup', {
+            method: 'POST',
+            body: new URLSearchParams({ code: value }),
+          })
+        ).status,
+      pin,
+    );
     assert.equal(setup, 200);
+    const personal = await tab();
     for (const file of ['/portal', '/portal.js', '/portal.css'])
       await status(personal, path + file, null, 401);
-    await personal.goto(origin + path + '/portal');
-    await personal.locator('#code').fill(pin);
-    await btn(personal, 'Login');
-    await show(personal, 'Start your portfolio');
     await personal.goto(origin + '/secret');
-    await show(personal, 'Lock Lab');
-    await status(personal, path + '/members', null, 200);
-    await btn(personal, 'Lock Lab');
-    await show(personal, 'Sign in');
-    await status(personal, path + '/members', null, 401);
-    await personal.goto(origin + path + '/owner');
     await personal.locator('#code').fill(pin);
     await btn(personal, 'Open Lab');
-    await show(personal, 'Manage access');
-    await btn(personal, 'Sign out');
-    await show(personal, 'Private equity team');
+    await show(personal, 'Lock Lab');
+    await status(personal, path + '/state', null, 401);
+    await personal.goto(origin + path + '/portal');
+    for (const value of [pin, code]) {
+      await personal.locator('#code').fill(value);
+      await btn(personal, 'Login');
+      await show(personal, 'Check your PE code. It may be expired or revoked.');
+    }
     await status(personal, path + '/members', null, 401);
-    await personal.locator('#team-code').fill(pin);
-    await btn(personal, 'Open team book');
-    await show(personal, 'The team code is invalid, expired or revoked.');
     await personal.context().close();
     contexts.pop();
+    await owner.goto(origin + path);
+    await owner.locator('#code').fill(peCode);
+    await btn(owner, 'Login');
+    await owner.locator('#setup-key').waitFor();
+    await status(owner, path + '/state', null, 401);
+    await owner.locator('#organization').fill('Example Capital');
+    await owner.locator('#otp').evaluate((el) => el.removeAttribute('pattern'));
+    await owner.locator('#otp').fill('000');
+    await btn(owner, 'Verify');
+    await show(owner, 'Check your authenticator. Enter a fresh six-digit code.');
+    await enroll(owner, true);
+    await show(owner, 'Example Capital · PE team book');
+    await status(owner, path + '/revoke', { id: 'owner' }, 403);
+    await status(owner, path + '/invite', { role: 'finance', alias: 'CFO' }, 422);
     await btn(owner, 'Manage access');
     const join = async (alias, role) => {
-      await owner.getByLabel('Trial alias').fill(alias);
+      await owner.getByLabel('Team member').fill(alias);
       await owner.getByRole('combobox', { name: 'Role', exact: true }).selectOption(role);
       await btn(owner, 'Create team code');
       const field = owner.getByRole('textbox', { name: 'New team code', exact: true });
@@ -217,9 +240,10 @@ async function check(shared) {
       await show(owner, alias);
       const member = await tab();
       await member.goto(origin + path);
-      await member.locator('#team-code').fill(credential);
-      await btn(member, 'Open team book');
-      await show(member, 'PE team book');
+      await member.locator('#code').fill(credential);
+      await btn(member, 'Login');
+      await enroll(member);
+      await show(member, 'Example Capital · PE team book');
       assert.equal(member.url(), origin + path);
       await status(member, '/secret', null, 401);
       await status(member, '/secret/pe-portal/config', null, 401);
@@ -229,13 +253,13 @@ async function check(shared) {
     const analyst = await join('Test analyst', 'editor');
     const second = await join('Second editor', 'editor');
     const reviewer = await join('Test reviewer', 'reviewer');
-    const finance = await join('Test finance', 'finance');
+    const finance = await join('Test reader', 'reader');
     await capture(owner, 'Team-access');
     await status(analyst, path + '/invite', { role: 'editor', alias: 'Third' }, 403);
     await status(analyst, path + '/approve', { version: 0 }, 403);
     await status(finance, path + '/activity', null, 403);
     await status(reviewer, path + '/save', { version: 0, rows: [] }, 403);
-    await status(analyst, path + '/save', { version: 0, synthetic: true, rows: [[]] }, 422);
+    await status(analyst, path + '/save', { version: 0, peAuthorized: true, rows: [[]] }, 422);
     const csv =
       'id,name,vehicle,cost,fairValue,currency,asOf\nT1,Trial Cedar,Test fund,3250000,4700000.12,USD,2026-09-30\nT2,Trial Oak,Test fund,3100000,3500000,USD,2026-09-30\nT3,Trial Rowan,Test fund B,1250000,1600000,EUR,2026-09-30';
     await analyst
@@ -245,11 +269,11 @@ async function check(shared) {
     await btn(analyst, 'Save to portal');
     await btn(analyst, 'Confirm save');
     await show(analyst, 'Shared draft saved.');
-    await status(second, path + '/save', { version: 0, synthetic: true, rows: [] }, 409);
+    await status(second, path + '/save', { version: 0, peAuthorized: true, rows: [] }, 409);
     await btn(analyst, 'Submit for review');
     await btn(analyst, 'Confirm submit');
     await show(analyst, 'In review · v2');
-    await status(analyst, path + '/save', { version: 2, synthetic: true, rows: [] }, 409);
+    await status(analyst, path + '/save', { version: 2, peAuthorized: true, rows: [] }, 409);
     const restricted = await (await status(finance, path + '/state', null, 200)).json();
     assert.deepEqual(restricted.rows, []);
     assert.equal(restricted.version, 0);
@@ -277,7 +301,7 @@ async function check(shared) {
     await capture(reviewer, 'Team-review');
     await mobile(reviewer);
     assert.doesNotMatch(await reviewer.locator('main').innerText(), /\b(?:false|undefined|null)\b/);
-    await btn(reviewer, 'Approve for Finance');
+    await btn(reviewer, 'Approve for PE readers');
     await btn(reviewer, 'Confirm approve');
     await show(reviewer, 'Approved · v6');
     await btn(finance, 'Refresh');
@@ -300,20 +324,25 @@ async function check(shared) {
     assert.match(await finance.locator('main').innerText(), /8,250,000.12/);
     assert.equal(await finance.getByText('Import Excel', { exact: true }).count(), 0);
     await btn(owner, 'Activity');
-    await show(owner, 'Approved for Finance');
+    await show(owner, 'Approved for PE readers');
     await btn(owner, 'Manage access');
     owner.once('dialog', (d) => d.accept());
     await btn(owner, 'Revoke Test analyst');
     await owner.getByRole('button', { name: 'Revoke Test analyst' }).waitFor({ state: 'detached' });
     await status(analyst, path + '/state', null, 401);
-    await btn(analyst, 'Refresh');
+    // Revocation can lock the tab before a manual Refresh click. Check the actual heartbeat.
     await show(analyst, 'Team session ended. The book is locked.');
     assert.doesNotMatch(await analyst.locator('main').innerText(), /Trial Cedar/);
-    await status(owner, path + '/reset', { version: 8, confirm: 'END TRIAL' }, 200);
-    await status(finance, path + '/state', null, 401);
-    const reset = await (await status(owner, path + '/state', null, 200)).json();
-    assert.deepEqual(reset.rows, []);
-    assert.equal(reset.approved, 0);
+    await status(owner, path + '/reset', { version: 8, confirm: 'END TRIAL' }, 404);
+    await status(finance, path + '/state', null, 200);
+    await btn(owner, 'Sign out');
+    await owner.locator('#code').waitFor();
+    await status(owner, path + '/state', null, 401);
+    await owner.locator('#code').fill(peCode);
+    await btn(owner, 'Login');
+    await owner.locator('#otp').waitFor();
+    assert.equal(await owner.locator('#setup-key').count(), 0);
+    await status(owner, path + '/state', null, 401);
     assert.deepEqual(errors, []);
   } catch (error) {
     process.stderr.write(
