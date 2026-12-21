@@ -1,0 +1,14 @@
+--- a/wrangler.toml
++++ b/wrangler.toml
+@@ -48,2 +48,11 @@
+ [build]
+ command = "pnpm --filter @pb/site build:site-only"
++
++# Private synthetic team trial at /secret/team only.
++[[durable_objects.bindings]]
++name = "PE_TEAM"
++class_name = "TeamBook"
++
++[[migrations]]
++tag = "pe-team-v1"
++new_sqlite_classes = ["TeamBook"]

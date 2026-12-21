@@ -1,0 +1,144 @@
+import { openPortfolio } from './portfolio.js';
+
+const id = (name) => document.getElementById(name);
+const home = id('team-home');
+const base = '/secret/team';
+let expired = false,
+  expiry,
+  warning,
+  hideTimer,
+  dispose,
+  deadline = Infinity;
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pb-lab-lock') : null;
+function lock() {
+  if (expired) return;
+  expired = true;
+  clearTimeout(warning);
+  clearTimeout(expiry);
+  clearTimeout(hideTimer);
+  dispose?.();
+  dispose = null;
+  home.textContent = 'Team session ended. ';
+  const link = document.createElement('a');
+  link.href = base;
+  link.textContent = 'Sign in again';
+  home.append(link);
+  channel?.close();
+}
+if (channel)
+  channel.onmessage = (e) => {
+    if (['locked', 'team-locked'].includes(e.data)) lock();
+  };
+document.querySelector('.bar form').onsubmit = () => {
+  channel?.postMessage(id('issue') ? 'locked' : 'team-locked');
+  lock();
+};
+window.addEventListener('pagehide', lock);
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) location.reload();
+});
+function setup() {
+  const output = id('issued'),
+    code = id('owner-confirm'),
+    status = id('issue-status');
+  const hide = () => {
+    clearTimeout(hideTimer);
+    output.value = code.value = '';
+    id('pass-result').hidden = true;
+    status.textContent = '';
+  };
+  id('hide-pass').onclick = hide;
+  id('issue-pass').ontoggle = (e) => {
+    if (!expired && !e.target.open) hide();
+  };
+  id('copy-pass').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(output.value);
+      status.textContent = 'Pass copied. Share it privately.';
+    } catch {
+      output.select();
+      status.textContent = 'Copy the selected pass.';
+    }
+  };
+  id('issue').onclick = async (e) => {
+    const params = new URLSearchParams({ code: code.value.trim() });
+    hide();
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await fetch(base + '/pass', {
+        method: 'POST',
+        body: params,
+        cache: 'no-store',
+        redirect: 'error',
+      });
+      if (res.status === 403) return lock();
+      const data = await res.json();
+      if (expired || !id('issue-pass').open) return;
+      if (!res.ok) {
+        status.textContent = data.error;
+        return;
+      }
+      id('pass-result').hidden = false;
+      output.value = data.pass;
+      status.textContent =
+        'Valid until ' +
+        new Date(data.expires).toLocaleString() +
+        '. This display will clear in two minutes.';
+      hideTimer = setTimeout(hide, 120000);
+    } catch {
+      status.textContent = 'Unable to create a pass. Please try again.';
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
+async function check() {
+  const now = Date.now();
+  if (expired) return;
+  if (now >= deadline) return lock();
+  try {
+    const res = await fetch(base + '/pulse', {
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return lock();
+    const data = await res.json();
+    if (expired) return;
+    if (typeof data.owner !== 'boolean' || data.owner !== !!id('issue')) return lock();
+    deadline = Math.min(deadline, now + data.remaining);
+    if (!Number.isFinite(deadline) || deadline <= Date.now()) return lock();
+    clearTimeout(expiry);
+    clearTimeout(warning);
+    expiry = setTimeout(lock, deadline - Date.now());
+    warning = setTimeout(
+      () => {
+        if (!expired)
+          id('team-expires').textContent = 'Less than 5 minutes left. Save your workbook now.';
+      },
+      Math.max(0, deadline - Date.now() - 300000),
+    );
+    id('team-expires').textContent =
+      'Locks at ' +
+      new Date(deadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (!dispose) {
+      if (data.owner) setup();
+      dispose = openPortfolio(id('team-workbook'), null, {
+        rows: [],
+        personal: true,
+        readonly: false,
+        label: 'Team workbook',
+        filename: 'PE-workbook',
+        hint: 'Download the workbook to keep edits and dated notes before leaving. Each participant uses a separate copy.',
+        changed() {},
+      });
+    }
+  } catch {
+    if (!dispose) lock();
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void check();
+});
+void check();

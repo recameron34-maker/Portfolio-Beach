@@ -4,6 +4,10 @@ import book from '../previews/Finance.html';
 import onboarding from '../previews/Onboarding.html';
 import fixture from '../lab/secret/portal_fixture.json';
 import owner from './owner.json';
+export { TeamBook } from './team/store.mjs';
+import workbookScript from './team/workbook.txt';
+import teamScript from './team/app.txt';
+import teamStyles from './team/styles.txt';
 import portfolio from './portfolio.txt';
 import portfolioStyles from './portfolio-styles.txt';
 import client from './client.txt';
@@ -29,7 +33,9 @@ export default {
     close,
     workflow,
     workspaceScript,
-    styles: display + styles + portalStyles + portfolioStyles,
+    styles: display + styles + portalStyles + portfolioStyles + teamStyles,
+    teamScript,
+    workbookScript,
     portfolio,
     palette: brand.colors,
     displayFace: brand.fonts.display?.join(', '),

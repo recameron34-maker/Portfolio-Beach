@@ -32,6 +32,7 @@ ${nav('home', 'CFO book')}${nav('positions', 'Positions')}${nav('teams', 'Team p
 <div id="portal-navigation"></div><div class="navgroup">Quarter end</div>
 ${nav('reviews', 'Submissions')}${nav('checks', 'Surveillance')}${nav('reporting', 'Reporting')}${nav('history', 'Activity')}
 <div class="navgroup">Data</div>
+<a href="/secret/team">${icon('teams')}PE team book</a>
 <a href="${pe}/portfolio">${icon('positions')}PE portfolio</a>
 ${nav('pe', 'PE data connection', pe)}
 <div class="navgroup">Walkthroughs</div>
@@ -82,7 +83,7 @@ export function privatePortfolio() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PE portfolio | Portfolio Beach</title><link rel="icon" href="<!--portfolio-stamp-->"><!--portfolio-theme--></head>
 <body><a class="skip" href="#private-portfolio">Skip to content</a>
-<header class="bar book-bar">${brand}<div class="actions"><a href="/secret">Private Lab</a><a href="${pe}">PE data connection</a><form method="post" action="/secret/logout"><button class="link">Lock Lab</button></form></div></header>
+<header class="bar book-bar">${brand}<div class="actions"><a href="/secret">Private Lab</a><a href="/secret/team">PE team book</a><a href="${pe}">PE data connection</a><form method="post" action="/secret/logout"><button class="link">Lock Lab</button></form></div></header>
 <main id="private-portfolio" tabindex="-1"><p role="status">Opening private equity…</p><noscript>Enable JavaScript to use the portfolio.</noscript></main>
 <script type="module" src="${pe}/portfolio.js"></script></body></html>`;
 }
@@ -134,4 +135,54 @@ export function connector(ready) {
     true,
     'Read-only PE trial. Rehearsal roles apply only to sample data.',
   );
+}
+
+export function teamGate(denied, shared = true) {
+  return page(
+    'Team sign-in',
+    `<div class="gate"><h1>Private equity team</h1>
+ <p class="intro">${shared ? 'Enter the individual team code issued by your Lab owner.' : 'Enter your eight-hour workbook pass. Each participant works on a separate file in their browser.'} Use synthetic trial data only.</p>
+ ${denied ? '<p role="alert">The team code is invalid, expired or revoked.</p>' : ''}
+ <form method="post" action="/secret/team/unlock"><label for="team-code">${shared ? 'Team code' : 'Workbook pass'}</label><div class="actions">
+ <input id="team-code" name="code" type="password" autocomplete="${shared ? 'current-password' : 'off'}" maxlength="160"  required><button>Open team book</button></div></form>
+ <p><a href="/secret/team/owner">Sign in as Lab owner</a></p></div>`,
+    false,
+  ).replace(
+    'Private Lab with mock roles and synthetic portfolio data.',
+    'Private equity · Team trial',
+  );
+}
+export function teamPage(owner) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>PE team book | Portfolio Beach</title><link rel="icon" href="<!--portfolio-stamp-->"><!--portfolio-theme--></head>
+ <body><a class="skip" href="#team-home">Skip to content</a><header class="bar book-bar">${brand}<div class="actions">
+ ${owner ? '<a href="/secret">Private Lab</a><a href="/secret/pe-portal/portfolio">Personal portfolio</a>' : ''}
+ <span id="team-user"></span><form method="post" action="/secret/team/logout"><button class="link">Sign out</button></form></div></header>
+ <main id="team-home" tabindex="-1"><p role="status">Opening the team book…</p><noscript>Enable JavaScript to open the team book.</noscript></main>
+ <script type="module" src="/secret/team/app.js"></script></body></html>`;
+}
+
+export function teamWorkbook(owner) {
+  return teamPage(owner)
+    .replace('<main id="team-home"', '<main class="pe-book" id="team-home"')
+    .replace(
+      '<p role="status">Opening the team book…</p>',
+      `
+ <div class="row"><h1>PE team trial</h1><span id="team-expires" class="status"></span></div>
+ <p class="intro">Workbook mode · Use synthetic schedules only. Your changes stay in this tab until you download a workbook. Shared storage and approvals are off.</p>
+ ${
+   owner
+     ? `<details id="issue-pass"><summary>Give a teammate access</summary>
+ <p class="intro">Create one pass per participant. Each pass opens this workbook page for eight hours from issue. Anyone with the pass can reuse it until expiry. Individual early revocation is unavailable in workbook mode.</p>
+ <p class="intro">Send the team link and pass privately. Keep the owner code to yourself. Teammates cannot open the rest of your Lab.</p>
+ <label class="book-field">Team link<input readonly value="https://cameroncastle.com/secret/team"></label>
+ <div class="actions"><label class="book-field">Confirm owner code<input id="owner-confirm" type="password" autocomplete="off" maxlength="64"></label><button id="issue">Create workbook pass</button></div>
+ <p id="issue-status" role="status"></p>
+ <div class="actions" id="pass-result" hidden><label class="book-field">New workbook pass<input id="issued" readonly autocomplete="off"></label><button class="quiet" id="copy-pass">Copy pass</button><button class="link" id="hide-pass">Hide pass</button></div></details>`
+     : ''
+ }
+ <details><summary>How to run a team review</summary>
+ <p class="intro">One editor prepares a schedule and chooses Save workbook. Share that file through your approved channel. A reviewer opens the file here, checks the totals and adds dated review notes. Save a new copy to return it. Decide who holds the latest version before editing. Reports downloads a valuation report for one date and currency.</p></details>
+ <div id="team-workbook"></div>`,
+    );
 }

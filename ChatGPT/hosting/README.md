@@ -2,6 +2,31 @@
 
 Open [the Lab](https://cameroncastle.com/secret) with the owner code. The interactive CFO book starts with six synthetic holdings worth $37.0M across five teams as of Sep 30, 2026. It supports a rehearsal in a single browser tab. Switch between Team analyst, Operations analyst, Finance sponsor, Reporting and CFO to rehearse a handoff. They provide no separation of duties or access control between individuals. The source and fixtures in this repository are public.
 
+## Start a PE team trial
+
+[Owner sign-in](https://cameroncastle.com/secret/team/owner) · [Team sign-in](https://cameroncastle.com/secret/team)
+
+Choose **PE team book** under **Data**. Use synthetic positions and trial aliases only. The team route is separate from your personal portfolio, the Microsoft connection and the CFO rehearsal. The public pages do not link to it. Never send the owner access code to a participant.
+
+### Workbook mode
+
+Without a shared storage binding, each participant uses a separate workbook. No schedule goes to the server. The owner opens **Give a teammate access**, confirms the owner code and creates one pass per participant. Send the team URL and pass privately. Treat each pass as a bearer credential. It can be reused for eight hours from issue and gives access only to the workbook workspace. Sign-out clears this browser’s session. An individual pass cannot be revoked early. Rotating the owner key invalidates all passes and owner sessions.
+
+Choose one editor to maintain the current file. The editor can start from **Add investment** or import an Excel or CSV schedule. Choose **Save workbook** before leaving. A second participant can open that workbook, validate the totals, apply review notes and return a new file through an approved channel. Agree on a current version before making further changes. The workbook is unencrypted. No votes or approvals are recorded in this mode.
+
+### Shared mode
+
+The separate SQLite Durable Object requires an explicit PE_TEAM binding on the existing Worker. The class export alone does not provision storage. The workbook passes do not authenticate to shared mode. The owner opens **Manage access** and creates a separate code per person. Codes are only shown at issue and expire in seven days. Sign-in ends the previous session for that code. Sessions last up to eight hours. Revoke a seat to deny further requests immediately. The browser checks access on visibility changes and every 30 seconds. A removed seat cannot retract an already downloaded file.
+
+1. Give an editor and a separate reviewer their own codes. Add a Finance reader to test the approved view. The owner can edit and administer access. Only a reviewer code can approve a schedule.
+2. An editor imports or enters positions, checks every date and currency, then chooses **Save draft** and confirms the data is synthetic. Shared requests support up to 10,000 dated positions and 2 MB of JSON, whichever is reached first. Each save replaces the complete shared draft. A stale version is rejected. Download a backup before refreshing if another editor saved first.
+3. **Submit for review** freezes the saved revision. A reviewer can return it with a reason, or review the complete schedule and **Approve for Finance**. Returns require a new save and submission. Finance can read and export the approved version, including notes. **Start next draft** leaves Finance on the last approval.
+4. **Activity** lists the latest 100 changes. The service retains 500 events, the current work and the last approval. The owner can clear the active trial from **Manage access** after saving backups. This clears stored schedules, codes, sessions and history from the application and records the reset. Provider backup retention is separate.
+
+These codes establish access to a synthetic trial. They do not verify employees through Microsoft or enforce organizational separation of duties. Do not put company records, personal data or identifiers in either mode. Production requires the approved environment and controls described in decision 0034.
+
+Run `node ChatGPT/hosting/team-check.mjs <wrangler-dry-run-directory>` with the site dependencies installed. It tests workbook passes and the file handoff, then uses a local SQLite object and isolated browser profiles to check approval, return, resubmission, access separation, conflicts, revocation and reset. It uses generated test keys and makes no live requests.
+
 ## Open a private PE portfolio
 
 [PE portfolio](https://cameroncastle.com/secret/pe-portal/portfolio) starts empty. The public homepage and recorded demo keep their own data. Use synthetic trial schedules only. No file, row, value or note goes to the Worker. This page uses a first-party session check and the repository’s browser XLSX reader. This is a single-user workspace. There is no server-side portfolio database, multi-user approval, automatic sync across devices or writeback.

@@ -415,3 +415,38 @@ test('control totals compare the complete group per currency without floating po
   assert.match(reconcile(usd, { ...source, count: '' }), /Enter all/);
   assert.match(reconcile(usd, { ...source, cost: '1,00' }), /whole count/);
 });
+
+test('team workbook passes are distinct from owner access and never authorize shared writes', async () => {
+  const team = '/secret/team';
+  const form = (value) => new URLSearchParams({ code: value }).toString();
+  const issue = () => post(team + '/pass', form(key), { cookie });
+  assert.equal((await get(team)).status, 401);
+  assert.equal((await post(team + '/pass', form(key))).status, 403);
+  assert.equal((await post(team + '/pass', form('invalid'), { cookie })).status, 401);
+  assert.equal(
+    (await post(team + '/pass', form(key), { cookie, origin: 'https://other.example' })).status,
+    403,
+  );
+  const response = await issue();
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  const { pass, expires } = await response.json();
+  assert.ok(expires > Date.now() && expires <= Date.now() + 8 * 3600000);
+  assert.ok(pass !== (await (await issue()).json()).pass);
+  assert.equal((await post(team + '/unlock', form(cookie.split('=')[1]))).status, 401);
+  assert.equal((await post(team + '/unlock', form(key))).status, 401);
+  const guest = await post(team + '/unlock', form(pass));
+  assert.equal(guest.status, 303);
+  const credentials = guest.headers.get('set-cookie');
+  assert.match(credentials, /Path=\/secret\/team; Secure; HttpOnly; SameSite=Strict/);
+  const guestHeaders = { cookie: credentials.split(';')[0] };
+  const home = await get(team, guestHeaders);
+  assert.equal(home.status, 200);
+  assert.doesNotMatch(await home.text(), /owner-confirm/);
+  assert.equal((await get(team, { cookie })).status, 200);
+  assert.equal((await get('/secret', { cookie: cookie.split('=')[0] + '=' + pass })).status, 401);
+  assert.equal((await get('/secret/pe-portal/config', guestHeaders)).status, 401);
+  assert.equal((await get(team + '/members', guestHeaders)).status, 404);
+  assert.equal((await post(team + '/pass', form(key), guestHeaders)).status, 403);
+  assert.equal((await get(team, guestHeaders, { PE_OWNER_PUBLIC_KEY: 'unavailable' })).status, 401);
+});
