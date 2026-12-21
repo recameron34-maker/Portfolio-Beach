@@ -1,6 +1,7 @@
 // Regenerate the workbook contract from the built main application schema.
 // Only business inputs belong here. Permissions, approval authority, encrypted
 // payment details, document bodies and workflow side effects never come from Excel.
+import { additional } from './additional.mjs';
 import { writeFileSync } from 'node:fs';
 import { getTableConfig } from '../../../packages/db/node_modules/drizzle-orm/pg-core/index.js';
 
@@ -70,7 +71,12 @@ const areas = {
     underwritingCase: 'Underwriting',
     underwritingCasePoint: 'Case points',
   },
-  Data: { taxonomyTerm: 'Taxonomy', dataException: 'Exceptions' },
+  Data: {
+    taxonomyTerm: 'Taxonomy',
+    dataException: 'Exceptions',
+    matchGuard: 'Match exclusions',
+    systemsIssue: 'Systems issues',
+  },
 };
 const skip = new Set(
   'created_at updated_at created_by updated_by row_version deleted_at bank_details_enc bank_details_masked email bytes text_excerpt search_text content content_hash lock_hash ai_summary source_message_id subject_hash callback_number_source external_id classifier_evidence prompt_id prompt_version model_id scenario_tag intake_file_id tokens_in tokens_out cost_usd transient_retries schema_retries calc_version'.split(
@@ -192,5 +198,34 @@ for (const [key, title, source, fields] of [
       return [name, ref ? 'text' : type, !text.endsWith('?'), ref ? type : '', null];
     }),
   };
+const types = new Set([
+  'integer',
+  'date',
+  'timestamp',
+  'currency',
+  'decimal',
+  'boolean',
+  'json',
+  'text',
+]);
+for (const [key, area, title, source, columns] of additional) {
+  if (catalog[key]) throw Error('Duplicate register ' + key);
+  catalog[key] = {
+    area,
+    title,
+    source,
+    fields: ('id ' + columns).split(/\s+/).map((col) => {
+      const [name, type = 'text'] = col.replace('?', '').split(':');
+      const ref = types.has(type) ? '' : type;
+      return [name, ref ? 'text' : type, !col.endsWith('?'), ref, null];
+    }),
+  };
+}
+for (const { title, fields } of Object.values(catalog)) {
+  if (new Set(fields.map((f) => f[0])).size !== fields.length)
+    throw Error('Duplicate field in ' + title);
+  for (const [name, , , ref] of fields)
+    if (ref && ref !== 'holdings' && !catalog[ref]) throw Error('Bad link ' + title + ' ' + name);
+}
 writeFileSync(new URL('catalog.json', import.meta.url), JSON.stringify(catalog, null, 2) + '\n');
 process.stdout.write('Wrote ' + Object.keys(catalog).length + ' PE sheet definitions.\n');

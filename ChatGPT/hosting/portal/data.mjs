@@ -2,6 +2,7 @@
 import { formatMoneyMIn } from '../../../apps/web/src/lib/format.ts';
 import { xirr } from '../../../packages/calc/src/irr.ts';
 import { Decimal } from '../../../packages/calc/src/decimal.ts';
+import { inputIssues, positionFlows, approvedFlow } from './coverage.mjs';
 import { objects } from './tables.mjs';
 import { keys, readSchedule, suggest, identity, money } from '../portfolio/book.mjs';
 
@@ -19,13 +20,8 @@ export function initialize(saved) {
   const companies = index(tables.portfolioCompany);
   const sponsors = index(tables.sponsor);
   const funds = index(tables.sponsorFund);
-  const flows = new Map();
-  for (const f of tables.cashFlow || []) {
-    if (!f.investment_id) continue;
-    const key = idOf(f.investment_id);
-    if (!flows.has(key)) flows.set(key, []);
-    flows.get(key).push(f);
-  }
+  const flows = positionFlows(tables);
+  const issues = inputIssues(parsed.positions, saved.tables || {});
   Object.assign(data, {
     saved,
     tables,
@@ -34,6 +30,7 @@ export function initialize(saved) {
     sponsors,
     funds,
     flows,
+    issues,
     rows: parsed.positions,
   });
 }
@@ -49,7 +46,7 @@ export function selectSchedule(day, currency) {
         ? new Decimal(String(p.fairValue + p.distributions)).div(String(p.paidIn)).toFixed(6)
         : null;
     const cash = (data.flows.get(id) || []).filter(
-      (f) => f.currency === currency && f.flow_date <= day,
+      (f) => approvedFlow(f) && f.currency === currency && f.flow_date <= day,
     );
     // A partial ledger must not appear to be a complete return.
     const sum = (types) =>

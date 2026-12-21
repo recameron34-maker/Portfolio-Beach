@@ -29,6 +29,7 @@ import {
   reviewFlags,
   compare,
 } from '../portfolio/book.mjs';
+import { issueColumns } from './coverage.mjs';
 import { catalog, headers } from './tables.mjs';
 import './portal.css';
 
@@ -188,6 +189,19 @@ function Register({ name, rows }) {
     );
   return <Rows key={name} search columns={headers(name)} rows={items} />;
 }
+function PositionChecks() {
+  const [open, toggle] = useState(false);
+  return (
+    <details className="pe-message" onToggle={(e) => toggle(e.currentTarget.open)}>
+      <summary>Position input checks · {data.issues.length} dated positions to review</summary>
+      <p>
+        Checks across all dates for missing return inputs, same-date locked marks and monitoring
+        rows. Use the workbook’s Input map to review other areas.
+      </p>
+      {open && data.issues.length > 0 && <Rows columns={issueColumns} rows={data.issues} search />}
+    </details>
+  );
+}
 function Area({ area }) {
   const available = area === 'Data' ? tables : tables.filter(([, d]) => d.area === area);
   const [name, change] = useState(
@@ -205,6 +219,7 @@ function Area({ area }) {
           ' sheets populated'
         }
       />
+      {area === 'Data' && <PositionChecks />}
       {area === 'Analytics' && (
         <>
           <SectionHeader>
@@ -234,6 +249,10 @@ function Position({ i }) {
     item = data.items[i];
   if (!r) return <Link to="/portfolio">Back to portfolio</Link>;
   const related = tables.flatMap(([key, d]) => {
+    if (key === 'cashFlow') {
+      const linked = data.flows.get(identity(r));
+      return linked?.length ? [[key, linked.map((f) => d.fields.map(([name]) => f[name]))]] : [];
+    }
     const j = d.fields.findIndex((f) => f[3] === 'holdings');
     const rows =
       j < 0 ? [] : data.saved.tables[key]?.filter((row) => row[j].toLowerCase() === identity(r));
@@ -283,7 +302,8 @@ function Portfolio({ path }) {
         <PortfolioPage />
         <p className="pb-meta">
           The grid shows amounts in millions. Invested uses cumulative paid in. IRR requires
-          matching dated cash flows. Open a row for exact amounts and supporting records.
+          matching dated cash flows with approved status. Check missing inputs in Data. Open a row
+          for exact amounts and supporting records.
         </p>
       </>
     );

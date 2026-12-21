@@ -25,6 +25,8 @@ import {
   reviewFlags,
 } from './book.mjs';
 
+import { inputIssues, issueColumns } from '../portal/coverage.mjs';
+import { inputMap } from '../portal/inputs.mjs';
 import { importTables, tableKeys, sheetsFor, guideSheet, catalog } from '../portal/tables.mjs';
 import { accessDevice, deviceKey, unseal, autosaver } from './device.mjs';
 const { document, Option, window, location } = globalThis;
@@ -119,17 +121,19 @@ function save(name, sheets) {
       name,
       frozenRows: 1,
       columnWidths: rows[0].map((label, i) =>
-        name === 'Instructions'
-          ? 110
-          : Math.max(
-              16,
-              Math.min(
-                55,
-                rows
-                  .slice(0, 101)
-                  .reduce((n, row) => Math.max(n, (row[i] ?? '').length + 3), label.length + 3),
+        name === 'Input map'
+          ? [14, 32, 112, 104][i]
+          : name === 'Instructions'
+            ? 117
+            : Math.max(
+                16,
+                Math.min(
+                  name === 'Field guide' ? 94 : 55,
+                  rows
+                    .slice(0, 101)
+                    .reduce((n, row) => Math.max(n, (row[i] ?? '').length + 3), label.length + 3),
+                ),
               ),
-            ),
       ),
       rows: rows.map((row, i) =>
         row.map((v) =>
@@ -166,6 +170,18 @@ const template = (full = false) =>
                 'Fill Holdings first. See Field guide for the required columns on each optional sheet.',
               ],
               [
+                'Input map connects each module to its worksheets. Only Holdings is needed to start.',
+              ],
+              [
+                'Use text for IDs, ISO timestamps with a zone, TRUE or FALSE for flags and decimal fractions for rates.',
+              ],
+              [
+                'Use record_status.approved for approved cash flows. Other or missing statuses are excluded from IRR.',
+              ],
+              [
+                'Never submit confidential data. Supporting sheets are reference records, including planned features.',
+              ],
+              [
                 'Use the same investment ID as Investment number and Investment ID on related sheets.',
               ],
               [
@@ -199,7 +215,7 @@ const template = (full = false) =>
         ...keys.slice(7).map((key) => [fields[key][0]]),
       ],
     },
-    ...(full ? [guideSheet(), ...sheetsFor({}, true)] : []),
+    ...(full ? [inputMap, guideSheet(), ...sheetsFor({}, true)] : []),
   ]);
 
 const coverage = (rows) =>
@@ -270,10 +286,13 @@ function importForm(root, book, accept, alive, team) {
       const { positions, problems } = readSchedule(table, map, { excel, strict: !excel });
       const checked = controls && !problems.length ? checkControls(positions, controls) : null;
       if (checked) for (const problem of checked.problems) problems.push(problem);
-      let extras = { tables: team?.tables, changes: [] };
+      let extras = { tables: team?.tables, changes: [] },
+        gaps = [];
       if (!problems.length && shared)
         try {
-          extras = importTables(supporting, team.tables, merge(book, positions, true));
+          const combined = merge(book, positions, true);
+          extras = importTables(supporting, team.tables, combined);
+          gaps = inputIssues(combined, extras.tables);
         } catch (error) {
           problems.push(error.message);
         }
@@ -382,6 +401,21 @@ function importForm(root, book, accept, alive, team) {
               ' unmapped columns ignored.',
           ),
           coverage(positions),
+          shared
+            ? node(
+                'details',
+                {},
+                node(
+                  'summary',
+                  {},
+                  'Position input checks · ' + gaps.length + ' dated positions to review',
+                ),
+                hint(
+                  'Checks the combined schedule for missing return inputs, monitoring records and matching marks. You can save a partial book. Review the Input map for other areas.',
+                ),
+                gaps.length ? paging(gaps, (rows) => grid(issueColumns, rows)) : null,
+              )
+            : null,
           extras.changes.length
             ? section(
                 'Supporting sheets',
@@ -454,7 +488,7 @@ function importForm(root, book, accept, alive, team) {
       if (excel) {
         const options = {
           inflateRaw: browserInflateRaw,
-          maxSheets: 64,
+          maxSheets: 96,
           maxCells: 160000,
           maxTotalCells: 240000,
           maxPartBytes: maxFileBytes,
@@ -488,7 +522,9 @@ function importForm(root, book, accept, alive, team) {
           ({ s }) =>
             !supporting.includes(s) &&
             !matches.includes(s) &&
-            !['field guide', 'instructions', 'trial guide'].includes(s.name.trim().toLowerCase()),
+            !['input map', 'field guide', 'instructions', 'trial guide'].includes(
+              s.name.trim().toLowerCase(),
+            ),
         );
       if (!candidates.length) {
         status.textContent =

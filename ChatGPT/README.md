@@ -2,7 +2,7 @@
 
 The Lab models a company-wide portal in which investment teams own their workspaces and contribute approved positions to one CFO book. Team names, reporting classes and September 2026 balances are illustrative. Open the [hosted Lab](https://cameroncastle.com/secret) with your owner code. You can switch between Team analyst, Operations analyst, Finance sponsor, Reporting and CFO in a single tab. For a shared PE schedule, use the hosted team book below.
 
-**[Login to the saved PE portfolio](https://cameroncastle.com/secret/team/portal)** · [Full Excel template](previews/Portfolio-Beach-PE-template.xlsx) · [Worked example](previews/Portfolio-Beach-PE-example.xlsx) · [Trial guide](checks/pe-portal.md) · [Positions](previews/PE-portal-positions.png) · [Phone](previews/PE-portal-mobile.png)
+**[Login to the saved PE portfolio](https://cameroncastle.com/secret/team/portal)** · [Full Excel template](previews/Portfolio-Beach-PE-template.xlsx) · [Worked example](previews/Portfolio-Beach-PE-example.xlsx) · [Trial guide](checks/pe-portal.md) · [Workbook coverage](hosting/portal/COVERAGE.md) · [Source review](previews/Portfolio-Beach-source-review.xlsx) · [Positions](previews/PE-portal-positions.png) · [Phone](previews/PE-portal-mobile.png)
 
 Choose **Import Excel**, load the synthetic example, choose **Validate holdings**, then **Save to portal** and **Confirm save**. Wait for **Verified on server**. **Open PE portal** displays the saved team book in the Portfolio Beach positions grid. Only the approved copy reaches Finance. The public demo, personal browser portfolio and CFO rehearsal each have separate data.
 

@@ -18,7 +18,7 @@ const { readWorkbook } = await import(pathToFileURL(resolve('packages/xlsx/dist/
 async function sheets(file) {
   const { sheets } = await readWorkbook(readFileSync(file), {
     inflateRaw: async (b) => inflateRawSync(b),
-    maxSheets: 64,
+    maxSheets: 96,
     maxCells: 160000,
     maxTotalCells: 240000,
     maxPartBytes: 24000000,
@@ -35,7 +35,7 @@ async function parse(file) {
   const controls = checkControls(positions, all.find((s) => s.name === 'Control totals').rows);
   assert.equal(controls.matched, true);
   const { tables } = importTables(all, {}, positions);
-  assert.equal(countTables(tables), 36);
+  assert.equal(countTables(tables), 62);
   return { positions, tables };
 }
 const site = createRequire(resolve('apps/site/package.json'));
@@ -182,10 +182,17 @@ async function check() {
       page.waitForEvent('download'),
       btn(page, 'Download Excel template'),
     ]);
-    assert.equal((await sheets(await dl.path())).length, 58);
+    const template = await sheets(await dl.path());
+    assert.equal(template.length, 89);
+    assert.equal(template.find((s) => s.name === 'Field guide').rows.length, 1016);
+    assert.deepEqual(
+      template.map((s) => s.rows[0]),
+      (await sheets(example)).map((s) => s.rows[0]),
+    );
     await page.getByLabel('Holdings file').setInputFiles(example);
     await btn(page, 'Validate holdings');
     await show(page, 'Control totals match');
+    await show(page, 'Position input checks · 0 dated positions to review');
     await capture(page, 'Validation');
     await btn(page, 'Save to portal');
     await btn(page, 'Confirm save');
@@ -262,6 +269,7 @@ async function check() {
       ).length;
       assert.equal(await worksheet.locator('option').count(), count);
     }
+    await show(page, 'Position input checks · 0 dated positions to review');
     for (const [key, def] of Object.entries(catalog)) {
       await worksheet.selectOption(key);
       const n = expected[key]?.length || 0;
@@ -281,6 +289,11 @@ async function check() {
     await show(page, 'Trial Cedar');
     await page.getByLabel('Currency', { exact: true }).selectOption('EUR');
     await show(page, 'Trial Rowan');
+    await page.getByText('Trial Rowan', { exact: true }).first().click();
+    await show(page, 'Back to positions');
+    await show(page, 'Cash flows');
+    await show(page, 'P-3');
+    await capture(page, 'PE-fund');
     await page.getByText('Analytics', { exact: true }).click();
     await page.getByText('Exposure · EUR', { exact: false }).first().waitFor();
     await page.getByText('Sponsors', { exact: true }).click();
