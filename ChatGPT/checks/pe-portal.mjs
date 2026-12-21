@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { readSchedule, suggest, checkControls } from '../hosting/portfolio/book.mjs';
-import { countTables, importTables } from '../hosting/portal/tables.mjs';
+import { catalog, countTables, importTables } from '../hosting/portal/tables.mjs';
 import { generateKeyPairSync } from 'node:crypto';
 import assert from 'node:assert/strict';
 
@@ -203,6 +203,56 @@ async function check(shared) {
     await show(page, 'Back to positions');
     await capture(page, 'PE-history');
     await page.getByText('Back to positions').click();
+    await show(page, 'Trial Cedar');
+    for (const [tab, evidence] of [
+      ['Vehicles', 'Test Fund I'],
+      ['Watchlist', 'Trial Oak'],
+      ['Monitoring', 'Trial Cedar'],
+    ]) {
+      await page.getByText(tab, { exact: true }).first().click();
+      await show(page, evidence);
+    }
+    await page.getByText('Positions', { exact: true }).first().click();
+    await show(page, 'Trial Cedar');
+    const day = page.getByLabel('Reporting date', { exact: true });
+    await day.selectOption('2026-06-30');
+    await show(page, '6,450,000.00');
+    await day.selectOption('2026-09-30');
+    await show(page, '7,700,000.12');
+    const expected = (await parse(example)).tables;
+    const worksheet = page.getByLabel('Worksheet', { exact: true });
+    for (const section of [
+      'Pipeline',
+      'Documents',
+      'Valuations',
+      'Capital activity',
+      'Reporting',
+      'Data',
+    ]) {
+      await page.locator('nav').getByText(section, { exact: true }).click();
+      await worksheet.waitFor();
+      await page.locator('main').getByText(section, { exact: true }).first().waitFor();
+      const count = Object.values(catalog).filter(
+        (d) => section === 'Data' || d.area === section,
+      ).length;
+      assert.equal(await worksheet.locator('option').count(), count);
+    }
+    for (const [key, def] of Object.entries(catalog)) {
+      await worksheet.selectOption(key);
+      const n = expected[key]?.length || 0;
+      if (n) {
+        await show(page, n + ' records');
+        assert.equal(await page.locator('main tbody tr').count(), n);
+        assert.equal(await page.locator('main th').count(), def.fields.length);
+      } else {
+        await page
+          .locator('main .pe-message')
+          .filter({ hasText: 'Populate the “' + def.title + '”' })
+          .first()
+          .waitFor();
+      }
+    }
+    await page.locator('nav').getByText('Portfolio', { exact: true }).click();
     await show(page, 'Trial Cedar');
     await page.getByLabel('Currency', { exact: true }).selectOption('EUR');
     await show(page, 'Trial Rowan');
