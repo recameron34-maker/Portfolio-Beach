@@ -1,7 +1,16 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- plain JavaScript shared by Workers and Node tests, with JSDoc contracts */
 import { team, serveTeam } from './team/routes.mjs';
 import { configuration, patterns, sample } from './config.mjs';
-import { authorized, sessionRemaining, unlock, clearCookie } from './session.mjs';
+import {
+  authorized,
+  signedOwner,
+  sessionRemaining,
+  unlock,
+  clearCookie,
+  sessionCookie,
+  endQuickSession,
+} from './session.mjs';
+import { prepare, quickLogin, forget } from './quick.mjs';
 import { gate, connector, workspace, privatePortfolio } from './pages.mjs';
 const start = '/secret',
   pe = start + '/pe-portal',
@@ -187,9 +196,15 @@ export function createHandler(publicFetch, files) {
     if (req.method === 'POST' && req.headers.get('origin') !== origin)
       return text('Origin rejected.', 403);
     const verifier = env.PE_OWNER_PUBLIC_KEY ?? files.verifier;
+    const header = req.headers.get('cookie');
     if (p === team || p.startsWith(team + '/'))
       return serveTeam(req, env, verifier, files, { reply, text, json, nonce, smallBody });
-    if (req.method === 'POST' && p === start + '/unlock') {
+    if (req.method === 'POST' && p === start + '/quick/forget') {
+      if (!(await signedOwner(header, verifier))) return text('Full owner sign-in required.', 403);
+      const result = await forget(env, verifier);
+      return result?.ok ? json(result) : text('Unable to remove temporary access.', 503);
+    }
+    if (req.method === 'POST' && (p === start + '/unlock' || p === start + '/quick/setup')) {
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded')
         return text('Form required.', 415);
       let values;
@@ -200,19 +215,32 @@ export function createHandler(publicFetch, files) {
       }
       const key = values.get('code'),
         next = allowedReturn(values.get('next'));
-      const session = await unlock(key, verifier);
-      if (!session) return reply(gate(next, true, nonce), 401);
+      if (p === start + '/quick/setup') {
+        if (!(await signedOwner(header, verifier)))
+          return text('Full owner sign-in required.', 403);
+        const result = await prepare(env, verifier, key);
+        return result ? json(result) : text('Unable to create quick access.', 400);
+      }
+      const direct = await unlock(key, verifier);
+      const quick = !direct && (await quickLogin(env, verifier, key));
+      if (quick?.retry)
+        return reply(gate(next, true, nonce, true), 429, 'text/html; charset=utf-8', {
+          'Retry-After': String(quick.retry),
+        });
+      if (!direct && !quick) return reply(gate(next, true, nonce), 401);
       return reply(null, 303, 'text/plain', {
         location: next,
-        'set-cookie': session,
+        'set-cookie': direct || sessionCookie(quick.session, quick.remaining),
       });
     }
-    if (req.method === 'POST' && p === start + '/logout')
+    if (req.method === 'POST' && p === start + '/logout') {
+      await endQuickSession(header, verifier, env);
       return reply(null, 303, 'text/plain', {
         location: start,
         'set-cookie': clearCookie,
       });
-    if (!(await authorized(req.headers.get('cookie'), verifier))) {
+    }
+    if (!(await authorized(header, verifier, env))) {
       return [start, start + '/', pe, portfolio, onboard, guide].includes(p) &&
         req.method !== 'POST'
         ? reply(gate(allowedReturn(p), false, nonce), 401)

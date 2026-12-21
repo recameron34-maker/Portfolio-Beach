@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createHandler } from './routes.mjs';
+import { quickStore } from './quick.mjs';
 import { configuration, sample } from './config.mjs';
 const file = (name) => readFile(new URL(name, import.meta.url), 'utf8');
 const protocol = await file('protocol.txt');
@@ -137,6 +138,108 @@ test('unlock, destination, wrong key, origin, expiry, key rotation', async () =>
     /Max-Age=0/,
   );
   assert.equal((await get('/secret', { cookie }, { PE_OWNER_PUBLIC_KEY: 'invalid' })).status, 401);
+});
+function quickTrial() {
+  let now = Date.now();
+  const storage = new Map();
+  const kv = {
+    get: (k) => structuredClone(storage.get(k)),
+    put: (k, v) => storage.set(k, structuredClone(v)),
+    delete: (k) => storage.delete(k),
+  };
+  const env = {
+    PE_TEAM: {
+      getByName(name) {
+        assert.equal(name, 'owner-quick-v1');
+        return {
+          async fetch(url, init) {
+            assert.equal(url, 'https://quick.internal/');
+            return Response.json(await quickStore(kv, JSON.parse(init.body), now));
+          },
+        };
+      },
+    },
+  };
+  function send(action, fields, credential = '', site = origin) {
+    return handle(
+      new Request(origin + '/secret/' + action, {
+        method: 'POST',
+        headers: { cookie: credential, origin: site },
+        body: new URLSearchParams(fields),
+      }),
+      env,
+    );
+  }
+  return {
+    send,
+    env,
+    advance: (ms) => {
+      now += ms;
+    },
+    record: () => storage.get('owner'),
+  };
+}
+test('temporary owner access works across browsers but cannot replace the full owner credential', async () => {
+  const { send, env, record } = quickTrial();
+  const form = { code: 'T3' };
+  assert.equal((await send('quick/setup', form)).status, 403);
+  assert.equal((await send('quick/setup', form, cookie, 'https://another.example')).status, 403);
+  assert.equal((await send('unlock', form)).status, 401);
+  const setup = await send('quick/setup', form, cookie);
+  assert.equal(setup.status, 200);
+  assert.deepEqual(Object.keys(await setup.json()), ['expires']);
+  assert.ok(record().proof && !Object.hasOwn(record(), 'code'));
+  assert.equal((await send('unlock', { code: 't3' })).status, 401);
+  const first = await send('unlock', { ...form, next: pe });
+  assert.equal(first.status, 303);
+  assert.equal(first.headers.get('location'), pe);
+  assert.match(first.headers.get('set-cookie'), /Path=\/secret; Secure; HttpOnly; SameSite=Lax/);
+  const session = first.headers.get('set-cookie').split(';')[0];
+  const second = (await send('unlock', form)).headers.get('set-cookie').split(';')[0];
+  assert.notEqual(session, second);
+  assert.equal((await send('quick/setup', form, session)).status, 403);
+  assert.equal((await send('quick/forget', {}, session)).status, 403);
+  assert.equal(
+    (await get(pe, { cookie: session.replace(/=\d+/, '=1100000000000') }, env)).status,
+    401,
+  );
+  assert.equal((await get(pe, { cookie: session }, env)).status, 200);
+  assert.equal(
+    (await get(pe, { cookie: session }, { ...env, PE_OWNER_PUBLIC_KEY: 'rotated' })).status,
+    401,
+  );
+  assert.equal((await get(pe, { cookie: session }, {})).status, 401);
+  assert.equal((await send('logout', {}, session)).status, 303);
+  assert.equal((await get(pe, { cookie: session }, env)).status, 401);
+  assert.equal((await get(pe, { cookie: second }, env)).status, 200);
+  assert.equal((await send('quick/forget', {}, cookie)).status, 200);
+  assert.equal((await get(pe, { cookie: second }, env)).status, 401);
+  assert.equal((await send('unlock', form)).status, 401);
+  assert.equal((await get(pe, { cookie }, env)).status, 200);
+});
+test('failed attempts pause temporary access without blocking recovery, expiry caps all sessions', async () => {
+  const { send, env, advance } = quickTrial();
+  const form = { code: 'Z9' };
+  assert.equal((await send('quick/setup', form, cookie)).status, 200);
+  for (let i = 0; i < 4; i++) assert.equal((await send('unlock', { code: 'XX' })).status, 401);
+  const pause = await send('unlock', { code: 'XX' });
+  assert.equal(pause.status, 429);
+  assert.equal(pause.headers.get('retry-after'), '900');
+  assert.equal((await send('unlock', form)).status, 429);
+  assert.equal((await send('unlock', { code: key })).status, 303);
+  advance(900000);
+  const first = await send('unlock', form);
+  assert.equal(first.status, 303);
+  const session = first.headers.get('set-cookie').split(';')[0];
+  advance(8 * 3600000);
+  assert.equal((await get(pe, { cookie: session }, env)).status, 401);
+  advance(7 * 24 * 3600000 - 8 * 3600000 - 900000 - 60000);
+  const last = await send('unlock', form);
+  const finalCookie = last.headers.get('set-cookie').split(';')[0];
+  assert.equal((await get(pe, { cookie: finalCookie }, env)).status, 200);
+  advance(60000);
+  assert.equal((await get(pe, { cookie: finalCookie }, env)).status, 401);
+  assert.equal((await send('unlock', form)).status, 401);
 });
 test('private portfolio has a dedicated sign-in destination, no company connections or file upload route', async () => {
   const path = pe + '/portfolio';

@@ -164,6 +164,38 @@ async function check(shared) {
       assert.deepEqual(errors, []);
       return;
     }
+    // Check temporary owner access from a fresh browser without a prior session.
+    await show(owner, 'Manage access');
+    const personal = await tab();
+    const pin = 'Q7';
+    const setup = await owner.evaluate(async (value) => {
+      const r = await fetch('/secret/quick/setup', {
+        method: 'POST',
+        body: new URLSearchParams({ code: value }),
+      });
+      return r.status;
+    }, pin);
+    assert.equal(setup, 200);
+    await personal.goto(origin + '/secret');
+    await personal.locator('#code').fill(pin);
+    await btn(personal, 'Open Lab');
+    await show(personal, 'Lock Lab');
+    await status(personal, path + '/members', null, 200);
+    await btn(personal, 'Lock Lab');
+    await show(personal, 'Sign in');
+    await status(personal, path + '/members', null, 401);
+    await personal.goto(origin + path + '/owner');
+    await personal.locator('#code').fill(pin);
+    await btn(personal, 'Open Lab');
+    await show(personal, 'Manage access');
+    await btn(personal, 'Sign out');
+    await show(personal, 'Private equity team');
+    await status(personal, path + '/members', null, 401);
+    await personal.locator('#team-code').fill(pin);
+    await btn(personal, 'Open team book');
+    await show(personal, 'The team code is invalid, expired or revoked.');
+    await personal.context().close();
+    contexts.pop();
     await btn(owner, 'Manage access');
     const join = async (alias, role) => {
       await owner.getByLabel('Trial alias').fill(alias);
@@ -278,7 +310,15 @@ async function check(shared) {
         steps: await Promise.all(
           contexts.map(async (ctx) => {
             const p = ctx.pages()[0];
-            return [new URL(p.url()).pathname, (await p.locator('main').innerText()).slice(0, 300)];
+            return [
+              new URL(p.url()).pathname,
+              (
+                await p
+                  .locator('main')
+                  .innerText({ timeout: 500 })
+                  .catch(() => 'No main region')
+              ).slice(0, 300),
+            ];
           }),
         ),
       }) + '\n',

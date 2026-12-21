@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- shared Worker and Node test module */
 import { keys, readSchedule, suggest } from '../portfolio/book.mjs';
+import { quickStore } from '../quick.mjs';
 
 const hour = 3600000;
 const encoder = new TextEncoder();
@@ -49,6 +50,7 @@ export function validateRows(rows) {
 // The public Worker constructs the internal request after checking the owner cookie.
 export class TeamBook {
   constructor(ctx) {
+    this.ctx = ctx;
     this.storage = ctx.storage;
     this.sql = ctx.storage.sql;
     this.sql
@@ -83,6 +85,10 @@ export class TeamBook {
   async fetch(request) {
     try {
       const command = await request.json();
+      if (request.url === 'https://quick.internal/')
+        return Response.json(
+          await this.ctx.blockConcurrencyWhile(() => quickStore(this.storage.kv, command)),
+        );
       const { operation } = command;
       const login = operation === 'login';
       const provided = login ? command.code : command.session;
