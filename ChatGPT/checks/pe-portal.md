@@ -1,6 +1,6 @@
 # Private equity team book and Excel imports
 
-[Login](https://cameroncastle.com/secret/team/portal) · [Blank template](../previews/Portfolio-Beach-PE-template.xlsx) · [Worked example](../previews/Portfolio-Beach-PE-example.xlsx)
+[Login](https://cameroncastle.com/secret/team/portal) · [One-page team guide](../previews/PE-team-guide.pdf) · [Blank template](../previews/Portfolio-Beach-PE-template.xlsx) · [Worked example](../previews/Portfolio-Beach-PE-example.xlsx)
 
 Choose **Login** on the homepage. Use a PE code and authenticator. The owner sets the private organization name during first setup and issues individual codes from **Manage access**. Editors and the owner can save and submit. Reviewers return or approve. PE readers see only the approved version. The public demo, the old trial book and other teams have no link to this book. See [access and recovery](../hosting/README.md#pe-storage-and-operations).
 
