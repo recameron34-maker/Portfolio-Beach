@@ -172,7 +172,7 @@ export function createHandler(publicFetch, files) {
         'X-Frame-Options': 'DENY',
         'Strict-Transport-Security': 'max-age=15552000',
         'Cross-Origin-Resource-Policy': 'same-origin',
-        'Content-Security-Policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline'; font-src data:; img-src data: 'self'; connect-src 'self'${p === pe ? ' https://login.microsoftonline.com ' + (company?.origin ?? '') : ''}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+        'Content-Security-Policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; font-src data:; img-src data: 'self'; connect-src 'self'${p === pe ? ' https://login.microsoftonline.com ' + (company?.origin ?? '') : ''}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
         ...extra,
       };
       if (

@@ -111,12 +111,17 @@ window.addEventListener('pageshow', (e) => {
 });
 async function api(path, input) {
   if (locked) throw Error();
+  const payload = input ? JSON.stringify(input) : undefined;
+  if (path === 'save' && new TextEncoder().encode(payload).length > 2 * 1024 * 1024)
+    throw Error(
+      'Draft exceeds 2 MB. Nothing was sent. Download a workbook backup before reducing the schedule.',
+    );
   const response = await fetch(base + '/' + path, {
     method: input ? 'POST' : 'GET',
     redirect: 'error',
     cache: 'no-store',
     signal: AbortSignal.timeout(25000),
-    ...(input && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) }),
+    ...(input && { headers: { 'content-type': 'application/json' }, body: payload }),
   });
   if (response.status === 401) lock();
   if (locked) throw Error();
@@ -199,8 +204,8 @@ function tabs() {
     ),
   );
 }
-async function load(next) {
-  const data = await api(next);
+async function load(next, verified) {
+  const data = verified || (await api(next));
   if (locked) return;
   if (data.id && data.id !== actor.id) {
     lock();
@@ -231,6 +236,8 @@ async function load(next) {
       ['draft', 'returned'].includes(data.phase);
   panel = {
     rows: data.rows,
+    tables: data.tables || {},
+    confirmSave: () => decide('save'),
     readonly: !editable,
     label: published ? 'Approved schedule' : labels[data.phase] + ' · v' + data.version,
     filename: 'PE-' + (published ? 'approved' : data.phase) + '-v' + data.version,
@@ -242,6 +249,7 @@ async function load(next) {
       : 'Read-only schedule. Select an investment to inspect its valuation history.',
     changed: () => {
       dirty = true;
+      note.textContent = '';
       workflow();
     },
   };
@@ -252,8 +260,20 @@ async function load(next) {
 }
 async function transition(operation, input = {}) {
   const version = book.version;
-  await api(operation, { version, ...input });
-  await load('state');
+  const receipt = await api(operation, { version, ...input });
+  if (locked) return;
+  const saved = await api('state');
+  if (locked) return;
+  if (
+    saved.id !== actor.id ||
+    saved.version !== receipt.version ||
+    (operation === 'save' &&
+      (JSON.stringify(saved.rows) !== JSON.stringify(input.rows) ||
+        JSON.stringify(saved.tables) !== JSON.stringify(input.tables)))
+  ) {
+    throw Error('The saved version could not be verified. Download a backup before refreshing.');
+  }
+  await load('state', saved);
   note.textContent = {
     save: 'Shared draft saved.',
     submit: 'Submitted. Editors cannot change this version during review.',
@@ -281,7 +301,7 @@ function decide(kind) {
       }
       const input =
         kind === 'save'
-          ? { rows: panel.snapshot(), synthetic: true }
+          ? { rows: panel.snapshot(), tables: panel.tables, synthetic: true }
           : kind === 'return'
             ? { reason: reason.value.trim() }
             : {};
@@ -300,6 +320,12 @@ function decide(kind) {
           : 'This decision covers the whole saved schedule across all dates and currencies.',
     ),
     panel.totals(),
+    hint(
+      Object.keys(panel.tables).length +
+        ' supporting sheets · ' +
+        Object.values(panel.tables).reduce((n, r) => n + r.length, 0) +
+        ' records. All supplied sheets are included.',
+    ),
   );
   if (kind === 'return') dlg.append(field('Reason for return', reason));
   dlg.append(
@@ -315,10 +341,31 @@ function decide(kind) {
   dlg.showModal();
 }
 function workflow() {
+  stage.classList.toggle('needs-save', dirty);
   const controls = div('actions');
+  const portal = tag(
+    'a',
+    { href: base + '/portal' + (tab === 'published' ? '?approved=1' : ''), class: 'team-portal' },
+    'Open PE portal',
+  );
+  if (!dirty) controls.append(portal);
+  const receipt = book.savedAt
+    ? 'Verified on server · ' +
+      stamp(book.savedAt) +
+      ' · ' +
+      book.rows.length +
+      ' dated positions · ' +
+      Object.keys(book.tables || {}).length +
+      ' supporting sheets'
+    : book.rows.length
+      ? 'Saved on server · ' + book.rows.length + ' dated positions'
+      : 'No positions saved yet.';
+
   if (tab === 'published') {
     stage.replaceChildren(
       head('Finance'),
+      controls,
+      hint(receipt),
       hint(
         book.approved
           ? 'Approved version ' + book.approved + ' · ' + stamp(book.approvedAt)
@@ -343,7 +390,7 @@ function workflow() {
   } else if (book.phase === 'approved' && editable)
     controls.append(btn('Start next draft', () => void task(() => transition('restart')), ''));
   const description = dirty
-    ? 'Unsaved edits · Only you can see these changes.'
+    ? 'Not saved to the portal. Choose Save draft, then Confirm save. Save workbook only downloads a file.'
     : book.phase === 'submitted'
       ? 'Waiting for a reviewer. The submitted schedule is locked.'
       : book.phase === 'approved'
@@ -360,6 +407,7 @@ function workflow() {
       controls,
     ),
   );
+  if (!dirty) stage.append(hint(receipt));
   if (book.feedback) stage.append(hint('Reviewer feedback · ' + book.feedback));
 }
 function members(rows) {
@@ -516,7 +564,7 @@ async function start() {
       btn('Refresh', () => switchTab(tab || 'state')),
     ),
     hint(
-      'Shared trial · Use synthetic data only. Saved positions and notes are stored on Cloudflare.',
+      'Shared trial · Use synthetic data only. Saved positions, supporting sheets and notes are stored on Cloudflare.',
     ),
     menu,
     note,
@@ -528,5 +576,9 @@ async function start() {
     if (!document.hidden) void pulse();
   });
   await task(() => load(actor.role === 'finance' ? 'published' : 'state'));
+  if (location.hash === '#import' && panel && !panel.readonly && book?.rows.length)
+    Array.from(body.querySelectorAll('button'))
+      .find((b) => b.textContent === 'Import')
+      ?.click();
 }
 void start();

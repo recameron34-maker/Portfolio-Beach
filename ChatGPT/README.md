@@ -2,11 +2,15 @@
 
 The Lab models a company-wide portal in which investment teams own their workspaces and contribute approved positions to one CFO book. Team names, reporting classes and September 2026 balances are illustrative. Open the [hosted Lab](https://cameroncastle.com/secret) with your owner code. You can switch between Team analyst, Operations analyst, Finance sponsor, Reporting and CFO in a single tab. For a shared PE schedule, use the hosted team book below.
 
+**[Login to the saved PE portfolio](https://cameroncastle.com/secret/team/portal)** · [Full Excel template](previews/Portfolio-Beach-PE-template.xlsx) · [Worked example](previews/Portfolio-Beach-PE-example.xlsx) · [Trial guide](checks/pe-portal.md) · [Positions](previews/PE-portal-positions.png) · [Phone](previews/PE-portal-mobile.png)
+
+Choose **Import Excel**, load the synthetic example, choose **Validate holdings**, then **Save to portal** and **Confirm save**. Wait for **Verified on server**. **Open PE portal** displays the saved team book in the Portfolio Beach positions grid. Only the approved copy reaches Finance. The public demo, personal browser portfolio and CFO rehearsal each have separate data.
+
 **[PE team trial](https://cameroncastle.com/secret/team)** · [Owner sign-in](https://cameroncastle.com/secret/team/owner) · [Team instructions](hosting/README.md#start-a-pe-team-trial) · [Trial workbook](previews/Portfolio-Beach-team-trial.xlsx) · [Checks and rollout](checks/2026-12-21.md)
 
 Open **Manage access** as owner. Give each editor, reviewer and Finance reader a separate seven-day team code. Sessions last up to eight hours. Earlier workbook passes do not grant access. Import the synthetic two-quarter workbook once and use **Save draft** to share it. After **Submit for review**, a reviewer can return the schedule or approve it for Finance. Only the approved version is visible to Finance.
 
-**[Open PE portfolio](https://cameroncastle.com/secret/pe-portal/portfolio)** · [Excel template](previews/Portfolio-Beach-holdings.xlsx) · [Add an investment](previews/PE-entry.png) · [Import](previews/PE-import.png) · [Desktop](previews/PE-portfolio.png) · [Phone](previews/PE-portfolio-phone.png)
+**[Personal PE portfolio](https://cameroncastle.com/secret/pe-portal/portfolio)** · [Excel template](previews/Portfolio-Beach-holdings.xlsx) · [Add an investment](previews/PE-entry.png) · [Import](previews/PE-import.png) · [Desktop](previews/PE-portfolio.png) · [Phone](previews/PE-portfolio-phone.png)
 
 Enter a synthetic investment directly or load Excel or CSV positions. Check totals by currency and date, correct a position, review changes before replacing a period and undo the latest change. Save an Excel backup or opt into encrypted autosave in one browser profile. To resume, use **Open saved portfolio** and your separate passphrase. The Dataverse trial opens a read-only view of a successful sandbox read. The public demo and the CFO rehearsal remain separate. [Workflow and limits](hosting/README.md#open-a-private-pe-portfolio) · [Trial checks](checks/2026-12-20.md)
 

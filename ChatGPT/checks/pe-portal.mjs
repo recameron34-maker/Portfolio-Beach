@@ -1,0 +1,240 @@
+// Run against a Wrangler dry-run directory. Every browser request is handled locally.
+import { createRequire } from 'node:module';
+import { realpathSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
+import { readSchedule, suggest, checkControls } from '../hosting/portfolio/book.mjs';
+import { countTables, importTables } from '../hosting/portal/tables.mjs';
+import { generateKeyPairSync } from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const example = fileURLToPath(
+  new URL('../previews/Portfolio-Beach-PE-example.xlsx', import.meta.url),
+);
+const { readWorkbook } = await import(pathToFileURL(resolve('packages/xlsx/dist/index.js')).href);
+async function sheets(file) {
+  const { sheets } = await readWorkbook(readFileSync(file), {
+    inflateRaw: async (b) => inflateRawSync(b),
+    maxSheets: 64,
+    maxCells: 160000,
+    maxTotalCells: 240000,
+    maxPartBytes: 24000000,
+    maxTotalPartBytes: 24000000,
+  });
+  return sheets;
+}
+async function parse(file) {
+  const all = await sheets(file);
+  const rows = all.find((s) => s.name === 'Holdings').rows;
+  const { positions, problems } = readSchedule(rows, suggest(rows[0]), { excel: true });
+  assert.deepEqual(problems, []);
+  assert.equal(positions.length, 6);
+  const controls = checkControls(positions, all.find((s) => s.name === 'Control totals').rows);
+  assert.equal(controls.matched, true);
+  const { tables } = importTables(all, {}, positions);
+  assert.equal(countTables(tables), 36);
+  return { positions, tables };
+}
+const site = createRequire(resolve('apps/site/package.json'));
+const { chromium } = site('@playwright/test');
+const wrangler = createRequire(
+  realpathSync(resolve('apps/site/node_modules/wrangler/package.json')),
+);
+const { Miniflare, convertV4MiniflareOptions } = wrangler('miniflare');
+const folder = resolve(process.argv[2]);
+const origin = 'https://cameroncastle.com';
+const path = '/secret/team';
+const pair = generateKeyPairSync('ed25519');
+const code = pair.privateKey.export({ format: 'jwk' }).d;
+const errors = [];
+const browser = await chromium.launch({
+  executablePath: process.env.PW_CHROMIUM_PATH || undefined,
+});
+async function check(shared) {
+  const worker = new Miniflare(
+    convertV4MiniflareOptions({
+      modulesRoot: folder,
+      modules: [
+        { type: 'ESModule', path: join(folder, 'worker.js') },
+        ...readdirSync(folder)
+          .filter((f) => f.endsWith('.html') || f.endsWith('.txt'))
+          .map((f) => ({ type: 'Text', path: join(folder, f) })),
+      ],
+      compatibilityDate: '2026-10-01',
+      bindings: {
+        PE_OWNER_PUBLIC_KEY: pair.publicKey.export({ format: 'jwk' }).x,
+      },
+      durableObjects: shared ? { PE_TEAM: { className: 'TeamBook', useSQLite: true } } : {},
+      serviceBindings: {
+        ASSETS: (req) => {
+          const name = new URL(req.url).pathname;
+          const file = readFileSync(
+            resolve('apps/site/dist') + (name === '/' ? '/index.html' : name),
+          );
+          return new Response(file, {
+            headers: {
+              'Content-Type': name.endsWith('css')
+                ? 'text/css'
+                : name.endsWith('.js')
+                  ? 'text/javascript'
+                  : name === '/'
+                    ? 'text/html'
+                    : name.endsWith('.webp')
+                      ? 'image/webp'
+                      : 'application/octet-stream',
+            },
+          });
+        },
+      },
+    }),
+  );
+
+  const contexts = [];
+  const tab = async () => {
+    const context = await browser.newContext({
+      serviceWorkers: 'block',
+      offline: true,
+      viewport: { width: 1420, height: 900 },
+    });
+    contexts.push(context);
+    const page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    page.on('pageerror', (e) => errors.push(e.message));
+    await context.route('**/*', async (route) => {
+      const req = route.request();
+      if (!req.url().startsWith(origin + '/')) return route.abort();
+      if (req.url().includes('/demo/')) throw Error('Demo request from private view');
+      if (!req.url().startsWith(origin + '/secret') && req.url() !== origin + '/') {
+        if (
+          !req.url().endsWith('css') &&
+          !req.url().endsWith('js') &&
+          !req.url().endsWith('woff2') &&
+          !req.url().endsWith('.webp')
+        )
+          return route.abort();
+      }
+      const res = await worker.dispatchFetch(req.url(), {
+        method: req.method(),
+        headers: await req.allHeaders(),
+        body: req.postDataBuffer(),
+        redirect: 'manual',
+      });
+      await route.fulfill({
+        status: res.status,
+        headers: {
+          ...Object.fromEntries(res.headers),
+          ...(res.headers.getSetCookie().length
+            ? { 'set-cookie': res.headers.getSetCookie().join('\n') }
+            : {}),
+        },
+        body: Buffer.from(await res.arrayBuffer()),
+      });
+    });
+    return page;
+  };
+  const btn = (page, name) => page.getByRole('button', { name, exact: true }).click();
+  const show = (page, text) => page.getByText(text, { exact: true }).first().waitFor();
+  const capture = async (page, name) => {
+    if (process.env.LAB_CAPTURE_DIR)
+      await page.screenshot({
+        path: join(process.env.LAB_CAPTURE_DIR, name + '.png'),
+        fullPage: true,
+        animations: 'disabled',
+      });
+  };
+  const status = async (page, route, input, expected) => {
+    const cookie = (await page.context().cookies()).map((c) => c.name + '=' + c.value).join('; ');
+    const response = await worker.dispatchFetch(origin + route, {
+      method: input ? 'POST' : 'GET',
+      headers: { cookie, origin, 'content-type': 'application/json' },
+      body: input ? JSON.stringify(input) : undefined,
+    });
+    assert.equal(response.status, expected, 'Unexpected access result for ' + route);
+    return response;
+  };
+  const page = await tab();
+  try {
+    const portal = origin + path + '/portal';
+    await page.goto(origin + '/');
+    if (process.env.LAB_CAPTURE_DIR)
+      await page.screenshot({
+        path: join(process.env.LAB_CAPTURE_DIR, 'Homepage.png'),
+        fullPage: false,
+      });
+    assert.equal(await page.getByText('Login', { exact: true }).count(), 3);
+    await page.locator('.hero').getByText('Login', { exact: true }).click();
+    await page.locator('#code').waitFor();
+    await status(page, path + '/portal.js', null, 401);
+    await status(page, path + '/portal.css', null, 401);
+    await page.locator('#code').fill(code);
+    await btn(page, 'Login');
+    await show(page, 'Start your portfolio');
+    await capture(page, 'Empty');
+    await page.locator('main').getByText('Import Excel', { exact: true }).click();
+    await page.getByLabel('Holdings file').waitFor({ state: 'attached' });
+    const [dl] = await Promise.all([
+      page.waitForEvent('download'),
+      btn(page, 'Download Excel template'),
+    ]);
+    assert.equal((await sheets(await dl.path())).length, 58);
+    await page.getByLabel('Holdings file').setInputFiles(example);
+    await btn(page, 'Validate holdings');
+    await show(page, 'Control totals match');
+    await capture(page, 'Validation');
+    await btn(page, 'Save to portal');
+    await btn(page, 'Confirm save');
+    await show(page, 'Shared draft saved.');
+    await capture(page, 'Saved');
+    const [back] = await Promise.all([page.waitForEvent('download'), btn(page, 'Save workbook')]);
+    assert.deepEqual(await parse(await back.path()), await parse(example));
+    await page
+      .getByText(/Verified on server/)
+      .first()
+      .waitFor();
+    await btn(page, 'Sign out');
+    await show(page, 'Private equity team');
+    await page.goto(portal);
+    await page.locator('#code').fill(code);
+    await btn(page, 'Login');
+    await show(page, 'Trial Cedar');
+    await capture(page, 'PE-positions');
+    await page.getByText('Trial Cedar', { exact: true }).first().click();
+    await show(page, 'Back to positions');
+    await capture(page, 'PE-history');
+    await page.getByText('Back to positions').click();
+    await show(page, 'Trial Cedar');
+    await page.getByLabel('Currency', { exact: true }).selectOption('EUR');
+    await show(page, 'Trial Rowan');
+    await page.getByText('Analytics', { exact: true }).click();
+    await page.getByText('Exposure · EUR', { exact: false }).first().waitFor();
+    await page.getByText('Sponsors', { exact: true }).click();
+    await show(page, 'Test manager A');
+    await capture(page, 'PE-sponsors');
+    await page.getByText('Portfolio', { exact: true }).first().click();
+    await show(page, 'Trial Rowan');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await capture(page, 'PE-mobile');
+    assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= 390));
+    await page.locator('main').getByText('Import Excel', { exact: true }).click();
+    await page.getByLabel('Holdings file').waitFor({ state: 'attached' });
+    await page.getByLabel('Holdings file').setInputFiles(example);
+    await btn(page, 'Validate holdings');
+    await show(page, 'Control totals match');
+    assert.ok(await page.getByRole('button', { name: 'Save to portal', exact: true }).isDisabled());
+    assert.deepEqual(errors, []);
+    process.stdout.write('Excel round trip passed.\n');
+  } catch (error) {
+    process.stderr.write(JSON.stringify({ errors, path: new URL(page.url()).pathname }));
+    await capture(page, 'Failure');
+    throw error;
+  } finally {
+    for (const c of contexts) await c.close();
+    await worker.dispose();
+  }
+}
+try {
+  await check(true);
+} finally {
+  await browser.close();
+}

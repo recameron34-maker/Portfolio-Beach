@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- shared Worker and Node test module */
 import { keys, readSchedule, suggest } from '../portfolio/book.mjs';
+import { checkTables, countTables } from '../portal/tables.mjs';
 import { quickStore } from '../quick.mjs';
 
 const hour = 3600000;
@@ -44,6 +45,7 @@ export function validateRows(rows) {
     422,
     result.problems[0] || 'Empty record in the schedule.',
   );
+  return result.positions;
 }
 
 // SQLite-backed Durable Object. Credentials and sessions are stored only as digests.
@@ -70,10 +72,12 @@ export class TeamBook {
   snapshot(slot) {
     const decoder = new TextDecoder();
     const chunks = this.all('SELECT body FROM records WHERE slot=? ORDER BY part', slot);
-    if (!chunks.length) return [];
-    return JSON.parse(
+    if (!chunks.length) return { rows: [], tables: {}, savedAt: null };
+    const data = JSON.parse(
       chunks.map((p) => decoder.decode(p.body, { stream: true })).join('') + decoder.decode(),
     );
+    // The first deployed format stored only the holdings array.
+    return Array.isArray(data) ? { rows: data, tables: {}, savedAt: null } : data;
   }
   store(rows) {
     const bytes = encoder.encode(JSON.stringify(rows));
@@ -150,7 +154,8 @@ export class TeamBook {
       id: actor.id,
       remaining: actor.expires - now,
     };
-    if (operation === 'pulse') return { ...who, version: viewer ? meta.approved : meta.version };
+    if (operation === 'pulse')
+      return { ...who, approved: meta.approved, version: viewer ? meta.approved : meta.version };
     if (operation === 'state' || operation === 'published') {
       const published = viewer || operation === 'published';
       const summary = { ...who, approved: meta.approved, approvedAt: meta.approvedAt };
@@ -159,14 +164,14 @@ export class TeamBook {
           ...summary,
           phase: 'approved',
           version: meta.approved,
-          rows: this.snapshot('published'),
+          ...this.snapshot('published'),
         };
       return {
         ...summary,
         phase: meta.phase,
         version: meta.version,
         feedback: meta.feedback,
-        rows: this.snapshot('work'),
+        ...this.snapshot('work'),
       };
     }
     if (operation === 'members') {
@@ -253,10 +258,26 @@ export class TeamBook {
         422,
         'Confirm the schedule contains only synthetic trial records.',
       );
-      validateRows(input.rows);
-      this.store(input.rows);
+      const positions = validateRows(input.rows);
+      const prior = this.snapshot('work').tables;
+      const tables = input.tables === undefined ? prior : input.tables;
+      try {
+        checkTables(tables, positions);
+      } catch (error) {
+        throw new TeamError(422, error.message);
+      }
+      ensure(
+        Object.keys(prior).every((key) => Object.hasOwn(tables, key)),
+        422,
+        'Missing an existing worksheet. Refresh before saving.',
+      );
+      this.store({ rows: input.rows, tables, savedAt: now });
       phase = 'draft';
-      log('Draft saved', input.rows.length + ' dated positions', next);
+      log(
+        'Draft saved',
+        input.rows.length + ' dated positions · ' + countTables(tables) + ' supporting records',
+        next,
+      );
     } else if (operation === 'submit') {
       if (phase !== 'draft' || !this.one("SELECT 1 FROM records WHERE slot='work'")) transition();
       phase = 'submitted';
