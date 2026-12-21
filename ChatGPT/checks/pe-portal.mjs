@@ -2,6 +2,8 @@
 import { createRequire } from 'node:module';
 import { realpathSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { readSchedule, suggest, checkControls } from '../hosting/portfolio/book.mjs';
@@ -51,45 +53,48 @@ const errors = [];
 const browser = await chromium.launch({
   executablePath: process.env.PW_CHROMIUM_PATH || undefined,
 });
-async function check(shared) {
-  const worker = new Miniflare(
-    convertV4MiniflareOptions({
-      modulesRoot: folder,
-      modules: [
-        { type: 'ESModule', path: join(folder, 'worker.js') },
-        ...readdirSync(folder)
-          .filter((f) => f.endsWith('.html') || f.endsWith('.txt'))
-          .map((f) => ({ type: 'Text', path: join(folder, f) })),
-      ],
-      compatibilityDate: '2026-10-01',
-      bindings: {
-        PE_OWNER_PUBLIC_KEY: pair.publicKey.export({ format: 'jwk' }).x,
-      },
-      durableObjects: shared ? { PE_TEAM: { className: 'TeamBook', useSQLite: true } } : {},
-      serviceBindings: {
-        ASSETS: (req) => {
-          const name = new URL(req.url).pathname;
-          const file = readFileSync(
-            resolve('apps/site/dist') + (name === '/' ? '/index.html' : name),
-          );
-          return new Response(file, {
-            headers: {
-              'Content-Type': name.endsWith('css')
-                ? 'text/css'
-                : name.endsWith('.js')
-                  ? 'text/javascript'
-                  : name === '/'
-                    ? 'text/html'
-                    : name.endsWith('.webp')
-                      ? 'image/webp'
-                      : 'application/octet-stream',
-            },
-          });
+async function check() {
+  const resourcePersistencePath = await mkdtemp(join(tmpdir(), 'pe-portal-'));
+  const boot = () =>
+    new Miniflare(
+      convertV4MiniflareOptions({
+        resourcePersistencePath,
+        modulesRoot: folder,
+        modules: [
+          { type: 'ESModule', path: join(folder, 'worker.js') },
+          ...readdirSync(folder)
+            .filter((f) => f.endsWith('.html') || f.endsWith('.txt'))
+            .map((f) => ({ type: 'Text', path: join(folder, f) })),
+        ],
+        compatibilityDate: '2026-10-01',
+        bindings: {
+          PE_OWNER_PUBLIC_KEY: pair.publicKey.export({ format: 'jwk' }).x,
         },
-      },
-    }),
-  );
-
+        durableObjects: { PE_TEAM: { className: 'TeamBook', useSQLite: true } },
+        serviceBindings: {
+          ASSETS: (req) => {
+            const name = new URL(req.url).pathname;
+            const file = readFileSync(
+              resolve('apps/site/dist') + (name === '/' ? '/index.html' : name),
+            );
+            return new Response(file, {
+              headers: {
+                'Content-Type': name.endsWith('css')
+                  ? 'text/css'
+                  : name.endsWith('.js')
+                    ? 'text/javascript'
+                    : name === '/'
+                      ? 'text/html'
+                      : name.endsWith('.webp')
+                        ? 'image/webp'
+                        : 'application/octet-stream',
+              },
+            });
+          },
+        },
+      }),
+    );
+  let worker = boot();
   const contexts = [];
   const tab = async () => {
     const context = await browser.newContext({
@@ -153,7 +158,7 @@ async function check(shared) {
     assert.equal(response.status, expected, 'Unexpected access result for ' + route);
     return response;
   };
-  const page = await tab();
+  let page = await tab();
   try {
     const portal = origin + path + '/portal';
     await page.goto(origin + '/');
@@ -192,12 +197,32 @@ async function check(shared) {
       .getByText(/Verified on server/)
       .first()
       .waitFor();
+    // Keep only the SQLite files between runs. The second user has an independent code and profile.
+    const invitation = await status(
+      page,
+      path + '/invite',
+      { alias: 'Trial editor', role: 'editor' },
+      200,
+    );
+    const editor = (await invitation.json()).code;
     await btn(page, 'Sign out');
     await show(page, 'Private equity team');
+    await contexts.pop().close();
+    await worker.dispose();
+    worker = boot();
+    page = await tab();
+    await status(page, path + '/state', null, 401);
     await page.goto(portal);
-    await page.locator('#code').fill(code);
+    await page.locator('#code').fill(editor);
     await btn(page, 'Login');
     await show(page, 'Trial Cedar');
+    const restored = await (await status(page, path + '/state', null, 200)).json();
+    assert.equal(restored.role, 'editor');
+    assert.equal(restored.version, 1);
+    assert.equal(restored.rows.length, 6);
+    assert.deepEqual(restored.tables, (await parse(example)).tables);
+    await status(page, path + '/members', null, 403);
+    process.stdout.write('Server restart and independent editor login passed.\n');
     await capture(page, 'PE-positions');
     await page.getByText('Trial Cedar', { exact: true }).first().click();
     await show(page, 'Back to positions');
@@ -281,10 +306,11 @@ async function check(shared) {
   } finally {
     for (const c of contexts) await c.close();
     await worker.dispose();
+    await rm(resourcePersistencePath, { recursive: true, force: true });
   }
 }
 try {
-  await check(true);
+  await check();
 } finally {
   await browser.close();
 }
