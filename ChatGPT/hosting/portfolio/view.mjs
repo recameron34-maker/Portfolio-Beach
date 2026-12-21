@@ -25,6 +25,7 @@ import {
   reviewFlags,
 } from './book.mjs';
 
+import { importTables, tableKeys, sheetsFor, guideSheet, catalog } from '../portal/tables.mjs';
 import { accessDevice, deviceKey, unseal, autosaver } from './device.mjs';
 const { document, Option, window, location } = globalThis;
 const maxFileBytes = 24 * 1024 * 1024;
@@ -148,14 +149,36 @@ function save(name, sheets) {
 }
 const overviewSheet = (rows) => ({ name: 'Holdings', rows: workbookRows(rows) });
 const headings = keys.map((k) => fields[k][0]);
-const template = () =>
-  save('Portfolio-Beach-holdings.xlsx', [
+const template = (full = false) =>
+  save(full ? 'Portfolio-Beach-PE.xlsx' : 'Portfolio-Beach-holdings.xlsx', [
     { name: 'Holdings', rows: [headings] },
     { name: 'Control totals', rows: [totalsHeader.slice(0, 5)] },
     {
       name: 'Instructions',
       rows: [
         ['Position schedule'],
+        ...(full
+          ? [
+              [
+                'PE team book · Synthetic trial only. Use aliases. No company records, emails or bank details.',
+              ],
+              [
+                'Fill Holdings first. See Field guide for the required columns on each optional sheet.',
+              ],
+              [
+                'Use the same investment ID as Investment number and Investment ID on related sheets.',
+              ],
+              [
+                'Cash flows use negative contributions and fees, and positive receipts. Use full currency amounts.',
+              ],
+              [
+                'Each populated supporting sheet replaces the entire sheet. Blank and absent sheets are preserved.',
+              ],
+              [
+                'After validation choose Save to portal and confirm the shared draft. A reviewer releases it to Finance.',
+              ],
+            ]
+          : []),
         ['One row per investment ID and reporting date. Include all currencies for each date.'],
         [
           'Use YYYY-MM-DD dates and three-letter currency codes. Enter full amounts, never thousands.',
@@ -176,12 +199,16 @@ const template = () =>
         ...keys.slice(7).map((key) => [fields[key][0]]),
       ],
     },
+    ...(full ? [guideSheet(), ...sheetsFor({}, true)] : []),
   ]);
 
 const coverage = (rows) =>
   paging(reconcileSheet(rows), (slice) => grid(totalsHeader, slice, [2, 3, 4, 5, 6, 7]));
 
-function importForm(root, book, accept, alive) {
+function importForm(root, book, accept, alive, team) {
+  const shared = !!team?.tables;
+  let supporting = [],
+    ignored = [];
   const pane = div('book-prompt');
   const status = node('p', { role: 'status', class: 'foot' });
   const file = node('input', {
@@ -192,7 +219,7 @@ function importForm(root, book, accept, alive) {
   });
   const fileButton = button('Choose file', () => file.click(), '');
   file.hidden = true;
-  const templateButton = button('Download Excel template', template);
+  const templateButton = button('Download Excel template', () => template(shared));
   const guide = section(
     'Prepare your data',
     hint(
@@ -243,6 +270,13 @@ function importForm(root, book, accept, alive) {
       const { positions, problems } = readSchedule(table, map, { excel, strict: !excel });
       const checked = controls && !problems.length ? checkControls(positions, controls) : null;
       if (checked) for (const problem of checked.problems) problems.push(problem);
+      let extras = { tables: team?.tables, changes: [] };
+      if (!problems.length && shared)
+        try {
+          extras = importTables(supporting, team.tables, merge(book, positions, true));
+        } catch (error) {
+          problems.push(error.message);
+        }
       if (problems.length) {
         results.replaceChildren(
           node(
@@ -312,20 +346,29 @@ function importForm(root, book, accept, alive) {
             )
           : null;
         const replace = node('input', { type: 'checkbox' });
+        const replacing = extras.changes.some((row) => Number(row[1]) > 0);
+        const requireReview = !!overlap.length || replacing || !!ignored.length || !!unused();
+        function stage(saveNow) {
+          try {
+            const incoming = preserve ? review.withNotes() : positions;
+            accept(merge(book, incoming, replace.checked), incoming, extras.tables);
+            if (saveNow) team.confirmSave();
+          } catch (error) {
+            status.textContent = error.message;
+          }
+        }
         const apply = button(
           book.length ? 'Update portfolio' : 'Open portfolio',
-          () => {
-            try {
-              const incoming = preserve ? review.withNotes() : positions;
-              accept(merge(book, incoming, replace.checked), incoming);
-            } catch (e) {
-              status.textContent = e.message;
-            }
-          },
-          '',
+          () => stage(false),
+          shared ? 'quiet' : '',
         );
-        apply.disabled = !!overlap.length;
-        replace.onchange = () => (apply.disabled = !replace.checked);
+        const publish = shared ? button('Save to portal', () => stage(true), '') : null;
+        function enable() {
+          apply.disabled = requireReview && !replace.checked;
+          if (publish) publish.disabled = apply.disabled;
+        }
+        enable();
+        replace.onchange = enable;
         results.replaceChildren(
           head(
             heading('Review totals'),
@@ -339,20 +382,41 @@ function importForm(root, book, accept, alive) {
               ' unmapped columns ignored.',
           ),
           coverage(positions),
+          extras.changes.length
+            ? section(
+                'Supporting sheets',
+                hint(
+                  'Each listed sheet replaces its saved records. Blank and omitted sheets stay unchanged.',
+                ),
+                grid(['Sheet', 'Saved', 'Incoming'], extras.changes, [1, 2]),
+              )
+            : null,
+          ignored.length ? hint('Sheets excluded from this import · ' + ignored.join(', ')) : null,
+          shared
+            ? hint(
+                'Save to portal opens a confirmation for the shared draft. Open or update the portfolio to review changes in this tab first.',
+              )
+            : null,
           replaceInfo,
-          overlap.length
+          requireReview
             ? node(
                 'label',
                 { class: 'actions' },
                 replace,
-                'Replace all vehicles and currencies for ' +
-                  overlap.length +
-                  ' existing reporting ' +
-                  (overlap.length === 1 ? 'date' : 'dates') +
-                  '. Other dates stay in the book.',
+                (overlap.length
+                  ? 'Replace all vehicles and currencies for ' +
+                    overlap.length +
+                    ' existing reporting ' +
+                    (overlap.length === 1 ? 'date' : 'dates') +
+                    '. Other dates stay in the book. '
+                  : '') +
+                  (replacing ? 'Replace the listed supporting sheets. ' : '') +
+                  (ignored.length || unused()
+                    ? 'Continue without the excluded sheets and unmapped columns.'
+                    : ''),
               )
             : null,
-          actions(apply),
+          actions(publish, apply),
         );
       }
       results.scrollIntoView({ block: 'nearest' });
@@ -390,7 +454,7 @@ function importForm(root, book, accept, alive) {
       if (excel) {
         const options = {
           inflateRaw: browserInflateRaw,
-          maxSheets: 25,
+          maxSheets: 64,
           maxCells: 160000,
           maxTotalCells: 240000,
           maxPartBytes: maxFileBytes,
@@ -417,18 +481,47 @@ function importForm(root, book, accept, alive) {
       );
       if (matches.length > 1) throw Error('Multiple control worksheets.');
       const controls = matches[0]?.rows;
-      const initial = Math.max(
-        0,
-        choices.findIndex((s) => s.name.trim().toLowerCase() === 'holdings'),
+      supporting = choices.filter((s) => tableKeys([s]).length);
+      const candidates = choices
+        .map((s, i) => ({ s, i }))
+        .filter(
+          ({ s }) =>
+            !supporting.includes(s) &&
+            !matches.includes(s) &&
+            !['field guide', 'instructions', 'trial guide'].includes(s.name.trim().toLowerCase()),
+        );
+      if (!candidates.length) {
+        status.textContent =
+          'Include a Holdings sheet with the dates and investment IDs for these records.';
+        return;
+      }
+      const initial = (
+        candidates.find(({ s }) => s.name.trim().toLowerCase() === 'holdings') || candidates[0]
+      ).i;
+      const populated = supporting.filter((s) =>
+        s.rows.slice(1).some((r) => r.some((c) => c.trim())),
       );
-      const choose = (i) => mapping(choices[i], excel, controls);
-      if (choices.length > 1)
+      if (populated.length && !shared) {
+        status.textContent =
+          'This workbook contains linked PE sheets. Use the shared team book to retain them.';
+        pane.append(link('Open shared import', '/secret/team#import'));
+        return;
+      }
+      const choose = (i) => {
+        ignored = candidates
+          .filter(
+            ({ s, i: n }) => n !== Number(i) && s.rows.some((row) => row.some((v) => v.trim())),
+          )
+          .map(({ s }) => s.name);
+        mapping(choices[i], excel, controls);
+      };
+      if (candidates.length > 1)
         sheets.append(
           field(
             'Worksheet',
             select(
               'Worksheet',
-              choices.map((s, i) => [String(i), s.name]),
+              candidates.map(({ s, i }) => [String(i), s.name]),
               String(initial),
               choose,
             ),
@@ -454,6 +547,13 @@ function importForm(root, book, accept, alive) {
         'Excel (.xlsx) or UTF-8 CSV · up to 24 MB and 10,000 rows. Files are processed in this tab.',
       ),
       actions(file, fileButton, templateButton),
+      shared
+        ? hint(
+            'Full PE template · Holdings, Control totals, a field guide and ' +
+              Object.keys(catalog).length +
+              ' linked sheets. Use the sheets you need. Shared drafts are limited to 2 MB of data.',
+          )
+        : null,
       hint(
         'For an automatic check, fill in the optional Control totals sheet in the Excel template.',
       ),
@@ -681,7 +781,7 @@ export function openPortfolio(root, trial, team = null) {
   function update(next, action, groupNote = null) {
     if (!active || readonly) return;
     if (!groupNote || groupNote !== lastNote)
-      undo = book.length ? { book, action, day, currency } : null;
+      undo = book.length ? { book, action, day, currency, tables: team?.tables } : null;
     lastNote = groupNote;
     book = next;
     dirty = true;
@@ -701,6 +801,7 @@ export function openPortfolio(root, trial, team = null) {
   function revert() {
     const before = undo;
     if (!before) return;
+    if (team?.tables) team.tables = before.tables;
     update(before.book, '');
     undo = null;
     day = before.day;
@@ -815,15 +916,16 @@ export function openPortfolio(root, trial, team = null) {
     day = currency = null;
     changeTab('Overview');
   }
-  function accept(combined, added) {
+  function accept(combined, added, tables) {
     if (book.length || team) update(combined, 'import');
     else book = combined;
+    if (team?.tables) team.tables = tables;
     day = periods(added)[0];
     currency = null;
     changeTab('Overview');
   }
   function showImport() {
-    importForm(root, book, accept, () => active);
+    importForm(root, book, accept, () => active, team);
   }
   function render() {
     if (!active) return;
@@ -858,12 +960,13 @@ export function openPortfolio(root, trial, team = null) {
           'Start with a holdings schedule or reopen a saved portfolio. Use synthetic trial data only.',
         ),
         hint(
-          'Save a workbook or enable encrypted autosave to keep your work after closing the Lab.',
+          'This is a personal tab. It does not update the shared portal. Download a workbook or enable encrypted autosave before leaving.',
         ),
         actions(
           button('Add investment', () => editor(), ''),
           button('Open saved portfolio', () => protect(true)),
           link('Connect to Dataverse', base),
+          link('Import to the shared PE portal', '/secret/team#import'),
         ),
       );
       showImport();
@@ -915,7 +1018,7 @@ export function openPortfolio(root, trial, team = null) {
             ? 'One Microsoft read. Disconnecting, leaving or locking the Lab clears this view.'
             : device
               ? 'Device storage is limited to this browser. Keep a workbook backup.'
-              : 'Save a workbook or enable encrypted autosave before leaving. Changes stay in this tab until saved.',
+              : 'Personal tab only. To share a synthetic schedule, save a workbook and import it in the PE team book.',
       ),
       head(
         actions(
@@ -953,8 +1056,9 @@ export function openPortfolio(root, trial, team = null) {
                       ...reconcileSheet(book).map((row) => row.slice(0, 5)),
                     ],
                   },
+                  ...sheetsFor(team?.tables || {}),
                 ]),
-              '',
+              team?.tables ? 'quiet' : '',
             ),
             !readonly && button('Add investment', () => editor()),
             (!team || team.personal) && button(device ? 'Close portfolio' : 'Clear', clear),

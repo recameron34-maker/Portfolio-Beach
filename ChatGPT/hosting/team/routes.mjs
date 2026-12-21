@@ -1,13 +1,16 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- private Worker routes */
 import {
   issuePass,
+  unlock,
+  sessionCookie,
   passRemaining,
   authorized,
   endQuickSession,
   clearCookie,
   sessionRemaining,
 } from '../session.mjs';
-import { teamWorkbook, gate, teamPage, teamGate } from '../pages.mjs';
+import { quickLogin } from '../quick.mjs';
+import { portalPage, portalGate, teamWorkbook, gate, teamPage, teamGate } from '../pages.mjs';
 
 export const team = '/secret/team';
 const cookie = '__Secure-pb_pe_team';
@@ -42,8 +45,13 @@ export async function serveTeam(
     .map((item) => item.trim())
     .find((item) => item.startsWith(cookie + '='))
     ?.slice(cookie.length + 1);
+  const portal = route === '/portal' || route === '/portal/';
+  const entering = route === '/portal/unlock';
   const redirect = (setting) =>
-    reply(null, 303, 'text/plain', { location: team, 'set-cookie': setting });
+    reply(null, 303, 'text/plain', {
+      location: entering ? team + '/portal' : team,
+      'set-cookie': setting,
+    });
   if (route === '/owner' && !post)
     return owner
       ? redirect(cookie + '=' + attributes + '; Max-Age=0')
@@ -106,7 +114,7 @@ export async function serveTeam(
       if (owner) response.headers.append('Set-Cookie', clearCookie);
       return response;
     }
-    if (post && route === '/unlock') {
+    if (post && (route === '/unlock' || entering)) {
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded')
         return text('Form required.', 415);
       if (owner) return redirect(cookie + '=' + attributes + '; Max-Age=0');
@@ -116,8 +124,24 @@ export async function serveTeam(
       } catch {
         return text('Invalid form.', 400);
       }
+      if (entering) {
+        const direct = await unlock(code, verifier);
+        const quick = !direct && (await quickLogin(env, verifier, code));
+        if (quick?.retry)
+          return reply(portalGate(true, true), 429, 'text/html; charset=utf-8', {
+            'Retry-After': String(quick.retry),
+          });
+        if (direct || quick) {
+          const response = redirect(direct || sessionCookie(quick.session, quick.remaining));
+          response.headers.append('Set-Cookie', cookie + '=' + attributes + '; Max-Age=0');
+          return response;
+        }
+      }
       const { result, status } = await call('login', {}, code);
-      if (status !== 200) return status === 401 ? reply(teamGate(true), 401) : json(result, status);
+      if (status !== 200)
+        return status === 401
+          ? reply(entering ? portalGate(true) : teamGate(true), 401)
+          : json(result, status);
       return redirect(
         cookie +
           '=' +
@@ -127,15 +151,23 @@ export async function serveTeam(
           Math.floor(result.remaining / 1000),
       );
     }
-    const page = route === '' || route === '/';
+    const page = portal || route === '' || route === '/';
+    const lockedPage = () => reply(portal ? portalGate(false) : teamGate(false), 401);
     if (!owner && !session)
-      return page && !post
-        ? reply(teamGate(false), 401)
-        : json({ error: 'Sign in to the team book.' }, 401);
-    if (!post && (page || route === '/app.js' || route === '/portfolio.js')) {
+      return page && !post ? lockedPage() : json({ error: 'Sign in to the team book.' }, 401);
+    if (
+      !post &&
+      (page ||
+        route === '/portal.js' ||
+        route === '/portal.css' ||
+        route === '/app.js' ||
+        route === '/portfolio.js')
+    ) {
       const { status, result } = await call('pulse');
-      if (status !== 200)
-        return status === 401 && page ? reply(teamGate(false), 401) : json(result, status);
+      if (status !== 200) return status === 401 && page ? lockedPage() : json(result, status);
+      if (portal) return reply(portalPage());
+      if (route === '/portal.js') return reply(files.peApp, 200, 'text/javascript; charset=utf-8');
+      if (route === '/portal.css') return reply(files.peStyles, 200, 'text/css; charset=utf-8');
       if (page) return reply(teamPage(owner));
       return reply(
         route === '/app.js' ? files.teamScript : files.portfolio,

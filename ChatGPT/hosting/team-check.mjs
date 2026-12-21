@@ -61,7 +61,12 @@ async function check(shared) {
       });
       await route.fulfill({
         status: res.status,
-        headers: Object.fromEntries(res.headers),
+        headers: {
+          ...Object.fromEntries(res.headers),
+          ...(res.headers.getSetCookie().length
+            ? { 'set-cookie': res.headers.getSetCookie().join('\n') }
+            : {}),
+        },
         body: Buffer.from(await res.arrayBuffer()),
       });
     });
@@ -176,9 +181,13 @@ async function check(shared) {
       return r.status;
     }, pin);
     assert.equal(setup, 200);
-    await personal.goto(origin + '/secret');
+    for (const file of ['/portal', '/portal.js', '/portal.css'])
+      await status(personal, path + file, null, 401);
+    await personal.goto(origin + path + '/portal');
     await personal.locator('#code').fill(pin);
-    await btn(personal, 'Open Lab');
+    await btn(personal, 'Login');
+    await show(personal, 'Start your portfolio');
+    await personal.goto(origin + '/secret');
     await show(personal, 'Lock Lab');
     await status(personal, path + '/members', null, 200);
     await btn(personal, 'Lock Lab');
@@ -233,8 +242,7 @@ async function check(shared) {
       .getByLabel('Holdings file')
       .setInputFiles({ name: 'trial.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
     await btn(analyst, 'Validate holdings');
-    await btn(analyst, 'Open portfolio');
-    await btn(analyst, 'Save draft');
+    await btn(analyst, 'Save to portal');
     await btn(analyst, 'Confirm save');
     await show(analyst, 'Shared draft saved.');
     await status(second, path + '/save', { version: 0, synthetic: true, rows: [] }, 409);
@@ -287,6 +295,10 @@ async function check(shared) {
     const release = await (await status(finance, path + '/state', null, 200)).json();
     assert.equal(release.version, 6);
     assert.doesNotMatch(JSON.stringify(release), /Unpublished/);
+    await finance.goto(origin + path + '/portal');
+    await show(finance, 'Trial Cedar');
+    assert.match(await finance.locator('main').innerText(), /8,250,000.12/);
+    assert.equal(await finance.getByText('Import Excel', { exact: true }).count(), 0);
     await btn(owner, 'Activity');
     await show(owner, 'Approved for Finance');
     await btn(owner, 'Manage access');

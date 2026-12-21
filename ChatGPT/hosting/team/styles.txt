@@ -100,3 +100,19 @@
 #team-home > details .book-field input {
   width: 100%;
 }
+#team-home .team-stage.needs-save {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  background: var(--bg);
+  border-top: 2px solid var(--watch);
+}
+#team-home .team-stage.needs-save .intro {
+  font-weight: 500;
+}
+#team-home .team-portal {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-weight: 500;
+}

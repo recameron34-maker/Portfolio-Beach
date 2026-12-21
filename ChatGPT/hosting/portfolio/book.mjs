@@ -90,7 +90,7 @@ export function parseCsv(source) {
   return table;
 }
 
-function dateOf(value, excel) {
+export function dateOf(value, excel) {
   let day = value;
   if (/^(19|20|21)\d\d(?:\.0+)?$/.test(value))
     throw Error('A year alone is ambiguous. Use YYYY-MM-DD.');

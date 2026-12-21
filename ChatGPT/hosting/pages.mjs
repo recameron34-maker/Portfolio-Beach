@@ -186,3 +186,25 @@ export function teamWorkbook(owner) {
  <div id="team-workbook"></div>`,
     );
 }
+
+export function portalGate(denied, limited = false) {
+  return page(
+    'PE login',
+    `<div class="gate">
+ <figure><div id="postcard"></div><!--portfolio-lake--><figcaption>Greetings from Portfolio Beach.</figcaption></figure>
+ <h1>Private equity</h1><p class="intro">Sign in with your individual team code or Lab owner code to open the saved portfolio.</p>
+ ${limited ? '<p role="alert">Short code login is paused. Use your full owner code or try later.</p>' : denied ? '<p role="alert">Check your code. It may be expired or revoked.</p>' : ''}
+ <form method="post" action="/secret/team/portal/unlock">
+ <label for="code">Access code</label><div class="actions"><input id="code" name="code" type="password" required maxlength="64" autocomplete="current-password">
+ <button>Login</button></div></form><p class="hint">Team trial · Use synthetic data only.</p></div>`,
+    false,
+  ).replace(
+    'Private Lab with mock roles and synthetic portfolio data.',
+    'Private equity · Team access',
+  );
+}
+export function portalPage() {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Portfolio | Portfolio Beach</title><link rel="stylesheet" href="/secret/team/portal.css"></head>
+ <body><div id="root"><p role="status">Opening the saved portfolio…</p></div><script type="module" src="/secret/team/portal.js"></script></body></html>`;
+}

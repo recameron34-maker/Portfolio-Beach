@@ -2,11 +2,25 @@
 
 Open [the Lab](https://cameroncastle.com/secret) with the owner code. The interactive CFO book starts with six synthetic holdings worth $37.0M across five teams as of Sep 30, 2026. It supports a rehearsal in a single browser tab. Switch between Team analyst, Operations analyst, Finance sponsor, Reporting and CFO to rehearse a handoff. They provide no separation of duties or access control between individuals. The source and fixtures in this repository are public.
 
+## Open a saved portfolio from Login
+
+[Login](https://cameroncastle.com/secret/team/portal) beside **Try the demo** opens the private PE portal when shared storage is enabled. Sign in with the owner code or your own team code. The separate demo keeps its own fixtures. Use synthetic trial records only. Temporary codes are unsuitable for sensitive information.
+
+1. An owner or editor chooses **Import Excel** and **Download Excel template**. Use the 14 Holdings columns and optional independent control totals. Follow **Field guide** for 54 additional sheets across nine areas. Fill only the ones you need. Keep investment IDs stable across dates. Use the exact sheet titles and supply linked records together.
+2. Choose a file and **Validate holdings**. Review control totals, mapping, date replacements and supporting record counts. A populated supporting sheet replaces that entire register. Blank and omitted registers keep the previous rows. A new holding schedule must preserve references in retained sheets.
+3. Choose **Save to portal** and **Confirm save**. After editing a position or note, use **Save draft** and **Confirm save**. Wait for **Verified on server**, check the version, counts and time, then choose **Open PE portal**. The page verifies the stored copy by reading it back. **Open portfolio** applies a local preview and **Save workbook** downloads an unencrypted backup. Neither action saves to the team server.
+4. Sign in again from any browser to see the working version for your role. Finance receives the last approved copy. The positions grid uses the main application's portfolio component. Open rows for exact amounts and history. IRR needs dated flows that reconcile to paid in and distributions in the selected currency. **Data** shows which registers have been supplied.
+5. The personal [PE portfolio](https://cameroncastle.com/secret/pe-portal/portfolio) stays separate. To transfer a synthetic schedule, open the original tab or encrypted device copy, save a workbook, then import that file through Login. An unsaved tab has no server backup.
+
+The shared request must fit 2 MB of JSON, 10,000 dated holdings and 20,000 supporting rows. Keep a backup before replacing a schedule. Supporting records are read-only in the portal. Document and wire registers exclude file bodies and bank details. Importing decision history cannot grant access, approve the team book or execute a payment. The workbook does not operate production workflows or connect directly to company systems.
+
+For a schema change, build the database workspace first and run `node ChatGPT/hosting/portal/catalog.mjs`. Review the contract for added fields, links and sensitive values. Regenerate the private clients with `node ChatGPT/hosting/portfolio/bundle.mjs` and `node ChatGPT/hosting/portal/bundle.mjs`. Check in the generated text assets with their source. Run `node --test ChatGPT/hosting/*.test.mjs` and the browser check below.
+
 ## Start a PE team trial
 
 [Owner sign-in](https://cameroncastle.com/secret/team/owner) · [Team sign-in](https://cameroncastle.com/secret/team)
 
-Choose **PE team book** under **Data**. Use synthetic positions and trial aliases only. The team route is separate from your personal portfolio, the Microsoft connection and the CFO rehearsal. The public pages do not link to it. Never send the owner access code to a participant.
+Choose **PE team book** under **Data**. Use synthetic positions and trial aliases only. The team route is separate from your personal portfolio, the Microsoft connection and the CFO rehearsal. The homepage links to its sign-in screen. Never send the owner access code to a participant.
 
 ### Workbook mode
 
