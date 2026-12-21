@@ -125,7 +125,7 @@ export async function serveTeam(
       await call('logout');
       return go('/portal');
     }
-    if (post && (route === '/unlock' || entering || route === '/verify')) {
+    if (post && (route === '/unlock' || entering || route === '/verify' || route === '/shortcut')) {
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded')
         return text('Form required.', 415);
       let values;
@@ -134,6 +134,16 @@ export async function serveTeam(
       } catch {
         return text('Invalid form.', 400);
       }
+      if (route === '/shortcut') {
+        const { status, result } = await call(
+          'shortcut',
+          {
+            shortcut: values.get('shortcut')?.trim(),
+          },
+          values.get('code')?.trim(),
+        );
+        return json(result, status);
+      }
       const verifying = route === '/verify';
       const { result, status } = verifying
         ? await call('verify', {
@@ -141,6 +151,11 @@ export async function serveTeam(
             organization: values.get('organization'),
           })
         : await call('login', { portal: entering }, values.get('code')?.trim());
+      if (result.enrollmentRequired) return reply(portalGate(false, false, entering, true));
+      if (result.retry)
+        return reply(portalGate(true, true, entering), 429, 'text/html; charset=utf-8', {
+          'Retry-After': String(result.retry),
+        });
       if (status === 422 && verifying) return reply(verifyGate(result), 422);
       if (status !== 200)
         return status === 401 || status === 429

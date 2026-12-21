@@ -413,6 +413,55 @@ function workflow() {
   if (!dirty) stage.append(hint(receipt));
   if (book.feedback) stage.append(hint('Reviewer feedback · ' + book.feedback));
 }
+function ownerShortcut() {
+  const key = tag('input', { type: 'password', autocomplete: 'off', maxlength: 64 });
+  const shortcut = tag('input', { type: 'password', autocomplete: 'off', maxlength: 16 });
+  const result = tag('p', { role: 'status' });
+  function update(remove) {
+    void task(async () => {
+      result.textContent = '';
+      if (!key.value.trim() || (!remove && !shortcut.value.trim())) {
+        result.textContent =
+          'Enter your full PE owner key and a new short code to enable it. Removal requires only the full key.';
+        return;
+      }
+      const fields = new URLSearchParams({
+        code: key.value.trim(),
+        shortcut: remove ? '' : shortcut.value.trim(),
+      });
+      key.value = shortcut.value = '';
+      const response = await fetch(base + '/shortcut', {
+        method: 'POST',
+        body: fields,
+        redirect: 'error',
+        cache: 'no-store',
+      });
+      const saved = await response.json();
+      if (locked) return;
+      result.textContent = response.ok
+        ? remove
+          ? 'Short code disabled.'
+          : 'Short code active until ' + stamp(saved.expires) + '.'
+        : saved.error || 'Unable to update the short code.';
+    });
+  }
+  return tag(
+    'details',
+    {},
+    tag('summary', {}, 'Owner short code'),
+    hint(
+      'Use 2 to 16 letters or numbers for seven days. Your authenticator is still required. Use the full PE owner key to renew or disable the code.',
+    ),
+    div(
+      'actions',
+      field('Full PE owner key', key),
+      field('New short code', shortcut),
+      btn('Set short code', () => update(false)),
+      btn('Disable short code', () => update(true)),
+    ),
+    result,
+  );
+}
 function members(rows) {
   const alias = tag('input', {
     type: 'text',
@@ -479,6 +528,7 @@ function members(rows) {
   );
   body.append(
     head('Team access'),
+    ownerShortcut(),
     hint(
       'Give each authorized PE member an individual code through a secure channel. Members pair an authenticator on first login. Codes expire in 30 days. A new login ends the previous session.',
     ),

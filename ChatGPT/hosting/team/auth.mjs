@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- Worker and Node share the authenticator implementation. */
+import { quickStore } from '../quick.mjs';
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const windowMs = 5 * 60000;
 export const sessionMs = 8 * 3600000;
@@ -49,8 +50,23 @@ export async function authenticate(db, command, digest, token, nextDigest) {
   const now = Date.now();
   sql.exec('DELETE FROM challenges WHERE expires<=?', now);
   if (operation === 'login') {
-    if (!digest) return expired;
-    if (digest === adminDigest) {
+    // Only a full PE key can provision a seat or expose a pairing secret.
+    // Never exchange a Lab session, code or challenge for a PE session.
+    let shortUntil = null;
+    if (!digest) {
+      const match = await quickStore(
+        db.storage.kv,
+        {
+          operation: 'match',
+          verifier: adminDigest,
+          code: command.code,
+        },
+        now,
+      );
+      if (match.retry) return { status: 429, retry: match.retry };
+      if (!match.expires) return expired;
+      shortUntil = match.expires;
+    } else if (digest === adminDigest) {
       const owner = db.one("SELECT digest FROM seats WHERE id='owner'");
       if (owner?.digest !== adminDigest) {
         db.storage.transactionSync(() => {
@@ -65,10 +81,18 @@ export async function authenticate(db, command, digest, token, nextDigest) {
     }
     const seat = db.one(
       "SELECT id FROM seats WHERE digest=? AND expires>? AND (role!='owner' OR digest=?)",
-      digest,
+      shortUntil ? adminDigest : digest,
       now,
       adminDigest,
     );
+    if (
+      shortUntil &&
+      (!seat ||
+        seat.id !== 'owner' ||
+        !db.one("SELECT 1 FROM factors WHERE seat='owner' AND seed IS NOT NULL"))
+    ) {
+      return { enrollmentRequired: true };
+    }
     if (!seat) return expired;
     sql.exec('INSERT OR IGNORE INTO factors VALUES(?,NULL,-1,0,0)', seat.id);
     const factor = db.one('SELECT * FROM factors WHERE seat=?', seat.id);
@@ -81,7 +105,7 @@ export async function authenticate(db, command, digest, token, nextDigest) {
       nextDigest,
       seat.id,
       candidate,
-      now + windowMs,
+      Math.min(now + windowMs, shortUntil ?? Infinity),
       input.portal ? 1 : 0,
     );
     return { session: token, remaining: windowMs };

@@ -108,13 +108,25 @@ export class TeamBook {
         );
       const { operation } = command;
       const login = operation === 'login';
-      const provided = login ? command.code : command.session;
+      const provided = login || operation === 'shortcut' ? command.code : command.session;
       const digest = valid(provided) ? await hash(provided) : null;
       ensure(
         /^[0-9a-f]{64}$/.test(command.adminDigest),
         503,
         'The PE access service is not configured.',
       );
+      if (operation === 'shortcut') {
+        ensure(digest && digest === command.adminDigest, 401, 'Use the full PE owner key.');
+        const result = await this.ctx.blockConcurrencyWhile(() =>
+          quickStore(this.storage.kv, {
+            operation: command.input.shortcut === '' ? 'forget' : 'prepare',
+            verifier: command.adminDigest,
+            code: command.input.shortcut,
+          }),
+        );
+        ensure(result.ok || result.expires, 422, 'Use 2 to 16 letters or numbers.');
+        return Response.json(result);
+      }
       const generated = login || operation === 'verify' || operation === 'invite' ? token() : null;
       const newDigest = generated ? await hash(generated) : null;
       if (['login', 'challenge', 'verify'].includes(operation)) {
