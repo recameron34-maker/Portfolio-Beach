@@ -51,13 +51,13 @@ ${signedIn ? shell.replaceAll(rule, notice) : `<header class="bar signin">${bran
 <main id="main" tabindex="-1">${body}</main>
 ${signedIn ? '</div><script type="module" src="/secret/workspace.js"></script>' : ''}</body></html>`;
 }
-export function gate(next, denied, nonce) {
+export function gate(next, denied, nonce, limited = false) {
   return page(
     'Sign in',
     `<div class="gate">
  <figure><div id="postcard"></div><!--portfolio-lake--><figcaption>Greetings from Portfolio Beach.</figcaption></figure>
  <h1>Sign in</h1><p class="intro">Enter your owner access code to open the private Lab.</p>
- ${denied ? '<p role="alert">The access code was not recognized.</p>' : ''}
+ ${limited ? '<p role="alert">Short code sign-in is paused after repeated attempts. Try later or use the full owner code.</p>' : denied ? '<p role="alert">The access code was not recognized.</p>' : ''}
  <form method="post" action="/secret/unlock"><input type="hidden" name="next" value="${next}">
  <label for="code">Access code</label><div class="actions"><input id="code" name="code" type="password" required maxlength="64" autocomplete="current-password">
  <button>Open Lab</button></div></form>

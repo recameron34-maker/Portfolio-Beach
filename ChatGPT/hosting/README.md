@@ -129,6 +129,12 @@ Open [PE data connection](https://cameroncastle.com/secret/pe-portal) with the o
 
 ## Owner access and checks
 
+For a temporary synthetic trial the owner can also enable a short code on the existing Lab and team owner sign-in pages. It works from any browser and gives owner access, including access to the team book. A short code is easy to guess. Keep it private, use separate role codes for participants and keep company data out of the trial. The route name and search indexing settings do not protect the data.
+
+Only a session authenticated with the full owner key can enable or replace the code using a same-origin form POST to `/secret/quick/setup` with field `code`, or remove it using POST `/secret/quick/forget`. Never put credentials in a URL, log, screenshot or repository. The server stores a salted verifier and session digests in a separate object. Replacing or removing the code invalidates all temporary sessions. Owner key rotation also invalidates them.
+
+The code expires seven days after creation. Each temporary session lasts at most eight hours, ending at the code deadline at the latest. Locking the Lab or signing out of the team book ends that session. Up to eight sessions can be active. Five failed attempts pause short-code login globally for 15 minutes. Further groups of five extend the pause to two hours, then a day. A successful short-code login clears the counter. The original owner code remains available throughout.
+
 The owner code is an Ed25519 signing seed. Only its public key is deployed in `owner.json`. Unlock issues a signed eight-hour Secure, HttpOnly cookie. The owner receives the code privately outside Git. To rotate, use the following in a private terminal outside the repository. Keep the newly created owner file private and set `PE_OWNER_PUBLIC_KEY` in the Worker environment to the printed public key. Existing cookies then fail verification.
 
 ```sh

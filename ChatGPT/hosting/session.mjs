@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- web standard JavaScript shared by the Worker and Node tests */
+import { quickSession } from './quick.mjs';
 const maxAgeSeconds = 8 * 60 * 60;
 const cookieName = '__Secure-pb_lab_owner';
 const attributes = '; Path=/secret; Secure; HttpOnly; SameSite=Lax';
@@ -43,10 +44,19 @@ function cookieSession(cookieHeader) {
     .find((item) => item.startsWith(cookieName + '='))
     ?.slice(cookieName.length + 1);
 }
-export function authorized(cookieHeader, publicKey) {
+export function signedOwner(cookieHeader, publicKey) {
   return verified(cookieSession(cookieHeader), publicKey);
 }
-// Only called after signature verification on this same request.
+export function authorized(cookieHeader, publicKey, env) {
+  const session = cookieSession(cookieHeader);
+  return session?.includes('.quick.')
+    ? quickSession(env, publicKey, session)
+    : signedOwner(cookieHeader, publicKey);
+}
+export function endQuickSession(cookieHeader, publicKey, env) {
+  return quickSession(env, publicKey, cookieSession(cookieHeader), true);
+}
+// Only called after authentication on this same request.
 export function sessionRemaining(cookieHeader) {
   const issued = Number(cookieSession(cookieHeader).split('.')[0]);
   return Math.max(0, issued + maxAgeSeconds * 1000 - Date.now());
@@ -75,6 +85,8 @@ export async function passRemaining(pass, publicKey) {
 export async function unlock(code, publicKey) {
   const session = await signed(code, publicKey, 'session');
   if (!session) return null;
-  return cookieName + '=' + session + attributes + '; Max-Age=' + maxAgeSeconds;
+  return sessionCookie(session, maxAgeSeconds);
 }
+export const sessionCookie = (session, seconds) =>
+  cookieName + '=' + session + attributes + '; Max-Age=' + seconds;
 export const clearCookie = cookieName + '=' + attributes + '; Max-Age=0';

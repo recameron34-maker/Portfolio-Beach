@@ -3,6 +3,7 @@ import {
   issuePass,
   passRemaining,
   authorized,
+  endQuickSession,
   clearCookie,
   sessionRemaining,
 } from '../session.mjs';
@@ -35,7 +36,7 @@ export async function serveTeam(
     route = path.slice(team.length),
     post = req.method === 'POST';
   const header = req.headers.get('cookie') || '';
-  const owner = await authorized(header, verifier);
+  const owner = await authorized(header, verifier, env);
   const session = header
     .split(';')
     .map((item) => item.trim())
@@ -100,6 +101,7 @@ export async function serveTeam(
   try {
     if (post && route === '/logout') {
       await call('logout');
+      if (owner) await endQuickSession(header, verifier, env);
       const response = redirect(cookie + '=' + attributes + '; Max-Age=0');
       if (owner) response.headers.append('Set-Cookie', clearCookie);
       return response;
