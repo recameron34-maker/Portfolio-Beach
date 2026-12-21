@@ -47,3 +47,12 @@ not_found_handling = "404-page"
 # generated in a development session ("pnpm --filter @pb/site build") and committed.
 [build]
 command = "pnpm --filter @pb/site build:site-only"
+
+# Private synthetic team trial at /secret/team only.
+[[durable_objects.bindings]]
+name = "PE_TEAM"
+class_name = "TeamBook"
+
+[[migrations]]
+tag = "pe-team-v1"
+new_sqlite_classes = ["TeamBook"]
