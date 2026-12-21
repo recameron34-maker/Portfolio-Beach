@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- shared browser and Worker contract */
 import catalog from './catalog.json' with { type: 'json' };
-import { dateOf } from '../portfolio/book.mjs';
+import { dateOf, keys, fields, required, totalsHeader } from '../portfolio/book.mjs';
 export { catalog };
 const entries = Object.entries(catalog);
 const fold = (value) => value.trim().toLowerCase();
@@ -24,7 +24,33 @@ export function guideSheet() {
     name: 'Field guide',
     rows: [
       ['Area', 'Sheet', 'Column', 'Type', 'Required on a row', 'Link or allowed values', 'Source'],
-      ...entries.flatMap(([, d]) =>
+      ...keys.map((k) => [
+        'Portfolio',
+        'Holdings',
+        fields[k][0],
+        ['cost', 'fairValue', 'paidIn', 'distributions', 'unfunded'].includes(k)
+          ? 'decimal'
+          : k === 'asOf'
+            ? 'date'
+            : k === 'currency'
+              ? 'currency'
+              : 'text',
+        required.includes(k) ? 'Yes' : 'No',
+        k === 'id' ? 'Unique per reporting date' : k === 'asOf' ? 'YYYY-MM-DD' : '',
+        'Position schedule',
+      ]),
+      ...totalsHeader
+        .slice(0, 5)
+        .map((h, i) => [
+          'Data',
+          'Control totals',
+          h,
+          ['date', 'currency', 'integer', 'decimal', 'decimal'][i],
+          'If used',
+          'One row per date and currency',
+          'Independent totals',
+        ]),
+      ...entries.flatMap(([key, d]) =>
         d.fields.map((f) => [
           d.area,
           d.title,
@@ -35,7 +61,19 @@ export function guideSheet() {
             ? 'Holdings · Investment ID'
             : f[3]
               ? catalog[f[3]].title + ' · ' + (f[3] === 'taxonomyTerm' ? 'Code' : 'ID')
-              : f[4]?.join(', ') || '',
+              : f[4]?.join(', ') ||
+                {
+                  'cashFlow.status': 'record_status.approved for return calculations',
+                  'cashFlow.flow_type':
+                    'contribution, distribution, interest, principal, recallable, fee, expense',
+                  'investment.deal_type':
+                    'co_invest_equity, cv_single_asset, cv_multi_asset, primary_fund, private_credit',
+                  'exposure.domain': 'sector, geography',
+                  'liquidity.rate_of_contribution':
+                    'A number or one number per year, e.g. [0.3,0.2]',
+                  'distributionPart.character': 'income, return_of_capital, realized_gain, other',
+                }[key + '.' + f[0]] ||
+                '',
           d.source,
         ]),
       ),
@@ -69,6 +107,7 @@ function cell(input, field, excel) {
       !Number.isFinite(Date.parse(v)))
   )
     throw Error('Use an ISO time including the time zone.');
+  if (type === 'timestamp') dateOf(v.slice(0, 10), false);
   if (type === 'decimal' && !/^-?\d{1,20}(\.\d{1,12})?$/.test(v))
     throw Error('Expected a decimal number.');
   if (type === 'integer' && !/^-?\d{1,12}$/.test(v)) throw Error('Expected a whole number.');
@@ -220,4 +259,153 @@ export function checkTables(tables, positions) {
           (ref === 'holdings' ? 'Holdings' : catalog[ref].title) +
           '.',
       );
+  checkOwnership(tables, currencies);
+}
+
+// An existing ID alone is insufficient when it points to a different position.
+function checkOwnership(tables, currencies) {
+  const rows = (k) => objects(k, tables[k]);
+  const byId = (k) => new Map(rows(k).map((r) => [fold(r.id), r]));
+  const commitments = byId('commitment');
+  const investments = new Map(rows('investment').map((r) => [fold(r.investment_number), r]));
+  const classes = byId('securityClass'),
+    terms = byId('securityClassVersion'),
+    caps = byId('capitalTable');
+  const facts = byId('capitalNotice'),
+    lines = byId('sublineFacility');
+  const same = (a, b) => fold(a) === fold(b);
+  const unique = new Set();
+  for (const key of [
+    'cashFlow',
+    'distributionPart',
+    'sublineActivity',
+    'fundTerms',
+    'fundReport',
+    'vehicleInterest',
+    'securityClass',
+    'securityClassVersion',
+    'capitalTable',
+    'capitalTableLine',
+    'securityRight',
+    'capitalEvent',
+    'holdingMovement',
+    'marketIndex',
+    'coverage',
+    'construction',
+  ]) {
+    const list = rows(key);
+    for (const [i, r] of list.entries()) {
+      const check = (ok, label) => {
+        if (!ok) throw Error(catalog[key].title + ' · Row ' + (i + 2) + ' · ' + label);
+      };
+      const subject = r.investment_id;
+      if (r.portfolio_company_id && subject) {
+        const t = investments.get(fold(subject));
+        check(
+          t && same(t.portfolio_company_id, r.portfolio_company_id),
+          'Match the company and investment in Investment details.',
+        );
+        for (const [field, index] of [
+          ['security_class_id', classes],
+          ['class_id', classes],
+          ['underlying_class_id', classes],
+          ['counter_class_id', classes],
+          ['class_version_id', terms],
+          ['capital_table_id', caps],
+        ]) {
+          if (r[field])
+            check(
+              same(index.get(fold(r[field])).investment_id, subject),
+              'A class or capital table belongs to a different investment.',
+            );
+        }
+        if (r.version) {
+          check(
+            Number(r.version) >= 1 && ['Current', 'Superseded', 'Withdrawn'].includes(r.state),
+            'Use a positive version and Current, Superseded or Withdrawn.',
+          );
+          check(r.source_document_id || r.source_note, 'Provide a source document or source note.');
+        }
+      }
+      if (key === 'cashFlow') {
+        const commitment = r.commitment_id ? commitments.get(fold(r.commitment_id)) : null;
+        const id = subject || commitment?.position_id;
+        if (subject && commitment?.position_id)
+          check(
+            same(subject, commitment.position_id),
+            'The commitment belongs to a different investment.',
+          );
+        if (commitment)
+          check(commitment.currency === r.currency, 'Currency differs from Commitments.');
+        if (id)
+          check(currencies.has(fold(id) + '|' + r.currency), 'Currency differs from Holdings.');
+      }
+      if (key === 'distributionPart') {
+        check(
+          facts.get(fold(r.capital_notice_id)).currency === r.currency,
+          'Currency differs from Capital notices.',
+        );
+        check(
+          ['income', 'return_of_capital', 'realized_gain', 'other'].includes(r.character),
+          'Unknown distribution character.',
+        );
+        check(
+          Number(r.recallable_amount) >= 0 && Number(r.recallable_amount) <= Number(r.amount),
+          'Recallable amount must be between zero and the distribution amount.',
+        );
+      }
+      if (key === 'sublineActivity')
+        check(
+          lines.get(fold(r.facility_id)).currency === r.currency,
+          'Currency differs from Subscription lines.',
+        );
+      if (key === 'fundTerms') {
+        check(
+          !r.term_end || !r.investment_period_end || r.term_end >= r.investment_period_end,
+          'Term ends before the investment period.',
+        );
+        check(
+          !!r.borrowing_limit === !!r.borrowing_limit_basis,
+          'Include both borrowing limit and basis.',
+        );
+      }
+      if (key === 'fundReport')
+        check(
+          !!r.restates_id === !!r.restatement_reason && !same(r.id, r.restates_id),
+          'A restatement needs a previous report and a reason.',
+        );
+      if (key === 'vehicleInterest')
+        check(
+          Number(r.share_of_vehicle) > 0 && Number(r.share_of_vehicle) <= 1,
+          'Share must be above zero and no more than one.',
+        );
+      if (key === 'marketIndex') check(Number(r.level) > 0, 'Index levels must be positive.');
+      if (key === 'coverage')
+        check(
+          !r.effective_to || r.effective_to >= r.effective_from,
+          'Coverage ends before it starts.',
+        );
+      if (key === 'construction' && r.gp_count_min && r.gp_count_max)
+        check(
+          Number(r.gp_count_min) <= Number(r.gp_count_max),
+          'Minimum GP count exceeds the maximum.',
+        );
+      if (key === 'capitalTableLine') {
+        const signature = JSON.stringify([fold(r.capital_table_id), fold(r.security_class_id)]);
+        check(!unique.has(signature), 'Class repeated for this capitalization table.');
+        unique.add(signature);
+        check(Number(r.outstanding) >= 0, 'Negative outstanding shares.');
+      }
+      if (key === 'securityClassVersion') {
+        check(
+          !r.underlying_class_id || !same(r.class_id, r.underlying_class_id),
+          'A class cannot convert into itself.',
+        );
+        check(
+          !r.conversion_price || !r.conversion_ratio_stated,
+          'Supply conversion price or stated ratio, never both.',
+        );
+      }
+    }
+  }
 }
