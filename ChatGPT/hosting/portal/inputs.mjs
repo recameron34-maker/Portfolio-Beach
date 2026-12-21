@@ -29,7 +29,7 @@ export const inputs = [
     'M4',
     'Extraction history',
     'extractionRun extractedValue',
-    'Use synthetic evidence. The portal does not run extraction on import.',
+    'Reference approved evidence by ID. The portal does not run extraction on import.',
   ],
   [
     'M5',
@@ -41,7 +41,7 @@ export const inputs = [
     'M6',
     'Relationships',
     'contact interaction interactionAttendee',
-    'Use fictitious names. Never include email addresses or message text.',
+    'Use approved contact IDs. Never include email addresses or message text.',
   ],
   [
     'M7',
@@ -71,7 +71,7 @@ export const inputs = [
     'M9',
     'Class economics',
     'securityClass securityClassVersion securityRight',
-    'Use the same company and investment throughout. Synthetic evidence only.',
+    'Use the same company and investment throughout. Use authorized evidence references.',
   ],
   [
     'M9',
@@ -156,7 +156,7 @@ export const inputs = [
     'M20',
     'Market inputs',
     'benchmark marketIndex liquidity',
-    'Use synthetic series and assumptions. These registers do not run forecasts.',
+    'Use approved series and dated assumptions. These registers do not run forecasts.',
   ],
   [
     'M21',

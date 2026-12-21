@@ -31,8 +31,10 @@ const shell = `<aside class="rail" id="rail">${brand}
 ${nav('home', 'CFO book')}${nav('positions', 'Positions')}${nav('teams', 'Team portals')}${nav('findings', 'Review queue')}
 <div id="portal-navigation"></div><div class="navgroup">Quarter end</div>
 ${nav('reviews', 'Submissions')}${nav('checks', 'Surveillance')}${nav('reporting', 'Reporting')}${nav('history', 'Activity')}
-<div class="navgroup">Data</div>
+<div class="navgroup">Private equity</div>
+<a href="/secret/team/portal">${icon('pe')}PE team login</a>
 <a href="/secret/team">${icon('teams')}PE team book</a>
+<div class="navgroup">Demo data</div>
 <a href="${pe}/portfolio">${icon('positions')}PE portfolio</a>
 ${nav('pe', 'PE data connection', pe)}
 <div class="navgroup">Walkthroughs</div>
@@ -187,20 +189,43 @@ export function teamWorkbook(owner) {
     );
 }
 
-export function portalGate(denied, limited = false) {
+function peSignIn(title, form) {
   return page(
-    'PE login',
+    title,
     `<div class="gate">
  <figure><div id="postcard"></div><!--portfolio-lake--><figcaption>Greetings from Portfolio Beach.</figcaption></figure>
- <h1>Private equity</h1><p class="intro">Sign in with your individual team code or Lab owner code to open the saved portfolio.</p>
- ${limited ? '<p role="alert">Short code login is paused. Use your full owner code or try later.</p>' : denied ? '<p role="alert">Check your code. It may be expired or revoked.</p>' : ''}
- <form method="post" action="/secret/team/portal/unlock">
- <label for="code">Access code</label><div class="actions"><input id="code" name="code" type="password" required maxlength="64" autocomplete="current-password">
- <button>Login</button></div></form><p class="hint">Team trial · Use synthetic data only.</p></div>`,
+ <h1>${title}</h1>${form}</div>`,
     false,
   ).replace(
     'Private Lab with mock roles and synthetic portfolio data.',
     'Private equity · Team access',
+  );
+}
+export function portalGate(denied, limited = false, portal = true) {
+  return peSignIn(
+    'Private equity',
+    `<p class="intro">Use your individual PE access code and authenticator app to open the team portfolio.</p>
+ ${limited ? '<p role="alert">Too many attempts. Wait five minutes before signing in again.</p>' : denied ? '<p role="alert">Check your PE code. It may be expired or revoked.</p>' : ''}
+ <form method="post" action="/secret/team${portal ? '/portal' : ''}/unlock">
+ <label for="code">PE access code</label><div class="actions"><input id="code" name="code" type="password" required maxlength="64" autocomplete="current-password">
+ <button>Login</button></div></form><p class="hint">First visit? Ask your PE administrator for your own code.</p>`,
+  );
+}
+export function verifyGate({ setupKey, organization, error }) {
+  return peSignIn(
+    setupKey ? 'Set up your authenticator' : 'Verify your sign-in',
+    `
+  ${
+    setupKey
+      ? `<p>In Microsoft Authenticator, add an Other account and choose manual entry. Use Portfolio Beach PE as the account name. Choose a time-based key and enter this setup key once.</p>
+  <code id="setup-key" style="overflow-wrap:anywhere">${setupKey}</code><p class="hint">Keep this key private. It will disappear after verification.</p>`
+      : '<p>Open the Portfolio Beach PE entry in your authenticator app.</p>'
+  }
+  ${error ? '<p role="alert">' + error + '</p>' : ''}
+  <form method="post" action="/secret/team/verify">
+  ${organization ? '<label for="organization">Organization name for your private team</label><input id="organization" name="organization" maxlength="48" required autocomplete="organization">' : ''}
+  <label for="otp">Six-digit code</label><div class="actions"><input id="otp" name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"><button>Verify</button></div>
+  </form><p class="hint">You have five minutes to verify. <a href="/secret/team/portal">Start again</a></p>`,
   );
 }
 export function portalPage() {

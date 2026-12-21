@@ -162,3 +162,27 @@
     height: 360px;
   }
 }
+
+.pe-steps {
+  padding-left: 1.4em;
+  max-width: 78ch;
+  line-height: 1.55;
+}
+.pe-steps li {
+  padding: 14px 0 14px 8px;
+  border-top: 1px solid var(--pb-border);
+}
+.pe-steps p {
+  margin: 4px 0;
+  color: var(--pb-muted-strong);
+}
+.pe-message summary {
+  cursor: pointer;
+}
+.pe-app #register {
+  margin-top: 18px;
+}
+.pe-top span,
+.pe-app .pb-nav-group-label {
+  overflow-wrap: anywhere;
+}

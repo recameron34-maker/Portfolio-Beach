@@ -1,32 +1,28 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- private Worker routes */
 import {
   issuePass,
-  unlock,
-  sessionCookie,
   passRemaining,
   authorized,
-  endQuickSession,
   clearCookie,
   sessionRemaining,
 } from '../session.mjs';
-import { quickLogin } from '../quick.mjs';
-import { portalPage, portalGate, teamWorkbook, gate, teamPage, teamGate } from '../pages.mjs';
+
+import {
+  portalPage,
+  verifyGate,
+  portalGate,
+  teamWorkbook,
+  gate,
+  teamPage,
+  teamGate,
+} from '../pages.mjs';
 
 export const team = '/secret/team';
 const cookie = '__Secure-pb_pe_team';
 const attributes = '; Path=/secret/team; Secure; HttpOnly; SameSite=Strict';
-const actions = new Set([
-  'invite',
-  'revoke',
-  'save',
-  'submit',
-  'return',
-  'approve',
-  'restart',
-  'reset',
-]);
+const actions = new Set(['invite', 'revoke', 'save', 'submit', 'return', 'approve', 'restart']);
 const reads = new Set(['state', 'published', 'members', 'pulse', 'activity']);
-const limit = 2 * 1024 * 1024;
+const limit = 8 * 1024 * 1024;
 
 export async function serveTeam(
   req,
@@ -39,12 +35,15 @@ export async function serveTeam(
     route = path.slice(team.length),
     post = req.method === 'POST';
   const header = req.headers.get('cookie') || '';
-  const owner = await authorized(header, verifier, env);
+  if (!env.PE_TEAM && files.adminDigest && env.PE_FILE_SANDBOX !== 'enabled')
+    return text('PE team storage is unavailable. No records have been saved.', 503);
+  const owner = !env.PE_TEAM && (await authorized(header, verifier, env));
+  const name = env.PE_TEAM ? '__Secure-pb_pe_office' : cookie;
   const session = header
     .split(';')
     .map((item) => item.trim())
-    .find((item) => item.startsWith(cookie + '='))
-    ?.slice(cookie.length + 1);
+    .find((item) => item.startsWith(name + '='))
+    ?.slice(name.length + 1);
   const portal = route === '/portal' || route === '/portal/';
   const entering = route === '/portal/unlock';
   const redirect = (setting) =>
@@ -52,7 +51,7 @@ export async function serveTeam(
       location: entering ? team + '/portal' : team,
       'set-cookie': setting,
     });
-  if (route === '/owner' && !post)
+  if (!env.PE_TEAM && route === '/owner' && !post)
     return owner
       ? redirect(cookie + '=' + attributes + '; Max-Age=0')
       : reply(gate(team, false, nonce), 401);
@@ -95,65 +94,69 @@ export async function serveTeam(
       );
     return text('Workbook mode has no shared records.', 404);
   }
-  const stub = env.PE_TEAM.getByName('pe-team-v1');
+  // Production has its own database and authentication. Lab and retired trial cookies carry no authority.
+  const stub = env.PE_TEAM.getByName('pe-office-v1');
   async function call(operation, input = {}, code) {
     const response = await stub.fetch('https://team.internal/', {
       method: 'POST',
-      body: JSON.stringify({ operation, owner, session, input, code }),
+      body: JSON.stringify({
+        operation,
+        adminDigest: env.PE_ADMIN_DIGEST ?? files.adminDigest,
+        session,
+        input,
+        code,
+      }),
     });
-    const result = await response.json();
-    if (owner && result.remaining)
-      result.remaining = Math.min(result.remaining, sessionRemaining(header));
-    return { result, status: response.status };
+    return { result: await response.json(), status: response.status };
   }
+  const go = (path, result = {}) =>
+    reply(null, 303, 'text/plain', {
+      location: team + path,
+      'set-cookie':
+        name +
+        '=' +
+        (result.session || '') +
+        attributes +
+        '; Max-Age=' +
+        Math.floor((result.remaining || 0) / 1000),
+    });
   try {
     if (post && route === '/logout') {
       await call('logout');
-      if (owner) await endQuickSession(header, verifier, env);
-      const response = redirect(cookie + '=' + attributes + '; Max-Age=0');
-      if (owner) response.headers.append('Set-Cookie', clearCookie);
-      return response;
+      return go('/portal');
     }
-    if (post && (route === '/unlock' || entering)) {
+    if (post && (route === '/unlock' || entering || route === '/verify')) {
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded')
         return text('Form required.', 415);
-      if (owner) return redirect(cookie + '=' + attributes + '; Max-Age=0');
-      let code;
+      let values;
       try {
-        code = new URLSearchParams(await smallBody(req, 512)).get('code')?.trim();
+        values = new URLSearchParams(await smallBody(req, 1024));
       } catch {
         return text('Invalid form.', 400);
       }
-      if (entering) {
-        const direct = await unlock(code, verifier);
-        const quick = !direct && (await quickLogin(env, verifier, code));
-        if (quick?.retry)
-          return reply(portalGate(true, true), 429, 'text/html; charset=utf-8', {
-            'Retry-After': String(quick.retry),
-          });
-        if (direct || quick) {
-          const response = redirect(direct || sessionCookie(quick.session, quick.remaining));
-          response.headers.append('Set-Cookie', cookie + '=' + attributes + '; Max-Age=0');
-          return response;
-        }
-      }
-      const { result, status } = await call('login', {}, code);
+      const verifying = route === '/verify';
+      const { result, status } = verifying
+        ? await call('verify', {
+            otp: values.get('otp')?.trim(),
+            organization: values.get('organization'),
+          })
+        : await call('login', { portal: entering }, values.get('code')?.trim());
+      if (status === 422 && verifying) return reply(verifyGate(result), 422);
       if (status !== 200)
-        return status === 401
-          ? reply(entering ? portalGate(true) : teamGate(true), 401)
+        return status === 401 || status === 429
+          ? reply(portalGate(true, status === 429, entering || verifying), status)
           : json(result, status);
-      return redirect(
-        cookie +
-          '=' +
-          result.session +
-          attributes +
-          '; Max-Age=' +
-          Math.floor(result.remaining / 1000),
-      );
+      return go(verifying ? (result.portal ? '/portal' : '') : '/verify', result);
+    }
+    if (!post && route === '/verify') {
+      const { status, result } = await call('challenge');
+      return status === 200
+        ? reply(verifyGate(result))
+        : reply(portalGate(true, status === 429), status);
     }
     const page = portal || route === '' || route === '/';
-    const lockedPage = () => reply(portal ? portalGate(false) : teamGate(false), 401);
-    if (!owner && !session)
+    const lockedPage = () => reply(portalGate(false, false, portal), 401);
+    if (!session)
       return page && !post ? lockedPage() : json({ error: 'Sign in to the team book.' }, 401);
     if (
       !post &&
@@ -168,7 +171,7 @@ export async function serveTeam(
       if (portal) return reply(portalPage());
       if (route === '/portal.js') return reply(files.peApp, 200, 'text/javascript; charset=utf-8');
       if (route === '/portal.css') return reply(files.peStyles, 200, 'text/css; charset=utf-8');
-      if (page) return reply(teamPage(owner));
+      if (page) return reply(teamPage(false));
       return reply(
         route === '/app.js' ? files.teamScript : files.portfolio,
         200,
@@ -186,7 +189,7 @@ export async function serveTeam(
       } catch {
         return json(
           {
-            error: action === 'save' ? 'Use a valid schedule under 2 MB.' : 'Invalid team request.',
+            error: action === 'save' ? 'Use a valid schedule under 8 MB.' : 'Invalid team request.',
           },
           400,
         );

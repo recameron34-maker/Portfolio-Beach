@@ -1,0 +1,155 @@
+/* eslint-disable @typescript-eslint/explicit-module-boundary-types -- Worker and Node share the authenticator implementation. */
+const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const windowMs = 5 * 60000;
+export const sessionMs = 8 * 3600000;
+export function encodeSeed(bytes) {
+  let buffer = 0,
+    bits = 0,
+    result = '';
+  for (const byte of bytes) {
+    buffer = (buffer << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      result += alphabet[(buffer >>> bits) & 31];
+    }
+  }
+  return result;
+}
+export async function timeCode(seed, step) {
+  // RFC 6238, compatible with the "Other account" option in authenticator apps.
+  const bytes = [];
+  let bits = 0,
+    buffer = 0;
+  for (const char of seed) {
+    buffer = (buffer << 5) | alphabet.indexOf(char);
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >>> bits) & 255);
+    }
+  }
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new Uint8Array(bytes),
+    { name: 'HMAC', hash: 'SHA-1' },
+    false,
+    ['sign'],
+  );
+  const counter = new DataView(new ArrayBuffer(8));
+  counter.setBigUint64(0, BigInt(step));
+  const mac = new DataView(await crypto.subtle.sign('HMAC', key, counter.buffer));
+  return String((mac.getUint32(mac.getUint8(19) & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+const expired = { status: 401, error: 'Sign in again with your individual PE code.' };
+const limited = { status: 429, error: 'Too many attempts. Wait five minutes and sign in again.' };
+export async function authenticate(db, command, digest, token, nextDigest) {
+  const { sql } = db;
+  const { operation, adminDigest, input } = command;
+  const now = Date.now();
+  sql.exec('DELETE FROM challenges WHERE expires<=?', now);
+  if (operation === 'login') {
+    if (!digest) return expired;
+    if (digest === adminDigest) {
+      const owner = db.one("SELECT digest FROM seats WHERE id='owner'");
+      if (owner?.digest !== adminDigest) {
+        db.storage.transactionSync(() => {
+          db.removeSeat('owner');
+          sql.exec(
+            "INSERT INTO seats VALUES('owner','Owner','owner',?,?)",
+            digest,
+            Number.MAX_SAFE_INTEGER,
+          );
+        });
+      }
+    }
+    const seat = db.one(
+      "SELECT id FROM seats WHERE digest=? AND expires>? AND (role!='owner' OR digest=?)",
+      digest,
+      now,
+      adminDigest,
+    );
+    if (!seat) return expired;
+    sql.exec('INSERT OR IGNORE INTO factors VALUES(?,NULL,-1,0,0)', seat.id);
+    const factor = db.one('SELECT * FROM factors WHERE seat=?', seat.id);
+    if (factor.blocked > now) return limited;
+    // A candidate seed belongs to just one challenge. Never display the enrolled secret.
+    const candidate = factor.seed ? null : encodeSeed(crypto.getRandomValues(new Uint8Array(20)));
+    sql.exec('DELETE FROM challenges WHERE seat=?', seat.id);
+    sql.exec(
+      'INSERT INTO challenges VALUES(?,?,?,?,?)',
+      nextDigest,
+      seat.id,
+      candidate,
+      now + windowMs,
+      input.portal ? 1 : 0,
+    );
+    return { session: token, remaining: windowMs };
+  }
+  if (!digest) return expired;
+  const step = db.one(
+    `SELECT s.id,s.expires,s.role,c.candidate,c.portal,f.seed,f.lastStep,f.attempts,f.blocked
+    FROM challenges c JOIN seats s ON s.id=c.seat JOIN factors f ON f.seat=s.id
+    WHERE c.digest=? AND s.expires>? AND (s.role!='owner' OR s.digest=?)`,
+    digest,
+    now,
+    adminDigest,
+  );
+  if (!step) return expired;
+  if (step.blocked > now) return limited;
+  const setup = {
+    setupKey: step.seed ? null : step.candidate,
+    organization: step.role === 'owner' && !db.organization(),
+  };
+  if (operation === 'challenge') return setup;
+  const name = input.organization?.trim();
+  if (setup.organization && !/^[\p{L}\p{N} .&'-]{1,48}$/u.test(name || ''))
+    return {
+      ...setup,
+      status: 422,
+      error: 'Enter your organization name using up to 48 characters.',
+    };
+  const tick = Math.floor(now / 30000);
+  const match = (
+    await Promise.all(
+      [tick, tick - 1, tick + 1].map(async (n) => [
+        n,
+        await timeCode(step.seed || step.candidate, n),
+      ]),
+    )
+  ).find(([n, code]) => n > step.lastStep && code === input.otp);
+  if (!match) {
+    const attempts = step.attempts + 1;
+    const block = attempts >= 5;
+    sql.exec(
+      'UPDATE factors SET attempts=?,blocked=? WHERE seat=?',
+      block ? 0 : attempts,
+      block ? now + windowMs : 0,
+      step.id,
+    );
+    if (block) sql.exec('DELETE FROM challenges WHERE seat=?', step.id);
+    return block
+      ? limited
+      : { ...setup, status: 422, error: 'Check your authenticator. Enter a fresh six-digit code.' };
+  }
+  const expires = Math.min(step.expires, now + sessionMs);
+  db.storage.transactionSync(() => {
+    if (setup.organization) sql.exec('INSERT INTO organization VALUES(1,?)', name);
+    sql.exec(
+      'UPDATE factors SET seed=?,lastStep=?,attempts=0,blocked=0 WHERE seat=?',
+      step.seed || step.candidate,
+      match[0],
+      step.id,
+    );
+    sql.exec('DELETE FROM challenges WHERE seat=?', step.id);
+    sql.exec('DELETE FROM sessions WHERE seat=? OR expires<=?', step.id, now);
+    sql.exec('INSERT INTO sessions VALUES(?,?,?)', nextDigest, step.id, expires);
+    sql.exec(
+      "INSERT INTO history(at,actor,action,version,detail) SELECT ?,alias,'Signed in',version,role FROM seats,meta WHERE seats.id=? AND meta.id=1",
+      now,
+      step.id,
+    );
+    sql.exec('DELETE FROM history WHERE id <= (SELECT max(id) FROM history)-500');
+  });
+  return { session: token, remaining: expires - now, portal: !!step.portal };
+}
