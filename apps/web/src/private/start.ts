@@ -60,6 +60,16 @@ export class PortalStart {
     const { makeEngine, queryClient, history } = this.parts;
     // The page is one step below the private area: /secret/team/app/.
     const area = new URL('../', window.location.href).pathname;
+    // The API is in this tab: without a connection it answers all the same, and a change that
+    // waited for one would be lost with the tab, uncounted.
+    const { queries, mutations } = queryClient.getDefaultOptions();
+    queryClient.setDefaultOptions({
+      queries: { ...queries, networkMode: 'always' },
+      mutations: { ...mutations, networkMode: 'always' },
+    });
+    // Used later, loaded now: by then the sign-in may have ended, and the private area gives its
+    // files to nobody else. One that does not come is asked for again when it is used.
+    void Promise.all([import('./leave.js'), import('./TeamPage.js')]).catch(() => undefined);
     try {
       const desk = await BookDesk.open(
         {
@@ -69,7 +79,9 @@ export class PortalStart {
             const { href } = history.location;
             const now = withNewIds(href, ids);
             if (now !== href) history.replace(now);
-            void queryClient.invalidateQueries();
+            // What an earlier page read is of the version before, and would show there first.
+            queryClient.removeQueries({ type: 'inactive' });
+            return queryClient.invalidateQueries();
           },
         },
         (step) => {
