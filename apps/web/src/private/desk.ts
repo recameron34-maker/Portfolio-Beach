@@ -1,8 +1,9 @@
+import { STALE_ROW_VERSION_CODE } from '@pb/contracts';
 import type { Engine, EngineRequest, EngineResponse, Seat } from './engine.js';
-import { jsonOf, noteIds, withNewIds } from './replay.js';
-import type { Ids } from './replay.js';
+import { decidesOn, jsonOf, putOnTop, requestNow, withNewIds, worked } from './replay.js';
+import type { Change, Ids, LostChange, Records } from './replay.js';
 import { RefusedError, SignedOutError, UnreachableError } from './server.js';
-import type { PrivateServer, SavedBook } from './server.js';
+import type { PortalState, PrivateServer, SavedBook } from './server.js';
 import { noteOf, subjectOf } from './what.js';
 
 /**
@@ -14,13 +15,6 @@ import { noteOf, subjectOf } from './what.js';
  * were made, and says which of them no longer apply. Nothing of the book is kept on the computer:
  * while the store cannot be reached, changes wait in this tab.
  */
-
-/** A change waiting to be saved: the request, and what the engine answered. */
-interface Change {
-  request: EngineRequest;
-  answer: unknown;
-  subject: string;
-}
 
 export type Trouble =
   /** The sign-in ended: the page is covered until the person signs in again. */
@@ -34,10 +28,9 @@ export type Trouble =
   /** The engine stopped and could not be started again. */
   | { kind: 'stopped'; message: string };
 
-export interface LostChange {
-  what: string;
-  why: string;
-}
+/** Whether nothing of the book may stay readable: nobody is signed in, or somebody else is. */
+export const isLocked = (trouble: Trouble | null): boolean =>
+  trouble?.kind === 'signed-out' || trouble?.kind === 'someone-else';
 
 /** Another version was opened under the page. */
 export interface News {
@@ -77,41 +70,64 @@ export const CHECK_MS = 45_000;
 const TRIES_MS = [5_000, 10_000, 20_000, 40_000, 60_000] as const;
 
 const STOPPED = 'The portal stopped working in this tab.';
-const FOLLOWED = 'It followed a change that no longer applies.';
+const NOT_SAVED_YET = 'Your last changes are not saved yet. Try again when they are.';
 
 const isWrite = (request: EngineRequest): boolean =>
   request.method !== 'GET' && request.method !== 'HEAD';
-const worked = (answer: EngineResponse): boolean => answer.status >= 200 && answer.status < 300;
 
 function sameBytes(a: Uint8Array | null, b: Uint8Array): boolean {
   return a !== null && a.length === b.length && a.every((byte, index) => byte === b[index]);
 }
-/** The API's own sentence for a refusal. */
-function whyOf(answer: EngineResponse): string {
-  const said = jsonOf(answer.body);
-  if (typeof said === 'object' && said !== null) {
-    const { detail, title } = said as { detail?: unknown; title?: unknown };
-    if (typeof detail === 'string' && detail !== '') return detail;
-    if (typeof title === 'string' && title !== '') return title;
+
+/** The API's refusal of a record that changed since it was read, from the desk itself. */
+const outOfDate = (): EngineResponse => ({
+  status: 412,
+  headers: { 'content-type': 'application/problem+json' },
+  body: new TextEncoder().encode(
+    JSON.stringify({
+      type: `https://portfolio-beach.example/problems/${STALE_ROW_VERSION_CODE}`,
+      title: 'Precondition failed',
+      status: 412,
+      detail: 'A newer version was opened while you did this. Look at it and do it again.',
+      request_id: 'desk',
+    }),
+  ),
+});
+
+/** Somebody else is signed in from this browser: nothing is read or saved under their name. */
+class OtherSeatError extends Error {
+  constructor(readonly seatName: string) {
+    super(`This browser is signed in as ${seatName} now.`);
+    this.name = 'OtherSeatError';
   }
-  return 'The portal refused it.';
 }
-const IDS = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-const idsIn = (text: string): string[] => (text.match(IDS) ?? []).map((id) => id.toLowerCase());
+
+interface Save {
+  base: number;
+  count: number;
+  bytes: Uint8Array;
+  note: string;
+}
 
 export class BookDesk {
   private state: DeskView;
   private readonly listeners = new Set<() => void>();
   private engine: Engine;
+  /** The engine stopped, and no other one took its place yet. */
+  private broken = false;
   private changes: Change[] = [];
+  /** Changes on their way: waiting for their turn, or for the engine's answer. */
+  private writing = 0;
   /** The save under way, or one whose answer never came: sent again as it was. */
-  private sent: { base: number; count: number; bytes: Uint8Array; note: string } | null = null;
+  private sent: Save | null = null;
   /** The bytes of the version this page stands on, to see that a request changed nothing. */
   private standing: Uint8Array | null;
   private readonly ids: Ids = new Map();
+  /** How often another version was opened under the page. */
+  private turns = 0;
   /** Changes and copies of the book, one after another. */
   private line: Promise<unknown> = Promise.resolve();
-  /** Another version is being opened: reads wait for it. */
+  /** The book is not whole: resolves when it is. */
   private opening: Promise<void> | null = null;
   private running: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -139,33 +155,44 @@ export class BookDesk {
     const making = options.makeEngine();
     // Its failure is awaited below, after the store's answer: until then it is not "unhandled".
     making.catch(() => undefined);
-    const state = await options.server.state();
-    onStep({ step: 'reading', state });
-    const opened = await options.server.open();
-    onStep({ step: 'starting', state });
-    const engine = await making;
-    const organization = state.organization ?? '';
-    await engine.start({
-      seat: state.seat,
-      organization,
-      book: opened?.bytes ?? null,
-      filesUrl: options.server.filesUrl,
-    });
-    return new BookDesk(
-      options,
-      engine,
-      {
+    try {
+      const state = await options.server.state();
+      onStep({ step: 'reading', state });
+      const opened = await options.server.open();
+      onStep({ step: 'starting', state });
+      const engine = await making;
+      const organization = state.organization ?? '';
+      await engine.start({
         seat: state.seat,
         organization,
-        book: opened?.book ?? null,
-        unsaved: 0,
-        saving: false,
-        trouble: null,
-        news: null,
-        until: Date.now() + state.remaining,
-      },
-      opened?.bytes ?? null,
-    );
+        book: opened?.bytes ?? null,
+        filesUrl: options.server.filesUrl,
+      });
+      return new BookDesk(
+        options,
+        engine,
+        {
+          seat: state.seat,
+          organization,
+          book: opened?.book ?? null,
+          unsaved: 0,
+          saving: false,
+          trouble: null,
+          news: null,
+          until: Date.now() + state.remaining,
+        },
+        opened?.bytes ?? null,
+      );
+    } catch (error) {
+      // Nobody uses this engine: left alone it would keep its memory for as long as the tab is open.
+      void making.then(
+        (engine) => {
+          engine.stop();
+        },
+        () => undefined,
+      );
+      throw error;
+    }
   }
 
   get view(): DeskView {
@@ -176,7 +203,7 @@ export class BookDesk {
   }
   /** Changes that would be lost if this page closed now. */
   get waiting(): number {
-    return this.closed || !this.maySave ? 0 : this.changes.length;
+    return this.closed || !this.maySave ? 0 : this.changes.length + this.writing;
   }
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -192,6 +219,21 @@ export class BookDesk {
     this.line = run.catch(() => undefined);
     return run;
   }
+  /** The same for work that leaves the book half-way for a moment: the page's reads wait for it. */
+  private unseen<T>(work: () => Promise<T>): Promise<T> {
+    return this.alone(async () => {
+      let whole = (): void => undefined;
+      this.opening = new Promise((resolve) => {
+        whole = resolve;
+      });
+      try {
+        return await work();
+      } finally {
+        this.opening = null;
+        whole();
+      }
+    });
+  }
   private get version(): number {
     return this.state.book?.version ?? 0;
   }
@@ -201,48 +243,58 @@ export class BookDesk {
 
   /** A request of the page, answered by the engine. */
   async request(input: EngineRequest): Promise<EngineResponse> {
-    const request = (): EngineRequest => ({
-      ...input,
-      path: withNewIds(input.path, this.ids),
-      body: input.body === null ? null : withNewIds(input.body, this.ids),
-    });
     if (this.state.trouble?.kind === 'stopped') throw new Error(STOPPED);
     if (!isWrite(input)) {
-      while (this.opening !== null) await this.opening.catch(() => undefined);
-      return this.asked(request());
+      while (this.opening !== null) await this.opening;
+      return this.asked((engine) => engine.request(requestNow(input, this.ids)));
     }
+    const { turns } = this;
+    this.writing += 1;
     return this.alone(async () => {
-      const made = request();
-      const answer = await this.asked(made);
-      if (worked(answer)) {
+      // Another version was opened since: the person decided about figures that may be other ones.
+      if (turns !== this.turns && decidesOn(input).length > 0) return outOfDate();
+      const request = requestNow(input, this.ids);
+      const answer = await this.asked((engine) => engine.request(request));
+      if (worked(answer) && this.maySave) {
         this.changes.push({
-          request: made,
+          request,
           answer: jsonOf(answer.body),
-          subject: subjectOf(made.path),
+          subject: subjectOf(request.path),
         });
         this.waitingSince ??= Date.now();
         this.patch({});
         this.saveSoon();
       }
       return answer;
+    }).finally(() => {
+      this.writing -= 1;
     });
   }
-  private async asked(request: EngineRequest): Promise<EngineResponse> {
+  /**
+   * The engine answers everything it can, refusals included. No answer means that it stopped (the
+   * tab ran out of memory).
+   */
+  private async ask<T>(question: (engine: Engine) => Promise<T>): Promise<T> {
     const { engine } = this;
     try {
-      return await engine.request(request);
+      return await question(engine);
     } catch (error) {
-      // The engine answers every request it can, refusals included. No answer means that it
-      // stopped (the tab ran out of memory): it is started again on what is saved.
-      void this.run(() =>
-        this.engine === engine ? Promise.reject(new EngineStoppedError(error)) : Promise.resolve(),
-      );
+      if (engine === this.engine) this.broken = true;
+      throw new EngineStoppedError(error);
+    }
+  }
+  /** The same for the page: an engine that stopped is started again on what is saved. */
+  private async asked<T>(question: (engine: Engine) => Promise<T>): Promise<T> {
+    try {
+      return await this.ask(question);
+    } catch (error) {
+      void this.run(() => this.mend());
       throw error;
     }
   }
 
   private saveSoon(): void {
-    if (!this.maySave || this.closed) return;
+    if (this.closed) return;
     const waited = this.waitingSince === null ? 0 : Date.now() - this.waitingSince;
     this.wake(Math.min(PAUSE_MS, Math.max(0, LONGEST_WAIT_MS - waited)));
   }
@@ -260,11 +312,9 @@ export class BookDesk {
       while (this.running !== null) await this.running;
       if (this.closed) return;
       const mine = work()
-        .catch(async (error: unknown) => {
-          if (!(error instanceof EngineStoppedError)) throw error;
-          // Once more, on a new engine: the changes are still here to be put on the saved book.
-          await this.bringIn(true);
-          await this.saveAll();
+        .catch((error: unknown) => {
+          if (error instanceof EngineStoppedError) return this.mend();
+          throw error;
         })
         .catch((error: unknown) => {
           this.failed(error);
@@ -275,13 +325,39 @@ export class BookDesk {
     })();
     return run;
   }
+  /** Starts the engine again where it stopped: on what is saved, with the unsaved changes on top. */
+  private async mend(): Promise<void> {
+    if (!this.broken || this.closed) return;
+    await this.signedIn();
+    // A save without an answer may have arrived. It is asked about first: its changes would be put
+    // on top of themselves.
+    if (this.sent !== null) await this.send(this.sent);
+    if (this.broken) await this.bringIn();
+    await this.saveAll();
+  }
+  /** Asks who is signed in. The page is uncovered for its own person alone. */
+  private async signedIn(): Promise<PortalState> {
+    const state = await this.server.state();
+    if (state.seat.id !== this.state.seat.id) throw new OtherSeatError(state.seat.name);
+    const { trouble } = this.state;
+    const stays = trouble?.kind === 'refused' || trouble?.kind === 'stopped';
+    this.patch({ until: Date.now() + state.remaining, trouble: stays ? trouble : null });
+    return state;
+  }
 
   /** Saves what is not saved yet. Resolves when it is, or when the view says why it is not. */
   saveNow(): Promise<void> {
-    return this.run(() => this.saveAll());
+    return this.run(async () => {
+      // What the engine still works on is saved with the rest.
+      await this.line;
+      if (this.changes.length === 0) return;
+      if (this.broken) return this.mend();
+      await this.signedIn();
+      await this.saveAll();
+    });
   }
   private async saveAll(): Promise<void> {
-    if (!this.maySave) return;
+    if (this.changes.length === 0) return;
     try {
       while (this.changes.length > 0) {
         this.patch({ saving: true });
@@ -289,153 +365,153 @@ export class BookDesk {
           base: this.version,
           count: this.changes.length,
           note: noteOf(this.changes.map((change) => change.subject)),
-          bytes: await this.copied(),
+          bytes: await this.ask((engine) => engine.book()),
         }));
-        const { base, count, bytes, note } = this.sent;
-        // A request can end well and change nothing (a trial reading of a file).
-        const answer = sameBytes(this.standing, bytes)
-          ? { saved: this.state.book, newest: this.state.book }
-          : await this.server.save(base, bytes, note);
-        this.sent = null;
-        if (answer.saved !== null) {
-          this.changes.splice(0, count);
-          this.standing = bytes;
-          this.waitingSince = this.changes.length === 0 ? null : Date.now();
-          this.patch({ book: answer.saved });
-        }
-        if ((answer.newest?.version ?? 0) !== this.version) await this.bringIn();
+        await this.send(this.sent);
       }
       this.tries = 0;
-      this.patch({ trouble: this.withoutPassing() });
+      this.patch({ trouble: null });
     } finally {
       this.patch({ saving: false });
     }
   }
-  private async copied(): Promise<Uint8Array> {
+  /** Sends one save, and opens the newer version when someone saved in between. */
+  private async send({ base, count, bytes, note }: Save): Promise<void> {
+    let answer: { saved: SavedBook | null; newest: SavedBook | null };
     try {
-      return await this.engine.book();
+      // A request can end well and change nothing (a trial reading of a file).
+      answer = sameBytes(this.standing, bytes)
+        ? { saved: this.state.book, newest: this.state.book }
+        : await this.server.save(base, bytes, note);
     } catch (error) {
-      throw new EngineStoppedError(error);
+      // A save that was refused did not arrive: the next one takes the book as it is by then.
+      if (!(error instanceof UnreachableError)) this.sent = null;
+      throw error;
     }
-  }
-  /** The trouble that an answer from the store does not clear. */
-  private withoutPassing(): Trouble | null {
-    return this.state.trouble?.kind === 'stopped' ? this.state.trouble : null;
+    this.sent = null;
+    if (answer.saved !== null) {
+      this.changes.splice(0, count);
+      this.standing = bytes;
+      this.waitingSince = this.changes.length === 0 ? null : Date.now();
+      this.patch({ book: answer.saved });
+    }
+    if ((answer.newest?.version ?? 0) !== this.version) await this.bringIn();
   }
 
   private failed(error: unknown): void {
-    if (error instanceof SignedOutError) {
-      this.patch({ trouble: { kind: 'signed-out' } });
-      return;
-    }
-    if (error instanceof RefusedError) {
+    if (this.closed) return;
+    if (error instanceof SignedOutError) this.patch({ trouble: { kind: 'signed-out' } });
+    else if (error instanceof OtherSeatError)
+      this.patch({ trouble: { kind: 'someone-else', name: error.seatName } });
+    else if (error instanceof RefusedError)
       this.patch({ trouble: { kind: 'refused', message: error.message } });
-      return;
-    }
-    if (error instanceof UnreachableError) {
-      this.patch({ trouble: { kind: 'unreachable' } });
+    else if (error instanceof UnreachableError) {
+      const { trouble } = this.state;
+      // No answer says nothing about the sign-in: a covered page stays covered.
+      if (!isLocked(trouble) && trouble?.kind !== 'stopped')
+        this.patch({ trouble: { kind: 'unreachable' } });
       if (this.changes.length > 0) {
         this.wake(TRIES_MS[Math.min(this.tries, TRIES_MS.length - 1)] ?? 60_000);
         this.tries += 1;
       }
-      return;
+    } else {
+      const message =
+        error instanceof EngineStoppedError ? error.message : 'Something went wrong while saving.';
+      this.patch({ trouble: { kind: 'stopped', message } });
     }
-    const message =
-      error instanceof EngineStoppedError ? error.message : 'Something went wrong while saving.';
-    this.patch({ trouble: { kind: 'stopped', message } });
   }
 
   /** Asks whether the sign-in still holds and whether someone saved; brings in what they saved. */
   check(): Promise<void> {
+    // The sign-in has run out by this computer's clock: the page is covered before the store is
+    // asked, because a computer that slept may have no connection yet.
+    if (Date.now() >= this.state.until && !isLocked(this.state.trouble))
+      this.patch({ trouble: { kind: 'signed-out' } });
     return this.run(async () => {
-      if (this.state.trouble?.kind === 'stopped') return;
-      const state = await this.server.state();
-      if (state.seat.id !== this.state.seat.id) {
-        this.patch({ trouble: { kind: 'someone-else', name: state.seat.name } });
-        return;
-      }
-      const refused = this.state.trouble?.kind === 'refused' ? this.state.trouble : null;
-      this.patch({ until: Date.now() + state.remaining, trouble: refused });
+      if (this.broken && this.state.trouble?.kind !== 'stopped') return this.mend();
+      const { book } = await this.signedIn();
+      const { trouble } = this.state;
+      if (trouble?.kind === 'stopped') return;
       if (this.changes.length > 0) {
-        if (refused === null) await this.saveAll();
-      } else if ((state.book?.version ?? 0) !== this.version) await this.bringIn();
+        if (trouble === null) await this.saveAll();
+      } else if ((book?.version ?? 0) !== this.version) await this.bringIn();
     });
   }
 
   /**
-   * Opens the newest version and puts the unsaved changes on top. `fresh` starts another engine
-   * for it, when the one that ran stopped.
+   * Opens the newest version and puts the unsaved changes on top. `own` is the version this
+   * person made just now, which is no news to them.
    */
-  private async bringIn(fresh = false): Promise<void> {
+  private async bringIn(own?: number): Promise<void> {
     const opened = await this.server.open();
+    const version = opened?.book.version ?? 0;
+    // The same version again: only the engine is another one.
+    const same = version === this.version;
     const ids: Ids = new Map();
-    const news = await this.alone(async () => {
-      const waiting = this.changes;
-      const opening = this.openInEngine(opened?.bytes ?? null, fresh);
-      this.opening = opening;
-      try {
-        await opening;
-      } catch (error) {
-        throw new EngineStoppedError(error);
-      } finally {
-        this.opening = null;
-      }
-      const kept: Change[] = [];
-      const lost: LostChange[] = [];
-      const gone = new Set<string>();
-      for (const change of waiting) {
-        const request: EngineRequest = {
-          ...change.request,
-          path: withNewIds(change.request.path, ids),
-          body: change.request.body === null ? null : withNewIds(change.request.body, ids),
-        };
-        const named = idsIn(change.request.path);
-        // A later change to a record whose earlier change is gone was made on top of that one:
-        // it is not put on someone else's version of the record.
-        const follows = [...named, ...idsIn(change.request.body ?? '')].some((id) => gone.has(id));
-        const answer = follows
-          ? null
-          : await this.engine.request(request).catch((error: unknown) => {
-              throw new EngineStoppedError(error);
-            });
-        if (answer !== null && worked(answer)) {
-          const now = jsonOf(answer.body);
-          noteIds(change.answer, now, ids);
-          kept.push({ ...change, request, answer: now });
-          continue;
-        }
-        lost.push({ what: change.subject, why: answer === null ? FOLLOWED : whyOf(answer) });
-        for (const id of named) gone.add(id);
-        const made = (change.answer as { id?: unknown } | null | undefined)?.id;
-        if (typeof made === 'string') gone.add(made.toLowerCase());
-      }
+    const { kept, lost } = await this.unseen(async () => {
+      const decided = new Map(
+        this.changes.flatMap(({ request }) =>
+          decidesOn(request).map((address) => [address, request.headers] as const),
+        ),
+      );
+      const then: Records =
+        same || decided.size === 0 ? new Map() : await this.openWith(this.standing, decided);
+      const now = await this.openWith(opened?.bytes ?? null, decided);
+      const result = await putOnTop(this.changes, { then, now }, ids, (request) =>
+        this.ask((engine) => engine.request(request)),
+      );
       // Only now: had the engine stopped on the way, every change would still be waiting.
       this.sent = null;
       this.standing = opened?.bytes ?? null;
-      this.changes = kept;
-      return { kept: kept.length, lost };
+      this.changes = result.kept;
+      for (const [old, id] of this.ids) this.ids.set(old, withNewIds(id, ids));
+      for (const [old, id] of ids) this.ids.set(old, id);
+      if (!same) this.turns += 1;
+      return result;
     });
-    for (const [old, now] of ids) this.ids.set(old, now);
-    const before = this.state.news;
+    const { news, trouble } = this.state;
     this.patch({
       book: opened?.book ?? null,
+      trouble: trouble?.kind === 'stopped' ? null : trouble,
       news:
-        opened === null || (fresh && news.lost.length === 0)
-          ? before
-          : { book: opened.book, kept: news.kept, lost: [...(before?.lost ?? []), ...news.lost] },
+        opened === null || (lost.length === 0 && (same || version === own))
+          ? news
+          : { book: opened.book, kept: kept.length, lost: [...(news?.lost ?? []), ...lost] },
     });
     this.options.onNewBook(ids);
   }
-  private async openInEngine(bytes: Uint8Array | null, fresh: boolean): Promise<void> {
-    if (!fresh) return this.engine.reopen(bytes);
-    this.engine.stop();
-    this.engine = await this.options.makeEngine();
-    await this.engine.start({
-      seat: this.state.seat,
-      organization: this.state.organization,
-      book: bytes,
-      filesUrl: this.server.filesUrl,
-    });
+  /** Opens a version, and reads the records at these addresses in it: those that are there. */
+  private async openWith(
+    book: Uint8Array | null,
+    addresses: ReadonlyMap<string, EngineRequest['headers']>,
+  ): Promise<Records> {
+    await this.openInEngine(book);
+    const records = new Map<string, unknown>();
+    for (const [path, headers] of addresses) {
+      const answer = await this.ask((engine) =>
+        engine.request({ method: 'GET', path, headers, body: null }),
+      );
+      if (worked(answer)) records.set(path, jsonOf(answer.body));
+    }
+    return records;
+  }
+  /** Opens a version in the engine, or in a new engine when the last one stopped. */
+  private async openInEngine(book: Uint8Array | null): Promise<void> {
+    try {
+      if (!this.broken) return await this.engine.reopen(book);
+      this.engine.stop();
+      this.engine = await this.options.makeEngine();
+      await this.engine.start({
+        seat: this.state.seat,
+        organization: this.state.organization,
+        book,
+        filesUrl: this.server.filesUrl,
+      });
+      this.broken = false;
+    } catch (error) {
+      this.broken = true;
+      throw new EngineStoppedError(error);
+    }
   }
   dismissNews(): void {
     this.patch({ news: null });
@@ -443,44 +519,62 @@ export class BookDesk {
 
   /** The book as it stands in this tab, saved or not. */
   copy(): Promise<Uint8Array> {
-    return this.alone(() => this.copied());
+    return this.alone(() => this.asked((engine) => engine.book()));
   }
 
   /** Makes an earlier version the newest again (the owner). What is not saved yet is saved first. */
-  async goBack(version: number): Promise<void> {
-    await this.settled();
-    const answer = await this.server.restore(version, this.version);
-    if (answer.saved === null)
-      throw new RefusedError(
-        'Someone saved a moment ago. Look at the list again, then choose the version.',
-      );
-    await this.run(() => this.bringIn());
-    this.dismissNews();
+  goBack(version: number): Promise<void> {
+    return this.onceSaved(async () => {
+      const { saved } = await this.server.restore(version, this.version);
+      await this.bringIn(saved?.version);
+      if (saved === null)
+        throw new RefusedError(
+          'Someone saved a moment ago. Look at the list again, then choose the version.',
+        );
+    });
   }
 
   /** Opens a downloaded copy and makes it the newest version (the owner). */
-  async bringCopy(bytes: Uint8Array, fileName: string): Promise<void> {
-    await this.settled();
-    await this.alone(async () => {
-      try {
-        await this.engine.reopen(bytes);
-      } catch (error) {
-        await this.engine.reopen(this.standing);
+  bringCopy(bytes: Uint8Array, fileName: string): Promise<void> {
+    return this.onceSaved(async () => {
+      await this.tryCopy(bytes);
+      const { saved } = await this.server.save(this.version, bytes, `Opened the copy ${fileName}`);
+      await this.bringIn(saved?.version);
+      if (saved === null)
         throw new RefusedError(
-          error instanceof Error ? error.message : 'This file is not a copy of a book.',
+          'Someone saved a moment ago, so the copy was not opened. Try again.',
         );
+    });
+  }
+  /** Sees whether a file is a copy of a book. The page stays on its own book until the store has it. */
+  private tryCopy(bytes: Uint8Array): Promise<void> {
+    return this.unseen(async () => {
+      if (this.changes.length > 0) throw new RefusedError(NOT_SAVED_YET);
+      const refusal = await this.engine.reopen(bytes).then(
+        () => null,
+        (error: unknown) =>
+          error instanceof Error ? error.message : 'This file is not a copy of a book.',
+      );
+      await this.openInEngine(this.standing);
+      if (refusal !== null) throw new RefusedError(refusal);
+    });
+  }
+  /** Work with the versions, once everything is saved. What stops it is said where it was asked. */
+  private async onceSaved(work: () => Promise<void>): Promise<void> {
+    await this.saveNow();
+    let stopped: { by: unknown } | null = null;
+    await this.run(async () => {
+      try {
+        if (this.changes.length > 0) throw new RefusedError(NOT_SAVED_YET);
+        await this.signedIn();
+        await work();
+      } catch (error) {
+        stopped = { by: error };
+        // A refusal is about what was asked for; anything else is about the whole page.
+        if (!(error instanceof RefusedError)) throw error;
       }
     });
-    const answer = await this.server.save(this.version, bytes, `Opened the copy ${fileName}`);
-    await this.run(() => this.bringIn());
-    this.dismissNews();
-    if (answer.saved === null)
-      throw new RefusedError('Someone saved a moment ago, so the copy was not opened. Try again.');
-  }
-  private async settled(): Promise<void> {
-    await this.saveNow();
-    if (this.changes.length > 0)
-      throw new RefusedError('Your last changes are not saved yet. Try again when they are.');
+    if (stopped !== null) throw (stopped as { by: unknown }).by;
   }
 
   /** The page is leaving: nothing is saved or asked from here on. */

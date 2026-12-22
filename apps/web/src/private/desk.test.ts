@@ -1,9 +1,9 @@
-import { ROUTES } from '@pb/contracts';
+import { problemDetails, ROUTES } from '@pb/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookDesk, CHECK_MS, LONGEST_WAIT_MS, PAUSE_MS } from './desk.js';
 import type { Engine, EngineRequest, EngineResponse } from './engine.js';
 import { jsonOf, withNewIds } from './replay.js';
-import { RefusedError } from './server.js';
+import { RefusedError, UnreachableError } from './server.js';
 import type { PrivateServer } from './server.js';
 import { API, names, SmallEngine, SmallStore } from './test-portal.js';
 import { noteOf, OTHER_SUBJECT, subjectOf } from './what.js';
@@ -112,6 +112,47 @@ describe('saving', () => {
     expect(desk.view.unsaved).toBe(0);
   });
 
+  it('counts a change the engine still works on, and waits for it when asked to save', async () => {
+    const { desk, store, engines } = await opened();
+    let carryOn = (): void => undefined;
+    engines[0]!.slow = new Promise((resolve) => {
+      carryOn = resolve;
+    });
+    const adding = add(desk, 'one');
+    expect(desk.waiting).toBe(1);
+    const saving = desk.saveNow();
+    carryOn();
+    await Promise.all([adding, saving]);
+    expect(saved(store)).toEqual(['one']);
+    expect(desk.waiting).toBe(0);
+  });
+
+  it('ends the engine it made when the book does not open', async () => {
+    const store = new SmallStore();
+    store.reachable = false;
+    const engine = new SmallEngine();
+    const opening = BookDesk.open({
+      server: store as unknown as PrivateServer,
+      makeEngine: () => Promise.resolve(engine),
+      onNewBook: () => undefined,
+    });
+    await expect(opening).rejects.toThrow('does not answer');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engine.dead).toBe(true);
+  });
+
+  it('keeps a person who may only read on the newest version, whatever they tried', async () => {
+    const { desk, store, engines } = await opened((kept) => {
+      kept.seat = { ...kept.seat, role: 'reader' };
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'one' }]);
+    });
+    await add(desk, 'not mine to add');
+    store.saveAs('Robin Sample', [{ id: ID(1), name: 'one, corrected' }]);
+    await desk.check();
+    expect(names(engines[0]!)).toEqual(['one, corrected']);
+    expect(store.saves).toBe(0);
+  });
+
   it('never saves for a person who may only read', async () => {
     const { desk, store, engines } = await opened((kept) => {
       kept.seat = { ...kept.seat, role: 'reader' };
@@ -169,11 +210,132 @@ describe('two people at once', () => {
     expect(desk.view.news).toMatchObject({
       kept: 1,
       lost: [
-        { what: 'Valuations', why: 'Someone changed this valuation after you opened it.' },
+        { what: 'Valuations', why: 'Someone changed the record first.' },
         { what: 'Valuations', why: 'It followed a change that no longer applies.' },
       ],
     });
     expect(saved(store)).toEqual(['their word', 'my other']);
+  });
+
+  it('puts an addition that only names the record of a lost change on top all the same', async () => {
+    const { desk, store } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'shared' }]);
+    });
+    await desk.request(ask('PATCH', `${API}/${ID(1)}`, { name: 'mine' }, { 'if-match': '1' }));
+    await add(desk, 'beside it', ID(1));
+    store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs', version: 2 }]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(saved(store)).toEqual(['theirs', 'beside it']);
+    expect(desk.view.news).toMatchObject({ kept: 1, lost: [{ what: 'Valuations' }] });
+  });
+
+  it('puts no decision on a record that someone else changed meanwhile, and says so', async () => {
+    const { desk, store } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [
+        { id: ID(1), name: 'worth 100' },
+        { id: ID(2), name: 'worth 50' },
+      ]);
+    });
+    await desk.request(ask('POST', `${API}/${ID(1)}/commands`, { name: 'approved' }));
+    await desk.request(ask('POST', `${API}/${ID(2)}/commands`, { name: 'approved' }));
+    await add(desk, 'a note on it', ID(1));
+    store.saveAs('Robin Sample', [
+      { id: ID(1), name: 'worth 120', version: 2 },
+      { id: ID(2), name: 'worth 50' },
+    ]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(saved(store)).toEqual(['worth 120', 'approved', 'a note on it']);
+    expect(desk.view.news).toMatchObject({
+      kept: 2,
+      lost: [{ what: 'Valuations', why: expect.stringContaining('changed') as string }],
+    });
+  });
+
+  it('sees that a record is another one although its row version is the same', async () => {
+    const { desk, store } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'worth 110', version: 2 }]);
+    });
+    await desk.request(ask('PATCH', `${API}/${ID(1)}`, { name: 'worth 115' }, { 'if-match': '2' }));
+    // Someone went back to version 1 of it and corrected that one: version 2 again.
+    store.saveAs('Robin Sample', [{ id: ID(1), name: 'worth 105', version: 2 }]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(saved(store)).toEqual(['worth 105']);
+    expect(desk.view.news).toMatchObject({ kept: 0, lost: [{ what: 'Valuations' }] });
+  });
+
+  it('takes a decision about several records as one: none of them, when one was changed', async () => {
+    const { desk, store } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [
+        { id: ID(1), name: 'worth 100' },
+        { id: ID(2), name: 'worth 50' },
+      ]);
+    });
+    const ids = [ID(1), ID(2)];
+    await desk.request(ask('POST', `${API}/batch-commands`, { ids, name: 'approved' }));
+    store.saveAs('Robin Sample', [
+      { id: ID(1), name: 'worth 120', version: 2 },
+      { id: ID(2), name: 'worth 50' },
+    ]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(saved(store)).toEqual(['worth 120', 'worth 50']);
+    expect(store.saves).toBe(1);
+    expect(desk.view).toMatchObject({ unsaved: 0, news: { kept: 0, lost: [{}] } });
+  });
+
+  it('takes no decision for a person who had not seen the version it would fall on', async () => {
+    const { desk, store, engines } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'worth 100' }]);
+    });
+    store.saveAs('Robin Sample', [{ id: ID(1), name: 'worth 120', version: 2 }]);
+    const [engine] = engines;
+    const reopen = engine!.reopen.bind(engine);
+    const clicked: Promise<EngineResponse>[] = [];
+    engine!.reopen = async (book) => {
+      // Pressed while the newer version is on its way: the page still shows the old figure.
+      clicked.push(desk.request(ask('POST', `${API}/${ID(1)}/commands`, { name: 'approved' })));
+      clicked.push(desk.request(ask('POST', API, { name: 'a note', of: ID(1) })));
+      await reopen(book);
+    };
+    await desk.check();
+    const [decided, noted] = await Promise.all(clicked);
+    // Read by the pages as "Someone changed this record first".
+    expect(decided!.status).toBe(412);
+    expect(problemDetails.parse(jsonOf(decided!.body)).detail).toContain('newer version');
+    expect(noted!.status).toBe(201);
+    expect(names(engine!)).toEqual(['worth 120', 'a note']);
+  });
+
+  it('shows a page no half-opened book: a read waits until the changes are on top', async () => {
+    const { desk, store, engines } = await opened();
+    const mine = await add(desk, 'mine');
+    store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs' }]);
+    const [engine] = engines;
+    const reopen = engine!.reopen.bind(engine);
+    const reads: Promise<EngineResponse>[] = [];
+    engine!.reopen = async (book) => {
+      reads.push(desk.request(ask('GET', API)), desk.request(ask('GET', `${API}/${mine}`)));
+      await reopen(book);
+    };
+    await desk.saveNow();
+    const [list, one] = await Promise.all(reads);
+    expect(jsonOf(list!.body)).toMatchObject({ items: [{ name: 'theirs' }, { name: 'mine' }] });
+    expect(jsonOf(one!.body)).toMatchObject({ name: 'mine' });
+  });
+
+  it('still finds a record whose id changed twice', async () => {
+    const { desk, store, engines } = await opened();
+    const mine = await add(desk, 'mine');
+    store.meanwhile = () => {
+      store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs' }]);
+      store.meanwhile = () => {
+        store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs again' }]);
+      };
+    };
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(saved(store)).toEqual(['theirs again', 'mine']);
+    const answer = await desk.request(ask('PATCH', `${API}/${mine}`, { name: 'mine, corrected' }));
+    expect(answer.status).toBe(200);
+    expect(names(engines[0]!)).toEqual(['theirs again', 'mine, corrected']);
   });
 
   it('opens a newer version by itself when nothing is unsaved', async () => {
@@ -239,6 +401,68 @@ describe('when the store does not answer', () => {
     expect(saved(store)).toEqual(['one']);
   });
 
+  it('stays covered while the store does not answer, until the sign-in is seen again', async () => {
+    const { desk, store } = await opened();
+    store.signedIn = false;
+    await desk.check();
+    expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
+    store.reachable = false;
+    await desk.check();
+    expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
+    store.reachable = true;
+    store.signedIn = true;
+    await desk.check();
+    expect(desk.view.trouble).toBeNull();
+  });
+
+  it('stays covered when there is nothing to save', async () => {
+    const { desk, store } = await opened();
+    store.signedIn = false;
+    await desk.check();
+    // The tab is hidden while the person signs in again in another one.
+    await desk.saveNow();
+    expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
+  });
+
+  it('covers the page once the sign-in has run out, answer or not', async () => {
+    const { desk, store } = await opened();
+    store.reachable = false;
+    await desk.check();
+    expect(desk.view.trouble).toEqual({ kind: 'unreachable' });
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    await desk.check();
+    expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
+  });
+
+  it('never saves the changes of one person under the sign-in of another', async () => {
+    const { desk, store } = await opened();
+    await add(desk, 'one');
+    store.seat = { ...store.seat, id: 'seat-2', name: 'Kim Reader' };
+    await desk.saveNow();
+    expect(store.kept).toEqual([]);
+    expect(desk.view).toMatchObject({
+      unsaved: 1,
+      trouble: { kind: 'someone-else', name: 'Kim Reader' },
+    });
+    await vi.advanceTimersByTimeAsync(LONGEST_WAIT_MS);
+    expect(store.kept).toEqual([]);
+    store.seat = { ...store.seat, id: 'seat-1', name: 'Alex Example' };
+    await desk.check();
+    expect(store.newest).toMatchObject({ version: 1, by: 'Alex Example' });
+  });
+
+  it('puts later changes in the next try after the store refused a save', async () => {
+    const { desk, store } = await opened();
+    store.refusal = new RefusedError('The book is larger than the private store takes.');
+    await add(desk, 'one');
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    await add(desk, 'two');
+    store.refusal = null;
+    await desk.saveNow();
+    expect(store.saves).toBe(1);
+    expect(saved(store)).toEqual(['one', 'two']);
+  });
+
   it('shows what the store refuses, and tries again only when asked', async () => {
     const { desk, store } = await opened();
     store.refusal = new RefusedError('The book is larger than the private store takes.');
@@ -273,6 +497,73 @@ describe('when the engine stops', () => {
     expect(statusOf(await desk.request(ask('GET', API)))).toBe(200);
   });
 
+  it('does not double a change whose save arrived while its answer was lost', async () => {
+    const { desk, store, engines } = await opened();
+    store.loseNextAnswer = true;
+    await add(desk, 'one');
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(saved(store)).toEqual(['one']);
+    engines[0]!.dead = true;
+    await expect(desk.request(ask('GET', API))).rejects.toThrow('The worker stopped.');
+    await vi.advanceTimersByTimeAsync(CHECK_MS);
+    expect(names(engines[1]!)).toEqual(['one']);
+    expect(saved(store)).toEqual(['one']);
+    expect(desk.view).toMatchObject({ unsaved: 0, trouble: null });
+  });
+
+  it('is started again when the store answers again, with nothing waiting to be saved', async () => {
+    const { desk, store, engines } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'saved' }]);
+    });
+    store.reachable = false;
+    engines[0]!.dead = true;
+    await expect(desk.request(ask('GET', API))).rejects.toThrow('The worker stopped.');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(desk.view.trouble).toEqual({ kind: 'unreachable' });
+    store.reachable = true;
+    await desk.check();
+    expect(desk.view.trouble).toBeNull();
+    expect(statusOf(await desk.request(ask('GET', API)))).toBe(200);
+  });
+
+  it('is started again under the same person only', async () => {
+    const { desk, store, engines } = await opened();
+    await add(desk, 'mine');
+    engines[0]!.dead = true;
+    store.seat = { ...store.seat, id: 'seat-2', name: 'Kim Reader' };
+    await expect(desk.request(ask('GET', API))).rejects.toThrow('The worker stopped.');
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(store.kept).toEqual([]);
+    expect(desk.view.trouble).toEqual({ kind: 'someone-else', name: 'Kim Reader' });
+    store.seat = { ...store.seat, id: 'seat-1', name: 'Alex Example' };
+    await desk.check();
+    expect(saved(store)).toEqual(['mine']);
+    expect(store.newest).toMatchObject({ by: 'Alex Example' });
+  });
+
+  it('is started again by the page that asked for a copy of the book', async () => {
+    const { desk, engines } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'saved' }]);
+    });
+    engines[0]!.dead = true;
+    await expect(desk.copy()).rejects.toThrow('The worker stopped.');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engines).toHaveLength(2);
+    expect(JSON.parse(new TextDecoder().decode(await desk.copy()))).toMatchObject([
+      { name: 'saved' },
+    ]);
+  });
+
+  it('is not started again once the page has left', async () => {
+    const { desk, engines } = await opened();
+    await add(desk, 'one');
+    const saving = desk.saveNow();
+    desk.close();
+    await saving;
+    expect(engines).toHaveLength(1);
+    expect(desk.view.trouble).toBeNull();
+  });
+
   it('says so, keeping the changes, when the saved book cannot be opened by this version', async () => {
     const { desk, store, engines } = await opened();
     await add(desk, 'mine');
@@ -284,6 +575,14 @@ describe('when the engine stops', () => {
     make.mockRestore();
     expect(desk.view).toMatchObject({ unsaved: 1, trouble: { kind: 'stopped', message: newer } });
     await expect(desk.request(ask('GET', API))).rejects.toThrow('stopped working in this tab');
+    // A page that stopped is covered like any other when the sign-in ends.
+    store.signedIn = false;
+    await desk.check();
+    expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
+    store.signedIn = true;
+    await desk.check();
+    expect(desk.view).toMatchObject({ unsaved: 0, trouble: null });
+    expect(saved(store)).toEqual(['theirs', 'mine']);
   });
 });
 
@@ -313,6 +612,82 @@ describe('versions and copies', () => {
     await expect(desk.bringCopy(new TextEncoder().encode('not one'), 'x.pbbook')).rejects.toThrow();
     expect(names(engines[0]!)).toEqual(['first']);
     expect(store.newest).toMatchObject({ version: 3 });
+  });
+});
+
+describe('what an owner does with the versions', () => {
+  const COPY = new TextEncoder().encode(
+    JSON.stringify([{ id: ID(9), name: 'from the copy', of: null, version: 1 }]),
+  );
+  const owned = (): Promise<Portal> =>
+    opened((kept) => {
+      kept.seat = { ...kept.seat, role: 'owner' };
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'first' }]);
+    });
+
+  it.each([
+    ['refuses it', new RefusedError('The private store is full.')],
+    ['does not answer', new UnreachableError()],
+  ])('stays on the book when the store %s, a copy or not', async (_how, refusal) => {
+    const { desk, store, engines } = await owned();
+    store.refusal = refusal;
+    await expect(desk.bringCopy(COPY, 'copy.pbbook')).rejects.toThrow(refusal.message);
+    expect(names(engines[0]!)).toEqual(['first']);
+    store.refusal = null;
+    await add(desk, 'second');
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(saved(store)).toEqual(['first', 'second']);
+    expect(desk.view).toMatchObject({ unsaved: 0, trouble: null });
+  });
+
+  it('is told of a refusal where they asked, and the bar goes on as before', async () => {
+    const { desk, store } = await owned();
+    store.refusal = new RefusedError('The private store is full.');
+    await expect(desk.bringCopy(COPY, 'copy.pbbook')).rejects.toThrow('is full');
+    expect(desk.view.trouble).toBeNull();
+  });
+
+  it('never leaves a copy open in place of the book while the store has not taken it', async () => {
+    const { desk, store, engines } = await owned();
+    let seen: string[] = [];
+    store.meanwhile = () => {
+      seen = names(engines[0]!);
+    };
+    await desk.bringCopy(COPY, 'copy.pbbook');
+    expect(seen).toEqual(['first']);
+    expect(names(engines[0]!)).toEqual(['from the copy']);
+  });
+
+  it('puts a change made while a copy is saved on top of the copy', async () => {
+    const { desk, store } = await owned();
+    const adding: Promise<string>[] = [];
+    store.meanwhile = () => {
+      adding.push(add(desk, 'meanwhile'));
+    };
+    await desk.bringCopy(COPY, 'copy.pbbook');
+    await Promise.all(adding);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(saved(store)).toEqual(['from the copy', 'meanwhile']);
+  });
+
+  it('keeps the changes that no longer applied on the page until they are read', async () => {
+    const { desk, store } = await owned();
+    await desk.request(ask('PATCH', `${API}/${ID(1)}`, { name: 'mine' }, { 'if-match': '1' }));
+    store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs', version: 2 }]);
+    await desk.goBack(1);
+    expect(desk.view.news).toMatchObject({ lost: [{ what: 'Valuations' }] });
+  });
+
+  it('sees what someone saved in the moment they went back', async () => {
+    const { desk, store, engines } = await owned();
+    const restore = store.restore.bind(store);
+    store.restore = (version, base) => {
+      store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs' }]);
+      return restore(version, base);
+    };
+    await expect(desk.goBack(1)).rejects.toThrow('Someone saved a moment ago');
+    expect(names(engines[0]!)).toEqual(['theirs']);
+    expect(desk.view).toMatchObject({ book: { version: 2 }, trouble: null });
   });
 });
 

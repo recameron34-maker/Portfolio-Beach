@@ -1,5 +1,6 @@
-import type { DeskView, LostChange } from './desk.js';
+import type { DeskView } from './desk.js';
 import type { SeatRole } from './engine.js';
+import type { LostChange } from './replay.js';
 import type { SavedBook } from './server.js';
 import { formatDate, plural } from '../lib/format.js';
 

@@ -61,13 +61,16 @@ describe('opening the portal', () => {
   const area = new URL('../', window.location.href).pathname;
   const starting = (answers: (path: string) => Response) => {
     vi.stubGlobal('fetch', (input: string) => Promise.resolve(answers(input.slice(area.length))));
-    const engine = new SmallEngine();
+    const engines: SmallEngine[] = [];
     const start = new PortalStart({
-      makeEngine: () => Promise.resolve(engine),
+      makeEngine: () => {
+        engines.push(new SmallEngine());
+        return Promise.resolve(engines.at(-1)!);
+      },
       queryClient: new QueryClient(),
       history: { location: { href: '/' }, replace: () => undefined },
     });
-    return { start, engine };
+    return { start, engines };
   };
   const state = {
     seat: { id: 's', name: 'Alex Example', role: 'editor' },
@@ -77,7 +80,7 @@ describe('opening the portal', () => {
   };
 
   it('shows the pages once the book is open, signed in to the engine as the seat', async () => {
-    const { start, engine } = starting((path) =>
+    const { start, engines } = starting((path) =>
       path === 'book' ? new Response(null, { status: 204 }) : Response.json(state),
     );
     render(
@@ -88,7 +91,7 @@ describe('opening the portal', () => {
     expect(screen.getByRole('heading', { name: 'Opening the portal' })).toBeInTheDocument();
     expect(await screen.findByText('The pages')).toBeInTheDocument();
     expect(getCredential()).toBe('seat');
-    expect(engine.started?.seat.name).toBe('Alex Example');
+    expect(engines[0]?.started?.seat.name).toBe('Alex Example');
     const answer = await window.fetch(API, { headers: { authorization: 'Bearer seat' } });
     expect(await answer.json()).toEqual({ items: [] });
   });
@@ -223,7 +226,7 @@ describe('while the portal is open', () => {
     expect(news).toHaveTextContent('Robin Sample saved changes on');
     expect(news).toHaveTextContent('Your 1 change went on top of them.');
     expect(within(news).getByRole('listitem')).toHaveTextContent(
-      'Valuations: Someone changed this valuation after you opened it.',
+      'Valuations: Someone changed the record first.',
     );
     await userEvent.click(within(news).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByTestId('private-news')).toBeNull();
