@@ -590,15 +590,19 @@ const broughtTo = (
   return { sum: (statedOf(said, side) ?? ZERO).plus(since).minus(ahead), said };
 };
 
-/** One of the two sums by a day as the last total of it by then has it; null where nobody gave one. */
+/**
+ * One of the two sums as the last total of it by a day has it, brought to the day up to which a
+ * value of that day holds payments (`upTo`); null where nobody gave one.
+ */
 export function lastToldBy(
   side: Side,
   day: IsoDate,
+  upTo: IsoDate,
   { flows, statements }: Pick<PaymentRecord, 'flows' | 'statements'>,
 ): Decimal | null {
   const gives = (said: StatedTotals): boolean => statedOf(said, side) !== null;
   const said = latestStatement(withOpenings(statements), day, gives);
-  return said === null ? null : broughtTo(day, said, side, flows).sum;
+  return said === null ? null : broughtTo(upTo, said, side, flows).sum;
 }
 
 /** The fees and expenses on record, which a source may count as paid in and another apart. */
@@ -713,30 +717,37 @@ export function toldBySources(
   });
 }
 
+/** A day, and the days up to which the value of it holds what was paid in and what was received. */
+export interface ValueDay {
+  day: IsoDate;
+  holds: AddedAfter;
+}
+
 /**
  * Whether somebody says that a sum is another one by the second of two days than by the first, where
  * nobody can say how much of it moved between them: the last word on it by each day, one of the week
- * after counted as in `toldBy`. With none by the first day the second is set against what was known
- * then (`known`); null where that was open, and nothing is said to have moved.
+ * after counted as in `toldBy`, with the payments that the value of the day holds. With none by the
+ * first day the second is set against what was known then (`known`); null where that was open, and
+ * nothing is said to have moved.
  */
 export function isToldToHaveMoved(
   side: Side,
-  from: IsoDate,
-  to: IsoDate,
+  from: ValueDay,
+  to: ValueDay,
   { flows, statements }: PaymentRecord,
   known: Decimal | null,
 ): boolean {
   const words = withOpenings(statements).filter((said) => statedOf(said, side) !== null);
-  const lastBy = (day: IsoDate): StatedTotals | null =>
+  const lastBy = ({ day }: ValueDay): StatedTotals | null =>
     latestStatement(words, addDays(day, STATES_A_DAY_WITHIN), () => true);
   const [then, now] = [lastBy(from), lastBy(to)];
   if (now === null) return false;
-  const { sum } = broughtTo(to, now, side, flows);
-  const fees = feesOf(side, flows, null, to);
+  const { sum } = broughtTo(to.holds[side], now, side, flows);
+  const fees = feesOf(side, flows, null, to.holds[side]);
   if (then === null) return known !== null && !isOne(sum, known, fees);
   // Two sources may count apart, and round: one is set against itself where both spoke that day.
   const isTheSame = (said: StatedTotals): boolean => {
-    const before = broughtTo(from, said, side, flows).sum;
+    const before = broughtTo(from.holds[side], said, side, flows).sum;
     return said.source === now.source ? before.eq(sum) : isOne(sum, before, fees);
   };
   return !words.filter((said) => said.asOf === then.asOf).some(isTheSame);
@@ -829,14 +840,16 @@ export function movedSince(
     return { ...rest, moved, most: Decimal.max(moved, now.minus(before)) };
   };
 
-  /** What the last word on what was received has more than the last one by the value, if any. */
-  const lastWord = (): Decimal => {
-    const by = earlierOf(day, after.received);
-    const before = lastToldBy('received', by, record) ?? onRecordBy(flows, by).distributions;
-    return lastToldBy('received', asOf, record)?.minus(before) ?? ZERO;
-  };
   const paidIn = since('paidIn');
   const received = since('received');
+  /** What the last word on what was received has more than the last one by the value, if any. */
+  const lastWord = (): Decimal => {
+    const from = after.received;
+    const before =
+      lastToldBy('received', earlierOf(day, from), from, record) ??
+      onRecordBy(record.flows, from).distributions;
+    return lastToldBy('received', asOf, received.upTo, record)?.minus(before) ?? ZERO;
+  };
   const isOpen = payments.received === null || payments.moreReceived !== null;
   return {
     paidIn: paidIn.moved,

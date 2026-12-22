@@ -388,7 +388,7 @@ function valueAfterSale(
   // The totals that count may be silent on what was received, or older than the last word on it.
   const known = Decimal.max(
     payments.received ?? receivedOnRecord(flows, null, asOf),
-    lastToldBy('received', asOf, record) ?? ZERO,
+    lastToldBy('received', asOf, nothing.holds.received, record) ?? ZERO,
   );
   const back = held?.mostReceived ?? known;
   const fromSale = receivedOnRecord(flows, addDays(sold, -1), asOf);
@@ -614,13 +614,19 @@ export function movedBetween(
   const hasMovedOf = (side: Side): boolean => {
     const sum = moved[side] ?? onRecordOf(side);
     if (!sum.isZero()) return true;
-    if (moved[side] !== null || from === null) return false;
+    if (moved[side] !== null || from === null || begin === null) return false;
     const then = positionOnDate(asItStood(position, from));
     if (side === 'received' && then.missing?.shownBy === 'sale') return false;
     const { contributions, distributions } = then.totals;
     const known = side === 'paidIn' ? contributions : distributions;
     // While nothing at all is known to have been paid in, the record has not begun.
-    return isToldToHaveMoved(side, from, to, record, contributions?.gt(ZERO) ? known : null);
+    return isToldToHaveMoved(
+      side,
+      { day: from, holds: begin.holds },
+      { day: to, holds: end.holds },
+      record,
+      contributions?.gt(ZERO) ? known : null,
+    );
   };
   return { ...moved, hasMoved: hasMovedOf('paidIn') || hasMovedOf('received') };
 }

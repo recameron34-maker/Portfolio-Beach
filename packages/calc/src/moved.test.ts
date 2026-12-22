@@ -519,6 +519,27 @@ describe('what moved between two days (docs/08 rule 18.10)', () => {
     ]);
   });
 
+  it('says of the price of a sale that it moved in the quarter that counted it, and in no other', () => {
+    const sold = position({
+      exitDate: '2023-09-28',
+      flows: [
+        flow('2021-09-30', 'contribution', '9000000.00'),
+        flow('2023-10-10', 'distribution', '14400000.00'),
+      ],
+      marks: [locked('2023-06-30', '14000000.00')],
+      statements: [
+        says('2023-09-30', '10000000.00', '14400000.00'),
+        says('2023-12-31', '10000000.00', null, { source: 'schedule' }),
+      ],
+    });
+    const received = (from: string, to: string) => {
+      const line = movedBetween(sold, from, to);
+      return [line.received?.toString() ?? null, line.hasMoved];
+    };
+    expect(received('2023-06-30', '2023-09-30')).toEqual(['14400000', true]);
+    expect(received('2023-09-30', '2023-12-31')).toEqual([null, false]);
+  });
+
   it('does not take the first word on an old sale, or its missing price, for something that moved', () => {
     const bought = flow('2021-09-30', 'contribution', '10000000.00');
     const [from, to] = ['2024-12-31', '2025-03-31'];

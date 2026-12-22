@@ -523,6 +523,25 @@ describe('a position after its sale (docs/08 section 2, After a sale)', () => {
     expect(shown([october('50000.00'), march], '2024-03-31', [])).toEqual(['0', null, 'sale']);
   });
 
+  it('is not paid by money its last value was net of, where a later statement is silent on it', () => {
+    // The totals of the day of the value had counted 800,000.00 that came ten days later. Some of
+    // what was paid in is not on record, so it is the totals that count.
+    const flows: TypedCashFlow[] = [
+      { ...PAID, amount: '-900000.00' },
+      { date: addDays(MARK, 10), kind: 'distribution', amount: '800000.00' },
+    ];
+    const silent: StatedTotals = { ...said('2023-12-31', null), source: 'schedule' };
+    const statements = [said(MARK, '800000.00'), silent];
+    const shown = (asOf: string) => {
+      const marks = [locked('1200000.00')];
+      const { nav, missing } = at(flows, marks, { asOf, exitDate: SOLD, statements });
+      return [nav!.toString(), missing?.shownBy ?? null];
+    };
+    expect(shown('2023-12-30')).toEqual(['1200000', null]);
+    expect(shown('2023-12-31')).toEqual(['1200000', null]);
+    expect(shown('2024-03-31')).toEqual(['0', 'sale']);
+  });
+
   it('known only as totals, a sale reads as it does with its payments on record', () => {
     const QUARTERS = ['2023-06-30', '2023-09-30', '2023-12-31', '2024-03-31', '2024-06-30'];
     fc.assert(

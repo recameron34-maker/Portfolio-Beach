@@ -2503,19 +2503,21 @@ function run(seed: number, perKind: number): Case[] {
      * Two sources that each state the totals of a quarter end, near it or not at all. Each counts
      * a payment of the weeks after it ahead or does not, and is silent now and then on what came
      * back. Chance alone hardly ever has two that differ on one day, or one that is silent after
-     * another that has the money of the sale.
+     * another that has the money of the sale; nor large sums that come in those weeks, which the
+     * manager's totals had counted and a schedule leaves out (`isNet`).
      */
     const statedByTwo = (): Omit<PositionOnDateInput, 'asOf'> => {
       const ends = [-184, -92, 0, 92, 184].map((days) => addDays(quarterEnd, days));
+      const isNet = rnd() < 0.35;
       const history = [
         flowOf(addDays(quarterEnd, -int(300, 900)), 'contribution', amount(5_000_000, 20_000_000)),
         ...ends.flatMap((day) =>
           rnd() < 0.6
             ? [
                 flowOf(
-                  addDays(day, int(-60, 28)),
+                  addDays(day, isNet ? int(1, 20) : int(-60, 28)),
                   pick(['contribution', 'distribution', 'distribution'] as const),
-                  amount(500_000, 9_000_000),
+                  isNet ? amount(5_000_000, 30_000_000) : amount(500_000, 9_000_000),
                 ),
               ]
             : [],
@@ -2530,7 +2532,8 @@ function run(seed: number, perKind: number): Case[] {
         ends.flatMap((day) => {
           if (rnd() < 0.3) return [];
           const asOf = addDays(day, pick([0, 0, 0, 0, int(-12, 6)]));
-          const countedTo = addDays(asOf, rnd() < 0.3 ? int(20, 30) : 0);
+          const isSilent = isNet && source === 'schedule';
+          const countedTo = addDays(asOf, rnd() < (isNet ? 0.9 : 0.3) ? int(20, 30) : 0);
           const total = (kind: FlowKind, silent: number): string | null =>
             rnd() < silent
               ? null
@@ -2540,7 +2543,7 @@ function run(seed: number, perKind: number): Case[] {
                   .toFixed(2);
           const [paidIn, distributions] = [
             total('contribution', 0.05),
-            total('distribution', 0.25),
+            total('distribution', isSilent ? 0.9 : 0.25),
           ];
           return [
             { asOf, source, paidIn, cost: null, distributions, recallable: null, unfunded: null },

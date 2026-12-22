@@ -224,7 +224,8 @@ def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], paid:
     on_record = payments.account(flows, until).received
     ever: Fraction = on_record if paid["received"] is None else paid["received"]
     # The totals that count may be silent on it, or have less than the last word on it.
-    ever = max(ever, payments.last_word("distributions", flows, statements, until) or Fraction(0))
+    word = payments.last_word("distributions", flows, statements, until, settled.held_to[1])
+    ever = max(ever, word or Fraction(0))
     if last is None:
         # With no value to go by, what was paid in stands in for one to tell whether it was paid.
         still = Worth(None, None, True, settled.held_to)
@@ -459,7 +460,7 @@ def moved_between(inp: Row, start: str | None, end: str) -> Row:
             return amount != 0
         if on_record(side) != 0:
             return True
-        if start is None:
+        if start is None or first is None:
             return False
         # Nobody can say how much, and somebody may still have another sum by the second day than
         # we knew on the first. Until then nothing may have begun, or the price was missing: a
@@ -468,8 +469,8 @@ def moved_between(inp: Row, start: str | None, end: str) -> Row:
         if side == 1 and knew["missing"] is not None and knew["missing"]["shownBy"] == "sale":
             return False
         known = (knew["paidIn"], knew["received"])[side] if knew["paidIn"] else None
-        span = (_day(start), _day(end))
-        return payments.heard_of_more(what, span, flows, statements, known)
+        span, held = (_day(start), _day(end)), (first.held_to[side], second.held_to[side])
+        return payments.heard_of_more(what, span, held, flows, statements, known)
 
     return {
         "paidIn": travels(amounts["paidIn"]),

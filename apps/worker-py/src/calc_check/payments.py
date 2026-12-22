@@ -469,10 +469,13 @@ def _read_on(reading: Row, what: str, flows: list[Row], on: date) -> Fraction:
     return Fraction(reading[what]) + _ours(what, flows, to, on) - _ours(what, flows, on, to)
 
 
-def last_word(what: str, flows: list[Row], statements: list[Row], on: date) -> Fraction | None:
-    """One of the two sums on a day by the last reading of it until then; None with none."""
+def last_word(
+    what: str, flows: list[Row], statements: list[Row], on: date, held_to: date
+) -> Fraction | None:
+    """One of the two sums by the last reading of it until a day, with our payments up to the last
+    one a value of that day holds; None with no reading."""
     said = latest(readings(statements, what), on)
-    return None if said is None else _read_on(said, what, flows, on)
+    return None if said is None else _read_on(said, what, flows, held_to)
 
 
 def _beside(what: str, flows: list[Row], until: date) -> Fraction:
@@ -582,14 +585,16 @@ def told(
 def heard_of_more(
     what: str,
     span: tuple[date, date],
+    held_to: tuple[date, date],
     flows: list[Row],
     statements: list[Row],
     known: Fraction | None,
 ) -> bool:
     """Whether the last word on a sum by one day is another than by an earlier one.
 
-    A word of the week after a day is one of that day. With none by the earlier day the later word
-    is set against what was known then; None where nobody could say, and then nothing is heard.
+    A word of the week after a day is one of that day, and each is read with our payments up to the
+    last one that the value of its day holds. With none by the earlier day the later word is set
+    against what was known then; None where nobody could say, and then nothing is heard.
     """
     start, end = span
     week = timedelta(days=DAYS_A_READING_IS_GOOD)
@@ -597,12 +602,12 @@ def heard_of_more(
     now, before = latest(said, end + week), latest(said, start + week)
     if now is None:
         return False
-    by_now, beside = _read_on(now, what, flows, end), _beside(what, flows, end)
+    by_now, beside = _read_on(now, what, flows, held_to[1]), _beside(what, flows, held_to[1])
     if before is None:
         return known is not None and not _alike(by_now, known, beside)
 
     def is_that(reading: Row) -> bool:
-        then = _read_on(reading, what, flows, start)
+        then = _read_on(reading, what, flows, held_to[0])
         # One keeper of an account is held to the cent, two may round and count fees apart.
         if reading["source"] == now["source"]:
             return then == by_now
@@ -693,12 +698,12 @@ def moved(
     paid_in, _, in_to = since("paidIn", now["paidIn"])
     received, most, back_to = since("distributions", now["received"])
     if now["received"] is None or now["moreBack"] is not None:
-        # The totals that count are silent on it, or somebody has more: his is the last word.
-        by = min(day(opens), held[1])
-        before = last_word("distributions", flows, statements, by)
+        # The totals that count are silent on it, or somebody has more: his is the last word. The
+        # money that the value was net of from the start is no part of what came since.
+        before = last_word("distributions", flows, statements, min(day(opens), held[1]), held[1])
         if before is None:
-            before = account(flows, by).received
-        ever = last_word("distributions", flows, statements, until)
+            before = account(flows, held[1]).received
+        ever = last_word("distributions", flows, statements, until, back_to)
         most = max(most, Fraction(0) if ever is None else ever - before)
     return Since(paid_in, received, most, (in_to, back_to))
 
