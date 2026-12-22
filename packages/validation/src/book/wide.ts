@@ -14,6 +14,7 @@ import {
   wordsAround,
 } from './figures.js';
 import type { Named, Words } from './figures.js';
+import { ONE_QUARTER } from './heading-words.js';
 import { fieldsOfHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
@@ -49,7 +50,6 @@ const FIGURE_WORDS: Readonly<Record<string, string>> = {
 export const GIVEN_ONCE = 'it is given once, and the rest of the sheet is given for each date';
 export const ENDS_NO_QUARTER =
   'it ends no quarter, and a company quarter is kept at the end of March, June, September or December';
-export const ONE_QUARTER = 'it covers one quarter, and the record keeps the last twelve months';
 
 /** Whether a heading names for certain a field that is as described. */
 const namesField = (heading: Heading, is: (field: BookField) => boolean): boolean =>

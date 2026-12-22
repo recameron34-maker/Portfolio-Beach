@@ -178,7 +178,7 @@ describe('answers assembled from the recorded figures', () => {
       }),
     });
     expect(a.paragraphs[1]).toBe(
-      'The quarter-over-quarter NAV move is not calculable: a position held at Mar 31, 2025 has no Locked valuation for it yet.',
+      'The quarter-over-quarter NAV move is not calculable: a position held at Mar 31, 2025, or one with no investment date on record, has no Locked valuation for it.',
     );
   });
 

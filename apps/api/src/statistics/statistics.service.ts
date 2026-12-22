@@ -17,7 +17,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { approvedStatisticMachine, attempt, statisticCommandRecord } from '@pb/workflows';
 import { isUniqueViolationOn } from '../common/pg-errors.js';
-import { statisticPositions } from './register.js';
+import { countStatistic } from './register.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
 import { ADAPTERS } from '../common/tokens.js';
@@ -128,14 +128,21 @@ export class StatisticsService {
     if (entry === null) throw new Error(`the contract admitted ${body.name}, outside the register`);
     try {
       return await this.db.run(principal, requestId, async (tx, audit) => {
-        const value = entry.valueAt(await statisticPositions(tx), body.asOf);
+        const today = this.adapters.clock.today();
+        const { count, most } = await countStatistic(tx, entry, body.asOf, today);
+        if (count !== most)
+          throw new ProblemError(
+            422,
+            'workflow-precondition',
+            STATISTIC_REFUSALS.undated(body.name, body.asOf, count, most),
+          );
         const row = (
           await tx
             .insert(register)
             .values({
               name: entry.name,
               queryCode: entry.queryCode,
-              value,
+              value: count,
               unit: entry.unit,
               asOf: body.asOf,
               expiresAt: body.expiresAt,
@@ -178,16 +185,19 @@ export class StatisticsService {
       if (target === undefined) throw notFound();
       requireFreshRow(ifMatch, target.rowVersion, 'statistic');
       // An approval counts the rule again at the statistic's own as-of date, as the system read
-      // it at the proposal, and is refused when the figure moved since (finding 6).
+      // it at the proposal, and is refused when the figure moved since (finding 6), or can no
+      // longer be stated.
       const entry = registeredStatistic(target.name);
-      const recounted =
+      const today = this.adapters.clock.today();
+      const again =
         body.command === 'approve' && entry !== null
-          ? entry.valueAt(await statisticPositions(tx), target.asOf)
-          : undefined;
+          ? await countStatistic(tx, entry, target.asOf, today)
+          : null;
+      const recounted = again !== null && again.count === again.most ? again.count : undefined;
       const result = attempt(approvedStatisticMachine, target.state, body.command, {
         actorId: principal.userId,
         actorRoles: principal.roles,
-        record: { ...statisticCommandRecord(target, this.adapters.clock.today(), recounted) },
+        record: { ...statisticCommandRecord(target, today, recounted) },
         ...(body.command === 'withdraw' ? { reason: body.reason } : {}),
       });
       if (!result.ok) throw workflowProblem(result);

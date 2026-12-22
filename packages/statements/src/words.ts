@@ -104,14 +104,21 @@ function oneOfPair(words: readonly string[]): string[] {
   return out;
 }
 
+/**
+ * A text with every single quote as a keyboard types it. A word processor turns the one it opens a
+ * word with, in "(EUR '000)" and "Q2 '26" too. One letter stands for one, so places stay.
+ */
+export const withPlainQuotes = (text: string): string =>
+  text.replace(/[\u2018\u2019\u201b\u2032`\u00b4]/g, "'");
+
 /** The plain words of a label, in order. */
 export function plainWords(text: string): string[] {
-  let out = text
+  let out = withPlainQuotes(text)
     .replace(MARKS, ' ')
     .normalize('NFKD')
     .replace(/[\p{M}\u00ad]/gu, '')
     .toLowerCase()
-    .replace(/['\u2018\u2019`\u00b4]/g, '')
+    .replace(/'/g, '')
     .replace(REFERENCES, (part) => (REFERENCE.test(part) ? ' ' : part))
     .replace(FORMULA, ' ')
     .replace(/&/g, ' and ')

@@ -5,7 +5,7 @@ import type { ReactNode, RefObject } from 'react';
 interface Place {
   el: Element;
   top: number;
-  /** What can take the focus when what has it goes: the controls after it, then those before it. */
+  /** What can take the focus when what has it goes, the nearest first. */
   heirs: readonly HTMLElement[];
 }
 
@@ -13,12 +13,16 @@ const CONTROLS = 'button:enabled, input:enabled, textarea:enabled, a[href]';
 
 const topOf = (el: Element): number => el.getBoundingClientRect().top;
 
+/** The controls after the one with the focus, then those before it, and of both its own card's first. */
 function heirsOf(frame: Element, focused: Element): HTMLElement[] {
   const others = [...frame.querySelectorAll<HTMLElement>(CONTROLS)].filter((el) => el !== focused);
   const isAfter = (el: Element): boolean =>
     (focused.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
   const after = others.filter(isAfter);
-  return [...after, ...others.slice(0, others.length - after.length).reverse()];
+  const inTurn = [...after, ...others.slice(0, others.length - after.length).reverse()];
+  const card = focused.closest('.pb-card');
+  const isNear = (el: Element): boolean => card?.contains(el) === true;
+  return [...inTurn.filter(isNear), ...inTurn.filter((el) => !isNear(el))];
 }
 
 /** The element with the focus when it is in view, else the one at the top of what is in view. */
@@ -49,13 +53,16 @@ function takeFocus(heirs: readonly HTMLElement[]): HTMLElement | undefined {
 /**
  * Keeps what the person is looking at where it is while the page changes above it: an answer reads
  * the file again, and what comes back can be longer or shorter anywhere on the page. When it takes
- * away what has the focus, such as a row that was left out, the next one stands in its place. A class,
- * because only one can measure the page just before it changes. The browser's own way of doing this
- * is switched off for it in book.css: it does not know which control has the focus, and one
- * browser has none.
+ * away what has the focus, such as a row that was left out, the next one stands in its place. A page
+ * at its very top cannot be scrolled back: there it gets room over it for what went. A class, because
+ * only one can measure the page just before it changes. The browser's own way of doing this is
+ * switched off for it in book.css: it does not know which control has the focus, and one browser has
+ * none.
  */
 export class KeepPlace extends Component<{ children: ReactNode }, object, Place | null> {
   private readonly frame: RefObject<HTMLDivElement | null> = createRef();
+  /** The room over the page, in pixels. */
+  private room = 0;
 
   override getSnapshotBeforeUpdate(): Place | null {
     return this.frame.current === null ? null : placeIn(this.frame.current);
@@ -66,7 +73,12 @@ export class KeepPlace extends Component<{ children: ReactNode }, object, Place 
     const el = place.el.isConnected ? place.el : takeFocus(place.heirs);
     if (el === undefined) return;
     const moved = topOf(el) - place.top;
-    if (Math.abs(moved) >= 1) window.scrollBy(0, moved);
+    if (Math.abs(moved) < 1) return;
+    // What went down takes the room up again before the page is scrolled; what went up further than
+    // the page can be scrolled back is given it.
+    this.room -= moved > 0 ? Math.min(this.room, moved) : Math.min(0, moved + window.scrollY);
+    if (this.frame.current !== null) this.frame.current.style.paddingTop = `${this.room}px`;
+    window.scrollBy(0, topOf(el) - place.top);
   }
 
   override render(): ReactNode {

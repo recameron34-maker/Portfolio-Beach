@@ -1,25 +1,29 @@
 import type { BookKind, BookParty } from '@pb/contracts';
+import { normalizeName } from '../linking.js';
 import { isFundLike, isVehicleLike } from './contents.js';
-import { currencyNamed } from './currencies.js';
 import { firstWord, headingKey, readHeading } from './headings.js';
-import { BOOK_KIND_SPECS } from './kinds.js';
-import type { BookField } from './kinds.js';
+import { BOOK_KIND_SPECS, bookField } from './kinds.js';
+import type { BookField, BookFieldType } from './kinds.js';
+import { fieldOfLabel } from './labels.js';
+import type { LineOver } from './line-over.js';
 import { termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
 
 /*
  * What a name alone over a group of rows says of them (decision 0041, D7): their vehicle, their
  * sponsor, their sector, or in a ledger the investment itself. A name is taken for one of these
- * only when something bears it out; a heading that could be anything is asked about, once for all
- * the headings of a sheet.
+ * only when its label says so or something else bears it out; a heading that could be anything is
+ * asked about, once for all the headings of a sheet.
  */
 
-/** A line that holds a name and nothing else. */
+/** A line that holds a name and nothing else, or a name with its label. */
 export interface AloneRow {
   /** Zero-based. */
   index: number;
-  text: string;
+  line: LineOver;
   cell: string;
+  /** The field of the column it stands in, whose names it is among whatever it is. */
+  inColumn: string | null;
   /** The first name under it, for telling a sponsor from its fund's name. */
   under: string;
 }
@@ -33,16 +37,6 @@ export interface SectionInput {
   /** What a person said such headings name: a field, 'none', or null. */
   answer: string | null;
   context: TermLists;
-}
-
-/** A heading over a group without its number, its colon and the count of what is under it. */
-export function sectionName(text: string): string {
-  const line = text.trim().replace(/\s+/g, ' ');
-  const from = /^(?:\d{1,2}|[ivx]{1,4}|[a-h])[.)] /i.exec(line)?.[0].length ?? 0;
-  let name = line.slice(from);
-  if (name.endsWith(':')) name = name.slice(0, -1).trimEnd();
-  const count = /\(\d{1,3}\)$/.exec(name);
-  return count === null ? name : name.slice(0, count.index).trimEnd();
 }
 
 /** How far the investments or the deals of a group are, which is said of them elsewhere. */
@@ -89,24 +83,68 @@ const singular = (text: string): string => text.replace(/s$/i, '');
 /** The parties a heading over a group can name, likeliest first. */
 const PARTIES: readonly BookParty[] = ['vehicle', 'client', 'sponsor', 'fund', 'company'];
 
-/** What each heading over a group names: a field of the kind, or null when that is not known. */
-export function fieldsOfSections(
+/** What a heading over a group is. */
+export type SectionGives =
+  /** It gives every row under it a field. */
+  | { is: 'given'; field: string; text: string }
+  /** What it names is known, and a column gives that on each row. */
+  | { is: 'in column'; field: string }
+  /** What its label says has no place in a record of the kind. */
+  | { is: 'placeless' }
+  /** It gives a figure, by the words of its label. */
+  | { is: 'figure' }
+  | { is: 'nobody' }
+  | { is: 'how far' }
+  | { is: 'unknown' };
+
+const FIGURES: ReadonlySet<BookFieldType> = new Set([
+  'amount',
+  'signed',
+  'percent',
+  'multiple',
+  'count',
+]);
+
+/** Names that stay as they are written, because without their currency two of them would be one. */
+function sisters(rows: readonly AloneRow[]): ReadonlySet<string> {
+  const currencies = new Map<string, Set<string>>();
+  for (const { line } of rows) {
+    const { currency } = line.said;
+    if (line.isNobody || currency === null) continue;
+    const key = normalizeName(line.name);
+    currencies.set(key, (currencies.get(key) ?? new Set()).add(currency));
+  }
+  return new Set([...currencies].flatMap(([key, named]) => (named.size > 1 ? [key] : [])));
+}
+
+/** What each heading over a group gives, by its label, by the rest of the file or by its form. */
+export function whatSectionsGive(
   rows: readonly AloneRow[],
   { kind, gives, known, answer, context }: SectionInput,
-): (string | null)[] {
+): SectionGives[] {
   const open = new Map<string, BookField>();
   for (const field of BOOK_KIND_SPECS[kind].fields)
     if (!gives(field.key)) open.set(field.key, field);
   const terms = [...open.values()].filter(({ type }) => type === 'term');
-  const names = rows.map(({ text }) => sectionName(text));
-  const families = names.map(family);
+  const families = rows.map(({ line }) => family(line.name));
   const unidentified = !IDENTITY[kind].some(gives);
+  const parted = sisters(rows);
+  const give = (field: string, text: string): SectionGives =>
+    open.has(field) ? { is: 'given', field, text } : { is: 'in column', field };
+  const textOf = ({ name, whole }: LineOver): string =>
+    parted.has(normalizeName(name)) ? whole : name;
+  /** The name as another place of the file has it for a party; null when none does. */
+  const listed = (party: BookParty, { name, whole }: LineOver): string | null =>
+    known(party, whole) ? whole : known(party, name) ? name : null;
 
-  const fieldOf = (name: string, i: number): string | null => {
-    for (const party of PARTIES) if (open.has(party) && known(party, name)) return party;
-    const heading = readHeading(name);
-    if (open.has('currency') && (currencyNamed(name) ?? heading.currency) !== null)
-      if (/^(?:|investment|holding|denominated)$/.test(heading.core)) return 'currency';
+  const byLabel = (line: LineOver, label: string): SectionGives => {
+    const field = fieldOfLabel(kind, readHeading(label), line.name);
+    if (field === null) return { is: 'placeless' };
+    if (FIGURES.has(field.type)) return { is: 'figure' };
+    const own = field.party === undefined ? null : listed(field.party, line);
+    return give(field.key, own ?? textOf(line));
+  };
+  const byForm = (name: string, i: number): string | null => {
     for (const { key, domain = '' } of terms) {
       const words = wordsOfList(context, domain);
       if ((termOf(name, words) ?? termOf(singular(name), words)) !== null) return key;
@@ -115,7 +153,10 @@ export function fieldsOfSections(
     if (open.has('vehicle')) {
       const kin = families[i];
       if (isVehicleLike(name)) return 'vehicle';
-      if (kin !== null && families.filter((other) => other === kin).length > 1) return 'vehicle';
+      // The funds of one manager are a family too, and a ledger must say what it is of.
+      const isOfFund = unidentified && open.has('fund') && isFundLike(name);
+      const hasKin = kin !== null && families.filter((other) => other === kin).length > 1;
+      if (hasKin && !isOfFund) return 'vehicle';
     }
     if (unidentified && open.has('company'))
       return isFundLike(name) && open.has('fund') ? 'fund' : 'company';
@@ -126,9 +167,21 @@ export function fieldsOfSections(
       return 'sponsor';
     return null;
   };
-  return names.map((name, i) => {
-    const field = fieldOf(name, i);
-    if (field !== null || answer === null || isHowFar(name)) return field;
-    return open.has(answer) ? answer : null;
+  return rows.map(({ line, inColumn }, i): SectionGives => {
+    const { name, label, isNobody } = line;
+    if (label !== null && !isNobody) return byLabel(line, label);
+    const names = PARTIES.flatMap((party) => {
+      const own = bookField(kind, party) === undefined ? null : listed(party, line);
+      return own === null ? [] : [{ party, own }];
+    });
+    const known = names.find(({ party }) => open.has(party));
+    if (known !== undefined) return give(known.party, known.own);
+    if (isNobody) return { is: 'nobody' };
+    const field = byForm(name, i);
+    if (field !== null) return give(field, textOf(line));
+    const other = names.find(({ party }) => party !== inColumn);
+    if (other !== undefined) return give(other.party, other.own);
+    if (isHowFar(name)) return { is: 'how far' };
+    return answer !== null && open.has(answer) ? give(answer, textOf(line)) : { is: 'unknown' };
   });
 }

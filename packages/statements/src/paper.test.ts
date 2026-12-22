@@ -211,6 +211,24 @@ describe('paperOfPdf', () => {
     ]);
   });
 
+  it.each(['YTD', 'Q2 2026', 'Change (%)'])(
+    'parts "%s" from the heading it touches',
+    async (to) => {
+      const paper = paperOfPdf(
+        await pdfOf(
+          page((p) => {
+            p.put(430 - measureText(to, 'Helvetica', 10), 700, to);
+            p.put(430, 700, 'Twelve months ended');
+            p.skip(60);
+            p.rowAt([left(72), right(430), right(524)], ['Revenue', '627.50', '602.51']);
+            p.rowAt([left(72), right(430), right(524)], ['EBITDA', '154.93', '142.74']);
+          }),
+        ),
+      );
+      expect(texts(paper)[0]).toEqual([to, 'Twelve months ended']);
+    },
+  );
+
   it('parts amounts so wide that they touch, each at its own place', async () => {
     const amounts = ['$1,300,000,000.00', '$1,158,734,096.00', '$101,024,678.00'];
     const widths = amounts.map((text) => measureText(text, 'Helvetica', 10));

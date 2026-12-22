@@ -134,6 +134,111 @@ describe('the columns of a notice', () => {
   });
 });
 
+describe('an amount that does not say whose it is, on a paper that gives our share', () => {
+  const slip = async (title: string, rows: readonly (readonly string[])[]): Promise<Told> =>
+    told((p) => {
+      head(p, title);
+      p.stops([left(72), right(420)]);
+      for (const row of rows) p.row(...row);
+    });
+  const NOT_NAMED = 'Its line does not say what it is: it is our share of';
+
+  it.each([
+    ['our percentage', [['Ownership percentage', '4.00%']]],
+    [
+      'the commitments',
+      [
+        ['Total commitments', '$500,000,000'],
+        ['Your commitment', '$20,000,000'],
+      ],
+    ],
+  ])('takes the line that is exactly our part by %s, whatever it is called', async (_by, rows) => {
+    const call = await slip('Capital Call Notice', [
+      ...rows,
+      ['Capital call amount', '$10,000,000'],
+      ['Cash needed', '$400,000'],
+    ]);
+    expect(only(call.figures, 'amount')).toEqual([
+      `amount ?= 400000 USD, p1 "Cash needed $400,000". ${NOT_NAMED} "Capital call amount $10,000,000".`,
+    ]);
+    const payment = await slip('Distribution Notice', [
+      ...rows,
+      ['Total distribution', '$10,000,000'],
+      ['Cash on its way', '$400,000'],
+    ]);
+    expect(only(payment.figures, 'amount')).toEqual([
+      `amount ?= 400000 USD, p1 "Cash on its way $400,000". ${NOT_NAMED} "Total distribution $10,000,000".`,
+    ]);
+  });
+
+  it('does not go by a percentage that is printed too roughly to tell', async () => {
+    const { figures } = await slip('Capital Call Notice', [
+      ['Ownership percentage', '4%'],
+      ['Capital call amount', '$10,000,000'],
+      ['Cash needed', '$385,000'],
+    ]);
+    expect(only(figures, 'amount')).toEqual([
+      'amount = 10000000 USD, p1 "Capital call amount $10,000,000"',
+    ]);
+  });
+
+  it('is not sure where another line is in our own name and says nothing it knows', async () => {
+    const { figures } = await slip('Capital Call Notice', [
+      ['Capital call amount', '$10,000,000'],
+      ['Your cash requirement', '$400,000'],
+    ]);
+    expect(only(figures, 'amount')).toEqual([
+      'amount ?= 10000000 USD, p1 "Capital call amount $10,000,000". Another line is our own, "Your cash requirement $400,000": it may be the amount of all investors.',
+    ]);
+    // What is left after it is another question.
+    const left = await slip('Capital Call Notice', [
+      ['Capital call amount', '$10,000,000'],
+      ['Your remaining balance', '$400,000'],
+    ]);
+    expect(only(left.figures, 'amount')).toEqual([
+      'amount = 10000000 USD, p1 "Capital call amount $10,000,000"',
+    ]);
+  });
+
+  it('is not sure of a total that no parts explain', async () => {
+    const share = ['Your percentage', '4.00%'];
+    const why =
+      'It is a total, and the paper gives our share, "Your percentage 4.00%": it may be the amount of all investors.';
+    const alone = await slip('Capital Call Notice', [['Total capital call', '$10,000,000'], share]);
+    expect(only(alone.figures, 'amount')).toEqual([
+      `amount ?= 10000000 USD, p1 "Total capital call $10,000,000". ${why}`,
+    ]);
+    const paid = await slip('Distribution Notice', [['Total distribution', '$10,000,000'], share]);
+    expect(only(paid.figures, 'amount')).toEqual([
+      `amount ?= 10000000 USD, p1 "Total distribution $10,000,000". ${why}`,
+    ]);
+    const parts = await slip('Capital Call Notice', [
+      share,
+      ['Investments', '$300,000'],
+      ['Management fees', '$100,000'],
+      ['Total capital call', '$400,000'],
+    ]);
+    expect(only(parts.figures, 'amount')).toEqual([
+      'amount = 400000 USD, p1 "Total capital call $400,000"',
+    ]);
+    const due = await slip('Capital Call Notice', [share, ['Total amount due', '$400,000']]);
+    expect(only(due.figures, 'amount')).toEqual([
+      'amount = 400000 USD, p1 "Total amount due $400,000"',
+    ]);
+  });
+
+  it('knows our commitment from the one of all investors in one column', async () => {
+    const { figures } = await slip('Capital Call Notice', [
+      ['Total commitments', '$500,000,000'],
+      ['Your commitment', '$20,000,000'],
+      ['Amount due', '$400,000'],
+    ]);
+    expect(only(figures, 'total_commitment')).toEqual([
+      'total_commitment = 20000000 USD, p1 "Your commitment $20,000,000"',
+    ]);
+  });
+});
+
 describe('the commitment set out under a call', () => {
   it('does not turn the parts for a call that is taken off the commitment', async () => {
     const { figures, checks } = await told((p) => {

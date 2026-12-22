@@ -22,10 +22,16 @@ export interface RowView {
   of: (row: BookRow) => boolean;
 }
 
+const CHANGED: RowView = {
+  key: 'changed',
+  label: EFFECT_WORDS.changed,
+  of: (row) => row.effect === 'changed',
+};
+
 /** What taking each row in would do. */
 export const EFFECT_VIEWS: readonly RowView[] = [
   { key: 'new', label: EFFECT_WORDS.new, of: (row) => row.effect === 'new' },
-  { key: 'changed', label: EFFECT_WORDS.changed, of: (row) => row.effect === 'changed' },
+  CHANGED,
   { key: 'problem', label: EFFECT_WORDS.problem, of: (row) => row.effect === 'problem' },
   { key: 'unchanged', label: EFFECT_WORDS.unchanged, of: (row) => row.effect === 'unchanged' },
 ];
@@ -44,6 +50,12 @@ export const STANDING_VIEWS: readonly RowView[] = STANDINGS.map((standing) => ({
   label: STANDING_WORDS[standing],
   of: (row) => standingOf(row) === standing,
 }));
+
+/**
+ * The ways to look at a file taken in: by what has become of each row and, whatever has, the rows
+ * that change what was on record, which are the ones to look at before they are added.
+ */
+export const FILE_VIEWS: readonly RowView[] = [...STANDING_VIEWS, CHANGED];
 
 /** What a row waits for that is asked once over the rows: "As of and Currency"; null when nothing is. */
 export function waitsFor(

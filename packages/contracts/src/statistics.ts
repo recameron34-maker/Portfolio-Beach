@@ -149,6 +149,8 @@ export type StatisticCommandBody = z.infer<typeof statisticCommandBody>;
 export const STATISTIC_REFUSALS = {
   live: (name: string, asOf: string): string =>
     `${registeredStatistic(name)?.label ?? name} as of ${dateWords(asOf)} is already proposed or approved: an approver withdraws it before it is proposed again.`,
+  undated: (name: string, asOf: string, count: string, most: string): string =>
+    `${registeredStatistic(name)?.label ?? name} as of ${dateWords(asOf)} cannot be stated: ${count} are on record by that date, and it would be ${most} if every position with no investment date on record had been bought by then. Give those dates first.`,
   raced: 'The statistic was moved at the same time: read the register again.',
   notFound: 'Approved statistic not found',
 } as const;

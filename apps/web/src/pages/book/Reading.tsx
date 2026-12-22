@@ -27,6 +27,7 @@ import {
   count,
   isPaper,
   isUnknown,
+  lockedSubject,
   noticeTone,
   openedByParty,
   partyCount,
@@ -255,11 +256,7 @@ function AddBar({
       {asking ? (
         <ReasonDialog
           title={addWords}
-          subject={`${rowsText(rows.filter(changesLocked).length)} of this file ${
-            rows.filter(changesLocked).length === 1
-              ? 'changes a value that is locked'
-              : 'change values that are locked'
-          }. Your reason is kept with the change.`}
+          subject={lockedSubject(rows)}
           onCancel={() => setAsking(false)}
           onSubmit={(reason) => issue(false, reason)}
         />

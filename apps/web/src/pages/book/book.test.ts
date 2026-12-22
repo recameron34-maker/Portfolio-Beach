@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BOOK_KINDS, ROUTES } from '@pb/contracts';
 import type { BookFinding, BookReading, BookRow, BookSheet } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
+import { MISSING } from '../../lib/format.js';
 import {
   addable,
   approveBody,
@@ -19,6 +20,7 @@ import {
   findingsInOrder,
   fixedFrom,
   hasOwnProblem,
+  lockedSubject,
   matchesText,
   neededWords,
   notInBook,
@@ -36,6 +38,7 @@ import {
   totalsApart,
   turnedDownBy,
   valueText,
+  wasWords,
   whatItIs,
 } from './book.js';
 
@@ -411,7 +414,7 @@ describe('what is asked of the person', () => {
       field: null,
       cell: null,
     };
-    const needs = [{ field: 'cost', label: 'Cost', reason: 'The paper does not state it.' }];
+    const needs = [{ field: 'cost', label: 'Cost', reason: 'It was not found on the paper.' }];
     const rows = [row({ effect: 'problem', findings: [lacks] })];
     expect(hasOwnProblem(rows[0] ?? row(), [sheet({ needs })])).toBe(false);
     expect(hasOwnProblem(rows[0] ?? row(), [sheet()])).toBe(true);
@@ -479,6 +482,36 @@ describe('what can be added', () => {
     expect(changesLocked(locked)).toBe(true);
     expect(changesLocked({ ...locked, effect: 'unchanged' })).toBe(false);
     expect(changesLocked(row({ effect: 'changed' }))).toBe(false);
+  });
+
+  it('says what a changed value was, and never of the new figure that it was not given', () => {
+    expect(wasWords('$7,250,000')).toBe('was $7,250,000');
+    expect(wasWords(MISSING)).toBe('not on record before');
+  });
+
+  it('names the locked values a reason is asked for, with what each is and was', () => {
+    const change = (before: string | null, after: string) => ({
+      field: 'value',
+      label: 'Value',
+      before,
+      after,
+    });
+    const one = { ...locked, changes: [change('14000000.00', '14100000.50')] };
+    expect(lockedSubject([rows[0] ?? one, one])).toBe(
+      '1 row changes a value that is locked. Trial Cedar Holdings in Sample Beach Co-Invest I: value $14,100,000.50, was $14,000,000.00. Your reason is kept with the change.',
+    );
+    const many = [1, 2, 3, 4, 5].map((n) => ({
+      ...locked,
+      title: `Trial ${n}`,
+      changes: [change(n === 1 ? null : '1000000.00', '2000000.00')],
+    }));
+    expect(lockedSubject(many)).toBe(
+      '5 rows change values that are locked. Trial 1: value $2,000,000, not on record before. Trial 2: value $2,000,000, was $1,000,000. Trial 3: value $2,000,000, was $1,000,000. And 2 more. Your reason is kept with the change.',
+    );
+    // The API can be the first to say so.
+    expect(lockedSubject([row()])).toBe(
+      'A value that is locked would change. Your reason is kept with the change.',
+    );
   });
 
   it('lists what will be opened by sort, in the order a book is filled', () => {

@@ -363,7 +363,7 @@ function nav(analytics: AnalyticsSummary | null, report: WeeklyReport | null): B
   } else if (last.value === null || prev.value === null) {
     const gap = last.value === null ? last : prev;
     paragraphs.push(
-      `The quarter-over-quarter NAV move is not calculable: a position held at ${formatDate(gap.periodEnd)} has no Locked valuation for it yet.`,
+      `The quarter-over-quarter NAV move is not calculable: a position held at ${formatDate(gap.periodEnd)}, or one with no investment date on record, has no Locked valuation for it.`,
     );
   } else {
     // The one mark-to-mark change rule (docs/08 section 2), in exact decimals.
