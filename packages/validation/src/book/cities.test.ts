@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PLACES_LIST } from './places-list.js';
-import { placeOf } from './places.js';
+import { CITIES_LIST } from './cities-list.js';
+import { placeOf } from './cities.js';
 
 /** The cities of the made-up book (tools/synthetic/src/places.ts), as they are drawn there. */
 const DRAWN: readonly (readonly [string, string, number, number])[] = [
@@ -174,11 +174,11 @@ describe('where a city is', () => {
 });
 
 describe('the list of cities', () => {
-  const lines = PLACES_LIST.trim().split('\n');
+  const lines = CITIES_LIST.trim().split('\n');
   const cities = lines.flatMap((line) => line.split('|').slice(1));
 
   it('is small enough for the browser: under 200 KB as text', () => {
-    expect(new TextEncoder().encode(PLACES_LIST).length).toBeLessThan(200_000);
+    expect(new TextEncoder().encode(CITIES_LIST).length).toBeLessThan(200_000);
     expect(cities.length).toBeGreaterThan(5_000);
   });
 

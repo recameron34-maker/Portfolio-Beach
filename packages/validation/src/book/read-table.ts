@@ -35,7 +35,7 @@ import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
-import { cityAndCountry } from './places.js';
+import { cityAndCountry } from './cities.js';
 import type { BookCell, BookReadRow } from './reading.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { settleCurrencies } from './row-currency.js';

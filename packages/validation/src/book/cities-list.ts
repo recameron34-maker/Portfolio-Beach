@@ -1,6 +1,6 @@
 /*
  * Cities and where they are, for the head office of a company (decision 0041, D22). Written by
- * packages/validation/scripts/build-places.mjs, which says where each source is and what of it is
+ * packages/validation/scripts/build-cities.mjs, which says where each source is and what of it is
  * kept: never edited by hand. All sources are in the public domain: Natural Earth 1:10m populated
  * places ("Made with Natural Earth"), the gazetteer and the population estimates of the US Census
  * Bureau, and Wikidata (CC0).
@@ -13,7 +13,7 @@
  * other name it goes by, and latitude and longitude in hundredths of a degree. A "?" before a name:
  * the name alone does not mean this city.
  */
-export const PLACES_LIST = `
+export const CITIES_LIST = `
 AD|Andorra,4250,152
 AE|Abu Dhabi,2447,5437|Al Ayn,2423,5574|Al Fujayrah=Fujairad,2512,5634|Dubai=Dubayy,2523,5528|Jabal Ali=Mina Jabel Ali,2498,5501|Ras al Khaymah,2579,5594|Sharjah,2537,5541|Umm al Qaywayn,2557,5555
 AF|Baghlan,3614,6870|Balkh,3675,6690|Gardiz=Gardez,3360,6921|Ghazni,3356,6842|Herat,3433,6217|Jalalabad=Jalabad,3444,7044|Kabul,3452,6918|Kandahar,3161,6569|Kondoz=Konduz,3673,6887|Lashkar Gah,3158,6436|Mazar-i-Sharif=Mazar-E Sharif,3670,6710|Meymaneh,3593,6477

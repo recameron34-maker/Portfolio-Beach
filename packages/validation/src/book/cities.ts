@@ -1,5 +1,5 @@
 import { countryOf, placeKey } from './countries.js';
-import { PLACES_LIST } from './places-list.js';
+import { CITIES_LIST } from './cities-list.js';
 
 /*
  * Where the head office of a company is on the map (decision 0041, D22). A city is looked up in the
@@ -74,7 +74,7 @@ function countryAt(country: string): Country {
   const regions = regionsOf(country);
   const called = new Map(regions);
   const cities = new Map<string, City[]>();
-  for (const line of PLACES_LIST.split('\n')) {
+  for (const line of CITIES_LIST.split('\n')) {
     if (line.slice(0, 2) !== country) continue;
     const [head = '', ...entries] = line.split('|');
     const region = head.length > 2 ? head.slice(3) : null;

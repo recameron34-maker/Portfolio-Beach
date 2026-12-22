@@ -1,5 +1,5 @@
 /**
- * node packages/validation/scripts/build-places.mjs <folder>: writes src/book/places-list.ts, the
+ * node packages/validation/scripts/build-cities.mjs <folder>: writes src/book/cities-list.ts, the
  * cities a head office can be placed at (decision 0041, D22). Run it only to take in a newer
  * source; the app ships the list this script writes and never the sources.
  *
@@ -569,12 +569,12 @@ else {
   const lines = Object.entries(files)
     .filter(([name]) => !name.startsWith('towns/'))
     .map(([name, sum]) => ` *   ${name.padEnd(16)} sha256 ${sum}`);
-  const target = join(dirname(fileURLToPath(import.meta.url)), '../src/book/places-list.ts');
+  const target = join(dirname(fileURLToPath(import.meta.url)), '../src/book/cities-list.ts');
   writeFileSync(
     target,
     `/*
  * Cities and where they are, for the head office of a company (decision 0041, D22). Written by
- * packages/validation/scripts/build-places.mjs, which says where each source is and what of it is
+ * packages/validation/scripts/build-cities.mjs, which says where each source is and what of it is
  * kept: never edited by hand. All sources are in the public domain: Natural Earth 1:10m populated
  * places ("Made with Natural Earth"), the gazetteer and the population estimates of the US Census
  * Bureau, and Wikidata (CC0).
@@ -584,10 +584,10 @@ ${lines.join('\n')}
  * other name it goes by, and latitude and longitude in hundredths of a degree. A "?" before a name:
  * the name alone does not mean this city.
  */
-export const PLACES_LIST = \`
+export const CITIES_LIST = \`
 ${text}
 \`;
 `,
   );
-  console.warn(`build-places: ${places.length} cities, ${Buffer.byteLength(text)} bytes`);
+  console.warn(`build-cities: ${places.length} cities, ${Buffer.byteLength(text)} bytes`);
 }
