@@ -81,6 +81,10 @@ export class RefusedError extends Error {
 
 const refusal = z.object({ error: z.string().min(1) });
 
+/** A note as a header carries it: 200 characters at most, and none of them half a one. */
+const noteHeader = (note: string): string =>
+  encodeURIComponent(note.slice(0, 200).replace(/\p{Surrogate}/gu, ''));
+
 export interface OpenedBook {
   book: SavedBook;
   bytes: Uint8Array;
@@ -168,6 +172,8 @@ export class PrivateServer {
     } catch {
       throw new UnreachableError();
     }
+    if (bytes.length !== book.bytes)
+      throw new UnreachableError('The book did not arrive whole from the private store.');
     return { book, bytes };
   }
 
@@ -180,7 +186,7 @@ export class PrivateServer {
         headers: {
           'content-type': 'application/octet-stream',
           'x-pb-base': String(base),
-          'x-pb-note': encodeURIComponent(note.slice(0, 200)),
+          'x-pb-note': noteHeader(note),
         },
         // The bytes are handed over as they are; the cast is for the typed-array generics alone.
         body: bytes as BodyInit,
@@ -225,13 +231,17 @@ export class PrivateServer {
     return (await this.read(await this.ask('activity'), activity)).events;
   }
 
-  /** Ends the sign-in for every tab. */
-  async signOut(): Promise<void> {
+  /**
+   * Ends the sign-in for every tab. False when nobody answered: this browser is then still signed
+   * in, until the sign-in ends by itself within hours, and only the private area can change that.
+   */
+  async signOut(): Promise<boolean> {
     try {
       // The answer sends a browser to the sign-in page; here only the end of the sign-in matters.
       await this.send(`${this.area}logout`, { method: 'POST', redirect: 'manual' });
+      return true;
     } catch {
-      // Nobody answered: the page still leaves, and the sign-in ends by itself within hours.
+      return false;
     }
   }
 }
