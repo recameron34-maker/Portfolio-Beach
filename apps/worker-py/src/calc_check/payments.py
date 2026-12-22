@@ -9,7 +9,7 @@ our payments after that day are added. Nothing is shared with packages/calc/src/
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from fractions import Fraction
 from typing import Any
@@ -274,19 +274,20 @@ def _more_back(statements: list[Row], until: date, ours: Callable[[date], Fracti
     return str(said["asOf"])
 
 
-def _ours_by(flows: list[Row], now: Row) -> Callable[[date], tuple[Fraction, Fraction, Fraction]]:
-    """What went in and what came back by a day, as far as we know it, and what was paid beside."""
+def _ours_by(flows: list[Row], now: Row) -> Callable[[date], Account]:
+    """Our account by a day as far as we know it: stated totals stand for the payments they hold."""
 
-    def ours(on: date) -> tuple[Fraction, Fraction, Fraction]:
+    def ours(on: date) -> Account:
         own = account(flows, on)
         if now["basis"] == "dated":
-            return own.paid_in, own.received, own.beside
+            return own
         counts = now["statement"]
         in_to, back_to = map(day, now["addedAfter"])
-        return (
-            counts["paidIn"] + account(flows, on, after=in_to).paid_in,
-            (counts["distributions"] or 0) + account(flows, on, after=back_to).received,
-            own.beside,
+        back = counts["distributions"] or Fraction(0)
+        return replace(
+            own,
+            paid_in=counts["paidIn"] + account(flows, on, after=in_to).paid_in,
+            received=back + account(flows, on, after=back_to).received,
         )
 
     return ours
@@ -307,19 +308,15 @@ def told_next(flows: list[Row], statements: list[Row], now: Row, as_of: str) -> 
     assert said is not None
     ours = _ours_by(flows, now)
 
-    def went_in(on: date) -> list[Fraction]:
-        paid_in, _, beside = ours(on)
-        return [paid_in, paid_in + beside]
-
-    def came_back(on: date) -> list[Fraction]:
-        return [ours(on)[1]]
+    def short(what: str, ways: Ways) -> bool:
+        return not _known(said[what], said, until, lambda on: ways(ours(on)))
 
     # What nobody has said came back is open by the earlier day whatever is said of it later.
     told = said["distributions"] is not None and now["received"] is not None
     return {
         "asOf": str(said["asOf"]),
-        "paidIn": not _known(said["paidIn"], said, until, went_in),
-        "received": told and not _known(said["distributions"], said, until, came_back),
+        "paidIn": short("paidIn", _went_in),
+        "received": told and short("distributions", _came_back),
     }
 
 
@@ -341,18 +338,14 @@ def more_left_at_cost(flows: list[Row], statements: list[Row], now: Row, as_of: 
         before = until + timedelta(days=1)
     ours = _ours_by(flows, now)
 
-    def went_in(on: date) -> list[Fraction]:
-        paid_in, _, beside = ours(on)
-        return [paid_in, paid_in + beside]
-
     def shows(said: Row) -> bool:
         back = _amount(said["distributions"])
         return not _known(
             Fraction(said["cost"]),
             said,
             until,
-            went_in,
-            lambda on: ours(on)[1] if back is None else back,
+            lambda on: _went_in(ours(on)),
+            lambda on: ours(on).received if back is None else back,
         )
 
     between = [s for s in statements if after < day(s["asOf"]) < before and s["cost"] is not None]

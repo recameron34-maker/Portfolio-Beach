@@ -825,6 +825,53 @@ describe('what was paid in and received, from totals stated without their dates 
     });
     // Without its word, what is on record of it: 20 - 10 + 1.
     expect(account({}, [paid, again, ahead]).unfunded).toBe('11000000');
+
+    // The same where only the next statement says so, beside a value later than the one in force.
+    const told = (periodEnd: string) =>
+      commitmentAccount({
+        commitment: '20000000.00',
+        flows: [paid, again, { ...ahead, date: '2023-07-14' }],
+        marks: [locked('18000000.00', periodEnd)],
+        exitDate: null,
+        asOf: AS_OF,
+        statements: [
+          says('10000000.00', '1000000.00', { unfunded: '9500000.00' }),
+          says('10000000.00', '4000000.00', { asOf: '2023-12-31' }),
+        ],
+      });
+    expect(told('2023-11-30')).toMatchObject({
+      payments: 'stated',
+      paidIn: '10000000',
+      distributed: null,
+      recallable: null,
+      unfunded: '9500000',
+    });
+    // Beside a value of its own day every payment is on record: 20 - 10 + 1, whatever it says.
+    expect(told(STATED)).toMatchObject({ payments: 'dated', unfunded: '11000000' });
+  });
+
+  it('what may still be called is open once a call after the statement in force is missing', () => {
+    const account = (...later: StatedTotals[]) =>
+      commitmentAccount({
+        commitment: '20000000.00',
+        flows: [{ ...flow('2021-09-30', 'contribution', '10000000.00'), character: null }],
+        marks: [locked('18000000.00', '2023-11-30')],
+        exitDate: null,
+        asOf: AS_OF,
+        statements: [says('10000000.00', '0.00', { unfunded: '10000000.00' }), ...later],
+      });
+    const open = { payments: 'missing', paidIn: null, unfunded: null };
+    // 4,000,000.00 was called between the two, on this side of the day asked about or the other.
+    const next = { asOf: '2023-12-31', unfunded: '6000000.00' };
+    expect(account(says('14000000.00', '0.00', next))).toMatchObject(open);
+    // A schedule of November has more left at cost than had been paid in by September.
+    const november = { asOf: '2023-11-30', source: 'schedule', cost: '14000000.00' };
+    expect(account(says(null, null, november))).toMatchObject(open);
+    // Where that one says itself what may still be called, the call is in its word.
+    expect(account(says(null, null, { ...november, unfunded: '6000000.00' }))).toMatchObject({
+      ...open,
+      unfunded: '6000000',
+    });
   });
 
   it('what came back is unknown when nobody states it, whatever came back since', () => {

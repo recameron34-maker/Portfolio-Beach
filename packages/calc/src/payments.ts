@@ -353,11 +353,34 @@ function isMoreThanKnown(
   return totalHeldOn(side, { asOf }, seen) === null;
 }
 
+/** What is known of the two totals by a day; what was paid in without the fees on record and with them. */
+type Known = (day: IsoDate) => { paidIn: readonly [Decimal, Decimal]; received: Decimal };
+
+/** What is on record by a day or, on stated totals, those and the payments since. */
+function knownBy(
+  { statement, addedAfter: after }: Pick<PaymentsOnDate, 'statement' | 'addedAfter'>,
+  flows: readonly TypedCashFlow[],
+): Known {
+  return (day) => {
+    const { contributions, distributions, feesAndExpenses } = onRecordBy(flows, day);
+    let [paidIn, received] = [contributions, distributions];
+    if (statement !== null && after !== null) {
+      const since = onRecordAfter({ flows, asOf: day }, after);
+      paidIn = statement.paidIn.plus(since.paidIn);
+      received = (statement.distributions ?? ZERO).plus(since.received);
+    }
+    return { paidIn: [paidIn, paidIn.plus(feesAndExpenses)], received };
+  };
+}
+
 /** The day of the statement that speaks for what was received, when it says more than is known. */
-function moreReceived(record: PaymentRecord, known: (day: IsoDate) => Decimal): IsoDate | null {
+function moreReceived(record: PaymentRecord, known: Known): IsoDate | null {
   const said = speaksFor(record, saysReceived);
   if (said === null) return null;
-  const side: StatedSide = { total: read(said.distributions), sums: (day) => [known(day)] };
+  const side: StatedSide = {
+    total: read(said.distributions),
+    sums: (day) => [known(day).received],
+  };
   return isMoreThanKnown(side, said, record) ? said.asOf : null;
 }
 
@@ -380,7 +403,7 @@ export function paymentsOnDate(record: PaymentRecord): PaymentsOnDate {
       statement,
       heldOn: held,
       addedAfter: null,
-      moreReceived: moreReceived(record, (day) => onRecordBy(flows, day).distributions),
+      moreReceived: moreReceived(record, knownBy({ statement, addedAfter: null }, flows)),
     };
   }
   const after = addedAfter(statement, known);
@@ -395,31 +418,7 @@ export function paymentsOnDate(record: PaymentRecord): PaymentsOnDate {
     heldOn: null,
     addedAfter: after,
     moreReceived:
-      back === null
-        ? null
-        : moreReceived(record, (day) =>
-            back.plus(onRecordAfter({ flows, asOf: day }, after).received),
-          ),
-  };
-}
-
-/**
- * What is known to have been paid in by a day, without the fees on record and with them, and to
- * have been received: what is on record or, on stated totals, those and the payments since.
- */
-function knownBy(
-  { statement, addedAfter: after }: PaymentsOnDate,
-  flows: readonly TypedCashFlow[],
-): (day: IsoDate) => { paidIn: readonly [Decimal, Decimal]; received: Decimal } {
-  return (day) => {
-    const { contributions, distributions, feesAndExpenses } = onRecordBy(flows, day);
-    let [paidIn, received] = [contributions, distributions];
-    if (statement !== null && after !== null) {
-      const since = onRecordAfter({ flows, asOf: day }, after);
-      paidIn = statement.paidIn.plus(since.paidIn);
-      received = (statement.distributions ?? ZERO).plus(since.received);
-    }
-    return { paidIn: [paidIn, paidIn.plus(feesAndExpenses)], received };
+      back === null ? null : moreReceived(record, knownBy({ statement, addedAfter: after }, flows)),
   };
 }
 
