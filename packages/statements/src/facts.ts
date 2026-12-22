@@ -144,7 +144,7 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
             currency: kind === 'plain' ? unit.currency : null,
             ...time,
             basis: heading.basis,
-            scope: whoseOf(row, heading),
+            scope: whoseOf(row, heading, name.concept),
             fees:
               feesOf(row.label.text) ??
               feesNamed(heading.named) ??
@@ -172,8 +172,14 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
  * Whose a figure is: as its own row says, before its column and its section do. "Amount payable to
  * you" with a figure under "Total partnership" and one under "Limited Partner" goes by those.
  */
-function whoseOf({ label, figures, section }: Row, { scope }: Heading): Scope | null {
-  const own = label.scope ?? scopeOf(label.text);
+function whoseOf(
+  { label, figures, section }: Row,
+  { scope }: Heading,
+  concept: Concept,
+): Scope | null {
+  const said = label.scope ?? scopeOf(label.text);
+  // "Partnership interest 4.00%" names the fund it is a share of, and not whose the share is.
+  const own = said === 'fund' && concept === 'share' ? null : said;
   if (own === null) return scope ?? section.scope;
   const over = new Set(figures.map((figure) => figure.heading.scope));
   return over.size < 2 ? own : (scope ?? (over.has(own) ? null : own));

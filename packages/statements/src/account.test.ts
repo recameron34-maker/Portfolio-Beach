@@ -628,6 +628,67 @@ describe('a statement whose lines name no time', () => {
     ]);
   });
 
+  it.each(['Partnership interest', '% of fund', 'Fund ownership %'])(
+    'keeps the account ours beside "%s", which names the fund it is a share of',
+    async (label) => {
+      const { figures } = await told(
+        summary([
+          ['Commitment', '$5,000,000'],
+          ['Contributions to date', '$3,000,000'],
+          ['Unfunded commitment', '$2,000,000'],
+          ['Net asset value', '$3,300,000'],
+          [label, '4.00%'],
+        ]),
+      );
+      expect(figures).toEqual([
+        'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+        'total_commitment = 5000000 USD, p1 "Commitment $5,000,000"',
+        'contributions_to_date = 3000000 USD, p1 "Contributions to date $3,000,000"',
+        'unfunded_commitment = 2000000 USD, p1 "Unfunded commitment $2,000,000"',
+        'ending_capital_balance = 3300000 USD, p1 "Net asset value $3,300,000"',
+        `investor_share_pct: none. The paper prints a share, "${label} 4.00%", beside balances that are taken as our own.`,
+      ]);
+    },
+  );
+
+  it('gives the balance of the whole fund only together with our share of it', async () => {
+    const whole: [string, string][] = [
+      ['Total fund net asset value', '$82,500,000'],
+      ['Ownership percentage', '4.00%'],
+    ];
+    const shared = await told(summary(whole));
+    expect(shared.figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      'ending_capital_balance = 82500000 USD, p1 "Total fund net asset value $82,500,000"',
+      'investor_share_pct = 0.0400 PCT, p1 "Ownership percentage 4.00%"',
+    ]);
+    expect(shared.notes).toEqual([
+      'The balances are those of the whole vehicle, and the paper gives our share of it.',
+    ]);
+    // Our part of it, 3,300,000, is what has to fit our commitment.
+    const beside = await told(summary([['Your commitment', '$5,000,000'], ...whole]));
+    expect(beside.figures.slice(1)).toEqual([
+      'total_commitment = 5000000 USD, p1 "Your commitment $5,000,000"',
+      ...shared.figures.slice(1),
+    ]);
+    // Our own movements in the period and the whole fund's balance make no account together.
+    const mixed = await told(
+      summary(
+        [
+          ['Your contributions', '$100,000'],
+          ['Your distributions', '$50,000'],
+          ['Your net income', '$30,000'],
+          ...whole,
+        ],
+        'For the quarter ended June 30, 2026',
+      ),
+    );
+    expect(mixed.figures.filter((figure) => /^(?:ending|investor)/.test(figure))).toEqual([
+      'ending_capital_balance: none, p1 "Total fund net asset value $82,500,000". It is the whole fund\u2019s, and the paper does not give our part of it.',
+      'investor_share_pct: none. The paper prints a share, "Ownership percentage 4.00%", beside balances that are taken as our own.',
+    ]);
+  });
+
   it('knows that paid-in capital is since inception by its name', async () => {
     const { figures } = await told(
       summary([
@@ -1383,7 +1444,7 @@ describe('a statement that gives the whole fund and our part of it in one column
       `total_commitment ?= 10000000 USD, p1 "Commitment $10,000,000". ${MIXED}`,
       `contributions_to_date ?= 7500000 USD, p1 "Contributions to date $7,500,000". ${MIXED}`,
       `unfunded_commitment ?= 2500000 USD, p1 "Unfunded commitment $2,500,000". ${MIXED}`,
-      `ending_capital_balance: none. ${WHOLE_ONLY}`,
+      'ending_capital_balance: none, p1 "Fund net asset value $9,800,000". It is the whole fund\u2019s, and the paper does not give our part of it.',
     ]);
   });
 
