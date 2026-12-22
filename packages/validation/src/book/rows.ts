@@ -1364,6 +1364,7 @@ class Sorter {
       for (const { row, sort } of sorts) {
         if (records.has(row)) {
           if (this.cell(row, column.index) !== undefined) from = row;
+          else if (this.isOfOneCompany(column) && this.namesCompany(row)) from = null;
           else if (from !== null) {
             put(row, column.index, from);
             under.push(rowAt(this.input.table, row));
@@ -1425,10 +1426,24 @@ class Sorter {
     return under;
   }
 
+  /** Whether a column holds what belongs to the company of its row, which another company ends. */
+  private isOfOneCompany({ field }: ReadColumn): boolean {
+    return OF_ONE_COMPANY[this.input.kind]?.includes(field.key) ?? false;
+  }
+  /** Whether a row names its company itself. */
+  private namesCompany(row: number): boolean {
+    return this.identity.some(({ index }) => this.cell(row, index) !== undefined);
+  }
+
   /** Whether a field names what a row is of, or the day it is of. */
   private tellsRowsApart({ key, type }: BookField): boolean {
+    const { kind } = this.input;
     const isDay = type === 'date' || type === 'quarter_end';
-    return IDENTITY[this.input.kind].includes(key) || (isDay && !PASSING_DATES.has(key));
+    return (
+      IDENTITY[kind].includes(key) ||
+      (OF_ONE_COMPANY[kind]?.includes(key) ?? false) ||
+      (isDay && !PASSING_DATES.has(key))
+    );
   }
 
   /** A merged cell holds its words once for all its rows. A figure is not repeated: it may be for them all. */
@@ -1469,10 +1484,13 @@ class Sorter {
     rows: readonly number[],
     isFilled: (row: number, column: ReadColumn) => boolean,
   ): 'mostly' | 'seldom' | null {
+    // The company over a class tells its rows from those of another company, not from each other.
+    const isInside = this.isOfOneCompany(column);
     const tell = this.input.columns.filter(
       (other) =>
         other !== column &&
         this.tellsRowsApart(other.field) &&
+        !(isInside && this.identity.includes(other)) &&
         rows.every((row) => isFilled(row, other)),
     );
     if (tell.length === 0 || tell.some(({ index }) => index < column.index)) return null;
@@ -1488,8 +1506,9 @@ class Sorter {
     if (blank * 2 >= rows.length) return 'mostly';
     const { columns, kind } = this.input;
     const comesFirst = columns.every(({ index }) => index >= column.index);
-    const { type, required } = column.field;
-    const isNeeded = comesFirst && type === 'name' && required === true;
+    const { type, required, key } = column.field;
+    const isOver = OF_ONE_COMPANY[kind] !== undefined && IDENTITY[kind].includes(key);
+    const isNeeded = comesFirst && ((type === 'name' && required === true) || isOver);
     return isNeeded && !BOOK_KIND_SPECS[kind].figures ? 'seldom' : null;
   }
 }
@@ -1498,15 +1517,35 @@ class Sorter {
 const SAYS_OF_WHEN = /\b(?:as (?:of|at)|end(?:ed|ing|s)?|valued|valuation)\b/i;
 
 /** Dates that go with a row, not with what it is of. */
-const PASSING_DATES = new Set(['entryDate', 'exitDate', 'commitmentDate', 'finalCloseDate']);
+const PASSING_DATES = new Set([
+  'entryDate',
+  'exitDate',
+  'commitmentDate',
+  'finalCloseDate',
+  'accruesFrom',
+  'firstCompounding',
+  'expiryDate',
+  'maturityDate',
+]);
+/** What tells the rows of one company apart where neither a name nor a day does: its classes, and the rights of a class. */
+const OF_ONE_COMPANY: Partial<Record<BookKind, readonly string[]>> = {
+  security: ['securityClass'],
+  security_right: ['securityClass', 'rightType'],
+};
 const FIGURES: ReadonlySet<BookFieldType> = new Set([
   'amount',
   'signed',
   'percent',
   'multiple',
+  'quantity',
   'count',
 ]);
-const BESIDE_SUMS: ReadonlySet<BookFieldType> = new Set(['currency', 'percent', 'multiple']);
+const BESIDE_SUMS: ReadonlySet<BookFieldType> = new Set([
+  'currency',
+  'percent',
+  'multiple',
+  'quantity',
+]);
 const NOTHING_CARRIED: RecordRow['carried'] = new Map();
 const range = (from: number, to: number): number[] =>
   Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);

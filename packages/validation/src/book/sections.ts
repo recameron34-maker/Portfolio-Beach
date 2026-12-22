@@ -62,6 +62,8 @@ export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
   contact: ['fullName', 'email'],
   deal: ['name', 'company'],
   fund_holding: ['company'],
+  security: ['company', 'investmentNumber'],
+  security_right: ['company', 'investmentNumber'],
 };
 
 /** The field that holds the day the figures of a kind are of. */
@@ -102,6 +104,7 @@ const FIGURES: ReadonlySet<BookFieldType> = new Set([
   'signed',
   'percent',
   'multiple',
+  'quantity',
   'count',
 ]);
 

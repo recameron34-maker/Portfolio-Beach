@@ -82,6 +82,9 @@ const ENTRY_DATE =
   'investment date|invest date|entry date|date of investment|date invested|date of entry|initial investment date|original investment date|acquisition date|date acquired|date of acquisition|purchase date|closing date|deal closing|deal closing date|date closed|initial closing|initial closing date|inception date|funding date|initial funding date|first funding|first funding date|deal date|transaction date|start date|investitionsdatum|einstieg|einstiegsdatum|erwerbsdatum|date d investissement|date d acquisition|investment closing date|investment closing|date of initial investment|first investment date';
 const VINTAGE = 'vintage|vintage year|fund vintage|year of vintage|vy|fund year|jahrgang|millesime';
 
+const SHARE_CLASS =
+  'class|class name|name of class|share class|class of share|stock class|class of stock|unit class|class of unit|security class|class of security|series|series name|class series|share class name|instrument|instrument name|tranche|tranche name|security|security name|name of security|security description';
+
 /** The parties a record is of or with, each known by its name. */
 export type NamedParty = Exclude<BookParty, 'investment' | 'commitment'>;
 /** Headings over the IDs that stand for the names of others, by whose they are. */
@@ -440,6 +443,132 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     fund: [`${SPONSOR_FUND}|fund|fund name|held by|holding fund|held by fund`, 'investment'],
     company: [`${COMPANY}|underlying holding|look through company`, 'name'],
   },
+  security: {
+    securityClass: [SHARE_CLASS, 'name'],
+    securityType: [
+      'security type|type of security|class type|share type|type of share|stock type|instrument type|type of instrument|equity type|type of equity',
+      'kind|category',
+    ],
+    termsFrom: [
+      'terms from|terms as of|terms effective|terms effective from|terms date|date of terms|effective date|effective from|in effect from',
+      'issue date|date issued|date of issue|issuance date|original issue date|purchase date|date purchased|investment date|closing date|date',
+    ],
+    sharesHeld: [
+      'share|share held|number of share|share owned|our share|unit|unit held|number of unit|unit owned|our unit|quantity|quantity held|share count|share quantity|security held|number held|holding of share|face amount|face value|principal|principal amount|par amount|nominal amount|notional|notional amount',
+      'share purchased|share acquired|held|nominal',
+    ],
+    cost: [
+      'cost basis|total cost|investment cost|cost of investment|original cost|acquisition cost|aggregate cost|amount paid|total paid|invested|invested capital|amount invested|total purchase price|aggregate purchase price',
+      'purchase price|consideration|investment|investment amount|book cost',
+    ],
+    costPerShare: [
+      'cost share|cost each share|cost unit|unit cost|average cost|average cost share|average cost unit|avg cost|avg cost share|price paid share|price paid unit|purchase price share|purchase price unit|entry price|entry price share|acquisition price share|our price share|our cost share',
+      'price paid|price share|share price|price unit|pps',
+    ],
+    sharesOutstanding: [
+      'share outstanding|share o s|unit o s|outstanding share|total share outstanding|total outstanding share|share issue|issued share|share issued|issued and outstanding|issued and outstanding share|share issued and outstanding|unit outstanding|outstanding unit|total unit outstanding|unit issued|total share|total unit|total share of class|size of class|class size|total outstanding|outstanding',
+    ],
+    issuePrice: [
+      'issue price|original issue price|issue price share|original issue price share|oip|issuance price|original issuance price|subscription price|subscription price share|original purchase price|original purchase price share|price at issue',
+      'price share|share price|price unit|pps|price',
+    ],
+    votesPerShare: ['vote share|vote each share|vote|voting right|vote unit|number of vote'],
+    seniorityRank: [
+      'rank|ranking|seniority|seniority rank|rank in liquidation|liquidation rank|liquidation seniority|liquidation priority|priority|payment priority|order of payment|payment rank|preference rank|waterfall rank',
+      'order|level',
+    ],
+    preferenceMultiple: [
+      'liquidation preference|liquidation multiple|liquidation preference multiple|liquidation pref|liquidation pref multiple|liq pref|liq pref multiple|liq preference|preference|preference multiple|pref multiple',
+      'pref',
+    ],
+    preferenceBase: [
+      'preference base|preference basis|liquidation preference on|liquidation preference base|liquidation preference basis|base of preference|basis of preference|preference calculated on',
+    ],
+    statedAmount: [
+      'stated value|stated value share|stated amount share|liquidation value share|liquidation amount share|liquidation preference share|preference share amount|preference amount share|liquidation preference amount share',
+      'stated liquidation preference|liquidation value|liquidation amount|liquidation preference amount|preference amount',
+    ],
+    accruedInPreference: [
+      'accrued in preference|accrued dividend in preference|unpaid dividend in preference|preference include accrued|preference include accrued dividend|include accrued dividend',
+    ],
+    participation: [
+      'participating|participation right|participation type|participation feature|liquidation participation|participating preferred|participating non participating',
+    ],
+    participationCap: [
+      'cap|participation cap multiple|cap multiple|participation limit|cap on participation|capped at',
+    ],
+    capCounts: ['cap basis|cap base|cap applies to|cap on what'],
+    dividendRate: [
+      'dividend rate|interest rate|coupon|coupon rate|annual dividend|annual dividend rate|dividend percent|dividend percentage|interest percent|preferred dividend|preferred dividend rate|preferred return|preferred return rate|pref return|pik rate|pik interest|pik interest rate|pik dividend|pik dividend rate|accrual rate|accretion rate',
+      'rate|interest|dividend|pik|yield',
+    ],
+    cumulative: ['cumulative dividend|dividend cumulative|cumulative non cumulative|is cumulative'],
+    dividendForm: [
+      'form of dividend|dividend type|type of dividend|interest form|form of interest|interest type|type of interest|coupon type|cash pik|cash or pik|pik cash|pik or cash|payment form|form of payment|dividend payment|dividend paid in',
+      'pik|payment type|payment',
+    ],
+    formUnlessChosen: ['default form|default dividend form|default form of dividend'],
+    compounding: [
+      'compounding frequency|frequency of compounding|compounding period|compounded|compound|compounding basis',
+      'frequency',
+    ],
+    dayCount: [
+      'day count convention|day count basis|day count fraction|daycount|daycount convention|day convention',
+    ],
+    accruesFrom: [
+      'accrual start|accrual start date|start of accrual|accrual date|accrual from|accrual begin|accrual commencement date|dividend accrue from|dividend start|dividend start date|interest accrue from|interest start|interest start date|accretion start|accretion start date|pik start date|dividend commencement date',
+      'original issue date|issue date|date issued|date of issue|issuance date',
+    ],
+    firstCompounding: [
+      'first compounding|first compounding day|first dividend date|first dividend payment date|first interest date|first interest payment date|first coupon date',
+    ],
+    convertible: [
+      'is convertible|convertible into common|convertible to common|conversion right|optional conversion|right to convert',
+    ],
+    conversionPrice: [
+      'conversion price share|current conversion price|initial conversion price|conversion price common share',
+    ],
+    conversionRatio: [
+      'conversion rate|conversion|conversion factor|common share each share|common share for one share|common share upon conversion|exchange ratio|exchange rate for common|conversion ratio to common|current conversion ratio|conversion ratio common share',
+    ],
+    convertsInto: [
+      'convertible into|conversion class|conversion into|converts to|underlying class|underlying share|underlying security|underlying|exercisable into|exercisable for|exercises into',
+    ],
+    accruedOnConversion: [
+      'accrued dividend on conversion|accrued interest on conversion|unpaid dividend on conversion|dividend on conversion|treatment of accrued on conversion|accrual on conversion',
+    ],
+    antiDilution: [
+      'antidilution|anti dilution protection|antidilution protection|anti dilution type|anti dilution provision|dilution protection|price protection|anti dilution adjustment',
+    ],
+    exercisePrice: [
+      'exercise price share|strike|strike price|strike price share|warrant price|warrant exercise price|option price|option exercise price|warrant strike',
+    ],
+    expiryDate: [
+      'expiry date|expiration|expiration date|expires|expires on|exercise deadline|warrant expiry|warrant expiration|option expiry|option expiration|exercisable until',
+      'term',
+    ],
+    maturityDate: [
+      'maturity date|final maturity|final maturity date|matures|matures on|note maturity|repayment date|redemption date',
+      'due date|term',
+    ],
+    note: [`${NOTE}|source|source document|document|reference to document`, 'description|detail'],
+  },
+  security_right: {
+    securityClass: [SHARE_CLASS, 'name'],
+    rightType: [
+      'right|right type|type of right|right name|name of right|kind of right|right category|provision type|type of provision',
+      'provision|type|clause|category|term',
+    ],
+    summary: [
+      'right summary|summary of right|provision summary|summary of provision|wording|what it says|text of right|terms of right|right description|description of right|description|detail',
+      'terms|text|explanation|provision',
+    ],
+    affectsWaterfall: [
+      'affect waterfall|waterfall impact|waterfall effect|change waterfall|affect proceed|change proceed|economic right|affect payout|change payout|affect who is paid',
+      'economic|waterfall',
+    ],
+    note: [`${NOTE}|source|source document|document|reference to document`],
+  },
 };
 
 /* ---- What is known and left out ---- */
@@ -623,4 +752,8 @@ export const SHEET_NAMES: Readonly<Record<BookKind, string>> = {
   deal: 'deal|pipeline|deal pipeline|deal log|deal flow|dealflow|opportunity|active deal|screening|deal list|deal tracker|pipeline tracker',
   fund_holding:
     'fund holding|look through|underlying holding|underlying company|fund portfolio company|fund company|underlying investment',
+  security:
+    'security|security held|share class|class of share|security class|class of security|security term|share class term|capital structure|capital stack|cap table|capitalization|capitalization table|share|shareholding|stock ledger',
+  security_right:
+    'security right|share right|class right|right|right of class|shareholder right|investor right|preferred right|right by class|share class right',
 };

@@ -210,6 +210,7 @@ const MEASURES: ReadonlySet<BookFieldType> = new Set([
   'signed',
   'percent',
   'multiple',
+  'quantity',
   'date',
   'quarter_end',
 ] as const);
@@ -344,7 +345,13 @@ function dayUnder(
 }
 
 /** What is so on a day: figures, and what is said of them. */
-const OF_A_DAY: ReadonlySet<string> = new Set(['amount', 'signed', 'percent', 'multiple']);
+const OF_A_DAY: ReadonlySet<string> = new Set([
+  'amount',
+  'signed',
+  'percent',
+  'multiple',
+  'quantity',
+]);
 const REMARKS: ReadonlySet<string> = new Set(['commentary', 'note']);
 
 /** Whether a heading is for certain over what a row is of, which has no date and no side: "Sector". */

@@ -1,4 +1,5 @@
 import type { BookKind } from '@pb/contracts';
+import { columnLetters } from '@pb/xlsx';
 import { describe, expect, it } from 'vitest';
 import {
   gridOfLines,
@@ -42,14 +43,7 @@ const LATER: Readonly<Record<string, readonly string[]>> = {
   'Fund holdings': ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
   Deals: ['Stage'],
 };
-const LATER_SHEETS = [
-  'Base cases',
-  'Base case years',
-  'Commitment plan',
-  'Exchange rates',
-  'Securities',
-  'Security rights',
-];
+const LATER_SHEETS = ['Base cases', 'Base case years', 'Commitment plan', 'Exchange rates'];
 
 /** A row's lines without the blanks: "company Example Cedar Holdings A3". */
 const saysOf = (reading: BookFileReading, sheet: string): string[] =>
@@ -63,7 +57,7 @@ function expected({ name, headings }: SentSheet): string[] {
     const field = spec?.fields.find(
       ({ label, party }) => (party === kind ? spec.label : label) === heading,
     );
-    return `${String.fromCharCode(65 + i)} ${heading}: ${field?.key ?? 'none'}`;
+    return `${columnLetters(i)} ${heading}: ${field?.key ?? 'none'}`;
   });
 }
 

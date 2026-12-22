@@ -39,8 +39,6 @@ const LATER_SHEETS: Readonly<Record<string, string>> = {
   'Base case years': `${INVESTMENT}|Case date|Period end|Revenue, last twelve months|EBITDA, last twelve months|Net debt|Currency`,
   'Commitment plan': 'Vehicle|Year|Planned commitments|Currency',
   'Exchange rates': 'Date|Currency|US dollars for one unit|Note',
-  Securities: `${INVESTMENT}|Class|Type|Terms from|Shares held|Cost|Cost per share|Issue price|Rank in a sale|Liquidation preference|Preference on|Participation|Participation cap|Dividend or interest rate|Cumulative|Dividend form|Compounding|Accrues from|Convertible|Conversion price|Conversion ratio|Accrued on conversion|Anti-dilution|Exercise price|Expiry|Maturity|Votes per share|Shares outstanding|Currency|Note`,
-  'Security rights': `${INVESTMENT}|Class|Right|Summary|Changes who is paid what|Note`,
 };
 export const NOT_KEPT_YET = 'this portal does not keep it yet';
 

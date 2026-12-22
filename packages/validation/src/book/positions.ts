@@ -1,7 +1,7 @@
 import { D } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
-import { isMoney } from './columns.js';
+import { isMeasure, isMoney } from './columns.js';
 import type { BookField } from './kinds.js';
 import { inSentence, listed, moneyWords, say, spans, upper } from './say.js';
 import { DAY_OF } from './sections.js';
@@ -153,19 +153,19 @@ function together(
       findings: [],
     };
   }
-  const isMeasure = type === 'percent' || type === 'multiple';
+  const isOfLine = isMeasure(field);
   // A return on one line of several is that line's, not the position's.
-  if (distinct.size === 1 && (!isMeasure || all.length === lines.length))
+  if (distinct.size === 1 && (!isOfLine || all.length === lines.length))
     return { filled: asIs, findings: [] };
   if (key === 'note') return { filled: { ...asIs, value: [...distinct].join('; ') }, findings: [] };
   if (type === 'name' || type === 'text') return { filled: asIs, findings: [] };
-  const message = isMeasure
+  const message = isOfLine
     ? `The ${inSentence(label)} is given line by line, so none is read for the position.`
     : `The lines give different values for the ${inSentence(label)}, so none is read for the position.`;
   return {
     filled: none,
     findings: [
-      say(isMeasure ? 'lines_own' : 'lines_differ', isMeasure ? 'note' : 'warning', message, key),
+      say(isOfLine ? 'lines_own' : 'lines_differ', isOfLine ? 'note' : 'warning', message, key),
     ],
   };
 }

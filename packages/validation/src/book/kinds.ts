@@ -24,6 +24,8 @@ export type BookFieldType =
   | 'percent'
   /** 1.8x, kept as '1.8'. */
   | 'multiple'
+  /** A number that is no money and no share of anything: shares, or what `counts` says. */
+  | 'quantity'
   | 'count'
   | 'year'
   | 'date'
@@ -47,6 +49,12 @@ export interface BookField {
   domain?: string;
   /** The record a 'name' field names. */
   party?: BookParty;
+  /** What a 'quantity' counts when it is not shares: what one share costs, or shares for one share ("2:1"). */
+  counts?: 'price' | 'ratio';
+  /** The places after the point the record keeps of a 'quantity', where they are not the usual ones. */
+  places?: number;
+  /** The workbook given out on 2026-12-22 has no column for it: in a workbook it stands behind the ones that has. */
+  added?: true;
   /** One line under the field in a form, when the label is not enough. */
   help?: string;
 }
@@ -97,6 +105,13 @@ const investmentNumber: BookField = {
 };
 const currency: BookField = { key: 'currency', label: 'Currency', type: 'currency' };
 const note: BookField = { key: 'note', label: 'Note', type: 'text' };
+
+const securityClass: BookField = {
+  key: 'securityClass',
+  label: 'Class',
+  type: 'text',
+  help: 'As its documents call it, such as Series B Preferred.',
+};
 
 const need = (field: BookField): BookField => ({ ...field, required: true });
 const as = (field: BookField, change: Partial<BookField>): BookField => ({ ...field, ...change });
@@ -449,6 +464,207 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'geography', label: 'Geography', type: 'term', domain: 'geography' },
     ],
   },
+  security: {
+    kind: 'security',
+    label: 'Security',
+    plural: 'Securities',
+    says: 'One class of shares or notes of a company, what we hold of it and what it entitles to.',
+    figures: true,
+    fields: [
+      investmentNumber,
+      company,
+      vehicle,
+      need(securityClass),
+      need({ key: 'securityType', label: 'Type', type: 'term', domain: 'security_type' }),
+      {
+        key: 'termsFrom',
+        label: 'Terms from',
+        type: 'date',
+        help: 'The date these terms took effect. The investment date is used when you leave it out.',
+      },
+      {
+        key: 'sharesHeld',
+        label: 'Shares held',
+        type: 'quantity',
+        help: 'Ours, on that date. For a note, its face amount.',
+      },
+      { key: 'cost', label: 'Cost', type: 'amount', help: 'What we paid for them in total.' },
+      {
+        key: 'costPerShare',
+        label: 'Cost per share',
+        type: 'quantity',
+        counts: 'price',
+        help: 'Worked out when you give the shares and the cost.',
+      },
+      {
+        key: 'issuePrice',
+        label: 'Issue price',
+        type: 'quantity',
+        counts: 'price',
+        help: 'What the company sold each share for. For a note, its face amount: 1 when the shares held are the amount itself.',
+      },
+      {
+        key: 'seniorityRank',
+        label: 'Rank in a sale',
+        type: 'count',
+        help: '1 is paid first. Classes paid side by side share a number.',
+      },
+      {
+        key: 'preferenceMultiple',
+        label: 'Liquidation preference',
+        type: 'multiple',
+        help: 'How many times its base the class gets back first: 1 for 1x.',
+      },
+      {
+        key: 'preferenceBase',
+        label: 'Preference on',
+        type: 'term',
+        domain: 'preference_base',
+      },
+      {
+        key: 'statedAmount',
+        label: 'Stated amount',
+        type: 'quantity',
+        counts: 'price',
+        help: 'For each share, when the preference is on an amount the documents state.',
+        added: true,
+      },
+      {
+        key: 'accruedInPreference',
+        label: 'Unpaid dividends in the preference',
+        type: 'flag',
+        help: 'Whether dividends that have built up are paid with the preference.',
+        added: true,
+      },
+      { key: 'participation', label: 'Participation', type: 'term', domain: 'participation' },
+      {
+        key: 'participationCap',
+        label: 'Participation cap',
+        type: 'multiple',
+        help: 'The cap, as a multiple of the issue price.',
+      },
+      {
+        key: 'capCounts',
+        label: 'What the cap counts',
+        type: 'term',
+        domain: 'cap_basis',
+        added: true,
+      },
+      {
+        key: 'dividendRate',
+        label: 'Dividend or interest rate',
+        type: 'percent',
+        help: 'A year. 0 when there is none.',
+      },
+      {
+        key: 'cumulative',
+        label: 'Cumulative',
+        type: 'flag',
+        help: 'Whether a dividend that is not paid stays owed.',
+      },
+      { key: 'dividendForm', label: 'Dividend form', type: 'term', domain: 'dividend_form' },
+      {
+        key: 'formUnlessChosen',
+        label: 'Form when nobody chooses',
+        type: 'term',
+        domain: 'dividend_form',
+        help: 'For a dividend that is paid in cash or in kind, as chosen each time.',
+        added: true,
+      },
+      { key: 'compounding', label: 'Compounding', type: 'term', domain: 'compounding' },
+      { key: 'dayCount', label: 'Day count', type: 'term', domain: 'day_count', added: true },
+      { key: 'accruesFrom', label: 'Accrues from', type: 'date' },
+      {
+        key: 'firstCompounding',
+        label: 'First compounding date',
+        type: 'date',
+        help: 'The first day on which what has built up is added.',
+        added: true,
+      },
+      { key: 'convertible', label: 'Convertible', type: 'flag' },
+      {
+        key: 'conversionPrice',
+        label: 'Conversion price',
+        type: 'quantity',
+        counts: 'price',
+        help: 'Give this or the ratio, not both.',
+      },
+      {
+        key: 'conversionRatio',
+        label: 'Conversion ratio',
+        type: 'quantity',
+        counts: 'ratio',
+        help: 'Common shares for one share: 2 for 2:1.',
+      },
+      {
+        key: 'convertsInto',
+        label: 'Converts into',
+        type: 'text',
+        help: 'The class it becomes, or that a warrant or an option buys. Needed when there are several common classes.',
+        added: true,
+      },
+      {
+        key: 'accruedOnConversion',
+        label: 'Accrued on conversion',
+        type: 'term',
+        domain: 'accrued_on_conversion',
+      },
+      { key: 'antiDilution', label: 'Anti-dilution', type: 'term', domain: 'anti_dilution' },
+      {
+        key: 'exercisePrice',
+        label: 'Exercise price',
+        type: 'quantity',
+        counts: 'price',
+        help: 'For an option or a warrant.',
+      },
+      { key: 'expiryDate', label: 'Expiry', type: 'date', help: 'For an option or a warrant.' },
+      { key: 'maturityDate', label: 'Maturity', type: 'date', help: 'For a note.' },
+      {
+        key: 'votesPerShare',
+        label: 'Votes per share',
+        type: 'quantity',
+        places: 6,
+        help: '0 when it does not vote.',
+      },
+      {
+        key: 'sharesOutstanding',
+        label: 'Shares outstanding',
+        type: 'quantity',
+        help: 'All shares of the class, not only ours.',
+      },
+      currency,
+      as(note, { help: 'Where the terms stand: the document, the section and the page.' }),
+    ],
+    oneOf: [['investmentNumber', 'company']],
+  },
+  security_right: {
+    kind: 'security_right',
+    label: 'Security right',
+    plural: 'Security rights',
+    says: 'One right that comes with a class of shares, in the words of the document.',
+    figures: false,
+    fields: [
+      investmentNumber,
+      company,
+      vehicle,
+      need(as(securityClass, { help: 'The class it belongs to, as it is on record.' })),
+      need({ key: 'rightType', label: 'Right', type: 'term', domain: 'right_type' }),
+      need({
+        key: 'summary',
+        label: 'Summary',
+        type: 'text',
+        help: 'What the holders may do, and when.',
+      }),
+      {
+        key: 'affectsWaterfall',
+        label: 'Changes who is paid what',
+        type: 'flag',
+        help: 'Yes when it changes what a class receives in a sale.',
+      },
+      as(note, { help: 'Where it stands: the document and the page.' }),
+    ],
+    oneOf: [['investmentNumber', 'company']],
+  },
 };
 
 /** The kinds in the order a new book is filled: what others name comes first. */
@@ -469,6 +685,8 @@ export const BOOK_KIND_ORDER: readonly BookKind[] = [
   'notice',
   'contact',
   'deal',
+  'security',
+  'security_right',
 ];
 
 export const bookFieldsOf = (kind: BookKind): readonly BookField[] => BOOK_KIND_SPECS[kind].fields;

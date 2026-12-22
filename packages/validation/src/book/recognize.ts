@@ -166,6 +166,26 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
     ['sponsor', 'receivedDate', 'targetCommitment', 'source', 'dealType'],
   ],
   fund_holding: [['company'], ['fund']],
+  // A class with one of its terms: with no more than its shares and their cost it can be a schedule.
+  security: [
+    ['securityClass'],
+    [
+      'issuePrice',
+      'seniorityRank',
+      'preferenceMultiple',
+      'preferenceBase',
+      'participation',
+      'dividendForm',
+      'conversionPrice',
+      'conversionRatio',
+      'accruedOnConversion',
+      'antiDilution',
+      'exercisePrice',
+      'votesPerShare',
+      'sharesOutstanding',
+    ],
+  ],
+  security_right: [['securityClass'], ['rightType'], ['summary']],
 };
 
 /** Another way to show it: remarks and dates are of a company only beside its name. */
@@ -182,6 +202,8 @@ const SHOWS_WHEN_NAMED: Partial<Record<BookKind, readonly (readonly string[])[]>
   notice: [['amount'], ['issueDate', 'dueDate', 'fund', 'company']],
   fund_holding: [['company']],
   contact: [['fullName'], ['sponsor', 'title']],
+  security: [['securityClass'], ['securityType', 'sharesHeld', 'cost', 'costPerShare']],
+  security_right: [['securityClass', 'company'], ['rightType'], ['summary']],
 };
 
 /** What moves, each sort in a column of its own: a further one of the same sort is a row of its own. */
@@ -795,7 +817,7 @@ class Trial {
     for (const group of spec.oneOf ?? []) if (!group.some(has)) missing.push(group[0] ?? '');
     const figures = new Set(
       spec.fields
-        .filter(({ type }) => type === 'amount' || type === 'signed')
+        .filter(({ type }) => type === 'amount' || type === 'signed' || type === 'quantity')
         .map(({ key }) => key),
     );
     const needed = new Set([
@@ -1030,6 +1052,12 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       },
     ],
   ),
+  // What a line is worth, or has called, is of the investment: its classes hold what they cost.
+  ...(['holding', 'mark'] as const).map((other): readonly [BookKind, BookKind, Rule] => [
+    other,
+    'security',
+    (schedule) => (has(schedule, 'value', 'paidIn', 'committed') ? other : 'security'),
+  ]),
   // A look through a fund lists what the fund holds, with figures that are not ours.
   [
     'fund_holding',

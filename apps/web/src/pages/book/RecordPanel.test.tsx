@@ -57,6 +57,8 @@ const GIVEN: Record<BookField['type'], { typed: string; sent: string }> = {
   signed: { typed: '(1,250.50)', sent: '-1250.5' },
   percent: { typed: '12.5', sent: '0.125' },
   multiple: { typed: '1.8x', sent: '1.8' },
+  // Shares, a price and a ratio alike.
+  quantity: { typed: '2.5', sent: '2.5' },
   count: { typed: '2', sent: '2' },
   year: { typed: '2024', sent: '2024' },
   date: { typed: '2026-09-30', sent: '2026-09-30' },

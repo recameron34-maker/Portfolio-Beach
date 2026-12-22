@@ -635,6 +635,7 @@ function readCell(
     case 'signed':
     case 'percent':
     case 'multiple':
+    case 'quantity':
     case 'count':
     case 'year': {
       const digits = text.replace(/[$,%x]/g, '').replace(/^\((.*)\)$/, '-$1');
@@ -749,6 +750,8 @@ const SAME_BY: Readonly<Record<BookKind, readonly string[]>> = {
   contact: ['email'],
   deal: ['name'],
   fund_holding: cells('fund|company'),
+  security: cells('company|vehicle|securityClass|termsFrom'),
+  security_right: cells('company|vehicle|securityClass|rightType|summary'),
 };
 
 const GUESSES: Readonly<Record<string, string>> = {
@@ -774,7 +777,9 @@ function guess(kind: BookKind, heading: string): string | null {
 }
 
 /** The types whose values are compared as numbers: 1.80 is 1.8. */
-const FIGURES: ReadonlySet<string> = new Set(cells('amount|signed|percent|multiple|count|year'));
+const FIGURES: ReadonlySet<string> = new Set(
+  cells('amount|signed|percent|multiple|quantity|count|year'),
+);
 
 /** The kind each party is a record of; an investment and a commitment are named by their rows. */
 const RECORD_KIND: Partial<Record<BookParty, BookKind>> = {

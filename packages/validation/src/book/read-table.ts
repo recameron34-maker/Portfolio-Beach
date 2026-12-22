@@ -13,6 +13,7 @@ import {
   cellsUnder,
   columnWords,
   isFilled,
+  isMeasure,
   isMoney,
   isPageScale,
   NOT_EVERY_GROUP,
@@ -54,7 +55,7 @@ import type { FileContext } from './table-facts.js';
 import { totalsOf } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
-import { LONGEST_TEXT, PLAIN_STYLE, isGap, isUnplaced, readCell } from './values.js';
+import { LONGEST_TEXT, PLAIN_STYLE, faceAmount, isGap, isUnplaced, readCell } from './values.js';
 import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
 import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
 import type { YearsOpen, YearsTaken } from './years.js';
@@ -788,10 +789,17 @@ class TableReader {
       if (reading !== undefined) this.judge(reading, column, { at, text, row }, findings);
       if (field.type === 'currency' && this.fields.has(field.key))
         currency = { code: value, cell: own, unread: reading?.problem !== undefined };
-      if (value !== null && isMoney(field)) {
-        amounts.push(this.saidOf(column, record.index, at, reading));
-        unsettledUnit ||= this.read.doubt !== null;
+      // What one share costs is in a currency like any amount, and so is the face amount of a note.
+      const isShares = field.type === 'quantity' && field.counts === undefined;
+      const inMoney = isShares && column.use.column.heading.currency !== null;
+      if (value !== null && inMoney && reading?.currency === undefined) {
+        const { code, message } = faceAmount(text);
+        findings.push(say(code, 'note', message, field.key, at));
       }
+      const isPriced = field.counts === 'price' || inMoney || reading?.currency !== undefined;
+      if (value !== null && (isMoney(field) || isPriced))
+        amounts.push(this.saidOf(column, record.index, at, reading));
+      unsettledUnit ||= value !== null && isMoney(field) && this.read.doubt !== null;
       this.fill(values, { field, value, cell: reading === undefined ? null : at }, findings);
     }
     if (dated !== undefined) values.set(dated.field.key, dated);
@@ -1039,8 +1047,9 @@ class TableReader {
   /** A figure or a name the record needs holds the row; anything else is left empty and said. */
   private weightOf(field: BookField): BookFinding['severity'] {
     const typeOfFlow = field.key === 'flowType' && this.fields.has('amount');
-    // A list of deals or funds can do without a size.
-    const isFigure = isMoney(field) && BOOK_KIND_SPECS[this.input.kind].figures;
+    // A list of deals or funds can do without a size. Every number of a class says who is paid what.
+    const isNumber = isMoney(field) || (this.input.kind === 'security' && isMeasure(field));
+    const isFigure = isNumber && BOOK_KIND_SPECS[this.input.kind].figures;
     return field.required === true || isFigure || field.type === 'currency' || typeOfFlow
       ? 'error'
       : 'warning';
