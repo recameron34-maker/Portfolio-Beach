@@ -45,7 +45,7 @@ export const RESTS_ON: Record<BookNeed, readonly HeldBack[]> = {
   base_case: ['plan'],
   company: ['sector', 'geography'],
   commitment_amount: ['unfunded'],
-  commitment_date: ['earlier_dates'],
+  commitment_date: ['holding_period', 'earlier_dates'],
   client_share: ['client_figures'],
 };
 
@@ -497,17 +497,23 @@ const entryDateGap = ({ row }: PositionFacts, held: Held): Gap | null =>
         record: { ...held.holder, missing: ['entryDate'] },
       });
 
-/** A commitment is made before anything is called, so no payment says when. */
+/**
+ * A commitment is made before anything is called, so no payment says when. Its position is held
+ * since that day where the payments do not all have theirs, as an investment is since its own.
+ */
 const commitmentDateGap = (
   { row, dateBasis }: LoadedCommitment,
-  about: Gap['about'],
+  held: Held | undefined,
 ): Gap | null =>
   dateBasis === STATED
     ? null
     : {
-        about,
+        about: held?.about ?? namedBy(row),
         why: firstKnown(row.commitmentDate),
-        holdsBack: ['earlier_dates'],
+        holdsBack: [
+          ...(held === undefined ? [] : lacking(held, ['holding_period'])),
+          'earlier_dates',
+        ],
         record: { kind: 'commitment', id: row.id, missing: ['commitmentDate'] },
       };
 
@@ -549,7 +555,7 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
     ...held.map((one) => one.held),
     ...commitments.flatMap((c) => (c.own === null ? [] : [heldCommitment(c, c.own, asOf)])),
   ];
-  const aboutOf = new Map(all.map(({ about }) => [about.commitmentId, about]));
+  const heldFor = new Map(all.map((one) => [one.about.commitmentId, one]));
   // Where a statement says that more came back than is on record, what is asked for is the payment.
   const told = all.filter(
     (one) => one.shown.paid_in !== null && (one.shown.received !== null || isSilent(one)),
@@ -573,7 +579,7 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
     commitment_amount: { of: commitments.length, gaps: [] },
     commitment_date: {
       of: commitments.length,
-      gaps: commitments.map((c) => commitmentDateGap(c, aboutOf.get(c.row.id) ?? namedBy(c.row))),
+      gaps: commitments.map((c) => commitmentDateGap(c, heldFor.get(c.row.id))),
     },
     client_share: {
       of: asked.length,
