@@ -1510,33 +1510,45 @@ describe('of which total some is not on record, and by whose word (docs/08 rule 
   });
 
   it('is of one at least where a statement shows that payments are missing, and of none on dated ones', () => {
+    const day = (from: number, to: number) =>
+      fc.integer({ min: from, max: to }).map((days) => addDays(STATED, days));
     const word = fc
       .record({
-        asOf: fc.integer({ min: -200, max: 120 }).map((days) => addDays(STATED, days)),
+        asOf: day(-200, 120),
         source: fc.constantFrom('capital_account' as const, 'schedule' as const),
         paidIn: fc.option(cents(0, 12 * M)),
         cost: fc.option(cents(0, 12 * M)),
         distributions: fc.option(cents(0, 6 * M)),
       })
       .map((rest) => says(rest.paidIn, rest.distributions, rest));
-    const marks = fc.array(cents(0, 20 * M), { maxLength: 1 });
+    // Nothing paid in, and what two later ones say came back: chance alone hardly ever has them.
+    const nothingYet = fc
+      .tuple(day(1, 83), cents(1, M), fc.constantFrom('0.00', null), cents(M, 6 * M))
+      .map(([on, back, paidIn, more]) => [
+        says('0.00', '0.00'),
+        says(null, back, { asOf: on }),
+        says(paidIn, more, { asOf: addDays(AS_OF, 9) }),
+      ]);
+    const words = fc.oneof(fc.array(word, { maxLength: 4 }), nothingYet);
+    const marks = fc.array(
+      fc
+        .tuple(fc.oneof(fc.constant('0.00'), cents(0, 20 * M)), day(-100, 80))
+        .map(([value, on]) => locked(value, on)),
+      { maxLength: 1 },
+    );
+    const paid = fc.oneof(fc.constant([]), payments(-900, 110));
     fc.assert(
-      fc.property(
-        payments(-900, 110),
-        fc.array(word, { maxLength: 4 }),
-        marks,
-        (flows, statements, values) => {
-          const p = at({ flows, statements, marks: values.map((value) => locked(value)) });
-          const { shortOf, missing, totals, stated: inForce } = p;
-          if (missing?.shownBy === 'statement')
-            expect([shortOf.paidIn, shortOf.received]).toContain(missing.date);
-          if (p.payments === 'dated') expect(shortOf).toEqual(NONE);
-          // Received is open beside what was paid in where nobody states it, or by that word.
-          if (totals.contributions !== null && totals.distributions === null)
-            expect(inForce?.distributions === null || shortOf.received !== null).toBe(true);
-        },
-      ),
-      { numRuns: 500 },
+      fc.property(paid, words, marks, (flows, statements, valued) => {
+        const p = at({ flows, statements, marks: valued });
+        const { shortOf, missing, totals, stated: inForce } = p;
+        if (missing?.shownBy === 'statement')
+          expect([shortOf.paidIn, shortOf.received]).toContain(missing.date);
+        if (p.payments === 'dated') expect(shortOf).toEqual(NONE);
+        // Received is open beside what was paid in where nobody states it, or by that word.
+        if (totals.contributions !== null && totals.distributions === null)
+          expect(inForce?.distributions === null || shortOf.received !== null).toBe(true);
+      }),
+      { numRuns: 1000 },
     );
   });
 
@@ -1548,6 +1560,19 @@ describe('of which total some is not on record, and by whose word (docs/08 rule 
     expect(at({ flows: [followOn], marks, statements: [atCost, back] })).toMatchObject({
       missing: { shownBy: 'statement', date: STATED },
       shortOf: { paidIn: '2023-06-30', received: STATED },
+    });
+  });
+
+  it('names one day where two statements after one of nothing paid in say that more came back', () => {
+    const known = [
+      says('0.00', '0.00'),
+      says(null, '500000.00', { asOf: '2023-10-31', source: 'schedule' }),
+      says('0.00', '900000.00', { asOf: '2023-12-31' }),
+    ];
+    const nothingLeft = locked('0.00', '2023-11-30');
+    expect(at({ marks: [nothingLeft], statements: known })).toMatchObject({
+      missing: { shownBy: 'statement', date: '2023-12-31' },
+      shortOf: { paidIn: null, received: '2023-12-31' },
     });
   });
 

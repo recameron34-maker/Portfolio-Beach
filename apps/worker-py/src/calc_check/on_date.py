@@ -203,6 +203,8 @@ def _gap(inp: Row, known: Row, told: Row | None) -> Row | None:
     if told_back is not None and counts is not None:
         on = _day(told_back)
         told_back = told_back if on >= begins and unpaid(on) else None
+        if told_back is not None and told is not None and told["received"]:
+            told_back = told["asOf"]
     return shown("statement", told_back) or at_cost
 
 
