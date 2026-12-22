@@ -6,6 +6,7 @@ import type { FoundDate } from './dates.js';
 import type { Fact } from './facts.js';
 import { NO_HEADING } from './headings.js';
 import type { Label } from './labels.js';
+import { runsOn } from './lines.js';
 import type { LabelReader, Manner, ReadLine } from './lines.js';
 import { shortened } from './quotes.js';
 import type { Found } from './reading.js';
@@ -65,6 +66,7 @@ function endsHere(line: ReadLine, next: ReadLine, edge: number): boolean {
   const { text } = line.line;
   if (OPENS.test(next.line.text) || CLOSES.test(text)) return true;
   if (!/^["\u201c(]?\p{Lu}/u.test(next.line.text)) return false;
+  if (runsOn(text, next.line.text)) return false;
   const [first, last] = [line.pieces[0], line.pieces.at(-1)];
   if (first === undefined || last === undefined) return true;
   const letter = (last.right - first.left) / Math.max(text.length, 1);
@@ -213,6 +215,7 @@ const PARTS: ReadonlySet<Concept> = new Set<Concept>([
   'income',
   'withheld',
   'carried_interest',
+  'other',
 ]);
 
 /**
@@ -285,6 +288,7 @@ function factOf(
     kind: 'plain',
     places: amount.places,
     scale: amount.scale ?? 'ones',
+    sized: false,
     currency: amount.currency === '$' ? place.dollar : amount.currency,
     moment: null,
     span,

@@ -115,6 +115,19 @@ describe('headingsOver', () => {
     expect(over(lines, columns(300, 400))).toEqual([first, second]);
   });
 
+  it('gives the quarters under each year to that year', () => {
+    const lines = [
+      [at('2026', 320), at('2025', 520)],
+      [at('Q1', 270), at('Q2', 370), at('Q1', 470), at('Q2', 570)],
+    ];
+    expect(over(lines, columns(300, 400, 500, 600))).toEqual([
+      'from 2026-01-01, 2026-03-31',
+      'from 2026-04-01, 2026-06-30',
+      'from 2025-01-01, 2025-03-31',
+      'from 2025-04-01, 2025-06-30',
+    ]);
+  });
+
   it('reads a date over two lines beside one on a line of its own', () => {
     const lines = [[at('31 March', 370)], [at('30 June 2026', 270), at('2026', 370)]];
     expect(over(lines, columns(300, 400))).toEqual(['2026-06-30', '2026-03-31']);
@@ -144,6 +157,68 @@ describe('headingsOver', () => {
       [at('commitment', 270), at('commitment', 370), at('value', 470)],
     ];
     expect(over(lines, three)).toEqual(['commitment, total', 'unfunded', 'balance']);
+  });
+
+  it('lays a stretch of time on every day that ends it', () => {
+    const four = columns(270, 360, 450, 540);
+    const days = [2026, 2025, 2026, 2025].map((year, index) =>
+      at(`June 30, ${String(year)}`, 240 + index * 90),
+    );
+    const read = [
+      'quarter, from 2026-04-01, 2026-06-30',
+      'quarter, from 2025-04-01, 2025-06-30',
+      'year, from 2026-01-01, 2026-06-30',
+      'year, from 2025-01-01, 2025-06-30',
+    ];
+    // Over the middle of its two days, and over the first of them.
+    const spans = (first: number, second: number): Placed[] => [
+      at('Three months ended', first),
+      at('Six months ended', second),
+    ];
+    expect(over([spans(285, 465), days], four)).toEqual(read);
+    expect(over([spans(240, 420), days], four)).toEqual(read);
+    const two = ['ltm, 2026-06-30', 'ltm, 2025-06-30'];
+    expect(over([[at('LTM', 285)], days.slice(0, 2)], four.slice(0, 2))).toEqual(two);
+  });
+
+  it('leaves the quarters beside "LTM" as they are', () => {
+    const lines = [
+      [at('LTM', 500)],
+      [at('Q2 2026', 240), at('Q2 2025', 370), at('June 30, 2026', 500)],
+    ];
+    expect(over(lines, columns(270, 400, 530))).toEqual([
+      'from 2026-04-01, 2026-06-30',
+      'from 2025-04-01, 2025-06-30',
+      'ltm, 2026-06-30',
+    ]);
+  });
+
+  it('leaves the days under "As of" to what stands at a day', () => {
+    const four = columns(270, 360, 450, 540);
+    const days = ['June 30, 2026', 'June 30, 2025', 'June 30, 2026', 'December 31, 2025'];
+    const lines = [
+      [at('Three months ended', 285), at('As of', 465)],
+      days.map((text, index) => at(text, 240 + index * 90)),
+    ];
+    expect(over(lines, four)).toEqual([
+      'quarter, from 2026-04-01, 2026-06-30',
+      'quarter, from 2025-04-01, 2025-06-30',
+      '2026-06-30',
+      '2025-12-31',
+    ]);
+  });
+
+  it('gives a stretch of time to the day beside quarters, though it hangs over a year', () => {
+    const lines = [
+      [at('Twelve months ended', 490)],
+      [at('Q2 2026', 240), at('Q2 2025', 320), at('YTD 2025', 400), at('June 30, 2026', 505)],
+    ];
+    expect(over(lines, columns(270, 350, 430, 535))).toEqual([
+      'from 2026-04-01, 2026-06-30',
+      'from 2025-04-01, 2025-06-30',
+      'year, 2025',
+      'ltm, from 2025-07-01, 2026-06-30',
+    ]);
   });
 
   it('does not let a page title take the place of the headings under it', () => {
@@ -197,6 +272,38 @@ describe('headingsOver', () => {
     ]);
   });
 
+  it('takes a field over the headings for no half of one', () => {
+    const lines = [
+      [at('Partner: Sample Beach Fund of Funds II, L.P.', 250)],
+      [at("Investor's share", 270), at('All partners', 470)],
+    ];
+    const read = headingsOver(lines, columns(300, 500), label);
+    expect(read.map(({ scope, owner }) => [scope, owner])).toEqual([
+      ['ours', null],
+      ['fund', null],
+    ]);
+  });
+
+  it('does not join whose a column is to the time under it', () => {
+    const place = (text: string, left: number, right: number): Placed => ({ text, left, right });
+    const lines = [
+      [place('Your share', 403, 452), place('Total Fund', 614, 661)],
+      [place('Six months ended', 430, 510), place('Six months ended', 640, 720)],
+      [
+        place('Q2 2026', 367, 405),
+        place('June 30, 2026', 447, 510),
+        place('Q2 2026', 577, 615),
+        place('June 30, 2026', 657, 720),
+      ],
+    ];
+    expect(over(lines, columns(405, 510, 615, 720))).toEqual([
+      'from 2026-04-01, 2026-06-30, ours',
+      'year, from 2026-01-01, 2026-06-30, ours',
+      'from 2026-04-01, 2026-06-30, fund',
+      'year, from 2026-01-01, 2026-06-30, fund',
+    ]);
+  });
+
   it('starts a heading where its group starts, as a merged cell of a sheet does', () => {
     const sheet = [1, 2, 3, 4].map((column) => ({ left: column * 100, right: column * 100 + 90 }));
     const cell = (text: string, column: number): Placed => ({
@@ -243,6 +350,8 @@ describe('scopeOf', () => {
     ['Limited Partners', 'partners'],
     ['All investors', 'partners'],
     ['General Partner', 'gp'],
+    ['Total LP', 'partners'],
+    ['Total Limited Partner', 'partners'],
     ["GP's Allocation of Total Fund", 'gp'],
     ['Total Fund (incl. GP Allocation)', 'fund'],
     ['Partnership', 'fund'],

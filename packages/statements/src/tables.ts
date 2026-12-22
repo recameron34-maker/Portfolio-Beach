@@ -5,10 +5,13 @@ import { withoutCharts } from './charts.js';
 import { withoutComments } from './comments.js';
 import { datesIn, withoutDates } from './dates.js';
 import {
+  FLUSH,
   feesOf,
   headingsOver,
   isRemark,
+  isSetOver,
   kindsOf,
+  overlaid,
   overlap,
   readHeading,
   scopeOf,
@@ -85,7 +88,15 @@ export interface Table {
   rows: Row[];
 }
 
-export function tablesOf(lines: readonly ReadLine[], label: LabelReader): Table[] {
+/** Where the titles of the paper stand, by the place of their lines. */
+export type Titles = ReadonlySet<number>;
+const NO_TITLES: Titles = new Set();
+
+export function tablesOf(
+  lines: readonly ReadLine[],
+  label: LabelReader,
+  titles = NO_TITLES,
+): Table[] {
   const pages = new Map<number, ReadLine[]>();
   for (const line of lines) {
     const page = pages.get(line.line.page);
@@ -94,7 +105,7 @@ export function tablesOf(lines: readonly ReadLine[], label: LabelReader): Table[
   }
   return [...pages.values()].flatMap((page) =>
     streamsOf(withoutCharts(withoutComments(page, label), label), label).flatMap((stream) =>
-      tablesIn(stream, label),
+      tablesIn(stream, label, titles),
     ),
   );
 }
@@ -139,21 +150,27 @@ const at = (lines: readonly ReadLine[], index: number): ReadLine => {
   return line;
 };
 
+/** "Cost | 61.5 | Fair value | 117.9": the known labels of a line that have an answer on both sides. */
+const innerLabels = (
+  { pieces }: ReadLine,
+  label: LabelReader,
+  isAnswer: (piece: Piece | undefined) => boolean = isFigure,
+): Piece[] =>
+  pieces.filter(
+    (piece, place) =>
+      piece.amount === null &&
+      isAnswer(pieces[place - 1]) &&
+      isAnswer(pieces[place + 1]) &&
+      label(piece.text).name !== null,
+  );
+
 /** Where a second table starts across the page: a known label with figures on both sides, twice or more. */
 function panelEdge(
   lines: readonly ReadLine[],
   label: LabelReader,
 ): { left: number; from: number; to: number } | null {
   const inner = lines.flatMap((line, index) =>
-    line.pieces.flatMap((piece, place) =>
-      place > 0 &&
-      piece.amount === null &&
-      isFigure(line.pieces[place - 1]) &&
-      isFigure(line.pieces[place + 1]) &&
-      label(piece.text).name !== null
-        ? [{ index, left: piece.left }]
-        : [],
-    ),
+    innerLabels(line, label).map(({ left }) => ({ index, left })),
   );
   for (const first of inner) {
     const same = inner.filter((other) => Math.abs(other.left - first.left) <= PANEL_SLACK);
@@ -168,14 +185,11 @@ function panelEdge(
   return null;
 }
 
-/** Whether a line falls in two at a place: nothing stands across it, and no label is cut from its figure. */
-function partsCleanly(line: ReadLine, left: number): boolean {
-  if (line.prose) return false;
-  if (line.pieces.some((piece) => piece.left < left && piece.right > left + 4)) return false;
-  const before = line.pieces.filter((piece) => piece.left < left);
-  const after = line.pieces.filter((piece) => piece.left >= left);
-  const cut = before.length > 0 && before.every((piece) => piece.amount === null);
-  return !(cut && isFigure(after[0]));
+/** Whether a line falls in two at a place: nothing stands across it, and no figure is cut from its row. */
+function partsCleanly({ prose, pieces }: ReadLine, left: number): boolean {
+  if (prose || pieces.some((piece) => piece.left < left && piece.right > left + 4)) return false;
+  const first = pieces.find((piece) => piece.left >= left);
+  return !isFigure(first) || first === pieces[0];
 }
 
 // One table after another down the page.
@@ -191,14 +205,16 @@ interface Stretch {
   set: Place[];
 }
 
-function tablesIn(stream: readonly ReadLine[], label: LabelReader): Table[] {
+function tablesIn(stream: readonly ReadLine[], label: LabelReader, titles: Titles): Table[] {
   const tables: Table[] = [];
   let open: Stretch | null = null;
   let done = -1;
   const close = (): void => {
     if (open === null) return;
-    tables.push(tableOf(...ownPart(stream, open, done, label), label));
-    done = open.last;
+    const { table, taken } = tableOf(...ownPart(stream, open, done, label), label, titles);
+    tables.push(table);
+    // Names set under their figures are no headings of what stands below them.
+    done = open.last + taken;
     open = null;
   };
   stream.forEach((line, index) => {
@@ -207,7 +223,11 @@ function tablesIn(stream: readonly ReadLine[], label: LabelReader): Table[] {
       const figures = line.pieces.filter((piece) => piece.amount !== null);
       const grown: Place[] | null =
         open === null ? null : grow(open.columns, figures, open.answers);
-      if (open !== null && grown !== null) {
+      const goesOn =
+        open !== null &&
+        !startsBelow(stream, open, line, label) &&
+        !startsPairs(stream, open, index, label);
+      if (open !== null && grown !== null && goesOn) {
         open.columns = grown;
         open.last = index;
       } else {
@@ -220,6 +240,7 @@ function tablesIn(stream: readonly ReadLine[], label: LabelReader): Table[] {
     } else if (
       open !== null &&
       (isHeadingLine(line, regionOf(open.columns), label) ||
+        headsColumns(stream, index) ||
         opensColumns(stream, index, open.columns, label) ||
         setElsewhere(stream, index, open))
     )
@@ -227,6 +248,47 @@ function tablesIn(stream: readonly ReadLine[], label: LabelReader): Table[] {
   });
   close();
   return tables;
+}
+
+/** How many lines of names may stand over a line of amounts. */
+const NAMES_OVER = 3;
+
+/**
+ * "Commitment" and "Contributions" over amounts without a word beside them are a table of their
+ * own, and a line with a name in front of its figure is the first of another.
+ */
+function startsBelow(
+  stream: readonly ReadLine[],
+  { first, last }: Stretch,
+  line: ReadLine,
+  label: LabelReader,
+): boolean {
+  const own = textOf(line.pieces.slice(0, line.pieces.findIndex(isFigure)));
+  const { name } = label(own);
+  if (name === null || name.concept === 'amount') return false;
+  const rows = stream.slice(first, last + 1).filter(({ figures }) => figures);
+  if (!rows.every(({ pieces }) => pieces.every(isFigure))) return false;
+  const amounts = rows[0]?.pieces ?? [];
+  const over = stream
+    .slice(Math.max(first - NAMES_OVER, 0), first)
+    .flatMap(({ pieces }) => pieces)
+    .filter((piece) => label(piece.text).name !== null);
+  return amounts.filter((amount) => over.some((piece) => overlap(piece, amount) > 0)).length > 1;
+}
+
+/** Whether a row with two labels, each with its figure, follows words of its own under rows with one. */
+function startsPairs(
+  stream: readonly ReadLine[],
+  { first, last }: Stretch,
+  index: number,
+  label: LabelReader,
+): boolean {
+  const isAnswer = (piece: Piece | undefined): boolean =>
+    isFigure(piece) || (piece !== undefined && isDate(piece));
+  const isPaired = (line: ReadLine): boolean => innerLabels(line, label, isAnswer).length > 0;
+  return (
+    index > last + 1 && isPaired(at(stream, index)) && !stream.slice(first, last + 1).some(isPaired)
+  );
 }
 
 /** Whether a line of words is the heading of columns that begin below it, beside those of the table so far. */
@@ -244,6 +306,30 @@ function opensColumns(
   );
   return fresh.length > 0 && isHeadingLine(at(stream, index), regionOf(fresh), label);
 }
+
+/**
+ * "Amount | Multiple": words that stand each over a figure or a day of the rows below, with nothing
+ * beside them, are headings whatever they say.
+ */
+function headsColumns(stream: readonly ReadLine[], index: number): boolean {
+  const { pieces } = at(stream, index);
+  if (pieces.length < 2) return false;
+  const below = stream.slice(index + 1);
+  const first = below.findIndex((line) => line.figures || line.prose);
+  if (first === -1 || first >= HEADING_LINES) return false;
+  const rows = below.slice(first, first + ROWS_UNDER);
+  const end = rows.findIndex((line) => !line.figures || line.prose);
+  const figures = (end === -1 ? rows : rows.slice(0, end)).flatMap((row) =>
+    row.pieces.filter((piece) => isFigure(piece) || isDate(piece)),
+  );
+  return pieces.every((piece) =>
+    figures.some(
+      (figure) => isSetOver(piece, figure) || Math.abs(piece.left - figure.left) <= FLUSH,
+    ),
+  );
+}
+/** So many rows are looked at for a figure under every heading: the first may have a gap. */
+const ROWS_UNDER = 4;
 
 /** How far apart two edges may stand that a table sets on one line: a bracket hangs out a little. */
 const EDGE_SLACK = 5;
@@ -330,13 +416,14 @@ const regionOf = (columns: readonly Place[]): Region => ({
 
 /** How far outside the columns the middle of a heading may stand. */
 const REGION_SLACK = 12;
-/** A heading set to the right ends where the figures under it do, however far to the left it starts. */
-const FLUSH = 2;
 const standsOver = (piece: Piece, region: Region): boolean => {
   const middle = (piece.left + piece.right) / 2;
   return (
     (middle > region.left - REGION_SLACK && middle < region.right + REGION_SLACK) ||
-    region.columns.some((column) => Math.abs(column.right - piece.right) <= FLUSH)
+    region.columns.some(
+      ({ left, right }) =>
+        Math.abs(right - piece.right) <= FLUSH || Math.abs(left - piece.left) <= FLUSH,
+    )
   );
 };
 
@@ -345,8 +432,8 @@ const startsIn = (piece: Piece, { right }: Region): boolean => piece.left < righ
 
 /**
  * The lines since the table before with only what can be this table's own on them, and so without
- * the words that start right of where its columns end. The line below it is kept, for a name under
- * a card.
+ * the words that start right of where its columns end. The line below it is kept, for the rest of
+ * a name, and below figures without a word beside them all that may name them.
  */
 function ownPart(
   stream: readonly ReadLine[],
@@ -355,7 +442,8 @@ function ownPart(
   label: LabelReader,
 ): [ReadLine[], Stretch] {
   const region = regionOf(stretch.columns);
-  const lines = stream.slice(done + 1, stretch.last + 2).flatMap((line, index) => {
+  const kept = isBare(stream, stretch) ? NAME_LINES : 1;
+  const lines = stream.slice(done + 1, stretch.last + 1 + kept).flatMap((line, index) => {
     // Beside a row and among the headings words may stand in a column right of the figures.
     const all = line.figures || done + 1 + index < stretch.first;
     const pieces = all ? line.pieces : line.pieces.filter((piece) => startsIn(piece, region));
@@ -374,6 +462,11 @@ function ownPart(
 /** Words that have a date or a year for their answer: "Vintage 2021" is no heading of a column. */
 const ASKS_A_DATE =
   /:$|\b(?:date|as of|as at|period|vintage|year|inception|clos(?:e|ing)|due|dated|formed|formation|since|term|matur|expir)/i;
+/** "Year to date" and "Prior period" are times, and wait for no answer. */
+const A_TIME =
+  /\b(?:to[ -]date|since inception|(?:current|prior|previous|this|last) (?:period|year|quarter))\b/i;
+const asksADate = (text: string): boolean =>
+  ASKS_A_DATE.test(text) && !A_TIME.test(text) && datesIn(text, null).length === 0;
 
 /** Whether a line without figures stands over the columns and says something about them. */
 function isHeadingLine(line: ReadLine, region: Region, label: LabelReader): boolean {
@@ -384,21 +477,28 @@ function isHeadingLine(line: ReadLine, region: Region, label: LabelReader): bool
   if (said.length === 0) return false;
   const beside = line.pieces.filter((piece) => !over.includes(piece));
   if (beside.length === 0 || said.length > 1) return true;
-  return !beside.some((piece) => ASKS_A_DATE.test(piece.text));
+  return !beside.some((piece) => asksADate(piece.text));
 }
 
 /** A heading has at most this many lines, and this many lines of words may stand between it and its rows. */
 const HEADING_LINES = 6;
 const LINES_BETWEEN = 3;
 
-function tableOf(stream: readonly ReadLine[], stretch: Stretch, label: LabelReader): Table {
+function tableOf(
+  stream: readonly ReadLine[],
+  stretch: Stretch,
+  label: LabelReader,
+  titles: Titles,
+): { table: Table; taken: number } {
   const region = regionOf(stretch.columns);
+  const isOfPaper = headOf(stream, stretch, titles, label);
   const over: number[] = [];
   let apart = 0;
   for (let index = stretch.first - 1; index >= 0 && over.length < HEADING_LINES; index -= 1) {
     const line = at(stream, index);
     // Remarks belong to the figures above them, and so does all that stands higher.
     if (line.prose || line.pieces.every((piece) => isRemark(piece.text))) break;
+    if (isOfPaper(index) !== null) continue;
     if (
       line.pieces.every((piece) => standsOver(piece, region)) ||
       isHeadingLine(line, region, label)
@@ -412,9 +512,10 @@ function tableOf(stream: readonly ReadLine[], stretch: Stretch, label: LabelRead
   }
   const placed = (index: number): Piece[] =>
     at(stream, index).pieces.filter((piece) => standsOver(piece, region));
-  let headings = headingsOver(over.map(placed), stretch.columns, label);
-  if (headings.every((heading) => heading.name === null))
-    headings = namesBelow(stream, stretch, headings, label);
+  const above = headingsOver(over.map(placed), stretch.columns, label);
+  const { headings, taken } = above.every((heading) => heading.name === null)
+    ? namesBelow(stream, stretch, above, label)
+    : { headings: above, taken: 0 };
   const top = Math.max((over[0] ?? stretch.first - LINES_BETWEEN) - 2, 0);
   const words: Loose[] = [];
   for (let index = top; index < stretch.first; index += 1) {
@@ -422,37 +523,117 @@ function tableOf(stream: readonly ReadLine[], stretch: Stretch, label: LabelRead
     const beside = line.pieces.filter(
       (piece) => startsIn(piece, region) && !(over.includes(index) && standsOver(piece, region)),
     );
-    if (!line.prose && beside.length > 0 && !answers(beside))
-      words.push(looseOf(line, index, beside));
+    if (line.prose) continue;
+    const head = isOfPaper(index);
+    const own = head === null ? beside : line.pieces;
+    if (head === 'title') words.push({ ...looseOf(line, index, own), head: true });
+    else if (own.length > 0 && !answers(own, label)) words.push(looseOf(line, index, own));
   }
   const heads = over
     .map((index) => at(stream, index).pieces.filter((piece) => !standsOver(piece, region)))
     .findLast((pieces) => pieces.length > 0);
-  return {
+  const table = {
     page: at(stream, stretch.first).line.page,
     headings,
     rows: rowsOf(stream, stretch, { headings, heads: heads ?? [] }, words, label),
   };
+  return { table, taken };
 }
 
-/** One line of figures with their names set under them, as a page of highlights has it. */
+/**
+ * The lines over a table that are the head of the paper: its title with all above it, and below it
+ * the time the paper is for on a line of its own, and its fields ("Investor | Sample Beach I").
+ * They stand over the columns of the first table and say nothing of one of them, unless they are
+ * set over it alone.
+ */
+function headOf(
+  stream: readonly ReadLine[],
+  { first, columns }: Stretch,
+  titles: Titles,
+  label: LabelReader,
+): (index: number) => 'title' | 'field' | null {
+  const title = stream
+    .slice(0, first)
+    .findLastIndex((line) => titles.has(line.at) && line.pieces.length === 1);
+  const [name] = stream[title]?.pieces ?? [];
+  // What is set as the title is stands under the title, whatever column it happens to end with.
+  const isUnder = (piece: Piece): boolean =>
+    name !== undefined &&
+    (Math.abs(name.left - piece.left) <= FLUSH ||
+      Math.abs(name.left + name.right - piece.left - piece.right) <= 2 * FLUSH);
+  const isPlaced = (piece: Piece): boolean =>
+    !isUnder(piece) && columns.some((column) => isSetOver(piece, column));
+  return (index) => {
+    if (index <= title) return 'title';
+    const { pieces } = at(stream, index);
+    const [only, second] = pieces;
+    if (title === -1 || only === undefined || pieces.every(isPlaced)) return null;
+    if (second !== undefined) return isField(pieces, label) ? 'field' : null;
+    const text = withoutDates(only.text, datesIn(only.text, null));
+    const timed = plainWords(text).length === 0 || saysOnly(text);
+    return timed && label(only.text).asOf !== null ? 'title' : null;
+  };
+}
+const saysOnly = (text: string): boolean => readPhrase(text) !== null;
+
+const PARTY_FIELD =
+  /^(?:(?:name of )?(?:fund|partnership|vehicle|investor|limited partner|partner|member|shareholder|client|account|general partner|manager|company)(?: name)?|(?:statement )?prepared for|currency):?$/i;
+
+/** "Fund | Example Growth Partners III, L.P." and "Statement date | June 30, 2026": a word that asks, and its answer. */
+function isField(pieces: readonly Piece[], label: LabelReader): boolean {
+  const [first, second, third] = pieces;
+  if (first === undefined || second === undefined) return false;
+  if (answers(pieces, label)) return true;
+  const isNext = third === undefined || PARTY_FIELD.test(third.text) || asksADate(third.text);
+  return (
+    isNext && PARTY_FIELD.test(first.text) && kindsOf(readHeading(second.text, label)).length === 0
+  );
+}
+
+/** Whether a table is one line of figures without a word beside them. */
+const isBare = (stream: readonly ReadLine[], { first, last }: Stretch): boolean =>
+  first === last && at(stream, first).pieces.every(isFigure);
+
+/** A name set under its figure takes at most this many lines. */
+const NAME_LINES = 3;
+
+/**
+ * One line of figures with their names set under them, as a page of highlights has it, and how
+ * many lines the names take: as many as name the most figures, and those that go on from them.
+ */
 function namesBelow(
   stream: readonly ReadLine[],
   stretch: Stretch,
   headings: Heading[],
   label: LabelReader,
-): Heading[] {
-  const line = at(stream, stretch.first);
-  const below = stream[stretch.last + 1];
-  const alone =
-    stretch.first === stretch.last && line.pieces.every((piece) => piece.amount !== null);
-  if (!alone || below === undefined || below.figures || below.prose) return headings;
-  const under = headingsOver([below.pieces], stretch.columns, label);
-  return headings.map((heading, index) => ({
-    ...heading,
-    name: under[index]?.name ?? null,
-    named: under[index]?.named ?? '',
-  }));
+): { headings: Heading[]; taken: number } {
+  const none = { headings, taken: 0 };
+  if (!isBare(stream, stretch)) return none;
+  const below = stream.slice(stretch.last + 1, stretch.last + 1 + NAME_LINES);
+  const end = below.findIndex((line) => line.figures || line.prose);
+  const lines = (end === -1 ? below : below.slice(0, end)).map(({ pieces }) => pieces);
+  let best: { under: Heading[]; named: number; taken: number } | null = null;
+  for (let taken = 1; taken <= lines.length; taken += 1) {
+    const under = headingsOver(lines.slice(0, taken), stretch.columns, label);
+    const named = under.filter(({ name }) => name !== null).length;
+    const [over = [], last = []] = [lines[taken - 2], lines[taken - 1]];
+    const runsOn = last.every(
+      (piece) =>
+        goesOn(piece.text) ||
+        over.some((upper) => overlap(upper, piece) > 0 && unfinished(upper.text)),
+    );
+    const more = named - (best?.named ?? 0);
+    if (more > 0 || (more === 0 && runsOn)) best = { under, named, taken };
+  }
+  if (best === null || best.named === 0) return none;
+  const { under, taken } = best;
+  return {
+    headings: headings.map((heading, index) => {
+      const own = under[index];
+      return own === undefined ? heading : overlaid(own, heading);
+    }),
+    taken,
+  };
 }
 
 // The rows.
@@ -463,6 +644,8 @@ interface Loose extends LabelPart {
   left: number;
   /** The name behind "Investor", when that is what the line gives. */
   account: string | null;
+  /** A line of the head of the paper: its day holds for the rows below, and its other words do not. */
+  head: boolean;
 }
 
 const ACCOUNT =
@@ -488,9 +671,7 @@ function looseOf(line: ReadLine, index: number, pieces: readonly Piece[]): Loose
   const account = accountOn(pieces);
   // "Investor: | X | Statement date: | August 14, 2026": the next field is about the paper.
   const next =
-    account === null
-      ? -1
-      : pieces.findIndex(({ text }, place) => place > 0 && ASKS_A_DATE.test(text));
+    account === null ? -1 : pieces.findIndex(({ text }, place) => place > 0 && asksADate(text));
   return {
     index,
     at: line.at,
@@ -498,15 +679,20 @@ function looseOf(line: ReadLine, index: number, pieces: readonly Piece[]): Loose
     from: pieces[0]?.from ?? 0,
     left: pieces[0]?.left ?? 0,
     account,
+    head: false,
   };
 }
 
-/** "Commitment date: March 1, 2021" answers its own label and says nothing about the rows below. */
-function answers(pieces: readonly Piece[]): boolean {
+/**
+ * "Commitment date: March 1, 2021" answers its own label and says nothing about the rows below.
+ * "Investment date | Investment cost" are two headings: the name of a figure answers nothing.
+ */
+function answers(pieces: readonly Piece[], label: LabelReader): boolean {
   const [first, second] = pieces;
   const text = textOf(pieces);
   if (first === undefined || ACCOUNT.test(text)) return false;
-  return second === undefined ? /^[^:]{2,40}: \S/.test(text) : ASKS_A_DATE.test(first.text);
+  if (second === undefined) return /^[^:]{2,40}: \S/.test(text);
+  return asksADate(first.text) && label(second.text).name === null;
 }
 
 export const NO_SECTION: Section = {
@@ -533,8 +719,17 @@ const NOT_NAMING =
 /** A date and nothing else: the day of an investment, in a column of its own. */
 function isDate({ text }: Piece): boolean {
   const dates = datesIn(text, null);
-  return dates.length > 0 && plainWords(withoutDates(text, dates)).length === 0;
+  return MONTH.test(text) || (dates.length > 0 && !plainWords(withoutDates(text, dates)).length);
 }
+/** "03/2022", "Mar-22", "March 2022", "Q1 2022". */
+const MONTH =
+  /^(?:\d{1,2}[/.]|q[1-4][ -]|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ -])'?\d{2,4}$/i;
+
+/** "Initial investment | Cost | Fair value" over one row: the date in it is the day of the deal, and no row's name. */
+const isOneDeal = ({ first, last }: Stretch, heads: readonly Piece[]): boolean =>
+  first === last && heads.length === 1 && DAY_OF_DEAL.test(heads[0]?.text ?? '');
+const DAY_OF_DEAL =
+  /\b(?:invest(?:ment|ed)|acqui(?:sition|red)|clos(?:e|ed|ing)|entry|purchased?)\b/i;
 
 /** Whom a row is about: its words under the heading of names, or the first of them. */
 function whoOf(words: readonly Piece[], heads: readonly Piece[]): string | null {
@@ -571,7 +766,7 @@ function rowsOf(
     const line = at(stream, index);
     if (index <= spent) continue;
     if (!line.figures) {
-      if (!answers(line.pieces)) waiting.push(looseOf(line, index, line.pieces));
+      if (!answers(line.pieces, label)) waiting.push(looseOf(line, index, line.pieces));
       continue;
     }
     const groups = groupsOf(line, label);
@@ -579,7 +774,7 @@ function rowsOf(
     for (const { words: all, figures } of groups) {
       // In a list the day of an investment stands in a column of its own, and dates no figure.
       const undated = across ? all.filter((piece) => !isDate(piece)) : all;
-      const words = undated.length === 0 ? all : undated;
+      const words = undated.length === 0 && !isOneDeal(stretch, heads) ? all : undated;
       // "Net asset value" over "Beginning of period" and "End of period" is the name of both.
       const listed = saysWhen(line, label) && saysWhen(stream[index + 1], label);
       const around =
@@ -636,7 +831,7 @@ function linesAround(
   const above: Loose[] = [];
   for (let back = 1; back <= 2; back += 1) {
     const line = waiting[waiting.length - back];
-    if (line?.index !== index - back) break;
+    if (line?.index !== index - back || line.head) break;
     above.unshift(line);
   }
   const below: Loose[] = [];
@@ -785,18 +980,19 @@ const PARTY =
 /** What the lines of words over a group of rows say together, the nearest counting most. */
 function sectionOf(waiting: readonly Loose[], label: LabelReader): Section {
   const section: Section = { ...NO_SECTION, texts: waiting.map(({ text }) => text) };
-  for (const { text, account } of waiting) {
+  for (const { text, account, head } of waiting) {
     const read = label(text);
+    section.asOf = read.asOf ?? section.asOf;
+    section.note = read.note ?? section.note;
+    if (head) continue;
     const whose = PARTY.test(text) ? null : read.name === null ? scopeOf(text) : read.scope;
     section.name = read.name ?? section.name;
     section.when = read.when ?? section.when;
     section.prior = read.prior ?? section.prior;
-    section.asOf = read.asOf ?? section.asOf;
     section.start = read.asOf === null ? section.start : read.start;
     section.scope = whose ?? section.scope;
     section.fees = feesOf(text) ?? section.fees;
     section.total = read.total || section.total;
-    section.note = read.note ?? section.note;
     if (account !== null && read.name === null && whose === null) section.account = account;
   }
   return section;

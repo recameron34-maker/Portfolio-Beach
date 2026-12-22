@@ -2,7 +2,7 @@ import { D, ZERO, addDays, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
 import { dayBefore, periodIn } from './dates.js';
-import { feesOf, isPart, kindsOf, scopeOf } from './headings.js';
+import { feesNamed, feesOf, isPart, kindsOf, scopeOf } from './headings.js';
 import type { Basis, Fees, Heading, Scope } from './headings.js';
 import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
@@ -36,6 +36,8 @@ export interface Fact {
   /** How many decimals were printed. */
   places: number;
   scale: Scale | null;
+  /** Taken for whole units by its size alone: the paper names no unit. */
+  sized: boolean;
   /** An ISO code, or null when the paper names no currency. */
   currency: string | null;
   /** For a balance: at the start of the paper's time, or at its end. */
@@ -137,11 +139,16 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
             kind,
             places: amount.places,
             scale: kind === 'plain' ? unit.scale : null,
+            sized: kind === 'plain' && unit.sized,
             currency: kind === 'plain' ? unit.currency : null,
             ...time,
             basis: heading.basis,
-            scope: row.label.scope ?? scopeOf(row.label.text) ?? heading.scope ?? row.section.scope,
-            fees: feesOf(row.label.text) ?? heading.fees ?? row.section.fees,
+            scope: whoseOf(row, heading),
+            fees:
+              feesOf(row.label.text) ??
+              feesNamed(heading.named) ??
+              heading.fees ??
+              row.section.fees,
             account,
             total: row.label.total || heading.total,
             single,
@@ -158,6 +165,17 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
       }),
     );
   });
+}
+
+/**
+ * Whose a figure is: as its own row says, before its column and its section do. "Amount payable to
+ * you" with a figure under "Total partnership" and one under "Limited Partner" goes by those.
+ */
+function whoseOf({ label, figures, section }: Row, { scope }: Heading): Scope | null {
+  const own = label.scope ?? scopeOf(label.text);
+  if (own === null) return scope ?? section.scope;
+  const over = new Set(figures.map((figure) => figure.heading.scope));
+  return over.size < 2 ? own : (scope ?? (over.has(own) ? null : own));
 }
 
 /** No word over a column where others have their times: its figures are of no time that can be told. */
@@ -237,7 +255,9 @@ function valueOf(
 ): { value: string | null; kind: Amount['kind'] } {
   const { value, kind } = amount;
   if (value === null) return { value, kind: percent ? 'percent' : kind };
-  if (percent && kind === 'plain') return { value: hundredth(value), kind: 'percent' };
+  // Ten times the whole and more is no share of it: such a figure stands under another's heading.
+  const share = percent && kind === 'plain' && !/^-?\d{4}/.test(value);
+  if (share) return { value: hundredth(value), kind: 'percent' };
   const negate = name.loss && kind === 'plain' && !value.startsWith('-') && !/^[0.]*$/.test(value);
   return { value: negate ? `-${value}` : value, kind };
 }
@@ -293,6 +313,10 @@ function spanOf(said: Timed): Pick<Fact, 'span' | 'months'> {
 /** Whether a figure's own label or its column names its time, and not only a title over all of them. */
 export const saysTime = ({ label, heading }: Fact): boolean =>
   [label, heading].some((said) => spanOf(said).span !== null);
+
+/** The time in a figure's own name: "Contributions to date", in front of it or over its column. */
+export const ownSpan = ({ label, heading, across }: Fact): Span | null =>
+  spanOf(across ? heading : label).span;
 
 /** Whether a day or a year is the paper's own or an earlier one. */
 function priorOf(said: Timed, end: IsoDate | null): Fact['prior'] {
@@ -386,7 +410,7 @@ const isPayment = (label: Label, concept: Concept, clock: Clock): boolean =>
 
 // What it is in.
 
-type Unit = Pick<Fact, 'scale' | 'currency'>;
+type Unit = Pick<Fact, 'scale' | 'currency' | 'sized'>;
 interface PlacedNote {
   at: number;
   page: number;
@@ -426,9 +450,10 @@ function unitsOf(
         named(page?.currency) ??
         paper;
       // A column headed "USD" with no scale anywhere holds dollars.
-      const plain =
-        own.some((note) => note !== null && note.scale === null) || whole[index] === true;
-      return { scale: scale ?? (plain ? 'ones' : null), currency };
+      const said = own.some((note) => note !== null && note.scale === null);
+      const large = whole[index] === true;
+      const sized = !scale && !said && large && !page?.currency;
+      return { scale: scale ?? (said || large ? 'ones' : null), currency, sized };
     },
   };
 }

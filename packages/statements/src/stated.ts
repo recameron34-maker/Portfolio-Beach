@@ -81,13 +81,13 @@ export function statedIn(sheet: Sheet, payment: boolean): Stated[] {
   const { label } = sheet;
   const leads = leadsOf(sheet);
   // "Prior contributions" and "Capital previously called" are what was called before this notice.
-  const callIn = ({ call, when }: Label): Label['call'] =>
+  const callIn = ({ call, when }: Pick<Label, 'call' | 'when'>): Label['call'] =>
     call ?? (when === 'opening' ? 'before' : null);
   const stageOf = (
     { label: own, heading, section, name, span }: Fact,
     lead: string | null = null,
   ): Stated['stage'] => {
-    const call = callIn(own) ?? callIn(label(heading.text));
+    const call = callIn(own) ?? callIn(heading);
     if (call !== null) return call === 'this' ? null : call;
     if (!isStock(name.concept) && span !== 'to_date') return null;
     return stageOver(section.texts) ?? stageOver([lead ?? '']);

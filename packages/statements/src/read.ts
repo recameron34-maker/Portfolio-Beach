@@ -1,12 +1,14 @@
 import { D } from '@pb/calc';
 import { readAccount } from './account.js';
-import { mayBeInFull } from './answers.js';
+import { doubted, mayBeInFull } from './answers.js';
 import { bankLines } from './bank.js';
 import { BALANCE_KEYS } from './balances.js';
 import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
 import type { PaperKind } from './figures.js';
+import { accountsIn, ofKind, otherAccounts, otherKinds, titleOn } from './file.js';
+import type { Account } from './file.js';
 import { readHoldings } from './holdings.js';
 import { partsOf, titlesOf } from './kind.js';
 import type { PaperPart, Title, TitleKind } from './kind.js';
@@ -15,14 +17,14 @@ import type { PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
 import { NOT_STATED, gap } from './reading.js';
-import type { PaperReading } from './reading.js';
+import type { PaperReading, ReadFigure } from './reading.js';
 import { readCompany, readFund } from './report.js';
 import { grouped, listed } from './say.js';
 import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
 import { noticeSheet } from './stated.js';
 import { stripsOf, timedStripsOf } from './strips.js';
-import { COMPANY_WORDS } from './vocabulary.js';
+import { COMPANY_WORDS, isMoney } from './vocabulary.js';
 import type { Concept } from './vocabulary.js';
 import { accountSheet, withOwners } from './whose.js';
 
@@ -31,26 +33,69 @@ export interface ReadOptions {
   as?: PaperKind;
 }
 
-/** Reads a paper: what it is, whose, and every figure its kind is read for, each with its page and its words. */
+/**
+ * Reads a paper: what it is, whose, and every figure its kind is read for, each with its page and
+ * its words. A file with several papers in it is read as the first, or as the first of the kind
+ * asked for, and a note says what else it holds: `papersIn` gives each to be read by itself.
+ */
 export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading {
-  if (paper.lines.length === 0) return unread(paper, null, [NOTHING_TO_READ]);
+  if (paper.lines.length === 0) return unread([NOTHING_TO_READ]);
   const parts = partsOf(paper, titlesOf(paper));
   const part = partFor(parts, options.as);
-  const own = part === undefined ? paper : pagesOf(paper, parts, part);
-  const sheets = sheetsOf(own);
-  const settled = settle(options.as ?? null, part?.title ?? null, sheets);
-  const { kind, evidence } = settled;
-  if (kind === null) return unread(paper, settled.why, blankNotes(paper));
-  const sheet = sheets[kind];
-  const title = part?.title ?? null;
-  const bank = bankLines(sheet().lines);
-  const names = namesOf({
-    sheet: sheet(),
-    strips: stripsOf(sheet()),
-    title,
-    kind,
-    bank,
+  const as = options.as ?? null;
+  if (part === undefined) return withPages(paper, readOne(paper, null, as), []);
+  const accounts = accountsOf(paper, parts, part.title, as);
+  const own = accounts[0]?.paper ?? paper;
+  return withPages(paper, readOne(own, titleOn(own, paper, part.title), as), [
+    ...otherKinds(parts, part.title.kind),
+    ...otherAccounts(accounts, part.title.kind),
+  ]);
+}
+
+/** The papers a file holds, in its order, each with its own pages: a statement for each of our vehicles, say. */
+export function papersIn(paper: Paper): Paper[] {
+  const parts = partsOf(paper, titlesOf(paper));
+  const firsts = parts.filter(
+    ({ title }, index) => parts.findIndex((one) => one.title.kind === title.kind) === index,
+  );
+  if (firsts.length === 0) return [paper];
+  return firsts
+    .flatMap(({ title }) => accountsOf(paper, parts, title, null))
+    .toSorted((a, b) => a.from - b.from)
+    .map((account) => account.paper);
+}
+
+/** The papers of the kind of one title, parted where the investor, the fund or the day is another. */
+function accountsOf(
+  paper: Paper,
+  parts: readonly PaperPart[],
+  title: Title,
+  as: PaperKind | null,
+): Account[] {
+  const own = ofKind(paper, parts, title.kind);
+  return accountsIn(own, title.kind, (piece) =>
+    readOne(piece, titlesOf(piece).find(({ kind }) => kind === title.kind) ?? null, as),
+  );
+}
+
+/** A reading with what a person should know of the pages it came from, before what it says itself. */
+function withPages(paper: Paper, reading: PaperReading, others: readonly string[]): PaperReading {
+  const { kind, notes } = reading;
+  if (kind === null) return { ...reading, notes: [...blankNotes(paper), ...notes] };
+  return withScans(paper, {
+    ...reading,
+    notes: [...blankNotes(paper), ...scanNotes(paper), ...others, ...notes],
   });
+}
+
+/** One paper under one title. */
+function readOne(paper: Paper, title: Title | null, as: PaperKind | null): PaperReading {
+  const sheets = sheetsOf(paper);
+  const { kind, evidence, why } = settle(as, title, sheets);
+  if (kind === null) return unread(why === null ? [] : [why]);
+  const sheet = sheets[kind];
+  const bank = bankLines(sheet().lines);
+  const names = namesOf({ sheet: sheet(), strips: stripsOf(sheet()), title, kind, bank });
   const draft = draftFor(kind, sheets, names);
   if (
     kind === 'capital_account' &&
@@ -59,6 +104,7 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
   )
     doubt(draft, BALANCE_KEYS, NOBODY_NAMED);
   doubtScale(draft, kind);
+  doubtFullAmounts(draft, kind, sheet().facts);
   const { currency, notes } = currencyOf(draft, sheet().facts);
   return {
     kind,
@@ -68,8 +114,6 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
     figures: draft.figures,
     checks: draft.checks,
     notes: [
-      ...blankNotes(paper),
-      ...otherParts(parts, part),
       ...totalsOf(sheet().parts),
       ...notes,
       ...draft.notes,
@@ -90,7 +134,7 @@ const NOTHING_TO_READ =
 const PAYMENT_DETAILS =
   'The paper says where to pay. Those lines are left out here: check them with the manager by phone before any money moves.';
 
-function unread(paper: Paper, why: string | null, notes: readonly string[]): PaperReading {
+function unread(notes: readonly string[]): PaperReading {
   const none = gap();
   return {
     kind: null,
@@ -102,20 +146,57 @@ function unread(paper: Paper, why: string | null, notes: readonly string[]): Pap
     currency: null,
     figures: {},
     checks: [],
-    notes: [...notes, ...(why === null ? [] : [why])],
+    notes: [...notes],
     holdings: [],
   };
 }
 
-/** The pages nothing could be read from, when the others could. */
-export function blankNotes({ blankPages, lines }: Paper): string[] {
-  if (blankPages.length === 0 || lines.length === 0) return [];
-  const pages = listed(blankPages.map(String));
+/** What a page has that was not read: a picture, or amounts turned another way than the rest. */
+export function blankNotes({ blankPages, sideways = [], lines }: Paper): string[] {
+  if (lines.length === 0) return [];
   return [
-    blankPages.length === 1
-      ? `Page ${pages} has no text that can be read: it is a scan or a picture. Look at it yourself.`
-      : `Pages ${pages} have no text that can be read: they are scans or pictures. Look at them yourself.`,
+    ...ofPages(
+      blankPages,
+      'has no text that can be read: it is a scan or a picture. Look at it yourself.',
+      'have no text that can be read: they are scans or pictures. Look at them yourself.',
+    ),
+    ...ofPages(
+      sideways,
+      'has amounts printed another way round than the rest of it, and they were not read. Look at them yourself.',
+      'have amounts printed another way round than the rest of them, and they were not read. Look at them yourself.',
+    ),
   ];
+}
+const ofPages = (pages: readonly number[], one: string, several: string): string[] => {
+  const named = listed(pages.map(String));
+  if (pages.length === 0) return [];
+  return [pages.length === 1 ? `Page ${named} ${one}` : `Pages ${named} ${several}`];
+};
+
+const scanNotes = ({ recognized = [] }: Paper): string[] =>
+  ofPages(
+    recognized,
+    'is a picture, and a machine recognized its words. Compare every figure with the page before you accept it.',
+    'are pictures, and a machine recognized their words. Compare every figure with the page before you accept it.',
+  );
+const RECOGNIZED =
+  'The page is a picture, and a machine recognized its words: a digit may be wrong. Compare it with the page.';
+
+/** Nothing on a scan is sure, whatever its label: the digits themselves are a machine's reading. */
+function withScans({ recognized = [] }: Paper, reading: PaperReading): PaperReading {
+  if (recognized.length === 0) return reading;
+  const look = (figure: ReadFigure): ReadFigure =>
+    figure.page !== null && recognized.includes(figure.page) ? doubted(figure, RECOGNIZED) : figure;
+  const { fund, investor, manager, company, figures, holdings } = reading;
+  return {
+    ...reading,
+    fund: look(fund),
+    investor: look(investor),
+    manager: look(manager),
+    company: look(company),
+    figures: Object.fromEntries(Object.entries(figures).map(([key, one]) => [key, look(one)])),
+    holdings: holdings.map((one) => ({ ...one, cost: look(one.cost), value: look(one.value) })),
+  };
 }
 
 /** Above this a figure is not an investor's account, a notice, a company or a fund, in whole units. */
@@ -141,6 +222,32 @@ function doubtScale(draft: Draft, kind: PaperKind): void {
   );
 }
 
+/** Below this the largest amount of a paper is more likely printed in thousands than in full. */
+const LEAST: Readonly<Partial<Record<PaperKind, string>>> = {
+  capital_account: '1000000',
+  company_report: '10000000',
+  fund_report: '10000000',
+};
+
+/** "Total commitments $1,250,000" of a whole fund, on a paper that never says what unit it prints. */
+function doubtFullAmounts(draft: Draft, kind: PaperKind, facts: readonly Fact[]): void {
+  const least = LEAST[kind];
+  const plain = facts.filter(
+    ({ kind: one, value, name }) => one === 'plain' && value !== null && isMoney(name.concept),
+  );
+  if (least === undefined || plain.length === 0 || !plain.every(({ sized }) => sized)) return;
+  const money = Object.entries(draft.figures).flatMap(([key, { amount }]) =>
+    amount === null ? [] : [{ key, amount: D(amount).abs() }],
+  );
+  const [largest] = money.toSorted((a, b) => b.amount.cmp(a.amount));
+  if (largest === undefined || largest.amount.gte(least)) return;
+  doubt(
+    draft,
+    money.map(({ key }) => key),
+    `The paper does not name the unit of its amounts, and in whole units the largest would be only ${grouped(largest.amount.toFixed())}: they may be in thousands.`,
+  );
+}
+
 // What it is.
 
 const TITLED: Readonly<Record<PaperKind, TitleKind>> = {
@@ -154,31 +261,6 @@ const TITLED: Readonly<Record<PaperKind, TitleKind>> = {
 /** The part of the file that is of the kind asked for, or its first. */
 const partFor = (parts: readonly PaperPart[], as: PaperKind | undefined): PaperPart | undefined =>
   (as === undefined ? undefined : parts.find(({ title }) => title.kind === TITLED[as])) ?? parts[0];
-
-/** The pages of one paper of a file, without those of the others. */
-function pagesOf(paper: Paper, parts: readonly PaperPart[], part: PaperPart): Paper {
-  if (parts.length < 2) return paper;
-  const own = parts.filter(({ title }) => title.kind === part.title.kind);
-  return {
-    ...paper,
-    lines: paper.lines.filter(({ page }) => own.some(({ from, to }) => page >= from && page <= to)),
-  };
-}
-
-const KIND_WORDS: Readonly<Record<TitleKind, string>> = {
-  capital_account: 'a capital account statement',
-  capital_call: 'a capital call notice',
-  distribution: 'a distribution notice',
-  report: 'a report',
-};
-
-function otherParts(parts: readonly PaperPart[], part: PaperPart | undefined): string[] {
-  const others = parts.filter(({ title }) => title.kind !== part?.title.kind);
-  return others.map(
-    ({ title, from }) =>
-      `The file also holds ${KIND_WORDS[title.kind]}, from page ${String(from)}, that is not read here.`,
-  );
-}
 
 /** The paper read against the names of each kind, each once and only when it is asked for. */
 type Sheets = Readonly<Record<PaperKind, () => Sheet>>;

@@ -885,8 +885,14 @@ const CAPITAL = {
   total_value: [
     'total value',
     'total value to investor',
-    'net asset value plus distributions',
-    'distributions plus net asset value',
+    ...['nav', 'net asset value'].flatMap((value) =>
+      ['plus', '+', 'and'].flatMap((sign) => [
+        `${value} ${sign} distributions`,
+        `distributions ${sign} ${value}`,
+        `total value (${value} ${sign} distributions)`,
+        `total value (distributions ${sign} ${value})`,
+      ]),
+    ),
     'total realized and unrealized value',
   ],
   share: [
@@ -1548,6 +1554,10 @@ const PAYMENT = {
     'return of invested capital',
     'return of cost',
     'return of capital contributions',
+    'capital returned',
+    'contributed capital returned',
+    'invested capital returned',
+    'returned capital',
     'capital',
     'cost',
     'return of excess capital called',
@@ -1565,20 +1575,22 @@ const PAYMENT = {
     'return of partnership expenses',
   ],
   realized_gain: [
-    'realized gain',
-    'net realized gain',
-    'realized capital gain',
-    'capital gain',
-    'long-term capital gain',
-    'long-term gain',
-    'short-term capital gain',
-    'short-term gain',
-    'gain',
-    'net gain',
-    'profit',
+    ...onInvestments([
+      'realized gain',
+      'net realized gain',
+      'realized capital gain',
+      'capital gain',
+      'net capital gain',
+      'long-term capital gain',
+      'long-term gain',
+      'short-term capital gain',
+      'short-term gain',
+      'gain',
+      'net gain',
+      'profit',
+      'realized profit',
+    ]),
     'gain on sale',
-    'gain on investment',
-    'realized profit',
     'lt capital gain',
     'st capital gain',
     'section 1231 gain',
@@ -1630,6 +1642,9 @@ const PAYMENT = {
   other: [
     'other',
     'other proceeds',
+    'other distributions',
+    'other amounts',
+    'other items',
     'escrow release',
     'release of escrow',
     'fees and expenses',
@@ -1671,6 +1686,15 @@ export type Concept =
   | keyof typeof EFFECTS
   | keyof typeof CALL
   | keyof typeof PAYMENT;
+
+/** What is a share, a multiple or a count, and no amount of money though it may be printed like one. */
+const NO_MONEY: ReadonlySet<string> = new Set([
+  ...Object.keys(RETURNS),
+  'share',
+  'ownership',
+  'headcount',
+]);
+export const isMoney = (concept: Concept): boolean => !NO_MONEY.has(concept);
 
 /** Names that say a loss: a figure printed plain under one of them is below nought. */
 const LOSS_NAMES = new Set(

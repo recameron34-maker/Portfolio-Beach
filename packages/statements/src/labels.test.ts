@@ -144,6 +144,9 @@ describe('readLabel on a statement', () => {
     ['Ownership % of Fund', 'share'],
     ['Internal rate of return, since inception', 'irr, to_date'],
     ['Total value to paid-in capital (TVPI)', 'tvpi'],
+    ['Total value (NAV + distributions)', 'total_value'],
+    ['NAV plus distributions', 'total_value'],
+    ['Distributions and net asset value', 'total_value'],
     ['Residual Value to Paid-in Capital (RVPI)', 'rvpi'],
     // names met on real layouts, one for each family
     ['Unrealized loss on investments', 'unrealized, loss'],

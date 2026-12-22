@@ -1,4 +1,5 @@
 import type { Paper, PaperLine } from './paper.js';
+import { plainWords } from './words.js';
 
 /*
  * What kind of paper it is. Its title says so, and a title is a short line of its own at the top:
@@ -40,7 +41,7 @@ const PHRASES: readonly { kind: TitleKind; words: RegExp; own: RegExp }[] = [
   {
     kind: 'capital_account',
     words:
-      /\bcapital (?:account )?statement\b|\bcapital account\b|\bstatement of (?:the )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) accounts?\b|\bstatement of (?:(?:the )?(?:individual )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?|shareholders?'?s?'?) )?capital(?: accounts?)?\b|\bstatement of changes in (?:the )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) capital\b|\b(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) capital (?:account )?(?:summary|statement|report)\b|\b(?:investor|account|limited partner|lp|shareholder|holding|nav|net asset value) statement\b|\bstatement of (?:account|holdings?|net asset value|investment)\b|\bpcaps?\b/i,
+      /\bcapital (?:account )?statement\b|\bcapital account\b|\bstatement of (?:the )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) accounts?\b|\bstatement of (?:(?:the )?(?:individual )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?|shareholders?'?s?'?) )?capital(?: accounts?)?\b|\bstatement of changes in (?:the )?(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) capital\b|\b(?:(?:limited )?partners?'?s?'?|investors?'?s?'?|members?'?s?'?) capital (?:account )?(?:summary|statement|report)\b|\b(?:investor|account|limited partner|lp|shareholder|holding|nav|net asset value) statement\b(?! (?:of|date|no|number|id)\b)|\bstatement of (?:account|holdings?|net asset value|investment)\b|\bpcaps?\b/i,
     own: /\bcapital (?:account )?statement\b|\bstatement of (?:the )?(?:individual )?(?:limited )?(?:partner'?s?|investor'?s?|member'?s?)? ?capital account\b|\b(?:investor|account|limited partner|lp) statement\b|\bstatement of account\b|\bpcaps?\b/i,
   },
   {
@@ -135,6 +136,14 @@ function phraseIn(printed: string): Pick<Title, 'kind' | 'phrase' | 'netted'> | 
     return { kind, phrase, netted };
   }
   return null;
+}
+
+/** Whether some words are the title of a paper and nothing more: "Capital Account Statement". */
+export function isBareTitle(text: string): boolean {
+  const read = phraseIn(text);
+  if (read === null) return false;
+  const { from, end } = read.phrase;
+  return plainWords(`${text.slice(0, from)} ${text.slice(end)}`).length === 0;
 }
 
 /** One paper of a file: its title and the pages it takes. */

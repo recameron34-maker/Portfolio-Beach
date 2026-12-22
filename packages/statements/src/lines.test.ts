@@ -166,4 +166,30 @@ describe('readLines', () => {
       [false, true],
     ]);
   });
+
+  it('knows a line in which one sentence ends and the next begins, and a day over its month', async () => {
+    const read = await lines(
+      (p) => {
+        p.text('The Partnership will make a distribution of $66,987,720.00 to all partners on 9');
+        p.text(
+          'July 2026. Your share of this distribution is $1,674,693.00, of which $1,545,825.00',
+        );
+        p.text('is return of capital and $128,868.00 is income.');
+        p.skip(8);
+        p.text('Payment is due by Sept 9, 2026. Your share of the call is $1,250,000');
+        p.row('Investment in Trial Corp. Series A', '1,125,000');
+        p.row('Total capital called incl. Fees and costs of the Partnership', '1,250,000');
+      },
+      { size: 9 },
+      CALL_WORDS,
+    );
+    expect(read.map((line) => [line.prose, line.figures])).toEqual([
+      [true, false],
+      [true, false],
+      [true, false],
+      [true, false],
+      [false, true],
+      [false, true],
+    ]);
+  });
 });

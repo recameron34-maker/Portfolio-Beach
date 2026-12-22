@@ -164,6 +164,20 @@ describe('tailAmount', () => {
     ['Net gain (loss) (1,234)', 'Net gain (loss)', '-1234'],
     ['Amount due USD 12.34 million', 'Amount due', '12.34'],
     [`Distributions ${EM}`, 'Distributions', null],
+    // A label as wide as its column runs into its figure.
+    [
+      'Unrealized appreciation (depreciation)1,973,806',
+      'Unrealized appreciation (depreciation)',
+      '1973806',
+    ],
+    [
+      'Unrealized appreciation (depreciation)(113,050.00)',
+      'Unrealized appreciation (depreciation)',
+      '-113050.00',
+    ],
+    ['Net investment income$1,250', 'Net investment income', '1250'],
+    ['Investment in Trial Cedar, Inc.$1,430.00', 'Investment in Trial Cedar, Inc.', '1430.00'],
+    ['Investment in Trial Alder LLC51,517.00', 'Investment in Trial Alder LLC', '51517.00'],
   ])('parts %s', (text, label, value) => {
     const found = tailAmount(text, '.');
     expect(found?.label).toBe(label);
@@ -171,10 +185,28 @@ describe('tailAmount', () => {
     expect(text.slice(found?.at)).toBe(text.slice(label.length).trim());
   });
 
+  it('takes a sign that touches the label for the start of the figure', () => {
+    const tail = tailAmount('Return of capital - Sample Maple Logistics$ 147,164,050', '.');
+    expect(tail?.label).toBe('Return of capital - Sample Maple Logistics');
+    expect(tail?.amount).toMatchObject({ value: '147164050', currency: '$' });
+    expect(tailAmount('Commitment in US$ 5,000,000', '.')?.label).toBe('Commitment in');
+    // The "C" is the company's, and makes no Canadian dollars of them.
+    const company = tailAmount('Investment in Trial Alder Foods LLC$192,409,720', '.');
+    expect(company?.label).toBe('Investment in Trial Alder Foods LLC');
+    expect(company?.amount).toMatchObject({ value: '192409720', currency: '$' });
+    // The stop of a short form is no part of the figure behind it.
+    const short = tailAmount('Return of capital - Trial Cedar Holdings, Inc.57,181,680', '.');
+    expect(short?.label).toBe('Return of capital - Trial Cedar Holdings, Inc.');
+    expect(short?.amount.value).toBe('57181680');
+    expect(tailAmount('Reference No.57,181', '.')).toBeNull();
+  });
+
   it('answers a plain whole number only as such, and nothing where no amount ends the text', () => {
     expect(tailAmount('Headcount 127', '.')?.amount.strong).toBe(false);
     expect(tailAmount('Example Growth Partners III', '.')).toBeNull();
     expect(tailAmount('at $1,234 a share', '.')).toBeNull();
+    expect(tailAmount('Fund investments1234', '.')).toBeNull();
+    expect(tailAmount('Unrealized gain (note 1)', '.')).toBeNull();
     expect(tailAmount('1,234', '.')).toBeNull();
     expect(tailAmount('for the quarter ended June 30, 2026', '.')?.amount.strong).toBe(false);
   });

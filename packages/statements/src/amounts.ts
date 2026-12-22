@@ -412,7 +412,32 @@ export function tailAmount(text: string, mark: DecimalMark): TailAmount | null {
     const label = text.slice(0, at).trim();
     if (amount !== null && label !== '') found = { label, amount, at };
   }
-  return found;
+  if (found === null) return gluedAmount(text, words[words.length - 1]?.index ?? 0, mark);
+  // "Sample Maple Logistics$ 147,164,050": the sign touches the label, and is the figure's.
+  const sign = GLUED_SIGN.exec(found.label);
+  const signed = sign === null ? null : amountOf(text.slice(sign.index), mark);
+  if (sign === null || signed === null) return found;
+  return { label: found.label.slice(0, sign.index).trim(), amount: signed, at: sign.index };
+}
+const GLUED_SIGN = /(?:\bUS)?[$\u20ac\u00a3]$/;
+
+/**
+ * The amount in a last word that begins with letters: a label as wide as its column runs into its
+ * figure, "(depreciation)(113,050)". Only its thousands mark tells such a figure from a name.
+ */
+function gluedAmount(text: string, word: number, mark: DecimalMark): TailAmount | null {
+  for (let at = word + 1; at < text.length; at += 1) {
+    const [before = '', first = ''] = [text[at - 1], text[at]];
+    // "Holdings, Inc.57,181,680": the stop is the short form's, but a number's in "No.57,181".
+    const isStop = before === '.' && !/\bno\.$/i.test(text.slice(0, at));
+    if (!/[\p{L})]/u.test(before) && !(isStop && /[$\u20ac\u00a3\d]/.test(first))) continue;
+    // "Foods LLC$192,409,720": the capital before the sign is the last of the company's own.
+    if (/\p{Lu}/u.test(before) && isLetter(first)) continue;
+    const rest = text.slice(at);
+    const amount = /\d[.,]\d{3}/.test(rest) ? amountOf(rest, mark) : null;
+    if (amount !== null) return { label: text.slice(0, at), amount, at };
+  }
+  return null;
 }
 
 /** Whether a whole text is a figure and could be nothing else, a dash for one included. */

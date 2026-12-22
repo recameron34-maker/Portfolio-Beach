@@ -3,7 +3,7 @@ import type { PdfDocument } from '@pb/pdf';
 import { describe, expect, it } from 'vitest';
 import { paperOfGrid, paperOfPdf } from './paper.js';
 import type { Paper } from './paper.js';
-import { gridOf, left, page, pdfOf, right } from './test/papers.js';
+import { gridOf, left, page, pdfAfter, pdfOf, right } from './test/papers.js';
 
 const texts = (paper: Paper): string[][] => paper.lines.map((l) => l.cells.map((c) => c.text));
 
@@ -146,6 +146,18 @@ describe('paperOfPdf', () => {
       'Contributions to date',
       'Unfunded after',
     ]);
+    // A bracket hangs a hair out of the column it ends.
+    const at = [left(72), right(340), right(440), right(540)];
+    const hung = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.rowAt(at, ['', 'June 30, 2026', 'LTM September 2025', 'LTM September 2026']);
+          p.rowAt(at, ['Sales', '30,389', '121,347', '131,264']);
+          p.rowAt([left(72), right(340), right(440.7)], ['EBITDA', '5,837', '(18,611)']);
+        }),
+      ),
+    );
+    expect(texts(hung)[0]).toEqual(['June 30, 2026', 'LTM September 2025', 'LTM September 2026']);
     // Words set apart by hand in running text end where no column ends.
     const words = await pieces(
       { text: 'This' },
@@ -153,6 +165,50 @@ describe('paperOfPdf', () => {
       { text: 'ours', after: 4 },
     );
     expect(texts(paperOfPdf(words))).toEqual([['This call is ours']]);
+  });
+
+  it('parts a label from the figure set over the end of it, as a sheet too narrow for it prints', async () => {
+    const long = 'Net realized and unrealized gain on investments and foreign currency';
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.row('Contributions', '250,000');
+          p.put(72, 700, long);
+          p.put(72 + measureText(long, 'Helvetica', 10) - 14, 700, '1,234,567');
+          p.put(420, 700, '98,765');
+          p.put(72, 680, 'Q4 2025');
+          p.put(72 + measureText('Q4 2025', 'Helvetica', 10) - 6, 680, 'LTM December 2025');
+        }),
+      ),
+    );
+    expect(texts(paper)).toEqual([
+      ['Contributions', '250,000'],
+      [long, '1,234,567', '98,765'],
+      ['Q4 2025', 'LTM December 2025'],
+    ]);
+  });
+
+  it('parts two headings that touch where a column of figures ends, and no name in two', async () => {
+    const heading = 'Twelve months ended';
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.put(430 - measureText(heading, 'Helvetica', 10), 700, heading);
+          p.put(430, 700, heading);
+          p.put(72, 680, 'Sample Pitch');
+          p.put(72 + measureText('Sample Pitch', 'Helvetica', 10), 680, 'Book Holdings');
+          p.skip(60);
+          p.rowAt([left(72), right(430), right(524)], ['Revenue', '627.50', '602.51']);
+          p.rowAt([left(72), right(430), right(524)], ['EBITDA', '154.93', '142.74']);
+        }),
+      ),
+    );
+    expect(texts(paper)).toEqual([
+      [heading, heading],
+      ['Sample PitchBook Holdings'],
+      ['Revenue', '627.50', '602.51'],
+      ['EBITDA', '154.93', '142.74'],
+    ]);
   });
 
   it('reads columns a typist made with spaces', async () => {
@@ -366,6 +422,32 @@ describe('paperOfPdf', () => {
       ),
     );
     expect(texts(paper)).toEqual([['Ending balance', '20,940,000']]);
+  });
+
+  describe('text that runs another way than its page', () => {
+    const drawn = page((p) => {
+      p.row('Contributions', '100,000');
+      p.row('Net gain', '15,000');
+    });
+    /** Text turned to a place on the first line, as the matrix says. */
+    const turned = (matrix: string, text: string): string =>
+      `BT /F1 6 Tf ${matrix} 200 ${String(drawn.items[0]?.kind === 'text' ? drawn.items[0].y : 0)} Tm (${text}) Tj ET`;
+    const [ACROSS, UP] = ['0.7071 0.7071 -0.7071 0.7071', '0 1 -1 0'];
+
+    it('is no cell of the rows it crosses: a stamp, a note up the margin', async () => {
+      const stamped = await pdfAfter(`${turned(ACROSS, 'DRAFT')} ${turned(UP, 'Copy 2')}`, drawn);
+      expect(paperOfPdf(stamped)).toEqual(paperOfPdf(await pdfOf(drawn)));
+    });
+
+    it('is told of when it has amounts, and leaves a page without other text blank', async () => {
+      const table = await pdfAfter(turned(UP, 'Fair value 1,250,000'), drawn);
+      expect(paperOfPdf(table)).toMatchObject({ blankPages: [], sideways: [1] });
+      const stamp = await pdfAfter(
+        turned(ACROSS, 'DRAFT'),
+        page((p) => p.text(' ')),
+      );
+      expect(paperOfPdf(stamp)).toEqual({ pages: 1, lines: [], blankPages: [1] });
+    });
   });
 
   it('names the pages with no text on them', async () => {

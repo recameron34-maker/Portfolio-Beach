@@ -31,8 +31,19 @@ export const BALANCE_KEYS = [
   'ending_capital_balance',
 ] as const;
 
-export function readBalances(sheet: Sheet, strips: readonly Strip[], draft: Draft): void {
+export function readBalances(
+  sheet: Sheet,
+  all: readonly Strip[],
+  draft: Draft,
+  /** Lines a sum shows to be since inception, and those among them: none of the period, if it has others. */
+  apart: ReadonlySet<Fact> = new Set(),
+): void {
   const { period } = sheet;
+  const rest = all.map((strip) => ({
+    ...strip,
+    facts: strip.facts.filter((fact) => !apart.has(fact)),
+  }));
+  const strips = timedStripsOf(rest, period).some(tells) ? rest : all;
   const timed = timedStripsOf(strips, period);
   const owned = strips.some(({ owner }) => owner === 'ours');
   const rank = (strip: TimedStrip): number[] => [
@@ -118,10 +129,13 @@ const tells = ({ roll }: TimedStrip): boolean =>
 
 const NEVER = 9;
 /** How well a time answers "in the period": the paper's own first, and never since inception. */
-function rankOfTime({ span, start }: TimedStrip, period: PaperPeriod): number {
-  if (span === 'to_date' || span === 'ltm') return NEVER;
+function rankOfTime({ span, start, roll }: TimedStrip, period: PaperPeriod): number {
+  if (span === 'to_date') return NEVER;
+  // Loose lines that say no time come after an account that opens and says which it is for.
+  if (span === null && roll.opening === null) return 5;
   if (span === null || span === 'period') return 1;
   if (start !== null && start === period.start) return 0;
+  if (span === 'ltm') return NEVER;
   return { quarter: period.start === null ? 0 : 2, month: 3, year: 4 }[span];
 }
 
