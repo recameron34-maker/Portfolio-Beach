@@ -8,6 +8,7 @@ import {
   investmentPage,
   opportunityFit,
   pacingView,
+  problemDetails,
   sponsorDetail,
   valueCreation,
   vehicleDetail,
@@ -450,6 +451,31 @@ describe('a position whose investment date nobody gave', () => {
       .expect(200);
     const { header, rows } = parseCsv(text);
     expect(rows.map((r) => r[header.indexOf('investmentNumber')])).toEqual(['EV-009']);
+  });
+
+  it('is not said to have been held or not before the first day on record', async () => {
+    const { items } = investmentPage.parse(await get('/investments?limit=200'));
+    const refusalOf = async (number: string, periodEnd: string) => {
+      const { body } = await h
+        .http()
+        .post('/api/v1/valuations')
+        .set('authorization', h.as(OUTSIDE))
+        .send({
+          investmentId: items.find((p) => p.investmentNumber === number)?.id,
+          periodEnd,
+          method: 'valuation_method.sponsor_mark',
+          fairValue: '2900000.00',
+        })
+        .expect(422);
+      return problemDetails.parse(body).detail;
+    };
+    expect(await refusalOf('EV-005', '2024-12-31')).toBe(
+      'valuation: the record knows this investment only from Mar 31, 2025, and nobody gave its investment date; give that date first if it was held at this period end',
+    );
+    // Of EV-009 somebody said that it was bought on 2025-01-15.
+    expect(await refusalOf('EV-009', '2024-12-31')).toBe(
+      'valuation: the investment was not yet held at this period end',
+    );
   });
 });
 
