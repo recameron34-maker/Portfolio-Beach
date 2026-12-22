@@ -9,7 +9,7 @@ Open [the Lab](https://cameroncastle.com/secret) with the owner code. The intera
 - Every save is a version of the whole book, of at most 40 MB. The last 50 are kept, the last of each hour for a week, and the last of each day for 90 days. When these take more than 300 MB, the newest five are kept first, then the last of each day, then the last of each hour, then the others, and never fewer than ten. Going back to a version makes a new one of it.
 - A document is at most 25 MB and is kept once, under the SHA-256 of its content. There is room for 450 MB of them. Nothing removes one yet.
 - The host's free plan gives the store 1 GB. The limits stay inside that, because a full store cannot sign anyone in either.
-- `node apps/site/scripts/check-private-store.mjs` checks the store in Cloudflare's own runtime, on this machine only. The rules are tested by `node --test ChatGPT/hosting/private-app.test.mjs` and `pnpm exec vitest run apps/site/src/private`.
+- `pnpm --filter @pb/site check:private` checks the store in Cloudflare's own runtime and then walks the portal in a browser, on this machine only ([what it does](../../apps/site/README.md#checks)). The rules are tested by `node --test ChatGPT/hosting/private-app.test.mjs` and `pnpm exec vitest run apps/site/src/private`.
 
 ## When an authenticator is lost
 

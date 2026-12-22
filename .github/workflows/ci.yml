@@ -128,3 +128,22 @@ jobs:
         if: github.event_name == 'pull_request'
       - run: pnpm check:audit:py
         if: github.event_name == 'pull_request'
+  portal:
+    name: private portal in a browser
+    # The site as Cloudflare builds it, with the full portal in its private area (decision 0041,
+    # D25): the store in Cloudflare's own runtime, then the portal walked as its people use it.
+    # Everything runs on this machine with made-up records; nothing is deployed or signed in to.
+    needs: guard
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4 # pin to SHA
+      - uses: pnpm/action-setup@v4 # pin to SHA
+        with: { version: '${{ env.PNPM_VERSION }}' }
+      - uses: actions/setup-node@v4 # pin to SHA
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @pb/site exec playwright install --with-deps chromium
+      - run: pnpm --filter @pb/site build:site-only # compiles the packages and the demo as well
+      - run: pnpm --filter @pb/site check:private
