@@ -5,13 +5,21 @@ import { daysBetween } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
 import { D, ZERO, travels } from './decimal.js';
 import type {
+  AddedAfter,
   PaymentRecord,
   PaymentsBasis,
   PaymentsOnDate,
   StatedTotals,
   StatementInForce,
 } from './payments.js';
-import { leastKnown, movedSince, nextStatementNotHeld, paymentsOnDate } from './payments.js';
+import {
+  leastKnown,
+  moreLeftAtCost,
+  movedSince,
+  nextStatementNotHeld,
+  onRecordAfter,
+  paymentsOnDate,
+} from './payments.js';
 import type { MarkRow } from './periods.js';
 import type { PooledFigures, PooledReturns } from './pooled.js';
 import { pooledFigures, pooledReturns, sumOfAll } from './pooled.js';
@@ -105,7 +113,12 @@ function valueFrom(
   const amount = D(mark.fairValue);
   const known = record.flows.filter((f) => f.date <= record.asOf);
   const from = countedFrom(mark, known, payments);
-  const since = movedSince(from, payments, record);
+  const { addedAfter, statement } = payments;
+  // On stated totals the value on that statement counts a payment ahead as each of them does.
+  const since =
+    addedAfter !== null && amount.gt(ZERO) && statement?.asOf === from
+      ? onRecordAfter(record, addedAfter)
+      : movedSince(from, payments, record);
   const left = amount.plus(since.paidIn).minus(since.received);
   const usedUp = left.lt(ZERO);
   return {
@@ -151,7 +164,7 @@ export interface PositionOnDateInput {
   isActive: boolean;
 }
 
-/** What was paid in and received by a date; null for what neither the record nor a source gives. */
+/** What was paid in and received by a date; null for what is open. */
 export interface PositionTotals {
   /** Contributions paid in, as a positive sum. */
   contributions: Decimal | null;
@@ -172,6 +185,8 @@ export interface PositionOnDate {
   totals: PositionTotals;
   /** The statement in force, whether the totals rest on it or the record holds it; null with none. */
   stated: StatementInForce | null;
+  /** On stated totals, the day after which the payments on record were added to each; null otherwise. */
+  addedAfter: AddedAfter | null;
   /** Its value on the date: 0 once realized, null while held with no Locked mark. */
   nav: Decimal | null;
   /** The mark behind the value; null once realized and while unmarked. */
@@ -184,7 +199,7 @@ export interface PositionOnDate {
 export interface MissingPayments {
   /**
    * `receipt`, money was received, or `mark`, a Locked mark above zero given, that no payment on
-   * record came before; `statement`, a later statement says that more was paid than is on record.
+   * record came before; `statement`, one says that more was paid in or received than is on record.
    */
   shownBy: 'receipt' | 'mark' | 'statement';
   date: IsoDate;
@@ -195,15 +210,21 @@ export interface MissingPayments {
  * null when nothing does. The first receipt and the first mark above zero decide it: what was paid
  * before them is missing whatever is paid, marked or sold later, and a multiple of the payments
  * that are on record alone is no multiple of ours. So does the first statement there is, when it
- * comes later and says that more was paid.
+ * comes later and says that more was paid, and one that is silent on what was paid in and has more
+ * received, or more left at cost, than is known. While a statement is in force only the last of
+ * these can show it: more received leaves that figure open then, and no other.
  */
 function missingPayments(
   { flows: all, marks, statements = [], asOf }: PositionOnDateInput,
   payments: PaymentsOnDate,
 ): MissingPayments | null {
-  if (payments.statement !== null) return null;
-  const next = nextStatementNotHeld({ flows: all, statements, asOf });
-  if (next !== null) return { shownBy: 'statement', date: next.asOf };
+  const record = { flows: all, statements, asOf };
+  const byStatement = (date: IsoDate | null): MissingPayments | null =>
+    date === null ? null : { shownBy: 'statement', date };
+  const moreLeft = byStatement(moreLeftAtCost(record, payments));
+  if (payments.statement !== null) return moreLeft;
+  const next = byStatement(nextStatementNotHeld(record));
+  if (next !== null) return next;
   const flows = all.filter((f) => f.date <= asOf);
   const nothingPaidBy = (day: IsoDate): boolean =>
     summarizeFlows(flows.filter((f) => f.date <= day)).contributions.isZero();
@@ -220,30 +241,34 @@ function missingPayments(
   }
   return first !== null && nothingPaidBy(countedFrom(first, flows, payments))
     ? { shownBy: 'mark', date: first.periodEnd }
-    : null;
+    : (byStatement(payments.moreReceived) ?? moreLeft);
 }
 
 export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   const { asOf } = input;
   const flows = input.flows.filter((f) => f.date <= asOf);
-  const record = { flows, statements: input.statements ?? [], asOf };
+  const record = { flows: input.flows, statements: input.statements ?? [], asOf };
   const payments = paymentsOnDate(record);
   const mark = input.isActive ? latestLocked(input.marks, asOf) : null;
   const held = mark === null ? null : valueFrom(mark, payments, record);
   const reported = held?.reported ?? null;
   const missing = missingPayments(input, payments);
   const known = missing === null ? payments : null;
+  // While somebody says that more came back than is known, what was received is open, and with it
+  // the part of it that may be called again.
+  const isOpen = payments.moreReceived !== null;
+  const basis = known !== null && isOpen ? 'stated' : (known?.basis ?? 'missing');
   return {
-    payments: known?.basis ?? 'missing',
+    payments: basis,
     missing,
     totals: {
       contributions: known?.paidIn ?? null,
-      distributions: known?.received ?? null,
-      recallable: known?.recallable ?? null,
-      firstContributionDate:
-        known?.basis === 'dated' ? summarizeFlows(flows).firstContributionDate : null,
+      distributions: isOpen ? null : (known?.received ?? null),
+      recallable: isOpen ? null : (known?.recallable ?? null),
+      firstContributionDate: basis === 'dated' ? summarizeFlows(flows).firstContributionDate : null,
     },
     stated: payments.statement,
+    addedAfter: known?.addedAfter ?? null,
     nav: input.isActive ? (held?.value ?? null) : ZERO,
     reported,
     signed: toSignedFlows(flows),
@@ -254,15 +279,17 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
  * The flows an IRR runs over: those up to the date the mark behind the value is counted from, and
  * the mark last. With no mark behind it (a realized position) and with one the cash used up, the
  * cash is the whole return: every flow, and no terminal value. They are the whole of it only while
- * every payment is on record (`payments`): the callers work out no IRR otherwise.
+ * every payment is on record (`payments`): the callers work out no IRR otherwise. A line of zero
+ * moved nothing and is left out: its date would start the return on a day nothing was paid.
  */
 export function returnFlows(
   signed: readonly CashFlow[],
   reported: Pick<ReportedValue | ReportedFacts, 'amount' | 'countedFrom' | 'usedUp'> | null,
 ): readonly CashFlow[] {
-  if (reported === null || reported.usedUp) return signed;
+  const moved = signed.filter((f) => !D(f.amount).isZero());
+  if (reported === null || reported.usedUp) return moved;
   const { countedFrom, amount } = reported;
-  return [...signed.filter((f) => f.date <= countedFrom), { date: countedFrom, amount }];
+  return [...moved.filter((f) => f.date <= countedFrom), { date: countedFrom, amount }];
 }
 
 /** The pooled returns of a set of positions, each on the same date (docs/08 sections 2 and 3). */
@@ -283,7 +310,7 @@ export interface PoolCoverage {
   withoutValue: number;
   /** Positions some payment into which is neither on record nor stated. */
   withoutPayments: number;
-  /** Positions of which nobody states what was received. */
+  /** Positions whose receipts are open: nobody states them, or somebody says more than is known. */
   withoutDistributions: number;
   /** Positions whose payments are stated as totals, so no IRR can be worked out over them. */
   withoutDates: number;

@@ -4,7 +4,7 @@ import type { Decimal, DecimalInput } from './decimal.js';
 import { CalcError, D, ONE, ZERO, heldAsItTravels, toCents, travels, wide } from './decimal.js';
 import { unfunded, valueChange } from './multiples.js';
 import type { PaymentRecord, PaymentsBasis, StatedFacts, StatedTotals } from './payments.js';
-import { latestStatement, onRecordSince, statedAsItTravels } from './payments.js';
+import { latestStatement, onRecordAfter, paymentsOnDate, statedAsItTravels } from './payments.js';
 import { lockedNear } from './periods.js';
 import type { IrrFlag } from './pooled.js';
 import { qtdGainLoss } from './rollforward.js';
@@ -22,7 +22,7 @@ import type {
   RecallablesBasis,
   ReportedChangeReason,
 } from './terms.js';
-import type { PositionOnDate, ReportedFacts, ValuedMark } from './value.js';
+import type { ReportedFacts, ValuedMark } from './value.js';
 import { pooledOnDate, positionOnDate, reportedAsItTravels } from './value.js';
 
 /*
@@ -229,32 +229,26 @@ const isDistributed = (flow: TypedCashFlow): boolean =>
  * What may still be called on a date. While every payment is on record it is the commitment less
  * what was paid in plus what may be called again. Where some are not, what a statement says may
  * still be called counts, less what was called and plus what may be called again since; without
- * that it is worked out from the stated totals. A statement that says nothing else still says this.
+ * that it is worked out from what is known. A statement that says nothing else still says this
+ * where nothing of the payments is known (`isKnown`).
  */
-function openOn(
-  commitment: DecimalInput,
-  held: PositionOnDate,
-  record: PaymentRecord,
-): Decimal | null {
-  const { payments, stated, totals } = held;
-  if (payments !== 'missing' && totals.contributions !== null) {
-    if (payments === 'dated' && (stated !== null || record.flows.length > 0))
-      return unfunded(commitment, totals.contributions, totals.recallable ?? ZERO);
-    if (stated !== null && stated.unfunded === null)
-      return unfunded(
-        commitment,
-        totals.contributions,
-        totals.recallable ?? onRecordSince(record, stated.asOf).recallable,
-      );
-  }
-  const said =
-    payments === 'stated'
-      ? stated
-      : latestStatement(record.statements, record.asOf, (s) => s.unfunded !== null);
+function openOn(commitment: DecimalInput, record: PaymentRecord, isKnown: boolean): Decimal | null {
+  const { paidIn, recallable, statement, heldOn, addedAfter, moreReceived } =
+    paymentsOnDate(record);
+  const said = isKnown
+    ? statement
+    : latestStatement(record.statements, record.asOf, (s) => s.unfunded !== null);
+  const isWhole = addedAfter === null && moreReceived === null;
   const open = said?.unfunded ?? null;
+  if (isKnown && (isWhole || open === null)) {
+    const since = addedAfter === null ? null : onRecordAfter(record, addedAfter).recallable;
+    return unfunded(commitment, paidIn, recallable ?? since ?? ZERO);
+  }
   if (said === null || open === null) return null;
-  const since = onRecordSince(record, said.asOf);
-  return D(open).minus(since.contributions).plus(since.recallable);
+  // A payment it counted ahead is in what it says may still be called, as in its totals.
+  const ahead = isKnown ? (addedAfter ?? heldOn) : null;
+  const since = onRecordAfter(record, ahead ?? said.asOf);
+  return D(open).minus(since.paidIn).plus(since.recallable);
 }
 
 /**
@@ -285,7 +279,7 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
     asOf,
     isActive: input.marks === null || input.exitDate === null || input.exitDate > asOf,
   });
-  const { nav, reported, payments, stated, totals } = held;
+  const { nav, reported, payments, stated, addedAfter, totals } = held;
   // Nothing is on record and nobody states anything: no figure of the flows, never a zero.
   const nothing = flows.length === 0 && stated === null;
   const distributed = nothing ? null : totals.distributions;
@@ -294,8 +288,8 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
   let split = ZERO;
   for (const flow of flows) {
     if (!isDistributed(flow) || flow.character === null) continue;
-    // What is stated as a total up to a date is not split, whatever is on record of it.
-    if (payments === 'stated' && stated !== null && flow.date <= stated.asOf) continue;
+    // What is in a stated total is not split, whatever is on record of it.
+    if (addedAfter !== null && flow.date <= addedAfter.received) continue;
     const amount = D(flow.amount).abs();
     byCharacter.set(flow.character, (byCharacter.get(flow.character) ?? ZERO).plus(amount));
     split = split.plus(amount);
@@ -308,7 +302,13 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
     paidIn: nothing ? null : travels(totals.contributions),
     distributed: travels(distributed),
     recallable: nothing ? null : travels(totals.recallable),
-    unfunded: travels(openOn(input.commitment, held, { flows, statements, asOf })),
+    unfunded: travels(
+      openOn(
+        input.commitment,
+        { flows: input.flows, statements, asOf },
+        !nothing && payments !== 'missing',
+      ),
+    ),
     incomeToDate: sumOf('income'),
     returnOfCapitalToDate: sumOf('return_of_capital'),
     realisedGainToDate: sumOf('realized_gain'),

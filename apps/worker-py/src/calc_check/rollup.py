@@ -134,8 +134,12 @@ def portfolio(rows: list[Row]) -> dict[str, Any]:
 
 
 def _runs_over(row: Row) -> list[Flow]:
-    """The flows of a row up to the day its mark is counted from, then the mark; else every one."""
-    every: list[Flow] = [(f["date"], Decimal(f["amount"])) for f in row["flows"]]
+    """The flows of a row up to the day its mark is counted from, then the mark; else every one.
+
+    A line of zero moved nothing, so its day is no part of the return.
+    """
+    lines = [(f["date"], Decimal(f["amount"])) for f in row["flows"]]
+    every: list[Flow] = [(on, amount) for on, amount in lines if amount != 0]
     mark = row["reported"]
     if mark is None or mark["usedUp"]:
         return every

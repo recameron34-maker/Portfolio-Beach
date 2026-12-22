@@ -5,6 +5,7 @@ import {
   ZERO,
   addDays,
   latestLocked,
+  pooledFigures,
   pooledOnDate,
   positionOnDate,
   reportedAsItTravels,
@@ -193,6 +194,45 @@ describe('positionOnDate (docs/08 section 2, Value on a date)', () => {
     // Money that came back before the mark came out of a payment that is not on record.
     for (const kind of ['distribution', 'interest', 'principal', 'recallable'] as const)
       expect(paidAfter(5, { date: MARK, kind, amount: '7.00' }).nav!.toString()).toBe('1900');
+  });
+
+  it('a line of zero moves nothing: no figure changes, whatever its kind and its day', () => {
+    // A first payment around the mark, where its day decides what the mark was given for.
+    const paid = fc.tuple(fc.integer({ min: -60, max: 31 }), cents(1_000_000, 40_000_000));
+    const zeros = fc.array(
+      flow(-90, 83).map((line) => ({ ...line, amount: '0.00' })),
+      { minLength: 1, maxLength: 3 },
+    );
+    const figures = (flows: readonly TypedCashFlow[], mark: string) => {
+      const p = at(flows, [locked(mark)]);
+      return {
+        ...pooledFigures(pooledOnDate([p])),
+        missing: p.missing,
+        reported: reportedAsItTravels(p.reported),
+        first: p.totals.firstContributionDate,
+      };
+    };
+    fc.assert(
+      fc.property(paid, after, cents(0, 40_000_000), zeros, ([day, size], late, mark, lines) => {
+        const flows: TypedCashFlow[] = [
+          { date: addDays(MARK, day), kind: 'contribution', amount: `-${size}` },
+          ...late,
+        ];
+        expect(figures([...lines, ...flows], mark)).toEqual(figures(flows, mark));
+      }),
+      { numRuns: 60 },
+    );
+    // 10,000,000.00 paid five days after a mark of as much is worth that, not twice that, and has
+    // no rate: every payment is of one day.
+    const call: TypedCashFlow = {
+      date: '2023-10-05',
+      kind: 'contribution',
+      amount: '-10000000.00',
+    };
+    for (const kind of ['contribution', 'distribution'] as const)
+      expect(
+        figures([{ date: '2023-08-15', kind, amount: '0.00' }, call], '10000000.00'),
+      ).toMatchObject({ nav: '10000000', grossMoic: '1', irrFlag: 'insufficient_flows' });
   });
 
   it('holds nothing once realized and has no value while unmarked', () => {
