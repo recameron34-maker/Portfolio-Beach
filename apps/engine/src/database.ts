@@ -29,6 +29,18 @@ export class DatabaseStopped extends Error {
   }
 }
 
+/** Whether memory ran out: the browser says so with one error, Postgres with another (SQLSTATE class 53). */
+function outOfMemory(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code } = error as { code?: unknown };
+  const itself = error instanceof RangeError || (typeof code === 'string' && code.startsWith('53'));
+  return itself || outOfMemory(error.cause);
+}
+
+/** An error as the person is told it: a lack of memory is that, whatever it was taken for on the way. */
+export const asSaid = (error: unknown): unknown =>
+  error instanceof DatabaseStopped || !outOfMemory(error) ? error : new DatabaseStopped(error);
+
 const stops = new WeakMap<DbHandle, DatabaseStopped>();
 
 /** Why a database stopped, once it has. */
@@ -76,7 +88,7 @@ export function endingOnFailure(db: DbHandle): DbHandle {
  */
 export async function whileRunning<T>(db: DbHandle, work: () => Promise<T>): Promise<T> {
   const result = await work().catch((error: unknown) => {
-    throw stopOf(db) ?? error;
+    throw stopOf(db) ?? asSaid(error);
   });
   const stop = stopOf(db);
   if (stop !== undefined) throw stop;

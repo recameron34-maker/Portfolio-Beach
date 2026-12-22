@@ -11,7 +11,7 @@ import { openBook, packBook, readBook } from './book-file.js';
 import type { OpenBookOptions } from './book-file.js';
 import { connectionsOf, filesAt } from './connections.js';
 import type { FilePort } from './connections.js';
-import { letGo, whileRunning } from './database.js';
+import { asSaid, letGo, whileRunning } from './database.js';
 import { Lane } from './lane.js';
 import { loadMadeUp } from './made-up.js';
 import { privateModule, ROUTES_OFF } from './off-here.js';
@@ -99,7 +99,11 @@ export class Engine {
    * its key stored and no answer yet, and would be refused for ever if it were saved like that.
    */
   async book(): Promise<Uint8Array> {
-    return packBook(await this.#lane.alone(() => readBook(this.#opened.db)));
+    try {
+      return await packBook(await this.#lane.alone(() => readBook(this.#opened.db)));
+    } catch (error) {
+      throw asSaid(error);
+    }
   }
 
   /** Opens another book in place of this one. One that is refused changes nothing. */
