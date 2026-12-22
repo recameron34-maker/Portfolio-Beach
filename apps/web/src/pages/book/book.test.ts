@@ -1,0 +1,408 @@
+import { describe, expect, it } from 'vitest';
+import { BOOK_KINDS, ROUTES } from '@pb/contracts';
+import type { BookRow, BookSheet } from '@pb/contracts';
+import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
+import {
+  addable,
+  amountText,
+  askedBy,
+  BOOK_ROLES,
+  canUse,
+  cellOf,
+  changesLocked,
+  changeText,
+  countOf,
+  countsWords,
+  fileWord,
+  findingsInOrder,
+  hasOwnProblem,
+  matchesText,
+  neededWords,
+  oneOfWords,
+  openedByParty,
+  readingSentence,
+  statusCounts,
+  takenWords,
+  thingsToSettle,
+  toldBy,
+  valueText,
+  whatItIs,
+} from './book.js';
+
+const sheet = (change: Partial<BookSheet> = {}): BookSheet => ({
+  name: 'Holdings',
+  use: true,
+  kind: 'holding',
+  confidence: 'sure',
+  headerRow: 4,
+  scale: '1',
+  columns: [
+    { letter: 'B', heading: 'Company', field: 'company', scale: '1', samples: [] },
+    { letter: 'F', heading: 'Cost', field: 'cost', scale: '1', samples: [] },
+  ],
+  fixed: [{ field: 'asOf', value: '2026-09-30', from: 'the title in A2' }],
+  needs: [],
+  skipped: [],
+  totals: [],
+  findings: [],
+  rowCount: 1,
+  ...change,
+});
+
+const row = (change: Partial<BookRow> = {}): BookRow => ({
+  id: null,
+  sheet: 'Holdings',
+  row: 5,
+  kind: 'holding',
+  title: 'Trial Cedar Holdings in Sample Beach Co-Invest I',
+  values: {
+    company: 'Trial Cedar Holdings',
+    vehicle: 'Sample Beach Co-Invest I',
+    asOf: '2026-09-30',
+    cost: '12500000.00',
+    value: '14100000.50',
+    currency: 'USD',
+  },
+  links: [],
+  effect: 'new',
+  changes: [],
+  findings: [],
+  status: 'new',
+  ...change,
+});
+
+const error = (field: string | null, code = 'not_an_amount', cell: string | null = 'F5') => ({
+  code,
+  severity: 'error' as const,
+  message: 'This is not an amount.',
+  field,
+  cell,
+});
+
+const near = (name: string, party: 'fund' | 'sponsor' = 'fund') => ({
+  party,
+  name,
+  state: 'near' as const,
+  recordId: null,
+  recordName: null,
+  candidates: [{ id: '00000000-0000-4000-8000-000000000001', name: 'Example Growth Partners III' }],
+});
+
+describe('who may do what', () => {
+  it("is the contract's own list wherever the route is in its table", () => {
+    const paths = {
+      read: ['POST', '/api/v1/book/readings'],
+      take: ['POST', '/api/v1/book/files'],
+      decide: ['POST', '/api/v1/book/files/{id}/commands'],
+      enter: ['POST', '/api/v1/book/entries'],
+      records: ['GET', '/api/v1/book/records/{kind}'],
+    } as const;
+    for (const [what, [method, path]] of Object.entries(paths)) {
+      const route = ROUTES.find((r) => r.method === method && r.path === path);
+      const mine = BOOK_ROLES[what as keyof typeof paths];
+      expect(mine.length, what).toBeGreaterThan(0);
+      // The list the pages were built to is the one the API was: a difference shows here.
+      if (route !== undefined) expect([...mine].sort(), what).toEqual([...route.roles].sort());
+    }
+  });
+
+  it('lets operations take a file in, the deal team read one, and an approver change a locked value', () => {
+    expect(canUse(['operations'], 'take')).toBe(true);
+    expect(canUse(['deal_team'], 'read')).toBe(true);
+    expect(canUse(['deal_team'], 'take')).toBe(false);
+    expect(canUse(['approver'], 'unlock')).toBe(true);
+    expect(canUse(['operations'], 'unlock')).toBe(false);
+    expect(canUse(['viewer'], 'records')).toBe(false);
+  });
+});
+
+describe('the sentence over a file', () => {
+  it('says what the file is, its rows and what they would do', () => {
+    const rows = Array.from({ length: 42 }, () => row());
+    expect(
+      readingSentence({
+        sheets: [sheet({ rowCount: 42 })],
+        rows,
+        counts: { new: 38, changed: 3, unchanged: 0, problem: 1 },
+      }),
+    ).toBe('Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle.');
+  });
+
+  it('says so when everything is on record already, and when nothing could be read', () => {
+    expect(
+      readingSentence({
+        sheets: [sheet()],
+        rows: [row({ effect: 'unchanged' })],
+        counts: { new: 0, changed: 0, unchanged: 1, problem: 0 },
+      }),
+    ).toBe('Holdings schedule, 1 row: it is on record already.');
+    expect(
+      readingSentence({
+        sheets: [],
+        rows: [],
+        counts: { new: 0, changed: 0, unchanged: 0, problem: 0 },
+      }),
+    ).toBe('No row of this file could be read as a record.');
+  });
+
+  it('names every kind of a workbook of several, up to three', () => {
+    const of = (kind: BookSheet['kind']) => sheet({ kind, name: String(kind) });
+    expect(whatItIs([of('commitment'), of('cash_flow')])).toBe('Fund commitments and cash flows');
+    expect(whatItIs([of('commitment'), of('cash_flow'), of('mark')])).toBe(
+      'Fund commitments, cash flows and values',
+    );
+    expect(whatItIs([of('commitment'), of('cash_flow'), of('mark'), of('notice')])).toBe(
+      'Fund commitments, cash flows and 2 more kinds',
+    );
+    // A sheet left out, or with nothing on it, is not what the file is.
+    expect(whatItIs([sheet({ use: false }), of('contact'), sheet({ rowCount: 0 })])).toBe(
+      'Contact list',
+    );
+  });
+
+  it('has a word for a file of every kind and a count for every record', () => {
+    for (const kind of BOOK_KINDS) {
+      expect(fileWord(kind), kind).toMatch(/^[A-Z]/);
+      expect(countOf(kind, 1), kind).toMatch(/^1 [a-z]/);
+    }
+    expect(countOf('company', 2)).toBe('2 companies');
+    expect(countOf('statement', 1)).toBe('1 capital account statement');
+  });
+
+  it('never counts a zero', () => {
+    expect(countsWords({ new: 2, changed: 0, unchanged: 3, problem: 0 })).toBe(
+      '2 new, 3 already on record',
+    );
+  });
+});
+
+describe('values as a person reads them', () => {
+  it('writes an amount in full in its own currency, with cents only where it has some', () => {
+    expect(amountText('12500000.00', 'USD')).toBe('$12,500,000');
+    expect(amountText('12500000.50', 'USD')).toBe('$12,500,000.50');
+    expect(amountText('-1250000', 'EUR')).toBe('-EUR 1,250,000');
+    // No currency is known, so none is claimed.
+    expect(amountText('1250000', null)).toBe('1,250,000');
+    expect(amountText('about 5m', 'USD')).toBe('about 5m');
+  });
+
+  it('keeps every digit of a share and of a multiple', () => {
+    expect(valueText({ type: 'percent' }, '0.125', null)).toBe('12.5%');
+    expect(valueText({ type: 'percent' }, '0.12', null)).toBe('12.0%');
+    expect(valueText({ type: 'percent' }, '0.33333333', null)).toBe('33.333333%');
+    expect(valueText({ type: 'multiple' }, '1.8', null)).toBe('1.80x');
+    expect(valueText({ type: 'multiple' }, '1.8473', null)).toBe('1.8473x');
+  });
+
+  it('writes dates in words and shows a gap as the placeholder, never as a zero', () => {
+    expect(valueText({ type: 'date' }, '2026-09-30', null)).toBe('Sep 30, 2026');
+    expect(valueText({ type: 'date' }, '31/13/2026', null)).toBe('31/13/2026');
+    expect(valueText({ type: 'amount' }, null, 'USD')).toBe('-');
+    expect(valueText({ type: 'amount' }, undefined, 'USD')).toBe('-');
+    expect(valueText({ type: 'amount' }, '0', 'USD')).toBe('$0');
+  });
+
+  it('writes two amounts that are compared to the same places', () => {
+    const change = { label: 'Cost', field: 'cost', before: '12500000.00', after: '12500000.25' };
+    expect(changeText(change, row())).toEqual({
+      before: '$12,500,000.00',
+      after: '$12,500,000.25',
+    });
+    expect(changeText({ ...change, after: '13000000' }, row())).toEqual({
+      before: '$12,500,000',
+      after: '$13,000,000',
+    });
+    expect(changeText({ ...change, before: null }, row())).toEqual({
+      before: '-',
+      after: '$12,500,000.25',
+    });
+  });
+
+  it('tells a new row by the facts it gives, and leaves out what it does not', () => {
+    expect(toldBy(row()).map((fact) => `${fact.label} ${fact.text}`)).toEqual([
+      'As of Sep 30, 2026',
+      'Cost $12,500,000',
+      'Value $14,100,000.50',
+    ]);
+  });
+
+  it('names a field of its own kind in every fact a row is told by', () => {
+    for (const kind of BOOK_KINDS) {
+      const values = Object.fromEntries(
+        BOOK_KIND_SPECS[kind].fields.map((field) => [field.key, 'x']),
+      );
+      const told = toldBy({ kind, values });
+      for (const fact of told)
+        expect(bookField(kind, fact.field), `${kind} ${fact.field}`).toBeDefined();
+      if (kind !== 'client') expect(told.length, kind).toBeGreaterThan(0);
+    }
+  });
+
+  it('finds the cell of a value by its column and its row', () => {
+    expect(cellOf(sheet(), row(), 'cost')).toBe('F5');
+    // Given once for the whole sheet: it has no cell of its own.
+    expect(cellOf(sheet(), row(), 'asOf')).toBeNull();
+    expect(cellOf(undefined, row(), 'cost')).toBeNull();
+  });
+});
+
+describe('what is asked of the person', () => {
+  const need = { field: 'currency', label: 'Currency', reason: 'This sheet names no currency.' };
+
+  it('asks for a fact once for a sheet and for a name once for the file', () => {
+    const reading = {
+      sheets: [sheet({ needs: [need] })],
+      rows: [
+        row({ effect: 'problem', links: [near('Example Growth Prtnrs III')] }),
+        row({ row: 6, effect: 'problem', links: [near('Example Growth Prtnrs III')] }),
+      ],
+    };
+    expect(askedBy(reading).map((item) => item.key)).toEqual([
+      'need|Holdings|currency',
+      'name|fund|Example Growth Prtnrs III',
+    ]);
+  });
+
+  it('counts the rows with a problem of their own as one more thing to settle', () => {
+    const sheets = [sheet()];
+    const counts = { new: 0, changed: 0, unchanged: 0, problem: 3 };
+    const reading = {
+      fileName: 'a.xlsx',
+      contentHash: 'x',
+      fileId: null,
+      sheets,
+      counts,
+      opens: [],
+      findings: [],
+      rows: [
+        row({ effect: 'problem', links: [near('Example Growth Prtnrs III')] }),
+        row({ row: 6, effect: 'problem', findings: [error('cost')] }),
+        row({ row: 7, effect: 'problem', findings: [error('value')] }),
+      ],
+    };
+    expect(thingsToSettle(reading)).toBe(2);
+  });
+
+  it('does not count a row twice for the question asked above it', () => {
+    const asked = [sheet({ needs: [need] })];
+    expect(hasOwnProblem(row({ effect: 'problem', findings: [error('currency')] }), asked)).toBe(
+      false,
+    );
+    expect(
+      hasOwnProblem(
+        row({
+          effect: 'problem',
+          links: [near('Example Growth Prtnrs III')],
+          findings: [error('fund', 'near_name'), error(null, 'near_name')],
+        }),
+        [sheet()],
+      ),
+    ).toBe(false);
+    expect(
+      hasOwnProblem(
+        row({
+          effect: 'problem',
+          links: [near('Example Growth Prtnrs III')],
+          findings: [error('cost')],
+        }),
+        [sheet()],
+      ),
+    ).toBe(true);
+    // A problem nobody has put into words is still a problem.
+    expect(hasOwnProblem(row({ effect: 'problem' }), [sheet()])).toBe(true);
+    expect(hasOwnProblem(row(), asked)).toBe(false);
+  });
+});
+
+describe('what can be added', () => {
+  const locked = row({
+    row: 8,
+    effect: 'changed',
+    findings: [
+      { code: 'value_locked', severity: 'warning', message: 'Locked.', field: 'value', cell: 'H8' },
+    ],
+  });
+  const rows = [
+    row(),
+    row({ row: 6, effect: 'changed' }),
+    row({ row: 7, effect: 'problem' }),
+    locked,
+    row({ row: 9, effect: 'unchanged' }),
+  ];
+
+  it('leaves a problem waiting, and a locked value for an approver', () => {
+    const forOperations = addable(rows, ['operations']);
+    expect(forOperations.rows.map((r) => r.row)).toEqual([5, 6]);
+    expect(forOperations.forApprover.map((r) => r.row)).toEqual([8]);
+    expect(forOperations.toSettle.map((r) => r.row)).toEqual([7]);
+    expect(forOperations.unchanged.map((r) => r.row)).toEqual([9]);
+    const forApprover = addable(rows, ['operations', 'approver']);
+    expect(forApprover.rows.map((r) => r.row)).toEqual([5, 6, 8]);
+    expect(forApprover.forApprover).toEqual([]);
+  });
+
+  it('knows a locked value by the finding on the row, and only where it changes', () => {
+    expect(changesLocked(locked)).toBe(true);
+    expect(changesLocked({ ...locked, effect: 'unchanged' })).toBe(false);
+    expect(changesLocked(row({ effect: 'changed' }))).toBe(false);
+  });
+
+  it('lists what will be opened by sort, in the order a book is filled', () => {
+    expect(
+      openedByParty([
+        { party: 'company', name: 'Trial Cedar Holdings' },
+        { party: 'vehicle', name: 'Sample Beach Co-Invest I' },
+        { party: 'company', name: 'Example Dune Foods' },
+      ]),
+    ).toEqual([
+      { party: 'vehicle', names: ['Sample Beach Co-Invest I'] },
+      { party: 'company', names: ['Trial Cedar Holdings', 'Example Dune Foods'] },
+    ]);
+  });
+});
+
+describe('a file taken in', () => {
+  it('says how many rows were added, wait, need settling or were turned down', () => {
+    const counts = statusCounts([
+      { status: 'promoted' },
+      { status: 'promoted' },
+      { status: 'validated' },
+      { status: 'flagged' },
+      { status: 'rejected' },
+    ]);
+    expect(takenWords(counts)).toBe('2 added, 1 waiting, 1 to settle, 1 turned down');
+    expect(takenWords(statusCounts([]))).toBe('No rows');
+  });
+});
+
+describe('finding a row and what is said of it', () => {
+  it('finds a row by its title or by any of its values', () => {
+    expect(matchesText(row(), 'cedar')).toBe(true);
+    expect(matchesText(row(), '12500000')).toBe(true);
+    expect(matchesText(row(), 'nothing like it')).toBe(false);
+    expect(matchesText(row(), '  ')).toBe(true);
+  });
+
+  it('puts what stops a row before what it only points out', () => {
+    const said = findingsInOrder({
+      findings: [
+        { ...error(null), severity: 'note', code: 'c' },
+        { ...error(null), severity: 'warning', code: 'b' },
+        { ...error(null), code: 'a' },
+      ],
+    });
+    expect(said.map((finding) => finding.code)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('what a record must say', () => {
+  it('names the required fields, then one of each group', () => {
+    expect(neededWords('holding')).toBe(
+      'Company, Vehicle, As of and one of Cost, Paid in to date, Value or Commitment',
+    );
+    expect(neededWords('client')).toBe('Name');
+    expect(oneOfWords('quarter', ['investmentNumber', 'company'])).toBe(
+      'Investment number or Company',
+    );
+  });
+});
