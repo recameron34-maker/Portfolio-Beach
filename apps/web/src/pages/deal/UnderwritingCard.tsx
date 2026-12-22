@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MutableRefObject, ReactNode, RefObject } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
@@ -10,6 +10,7 @@ import type {
   UnderwritingRead,
 } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
+import { privateMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
 import { LineChart } from '../../components/charts/index.js';
@@ -79,6 +80,11 @@ import { UnderwritingForm } from './UnderwritingForm.js';
 import './deal.css';
 
 const METRICS: readonly PlanMetric[] = underwritingMetric.options;
+
+/** The owner of a private portal is the second person too, from another seat (decision 0041, D5). */
+const ConfirmOwn = privateMode
+  ? lazy(async () => ({ default: (await import('../../private/PrivateBar.js')).ConfirmOwn }))
+  : null;
 
 /**
  * The figures against plan, EBITDA first: the three company figures, our IRR and our MOIC. A loan
@@ -797,7 +803,13 @@ function CaseCard({
           ) : null}
           {actions.confirm === 'own_figures' ? (
             <p className="pb-meta pb-deal-note" data-testid="underwriting-own-figures">
-              {OWN_FIGURES}
+              {ConfirmOwn === null ? (
+                OWN_FIGURES
+              ) : (
+                <Suspense fallback={OWN_FIGURES}>
+                  <ConfirmOwn otherwise={OWN_FIGURES} />
+                </Suspense>
+              )}
             </p>
           ) : null}
         </CaseBlock>

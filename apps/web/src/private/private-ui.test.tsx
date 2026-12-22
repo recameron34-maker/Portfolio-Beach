@@ -13,7 +13,7 @@ import type { Engine } from './engine.js';
 import { leavePortal } from './leave.js';
 import { createPortalFetch } from './portal-fetch.js';
 import { LockScreen, PrivatePortal } from './PrivatePortal.js';
-import { PrivateBar, PrivateNotices, SeatSwitch } from './PrivateBar.js';
+import { ConfirmOwn, PrivateBar, PrivateNotices, SeatSwitch } from './PrivateBar.js';
 import { RefusedError, SignedOutError, UnreachableError } from './server.js';
 import type { PrivateServer } from './server.js';
 import { PortalStart } from './start.js';
@@ -341,6 +341,36 @@ describe('while the portal is open', () => {
     expect(reset).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'Back to my seat' }));
     expect(getCredential()).toBe('seat');
+  });
+
+  it('offers the owner that seat where a page says a second person confirms, and nobody else', async () => {
+    const said = 'You entered this. A second person confirms it.';
+    const { unmount } = show(await deskOver(new SmallStore()), <ConfirmOwn otherwise={said} />);
+    expect(document.body).toHaveTextContent(said);
+    expect(screen.queryByRole('button')).toBeNull();
+    unmount();
+    const store = new SmallStore();
+    store.seat = { ...store.seat, role: 'owner' };
+    setCredential('seat');
+    show(
+      await deskOver(store),
+      <>
+        <SeatSwitch />
+        <main id="main" tabIndex={-1}>
+          <ConfirmOwn otherwise={said} />
+        </main>
+      </>,
+    );
+    const page = within(screen.getByRole('main'));
+    expect(page.getByText(/^You entered these figures\./)).toHaveTextContent(
+      'You entered these figures. To confirm them yourself, take a second look: the audit trail says that you did.',
+    );
+    await userEvent.click(page.getByRole('button', { name: 'Take a second look' }));
+    expect(getCredential()).toBe('second-look');
+    // The button in the bar knows of it, and the keyboard is on the page and not lost.
+    expect(screen.getByRole('button', { name: 'Back to my seat' })).toBeInTheDocument();
+    expect(page.queryByRole('button')).toBeNull();
+    expect(screen.getByRole('main')).toHaveFocus();
   });
 
   it('names the changes that no longer apply until the person has read them', async () => {
