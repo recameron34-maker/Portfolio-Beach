@@ -334,10 +334,10 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
             <thead>
               <tr>
                 <th>File</th>
+                <th>State</th>
                 <th>Taken in</th>
                 <th>By</th>
                 <th className="num">Rows</th>
-                <th>State</th>
               </tr>
             </thead>
             <tbody>
@@ -354,12 +354,12 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
                         file.fileName
                       )}
                     </td>
-                    <td className="pb-nowrap">{dayOf(file.receivedAt)}</td>
-                    <td>{file.receivedBy ?? MISSING}</td>
-                    <td className="num">{count(file.rowCount)}</td>
                     <td>
                       <Badge tone={left.tone}>{left.words}</Badge>
                     </td>
+                    <td className="pb-nowrap">{dayOf(file.receivedAt)}</td>
+                    <td>{file.receivedBy ?? MISSING}</td>
+                    <td className="num">{count(file.rowCount)}</td>
                   </tr>
                 );
               })}

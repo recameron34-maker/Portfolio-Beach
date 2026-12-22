@@ -86,7 +86,11 @@ for (const width of [1280, 360]) {
       await signIn('ops.one');
       await page.goto('/data/add');
       await page.getByRole('button', { name: 'Choose files' }).waitFor();
-      await expect(page.getByTestId('taken-in')).toContainText(FILES.takenIn);
+      const before = page.getByTestId('taken-in');
+      await expect(before).toContainText(FILES.takenIn);
+      // What became of a file is said beside its name, also where the rest of the table is cut off.
+      await before.getByRole('link', { name: FILES.takenIn }).scrollIntoViewIfNeeded();
+      await expect(before.getByText('Added', { exact: true })).toBeInViewport({ ratio: 1 });
       await look(page, 'nothing chosen');
 
       const waiting = page.getByRole('list', { name: 'Files to add' });

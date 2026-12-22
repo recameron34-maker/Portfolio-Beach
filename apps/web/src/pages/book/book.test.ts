@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOOK_KINDS, ROUTES } from '@pb/contracts';
 import type { BookFinding, BookReading, BookRow, BookSheet } from '@pb/contracts';
-import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
+import { bookField } from '@pb/validation';
 import { MISSING } from '../../lib/format.js';
 import {
   addable,
@@ -34,7 +34,8 @@ import {
   leftWords,
   takenWords,
   thingsToSettle,
-  toldBy,
+  TOLD_BY,
+  toldColumns,
   totalsApart,
   turnedDownBy,
   valueText,
@@ -296,24 +297,18 @@ describe('values as a person reads them', () => {
     });
   });
 
-  it('tells a new row by the facts it gives, and leaves out what it does not', () => {
-    expect(toldBy(row()).map((fact) => `${fact.label} ${fact.text}`)).toEqual([
-      'As of Sep 30, 2026',
-      'Cost $12,500,000',
-      'Value $14,100,000.50',
-    ]);
+  it('gives a column to each fact a row is told by, where a row states it', () => {
+    const { values } = row();
+    const stated = toldColumns('holding', (key) => values[key] !== undefined);
+    expect(stated.map((field) => field.label)).toEqual(['As of', 'Cost', 'Value']);
   });
 
-  it('names a field of its own kind in every fact a row is told by', () => {
-    for (const kind of BOOK_KINDS) {
-      const values = Object.fromEntries(
-        BOOK_KIND_SPECS[kind].fields.map((field) => [field.key, 'x']),
-      );
-      const told = toldBy({ kind, values });
-      for (const fact of told)
-        expect(bookField(kind, fact.field), `${kind} ${fact.field}`).toBeDefined();
-      if (kind !== 'client') expect(told.length, kind).toBeGreaterThan(0);
-    }
+  it('tells no row by a fact its kind does not have, whose column would be left out unseen', () => {
+    for (const kind of BOOK_KINDS)
+      expect(
+        TOLD_BY[kind].filter((key) => bookField(kind, key) === undefined),
+        kind,
+      ).toEqual([]);
   });
 
   it('finds the cell of a value by its column and its row', () => {
@@ -593,13 +588,15 @@ describe('a file taken in', () => {
     ).toBe('1 added, 2 already on record');
   });
 
-  it('says in the list only what is left to do, since a count alone cannot tell the two apart', () => {
+  it('says in the list where a file stands and what is left to do, without a number it cannot know', () => {
     const counts = { new: 0, validated: 0, flagged: 0, approved: 0, rejected: 0, promoted: 0 };
     expect(leftWords({ ...counts, promoted: 41 })).toEqual({ words: 'Added', tone: 'good' });
+    // What could be added is in the book: the one row left does not make it a file nobody added.
     expect(leftWords({ ...counts, promoted: 41, flagged: 1 })).toEqual({
-      words: '1 to settle',
+      words: 'Added, 1 to settle',
       tone: 'watch',
     });
+    expect(leftWords({ ...counts, flagged: 1 })).toEqual({ words: '1 to settle', tone: 'watch' });
     // A row on record already is counted with the ones that wait: no number of them is said.
     expect(leftWords({ ...counts, validated: 1998, new: 2, flagged: 3 })).toEqual({
       words: 'Not added yet, 3 to settle',

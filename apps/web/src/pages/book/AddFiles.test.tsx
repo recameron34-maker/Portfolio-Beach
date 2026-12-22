@@ -253,6 +253,9 @@ describe('Add files', () => {
     expect(row).toHaveTextContent('Operations One');
     // The list's counts do not tell a row added from one on record already, so it claims no number.
     expect(row).toHaveTextContent('Added');
+    // On a phone the first two columns are in sight: what became of a file stands beside its name.
+    const columns = within(table).getAllByRole('columnheader');
+    expect(columns.slice(0, 2).map((column) => column.textContent)).toEqual(['File', 'State']);
     const link = within(table).getByRole('link', { name: STAND_IN_FILES.takenIn });
     expect(link).toHaveAttribute('href', expect.stringMatching(/^\/data\/files\/[0-9a-f-]{36}$/));
     act(() => holdFiles([fileNamed(STAND_IN_FILES.takenIn)]));
