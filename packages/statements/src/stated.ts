@@ -84,6 +84,8 @@ function leadsOf({ lines, tables }: Sheet): (string | null)[] {
   });
 }
 
+export const UNSAID = 'The sentence does not say whose amount it is.';
+
 export function statedIn(
   sheet: Sheet,
   payment: boolean,
@@ -112,10 +114,13 @@ export function statedIn(
       written: false,
     })),
   );
-  const written = proseFacts(sheet.lines, sheet.manner, { label, payment }).map((fact): Stated => {
-    const owner = fact.scope === 'ours' ? 'ours' : fact.scope === null ? 'unknown' : 'whole';
-    return { fact, owner, stage: stageOf(fact), written: true };
-  });
+  const written = proseFacts(sheet.lines, sheet.manner, { label, payment, investor }).map(
+    (fact): Stated => {
+      const own: Stated = { fact, owner: 'ours', stage: stageOf(fact), written: true };
+      if (fact.scope !== null) return { ...own, owner: fact.scope === 'ours' ? 'ours' : 'whole' };
+      return { ...own, owner: 'unknown', ...(isDue(fact) ? {} : { doubt: UNSAID }) };
+    },
+  );
   // A number under "Wire instructions" that no name calls an amount is an account or a bank.
   const bank = bankLines(sheet.lines);
   return [...tabled, ...written].filter(

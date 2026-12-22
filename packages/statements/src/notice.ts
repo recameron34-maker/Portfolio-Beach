@@ -7,7 +7,15 @@ import { readDays } from './days.js';
 import { doubt, draftOf, note } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
-import { answerParts, checkParts, keysBeside, makes, partsIn, sumOfParts } from './notice-parts.js';
+import {
+  answerParts,
+  checkParts,
+  distinct,
+  keysBeside,
+  makes,
+  partsIn,
+  sumOfParts,
+} from './notice-parts.js';
 import { readStanding } from './notice-standing.js';
 import { gap } from './reading.js';
 import { listed, shownFor } from './say.js';
@@ -135,8 +143,10 @@ function readAmount(
   if (against !== null) saySetOff(gross, net, against, draft, payment);
   if (gross.length === 0 && net.length > 0) return null;
   // After tax and other money kept back, what is paid is the net amount.
-  const kept = against === null && gross.some(saysNet) && keepsBack(stated);
-  const candidates = withoutSteps(ranked(gross, stated, (one) => (kept && !saysNet(one) ? 1 : 0)));
+  const isLeft = against === null ? leftOf(gross, stated) : null;
+  const candidates = withoutSteps(
+    ranked(gross, stated, (one) => (isLeft === null || isLeft(one) ? 0 : 1)),
+  );
   const best = bestRank(candidates);
   const answer = choose(candidates);
   const [step] = steps;
@@ -183,8 +193,29 @@ function rivalOf(amount: Fact, stated: readonly Stated[]): string | null {
   return `Page ${String(page)} has another amount, and nothing says which of the two is ours.`;
 }
 
-const keepsBack = (stated: readonly Stated[]): boolean =>
-  stated.some((one) => of('withheld', 'carried_interest', 'offsets')(one) && isCurrent(one));
+/** Which of several amounts is what is left once tax, carry and the like are kept back, if one is. */
+function leftOf(
+  amounts: readonly Stated[],
+  stated: readonly Stated[],
+): ((one: Stated) => boolean) | null {
+  const kept = stated.filter(
+    (one) =>
+      of('withheld', 'carried_interest', 'offsets')(one) && isCurrent(one) && one.owner !== 'whole',
+  );
+  if (kept.length > 0 && amounts.some(saysNet)) return saysNet;
+  // "Your share is $3,150,000", "tax of $150,000 is deducted", "you will receive $3,000,000".
+  const off = sumOf(distinct(kept.map(({ fact }) => fact)));
+  if (off === null || off.isZero()) return null;
+  const isLeft = ({ fact }: Stated): boolean => {
+    const left = sizeOf(fact);
+    return amounts.some((one) => {
+      const all = sizeOf(one.fact);
+      if (left === null || all === null || all.lte(off)) return false;
+      return meets(all.minus(off), left, [one.fact, fact]);
+    });
+  };
+  return amounts.some(isLeft) ? isLeft : null;
+}
 
 /** Which amounts are of this half alone, and which are what is left of the two. */
 function halves(

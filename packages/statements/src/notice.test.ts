@@ -4,7 +4,7 @@ import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
 import { NOTICES } from './test/notices.js';
-import { left, page, pdfOf, right, slipOf } from './test/papers.js';
+import { left, page, pdfOf, right, slipOf, wrapped } from './test/papers.js';
 import type { Page, PaperPage } from './test/papers.js';
 import { PAY_TO } from './test/pay-to.js';
 import { tell } from './test/telling.js';
@@ -490,6 +490,73 @@ describe('a capital call', () => {
       ]);
     },
   );
+
+  describe('in sentences that do not say whose an amount is', () => {
+    const letter = async (kind: string, ...lines: string[]): Promise<string[]> => {
+      const { figures } = await told([
+        page((p) => {
+          p.text('Example Growth Partners III, L.P.');
+          p.text(kind);
+          p.skip(10);
+          for (const line of lines) p.text(line);
+        }),
+      ]);
+      return figures;
+    };
+    const WHOSE = 'The sentence does not say whose amount it is.';
+
+    it('is not sure of an amount asked of every partner', async () => {
+      expect(
+        await letter(
+          'Capital Call Notice',
+          'The General Partner requests $1,000,000 from each Limited Partner.',
+        ),
+      ).toEqual([`amount ?= 1000000 USD, p1 "The General Partner requests $1,000,000". ${WHOSE}`]);
+    });
+
+    it('takes parts for ours once they make our amount', async () => {
+      const lines = [
+        'Your contribution is $1,000,000. Management fees for the quarter are $100,000 and expenses are $50,000.',
+        'The purchase of Trial Cedar Holdings accounts for $850,000.',
+      ];
+      expect(await letter('Capital Call Notice', ...lines)).toEqual([
+        'amount = 1000000 USD, p1 "Your contribution is $1,000,000"',
+        'investments = 850000 USD, p1 "The purchase of Trial Cedar Holdings accounts for $850,000"',
+        'management_fees = 100000 USD, p1 "Management fees for the quarter are $100,000"',
+        'partnership_expenses = 50000 USD, p1 "and expenses are $50,000"',
+      ]);
+      // Without the last of them they are no proof, and nothing against the amount either.
+      expect(await letter('Capital Call Notice', lines[0] ?? '')).toEqual([
+        'amount = 1000000 USD, p1 "Your contribution is $1,000,000"',
+        `management_fees ?= 100000 USD, p1 "Management fees for the quarter are $100,000". ${WHOSE}`,
+        `partnership_expenses ?= 50000 USD, p1 "and expenses are $50,000". ${WHOSE}`,
+      ]);
+    });
+
+    it('takes a part larger than our amount for the whole fund\u2019s', async () => {
+      expect(
+        await letter(
+          'Capital Call Notice',
+          'Your contribution is $1,000,000. Management fees for the quarter are $4,000,000.',
+        ),
+      ).toEqual([
+        'amount = 1000000 USD, p1 "Your contribution is $1,000,000"',
+        'management_fees: none, p1 "Management fees for the quarter are $4,000,000". It is the whole fund\u2019s, and the paper does not give our part of it.',
+      ]);
+    });
+
+    it('answers what is paid once the tax is taken off', async () => {
+      const figures = await letter(
+        'Distribution Notice',
+        'Your share of the proceeds is $3,150,000. Withholding tax of $150,000 is deducted, so you',
+        'will receive $3,000,000.',
+      );
+      expect(figures).toEqual([
+        'amount = 3000000 USD, p1 "is deducted, so you will receive $3,000,000"',
+        `withheld ?= 150000 USD, p1 "Withholding tax of $150,000". ${WHOSE}`,
+      ]);
+    });
+  });
 
   it('is not sure of the parts of a call when another page has a call that nothing parts from it', async () => {
     const one = (investments: string, total: string): PaperPage =>
@@ -1087,6 +1154,51 @@ describe('where to pay', () => {
     expect(reading.notes).toEqual([PAY_NOTE]);
     const all = JSON.stringify(reading);
     expect(SECRETS.filter((secret) => all.includes(secret))).toEqual([]);
+  });
+
+  it.each([
+    [
+      'what an amount is for',
+      false,
+      `Your contribution is $1,800,000, of which $1,650,000 is for the purchase of Trial Cedar Holdings to be sent to ${PAY_TO.beneficiary} at ${PAY_TO.bank} and $150,000 is for management fees.`,
+    ],
+    [
+      'whose an amount is',
+      false,
+      `The amount of $1,000,000 is due from you to ${PAY_TO.beneficiary} at ${PAY_TO.bank}.`,
+    ],
+    [
+      'the day an amount is due',
+      false,
+      `By October 15, 2026, to account no. ${PAY_TO.account} at ${PAY_TO.bank}, please wire your share of $1,000,000.`,
+    ],
+    [
+      'the day an amount is paid',
+      true,
+      `On October 15, 2026 the Partnership, by way of ${PAY_TO.bank}, will pay you $1,000,000.`,
+    ],
+  ])('is never repeated behind %s', async (_name, payment, text) => {
+    const reading = await read([
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text(payment ? 'Distribution Notice' : 'Capital Call Notice');
+        p.skip(10);
+        for (const line of wrapped(text, 90)) p.text(line);
+      }),
+    ]);
+    expect(reading.figures.amount).toMatchObject({ sure: true });
+    const all = JSON.stringify(reading);
+    expect(SECRETS.filter((secret) => all.includes(secret))).toEqual([]);
+  });
+
+  it.each([
+    `Please wire $1,000,000 to account ${PAY_TO.account} by July 7, 2026.`,
+    `Please wire $1,000,000 to our account at ${PAY_TO.bank} by July 7, 2026.`,
+    'Please wire $1,000,000 to our account ending 0011 by July 7, 2026.',
+  ])('is said to be on the paper, as in "%s"', async (text) => {
+    const reading = await read([page((p) => (start(p), p.text(text)))]);
+    expect(reading.figures.amount).toMatchObject({ value: '1000000', sure: true });
+    expect(reading.notes).toEqual([PAY_NOTE]);
   });
 
   it('is left out of every made-up notice', async () => {
