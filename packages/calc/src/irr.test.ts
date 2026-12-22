@@ -587,6 +587,13 @@ describe('the search for where a rate lies', () => {
     return above.flatMap((now, i) => (i > 0 && now !== above[i - 1] ? [rates[i]!] : []));
   };
 
+  it('finds a rate that is itself looked at: nothing left there is no sign, and the next look has one', () => {
+    // Four times the money in a year is 300%, which is one of the rates.
+    const found = crossings(sideOf([[365, 4]]), sideOf([[0, 1]]), 365, () => 0);
+    expect(found).toHaveLength(1);
+    expect(Math.expm1(found[0]!.from * 365)).toBeLessThan(2.999);
+    expect(Math.expm1(found[0]!.to * 365)).toBeCloseTo(3.25, 10);
+  });
   it('passes over no change of sign that a look at every rate would see', () => {
     const day = fc.integer({ min: 0, max: 4000 });
     const side = fc
