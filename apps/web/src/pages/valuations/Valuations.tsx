@@ -781,7 +781,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
       : 'Each position under Missing marks needs its investment date first';
   const newTitle =
     activeItems.length === 0
-      ? 'No active positions loaded'
+      ? 'No active position to value yet'
       : positions.length === 0
         ? noneOpen
         : undefined;

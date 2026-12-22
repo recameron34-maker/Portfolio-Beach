@@ -13,6 +13,8 @@ const BANK =
 const TOLD = /\bbank\b|(?<![\d.,$\u20ac\u00a3])\d{5,}(?![\d,.]\d)|\[redacted:/i;
 /** Whether words say where to pay. */
 export const saysWhere = (text: string): boolean => BANK.test(text) || TOLD.test(text);
+/** Whether words ask for an account or a bank, so that a plain number behind them is no amount. */
+export const asksWhere = (text: string): boolean => BANK.test(text);
 
 /**
  * Where the words of a figure may start, so that none of them says where to pay: at the last

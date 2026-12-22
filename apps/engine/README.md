@@ -42,6 +42,7 @@ const answer = await engine.request({
 - **Connections** (`src/connections.ts`): the kept files and the seats are real. Mail, accounting, the drop folders, look-through, indexes and the reader of documents say that they are not connected. A reader goes into `connectionsOf({ reader })` and nowhere else.
 - **Configuration**: the files of `config/`, except those in `apps/engine/config`, which here name no made-up vehicle and no client.
 - The rules are those of production (rule 13): no made-up connection starts, and the build ends with an error if one is in it.
+- **What Postgres knows of its tables** (`src/planner.ts`): a server looks at them again by itself when enough has changed. Here that is done when a book is opened and after a write, by the same measure. Without it a book of a real size is slow: Postgres takes every table for one of a few rows.
 
 ## The files
 | File | What it is |
@@ -50,6 +51,7 @@ const answer = await engine.request({
 | `src/book-file.ts` | A saved book: every row of every table as `COPY` text, the migrations it was saved under, the sequences |
 | `src/ready-made.ts` | The empty database the build makes once, so that a start does not have to |
 | `src/database.ts` | The in-process database, and its end when its program fails |
+| `src/planner.ts` | Has the database look at its tables again once enough of them has changed |
 | `src/host-clock.ts` | One clock for the whole team: the host's, not each computer's |
 | `src/engine.ts`, `src/serve.ts`, `src/worker.ts` | The engine, the conversation with the page, the program of the worker |
 | `src/stand-ins/` | What the API uses of Node, for a browser. Each is tested against Node's own |

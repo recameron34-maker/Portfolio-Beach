@@ -421,9 +421,7 @@ function WorkList({ links, label }: { links: readonly WorkLink[]; label: string 
       {links.map((link) => (
         <li key={link.to}>
           <Link to={link.to}>{link.label}</Link>
-          <span className="pb-home-work-what" title={link.what}>
-            {link.what}
-          </span>
+          <span className="pb-home-work-what">{link.what}</span>
         </li>
       ))}
     </ul>

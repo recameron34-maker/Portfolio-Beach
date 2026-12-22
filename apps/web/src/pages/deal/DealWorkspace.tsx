@@ -30,6 +30,7 @@ import { openBasis } from '../../lib/stated-words.js';
 import {
   entryDay,
   irrBasis,
+  NO_COMMITMENT_DATE,
   NO_INVESTMENT_DATE,
   noMoicReason,
   paymentsBasis,
@@ -131,7 +132,11 @@ function DealTiles({
         <StatTile
           label="Committed"
           value={formatMoneyM(row?.amount ?? null)}
-          hint={hint(`Commitment of ${formatDate(row?.commitmentDate ?? null)}`)}
+          hint={hint(
+            row?.commitmentDateKnown === false
+              ? NO_COMMITMENT_DATE
+              : `Commitment of ${formatDate(row?.commitmentDate ?? null)}`,
+          )}
         />
         <StatTile
           label="Called"

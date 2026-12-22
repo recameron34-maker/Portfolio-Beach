@@ -34,6 +34,11 @@
           "what": "Take in workbooks, statements and reports, after a look at what was read"
         },
         {
+          "to": "/data/missing",
+          "label": "What is missing",
+          "what": "What the record still lacks, for which positions, and the form that adds it"
+        },
+        {
           "to": "/data/records",
           "label": "Records",
           "what": "Add or change one record by hand, and download everything as Excel"

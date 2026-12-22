@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
+import { PAY_TO } from './test/pay-to.js';
 import { left, page, pdfOf, right } from './test/papers.js';
 import type { Page } from './test/papers.js';
 import { tell } from './test/telling.js';
@@ -43,6 +44,34 @@ describe('the columns of a notice', () => {
     ]);
     expect(checks).toEqual([
       'yes Parts of the payment: 250,000 of capital returned + 50,000 of gain = 300,000, as the amount says.',
+    ]);
+  });
+
+  it('goes by headings set left in their cells, over figures set right', async () => {
+    const { figures, notes } = await told((p) => {
+      head(p, 'Drawdown Notice');
+      p.stops([left(72), right(376), right(526)]);
+      p.rowAt([left(72), left(236), left(386)], ['$', 'Fund', 'Investor']);
+      p.row('Investments', '58,000,000', '1,160,000');
+      p.row('Management fees', '4,500,000', '90,000');
+      p.row('Total drawdown', '62,500,000', '1,250,000');
+      p.row('Commitment', '1,200,000,000', '24,000,000');
+      p.row('Undrawn commitment after', '426,500,000', '8,530,000');
+      p.row('this drawdown', '', '');
+      p.text('Bank details');
+      p.text(`Account name: ${PAY_TO.beneficiary}`);
+      p.text(`Sort code: 00-00-13 Account number: ${PAY_TO.account}`);
+      p.text('Reference: Drawdown 11, Sample Beach Co-Invest I, L.P., $1,250,000');
+    });
+    expect(figures).toEqual([
+      'amount = 1250000 USD, p1 "Total drawdown 62,500,000 1,250,000"',
+      'investments = 1160000 USD, p1 "Investments 58,000,000 1,160,000"',
+      'management_fees = 90000 USD, p1 "Management fees 4,500,000 90,000"',
+      'total_commitment = 24000000 USD, p1 "Commitment 1,200,000,000 24,000,000"',
+      'remaining_commitment = 8530000 USD, p1 "Undrawn commitment after 426,500,000 8,530,000"',
+    ]);
+    expect(notes).toEqual([
+      'The paper says where to pay. Those lines are left out here: check them with the manager by phone before any money moves.',
     ]);
   });
 

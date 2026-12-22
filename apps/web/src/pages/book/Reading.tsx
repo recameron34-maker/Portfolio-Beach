@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -51,7 +51,7 @@ import {
   useHeldFile,
   useReading,
 } from './held-files.js';
-import type { HeldFile, ReadingNow } from './held-files.js';
+import type { HeldFile, NotRead, ReadingNow } from './held-files.js';
 import { HowReadSection } from './HowRead.js';
 import { useIsHere } from './is-here.js';
 import { KeepPlace } from './KeepPlace.js';
@@ -152,6 +152,8 @@ function useBefore(reading: BookReading | null, roles: readonly string[]): Befor
   return file.isError ? 'unknown' : null;
 }
 
+const ADD_BAR_ID = 'add-bar';
+
 function AddBar({
   file,
   now,
@@ -214,7 +216,14 @@ function AddBar({
   const narrow = useNarrowScreen();
   return (
     <>
-      <div className="pb-book-bar" data-testid="add-bar">
+      <div
+        id={ADD_BAR_ID}
+        role="group"
+        aria-label="Add this file"
+        tabIndex={-1}
+        className="pb-book-bar"
+        data-testid="add-bar"
+      >
         {nothingToDo ? null : (
           <span className="pb-actions">
             {mayAdd || !mayTake ? (
@@ -262,6 +271,56 @@ function AddBar({
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * Why the file was not read, or not with these answers, and what to do about it. What is pressed
+ * goes with the notice, so the bar under it takes the focus: a second press there adds nothing.
+ */
+function NotReadNotice({
+  file,
+  problem,
+  isAgain,
+  onAgain,
+}: {
+  file: HeldFile;
+  problem: NotRead;
+  isAgain: boolean;
+  onAgain: () => void;
+}): ReactNode {
+  const pressed = useRef(false);
+  useEffect(
+    () => () => {
+      if (pressed.current && document.activeElement === document.body)
+        document.getElementById(ADD_BAR_ID)?.focus({ preventScroll: true });
+    },
+    [],
+  );
+  const button = (words: string, onPress: () => void): ReactNode => (
+    <button
+      type="button"
+      className="pb-btn-quiet pb-notice-action"
+      aria-disabled={isAgain}
+      onClick={() => {
+        if (isAgain) return;
+        pressed.current = true;
+        onPress();
+      }}
+    >
+      {words}
+    </button>
+  );
+  const isSaid = Object.keys(file.choices).length > 0;
+  return (
+    <Notice tone={problem.help === 'again' ? 'watch' : 'bad'} testId="not-read">
+      {problem.words}{' '}
+      {problem.help === 'again'
+        ? button(isAgain ? 'Reading' : 'Read again', onAgain)
+        : problem.help === 'over' && isSaid
+          ? button('Start over without my answers', () => startAgain(file.key))
+          : null}
+    </Notice>
   );
 }
 
@@ -356,7 +415,7 @@ function LeaveOutButton({
 /* ---- The page ---- */
 
 function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[] }): ReactNode {
-  const { reading, settled, problem, again } = useReading(file);
+  const { reading, settled, problem, isAgain, again } = useReading(file);
   const before = useBefore(reading, roles);
   const [view, setView] = useState('all');
   const showRows = useShowRows();
@@ -373,25 +432,9 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
       meta={reading === null || isAsked ? undefined : readingSentence(reading)}
     />
   );
-  const isSaid = Object.keys(file.choices).length > 0;
   const failed =
     problem === null ? null : (
-      <Notice tone={problem.help === 'again' ? 'watch' : 'bad'} testId="not-read">
-        {problem.words}{' '}
-        {problem.help === 'again' ? (
-          <button type="button" className="pb-btn-quiet pb-notice-action" onClick={again}>
-            Read again
-          </button>
-        ) : problem.help === 'over' && isSaid ? (
-          <button
-            type="button"
-            className="pb-btn-quiet pb-notice-action"
-            onClick={() => startAgain(file.key)}
-          >
-            Start over without my answers
-          </button>
-        ) : null}
-      </Notice>
+      <NotReadNotice file={file} problem={problem} isAgain={isAgain} onAgain={again} />
     );
   if (reading === null)
     return (

@@ -534,6 +534,7 @@ describe('What was read', () => {
     );
     await userEvent.click(within(notice).getByRole('button', { name: /Start over/ }));
     await waitFor(() => expect(screen.queryByTestId('not-read')).toBeNull(), { timeout: 3000 });
+    expect(bar()).toHaveFocus();
     expect(within(bar()).getByRole('button', { name: 'Add 41 rows' })).not.toHaveAttribute(
       'aria-disabled',
       'true',
@@ -553,9 +554,23 @@ describe('What was read', () => {
       'aria-disabled',
       'true',
     );
+    const again = within(notice).getByRole('button', { name: 'Read again' });
+    // It stays for as long as nothing comes of it, so that it can be pressed once more.
+    const asked = sentPosts().length;
+    await userEvent.click(again);
+    await waitFor(() => expect(sentPosts()).toHaveLength(asked + 1));
+    await waitFor(() => expect(again).toHaveTextContent('Read again'));
+    expect(again).toHaveFocus();
     api.connect(true);
-    await userEvent.click(within(notice).getByRole('button', { name: 'Read again' }));
+    const answer = api.hold(/\/book\/readings$/);
+    await userEvent.click(again);
+    expect(again).toHaveTextContent('Reading');
+    expect(again).toHaveAttribute('aria-disabled', 'true');
+    expect(again).toHaveFocus();
+    await act(answer);
     await waitFor(() => expect(screen.queryByTestId('not-read')).toBeNull(), { timeout: 3000 });
+    // The bar and not its first button: a second press where the first one was adds nothing.
+    expect(bar()).toHaveFocus();
     expect(within(bar()).getByRole('button', { name: 'Add to the book' })).toBeEnabled();
   });
 

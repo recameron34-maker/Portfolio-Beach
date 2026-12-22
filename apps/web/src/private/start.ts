@@ -6,6 +6,7 @@ import type { DeskStep } from './desk.js';
 import type { Engine } from './engine.js';
 import { createPortalFetch } from './portal-fetch.js';
 import { withNewIds } from './replay.js';
+import { NotOpenedError, Rescue } from './rescue.js';
 import { PrivateServer, SignedOutError } from './server.js';
 
 /** The credential of the person's own seat in the engine; the other is "second-look" (D5). */
@@ -14,7 +15,8 @@ export const SECOND_LOOK = 'second-look';
 
 export type StartView =
   | { phase: 'starting'; step: DeskStep }
-  | { phase: 'failed'; signedOut: boolean; message: string }
+  /** `rescue` is there when it was the saved book that did not open. */
+  | { phase: 'failed'; signedOut: boolean; message: string; rescue: Rescue | null }
   | { phase: 'open'; desk: BookDesk };
 
 export interface PortalParts {
@@ -68,10 +70,11 @@ export class PortalStart {
       queries: { ...queries, networkMode: 'always' },
       mutations: { ...mutations, networkMode: 'always' },
     });
+    const server = new PrivateServer(area, this.realFetch);
     try {
       const desk = await BookDesk.open(
         {
-          server: new PrivateServer(area, this.realFetch),
+          server,
           makeEngine,
           onNewBook: (ids, lost) => {
             if (lost.length > 0) clearActionLogs();
@@ -101,13 +104,18 @@ export class PortalStart {
       window.fetch = createPortalFetch(desk, this.realFetch);
       this.show({ phase: 'open', desk });
     } catch (error) {
+      const message =
+        error instanceof Error && error.message !== ''
+          ? error.message
+          : 'Something went wrong while the portal was starting.';
       this.show({
         phase: 'failed',
         signedOut: error instanceof SignedOutError,
-        message:
-          error instanceof Error && error.message !== ''
-            ? error.message
-            : 'Something went wrong while the portal was starting.',
+        message,
+        rescue:
+          error instanceof NotOpenedError
+            ? new Rescue({ server, makeEngine, state: error.state, book: error.book, why: message })
+            : null,
       });
     }
   }

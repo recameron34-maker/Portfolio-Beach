@@ -118,12 +118,15 @@ function delimiterOf(text: string): string {
 /** The name a file's one sheet goes by: the file's own, without what says it is a text file. */
 const withoutExtension = (name: string): string => name.replace(/\.[a-z0-9]{1,5}$/i, '');
 
+/** A line that only says where a table starts or ends, as a chat writes around one it gives. */
+const FENCE = /^`{3,}[a-z]*[ \t]*$/gim;
+
 /**
  * A CSV or tab-separated file as one grid. The delimiter is the one a first line states
  * (`sep=;`), which a spreadsheet does not count as a row either, or the one the lines agree on.
  */
 export function csvGrids(text: string, name: string): BookGrid[] {
-  const body = text.startsWith('\ufeff') ? text.slice(1) : text;
+  const body = (text.startsWith('\ufeff') ? text.slice(1) : text).replace(FENCE, '');
   const stated = /^sep=(.)(?:\r\n|\r|\n|$)/i.exec(body);
   const rest = stated === null ? body : body.slice(stated[0].length);
   const lines = csvLines(rest, stated?.[1] ?? delimiterOf(rest));

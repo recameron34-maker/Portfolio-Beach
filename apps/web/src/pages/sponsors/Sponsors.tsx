@@ -35,6 +35,7 @@ import {
   CommitmentHeads,
 } from '../capital/commitment-figures.js';
 import { NAV_BASIS, openReasons, openTotals, POOLED_IRR_BASIS } from '../../lib/value-words.js';
+import { NO_CASH_FLOW_NOTE } from '../portfolio/vehicle-ui.js';
 import {
   filterSponsors,
   fundSizeLabel,
@@ -410,7 +411,7 @@ function PositionsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
 function CommitmentsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
   const rows = sponsor.commitments;
   const withClient = rows.some((c) => c.clientName !== null);
-  const noFlows = rows.some((c) => c.called === null || c.unfunded === null);
+  const noFlows = rows.some((c) => c.called === null && c.payments !== 'missing');
   return (
     <Card>
       <SectionHeader
@@ -465,9 +466,7 @@ function CommitmentsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
             </table>
           </TableWrap>
           <p className="pb-note">
-            {noFlows
-              ? `A commitment with no recorded cash flow yet shows ${MISSING} for called and unfunded. `
-              : ''}
+            {noFlows ? `${NO_CASH_FLOW_NOTE} ` : ''}
             {COMMITMENT_RETURNS}
           </p>
         </>

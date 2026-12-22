@@ -223,6 +223,7 @@ export async function loadCommitments(
       });
       const row: FundCommitmentRow = {
         ...r,
+        commitmentDateKnown: dateBasis === 'stated',
         called: account.paidIn,
         distributed: account.distributed,
         recallable: account.recallable,

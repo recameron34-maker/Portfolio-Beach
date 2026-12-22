@@ -1,5 +1,6 @@
 import { amountOf, decimalMarkOf, loneLead, tailAmount } from './amounts.js';
 import type { Amount, DecimalMark } from './amounts.js';
+import { asksWhere } from './bank.js';
 import { datesIn, dayOrderOf } from './dates.js';
 import type { DayOrder } from './dates.js';
 import { readLabel } from './labels.js';
@@ -158,9 +159,10 @@ function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReade
   const pieces: Bare[] = [];
   const signs: Bare[] = [];
   let lead: ReturnType<typeof loneLead> = null;
-  for (const cell of cells) {
+  for (const cell of withOwnSigns(cells, manner)) {
     const own = amountOf(cell.text, manner.mark);
-    if (own !== null && tellsApart(pieces[pieces.length - 1], cell.text, label)) {
+    const last = pieces[pieces.length - 1];
+    if (own !== null && last?.amount === null && isNumbered(last.text, cell.text, label)) {
       pieces.push({ ...cell, amount: null });
       lead = null;
       continue;
@@ -176,7 +178,6 @@ function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReade
       signs.push({ ...cell, amount: null });
       continue;
     }
-    const last = pieces[pieces.length - 1];
     if (last?.amount && CLOSER.test(cell.text)) {
       last.amount = closedBy(last.amount, cell.text);
       last.text = `${last.text} ${cell.text}`;
@@ -193,6 +194,27 @@ function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReade
   if (first?.amount?.strong === false && second?.amount === null && /^\d{1,2}$/.test(first.text))
     pieces.shift();
   return pieces;
+}
+
+/**
+ * "$ | 412,600,000 $ | 390,100,000": where every figure has its sign in front, one that stands
+ * close behind a figure is that of the next, and no part of the column before.
+ */
+function withOwnSigns(cells: readonly PaperCell[], manner: Manner): PaperCell[] {
+  const out: PaperCell[] = [];
+  for (const cell of cells) {
+    const at = cell.text.lastIndexOf(' ');
+    const [figure, sign] = [cell.text.slice(0, Math.max(at, 0)), cell.text.slice(at + 1)];
+    const isLed = loneLead(out[out.length - 1]?.text ?? '') !== null;
+    if (!isLed || loneLead(sign) === null || amountOf(figure, manner.mark) === null) {
+      out.push(cell);
+      continue;
+    }
+    const share = (cell.right - cell.left) / cell.text.length;
+    out.push({ ...cell, text: figure, right: cell.left + at * share });
+    out.push({ ...cell, text: sign, left: cell.right - sign.length * share });
+  }
+  return out;
 }
 
 const isWholeDate = (text: string, manner: Manner): boolean => {
@@ -230,12 +252,12 @@ const COUNTED = /\b(?:call|drawdown|distribution|notice|closing|instal{1,2}ment|
 const isNumberOf = (label: string, figure: string): boolean =>
   /^\d{1,3}$/.test(figure) && COUNTED.test(label);
 
-/** "Distribution number | 4", "Investor ID | 10023": the label itself says that it is no amount. */
+/** "Distribution number | 4", "Investor ID | 10023", "Account number: 7788": the label itself says that it is no amount. */
 const NUMBERED = /(?:\b(?:number|no\.?|id)|#):?$/i;
-function tellsApart(before: Bare | undefined, figure: string, label: LabelReader): boolean {
-  if (before?.amount !== null || !/^\d+$/.test(figure)) return false;
-  if (!NUMBERED.test(before.text)) return false;
-  return figure.length <= 3 || label(before.text).name === null;
+function isNumbered(words: string, figure: string, label: LabelReader): boolean {
+  if (!/^\d+$/.test(figure)) return false;
+  if (asksWhere(words)) return label(words).name === null;
+  return NUMBERED.test(words) && (figure.length <= 3 || label(words).name === null);
 }
 
 /**
@@ -248,12 +270,16 @@ function partsOf(cell: PaperCell, manner: Manner, label: LabelReader): Bare[] {
   let text = cell.text;
   for (;;) {
     const tail = tailAmount(text, manner.mark);
-    if (tail === null || FOOTNOTE.test(text.slice(tail.at))) break;
-    if (isNumberOf(tail.label, text.slice(tail.at))) break;
+    if (tail === null) break;
+    const figure = text.slice(tail.at);
+    if (FOOTNOTE.test(figure)) break;
+    if (isNumberOf(tail.label, figure) || isNumbered(tail.label, figure, label)) break;
+    // "01.04.2026 -" over "30.06.2026": the time goes on in the next line.
+    if (tail.amount.value === null && endsInDate(tail.label, manner)) break;
     const sure = tail.amount.strong || /[:=]$/.test(tail.label) || label(tail.label).name !== null;
     if (!sure || endsInDate(text, manner)) break;
     figures.unshift({
-      text: text.slice(tail.at),
+      text: figure,
       left: cell.left + tail.at * share,
       right: cell.left + text.length * share,
       amount: tail.amount,

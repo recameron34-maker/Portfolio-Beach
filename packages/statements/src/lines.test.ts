@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { labelReader, mannerOf, readLines } from './lines.js';
 import type { ReadLine } from './lines.js';
 import { paperOfPdf } from './paper.js';
+import { PAY_TO } from './test/pay-to.js';
 import { left, page, pdfOf, right } from './test/papers.js';
 import type { Page, PageOptions } from './test/papers.js';
 import { ACCOUNT_WORDS, CALL_WORDS } from './vocabulary.js';
@@ -41,6 +42,55 @@ describe('readLines', () => {
       ['Commitment', '= 25'],
     ]);
     expect(read.every((line) => line.figures)).toBe(true);
+  });
+
+  it('gives a currency sign that stands close behind a figure to the one it is set in front of', async () => {
+    const read = await lines(
+      (p) => {
+        p.row('Beginning balance', '$', '4,126,000', '$', '3,901,000');
+        p.text('');
+        p.stops([left(72), right(400), right(500)]);
+        p.row('Ending balance', '4,300,000 \u20ac', '4,300,000 \u20ac');
+      },
+      { stops: [left(72), left(340), right(400), left(405), right(500)] },
+    );
+    expect(read.map(({ pieces }) => pieces.slice(1).map(({ text }) => text))).toEqual([
+      ['4,126,000', '3,901,000'],
+      ['4,300,000 \u20ac', '4,300,000 \u20ac'],
+    ]);
+    expect(read[0]!.pieces[1]!.right).toBeLessThan(403);
+    expect(read[0]!.pieces.slice(1).map(({ amount }) => amount?.currency)).toEqual(['$', '$']);
+    expect(read[1]!.pieces[1]!.amount).toMatchObject({ value: '4300000', currency: 'EUR' });
+  });
+
+  it('takes the dash behind a day for the start of a time, and not for nothing', async () => {
+    const read = await lines(
+      (p) => {
+        p.row('', '01.04.2026 -', 'April 1, 2026 -');
+        p.row('Balance at June 30, 2026', '-', '-');
+      },
+      { stops: [left(72), right(400), right(500)] },
+    );
+    expect(brief(read)).toEqual([
+      ['01.04.2026 -', 'April 1, 2026 -'],
+      ['Balance at June 30, 2026', '= nothing', '= nothing'],
+    ]);
+    expect(read.map(({ figures }) => figures)).toEqual([false, true]);
+  });
+
+  it('takes the number of an account or a bank for no figure', async () => {
+    const read = await lines((p) => {
+      p.text(`ABA: ${PAY_TO.branch}`);
+      p.text(`Sort code: 00-00-13 Account number: ${PAY_TO.account}`);
+      p.row('Beneficiary account', PAY_TO.account);
+      p.row('Bank debt', '1250');
+    });
+    expect(brief(read)).toEqual([
+      [`ABA: ${PAY_TO.branch}`],
+      [`Sort code: 00-00-13 Account number: ${PAY_TO.account}`],
+      ['Beneficiary account', PAY_TO.account],
+      ['Bank debt', '= 1250'],
+    ]);
   });
 
   it('puts a currency sign, a bracket or a percent sign of its own with the figure beside it', async () => {

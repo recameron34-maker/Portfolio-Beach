@@ -103,14 +103,26 @@ const GAP_WORDS = new Set(
   (
     'n/a|na|n.a.|n.a|n/ a|nm|n.m.|n/m|n.m|tbd|tbc|t.b.d.|tba|none|null|undisclosed|pending|' +
     'unknown|blank|to be determined|to be confirmed|to follow|n.d.|nd|#n/a|#n/a n/a|nan|nat|' +
-    'undefined|missing|no data|no value|none given|none provided|none stated'
+    'undefined|missing|no data|no value|none given|none provided|none stated|no data available|' +
+    'no information|no information available|unavailable|unspecified|unclear|undetermined|empty|' +
+    'left blank|to be added|to be advised|to be completed|to be filled in|to be provided'
   ).split('|'),
 );
+/** "not stated", "not explicitly stated", "information not available". */
 const NOT_SAID =
-  /^not (?:yet )?(?:applicable|available|calculable|calculated|confirmed|determined|disclosed|found|given|known|listed|meaningful|provided|recorded|reported|shown|specified|stated)$/;
+  /^(?:(?:amount|data|date|figure|information|value) )?not (?:yet |clearly |explicitly )?(?:applicable|available|calculable|calculated|clear|confirmed|covered|determinable|determined|disclosed|found|given|identified|included|known|listed|meaningful|mentioned|present|provided|recorded|reported|shown|specified|stated|supplied)$/;
+/** "unable to determine", "could not be found". */
+const NOT_KNOWN =
+  /^(?:unable to|cannot|can not|could not) (?:be )?(?:calculate|confirm|determine|find|identify|locate|verify|calculated|confirmed|determined|found|identified|located|verified)$/;
+/** "not in source", "not in the source document". */
+const NOT_THERE =
+  /^not in (?:the |our |this )?(?:data|document|file|report|schedule|source|statement|workbook)s?(?: (?:data|document|file|material)s?)?$/;
 const LONGEST_GAP = 50;
 /** Who does not say it, or where it is not: "by the GP", "in the source". */
-const BY_WHOM = / (?:by|in|from) (?:the |our |this )?[a-z]+$/;
+const BY_WHOM =
+  / (?:by|in|from) (?:the |our |this )?[a-z]+(?: (?:data|document|file|material)s?)?$/;
+/** Of the two, who does not: worth keeping where there is room for a remark. */
+const BY_SOMEONE = / by (?:the |our |this )?[a-z]+$/;
 
 /** Whether words say that there is nothing: "TBD", "not provided", "not disclosed by the GP". */
 function sayNothing(words: string): boolean {
@@ -118,7 +130,10 @@ function sayNothing(words: string): boolean {
   const key = words.toLowerCase();
   if (GAP_WORDS.has(key)) return true;
   const bare = key.replace(/^[([<]/, '').replace(/[)\]>.]$/, '');
-  return GAP_WORDS.has(bare) || NOT_SAID.test(bare.replace(BY_WHOM, ''));
+  const alone = bare.replace(BY_WHOM, '');
+  return (
+    GAP_WORDS.has(bare) || NOT_THERE.test(bare) || NOT_SAID.test(alone) || NOT_KNOWN.test(alone)
+  );
 }
 
 /** Whether a cell says there is nothing: a dash, dots, or words for it, with or without a sign of money. */
@@ -1070,8 +1085,7 @@ function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
 
 function readText({ text, kind }: BookCell): CellReading {
   if (kind === 'error') return errorCell(text);
-  // Who did not say it is worth keeping where there is room for a remark.
-  if (isGap(text) && !BY_WHOM.test(tidy(text).toLowerCase())) return GAP;
+  if (isGap(text) && !BY_SOMEONE.test(tidy(text).toLowerCase())) return GAP;
   const whole = text.trim();
   if (whole.length <= LONGEST_TEXT) return { value: whole };
   return {
@@ -1128,6 +1142,14 @@ function readTerm(field: BookField, { text, kind }: BookCell, context: ValueCont
   };
 }
 
+/** Where "nil" is nought. For a name, a day or a word of a list it says that there is none. */
+const FIGURES: ReadonlySet<BookField['type']> = new Set([
+  'amount',
+  'signed',
+  'percent',
+  'multiple',
+]);
+
 /** One cell as a value of a field, under what its column says. */
 export function readCell(
   field: BookField,
@@ -1136,6 +1158,7 @@ export function readCell(
   context: ValueContext,
 ): CellReading {
   if (cell.kind === 'empty') return GAP;
+  if (!FIGURES.has(field.type) && cell.text.trim().toLowerCase() === 'nil') return GAP;
   switch (field.type) {
     case 'amount':
       return readAmount(cell, style, false);

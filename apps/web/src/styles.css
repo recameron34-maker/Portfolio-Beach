@@ -42,7 +42,7 @@
   --pb-text-md-lh: 20px;
   --pb-text-lg: 14px; /* section titles */
   --pb-text-lg-lh: 20px;
-  --pb-text-xl: 16px; /* dialog titles */
+  --pb-text-xl: 16px; /* dialog titles; on a touch screen, what is typed in a field */
   --pb-text-xl-lh: 24px;
   --pb-text-title: 20px; /* page titles */
   --pb-text-title-lh: 28px;
@@ -1410,7 +1410,8 @@ p:last-child {
 .pb-btn-quiet:active {
   background: var(--pb-primary-tint-12);
 }
-.pb-btn-quiet:disabled {
+.pb-btn-quiet:disabled,
+.pb-btn-quiet[aria-disabled='true'] {
   color: var(--pb-muted-strong);
   background: transparent;
   cursor: default;
@@ -1689,12 +1690,11 @@ p:last-child {
   text-decoration: underline;
   text-decoration-color: currentColor;
 }
+/* A description that does not fit beside its link goes on in a second line: cut short it would
+   leave out the end of the sentence, which is often what the page is for. */
 .pb-home-work-what {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--pb-muted);
 }
 @media (min-width: 1100px) {
@@ -1708,7 +1708,6 @@ p:last-child {
   }
   .pb-home-work-what {
     display: block;
-    white-space: normal;
   }
 }
 
@@ -3139,6 +3138,26 @@ p:last-child {
   }
   .pb-file::file-selector-button {
     height: 44px;
+  }
+  /* A phone zooms the page in on a tapped field whose text is under 16px, and leaves it zoomed. A
+     field is as tall as the buttons beside it; one in a table keeps its row's line. */
+  :is(input, textarea, select):not([type='checkbox'], [type='radio'], [type='file']),
+  .fui-Dropdown > .fui-Dropdown__button {
+    font-size: var(--pb-text-xl);
+  }
+  .fui-Input,
+  .fui-Combobox,
+  .fui-Dropdown,
+  .fui-Select,
+  .fui-Select > select {
+    min-height: 44px;
+  }
+  .pb-table .fui-Input,
+  .pb-table .fui-Combobox,
+  .pb-table .fui-Dropdown,
+  .pb-table .fui-Select,
+  .pb-table .fui-Select > select {
+    min-height: 0;
   }
 }
 @media (max-width: 560px) {

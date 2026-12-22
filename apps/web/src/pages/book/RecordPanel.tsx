@@ -174,7 +174,12 @@ export function RecordPanel({
 
   const mayClose = (): boolean => {
     if (enter.isPending || !isTouched({ ...start, ...begin }, typed)) return true;
-    if (!leaving) cameFrom.current = document.activeElement;
+    if (!leaving) {
+      const from = document.activeElement;
+      cameFrom.current = from;
+      // Left before the question stands: an amount that is tidied then is typing, which ends it.
+      if (from instanceof HTMLElement) from.blur();
+    }
     setLeaving(true);
     return false;
   };
