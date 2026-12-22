@@ -278,10 +278,12 @@ export function textOf(element: XmlElement): string {
 
 /** An attribute by local name; an unprefixed attribute wins over a prefixed one of the same name. */
 export function attribute(element: XmlElement, name: string): string | undefined {
-  const exact = element.attributes[name];
+  const { attributes } = element;
+  const exact = attributes[name];
   if (exact !== undefined) return exact;
-  for (const [key, value] of Object.entries(element.attributes)) {
-    if (localName(key) === name) return value;
+  // Asked several times of every cell of a sheet, so it walks the names without making a list.
+  for (const key in attributes) {
+    if (key.length > name.length && localName(key) === name) return attributes[key];
   }
   return undefined;
 }
