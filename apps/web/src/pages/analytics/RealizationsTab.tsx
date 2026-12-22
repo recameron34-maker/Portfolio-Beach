@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { InvestmentPage, PooledMetrics } from '@pb/contracts';
+import type { InvestmentPage, InvestmentSummary, PooledMetrics } from '@pb/contracts';
 import { analyticsQuery, investmentsQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -11,6 +11,7 @@ import {
   NumCell,
   PageContext,
   PageSkeleton,
+  ReasonCell,
   StatTile,
   TableWrap,
 } from '../../components/ui.js';
@@ -23,7 +24,7 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
-import { stillOwed } from '../../lib/value-words.js';
+import { noMoicReason, owedOn, saleBasis, stillOwed } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import { REALIZED_POSITIONS } from './constants.js';
@@ -56,6 +57,24 @@ function RealizedTiles({ realized, count }: { realized: PooledMetrics; count: nu
   );
 }
 
+/**
+ * The figures of a sale, one cell a column. One that is not known shows the placeholder with its
+ * reason, and so does what is still owed where nobody says what the sale brought.
+ */
+function SaleFigures({ sale, owed }: { sale: InvestmentSummary; owed: boolean }): ReactNode {
+  const noPayments = noMoicReason(sale) ?? undefined;
+  return (
+    <>
+      <NumCell>{formatYears(sale.holdingPeriodYears)}</NumCell>
+      <NumCell>{formatMoneyM(sale.invested)}</NumCell>
+      <ReasonCell text={formatMoneyM(sale.distributions)} why={noPayments} />
+      {owed ? <ReasonCell text={formatMoneyM(owedOn(sale))} why={saleBasis(sale)} /> : null}
+      <ReasonCell text={formatMoic(sale.grossMoic)} why={noPayments} />
+      <ReasonCell text={irrDisplay(sale)} why={irrFlagHint(sale.irrFlag)} />
+    </>
+  );
+}
+
 function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
   if (page.items.length === 0) {
     return (
@@ -72,7 +91,10 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
   const owed = page.items.some((i) => i.nav === null || stillOwed(i.nav) !== null);
   return (
     <TableWrap label="Realized positions">
-      <table className="pb-table" aria-label="Realized positions">
+      <table
+        className={owed ? 'pb-table pb-analytics-dense' : 'pb-table'}
+        aria-label="Realized positions"
+      >
         <thead>
           <tr>
             <th>Inv #</th>
@@ -104,12 +126,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
               <td className="pb-col-text">{labelOf(i.dealType)}</td>
               <td className="pb-nowrap">{formatDate(i.entryDate)}</td>
               <td className="pb-nowrap">{formatDate(i.exitDate)}</td>
-              <NumCell>{formatYears(i.holdingPeriodYears)}</NumCell>
-              <NumCell>{formatMoneyM(i.invested)}</NumCell>
-              <NumCell>{formatMoneyM(i.distributions)}</NumCell>
-              {owed ? <NumCell>{formatMoneyM(i.nav)}</NumCell> : null}
-              <NumCell>{formatMoic(i.grossMoic)}</NumCell>
-              <NumCell>{irrDisplay(i)}</NumCell>
+              <SaleFigures sale={i} owed={owed} />
             </tr>
           ))}
         </tbody>

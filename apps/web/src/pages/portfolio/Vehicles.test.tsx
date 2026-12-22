@@ -392,6 +392,24 @@ describe('vehicle detail', () => {
     );
   });
 
+  it('says beside the NAV how much of it is still owed on sales', async () => {
+    params.id = VS_ID.vehicleCv;
+    const fixture = vehicleDetailFixture();
+    mockApi({
+      [vehiclePath(VS_ID.vehicleCv)]: ok({
+        ...fixture,
+        metrics: { ...fixture.metrics, nav: '80462720.52' },
+        positions: fixture.positions.map((p) => (p.isActive ? p : { ...p, nav: '1400000.00' })),
+      }),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    const nav = within(await screen.findByTestId('vehicle-tiles')).getByRole('group', {
+      name: 'NAV',
+    });
+    expect(nav).toHaveTextContent('$80.5MIncludes $1.4M still owed on sales');
+    expect(nav).toHaveAttribute('title', 'Locked marks, with cash since');
+  });
+
   it('says which positions leave the figures open, and what the others come to', async () => {
     params.id = VS_ID.vehicleCv;
     mockApi({

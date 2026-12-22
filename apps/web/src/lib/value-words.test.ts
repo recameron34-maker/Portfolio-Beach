@@ -6,9 +6,13 @@ import {
   NAV_BASIS,
   navBasis,
   noMoicReason,
+  owedOn,
+  paidInBasis,
   paymentsBasis,
   POOLED_IRR_BASIS,
+  pooledNavWords,
   saleBasis,
+  salesAmong,
   stillOwed,
   valueBasis,
 } from './value-words.js';
@@ -92,6 +96,48 @@ describe('what a position of a list says of its NAV', () => {
     expect(navBasis({ ...sold, nav: null })).toBe(saleBasis({ ...sold, nav: null }));
     const missing = { ...sold, payments: 'missing' as const };
     expect(navBasis(missing)).toBe(saleBasis(missing));
+  });
+});
+
+describe('what is owed for one sale', () => {
+  it('is what the position is worth, and nothing once it is settled', () => {
+    expect(owedOn({ ...sold, nav: '1400000.00' })).toBe('1400000.00');
+    expect(owedOn(sold)).toBe('0');
+  });
+
+  it('is not known while nobody says what came of the sale, or what it is worth', () => {
+    expect(owedOn({ ...sold, payments: 'missing' })).toBeNull();
+    expect(owedOn({ ...sold, nav: null })).toBeNull();
+  });
+});
+
+describe('what a NAV says of the sales among the positions listed beside it', () => {
+  const position = (isActive: boolean, nav: string | null) => ({ isActive, nav });
+
+  it('adds up what the sales still owe, whatever the positions held are worth', () => {
+    const sales = [position(false, '1000000.40'), position(false, '399999.60')];
+    expect(salesAmong([position(true, '8746412.16'), ...sales])).toBe('$1.4M still owed on sales');
+    expect(salesAmong([position(true, null), ...sales])).toBe('$1.4M still owed on sales');
+  });
+
+  it('says nothing when no sale owes anything', () => {
+    expect(salesAmong([position(true, '8746412.16'), position(false, '0')])).toBeNull();
+    expect(salesAmong([position(true, null)])).toBeNull();
+    expect(salesAmong([])).toBeNull();
+  });
+
+  it('names the sale with no value that leaves the NAV open', () => {
+    expect(salesAmong([position(true, '8746412.16'), position(false, null)])).toBe(
+      'a sale with no value on record yet',
+    );
+  });
+
+  it('gives the basis of the NAV, or what the sales add with the basis under the pointer', () => {
+    expect(pooledNavWords(null)).toEqual({ hint: NAV_BASIS });
+    expect(pooledNavWords('$1.4M still owed on sales')).toEqual({
+      hint: 'Includes $1.4M still owed on sales',
+      title: NAV_BASIS,
+    });
   });
 });
 
@@ -223,6 +269,16 @@ describe('where what was paid in is known from (docs/08 section 18)', () => {
   it('says that only what was received is missing when what was paid in is known', () => {
     expect(paymentsBasis({ payments: 'missing', stated: null }, ['10000000', null])).toBe(
       'What was received is not on record',
+    );
+  });
+
+  it('says nothing of that beside what was paid in, which is right as it stands', () => {
+    expect(paidInBasis({ payments: 'missing', stated: null }, ['10000000', null])).toBeNull();
+    expect(paidInBasis({ payments: 'missing', stated: null }, [null, null])).toBe(
+      'Payments missing from the record',
+    );
+    expect(paidInBasis({ payments: 'stated', stated }, ['8000000', '0'])).toBe(
+      'Stated for Mar 31, 2025',
     );
   });
 });

@@ -29,7 +29,13 @@ import { Badge, Card, EmptyState, ErrorState, PageHeader, TabNav } from '../comp
 import { gridThemes } from '../lib/grid.js';
 import { irrFlagHint, POSITION_DEAL_TYPES } from '../lib/labels.js';
 import { useNarrowScreen } from '../lib/media.js';
-import { irrBasis, navBasis, noMoicReason, paymentsBasis } from '../lib/value-words.js';
+import {
+  irrBasis,
+  navBasis,
+  noMoicReason,
+  paidInBasis,
+  paymentsBasis,
+} from '../lib/value-words.js';
 import {
   formatDate,
   formatMoic,
@@ -113,8 +119,11 @@ const said = (
   words: (row: InvestmentSummary) => string | null,
 ): string | null => (row === undefined ? null : words(row));
 
-const amountsBasis = (row: InvestmentSummary): string | null =>
-  paymentsBasis(row, [row.invested, row.distributions]);
+/** What a row's amounts rest on, in the words for what was paid in or for what was received. */
+const amountsBasis =
+  (basis: typeof paymentsBasis) =>
+  (row: InvestmentSummary): string | null =>
+    basis(row, [row.invested, row.distributions]);
 
 /**
  * Identity first and pinned, then the figures, then the state, then the details: every column the
@@ -144,7 +153,7 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 104,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, amountsBasis),
+    tooltipValueGetter: (p) => said(p.data, amountsBasis(paidInBasis)),
   },
   {
     field: 'distributions',
@@ -152,7 +161,7 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, amountsBasis),
+    tooltipValueGetter: (p) => said(p.data, amountsBasis(paymentsBasis)),
   },
   {
     field: 'nav',

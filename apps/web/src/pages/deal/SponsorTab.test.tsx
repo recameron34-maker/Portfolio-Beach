@@ -128,6 +128,22 @@ describe('sponsor and contacts tab', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
+  it('says beside the NAV how much of it is still owed on sales', async () => {
+    const sponsor = sponsorDetailFixture();
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [DEAL_PATHS.sponsor]: ok({
+        ...sponsor,
+        positions: sponsor.positions.map((p) => (p.isActive ? p : { ...p, nav: '1400000.00' })),
+      }),
+    });
+    renderWithQuery(<SponsorTab />);
+    const metrics = await screen.findByTestId('deal-sponsor-metrics');
+    expect(within(metrics).getByRole('group', { name: 'NAV' })).toHaveTextContent(
+      'Includes $1.4M still owed on sales',
+    );
+  });
+
   it('says which positions leave the figures open, without the IRR the card does not show', async () => {
     mockApi({
       [DEAL_PATHS.detail]: ok(dealDetailFixture()),

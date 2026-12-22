@@ -1,7 +1,7 @@
 import type { InvestmentSummary, SponsorSummary } from '@pb/contracts';
 import type { BarDatum } from '../../components/charts/index.js';
 import type { Tone } from '../../components/ui.js';
-import { formatMoneyM, formatMoneyMIn } from '../../lib/format.js';
+import { formatMoneyM, formatMoneyMIn, plural } from '../../lib/format.js';
 
 /** Tier chips: a core relationship in the brand tone, a sponsor on watch in the watch tone, the rest neutral. */
 const TIER_TONES: Readonly<Record<string, Tone>> = {
@@ -35,6 +35,8 @@ export function sponsorCountLabel(shown: number, total: number): string {
 export interface NavBars {
   /** Each position with a value: those held, and those sold for which something is still owed. */
   bars: BarDatum[];
+  /** How many of the bars are of positions sold. */
+  sold: number;
   /** Active positions left out because they have no Locked valuation. */
   withoutNav: number;
 }
@@ -65,5 +67,17 @@ export function navByPosition(positions: readonly InvestmentSummary[]): NavBars 
       };
     })
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
-  return { bars, withoutNav: positions.filter((p) => p.isActive && p.nav === null).length };
+  return {
+    bars,
+    sold: withNav.filter((p) => !p.isActive).length,
+    withoutNav: positions.filter((p) => p.isActive && p.nav === null).length,
+  };
+}
+
+/** What the bars are of: "2 active positions", "3 positions, 1 of them sold", "1 sold position". */
+export function chartedWords(charted: number, sold: number): string {
+  if (sold === 0) return plural(charted, 'active position');
+  return sold === charted
+    ? plural(charted, 'sold position')
+    : `${plural(charted, 'position')}, ${sold} of them sold`;
 }

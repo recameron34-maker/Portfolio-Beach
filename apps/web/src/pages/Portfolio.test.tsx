@@ -53,6 +53,27 @@ describe('the positions grid', () => {
     expect(told('grossIrr', missing)).toBe('Not calculable: payments are missing from the record');
   });
 
+  it('says of a sale whose money is not on record what is missing, and nothing over what was paid in', () => {
+    const sale = investmentFixture({
+      isActive: false,
+      exitDate: '2024-06-14',
+      payments: 'missing',
+      distributions: null,
+      nav: '0',
+      navDate: null,
+      reported: null,
+      grossMoic: null,
+      grossIrr: null,
+      irrFlag: 'payments_missing',
+    });
+    expect(told('invested', sale)).toBeNull();
+    for (const field of ['distributions', 'grossMoic'] as const)
+      expect(told(field, sale), field).toBe('What was received is not on record');
+    expect(told('nav', sale)).toBe(
+      'Sold on Jun 14, 2024. What was received is not on record: add the payment, or a value of zero if nothing was.',
+    );
+  });
+
   it('says what an IRR runs to and nothing over amounts whose payments are on record', () => {
     const dated = investmentFixture();
     for (const field of ['invested', 'distributions', 'grossMoic'] as const)

@@ -1,3 +1,5 @@
+import { D, sumOfAll, toDecimalString } from '@pb/calc';
+import type { Decimal } from '@pb/calc';
 import type {
   AnalyticsSummary,
   InvestmentSummary,
@@ -20,7 +22,7 @@ import {
  * latest Locked valuation with the cash since, so the line under it says which valuation, and what
  * moved. And what stands behind what was paid in and received (docs/08 section 18): every payment
  * on record, or the totals a schedule or a capital account statement states. The figures are the
- * API's; nothing is worked out here.
+ * API's; the one sum made here is of what the sales among listed positions still owe.
  */
 
 /** Under a value pooled over positions: each one's Locked mark with its own cash since. */
@@ -34,6 +36,9 @@ export const PAYMENTS_MISSING = 'Payments missing from the record';
 
 /** Under what was received, when what was paid in is known and this is not. */
 const RECEIPTS_MISSING = 'What was received is not on record';
+
+/** What leaves a NAV open though every position held has a value. */
+const SALE_WITHOUT_VALUE = 'a sale with no value on record yet';
 
 /** What moved since a value, as `format` shows an amount; nothing for one it shows as nothing. */
 function movedSince(
@@ -92,6 +97,13 @@ export function saleBasis(position: Sale): string {
     : `${sold} ${formatWholeDollars(nav)} is still owed: ${valued} valued on ${on}, ${moved} since.`;
 }
 
+/**
+ * What is still owed for one sale, as a list of them shows it: what the position is worth, and not
+ * known while nobody says what the sale brought, where a zero would say that nothing is owed.
+ */
+export const owedOn = (position: Pick<Sale, 'nav' | 'payments' | 'invested'>): string | null =>
+  saleMissing(position) ? null : position.nav;
+
 /** What the sales of a set of positions still owe, for the line under its value; null for nothing. */
 export function stillOwed(nav: string | null): string | null {
   const text = formatMoneyM(nav ?? '0');
@@ -108,8 +120,28 @@ export function salesInNav({
   realized,
 }: Pick<AnalyticsSummary, 'totals' | 'active' | 'realized'>): string | null {
   const open = totals.nav === null && active.nav !== null && realized.nav === null;
-  return open ? 'a sale with no value on record yet' : stillOwed(realized.nav);
+  return open ? SALE_WITHOUT_VALUE : stillOwed(realized.nav);
 }
+
+/**
+ * The same for a page that lists the positions its NAV is of: what its sales still owe, summed as
+ * the pool sums them, so one with no value leaves it open and never makes a partial sum.
+ */
+export function salesAmong(
+  positions: readonly Pick<InvestmentSummary, 'isActive' | 'nav'>[],
+): string | null {
+  const navOf = (active: boolean): Decimal | null =>
+    sumOfAll(
+      positions.filter((p) => p.isActive === active).map((p) => (p.nav === null ? null : D(p.nav))),
+    );
+  const sales = navOf(false);
+  if (sales !== null) return stillOwed(toDecimalString(sales));
+  return navOf(true) === null ? null : SALE_WITHOUT_VALUE;
+}
+
+/** Under a NAV of several positions: how it is made, or what its sales add with that behind it. */
+export const pooledNavWords = (sales: string | null): { hint: string; title?: string } =>
+  sales === null ? { hint: NAV_BASIS } : { hint: `Includes ${sales}`, title: NAV_BASIS };
 
 /**
  * What a list says of a position's NAV; nothing for a sale that is settled, or for a value that
@@ -147,6 +179,15 @@ export function paymentsBasis(
   const words = `Stated for ${formatDate(stated.asOf)}`;
   const moved = differs(figures[0], stated.paidIn) || differs(figures[1], stated.distributions);
   return moved ? `${words}, with the payments since` : words;
+}
+
+/**
+ * The same line beside what was paid in alone. Where only what was received is missing it says
+ * nothing: what was paid in is right as it stands, and the figure that is missing says so itself.
+ */
+export function paidInBasis(...of: Parameters<typeof paymentsBasis>): string | null {
+  const words = paymentsBasis(...of);
+  return words === RECEIPTS_MISSING ? null : words;
 }
 
 /** Whether two amounts of one position are not the same; one that is not known says nothing. */

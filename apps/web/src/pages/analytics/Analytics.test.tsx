@@ -47,6 +47,18 @@ const creditInvestment = () =>
     grossIrr: '0.0310800657',
   });
 
+/** What the realized positions show under a heading, one text a position. */
+const realizedColumn = (head: string): (string | null | undefined)[] => {
+  const table = screen.getByRole('table', { name: 'Realized positions' });
+  const at = within(table)
+    .getAllByRole('columnheader')
+    .findIndex((h) => h.textContent === head);
+  return within(table)
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => within(row).getAllByRole('cell')[at]?.textContent);
+};
+
 describe('analytics tabs', () => {
   afterEach(() => {
     cleanup();
@@ -418,16 +430,48 @@ describe('analytics tabs', () => {
     renderWithQuery(<RealizationsTab />);
     const tiles = await screen.findByTestId('realizations-tiles');
     expect(within(tiles).getByRole('group', { name: 'Still owed' })).toHaveTextContent('$1.4M');
-    const table = screen.getByRole('table', { name: 'Realized positions' });
-    const at = within(table)
-      .getAllByRole('columnheader')
-      .findIndex((h) => h.textContent === 'Still owed');
-    expect(
-      within(table)
-        .getAllByRole('row')
-        .slice(1)
-        .map((row) => within(row).getAllByRole('cell')[at]?.textContent),
-    ).toEqual(['$1.4M', '$0.0M', '-']);
+    expect(realizedColumn('Still owed')).toEqual([
+      '$1.4M',
+      '$0.0M',
+      '- Sold on May 30, 2025. No value is on record: add the payment, or a value for what is still owed.',
+    ]);
+  });
+
+  it('realizations: leaves open what a sale brought and owes when nobody says, and says what to add', async () => {
+    const sale = { isActive: false, exitDate: '2024-06-14', navDate: null, nav: '0' } as const;
+    mockApi({
+      [ANALYTICS]: ok(owedOnASaleFixture()),
+      [REALIZED]: ok(
+        investmentPageFixture([
+          investmentFixture({ ...sale, id: ID.inv1, investmentNumber: 'INV-0101', nav: '1400000' }),
+          investmentFixture({
+            ...sale,
+            id: ID.inv2,
+            investmentNumber: 'INV-0102',
+            payments: 'missing',
+            reported: null,
+            distributions: null,
+            grossMoic: null,
+            grossIrr: null,
+            irrFlag: 'payments_missing',
+          }),
+        ]),
+      ),
+    });
+    renderWithQuery(<RealizationsTab />);
+    await screen.findByTestId('realizations-tiles');
+    // Zero would say that nothing is owed, which nobody knows.
+    expect(realizedColumn('Still owed')).toEqual([
+      '$1.4M',
+      '- Sold on Jun 14, 2024. What was received is not on record: add the payment, or a value of zero if nothing was.',
+    ]);
+    for (const head of ['Distributions', 'Gross MOIC'])
+      expect(realizedColumn(head)[1], head).toBe('- What was received is not on record');
+    expect(realizedColumn('Gross IRR')[1]).toBe(
+      '- Not calculable: payments are missing from the record',
+    );
+    // What was paid in is known, and stands with nothing beside it.
+    expect(realizedColumn('Invested')[1]).toMatch(/^\$[\d.]+M$/);
   });
 
   it('realizations: realized tiles and the table with holding period and NM', async () => {

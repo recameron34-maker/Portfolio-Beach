@@ -40,8 +40,9 @@ import {
   CommitmentFigures,
   CommitmentHeads,
 } from '../capital/commitment-figures.js';
-import { NAV_BASIS, POOLED_IRR_BASIS } from '../../lib/value-words.js';
+import { NAV_BASIS, POOLED_IRR_BASIS, pooledNavWords, salesAmong } from '../../lib/value-words.js';
 import {
+  chartedWords,
   filterSponsors,
   fundSizeLabel,
   navByPosition,
@@ -226,7 +227,11 @@ function SponsorTiles({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
           hint={`${sponsor.activeInvestments} active`}
         />
         <StatTile label="Invested" value={formatMoneyM(m.invested)} hint="Contributions to date" />
-        <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
+        <StatTile
+          label="NAV"
+          value={formatMoneyM(m.nav)}
+          {...pooledNavWords(salesAmong(sponsor.positions))}
+        />
         <StatTile
           label="Gross MOIC"
           value={formatMoic(m.grossMoic)}
@@ -244,13 +249,19 @@ function SponsorTiles({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
   );
 }
 
-/** NAV per active position with a Locked mark. */
+/** NAV per position: those held with a Locked mark, and the sales with something still owed. */
 function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
-  const { bars, withoutNav } = navByPosition(sponsor.positions);
+  const { bars, sold, withoutNav } = navByPosition(sponsor.positions);
   const top = bars[0];
   return (
     <Card>
-      <SectionHeader aside="Active positions">Exposure</SectionHeader>
+      <SectionHeader
+        aside={
+          sold === 0 ? 'Active positions' : 'Active positions, and sales with money still owed'
+        }
+      >
+        Exposure
+      </SectionHeader>
       {top === undefined ? (
         <EmptyLine testId="sponsor-nav-empty">
           No active position with a NAV. NAV by position appears once an active position with this
@@ -263,7 +274,7 @@ function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
           data={bars}
           kind="money"
           valueColumn="NAV"
-          summary={`NAV by position across ${bars.length} active ${bars.length === 1 ? 'position' : 'positions'}; the largest is ${top.label} at ${top.display}.`}
+          summary={`NAV by position across ${chartedWords(bars.length, sold)}; the largest is ${top.label} at ${top.display}.`}
           testId="sponsor-nav-by-position"
         />
       )}

@@ -379,9 +379,10 @@ describe('commitments and unfunded', () => {
     const cells = within(
       within(table).getByText('Oysterbed Credit Fund I').closest('tr')!,
     ).getAllByRole('cell');
-    expect(cells[3]).toHaveTextContent(/^\$32\.4MWhat was received is not on record$/);
+    expect(cells[3]).toHaveTextContent(/^\$32\.4M$/);
     expect(cells[4]).toHaveTextContent(/^- What was received is not on record$/);
-    expect(cells[5]).toHaveTextContent(/^- Payments missing from the record$/);
+    // What may be called again came back first, so what is left to call is open for the same reason.
+    expect(cells[5]).toHaveTextContent(/^- What was received is not on record$/);
     expect(cells[6]).toHaveTextContent(/^\$0\.0MRealized$/);
     expect(cells[7]).toHaveTextContent(/^- What was received is not on record$/);
     expect(cells[8]).toHaveTextContent('Not calculable: payments are missing from the record');

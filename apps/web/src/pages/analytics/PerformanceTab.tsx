@@ -27,7 +27,7 @@ import {
   plural,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
-import { NAV_BASIS, POOLED_IRR_BASIS, salesInNav } from '../../lib/value-words.js';
+import { POOLED_IRR_BASIS, pooledNavWords, salesInNav } from '../../lib/value-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
@@ -225,7 +225,6 @@ export function PerformanceAnalyticsTab(): ReactNode {
   }
   const summary = analytics.data;
   const t = summary.totals;
-  const sales = salesInNav(summary);
   return (
     <>
       <PageContext
@@ -241,8 +240,7 @@ export function PerformanceAnalyticsTab(): ReactNode {
         <StatTile
           label="NAV"
           value={formatMoneyM(t.nav)}
-          hint={sales === null ? NAV_BASIS : `Includes ${sales}`}
-          title={sales === null ? undefined : NAV_BASIS}
+          {...pooledNavWords(salesInNav(summary))}
         />
         <StatTile label="DPI" value={formatMoic(t.dpi)} hint="Distributions / invested" />
         <StatTile label="RVPI" value={formatMoic(t.rvpi)} hint="NAV / invested" />

@@ -29,6 +29,7 @@ import { RecordResult } from '../book/RecordButton.js';
 import {
   irrBasis,
   noMoicReason,
+  paidInBasis,
   paymentsBasis,
   saleBasis,
   valueBasis,
@@ -109,12 +110,13 @@ function DealTiles({
     const row = 'row' in commitment ? commitment.row : null;
     const hint = (words: string): string => ('missing' in commitment ? commitment.missing : words);
     // The totals of a statement, or payments that are missing, say so in place of the words that
-    // describe a figure worked out from every payment.
-    const paid = row === null ? null : paymentsBasis(row, [row.called, row.distributed]);
-    // A figure of the flows is empty until a cash flow is approved: the tile says so, in place of
-    // the words that describe a figure that is there.
-    const ofFlows = (figure: string | null, words: string): string =>
-      hint(paid ?? (figure === null ? NO_FLOWS_YET : words));
+    // describe a figure worked out from every payment. A figure of the flows is empty until a cash
+    // flow is approved: the tile says that too, in place of the words for a figure that is there.
+    const ofFlows = (basis: typeof paymentsBasis, figure: string | null, words: string): string =>
+      hint(
+        (row === null ? null : basis(row, [row.called, row.distributed])) ??
+          (figure === null ? NO_FLOWS_YET : words),
+      );
     const overCalled = row !== null && isOverCalled(row);
     return (
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
@@ -126,7 +128,7 @@ function DealTiles({
         <StatTile
           label="Called"
           value={formatMoneyM(row?.called ?? null)}
-          hint={ofFlows(row?.called ?? null, 'Contributions to date')}
+          hint={ofFlows(paidInBasis, row?.called ?? null, 'Contributions to date')}
         />
         <StatTile
           label="Unfunded"
@@ -134,7 +136,11 @@ function DealTiles({
           hint={
             overCalled
               ? 'Over-called: called beyond the commitment amount'
-              : ofFlows(row?.unfunded ?? null, 'Committed less called, plus recallable')
+              : ofFlows(
+                  paymentsBasis,
+                  row?.unfunded ?? null,
+                  'Committed less called, plus recallable',
+                )
           }
           tone={overCalled ? 'watch' : undefined}
         />
@@ -142,7 +148,7 @@ function DealTiles({
       </div>
     );
   }
-  const paid = paymentsBasis(d, [d.invested, d.distributions]) ?? undefined;
+  const paid = paidInBasis(d, [d.invested, d.distributions]) ?? undefined;
   const irr = (
     <StatTile
       label="Gross IRR"

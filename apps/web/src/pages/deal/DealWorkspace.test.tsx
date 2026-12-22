@@ -485,6 +485,26 @@ describe('deal workspace', () => {
       expect(within(missing).getByRole('group', { name })).toHaveTextContent(
         `${name}-Payments missing from the record`,
       );
+    cleanup();
+    // Sold, and what it brought is not on record: what was called is known, what may be called
+    // again is not.
+    mockApi(
+      answers({
+        payments: 'missing',
+        called: '23500000',
+        distributed: null,
+        recallable: null,
+        unfunded: null,
+      }),
+    );
+    renderWithQuery(<DealWorkspace />);
+    const sale = await screen.findByTestId('deal-tiles');
+    expect(within(sale).getByRole('group', { name: 'Called' })).toHaveTextContent(
+      'Called$23.5MContributions to date',
+    );
+    expect(within(sale).getByRole('group', { name: 'Unfunded' })).toHaveTextContent(
+      'Unfunded-What was received is not on record',
+    );
   });
 
   it('hints a realized position with its exit date, not a Locked mark', async () => {
@@ -554,6 +574,10 @@ describe('deal workspace', () => {
       '$0.0MSold on Sep 28, 2023. What was received is not on record: add the payment, or a value of zero if nothing was.',
     );
     const tiles = screen.getByTestId('deal-tiles');
+    // What was paid in is right as it stands: what is missing is said where it is missing.
+    expect(within(tiles).getByRole('group', { name: 'Invested capital' })).toHaveTextContent(
+      /^Invested capital\$[\d.]+M$/,
+    );
     expect(within(tiles).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent(
       'What was received is not on record',
     );
