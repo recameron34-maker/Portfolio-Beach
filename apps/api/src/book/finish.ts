@@ -276,7 +276,7 @@ function completeNew(plan: Plan, rows: readonly DraftRow[], counts: Counts): voi
   for (const row of rows) if (!hasError(row) && !counts(row)) lay(row, true);
   // Funds before positions: a position takes its fund's sponsor.
   for (const [entity, row] of by) {
-    if (entity.kind === 'vehicle') vehicleNeeds(entity, row);
+    if (entity.kind === 'vehicle') vehicleNeeds(rows, entity, row);
     if (entity.kind === 'sponsor') sponsorNeeds(entity, row);
     if (entity.kind === 'fund') fundNeeds(plan, rows, entity, row);
     if (entity.kind === 'deal') entity.facts.dealType ??= CO_INVESTMENT;
@@ -296,14 +296,26 @@ function pointTo(entity: Entity, field: string, party: Party | null): void {
 const fieldOr = (row: DraftRow, field: string, name: string): string =>
   bookField(row.kind, field) === undefined ? name : field;
 
-function vehicleNeeds(vehicle: Party, row: DraftRow): void {
+/** The type nobody gives: a program of fund commitments while no row shows the vehicle holding a company itself. */
+function vehicleNeeds(rows: readonly DraftRow[], vehicle: Party, row: DraftRow): void {
   if ((vehicle.facts.vehicleType ?? null) !== null) return;
-  vehicle.facts.vehicleType = 'vehicle_type.co_invest';
+  const program =
+    row.subject?.kind === 'commitment' &&
+    !rows.some(
+      (other) =>
+        !hasError(other) &&
+        other.subject?.kind === 'investment' &&
+        other.subject.vehicle === vehicle,
+    );
+  vehicle.facts.vehicleType = program ? 'vehicle_type.primary_program' : 'vehicle_type.co_invest';
+  const as = program
+    ? 'a primary program, because what it holds is a commitment to a fund'
+    : 'a co-investment vehicle';
   finding(
     row,
     'warning',
     'vehicle_type_assumed',
-    `No type is given for the vehicle ${vehicle.name}: it is opened as a co-investment vehicle. Change it in the vehicle's form if it is another.`,
+    `No type is given for the vehicle ${vehicle.name}: it is opened as ${as}. Change it in the vehicle's form if it is another.`,
     fieldOr(row, 'vehicleType', 'vehicle'),
   );
 }

@@ -834,6 +834,77 @@ describe('what vehicles committed to funds', () => {
   });
 });
 
+describe('a vehicle nobody gives a type for', () => {
+  const says = (row: BookRow | undefined): string | undefined =>
+    row?.findings.find((f) => f.code === 'vehicle_type_assumed')?.message;
+  const typeOf = async (vehicle: string) =>
+    (await ops.records('vehicle', `?q=${encodeURIComponent(vehicle)}`)).items[0]?.values
+      .vehicleType;
+  const committed = (vehicle: string, fund: string): GivenRow => ({
+    kind: 'commitment',
+    values: {
+      vehicle,
+      fund,
+      sponsor: 'Example Growth Partners',
+      committed: '5000000.00',
+      commitmentDate: '2024-05-31',
+    },
+  });
+
+  it('is a primary program when a commitment to a fund is what names it first', async () => {
+    const vehicle = 'Sample Dune Program';
+    const rows = [
+      committed(vehicle, 'Example Dune Partners I'),
+      committed(vehicle, 'Example Dune Partners II'),
+    ];
+    const reading = await ops.read(rows);
+    expect(reading.rows.map(says)).toEqual([
+      `No type is given for the vehicle ${vehicle}: it is opened as a primary program, because what it holds is a commitment to a fund. Change it in the vehicle's form if it is another.`,
+      undefined,
+    ]);
+    await takeAndApprove(ops, rows);
+    expect(await typeOf(vehicle)).toBe('vehicle_type.primary_program');
+    // From then on a schedule that lists funds as its holdings is read as what it is.
+    const [listed] = (
+      await ops.read([
+        {
+          kind: 'holding',
+          values: {
+            company: 'Example Dune Partners III',
+            vehicle,
+            asOf: '2025-03-31',
+            cost: '1.00',
+          },
+        },
+      ])
+    ).rows;
+    expect(codesOf(listed)).toContain('read_as_commitment');
+  });
+
+  it('is a co-investment vehicle when the file shows it holding a company, wherever that row is', async () => {
+    const vehicle = 'Sample Ridge Vehicle';
+    const rows: GivenRow[] = [
+      committed(vehicle, 'Example Ridge Partners I'),
+      {
+        kind: 'holding',
+        values: {
+          company: 'Trial Ridge Bakeries',
+          vehicle,
+          sponsor: 'Example Growth Partners',
+          asOf: '2025-03-31',
+          cost: '1000000.00',
+        },
+      },
+    ];
+    expect((await ops.read(rows)).rows.map(says)).toEqual([
+      `No type is given for the vehicle ${vehicle}: it is opened as a co-investment vehicle. Change it in the vehicle's form if it is another.`,
+      undefined,
+    ]);
+    await takeAndApprove(ops, rows);
+    expect(await typeOf(vehicle)).toBe('vehicle_type.co_invest');
+  });
+});
+
 describe('the forms', () => {
   it('add a holding, and change what is on record of one', async () => {
     const saved = await deal.enter({
