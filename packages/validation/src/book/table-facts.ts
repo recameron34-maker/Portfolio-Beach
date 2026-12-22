@@ -1,6 +1,6 @@
 import { dateWords } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
-import { normalizeName } from '../linking.js';
+import { foldAccents, normalizeName } from '../linking.js';
 import { columnWords } from './columns.js';
 import type { Details } from './details.js';
 import type { Writing } from './columns.js';
@@ -65,11 +65,26 @@ const WANTED_WHEN_NEW: Partial<Record<BookKind, string>> = {
   deal: 'receivedDate',
 };
 
+/** Longer than this a text says something about an investment, and does not name it. */
+const LONGEST_NAME = 60;
+
 const quoted = (text: string): string => `"${text}"`;
 
 /** A title is written with care, a tab in a hurry, and a file is often a copy of another. */
 const trustOf = ({ from }: Fact): number =>
   from === 'the name of the file' ? 2 : from === 'the name of the sheet' ? 1 : 0;
+
+const wordsOf = (name: string): string[] =>
+  foldAccents(name)
+    .split(/[^\p{L}\p{Nd}]+/u)
+    .filter((word) => word !== '');
+/** Whether a name only repeats words of another: "Beach I" beside "Sample Beach Co-Invest I, L.P." */
+function isShortFor(name: string, whole: string): boolean {
+  const all = new Set(wordsOf(whole));
+  return wordsOf(name).every((word) => all.has(word));
+}
+/** "Beach I", "Trial 2": the name of one of a row of vehicles or funds, and of no company. */
+const isNumbered = (name: string): boolean => /\s(?:[ivx]{1,5}|\d{1,2})$/i.test(name);
 
 /** The one name among some facts, from the best place that has any; undefined when it has two. */
 function onlyName(facts: readonly Fact[]): Fact | undefined {
@@ -83,7 +98,6 @@ class Taker {
   private readonly out: FactsTaken = { taken: new Map(), needs: [], findings: [] };
   /** The fields nothing gives yet. */
   private readonly open: readonly BookField[];
-  private readonly used = new Set<string>();
 
   constructor(private readonly input: FactsInput) {
     this.open = BOOK_KIND_SPECS[input.kind].fields.filter(({ key }) => !input.gives(key));
@@ -196,7 +210,7 @@ class Taker {
       const labelled = facts.labelled.get(field.key);
       if (labelled === undefined || field.type === 'currency') continue;
       const { value, problem } = readCell(field, labelled.cell, PLAIN_STYLE, file);
-      if (value !== null) this.take(field.key, { value, from: labelled.from });
+      if (value !== null) this.out.taken.set(field.key, { value, from: labelled.from });
       else if (problem !== undefined)
         this.out.findings.push(
           say('label_unread', 'warning', `${upper(labelled.from)}: ${problem.message}`, field.key),
@@ -204,12 +218,14 @@ class Taker {
     }
   }
 
-  private take(key: string, fact: Fact): void {
-    this.out.taken.set(key, fact);
-    this.used.add(normalizeName(fact.value));
-  }
+  /** The names nothing is taken from yet; what is only a shorter way to write a taken one is none. */
   private free(): Fact[] {
-    return this.input.facts.names.filter(({ value }) => !this.used.has(normalizeName(value)));
+    const taken = [...this.out.taken].flatMap(([key, { value }]) =>
+      bookField(this.input.kind, key)?.type === 'name' ? [value] : [],
+    );
+    return this.input.facts.names.filter(
+      ({ value }) => !taken.some((whole) => isShortFor(value, whole)),
+    );
   }
 
   /** The names that could be of something else than what is taken: "Trial Cedar" is not beside "Trial Cedar Holdings". */
@@ -228,12 +244,12 @@ class Taker {
     for (const { key, party } of this.open) {
       if (party === undefined || this.wants(key) === undefined) continue;
       const known = onlyName(this.free().filter(({ value }) => file.names.has(party, value)));
-      if (known !== undefined) this.take(key, known);
+      if (known !== undefined) this.out.taken.set(key, known);
     }
     const unnamed = !IDENTITY[kind].some((key) => gives(key) || this.out.taken.has(key));
     if (this.wants('fund') !== undefined && (unnamed || kind === 'fund_holding')) {
       const fund = onlyName(this.free().filter(({ value }) => isFundLike(value) && !isOurs(value)));
-      if (fund !== undefined) this.take('fund', fund);
+      if (fund !== undefined) this.out.taken.set('fund', fund);
     }
     if (this.wants('vehicle') !== undefined) {
       // A shorter name of the fund just taken is no vehicle of ours.
@@ -242,12 +258,12 @@ class Taker {
         ({ value }) => isVehicleLike(value) && (isOurs(value) || firstWord(value) !== fund),
       );
       const vehicle = onlyName(could);
-      if (vehicle !== undefined) this.take('vehicle', vehicle);
+      if (vehicle !== undefined) this.out.taken.set('vehicle', vehicle);
     }
-    const [first] = this.free();
+    const first = this.free().find(({ value }) => !isNumbered(value));
     const named = !unnamed || this.out.taken.has('fund');
     if (!named && first !== undefined && this.wants('company') !== undefined)
-      this.take('company', first);
+      this.out.taken.set('company', first);
   }
 
   /** What the notices or the flows are, from what the sheet is called: "Capital calls 2026". */
@@ -270,6 +286,21 @@ class Taker {
 
   /* ---- What is left ---- */
 
+  /** A column that could hold the names, for the question about them to point at. */
+  private maybeNames({ label }: BookField): string {
+    const contents = contentsOf(this.input.table);
+    for (const { column, field, strength, unknown } of this.input.recognition.columns) {
+      const { filled = 0, numbers = 0, dates = 0, texts = [] } = contents.get(column.index) ?? {};
+      const isOpen = unknown === true || (field === 'note' && strength === 'weak');
+      const some = [...texts];
+      if (!isOpen || filled === 0 || numbers + dates > 0) continue;
+      if (some.some((text) => text.length > LONGEST_NAME)) continue;
+      const shown = listed(some.slice(0, 2).map(quoted));
+      return ` ${upper(columnWords(column))} says ${shown}: if those are the names, choose ${label} for that column.`;
+    }
+    return '';
+  }
+
   private ask(): void {
     const { kind, gives } = this.input;
     const identity = IDENTITY[kind];
@@ -281,7 +312,7 @@ class Taker {
     )
       this.need(
         main,
-        `No heading and no title says what the rows are of. Name the ${inSentence(main.label)} here if it is one for them all, or say which column holds the names.`,
+        `No heading and no title says what the rows are of. Name the ${inSentence(main.label)} here if it is one for them all, or say which column holds the names.${this.maybeNames(main)}`,
       );
     for (const field of this.open) {
       if (field.required !== true || field.key === DAY_OF[kind]) continue;
