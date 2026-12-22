@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { CapitalNoticePage, InvestmentDetail } from '@pb/contracts';
+import { privateMode } from '../../app/env.js';
 import { capitalNoticesQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -17,11 +18,12 @@ import {
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
 import { isFundPosition } from '../../lib/labels.js';
-import { dueLabel, dueTone, humanizeState, noticeTone } from '../../lib/states.js';
+import { isSettled, noticeState, paymentNote } from '../../lib/notices.js';
+import { dueLabel, dueTone } from '../../lib/states.js';
 import { openReasons, paymentsBasis } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { CashFlowTable } from './CashFlowTable.js';
-import { ALERT_DAYS_BEFORE_DUE, isSettled, useDealDetail, useDealId } from './data.js';
+import { ALERT_DAYS_BEFORE_DUE, useDealDetail, useDealId } from './data.js';
 import './deal.css';
 
 function NoticesTable({ page }: { page: CapitalNoticePage }): ReactNode {
@@ -34,7 +36,7 @@ function NoticesTable({ page }: { page: CapitalNoticePage }): ReactNode {
             <th>Due</th>
             <th>Type</th>
             <th className="num">Amount</th>
-            <th className="num">Settled</th>
+            <th className="num">{privateMode ? 'Paid' : 'Settled'}</th>
             <th>State</th>
             <th>
               <span className="pb-visually-hidden">Notice</span>
@@ -42,35 +44,40 @@ function NoticesTable({ page }: { page: CapitalNoticePage }): ReactNode {
           </tr>
         </thead>
         <tbody>
-          {rows.map((n) => (
-            <tr key={n.id}>
-              <td>
-                <span className="pb-deal-period">
-                  <span className="pb-nowrap">{formatDate(n.dueDate)}</span>
-                  {isSettled(n.state) ? null : (
-                    <Badge tone={dueTone(n.daysToDue, ALERT_DAYS_BEFORE_DUE)}>
-                      {dueLabel(n.daysToDue)}
-                    </Badge>
-                  )}
-                </span>
-              </td>
-              <td>{labelOf(n.noticeType)}</td>
-              <NumCell>{formatMoneyM(n.amount)}</NumCell>
-              <NumCell>{formatMoneyM(n.settledAmount)}</NumCell>
-              <td>
-                <Badge tone={noticeTone(n.state)}>{humanizeState(n.state)}</Badge>
-              </td>
-              <td>
-                <Link to="/capital-activity/$id" params={{ id: n.id }}>
-                  {/* The space sits outside the hidden span: a leading space inside it is dropped from the name. */}
-                  Open{' '}
-                  <span className="pb-visually-hidden">
-                    {`${labelOf(n.noticeType)} due ${formatDate(n.dueDate)}`}
+          {rows.map((n) => {
+            const { word, tone } = noticeState(n.state);
+            const known = paymentNote(n, page.toConfirm);
+            return (
+              <tr key={n.id}>
+                <td>
+                  <span className="pb-deal-period">
+                    <span className="pb-nowrap">{formatDate(n.dueDate)}</span>
+                    {isSettled(n.state) ? null : (
+                      <Badge tone={dueTone(n.daysToDue, ALERT_DAYS_BEFORE_DUE)}>
+                        {dueLabel(n.daysToDue)}
+                      </Badge>
+                    )}
+                    {known === null ? null : <span className="pb-meta">{known}</span>}
                   </span>
-                </Link>
-              </td>
-            </tr>
-          ))}
+                </td>
+                <td>{labelOf(n.noticeType)}</td>
+                <NumCell>{formatMoneyM(n.amount)}</NumCell>
+                <NumCell>{formatMoneyM(n.settledAmount)}</NumCell>
+                <td>
+                  <Badge tone={tone}>{word}</Badge>
+                </td>
+                <td>
+                  <Link to="/capital-activity/$id" params={{ id: n.id }}>
+                    {/* The space sits outside the hidden span: a leading space inside it is dropped from the name. */}
+                    Open{' '}
+                    <span className="pb-visually-hidden">
+                      {`${labelOf(n.noticeType)} due ${formatDate(n.dueDate)}`}
+                    </span>
+                  </Link>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </TableWrap>
@@ -91,8 +98,10 @@ function RecordedCashFlows({ detail }: { detail: InvestmentDetail }): ReactNode 
 function CapitalLink(): ReactNode {
   return (
     <p className="pb-meta pb-deal-note">
-      <Link to="/capital-activity">Open capital activity</Link>. Review, trade tickets and funding
-      live there.
+      <Link to="/capital-activity">Open capital activity</Link>
+      {privateMode
+        ? ' to review a notice or to record its payment.'
+        : '. Review, trade tickets and funding live there.'}
     </p>
   );
 }

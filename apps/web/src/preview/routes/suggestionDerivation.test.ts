@@ -27,7 +27,8 @@ function notice(
   return {
     // The derivation reads the two keys of a notice row and nothing else of it.
     row: keys as CapitalNoticeRow,
-    cashFlows: flows.map(([date, flowType, amount, status = APPROVED]) => ({
+    cashFlows: flows.map(([date, flowType, amount, status = APPROVED], i) => ({
+      id: `flow-${i}`,
       date,
       flowType,
       amount,

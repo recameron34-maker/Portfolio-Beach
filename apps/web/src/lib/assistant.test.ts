@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   analyticsSummary,
   capitalNoticePage,
@@ -6,7 +6,7 @@ import {
   watchlist,
   weeklyReport,
 } from '@pb/contracts';
-import type { InvestmentSummary } from '@pb/contracts';
+import type { CapitalNoticeRow, InvestmentSummary } from '@pb/contracts';
 import {
   analyticsFixture,
   capitalNoticesFixture,
@@ -22,6 +22,9 @@ import {
 } from '../test/fixtures.js';
 import { answerQuestion, matchQuestion, QUESTIONS, tokenize } from './assistant.js';
 import type { AssistantInputs, QuestionId } from './assistant.js';
+
+const env = vi.hoisted(() => ({ previewMode: false, privateMode: false }));
+vi.mock('../app/env.js', () => env);
 
 const EM_DASH = String.fromCharCode(0x2014);
 
@@ -206,13 +209,15 @@ describe('answers assembled from the recorded figures', () => {
     expect(fromNotices.paragraphs[0]).toContain(
       '1 capital notice needs attention as of Jun 30, 2025',
     );
-    expect(fromNotices.paragraphs[0]).toContain('from the capital notices');
+    expect(fromNotices.paragraphs[0]).toContain(': not yet reconciled (from the capital notices).');
     expect(fromNotices.paragraphs[1]).toBe(
       'Capital call of $2.5M for Harbor Analytics, due Jul 5, 2025.',
     );
     const fallback = answerQuestion('capital', { ...inputs(), capitalNotices: null });
     expect(fallback.complete).toBe(true);
-    expect(fallback.paragraphs[0]).toContain("from the weekly report's capital activity section");
+    expect(fallback.paragraphs[0]).toContain(
+      ": not yet reconciled, or due within the alert window (from the weekly report's capital activity section).",
+    );
     const none = answerQuestion('capital', {
       ...inputs(),
       capitalNotices: null,
@@ -222,18 +227,50 @@ describe('answers assembled from the recorded figures', () => {
     expect(none.paragraphs[0]).toContain('not available');
   });
 
-  it('marks overdue notices and never adds money paid to money received', () => {
-    const a = answerQuestion('capital', {
-      ...inputs(),
-      capitalNotices: capitalNoticesFixture({
-        attention: [
-          capitalNoticesFixture().items[0]!,
-          { ...capitalNoticesFixture().items[1]!, amount: '1000000.00' },
-        ],
-      }),
+  describe('on what is overdue', () => {
+    afterEach(() => {
+      env.privateMode = false;
     });
-    expect(a.paragraphs[1]).toContain('overdue by 20 days');
-    expect(a.paragraphs.join(' ')).not.toContain('total');
+    const [soon, past] = capitalNoticesFixture().items as [CapitalNoticeRow, CapitalNoticeRow];
+    const overdue = { ...past, state: 'Reviewed', amount: '1000000.00' } as const;
+    const answer = (attention: CapitalNoticeRow[], toConfirm: string[] = []): string[] =>
+      answerQuestion('capital', {
+        ...inputs(),
+        capitalNotices: capitalNoticesFixture({ attention, toConfirm }),
+      }).paragraphs;
+
+    it('marks overdue notices and never adds money paid to money received', () => {
+      const said = answer([soon, overdue]);
+      expect(said[1]).toContain('(overdue by 20 days, no payment on record).');
+      expect(said.join(' ')).not.toContain('total');
+    });
+
+    it('says that a payment on record waits to be confirmed', () => {
+      const said = answer([soon, overdue], [soon.id, overdue.id]);
+      expect(said[1]).toContain('(overdue by 20 days, payment to confirm).');
+      expect(said[2]).toBe(
+        'Capital call of $2.5M for Harbor Analytics, due Jul 5, 2025 (payment to confirm).',
+      );
+    });
+
+    it('never calls a settled notice overdue, wherever it is listed', () => {
+      const fallback = answerQuestion('capital', {
+        ...inputs(),
+        capitalNotices: null,
+        weeklyReport: weeklyReportFixture({ capitalActivity: [past, overdue] }),
+      });
+      expect(fallback.paragraphs.slice(1).filter((line) => line.includes('overdue'))).toEqual([
+        // The report does not say what is on record of a payment, so neither does the answer.
+        expect.stringMatching(/\(overdue by 20 days\)\.$/),
+      ]);
+    });
+
+    it('asks for payments, not for reconciling, in the private portal', () => {
+      env.privateMode = true;
+      expect(answer([soon])[0]).toBe(
+        '1 capital notice needs attention as of Jun 30, 2025: not yet shown as paid (from the capital notices).',
+      );
+    });
   });
 
   it('lists stale valuations with their footnotes', () => {

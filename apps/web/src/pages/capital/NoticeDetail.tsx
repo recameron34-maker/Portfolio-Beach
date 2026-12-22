@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -13,9 +13,8 @@ import type {
 } from '@pb/contracts';
 import { capitalNoticeMachine } from '@pb/workflows';
 import { ApiError } from '../../api/client.js';
-import { previewMode } from '../../app/env.js';
+import { privateMode } from '../../app/env.js';
 import { describeActionError, useCapitalNoticeCommand } from '../../app/mutations.js';
-import type { CommandBody } from '../../app/mutations.js';
 import { capitalNoticeQuery, meQuery } from '../../app/queries.js';
 import { plainWords } from '../../components/plain-words.js';
 import { StepStrip } from '../../components/StepStrip.js';
@@ -36,15 +35,18 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { formatDate, formatDateTime, labelOf, MISSING } from '../../lib/format.js';
+import { isSettled, noticeState, noticeSteps, settledByPayment } from '../../lib/notices.js';
 import {
   commandLabel,
   commandOptions,
   dueLabel,
   dueTone,
   humanizeState,
-  noticeTone,
+  ticketTone,
+  wireTone,
 } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
+import { balanceTiles } from '../../lib/tiles.js';
 import {
   ActionLogCard,
   ActionStatus,
@@ -53,29 +55,32 @@ import {
 } from '../../components/WorkflowActions.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { useMay } from '../book/may.js';
 import { DraftTicketDialog } from './DraftTicketDialog.js';
+import { PaidAlready, PaidLine, PaymentsOnRecord, RecordPayment } from './NoticePayment.js';
 import {
   ALERT_DAYS_BEFORE_DUE,
   cashFlowTone,
-  isSettled,
+  isStepHere,
   noticeAmount,
   noticeSubject,
-  progressSteps,
 } from './notices.js';
+import type { NoticeStepCommand } from './notices.js';
+import { noticeCommandLabel, paidBy } from './payments.js';
 import {
-  ALERT_WORDS,
+  alertWords,
   BLOCKER_WORDS,
   instructionWithheld,
   nothingToRelease,
   REGISTER_RESTRICTED,
   RELEASE_ALLOWED,
 } from './tickets.js';
-import { ticketTone, wireTone } from '../../lib/states.js';
 import { kindLabel, NUMBER_SOURCE_WORDS, RESULT_WORDS } from './wires.js';
 import './capital.css';
-import { balanceTiles } from '../../lib/tiles.js';
 
 type NoticeOption = CommandOption<CapitalNoticeState, CapitalNoticeCommand>;
+type StepOption = CommandOption<CapitalNoticeState, NoticeStepCommand>;
+const isStep = (o: NoticeOption): o is StepOption => isStepHere(o.command);
 
 const BANK_DETAILS =
   'Bank details are never extracted from documents; tickets release only against a Verified instruction.';
@@ -96,29 +101,29 @@ const FORWARD: ReadonlySet<CapitalNoticeCommand> = new Set([
   'reconcile',
 ]);
 
-/** The seven states of docs/18 section 3 in the shared step strip. */
-function ProgressStrip({ state }: { state: CapitalNoticeState }): ReactNode {
-  return (
-    <StepStrip
-      label="Notice progress"
-      steps={progressSteps(state).map((step) => ({
-        key: step.state,
-        label: humanizeState(step.state),
-        status: step.status,
-      }))}
-    />
-  );
-}
+/** The page's one line of what came of a command; focus goes there when the command took its button with it. */
+const STATUS_ID = 'notice-action-status';
+
+/** Paid through the team's own bank or administrator: it needs no ticket and no instruction here. */
+const paidElsewhere = ({ state, ticket }: CapitalNoticeDetail): boolean =>
+  settledByPayment(state, ticket?.state ?? null);
+const NONE_NEEDED = "None was needed: the notice's payment is on record.";
 
 /**
  * The hold and the SEC-12.4 alerts in one block under the header, each line a dot, a word and
  * its sentence. It takes the bad band once, when a hold or a bad alert stands; otherwise it is
- * plain lines, or the one line that no alert stands.
+ * plain lines, or the one line that no alert stands. The private portal keeps no wire
+ * instructions, so there only what the notice itself says is left of them.
  */
 function HoldsAndAlerts({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
-  const hold = notice.wireChangeHold;
-  const alerts = notice.alerts;
-  const bad = hold !== null || alerts.some((a) => ALERT_WORDS[a].tone === 'bad');
+  const paid = paidElsewhere(notice);
+  const hold = privateMode || paid ? null : notice.wireChangeHold;
+  const alerts = notice.alerts
+    .filter((a) => !privateMode || a === 'urgency_language')
+    .filter((a) => !paid || a !== 'unverified_instruction')
+    .map((alert) => ({ alert, words: alertWords(alert, notice.daysToDue) }));
+  const bad = hold !== null || alerts.some(({ words }) => words.tone === 'bad');
+  if (privateMode && alerts.length === 0) return null;
   return (
     <section className={bad ? 'pb-cap-holds is-bad' : 'pb-cap-holds'} aria-label="Holds and alerts">
       {hold === null ? null : (
@@ -135,10 +140,10 @@ function HoldsAndAlerts({ notice }: { notice: CapitalNoticeDetail }): ReactNode 
           <p className="pb-meta">No alerts on this notice.</p>
         ) : (
           <ul className="pb-cap-alert-list" aria-label="Notice alerts">
-            {alerts.map((alert) => (
+            {alerts.map(({ alert, words }) => (
               <li key={alert}>
-                <Badge tone={ALERT_WORDS[alert].tone}>{ALERT_WORDS[alert].label}</Badge>
-                <span>{ALERT_WORDS[alert].sentence}</span>
+                <Badge tone={words.tone}>{words.label}</Badge>
+                <span>{words.sentence}</span>
               </li>
             ))}
           </ul>
@@ -148,12 +153,35 @@ function HoldsAndAlerts({ notice }: { notice: CapitalNoticeDetail }): ReactNode 
   );
 }
 
+/** What became of the money, in the word this build has for it. */
+const settledWord = (): string => (privateMode ? 'Paid' : 'Settled');
+
+/** What is on record of the notice's payment, or what is known where nothing counts yet. */
+function PaymentTile({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
+  const ahead = notice.cashFlows.find(({ status }) => status === 'record_status.approved');
+  const known =
+    ahead !== undefined
+      ? `Counts from ${formatDate(ahead.date)}`
+      : notice.payments.length > 0
+        ? 'Payment to confirm'
+        : privateMode
+          ? 'No payment on record'
+          : 'No approved cash flow yet';
+  return (
+    <StatTile
+      label={settledWord()}
+      value={noticeAmount(notice.settledAmount, notice.currency)}
+      hint={notice.settledAmount === null ? known : 'Sum of approved cash flows'}
+    />
+  );
+}
+
 function DueTile({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
   if (isSettled(notice.state)) {
     return (
       <StatTile
         label="Days to due"
-        value="Settled"
+        value={settledWord()}
         hint={`Was due ${formatDate(notice.dueDate)}`}
       />
     );
@@ -170,17 +198,19 @@ function DueTile({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
 }
 
 function CashFlowsCard({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
+  // A payment that was on record already was not created by the notice.
+  const title = paidElsewhere(notice) ? 'Cash flows' : 'Cash flows created';
   return (
     <Card testId="notice-cash-flows">
-      <SectionHeader>Cash flows created</SectionHeader>
+      <SectionHeader>{title}</SectionHeader>
       {notice.cashFlows.length === 0 ? (
         <EmptyLine
           title="No cash flows yet"
           detail="They are created when the ticket is approved and funding is confirmed."
         />
       ) : (
-        <TableWrap label="Cash flows created">
-          <table className="pb-table" aria-label="Cash flows created">
+        <TableWrap label={title}>
+          <table className="pb-table" aria-label={title}>
             <thead>
               <tr>
                 <th>Date</th>
@@ -190,8 +220,8 @@ function CashFlowsCard({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
               </tr>
             </thead>
             <tbody>
-              {notice.cashFlows.map((f, i) => (
-                <tr key={`${f.date}-${f.flowType}-${i}`}>
+              {notice.cashFlows.map((f) => (
+                <tr key={f.id}>
                   <td className="pb-nowrap">{formatDate(f.date)}</td>
                   <td>{labelOf(f.flowType)}</td>
                   <NumCell>{noticeAmount(f.amount, notice.currency)}</NumCell>
@@ -268,7 +298,9 @@ function TicketCard({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
       >
         Trade ticket
       </SectionHeader>
-      {ticket === null ? (
+      {ticket === null && paidElsewhere(notice) ? (
+        <EmptyLine title="No trade ticket" detail={NONE_NEEDED} />
+      ) : ticket === null ? (
         <EmptyLine
           title="No trade ticket yet"
           detail="Draft ticket creates one from the notice's amount and due date. The preparer and the approver must differ."
@@ -325,9 +357,11 @@ function TicketCard({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
 function WireCard({
   wire,
   alerts,
+  needed,
 }: {
   wire: WireInstructionRow | null;
   alerts: readonly CapitalNoticeAlert[];
+  needed: boolean;
 }): ReactNode {
   const restricted = wire === null && !alerts.includes('unverified_instruction');
   return (
@@ -345,7 +379,11 @@ function WireCard({
       ) : wire === null ? (
         <EmptyLine
           title="No Verified instruction on file"
-          detail="The ticket can be approved only against a Verified instruction. Operations propose one in the wire register and a second person verifies it by callback."
+          detail={
+            needed
+              ? 'The ticket can be approved only against a Verified instruction. Operations propose one in the wire register and a second person verifies it by callback.'
+              : NONE_NEEDED
+          }
         />
       ) : (
         <KeyValueTable
@@ -387,9 +425,14 @@ function WireCard({
 }
 
 /**
- * The notice's commands directly under the header, with no heading or frame: the command that
- * moves the notice on leads, why a command is blocked reads under the buttons, and the result
- * line, the last-step sentence, the command notes and the bank details rule follow as quiet lines.
+ * What there is to do about the notice, directly under the header, with no heading or frame: how
+ * it was paid; or the payments on record that could be its own, then the commands, the next thing
+ * to do first. Why a command is blocked reads under its button, and the result line, the last-step
+ * sentence, the command notes and the bank details rule follow as quiet lines.
+ *
+ * What comes first follows from what is known. A payment that may be the one is confirmed before
+ * anything else is done; a notice that is due with none on record may well be paid, so its payment
+ * is recorded first; and before that it takes its next step.
  */
 function CommandBlock({
   notice,
@@ -401,81 +444,128 @@ function CommandBlock({
   onLog: ActionLog;
 }): ReactNode {
   const command = useCapitalNoticeCommand();
+  const mayEnter = useMay('enter');
   const [reasonFor, setReasonFor] = useState<NoticeOption | null>(null);
   const [drafting, setDrafting] = useState(false);
-  const options = commandOptions(capitalNoticeMachine, notice.state, roles);
-  const forward = options.find((o) => FORWARD.has(o.command))?.command;
+  // A step takes its button with it, and so does a payment that settles the notice: focus goes to
+  // what was done, unless the person is somewhere else by then.
+  const stood = useRef(notice.state);
+  useEffect(() => {
+    if (stood.current === notice.state) return;
+    stood.current = notice.state;
+    if (document.activeElement === document.body) document.getElementById(STATUS_ID)?.focus();
+  }, [notice.state]);
+
+  const all = commandOptions(capitalNoticeMachine, notice.state, roles);
+  const steps = all.filter(isStep);
+  const forward = steps.find((o) => FORWARD.has(o.command))?.command;
+  const settle = all.find((o) => o.command === 'settle');
+  const offered = settle !== undefined && notice.payments.length > 0;
+  const due = settle !== undefined && notice.daysToDue <= 0;
+  const recordFirst = mayEnter && !offered && (due || forward === undefined);
+  const paid = paidElsewhere(notice) ? paidBy(notice) : null;
   const subject = noticeSubject(notice);
-  const send = (option: NoticeOption, body: CapitalNoticeCommandBody): void => {
-    // The shared hook's body type leaves no room for an undefined reason (exactOptionalPropertyTypes).
-    const { reason, ...rest } = body;
-    const sent: CommandBody<CapitalNoticeCommand> =
-      reason === undefined ? rest : { ...rest, reason };
+  const send = (body: CapitalNoticeCommandBody): void => {
     command.mutate(
-      { id: notice.id, body: sent },
+      { id: notice.id, body },
       {
         onSuccess: (updated) =>
           onLog.record(
             'good',
-            `${labelOf(updated.noticeType)} for ${noticeSubject(updated)} is now ${humanizeState(updated.state)} ${resultSuffix()}`,
+            `${labelOf(updated.noticeType)} for ${noticeSubject(updated)} is now ${noticeState(updated.state).word} ${resultSuffix()}`,
           ),
         onError: (error) =>
-          onLog.record('bad', `${commandLabel(option.command)}: ${describeActionError(error)}`),
+          onLog.record('bad', `${noticeCommandLabel(body.command)}: ${describeActionError(error)}`),
       },
     );
   };
-  const issue = (option: NoticeOption, reason?: string): void =>
-    send(
-      option,
-      reason === undefined ? { command: option.command } : { command: option.command, reason },
-    );
   // A person recording a wire change says why (the API refuses one without a reason).
-  const asksReason = (o: NoticeOption): boolean => o.needsReason || o.command === 'wireChanged';
-  const draftOption = options.find((o) => o.command === 'draftTicket');
-  const notes = options.filter((o) => o.note !== undefined);
+  const asksReason = (o: StepOption): boolean => o.needsReason || o.command === 'wireChanged';
+  const draftOption = steps.find((o) => o.command === 'draftTicket');
+  const notes = steps.filter((o) => o.note !== undefined);
+  const record =
+    settle === undefined ? null : (
+      <RecordPayment notice={notice} primary={recordFirst} onSaid={onLog.record} />
+    );
   return (
     <div className="pb-command-block" data-testid="notice-workflow">
-      {options.length === 0 ? (
-        <p className="pb-meta">
-          {humanizeState(notice.state)} is the last step; nothing further to do.
-        </p>
+      {paid === null ? null : (
+        <PaidLine
+          notice={notice}
+          paid={paid}
+          reopen={all.find((o) => o.command === 'reopen')}
+          busy={command.isPending}
+          onReopen={setReasonFor}
+        />
+      )}
+      {offered ? (
+        <PaymentsOnRecord
+          notice={notice}
+          settle={settle}
+          busy={command.isPending}
+          onSettle={({ cashFlows }) =>
+            send({ command: 'settle', cashFlowIds: cashFlows.map(({ id }) => id) })
+          }
+        />
+      ) : null}
+      {isSettled(notice.state) && steps.length === 0 ? (
+        paid === null ? (
+          <p className="pb-meta">
+            {noticeState(notice.state).word} is the last step; nothing further to do.
+          </p>
+        ) : null
       ) : (
         <div className="pb-command-row">
-          <CommandButtons
-            options={options}
-            busy={command.isPending}
-            appearance="secondary"
-            size="medium"
-            primary={forward}
-            showBlockedReason
-            notAllowedTitle={(o) => (o.command === 'extract' ? 'Service accounts only' : undefined)}
-            onIssue={(o) =>
-              o.command === 'draftTicket'
-                ? setDrafting(true)
-                : asksReason(o)
-                  ? setReasonFor(o)
-                  : issue(o)
-            }
-          />
-          {previewMode ? <SimulatedBadge /> : null}
+          {recordFirst ? record : null}
+          {steps.length === 0 ? null : (
+            <CommandButtons
+              options={steps}
+              busy={command.isPending}
+              appearance="secondary"
+              size="medium"
+              primary={recordFirst || (offered && settle.allowed) ? undefined : forward}
+              showBlockedReason
+              notAllowedTitle={(o) =>
+                o.command === 'extract' ? 'Service accounts only' : undefined
+              }
+              onIssue={(o) =>
+                o.command === 'draftTicket'
+                  ? setDrafting(true)
+                  : asksReason(o)
+                    ? setReasonFor(o)
+                    : send({ command: o.command })
+              }
+            />
+          )}
+          {recordFirst ? null : record}
+          {steps.length === 0 ? null : <SimulatedBadge />}
         </div>
       )}
-      <ActionStatus latest={onLog.latest} testId="notice-action-status" />
+      {due && mayEnter && !offered ? <PaidAlready /> : null}
+      <ActionStatus latest={onLog.latest} testId="notice-action-status" id={STATUS_ID} />
       {notes.map((o) => (
         <p key={o.command} className="pb-note">
           {commandLabel(o.command)}: {plainWords(o.note ?? '')}
         </p>
       ))}
-      <p className="pb-note" data-testid="bank-details-note">
-        {BANK_DETAILS}
-      </p>
+      {privateMode ? null : (
+        <p className="pb-note" data-testid="bank-details-note">
+          {BANK_DETAILS}
+        </p>
+      )}
       {reasonFor !== null ? (
         <ReasonDialog
-          title={commandLabel(reasonFor.command)}
-          subject={`${labelOf(notice.noticeType)} for ${subject}`}
+          title={noticeCommandLabel(reasonFor.command)}
+          subject={
+            reasonFor.command === 'reopen'
+              ? `${labelOf(notice.noticeType)} for ${subject}. The notice opens again, and the cash flow stays on record.`
+              : `${labelOf(notice.noticeType)} for ${subject}`
+          }
           onCancel={() => setReasonFor(null)}
           onSubmit={(reason) => {
-            issue(reasonFor, reason);
+            // Of the two that ask for a reason, a notice is only ever offered one.
+            if (reasonFor.command === 'reopen') send({ command: 'reopen', reason });
+            else if (isStep(reasonFor)) send({ command: reasonFor.command, reason });
             setReasonFor(null);
           }}
         />
@@ -485,7 +575,7 @@ function CommandBlock({
           notice={notice}
           onCancel={() => setDrafting(false)}
           onSubmit={(values) => {
-            send(draftOption, { command: 'draftTicket', ...values });
+            send({ command: 'draftTicket', ...values });
             setDrafting(false);
           }}
         />
@@ -494,57 +584,22 @@ function CommandBlock({
   );
 }
 
-function NoticeBody({
-  notice,
-  roles,
-}: {
-  notice: CapitalNoticeDetail;
-  roles: readonly string[];
-}): ReactNode {
-  const log = useActionLog();
-  const subject = noticeSubject(notice);
+/**
+ * The ticket and the instruction it pays against, the split, the cash flows and the notes. The
+ * private portal has none of them (decision 0041, D11): what is left to say of the payment there
+ * is in the line under the header.
+ */
+function Workings({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
   const splits = Object.entries(notice.split);
   return (
     <>
-      <PageHeader
-        testId="notice-banner"
-        crumbs={TRAIL}
-        title={`${labelOf(notice.noticeType)}: ${subject}`}
-        titleAside={<Badge tone={noticeTone(notice.state)}>{humanizeState(notice.state)}</Badge>}
-        meta={
-          <span className="pb-meta-list">
-            <span>{notice.vehicleName}</span>
-            <span>Issued {formatDate(notice.issueDate)}</span>
-            <span>Due {formatDate(notice.dueDate)}</span>
-            <span>
-              {noticeAmount(notice.amount, notice.currency)} {notice.currency}
-            </span>
-          </span>
-        }
-      />
-      <CommandBlock notice={notice} roles={roles} onLog={log} />
-      <ProgressStrip state={notice.state} />
-      <HoldsAndAlerts notice={notice} />
-      <div ref={balanceTiles} className="pb-tiles" data-testid="notice-tiles">
-        <StatTile
-          label="Amount"
-          value={noticeAmount(notice.amount, notice.currency)}
-          hint={notice.currency}
-        />
-        <StatTile
-          label="Settled"
-          value={noticeAmount(notice.settledAmount, notice.currency)}
-          hint={
-            notice.settledAmount === null
-              ? 'No approved cash flow yet'
-              : 'Sum of approved cash flows'
-          }
-        />
-        <DueTile notice={notice} />
-      </div>
       <div className="pb-two-col">
         <TicketCard notice={notice} />
-        <WireCard wire={notice.activeWireInstruction} alerts={notice.alerts} />
+        <WireCard
+          wire={notice.activeWireInstruction}
+          alerts={notice.alerts}
+          needed={!paidElsewhere(notice)}
+        />
       </div>
       <div className="pb-two-col">
         <Card testId="notice-split">
@@ -567,21 +622,76 @@ function NoticeBody({
         </Card>
         <CashFlowsCard notice={notice} />
       </div>
-      <div className="pb-two-col">
-        <Card testId="notice-notes">
-          <SectionHeader>Notes</SectionHeader>
-          {notice.notes.length === 0 ? (
-            <EmptyLine title="No notes" />
-          ) : (
-            <ul className="pb-list">
-              {notice.notes.map((note, i) => (
-                <li key={i}>{plainWords(note)}</li>
-              ))}
-            </ul>
-          )}
-        </Card>
-        <ActionLogCard entries={log.entries} />
+    </>
+  );
+}
+
+function NoticeBody({
+  notice,
+  roles,
+}: {
+  notice: CapitalNoticeDetail;
+  roles: readonly string[];
+}): ReactNode {
+  const log = useActionLog();
+  const state = noticeState(notice.state);
+  return (
+    <>
+      <PageHeader
+        testId="notice-banner"
+        crumbs={TRAIL}
+        title={`${labelOf(notice.noticeType)}: ${noticeSubject(notice)}`}
+        titleAside={<Badge tone={state.tone}>{state.word}</Badge>}
+        meta={
+          <span className="pb-meta-list">
+            <span>{notice.vehicleName}</span>
+            <span>Issued {formatDate(notice.issueDate)}</span>
+            <span>Due {formatDate(notice.dueDate)}</span>
+            <span>
+              {noticeAmount(notice.amount, notice.currency)} {notice.currency}
+            </span>
+          </span>
+        }
+      />
+      <CommandBlock notice={notice} roles={roles} onLog={log} />
+      <StepStrip
+        label="Notice progress"
+        steps={noticeSteps(notice.state, notice.ticket?.state ?? null)}
+      />
+      <HoldsAndAlerts notice={notice} />
+      <div ref={balanceTiles} className="pb-tiles" data-testid="notice-tiles">
+        <StatTile
+          label="Amount"
+          value={noticeAmount(notice.amount, notice.currency)}
+          hint={notice.currency}
+        />
+        <PaymentTile notice={notice} />
+        <DueTile notice={notice} />
       </div>
+      {privateMode ? (
+        log.entries.length === 0 ? null : (
+          <ActionLogCard entries={log.entries} />
+        )
+      ) : (
+        <>
+          <Workings notice={notice} />
+          <div className="pb-two-col">
+            <Card testId="notice-notes">
+              <SectionHeader>Notes</SectionHeader>
+              {notice.notes.length === 0 ? (
+                <EmptyLine title="No notes" />
+              ) : (
+                <ul className="pb-list">
+                  {notice.notes.map((note, i) => (
+                    <li key={i}>{plainWords(note)}</li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+            <ActionLogCard entries={log.entries} />
+          </div>
+        </>
+      )}
     </>
   );
 }

@@ -975,8 +975,13 @@ export const capitalNoticePage = z.object({
   items: z.array(capitalNoticeRow),
   nextCursor: z.string().nullable(),
   asOf: isoDate,
-  /** Notices that need attention: not Reconciled, or due within the alert window. */
+  /** The notices that are still to be paid or finished: every one that is not Reconciled. */
   attention: z.array(capitalNoticeRow),
+  /**
+   * Those of both lists that a payment on record could answer and that a person settles, because
+   * the rule did not (docs/18 section 3). Their own pages offer it.
+   */
+  toConfirm: z.array(uuid),
   alertDaysBeforeDue: z.number().int(),
 });
 export type CapitalNoticePage = z.infer<typeof capitalNoticePage>;
@@ -1091,14 +1096,41 @@ export const capitalNoticeAlert = z.enum([
 ]);
 export type CapitalNoticeAlert = z.infer<typeof capitalNoticeAlert>;
 
+/** One cash flow as a notice shows it: the way the money went is the sign of the amount. */
+const noticeCashFlow = z.object({ id: uuid, flowType: z.string(), amount: decimalString });
+
+/**
+ * A payment on record that could answer a notice: approved cash flows of its own investment or
+ * commitment, of one day, that name no notice and add up to its whole amount (docs/18 section 3).
+ */
+export const noticePayment = z.object({
+  date: isoDate,
+  /** Days from the due date to the payment; negative before it. */
+  daysFromDue: z.number().int(),
+  cashFlows: z.array(noticeCashFlow).min(1),
+});
+export type NoticePayment = z.infer<typeof noticePayment>;
+
 /**
  * One notice with its cash flows, the hold, plain notes, its trade ticket, the counterparty's
  * active instruction (masked) and the SEC-12.4 alerts. Never carries bank details in clear.
  */
 export const capitalNoticeDetail = capitalNoticeRow.extend({
-  cashFlows: z.array(
-    z.object({ date: isoDate, flowType: z.string(), amount: decimalString, status: z.string() }),
-  ),
+  /** The client whose own commitment to a fund this is; null for a vehicle's. */
+  clientName: z.string().nullable(),
+  /**
+   * The position whose page lists its cash flows: its investment, or the one that stands for its
+   * commitment. Null for a commitment that has none, as a client's own.
+   */
+  positionId: uuid.nullable(),
+  /** The cash flows that name this notice: its payment, or what it became when it was funded. */
+  cashFlows: z.array(noticeCashFlow.extend({ date: isoDate, status: z.string() })),
+  /**
+   * The payments on record a person may say this one was, the nearest to its due date first; empty
+   * once the notice is paid or its ticket is approved. Nothing here has settled it: two of them are
+   * as near as each other, one is dated out of time, or a person opened the notice again.
+   */
+  payments: z.array(noticePayment),
   /** Set when the sponsor's wire instructions changed inside the hold window (SEC-12.3). */
   wireChangeHold: z.object({ until: isoDate, holdDays: z.number().int() }).nullable(),
   notes: z.array(z.string()),

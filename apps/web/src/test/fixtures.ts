@@ -495,7 +495,14 @@ export function noticeFixture(overrides: Partial<CapitalNoticeRow> = {}): Capita
 }
 
 export function capitalNoticePageFixture(attention: CapitalNoticeRow[]): CapitalNoticePage {
-  return { items: attention, nextCursor: null, asOf: AS_OF, attention, alertDaysBeforeDue: 3 };
+  return {
+    items: attention,
+    nextCursor: null,
+    asOf: AS_OF,
+    attention,
+    toConfirm: [],
+    alertDaysBeforeDue: 3,
+  };
 }
 
 const creditQuarter = (

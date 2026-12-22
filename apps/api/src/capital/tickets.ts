@@ -1,4 +1,4 @@
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Principal } from '@pb/adapters';
@@ -7,6 +7,7 @@ import type { ReleaseBlocker, TradeTicketRow, TradeTicketState } from '@pb/contr
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { releaseOf as releaseFor } from '@pb/workflows';
+import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import { keyOf, loadRegisters, readsRegister } from './register.js';
 import type { CounterpartyKeys, RegisterView } from './register.js';
@@ -150,4 +151,90 @@ export async function buildTicketRows(
       rowVersion: r.rowVersion,
     };
   });
+}
+
+/* ---- The ticket a command writes ---- */
+
+/** Another command got there first: the whole command stops, and nothing is written. */
+export const conflict = (what: string): ProblemError =>
+  new ProblemError(
+    409,
+    'conflict',
+    `${what}: another command changed the record first; open it again`,
+  );
+
+/** The ticket as locked with its notice. */
+export interface LockedTicket {
+  id: string;
+  state: TradeTicketState;
+  amount: string;
+  fundingDate: string;
+  preparedBy: string;
+  approvedBy: string | null;
+  wireInstructionId: string | null;
+  rowVersion: number;
+}
+const LOCKED = {
+  id: ticket.id,
+  state: ticket.state,
+  amount: ticket.amount,
+  fundingDate: ticket.fundingDate,
+  preparedBy: ticket.preparedBy,
+  approvedBy: ticket.approvedBy,
+  wireInstructionId: ticket.wireInstructionId,
+  rowVersion: ticket.rowVersion,
+};
+
+/** The tickets of some notices, locked for the transaction, by notice. */
+export async function lockTickets(
+  tx: Tx,
+  noticeIds: readonly string[],
+): Promise<Map<string, LockedTicket>> {
+  if (noticeIds.length === 0) return new Map();
+  const rows = await tx
+    .select({ noticeId: ticket.capitalNoticeId, locked: LOCKED })
+    .from(ticket)
+    .where(inArray(ticket.capitalNoticeId, [...noticeIds]))
+    .orderBy(asc(ticket.id))
+    .for('update');
+  return new Map(rows.map(({ noticeId, locked }) => [noticeId, locked]));
+}
+export const lockTicket = async (tx: Tx, noticeId: string): Promise<LockedTicket | null> =>
+  (await lockTickets(tx, [noticeId])).get(noticeId) ?? null;
+
+/** The one write of a ticket, on the row as it was locked; nothing written is a conflict. */
+export async function writeTicket(
+  tx: Tx,
+  locked: LockedTicket,
+  patch: Partial<typeof ticket.$inferInsert>,
+): Promise<LockedTicket> {
+  const [row] = await tx
+    .update(ticket)
+    .set(patch)
+    .where(
+      and(
+        eq(ticket.id, locked.id),
+        eq(ticket.state, locked.state),
+        eq(ticket.rowVersion, locked.rowVersion),
+      ),
+    )
+    .returning();
+  if (row === undefined) throw conflict('trade_ticket');
+  return {
+    id: row.id,
+    state: row.state,
+    amount: row.amount,
+    fundingDate: row.fundingDate,
+    preparedBy: row.preparedBy,
+    approvedBy: row.approvedBy,
+    wireInstructionId: row.wireInstructionId,
+    rowVersion: row.rowVersion,
+  };
+}
+
+/** What an audit event records of a ticket: ids, the figure and the people, never bank details. */
+export function ticketImage(locked: LockedTicket | null): Record<string, unknown> | null {
+  if (locked === null) return null;
+  const { rowVersion: _rowVersion, ...image } = locked;
+  return image;
 }

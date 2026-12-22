@@ -15,6 +15,7 @@ import type {
   InvestmentDetail,
   InvestmentPerformance,
   LegalTerm,
+  NoticePayment,
   OpportunityDetail,
   OpportunityFit,
   OpportunityRow,
@@ -40,7 +41,7 @@ import {
   statisticUnit,
   valuationLockText,
 } from '@pb/contracts';
-import { allocationTotals, latestQuarterMarks, totalsForReader } from '@pb/workflows';
+import { allocationTotals, latestQuarterMarks, maySettle, totalsForReader } from '@pb/workflows';
 import checklistConfig from '../../../../config/closing_checklist.json';
 import templatesConfig from '../../../../config/diligence_templates.json';
 import { parseBook } from './book.js';
@@ -173,6 +174,8 @@ export const IDS = {
     wireChange: uuid(208),
     walled: uuid(209),
   },
+  /** Cash flows of the notices: one that names its notice, and two on record that name none yet. */
+  noticeFlow: { reconciled: uuid(221), loose: uuid(222), ofWireChange: uuid(223) },
   wire: {
     Superseded: uuid(301),
     Verified: uuid(302),
@@ -1194,6 +1197,25 @@ export function buildWorld(
     }),
   ];
 
+  /** What is on record for a notice: one payment two notices could mean, and one of the wire change call. */
+  const paymentsOf = ({ id, amount, dueDate }: CapitalNoticeRow): NoticePayment[] => {
+    const flowId =
+      id === n.wireChange
+        ? IDS.noticeFlow.ofWireChange
+        : id === n.Extracted || id === n.Reviewed
+          ? IDS.noticeFlow.loose
+          : null;
+    return flowId === null
+      ? []
+      : [
+          {
+            date: dueDate,
+            daysFromDue: 0,
+            cashFlows: [{ id: flowId, flowType: 'flow_type.contribution', amount: `-${amount}` }],
+          },
+        ];
+  };
+
   const wires = wireFixtures();
   const registerOfFund = (fundId: string): RegisterView => {
     const versions = wires
@@ -1912,6 +1934,9 @@ export function buildWorld(
       nextCursor: null,
       asOf: AS_OF,
       attention: visibleNotices.filter((r) => r.state !== 'Reconciled'),
+      toConfirm: visibleNotices
+        .filter((r) => maySettle(r.state) && paymentsOf(r).length > 0)
+        .map((r) => r.id),
       alertDaysBeforeDue: 3,
     };
     b.add(c, noticeList, noticePage);
@@ -1929,6 +1954,7 @@ export function buildWorld(
       const cashFlows: CapitalNoticeControlDetail['cashFlows'] = settled
         ? [
             {
+              id: IDS.noticeFlow.reconciled,
               date: '2025-06-15',
               flowType: 'flow_type.contribution',
               amount: `-${notice.amount}`,
@@ -1946,7 +1972,10 @@ export function buildWorld(
       const wireChange = notice.scenarioTag === 'wire_change';
       const detail: CapitalNoticeControlDetail = {
         ...notice,
+        clientName: null,
+        positionId: notice.investmentId,
         cashFlows,
+        payments: maySettle(notice.state) ? paymentsOf(notice) : [],
         wireChangeHold: until === null ? null : { until, holdDays: HOLD_DAYS },
         notes,
         ticket: ticket === undefined ? null : ticketFor(ticket, user),
