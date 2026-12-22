@@ -28,6 +28,7 @@ import {
 import { irrFlagHint } from '../../lib/labels.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 
 function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   const years = summary.flowsByYear;
@@ -40,6 +41,7 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
           title="No cash flows"
           detail="Approved investment-level cash flows appear here by calendar year."
         />
+        <AddFilesLine />
       </Card>
     );
   }

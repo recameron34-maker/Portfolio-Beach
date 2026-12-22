@@ -23,6 +23,7 @@ import {
 } from '../../../components/ui.js';
 import { formatDate, formatMoic, formatMoneyM, labelOf, plural } from '../../../lib/format.js';
 import { useNarrowScreen } from '../../../lib/media.js';
+import { AddFilesLine } from '../../book/AddFilesLine.js';
 import { WorldMap } from './WorldMap.js';
 import {
   DEFAULT_FILTERS,
@@ -435,15 +436,18 @@ export function MapTab(): ReactNode {
           Positions on the map
         </SectionHeader>
         {placed === 0 ? (
-          <EmptyState
-            title="No positions to place"
-            detail={
-              shown.length === 0
-                ? 'No co-investment or single-asset CV matches these filters.'
-                : 'None of the positions shown has a head office recorded.'
-            }
-            testId="map-empty"
-          />
+          <>
+            <EmptyState
+              title="No positions to place"
+              detail={
+                shown.length === 0
+                  ? 'No co-investment or single-asset CV matches these filters.'
+                  : 'None of the positions shown has a head office recorded.'
+              }
+              testId="map-empty"
+            />
+            <AddFilesLine without={['holding']} />
+          </>
         ) : (
           <TableWrap label="Positions on the map">
             <table className="pb-table" aria-label="Positions on the map">

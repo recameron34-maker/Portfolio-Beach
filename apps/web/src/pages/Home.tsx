@@ -40,11 +40,14 @@ import { irrFlagHint, watchFlagLabel } from '../lib/labels.js';
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
 import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
-import { useNothingOnRecord } from './book/nothing-on-record.js';
+import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
 import { StartHere } from './book/StartHere.js';
 import { dataCheckRows } from './data-display.js';
 import { humanizeState, noticeTone } from '../lib/states.js';
 import { balanceTiles } from '../lib/tiles.js';
+
+/** What gives Home something to show: with none of it the page leads with how to fill the portal. */
+const SHOWS_FROM = [...POSITIONS, 'notice'] as const;
 
 /** Rows the dashboard shows before pointing at the full list. */
 const ATTENTION_ROWS = 8;
@@ -422,8 +425,9 @@ export function HomePage(): ReactNode {
   const analytics = useQuery({ ...analyticsQuery, placeholderData: keepPreviousData });
   const guide = usePreviewGuide();
   const summary = analytics.data;
-  const start = useNothingOnRecord(
-    summary === undefined ? undefined : summary.activeInvestments + summary.realizedInvestments,
+  const start = useNoneOnRecord(
+    SHOWS_FROM,
+    summary !== undefined && summary.activeInvestments + summary.realizedInvestments === 0,
   );
   if (me.isPending || analytics.isPending || start.isPending)
     return <PageSkeleton tiles={7} rows={3} />;
@@ -431,9 +435,7 @@ export function HomePage(): ReactNode {
   const roles = me.data === undefined ? '' : roleWords(me.data.roles);
   const focus = focusOf(me.data?.roles);
   // With nothing on record there are no figures, and the way to fill the portal stands in their place.
-  const sections = (focus?.home ?? DEFAULT_HOME).filter(
-    (key) => !start.isNothing || key === 'work',
-  );
+  const sections = (focus?.home ?? DEFAULT_HOME).filter((key) => !start.isNone || key === 'work');
   const section = (key: HomeSection): ReactNode => {
     switch (key) {
       case 'work':
@@ -462,7 +464,7 @@ export function HomePage(): ReactNode {
           <>
             {summary !== undefined ? `As of ${formatDate(summary.asOf)}. ` : ''}
             {name === undefined ? '' : `${name}${roles === '' ? '' : `, ${roles}`}. `}
-            {start.isNothing ? null : 'Figures cover the positions visible to you.'}
+            {start.isNone ? null : 'Figures cover the positions visible to you.'}
           </>
         }
         actions={
@@ -478,7 +480,7 @@ export function HomePage(): ReactNode {
           ) : undefined
         }
       />
-      {start.isNothing ? <StartHere /> : null}
+      {start.isNone ? <StartHere /> : null}
       {homeRows(sections).map((row) =>
         row.length === 2 ? (
           <div className="pb-two-col" key={row.join('+')}>

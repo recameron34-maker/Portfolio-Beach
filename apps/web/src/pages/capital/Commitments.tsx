@@ -27,6 +27,7 @@ import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/fo
 import { noMarkTitle } from '../../lib/labels.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import { distinctNames, isOverCalled, unfundedCaveats, unfundedChart } from './notices.js';
 import './capital.css';
@@ -254,7 +255,7 @@ export function CommitmentsPage(): ReactNode {
   const noFlow = list.items.filter(
     (r) => r.called === null && r.distributed === null && r.unfunded === null,
   ).length;
-  return (
+  const header = (
     <>
       <PageHeader
         title="Commitments and unfunded"
@@ -265,6 +266,24 @@ export function CommitmentsPage(): ReactNode {
       />
       <TabNav label="Capital activity" items={CAPITAL_TABS} />
       <RecordResult log={log} />
+    </>
+  );
+  if (all === 0)
+    return (
+      <>
+        {header}
+        <Card testId="commitments-card">
+          <EmptyState
+            title="No commitments to show"
+            detail="No commitment to a sponsor fund that you may see is on record."
+          />
+          <AddFilesLine />
+        </Card>
+      </>
+    );
+  return (
+    <>
+      {header}
       <div ref={balanceTiles} className="pb-tiles" data-testid="commitment-tiles">
         <StatTile
           label="Committed"

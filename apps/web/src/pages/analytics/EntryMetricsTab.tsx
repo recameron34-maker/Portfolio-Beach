@@ -25,6 +25,7 @@ import { valueCreationQuery } from './value-creation-queries.js';
 import { hasFilters } from './value-creation-filters.js';
 import { shownView } from './value-creation-view.js';
 import type { ShownView } from './value-creation-view.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { useValueCreationFilters } from './useValueCreationFilters.js';
 import { ValueCreationFilterBar } from './ValueCreationFilterBar.js';
 import { entryMultiplePoints, leftOutText, listedCohorts, moicBars } from './value-creation.js';
@@ -172,6 +173,7 @@ export function EntryMetricsTab(): ReactNode {
           title="No equity or continuation vehicle positions"
           detail={`Entry metrics are measured for equity co-investments and continuation vehicles visible to you, as of ${formatDate(view.asOf)}.${left === null ? '' : ` ${left}`}`}
         />
+        <AddFilesLine without={['holding']} />
       </Card>
     );
   }

@@ -18,6 +18,8 @@ import {
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, formatPct, plural } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+import { POSITIONS } from '../book/nothing-on-record.js';
 import { DIMENSION_KEYS, DIMENSION_LABELS, isDimensionKey } from './constants.js';
 import type { DimensionKey } from './constants.js';
 import { bucketBars, vehicleDealTypeStack } from './helpers.js';
@@ -168,10 +170,13 @@ export function ExposureTab(): ReactNode {
       />
       <Card>
         {largest === undefined ? (
-          <EmptyState
-            title="No active positions"
-            detail="Exposure is measured over active positions and their Locked valuations."
-          />
+          <>
+            <EmptyState
+              title="No active positions"
+              detail="Exposure is measured over active positions and their Locked valuations."
+            />
+            <AddFilesLine without={POSITIONS} />
+          </>
         ) : (
           <>
             <div className="pb-two-col pb-analytics-pair">

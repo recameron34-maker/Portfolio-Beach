@@ -30,6 +30,7 @@ import {
 import { changeRequestTone, humanizeState, valuationTone } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { changeRequestsQuery } from '../valuations/api.js';
 import { ChangeRequestForm } from '../valuations/ChangeRequestForm.js';
 import { canSubmitRequest } from '../valuations/changes.js';
@@ -142,10 +143,13 @@ function VersionsCard({ page }: { page: ValuationPage }): ReactNode {
         Valuation versions
       </SectionHeader>
       {n === 0 ? (
-        <EmptyState
-          title="No valuation versions"
-          detail="Versions appear here once operations prepare a valuation for this position."
-        />
+        <>
+          <EmptyState
+            title="No valuation versions"
+            detail="Versions appear here once operations prepare a valuation for this position."
+          />
+          <AddFilesLine />
+        </>
       ) : (
         <>
           <LockedChart rows={page.items} />
@@ -171,10 +175,13 @@ function RecordedVersionsCard({ detail }: { detail: InvestmentDetail }): ReactNo
         Valuation versions
       </SectionHeader>
       {rows.length === 0 ? (
-        <EmptyState
-          title="No valuation versions"
-          detail="Versions appear here once operations prepare a valuation for this position."
-        />
+        <>
+          <EmptyState
+            title="No valuation versions"
+            detail="Versions appear here once operations prepare a valuation for this position."
+          />
+          <AddFilesLine />
+        </>
       ) : (
         <>
           <LockedChart rows={rows} />

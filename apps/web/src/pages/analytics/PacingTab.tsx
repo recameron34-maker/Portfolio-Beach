@@ -25,6 +25,7 @@ import {
   withSign,
 } from '../../lib/format.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 
 /*
  * Pacing and targets (docs/04 M17, docs/08 section 14, decision 0033): the commitments of each
@@ -320,6 +321,7 @@ export function PacingTab(): ReactNode {
             title="No fund commitments to show"
             detail="No vehicle has a fund commitment you may read by this date, and no plan is set for one."
           />
+          <AddFilesLine />
         </Card>
       ) : (
         view.vehicles.map((vehicle) => <VehicleCard key={vehicle.vehicleId} vehicle={vehicle} />)
