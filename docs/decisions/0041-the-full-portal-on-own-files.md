@@ -125,13 +125,21 @@ What was measured before choosing (2026-12-22, this container's Chromium, made-u
 
 Set aside: a link from a document to a deal, which would let a deal's own papers follow its wall and move to the position at the close. It needs a column and a policy of its own and follows in a later slice.
 
+**D30. The portal stays quick as the book grows.** Everything runs in each member's browser, so each of them waits for all a page costs. A made-up workbook of a real size (8,016 rows: 130 positions, 60 commitments, 1,812 payments, 3,393 values and 1,310 quarters) showed what grew with the rows and need not. Nothing of what anyone sees, of what is recorded or of what a figure comes to changed. Each part has a test that counts what is asked or worked out, because a limit in milliseconds fails on a busy machine.
+- *A read rule is worked out once for a query, not once for a row.* A wall was asked through a function that ran a query of its own for every row, so to count the staged rows of that workbook took 8,016 of them. Migration 0068 writes the rules so that Postgres can work each out once: what is the same for every row stands in `(select ...)`, a child is read by whoever reads its parent, asked of the parent's table, and `pb.sees_all_walled` says at once whether anything at all is walled from this person. A test reads a whole made-up book as everybody in it, under the rules before and after, and compares row by row.
+- *A file is taken in with a few statements.* To approve one took two statements for each quarter and read the whole file back three times: 2,839 statements for the 8,016 rows. It takes 219 now, and as many for fifty companies as for ten. Quarters of one position are still written one after the other, in rounds, so the trail and the history say what they said.
+- *A position is worked out once for a page.* The pages worked the same sums out two or three times, each for the part that needed them. They are kept now with the record a request has read, and gone with it. A page that shows no return works none out, and the type of what it is given says so.
+- *A saved book goes into a database that is ready.* To open one, the engine made every table and index anew before it put the rows in, and ran every migration again for a book from before the newest one. It empties only what the migrations filled now, and starts such a book from the tables every saved book has (up to 0055), a file that is loaded only then. The database keeps its files in memory, where a file that grows is moved: it grows in larger pieces, so a table is no longer moved for each half megabyte.
+
+Set aside: a column that says which record a staged row is about (13 MB written again when an old book is opened), a list of what is hidden from a person (it would say that walls exist), letting the system actor past the rules (rows about records that are not on record would show), and rules rewritten by a pattern (the result would depend on which migrations ran before). Merging all quarters of one position into one write, which would lose the steps between. To look at the tables again in the middle of a large file: no plan got better. Figures kept longer than one request: a wall or an entry of somebody else would leave them wrong. A ready-made database for every release: the one at 0055 serves all of them.
+
 ## Consequences
 
 - **Security, what holds.** A person outside sees nothing: no page, no file, no book (SEC-5.3). The book and files are in the host's encrypted storage, reached only with a key and an authenticator code. Every change is in the audit trail with its source. No AI model reads anything. Nothing of the owner's is in the repository, its tests or a build session.
 - **Security, what does not hold.** The whole book is opened in each person's browser, so the app's roles decide what a person is shown and may do, but they do not keep a determined member of the team from reading the rest. Access is therefore given only to people who may see the whole book, and the page that invites them says so. In the firm's Azure the same rules run on a server and hold fully. This is the main reason the Azure installation stays the destination.
 - **Cost.** None new. The store counts toward the host's storage; the app shows how much is used.
 - **Operations.** A release changes the app for everyone on their next visit. A book is never changed by a release until someone saves; an older version can always be opened.
-- **Migration.** One migration, 0055: `mon.position_statement`, the two new intake sources, other names for vehicles, sponsors and clients, and whether an investment's entry date was stated. The book moves to Azure as it is: it is a Postgres database.
+- **Migration.** 0055: `mon.position_statement`, the two new intake sources, other names for vehicles, sponsors and clients, and whether an investment's entry date was stated. 0068: the read rules worked out once for a query (D30), no table and no column. The book moves to Azure as it is: it is a Postgres database.
 
 ## Words for the owner
 
@@ -152,6 +160,7 @@ Set aside: a link from a document to a deal, which would let a deal's own papers
 | S7 | Reading statements, notices and quarterly reports; uploading a document | `packages/statements`, `apps/api/src/documents` |
 | S8 | More than one currency | `packages/calc`, `apps/api/src/portfolio` |
 | S9 on | The gaps against other products, in order of importance | `docs/11` |
+| Speed | What grew with the rows of a book (D30); migration 0068 | `packages/db`, `apps/api`, `packages/calc`, `apps/engine` |
 
 ## SEC IDs affected
 
