@@ -91,24 +91,10 @@ function savedBook(row: Record<string, unknown>): SavedBook {
   };
 }
 
-/** The parts of a body, each its own buffer, as the store takes them. */
-function* partsOf(body: Uint8Array): Generator<[number, ArrayBuffer]> {
-  for (let part = 0; part * PART < body.length; part += 1) {
-    const slice = body.slice(part * PART, (part + 1) * PART);
-    yield [part, slice.buffer];
-  }
-}
-
-function joined(rows: Record<string, unknown>[], bytes: number): Uint8Array {
-  const body = new Uint8Array(bytes);
-  let at = 0;
-  for (const row of rows) {
-    const part = new Uint8Array(row.body as ArrayBuffer);
-    body.set(part, at);
-    at += part.length;
-  }
-  if (at !== bytes) throw new ShelfError(503, 'The store did not give the whole file. Try again.');
-  return body;
+/** The parts of a body as the store takes them: views of it, so that it is not held twice. */
+function* partsOf(body: Uint8Array): Generator<[number, Uint8Array]> {
+  for (let part = 0; part * PART < body.length; part += 1)
+    yield [part, body.subarray(part * PART, (part + 1) * PART)];
 }
 
 /**
@@ -168,8 +154,32 @@ export class BookShelf {
     );
     return row === undefined ? null : savedBook(row);
   }
+  /**
+   * A kept body, read one part at a time as it is sent: the host gives the store 128 MB for
+   * everyone at once. A part that is gone (the version was thinned out meanwhile) breaks the
+   * answer off, so that half a book is never taken for a whole one.
+   */
+  private bodyOf(query: string, key: number | string, bytes: number): ReadableStream<Uint8Array> {
+    let part = 0;
+    let left = bytes;
+    return new ReadableStream({
+      pull: (controller) => {
+        const [row] = this.all(query, key, part);
+        const body = row === undefined ? null : new Uint8Array(row.body as ArrayBuffer);
+        if (body === null || body.length > left) {
+          controller.error(new Error('The store did not give the whole file.'));
+          return;
+        }
+        controller.enqueue(body);
+        part += 1;
+        left -= body.length;
+        if (left === 0) controller.close();
+      },
+    });
+  }
+
   /** One version with its body; the newest when no version is named. */
-  book(version?: number): { book: SavedBook; body: Uint8Array } | null {
+  book(version?: number): { book: SavedBook; body: ReadableStream<Uint8Array> } | null {
     const book =
       version === undefined
         ? this.newest()
@@ -178,11 +188,8 @@ export class BookShelf {
             version,
           ).map(savedBook)[0] ?? null);
     if (book === null) return null;
-    const rows = this.all(
-      'SELECT body FROM book_parts WHERE version=? ORDER BY part',
-      book.version,
-    );
-    return { book, body: joined(rows, book.bytes) };
+    const parts = 'SELECT body FROM book_parts WHERE version=? AND part=?';
+    return { book, body: this.bodyOf(parts, book.version, book.bytes) };
   }
 
   /**
@@ -305,13 +312,11 @@ export class BookShelf {
         this.storage.sql.exec('INSERT INTO file_parts VALUES(?,?,?)', input.sha, part, bytes);
     });
   }
-  file(sha: string): Uint8Array | null {
+  file(sha: string): ReadableStream<Uint8Array> | null {
     const [row] = this.all('SELECT bytes FROM files WHERE sha=?', sha);
     if (row === undefined) return null;
-    return joined(
-      this.all('SELECT body FROM file_parts WHERE sha=? ORDER BY part', sha),
-      number(row.bytes),
-    );
+    const parts = 'SELECT body FROM file_parts WHERE sha=? AND part=?';
+    return this.bodyOf(parts, sha, number(row.bytes));
   }
 
   /** The bytes the shelf holds. */
@@ -338,32 +343,35 @@ async function sha256(body: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** The whole body, or a refusal as soon as it is longer than allowed. */
+/**
+ * The whole body, or a refusal as soon as it is longer than allowed. It is gathered in one buffer
+ * of the length the request names; without a name, in one that grows.
+ */
 async function bodyWithin(request: Request, limit: number, tooLong: string): Promise<Uint8Array> {
-  if (Number(request.headers.get('content-length') ?? '0') > limit)
-    throw new ShelfError(413, tooLong);
-  const parts: Uint8Array[] = [];
+  const named = Number(request.headers.get('content-length') ?? '0');
+  if (named > limit) throw new ShelfError(413, tooLong);
+  let body = new Uint8Array(named > 0 ? named : 0);
   let length = 0;
   if (request.body !== null) {
     const reader = request.body.getReader();
     for (;;) {
       const { done, value } = (await reader.read()) as { done: boolean; value?: Uint8Array };
       if (done || value === undefined) break;
-      length += value.length;
-      if (length > limit) {
+      const next = length + value.length;
+      if (next > limit) {
         await reader.cancel();
         throw new ShelfError(413, tooLong);
       }
-      parts.push(value);
+      if (next > body.length) {
+        const larger = new Uint8Array(Math.min(limit, 2 * next));
+        larger.set(body.subarray(0, length));
+        body = larger;
+      }
+      body.set(value, length);
+      length = next;
     }
   }
-  const body = new Uint8Array(length);
-  let at = 0;
-  for (const part of parts) {
-    body.set(part, at);
-    at += part.length;
-  }
-  return body;
+  return body.subarray(0, length);
 }
 
 function whole(value: string | null, what: string): number {
@@ -371,8 +379,11 @@ function whole(value: string | null, what: string): number {
   return Number(value);
 }
 
-const bytesAnswer = (body: Uint8Array, headers: Record<string, string> = {}): Response =>
-  new Response(body as Uint8Array<ArrayBuffer>, {
+const bytesAnswer = (
+  body: ReadableStream<Uint8Array>,
+  headers: Record<string, string> = {},
+): Response =>
+  new Response(body as ReadableStream<Uint8Array<ArrayBuffer>>, {
     headers: { 'content-type': 'application/octet-stream', ...headers },
   });
 const saveAnswer = (answer: SaveAnswer): Response =>

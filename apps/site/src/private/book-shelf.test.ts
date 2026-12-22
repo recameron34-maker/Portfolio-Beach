@@ -63,6 +63,13 @@ const seat = (role: SeatRole = 'editor', name = 'Alex Example', id = name): Shel
 });
 const book = (words: string): Uint8Array => new Uint8Array(gzipSync(words));
 const shaOf = (body: Uint8Array): string => createHash('sha256').update(body).digest('hex');
+/** The bytes of a version as the shelf gives them out; the newest when none is named. */
+const bytesOf = async (shelf: BookShelf, version?: number): Promise<Uint8Array> =>
+  new Uint8Array(
+    await new Response(
+      shelf.book(version)?.body as ReadableStream<Uint8Array<ArrayBuffer>>,
+    ).arrayBuffer(),
+  );
 
 function asker(
   shelf: BookShelf,
@@ -130,6 +137,68 @@ describe('the shelf of the private store', () => {
       [2, 'Alex Example', 'Société, 3 rows'],
       [1, 'Alex Example', ''],
     ]);
+  });
+
+  it('reads a large book from the store part by part, and breaks off when a part is gone', async () => {
+    const port = storage();
+    let read = 0;
+    const shelf = new BookShelf({
+      ...port,
+      sql: {
+        exec(query, ...values) {
+          const rows = port.sql.exec(query, ...values).toArray();
+          for (const { body } of rows) read += body instanceof Uint8Array ? body.length : 0;
+          return { toArray: () => rows };
+        },
+      },
+    });
+    const ask = asker(shelf);
+    const MB = 1024 * 1024;
+    const large = new Uint8Array(gzipSync(randomBytes(6 * MB)));
+    await ask(seat(), 'POST', '/book', { body: large, headers: { [BASE_HEADER]: '0' } });
+    const reader = (await ask(seat('reader'), 'GET', '/book')).body!.getReader();
+    await reader.read();
+    // The object that holds the store has 128 MB for everyone at once, so what is not sent yet
+    // stays in the database.
+    expect(read).toBeLessThanOrEqual(3 * MB);
+    // Never a short book that looks whole.
+    port.sql.exec('DELETE FROM book_parts WHERE part=?', 5);
+    await expect(
+      (async () => {
+        while (!(await reader.read()).done);
+      })(),
+    ).rejects.toThrow('did not give the whole');
+  });
+
+  it('takes a body that comes without its length, and no more of it than the limit', async () => {
+    const shelf = new BookShelf(storage());
+    const pieces = (count: number): ReadableStream<Uint8Array> => {
+      let sent = 0;
+      return new ReadableStream({
+        pull(controller) {
+          sent += 1;
+          controller.enqueue(sent === 1 ? book('first piece') : new Uint8Array(700_000).fill(sent));
+          if (sent === count) controller.close();
+        },
+      });
+    };
+    const send = (count: number, base: string): Promise<Response> =>
+      serveShelf(
+        new Request(`${SHELF_ORIGIN}/book`, {
+          method: 'POST',
+          headers: { [BASE_HEADER]: base },
+          body: pieces(count),
+          duplex: 'half',
+        } as RequestInit),
+        shelf,
+        () => ({ seat: seat(), now: NOW }),
+      );
+    expect((await send(8, '0')).status).toBe(200);
+    const whole = new Uint8Array(await new Response(pieces(8)).arrayBuffer());
+    const kept = await asker(shelf)(seat(), 'GET', '/book');
+    expect(shaOf(new Uint8Array(await kept.arrayBuffer()))).toBe(shaOf(whole));
+    expect((await send(80, '1')).status).toBe(413);
+    expect(shelf.newest()).toMatchObject({ version: 1 });
   });
 
   it('refuses a save made from an older version and names the newest, keeping nothing', async () => {
@@ -215,8 +284,8 @@ describe('the shelf of the private store', () => {
     expect(await (await back(owner, '1', '2')).json()).toMatchObject({
       saved: { version: 3, note: 'Went back to version 1' },
     });
-    expect(shelf.book()?.body).toEqual(book('one'));
-    expect(shelf.book(2)?.body).toEqual(book('two'));
+    expect(await bytesOf(shelf)).toEqual(book('one'));
+    expect(await bytesOf(shelf, 2)).toEqual(book('two'));
   });
 
   it('lets a reader read the newest book and nothing else', async () => {
@@ -305,7 +374,7 @@ describe('the versions kept', () => {
     expect(most + 2 * 8 * 1024 * 1024).toBeLessThan(0.97e9);
   });
 
-  it('removes the others from the store, body and all', () => {
+  it('removes the others from the store, body and all', async () => {
     const port = storage();
     const shelf = new BookShelf(port);
     for (let n = 0; n < KEEP_LAST + 5; n += 1)
@@ -322,6 +391,6 @@ describe('the versions kept', () => {
     expect(port.sql.exec('SELECT count(DISTINCT version) AS n FROM book_parts').toArray()).toEqual([
       { n: KEEP_LAST },
     ]);
-    expect(shelf.book()?.body).toEqual(book(`version ${String(KEEP_LAST + 5)}`));
+    expect(await bytesOf(shelf)).toEqual(book(`version ${String(KEEP_LAST + 5)}`));
   });
 });
