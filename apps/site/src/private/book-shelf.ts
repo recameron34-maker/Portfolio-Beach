@@ -50,7 +50,8 @@ export interface SaveAnswer {
   newest: SavedBook | null;
 }
 
-const MB = 1_000_000;
+/** A megabyte as a file manager counts it, so a file that reads "24 MB" there fits a limit of 25. */
+const MB = 1024 * 1024;
 const PART = MB;
 /** A compressed book. A made-up one of 60 positions is 0.2 MB. */
 export const BOOK_LIMIT = 40 * MB;

@@ -6,6 +6,7 @@ import {
   BASE_HEADER,
   BOOKS_BUDGET,
   BOOK_HEADER,
+  BOOK_LIMIT,
   BookShelf,
   KEEP_ALWAYS,
   KEEP_LAST,
@@ -171,7 +172,7 @@ describe('the shelf of the private store', () => {
       ask(seat(), 'POST', '/book', { body, headers: { [BASE_HEADER]: '1', ...headers } });
     expect((await send(new TextEncoder().encode('{"rows":[]}'))).status).toBe(422);
     expect((await send(new Uint8Array())).status).toBe(422);
-    expect((await send(new Uint8Array(40_000_001))).status).toBe(413);
+    expect((await send(new Uint8Array(BOOK_LIMIT + 1))).status).toBe(413);
     expect((await ask(seat(), 'POST', '/book', { body: book('no base') })).status).toBe(400);
     expect(shelf.newest()).toMatchObject({ version: 1 });
   });
