@@ -254,6 +254,20 @@ function heldOn(said: Said, flows: readonly TypedCashFlow[]): IsoDate | null {
 }
 
 /**
+ * The day on which the record holds one stated total by itself: the statement's own, or that of a
+ * payment within 30 days after it that brings the record to the total; null when some of it is not
+ * on record.
+ */
+function totalHeldOn(
+  side: StatedSide,
+  said: Pick<Said, 'asOf'>,
+  flows: readonly TypedCashFlow[],
+): IsoDate | null {
+  if (heldAt(side, said.asOf)) return said.asOf;
+  return daysAhead(said, flows).find((day) => reachedAt(side, day)) ?? null;
+}
+
+/**
  * The day after which the payments on record are added to each stated total: the statement's own,
  * or that of a payment within 30 days after it that brings the record to the total. The statement
  * had counted that payment, and it is not added a second time because something else is not on
@@ -307,8 +321,7 @@ function saysMore(
   const side: StatedSide = { total: read(said[of]), sums: known };
   const { flows, asOf } = record;
   const seen = said.asOf > asOf ? flows : flows.filter((f) => f.date <= asOf);
-  const held = heldAt(side, said.asOf) || daysAhead(said, seen).some((day) => reachedAt(side, day));
-  return held ? null : said.asOf;
+  return totalHeldOn(side, said, seen) === null ? said.asOf : null;
 }
 
 /**
@@ -357,13 +370,18 @@ export function paymentsOnDate(record: PaymentRecord): PaymentsOnDate {
 
 /**
  * The day of the first statement after a date that says what was paid in, when it says that
- * payments up to its own are not on record; null when there is none or the record holds it. How
- * much of what is missing came before the date nobody can say, so what was paid in by then is not
- * known either, whatever is on record. For a date with no statement in force.
+ * payments up to its own are not on record; null when there is none or the record holds each of
+ * its totals. How much of what is missing came before the date nobody can say, so what was paid in
+ * by then is not known either, whatever is on record. For a date with no statement in force.
  */
 export function nextStatementNotHeld(record: PaymentRecord): IsoDate | null {
   const next = speaksFor(record, saysPaidIn);
-  return next === null || heldOn(inAmounts(next), record.flows) !== null ? null : next.asOf;
+  if (next === null) return null;
+  const { paidIn, received } = sidesOf(inAmounts(next), record.flows);
+  const isWhole = [paidIn, received].every(
+    (side) => totalHeldOn(side, next, record.flows) !== null,
+  );
+  return isWhole ? null : next.asOf;
 }
 
 /**

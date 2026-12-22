@@ -1,7 +1,7 @@
 {
   "id": "53_totals_stated_without_dates",
   "function": "stated_totals",
-  "note": "What a position has paid in and received when a source states totals and not the dates of the payments, by hand (docs/08 section 18). Most positions are read on 2023-12-22 against a statement and a mark of 2023-09-30. stated: 10,000,000.00 paid in, 2,000,000.00 received and a value of 12,000,000.00 give 1.4x with no payment on record; the IRR needs dates (undated_flows). The day before the statement nothing is known. cash_since: a call of 1,000,000.00, 750,000.00 received and a fee after the statement are added to its totals, never put in their place: 11,000,000.00 in, 2,750,000.00 back, 12,250,000.00 held, 15 / 11. on_record: one payment on record holds the stated total, so the record counts and the IRR is 20% (1.44 over 730 days). on_the_edge, over_the_edge: the record may fall short of what is stated by 2%: 0.98 x 10,204,081.63 = 9,999,999.9974 is held by 10,000,000.00, 0.98 x 10,204,081.64 = 10,000,000.0072 is not. fees_counted: a statement that counts fees as paid in is held by the contributions and the fees together; invested stays the contributions. call_due, distribution_due: a statement that counts a payment made within 30 days after it. Before that day its totals hold; from that day the record does, and a mark of the statement's own date is counted from the day of the payment, so neither the multiple nor the gain moves (1.4 and 1.44). The IRRs are (13 / 9)^(365 / 740) - 1 and 1.44^(365 / 735) - 1. two_calls_after: a later call that the statement does not count is added to the mark. call_due_receipts_unseen, received_before_the_call_due: the statement counted a call of five days later and the record holds it, but not all of the rest: 3,000,000.00 received is not on record, or 1,500,000.00 came back in between that the statement does not count. The stated totals count, and the call is in what was paid in (10,000,000.00) and in the mark: it is added to neither, never 11,000,000.00 and 13 over 11. What came back in between comes off the value: 14 - 1.5 = 12.5, and 1.5 + 12.5 over 10. receipts_not_on_record: one total the record does not hold is enough for the stated ones to count. distributions_not_stated: unknown, never 0: no multiple of what came back, and RVPI alone. at_cost: what is still invested at cost is what was paid in while nothing came back; after a return it is not (at_cost_after_a_return), and then nothing states what was paid in. value_alone, part_way, receipt_alone: a value, or money received, with no payment before it: the payments are missing, so neither invested nor any multiple is worked out (payments_missing), where counting the later 2,000,000.00 alone would read 6x. part_way_stated: the same with a statement: 8,000,000.00 + 2,000,000.00. part_way_marked_since, received_before_paid, part_way_sold: a later mark, a later payment or an exit does not bring back what was paid before the first mark above zero or the first receipt, so 12,500,000.00 on a recorded 2,000,000.00 never reads 6.25x; stated totals do (part_way_stated_since, 12.5 / 10). zero_then_paid: a mark of zero before the first payment says that nothing was held yet. stated_next: the first statement is dated after 2023-07-31 and says 10,000,000.00 went in, of which 2,000,000.00 are on record; how much of the rest came before that day nobody can say, so there is no multiple on it, never 12 / 2. It stands where the record holds that statement (stated_next_held, next_counted_ahead: a payment ten days after the statement counts for it) and where an earlier one the record holds vouches for it (stated_before_and_next). realized, sold_since: nothing is held; what the statement says was received, and what is dated after it. nothing_called: nothing paid in, as stated, is 0 and not unknown; the first call follows. two_sources: on one date a capital account statement counts before a schedule; an earlier statement, one that states no total and one dated later do not count. value_behind: the last mark is of 2023-06-30 and the totals moved by 5,000,000.00 in and 1,000,000.00 back up to 2023-09-30 with no date on record: the difference between the two statements of one source moves the value (16,000,000.00) and the gain of 3,000,000.00 stays what it was on the day of the mark. With an earlier statement of another source only the dated payment since the mark does (17,000,000.00). value_behind_fees_counted, value_behind_returned_by_then: the later total is set against what the same source said itself by the day of the mark. 15,500,000.00 less the 10,500,000.00 it stated with a fee in it is 5,000,000.00 paid in since, never 5,500,000.00 off the 10,000,000.00 on record: 17 / 15.5. And of 3,000,000.00 received 2,000,000.00 had come back by then, as its schedule of that day says beside what is left at cost: 12 - 1 = 11 and (3 + 11) / 10, not 9 and 1.2x. silent_on_what_was_paid_in, follow_on_alone: a schedule that leaves out what was paid in still shows that the record is short: 2,000,000.00 came back that is not on record, or 8,000,000.00 is left at cost where 2,000,000.00 is known paid in. Payments are missing then, never 1.2x and 6x. said_before_and_silent_now: the statement that counts is silent on what was received and the one before it says 2,000,000.00, which is not on record: what was received is open, never 0, and the rest stands (14.4 / 10). more_back_since: a later schedule says so, the day before the 2,000,000.00 is paid. more_back_fees_counted: what was paid in stays that of the record, without the fee the statement counts: 12 / 10. first_call_too_small and the four after it: a mark was given for a first payment that follows within 30 days only when it lies between half and twice that payment; otherwise it rests on payments that are not on record. valued_at_closing: nothing paid in by the statement's date, and a mark given for the payment five days later. used_up: more came back than the mark could hold. not_marked: a Draft is no value. Pools: totals add, and one that is open leaves the pool's open, the missing value named first, then missing payments, then missing dates. coverage counts what is open and pools the rest: the multiples over the positions with a value, payments and distributions, and the IRR over those with a value and dated payments; it is null when nothing is open. Accounts (rule 13.2) of a commitment of 40,000,000.00: 31,500,000.00 called, 9,250,000.00 distributed of which 1,200,000.00 may be called again, 9,700,000.00 unfunded and 36,800,000.00 held: 46.05 / 31.5. Since then 2,000,000.00 called and 600,000.00 back, 500,000.00 of it to be called again: unfunded 9.7 - 2 + 0.5 = 8.2 million. Unfunded not stated: 40 - 31.5 + 1.2. Recallable not stated: open, and unfunded counts what is on record since (40 - 31.5 + 0.5). Unfunded alone stated: it holds (9.7 - 1) and the rest is open. Payments on record that hold the stated totals: ours count, unfunded among them (40 - 10 + 0.4), whatever the statement says; the IRR is solved by bisection over -10,000,000.00, 400,000.00 at 715 days and 14,000,000.00 at 730. The last account but one: a call of 2,000,000.00 on 2023-10-05 is in the 31,500,000.00 stated, of which 29,500,000.00 was on record by then, and so in the 9,700,000.00 unfunded; 600,000.00 came back since to be called again: 9.7 + 0.6. 5,000,000.00 of the 9,000,000.00 received is not on record, so none of that total is split. Nothing called, as stated: 0 and the whole commitment. The day before the statement: payments are missing, and nothing is known. The last account, of a commitment of 20,000,000.00: the schedule of 2023-09-30 counts the call of 2023-10-10 in what was paid in and in the 13,000,000.00 unfunded, and is silent on what was received, of which an earlier statement knows 2,000,000.00 more than is on record: received, recallable and the split are open, and what may still be called is as stated.",
+  "note": "What a position has paid in and received when a source states totals and not the dates of the payments, by hand (docs/08 section 18). Most positions are read on 2023-12-22 against a statement and a mark of 2023-09-30. stated: 10,000,000.00 paid in, 2,000,000.00 received and a value of 12,000,000.00 give 1.4x with no payment on record; the IRR needs dates (undated_flows). The day before the statement nothing is known. cash_since: a call of 1,000,000.00, 750,000.00 received and a fee after the statement are added to its totals, never put in their place: 11,000,000.00 in, 2,750,000.00 back, 12,250,000.00 held, 15 / 11. on_record: one payment on record holds the stated total, so the record counts and the IRR is 20% (1.44 over 730 days). on_the_edge, over_the_edge: the record may fall short of what is stated by 2%: 0.98 x 10,204,081.63 = 9,999,999.9974 is held by 10,000,000.00, 0.98 x 10,204,081.64 = 10,000,000.0072 is not. fees_counted: a statement that counts fees as paid in is held by the contributions and the fees together; invested stays the contributions. call_due, distribution_due: a statement that counts a payment made within 30 days after it. Before that day its totals hold; from that day the record does, and a mark of the statement's own date is counted from the day of the payment, so neither the multiple nor the gain moves (1.4 and 1.44). The IRRs are (13 / 9)^(365 / 740) - 1 and 1.44^(365 / 735) - 1. two_calls_after: a later call that the statement does not count is added to the mark. call_due_receipts_unseen, received_before_the_call_due: the statement counted a call of five days later and the record holds it, but not all of the rest: 3,000,000.00 received is not on record, or 1,500,000.00 came back in between that the statement does not count. The stated totals count, and the call is in what was paid in (10,000,000.00) and in the mark: it is added to neither, never 11,000,000.00 and 13 over 11. What came back in between comes off the value: 14 - 1.5 = 12.5, and 1.5 + 12.5 over 10. receipts_not_on_record: one total the record does not hold is enough for the stated ones to count. distributions_not_stated: unknown, never 0: no multiple of what came back, and RVPI alone. at_cost: what is still invested at cost is what was paid in while nothing came back; after a return it is not (at_cost_after_a_return), and then nothing states what was paid in. value_alone, part_way, receipt_alone: a value, or money received, with no payment before it: the payments are missing, so neither invested nor any multiple is worked out (payments_missing), where counting the later 2,000,000.00 alone would read 6x. part_way_stated: the same with a statement: 8,000,000.00 + 2,000,000.00. part_way_marked_since, received_before_paid, part_way_sold: a later mark, a later payment or an exit does not bring back what was paid before the first mark above zero or the first receipt, so 12,500,000.00 on a recorded 2,000,000.00 never reads 6.25x; stated totals do (part_way_stated_since, 12.5 / 10). zero_then_paid: a mark of zero before the first payment says that nothing was held yet. stated_next: the first statement is dated after 2023-07-31 and says 10,000,000.00 went in, of which 2,000,000.00 are on record; how much of the rest came before that day nobody can say, so there is no multiple on it, never 12 / 2. It stands where the record holds that statement (stated_next_held, next_counted_ahead: a payment ten days after the statement counts for it; next_counted_ahead_after_a_receipt: each total by itself, 12 / 9 and (12 / 9)^(365 / 638) - 1) and where an earlier one the record holds vouches for it (stated_before_and_next). realized, sold_since: nothing is held; what the statement says was received, and what is dated after it. nothing_called: nothing paid in, as stated, is 0 and not unknown; the first call follows. two_sources: on one date a capital account statement counts before a schedule; an earlier statement, one that states no total and one dated later do not count. value_behind: the last mark is of 2023-06-30 and the totals moved by 5,000,000.00 in and 1,000,000.00 back up to 2023-09-30 with no date on record: the difference between the two statements of one source moves the value (16,000,000.00) and the gain of 3,000,000.00 stays what it was on the day of the mark. With an earlier statement of another source only the dated payment since the mark does (17,000,000.00). value_behind_fees_counted, value_behind_returned_by_then: the later total is set against what the same source said itself by the day of the mark. 15,500,000.00 less the 10,500,000.00 it stated with a fee in it is 5,000,000.00 paid in since, never 5,500,000.00 off the 10,000,000.00 on record: 17 / 15.5. And of 3,000,000.00 received 2,000,000.00 had come back by then, as its schedule of that day says beside what is left at cost: 12 - 1 = 11 and (3 + 11) / 10, not 9 and 1.2x. silent_on_what_was_paid_in, follow_on_alone: a schedule that leaves out what was paid in still shows that the record is short: 2,000,000.00 came back that is not on record, or 8,000,000.00 is left at cost where 2,000,000.00 is known paid in. Payments are missing then, never 1.2x and 6x. said_before_and_silent_now: the statement that counts is silent on what was received and the one before it says 2,000,000.00, which is not on record: what was received is open, never 0, and the rest stands (14.4 / 10). more_back_since: a later schedule says so, the day before the 2,000,000.00 is paid. more_back_fees_counted: what was paid in stays that of the record, without the fee the statement counts: 12 / 10. first_call_too_small and the four after it: a mark was given for a first payment that follows within 30 days only when it lies between half and twice that payment; otherwise it rests on payments that are not on record. valued_at_closing: nothing paid in by the statement's date, and a mark given for the payment five days later. used_up: more came back than the mark could hold. not_marked: a Draft is no value. Pools: totals add, and one that is open leaves the pool's open, the missing value named first, then missing payments, then missing dates. coverage counts what is open and pools the rest: the multiples over the positions with a value, payments and distributions, and the IRR over those with a value and dated payments; it is null when nothing is open. Accounts (rule 13.2) of a commitment of 40,000,000.00: 31,500,000.00 called, 9,250,000.00 distributed of which 1,200,000.00 may be called again, 9,700,000.00 unfunded and 36,800,000.00 held: 46.05 / 31.5. Since then 2,000,000.00 called and 600,000.00 back, 500,000.00 of it to be called again: unfunded 9.7 - 2 + 0.5 = 8.2 million. Unfunded not stated: 40 - 31.5 + 1.2. Recallable not stated: open, and unfunded counts what is on record since (40 - 31.5 + 0.5). Unfunded alone stated: it holds (9.7 - 1) and the rest is open. Payments on record that hold the stated totals: ours count, unfunded among them (40 - 10 + 0.4), whatever the statement says; the IRR is solved by bisection over -10,000,000.00, 400,000.00 at 715 days and 14,000,000.00 at 730. The last account but one: a call of 2,000,000.00 on 2023-10-05 is in the 31,500,000.00 stated, of which 29,500,000.00 was on record by then, and so in the 9,700,000.00 unfunded; 600,000.00 came back since to be called again: 9.7 + 0.6. 5,000,000.00 of the 9,000,000.00 received is not on record, so none of that total is split. Nothing called, as stated: 0 and the whole commitment. The day before the statement: payments are missing, and nothing is known. The last account, of a commitment of 20,000,000.00: the schedule of 2023-09-30 counts the call of 2023-10-10 in what was paid in and in the 13,000,000.00 unfunded, and is silent on what was received, of which an earlier statement knows 2,000,000.00 more than is on record: received, recallable and the split are open, and what may still be called is as stated.",
   "tolerance": "0",
   "input": {
     "positions": {
@@ -1459,6 +1459,44 @@
             "unfunded": null
           }
         ]
+      },
+      "next_counted_ahead_after_a_receipt": {
+        "isActive": true,
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-9000000.00"
+          },
+          {
+            "date": "2023-10-03",
+            "kind": "distribution",
+            "amount": "1500000.00"
+          },
+          {
+            "date": "2023-10-05",
+            "kind": "contribution",
+            "amount": "-1000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
       }
     },
     "cases": [
@@ -1584,6 +1622,10 @@
       },
       {
         "position": "next_counted_ahead",
+        "asOf": "2023-07-31"
+      },
+      {
+        "position": "next_counted_ahead_after_a_receipt",
         "asOf": "2023-07-31"
       },
       {
@@ -2923,6 +2965,30 @@
         "tvpi": "1.2",
         "grossMoic": "1.2",
         "grossIrr": "0.1099402886",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "firstContributionDate": "2021-09-30",
+        "stated": null,
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "9000000",
+        "distributions": "0",
+        "nav": "12000000",
+        "dpi": "0",
+        "rvpi": "1.3333333333",
+        "tvpi": "1.3333333333",
+        "grossMoic": "1.3333333333",
+        "grossIrr": "0.1789014188",
         "irrFlag": null,
         "payments": "dated",
         "missing": null,
