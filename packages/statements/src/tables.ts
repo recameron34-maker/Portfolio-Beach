@@ -19,6 +19,9 @@ import type { Name } from './vocabulary.js';
 export interface Figure {
   amount: Amount;
   text: string;
+  /** Where it starts and ends in its line's own text. */
+  from: number;
+  end: number;
   /** The column it stands in, counted from 0 in its table. */
   column: number;
   heading: Heading;
@@ -29,6 +32,8 @@ export interface LabelPart {
   /** The line's place among the paper's lines. */
   at: number;
   text: string;
+  /** Where the words start in the line's own text. */
+  from: number;
 }
 
 /** The words over a group of rows, taken together. */
@@ -317,6 +322,7 @@ const looseOf = (line: ReadLine, index: number, pieces: readonly Piece[]): Loose
   index,
   at: line.at,
   text: textOf(pieces),
+  from: pieces[0]?.from ?? 0,
   left: pieces[0]?.left ?? 0,
 });
 
@@ -416,7 +422,8 @@ function figureOf(piece: Piece, columns: readonly Place[], headings: readonly He
   const heading = headings[column];
   if (piece.amount === null || heading === undefined)
     throw new Error('A figure stands outside the columns of its own table.');
-  return { amount: piece.amount, text: piece.text, column, heading };
+  const { amount, text, from, end } = piece;
+  return { amount, text, from, end, column, heading };
 }
 
 /** The labels of a line, each with the figures after it. Words behind the last figure are a remark. */
@@ -462,14 +469,15 @@ function nameRow(
   label: LabelReader,
 ): Named {
   const own = ownLabel(line.words, label);
-  const here: LabelPart[] = own.text === '' ? [] : [{ at: line.at, text: own.text }];
+  const from = line.words[0]?.from ?? 0;
+  const here: LabelPart[] = own.text === '' ? [] : [{ at: line.at, text: own.text, from }];
   const alone: Named = { label: own, parts: here, above: 0, below: false };
   const withLines = (above: number, below: boolean): Named => {
     const parts = [
       ...around.above.slice(around.above.length - above),
       ...here,
       ...(below && around.below !== null ? [around.below] : []),
-    ].map(({ at: place, text }) => ({ at: place, text }));
+    ].map(({ at: place, text, from: start }) => ({ at: place, text, from: start }));
     return { label: label(textOf(parts)), parts, above, below };
   };
   const on = around.below;

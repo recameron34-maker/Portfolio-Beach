@@ -48,7 +48,11 @@ export interface Piece {
   right: number;
   /** Set when the piece is a figure. */
   amount: Amount | null;
+  /** Where it starts and ends in the line's own text, for a quote. */
+  from: number;
+  end: number;
 }
+type Bare = Omit<Piece, 'from' | 'end'>;
 
 export interface ReadLine {
   /** Where the line stands among the paper's lines. */
@@ -67,7 +71,7 @@ const PROSE_WORDS = 12;
 
 export function readLines(paper: Paper, manner: Manner, label: LabelReader): ReadLine[] {
   return paper.lines.map((line, at) => {
-    const pieces = piecesOf(line.cells, manner, label);
+    const pieces = placed(line.text, piecesOf(line.cells, manner, label));
     const prose = pieces.some((piece) => piece.amount === null && isProse(piece.text, label));
     return { at, line, pieces, prose, figures: !prose && carriesFigures(pieces, label) };
   });
@@ -81,6 +85,21 @@ export function carriesFigures(pieces: readonly Piece[], label: LabelReader): bo
   return pieces.some((piece) => piece.amount === null && label(piece.text).name !== null);
 }
 
+/** The pieces with their places in the line's text, found word by word from left to right. */
+function placed(text: string, pieces: readonly Bare[]): Piece[] {
+  let cursor = 0;
+  return pieces.map((piece) => {
+    let from = -1;
+    for (const word of piece.text.split(' ')) {
+      const found = text.indexOf(word, cursor);
+      if (found === -1) continue;
+      if (from === -1) from = found;
+      cursor = found + word.length;
+    }
+    return { ...piece, from: from === -1 ? cursor : from, end: cursor };
+  });
+}
+
 function isProse(text: string, label: LabelReader): boolean {
   if (text.length < 40) return false;
   if (label(text).name !== null) return false;
@@ -90,8 +109,8 @@ function isProse(text: string, label: LabelReader): boolean {
 const isYear = (text: string): boolean => /^(?:19|20)\d{2}$/.test(text.trim());
 
 /** The words and the figures of a line, left to right. */
-function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReader): Piece[] {
-  const pieces: Piece[] = [];
+function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReader): Bare[] {
+  const pieces: Bare[] = [];
   let lead: ReturnType<typeof loneLead> = null;
   for (const cell of cells) {
     const own = amountOf(cell.text, manner.mark);
@@ -154,8 +173,8 @@ function closedBy(amount: Amount, closer: string): Amount {
  * A cell of words, with the figures that end it taken off: "Net asset value: $1,234". A plain whole
  * number is taken off only behind a label that is known, or behind a colon: "Fund 3" is a name.
  */
-function partsOf(cell: PaperCell, manner: Manner, label: LabelReader): Piece[] {
-  const figures: Piece[] = [];
+function partsOf(cell: PaperCell, manner: Manner, label: LabelReader): Bare[] {
+  const figures: Bare[] = [];
   const share = (cell.right - cell.left) / Math.max(cell.text.length, 1);
   let text = cell.text;
   for (;;) {

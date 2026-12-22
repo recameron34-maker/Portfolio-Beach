@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { datedLabels } from './dated.js';
+import { labelReader, mannerOf, readLines } from './lines.js';
+import { paperOfPdf } from './paper.js';
+import { quoteOf } from './quotes.js';
+import { left, page, pdfOf } from './test/papers.js';
+import type { Page } from './test/papers.js';
+import { CALL_WORDS } from './vocabulary.js';
+
+async function dates(draw: (page: Page) => void): Promise<string[]> {
+  const paper = paperOfPdf(await pdfOf(page(draw, { stops: [left(72), left(260), left(400)] })));
+  const manner = mannerOf(paper);
+  const lines = readLines(paper, manner, labelReader(CALL_WORDS, manner.order));
+  return datedLabels(lines, manner).map(({ name, date, period, words, at, from, end }) => {
+    const quote = quoteOf(paper.lines, words, at, { from, end });
+    return `${name} ${period === null ? '' : `${period.start ?? ''} to `}${date.iso}: ${quote}`;
+  });
+}
+
+describe('datedLabels', () => {
+  it('knows a date by its label, in one text, in two cells, or under it', async () => {
+    const read = await dates((p) => {
+      p.text('Date of notice: June 30, 2026');
+      p.row('Due Date', 'July 15, 2026');
+      p.row('Settlement date', 'Inception date');
+      p.row('07/16/2026', '03/01/2021');
+      p.text('Period: April 1, 2026 to June 30, 2026');
+      p.text('Dated July 1, 2026');
+    });
+    expect(read).toEqual([
+      'notice 2026-06-30: Date of notice: June 30, 2026',
+      'due 2026-07-15: Due Date July 15, 2026',
+      'due 2026-07-16: 07/16/2026',
+      'other 2021-03-01: 03/01/2021',
+      'period_end 2026-04-01 to 2026-06-30: Period: April 1, 2026 to June 30, 2026',
+      'notice 2026-07-01: Dated July 1, 2026',
+    ]);
+  });
+
+  it('leaves a date alone when its label is not known, or is of something else', async () => {
+    const read = await dates((p) => {
+      p.text('Investment Period End Date: June 30, 2029');
+      p.text('Agreement of limited partnership dated March 1, 2021');
+      p.row('Board meeting', 'July 20, 2026');
+      p.text('June 30, 2026');
+    });
+    expect(read).toEqual(['other 2029-06-30: Investment Period End Date: June 30, 2029']);
+  });
+});
