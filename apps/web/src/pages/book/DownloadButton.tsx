@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button } from '@fluentui/react-components';
 import { ArrowDownload16Regular } from '@fluentui/react-icons';
-import { useDownload } from '../../components/DownloadTable.js';
+import { useDownload } from '../../components/use-download.js';
 
 /** A workbook made in the page when somebody asks for it. What came of it is said by the page. */
 export function DownloadButton<Rows>({

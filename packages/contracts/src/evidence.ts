@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { checkFilters, exportRecord, filtersTaken, reasonGiven } from './exports.js';
 import type { ListAddress } from './lists.js';
-import { auditEventRow, uuid } from './schemas.js';
+import { actorId, auditEventRow } from './schemas.js';
 import type { AuditEventRow, AuditFilters } from './schemas.js';
 
 /*
@@ -33,7 +33,7 @@ export const auditAskedFor = ({
 
 /** Who is on the trail and what was done, for the choices over it. */
 export const auditChoices = z.object({
-  people: z.array(z.object({ id: uuid, name: z.string() })),
+  people: z.array(z.object({ id: actorId, name: z.string() })),
   actions: z.array(z.string()),
 });
 export type AuditChoices = z.infer<typeof auditChoices>;

@@ -1,12 +1,12 @@
-import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import type { Locator, Page, Response } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { LISTS, auditPage, mayCall, principal } from '@pb/contracts';
 import type { ListDefinition, Principal } from '@pb/contracts';
 import { generateDataset } from '@pb/synthetic';
 import { ANALYTICS_TABS, DEAL_TABS } from '../src/app/nav.js';
-import { differences, readTableFile, shownIn } from '../src/test/same-table.js';
-import type { ShownTable, TableFileRead } from '../src/test/same-table.js';
+import type { TableFileRead } from '../src/test/same-table.js';
+import { takeTables } from './downloads.js';
+import type { Taken } from './downloads.js';
 import {
   apiCall,
   ensureExtractionOn,
@@ -24,7 +24,9 @@ import {
  * Every table of the portal, taken away by three people who may see different parts of one book
  * (decision 0041, D31). Each file is the table on the page row by row; each figure in it is one the
  * API gave this person, to the cent; nothing in it comes from past a wall; and the audit trail has
- * one event for each, no more.
+ * one event for each, no more. What only stands there once a file was read or a package was made is
+ * held to its table where that is done (takeTables in the specs of the intakes, the packages, the
+ * closing and the suggestions).
  */
 const d = loadDataset();
 const full = generateDataset({ profile: 'small', seed: 42 });
@@ -104,15 +106,30 @@ const PAGES = (run: string): string[] => [
   '/data/records/cash_flow',
 ];
 
-/** Every figure the API gave this page, to look one up in. */
-class Given {
-  private readonly answers: Promise<unknown>[] = [];
+/** What the pages asked the API: what is still under way, and every figure it answered. */
+class Answers {
+  private readonly bodies: Promise<unknown>[] = [];
   private figures: number[] = [];
+  underWay = 0;
 
   constructor(page: Page) {
-    page.on('response', (response: Response) => {
-      if (new URL(response.url()).pathname.startsWith('/api/v1/'))
-        this.answers.push(response.json().catch(() => null));
+    const isApi = (request: Request): boolean =>
+      new URL(request.url()).pathname.startsWith('/api/v1/');
+    page.on('request', (request) => {
+      if (isApi(request)) this.underWay += 1;
+    });
+    page.on('requestfailed', (request) => {
+      if (isApi(request)) this.underWay -= 1;
+    });
+    page.on('requestfinished', (request) => {
+      if (!isApi(request)) return;
+      this.underWay -= 1;
+      this.bodies.push(
+        request
+          .response()
+          .then((response): Promise<unknown> | null => response?.json() ?? null)
+          .catch(() => null),
+      );
     });
   }
 
@@ -124,7 +141,7 @@ class Given {
         if (/^-?\d+(?:\.\d+)?$/.test(value)) found.add(Number(value));
       } else if (typeof value === 'object' && value !== null) Object.values(value).forEach(walk);
     };
-    for (const answer of await Promise.all(this.answers.splice(0))) walk(answer);
+    for (const body of await Promise.all(this.bodies.splice(0))) walk(body);
     this.figures = [...found].sort((a, b) => a - b);
   }
 
@@ -141,68 +158,34 @@ class Given {
 
 const NUMBER = /^-?\d+(?:\.\d+)?(?:E[-+]?\d+)?$/i;
 /** The figures of a file the API did not give, an amount held to the cent. */
-function worked(given: Given, { headings, rows }: TableFileRead): string[] {
+function workedOut(answers: Answers, { headings, rows }: TableFileRead): string[] {
   return rows.flatMap((row, r) =>
     row.flatMap(({ text, format }, c) => {
       if (format === 'text' || format === 'none' || format.startsWith('mmm')) return [];
       const figure = Number(text);
       const within = format === '#,##0.00' ? 0.005 : Math.abs(figure) * 1e-9 + 1e-12;
-      return NUMBER.test(text) && given.has(figure, within)
+      return NUMBER.test(text) && answers.has(figure, within)
         ? []
         : [`row ${r + 1}, ${headings[c]}: ${text} is no figure of the API's`];
     }),
   );
 }
 
-/** The table a button takes away: the one it stands under, or the first one after it. */
-async function tableOf(button: Locator): Promise<ShownTable | null> {
-  const table = await button.evaluateHandle((node) => {
-    const foot = node.closest('.pb-table-foot');
-    if (foot !== null) return foot.previousElementSibling?.querySelector('table') ?? null;
-    const after = [...document.querySelectorAll('.pb-table-wrap table')].filter(
-      (other) => (node.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-    );
-    return after[0] ?? null;
-  });
-  const element = table.asElement();
-  return element === null ? null : element.evaluate(shownIn);
-}
-
-/** Waits until the page has everything it asked for. */
-async function arrived(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle');
-  await expect(page.locator('[aria-busy="true"], .fui-Spinner')).toHaveCount(0, {
-    timeout: 20_000,
-  });
-}
-
-interface Taken {
-  path: string;
-  title: string;
-  file: TableFileRead;
-  shown: ShownTable | null;
-}
-
-/** Presses every Download of a page and reads what came of it. */
-async function takeAll(page: Page, path: string): Promise<Taken[]> {
-  await page.goto(path);
-  await arrived(page);
-  // What is folded away is in the file too, so it is opened to be held against it.
-  const more = page.getByRole('main').getByRole('button', { name: /^Show \d+ more$/ });
-  while ((await more.count()) > 0) await more.first().click();
-  const buttons = page.getByRole('main').getByRole('button', { name: /^Download: / });
-  const taken: Taken[] = [];
-  for (let at = 0; at < (await buttons.count()); at += 1) {
-    const button = buttons.nth(at);
-    const title = ((await button.getAttribute('aria-label')) ?? '').slice('Download: '.length);
-    // The file of everything has a test of its own (lists.spec.ts).
-    if (title.startsWith('Everything, for your own models')) continue;
-    const shown = await tableOf(button);
-    const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
-    const bytes = readFileSync(await download.path());
-    taken.push({ path, title, shown, file: await readTableFile(new Uint8Array(bytes)) });
-  }
-  return taken;
+const QUIET_CHECKS = 3;
+/** Goes to a page as a link would, and waits until it has everything it asks for. */
+async function open(page: Page, answers: Answers, path: string): Promise<void> {
+  await page.evaluate((to) => window.history.pushState(null, '', to), path);
+  const waiting = page.locator('[aria-busy="true"], .fui-Spinner');
+  let quiet = 0;
+  await expect
+    .poll(
+      async () => {
+        quiet = answers.underWay === 0 && (await waiting.count()) === 0 ? quiet + 1 : 0;
+        return quiet;
+      },
+      { message: `${path} has all it asks for`, intervals: [100], timeout: 20_000 },
+    )
+    .toBeGreaterThanOrEqual(QUIET_CHECKS);
 }
 
 /** How many files the trail says a person took. */
@@ -244,21 +227,24 @@ for (const { who, is, isInside } of PEOPLE)
     await signInAs(page, who, d);
     const me = await apiCall(page, 'GET', '/api/v1/auth/me', who, principal);
     const before = await eventsOf(page, me);
-    const given = new Given(page);
-    const files: Taken[] = [];
+    const answers = new Answers(page);
+    const files: (Taken & { path: string })[] = [];
     const wrong: string[] = [];
     for (const path of PAGES(run)) {
-      const taken = await takeAll(page, path);
-      await given.read();
-      for (const { title, file, shown } of taken) {
-        const say = (what: string): string => `${path}, ${title}: ${what}`;
-        if (shown !== null) wrong.push(...differences(shown, file).map(say));
-        wrong.push(...worked(given, file).map(say));
-        if (file.about.get('Made by') !== me.displayName) wrong.push(say('says another maker'));
-        if (file.about.get('Rows') !== String(file.rows.length))
-          wrong.push(say(`says ${file.about.get('Rows')} rows and has ${file.rows.length}`));
+      await open(page, answers, path);
+      const taken = await takeTables(page);
+      await answers.read();
+      for (const { title, file, wrong: unlike } of taken) {
+        const says = file.about.get('Made by');
+        wrong.push(
+          ...[
+            ...unlike,
+            ...workedOut(answers, file).map((what) => `${title}: ${what}`),
+            ...(says === me.displayName ? [] : [`${title}: made by ${says}`]),
+          ].map((what) => `${path}, ${what}`),
+        );
       }
-      files.push(...taken);
+      files.push(...taken.map((one) => ({ path, ...one })));
     }
     expect(wrong).toEqual([]);
 

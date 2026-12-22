@@ -31,7 +31,7 @@ import { tableFile } from '../../lib/table-file.js';
 import { MIN_REASON_LENGTH, resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { useWireInstructionCommand, wireInstructionQuery, wireInstructionsQuery } from './api.js';
-import { WireStateBadge, WireTable, WIRES } from './WireTable.js';
+import { WireStateBadge, WireTable } from './WireTable.js';
 import {
   CALLBACK_RESULTS,
   CALLBACK_ROLES,
@@ -49,6 +49,7 @@ import {
   OLDER_VERSION_RULE,
   RESULT_WORDS,
   SECOND_PERSON_RULE,
+  WIRES,
   withdrawBody,
 } from './wires.js';
 import type { CallbackForm } from './wires.js';

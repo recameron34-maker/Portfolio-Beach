@@ -8,7 +8,7 @@ import {
   problemDetails,
 } from '@pb/contracts';
 import type { AuditPage } from '@pb/contracts';
-import { schema, withUserContext } from '@pb/db';
+import { SYSTEM_USER_ID, schema, withUserContext } from '@pb/db';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -288,7 +288,9 @@ describe('audit trail (SEC-11)', () => {
     );
   const ids = ({ items }: AuditPage): string[] => items.map((e) => e.id);
   const userId = (externalId: string): string =>
-    h.dataset.users.find((u) => u.externalId === externalId)!.id;
+    externalId === 'system'
+      ? SYSTEM_USER_ID
+      : h.dataset.users.find((u) => u.externalId === externalId)!.id;
   /** Events of one action at one time each, by the person and on the record given. */
   const written = async (
     action: string,
@@ -389,7 +391,10 @@ describe('audit trail (SEC-11)', () => {
   });
 
   it('offers the people and the actions that are on it', async () => {
-    await written('test.choices', [{ at: '2001-05-01T00:00:00Z', who: 'deal.three' }]);
+    await written('test.choices', [
+      { at: '2001-05-01T00:00:00Z', who: 'deal.three' },
+      { at: '2001-05-02T00:00:00Z', who: 'system' },
+    ]);
     const res = await h
       .http()
       .get('/api/v1/audit/choices')
@@ -399,6 +404,10 @@ describe('audit trail (SEC-11)', () => {
     const names = people.map(({ name }) => name);
     expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
     expect(people.map(({ id }) => id)).toContain(userId('deal.three'));
+    // What the portal did by itself is somebody's too.
+    expect(people).toContainEqual({ id: SYSTEM_USER_ID, name: 'Portfolio Beach system' });
+    const byItself = await page('auditor', `action=test.choices&actorId=${SYSTEM_USER_ID}`);
+    expect(byItself.items.map(({ actorName }) => actorName)).toEqual(['Portfolio Beach system']);
     // Someone who has done nothing yet is no choice.
     const rows = await h.runtime.db.query<{ id: string }>(
       'select distinct actor_id::text as id from audit.event where actor_id is not null',

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Dropdown, Label, Option, Switch } from '@fluentui/react-components';
-import type { ValueCreation, ValueCreationFilters, ValueCreationPosition } from '@pb/contracts';
+import type { ValueCreation, ValueCreationPosition } from '@pb/contracts';
 import { BridgeChart, ScatterChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {

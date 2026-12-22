@@ -8,7 +8,7 @@ export interface ListPage<T> {
  * The most pages a list is followed for: with the contract's largest page (200) this is a hundred
  * thousand rows, so reaching it means the cursor is broken, not the book.
  */
-export const MAX_LIST_PAGES = 500;
+const MAX_LIST_PAGES = 500;
 
 /**
  * Every item of a list that answers a page at a time, from the first page to the last (docs/17

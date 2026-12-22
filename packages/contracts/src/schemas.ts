@@ -37,6 +37,11 @@ export const isoDate = z
   .refine((value) => !ISO_DATE.test(value) || isCalendarDate(value), 'Not a real calendar date')
   .meta({ format: 'date' });
 export const uuid = z.string().uuid();
+/**
+ * Whoever did something. The portal itself is among them, under an id that no generator gave it, so
+ * this is held to the form of a UUID and not to its version.
+ */
+export const actorId = z.guid();
 
 /**
  * A control character other than tab, line feed and carriage return. The database refuses a NUL
@@ -1478,7 +1483,7 @@ export const auditFilters = z.object({
   entityId: uuid.optional(),
   action: filterText.optional(),
   /** Who did it. */
-  actorId: uuid.optional(),
+  actorId: actorId.optional(),
   /** Words of what the record is called, as the person who asks may read it. */
   q: filterText.optional(),
   /** The first and the last day, in UTC, both among them. */

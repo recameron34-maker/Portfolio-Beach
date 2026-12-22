@@ -8,6 +8,7 @@ import { filterWords, tableFile } from '../lib/table-file.js';
 import type { FileColumn, TableFile } from '../lib/table-file.js';
 import { mockApi } from '../test/api-mock.js';
 import { EXPORT_MADE, downloadOf, exportRoute, shownTable } from '../test/downloads.js';
+import { sentPosts } from '../test/fixtures-valuations.js';
 import { renderWithQuery } from '../test/render.js';
 import { differences } from '../test/same-table.js';
 import { TablesOf } from './DownloadTable.js';
@@ -90,11 +91,7 @@ const show = (file: TableFile): void => {
 };
 
 const sent = (): ExportCommand[] =>
-  vi
-    .mocked(fetch)
-    .mock.calls.flatMap(([url, init]) =>
-      url === EXPORTS ? [JSON.parse(String(init?.body)) as ExportCommand] : [],
-    );
+  sentPosts().flatMap(([url, body]) => (url === EXPORTS ? [body as ExportCommand] : []));
 
 afterEach(() => {
   cleanup();

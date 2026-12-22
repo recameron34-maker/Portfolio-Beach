@@ -19,10 +19,6 @@ import { noticeSubject } from './notices.js';
 /** The four states in the order of docs/18 section 3. */
 export const TICKET_STATES: readonly TradeTicketState[] = tradeTicketState.options;
 
-export function isTicketState(value: string): value is TradeTicketState {
-  return (TICKET_STATES as readonly string[]).includes(value);
-}
-
 /** Why a ticket cannot be released, one sentence each (SEC-12.2, SEC-12.3). */
 export const BLOCKER_WORDS: Readonly<Record<ReleaseBlocker, string>> = {
   no_instruction: 'No wire instruction is on file for the counterparty.',

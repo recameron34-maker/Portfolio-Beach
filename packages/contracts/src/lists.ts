@@ -4,6 +4,7 @@ import { changeRequestState } from './controls.js';
 import { EXPOSURE_DIMENSIONS } from './pacing.js';
 import { reportPackageState } from './reporting.js';
 import {
+  actorId,
   capitalNoticeState,
   dataExceptionState,
   documentReviewStatus,
@@ -543,7 +544,7 @@ const SHAPES: Readonly<Record<ListFilterKind, z.ZodType<string>>> = {
   choice: filterText,
   code: filterText.regex(/^[a-z][a-z0-9_]*\.[a-z0-9_]+$/),
   record: uuid,
-  person: uuid,
+  person: actorId,
   date: isoDate,
   year: filterText.regex(/^(?:19|20)\d{2}$/),
   name: filterText.max(LONGEST_NAME),

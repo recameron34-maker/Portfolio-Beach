@@ -16,7 +16,6 @@ import {
   blockerLabel,
   filterTickets,
   instructionWithheld,
-  isTicketState,
   nothingToRelease,
   REGISTER_RESTRICTED,
   RELEASE_ALLOWED,
@@ -33,7 +32,6 @@ import {
   EMPTY_CALLBACK_FORM,
   EMPTY_PROPOSE_FORM,
   filterWires,
-  isWireState,
   kindLabel,
   maskedParts,
   NUMBER_SOURCES,
@@ -72,8 +70,6 @@ describe('wire register helpers', () => {
       filterWires(rows, { state: 'Verified', counterparty: 'Summit Services Co' }),
     ).toHaveLength(1);
     expect(counterpartyNames(rows)).toEqual(['Silverline Partners Fund II', 'Summit Services Co']);
-    for (const s of wireInstructionState.options) expect(isWireState(s)).toBe(true);
-    expect(isWireState('Pending')).toBe(false);
   });
 
   it('names the kind, the day, the callback and the query of a counterparty', () => {
@@ -265,8 +261,6 @@ describe('trade ticket helpers', () => {
     expect(nothingToRelease('Withdrawn')).toBe(true);
     expect(nothingToRelease('Drafted')).toBe(false);
     expect(nothingToRelease('Approved')).toBe(false);
-    for (const s of tradeTicketState.options) expect(isTicketState(s)).toBe(true);
-    expect(isTicketState('Released')).toBe(false);
   });
 
   it('does not call a due date near once it has passed', () => {

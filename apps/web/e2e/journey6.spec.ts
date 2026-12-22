@@ -3,6 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { closingDetail, documentPage, opportunityDetail, problemDetails } from '@pb/contracts';
 import type { ClosingDetail, OpportunityDetail } from '@pb/contracts';
 import { generateDataset } from '@pb/synthetic';
+import { expectFilesOf } from './downloads.js';
 import { apiCall, indexDocuments, loadDataset, signInAs, switchTo } from './fixtures.js';
 
 /**
@@ -485,6 +486,7 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   await expect(inVehicle(vehicleA.name).locator(`a[href="/portfolio/${investmentId}"]`)).toHaveText(
     /^INV-\d+$/,
   );
+  await expectFilesOf(page, ['TO BE READ']);
 
   // The new positions: in the grid by their company name, and the workspace of one carries the
   // close date on the Closing tab and the tasks and decision on the Diligence tab, read only.

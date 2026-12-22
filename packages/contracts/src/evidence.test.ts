@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   EVIDENCE_COLUMNS,
   auditAskedFor,
+  auditChoices,
   auditEvidenceCommand,
   evidenceLines,
   evidenceText,
 } from './evidence.js';
+import { listAddress } from './lists.js';
+import { auditQuery } from './schemas.js';
 import type { AuditEventRow } from './schemas.js';
 
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -42,6 +45,15 @@ describe('what the address of the trail asks for', () => {
       to: '2025-06-30',
       show: 'changes',
     });
+  });
+
+  it('may be what the portal did by itself, under an id that is no generated one', () => {
+    const portal = '00000000-0000-0000-0000-000000000001';
+    const asked = auditAskedFor(listAddress('audit', { person: portal }));
+    expect(auditQuery.parse(asked)).toMatchObject({ actorId: portal });
+    const people = [{ id: portal, name: 'Portfolio Beach system' }];
+    expect(auditChoices.parse({ people, actions: [] }).people).toEqual(people);
+    expect(listAddress('audit', { person: 'portal' })).toEqual({});
   });
 });
 

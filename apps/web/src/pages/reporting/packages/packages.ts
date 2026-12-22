@@ -78,10 +78,6 @@ import type { CommandOption } from '../../../lib/states.js';
 /** The seven states in the order of docs/18 section 5. */
 export const PACKAGE_STATES: readonly ReportPackageState[] = REPORT_PACKAGE_STATES;
 
-export function isPackageState(value: string): value is ReportPackageState {
-  return (PACKAGE_STATES as readonly string[]).includes(value);
-}
-
 /* ---- The quarters a package may be started for ---- */
 
 /** How many of the latest quarter ends the start form offers (config/definitions.json reporting). */

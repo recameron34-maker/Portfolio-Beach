@@ -35,7 +35,7 @@ import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { ACTIVE_POSITIONS } from '../valuations/board.js';
 import { useProposeWireInstruction, wireInstructionsPage, wireInstructionsQuery } from './api.js';
-import { WIRES, WireTable } from './WireTable.js';
+import { WireTable } from './WireTable.js';
 import {
   counterpartyNames,
   EMPTY_PROPOSE_FORM,
@@ -45,6 +45,7 @@ import {
   PROPOSE_ROLES,
   proposeProblems,
   WIRE_STATES,
+  WIRES,
 } from './wires.js';
 import type { ProposeField, ProposeForm } from './wires.js';
 import { useJustChanged } from '../../components/motion.js';

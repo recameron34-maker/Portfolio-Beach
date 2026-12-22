@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { EVERYTHING } from '@pb/contracts';
+import { previewMode } from '../app/env.js';
 import { takeEverything } from '../lib/everything.js';
 import { DayFilter } from './DayFilter.js';
 import { DownloadButton } from './DownloadTable.js';
@@ -19,6 +20,9 @@ export function EverythingCard(): ReactNode {
         vehicles, sponsors, clients and commitments on the day, NAV by quarter, and each payment
         with its running totals. Its sheets and columns keep their names, and so does the file: put
         the next one in the place of the last and a model linked to it keeps working.
+        {previewMode
+          ? ' In this demo it holds the book as the demo opens on it, without what you change here.'
+          : ''}
       </p>
       <Toolbar
         end={
@@ -38,7 +42,9 @@ export function EverythingCard(): ReactNode {
           </>
         }
       >
-        <DayFilter label="Figures as of (today when empty)" day={asOf} onDay={setAsOf} />
+        {previewMode ? null : (
+          <DayFilter label="Figures as of (today when empty)" day={asOf} onDay={setAsOf} />
+        )}
       </Toolbar>
     </Card>
   );

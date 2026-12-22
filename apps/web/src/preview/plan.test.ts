@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as untypedPlan from '../../scripts/preview-plan.mjs';
 import {
   analyticsQuery,
+  auditChoicesQuery,
   auditQuery,
   capitalNoticeQuery,
   capitalNoticesQuery,
@@ -32,6 +33,7 @@ import {
   pacingQuery,
   realizationOutlookQuery,
   reviewQueueQuery,
+  searchQuery,
   sponsorContactsQuery,
   sponsorInteractionsQuery,
   sponsorQuery,
@@ -40,6 +42,7 @@ import {
   valuationsQuery,
   vehicleQuery,
   vehiclesQuery,
+  viewsQuery,
   wallsQuery,
   watchlistQuery,
   weeklyReportQuery,
@@ -61,6 +64,7 @@ import { weeklyIssueQuery, weeklyIssuesQuery } from '../pages/reporting/weekly-i
 import { suggestionQuery, suggestionsQuery } from '../pages/valuations/suggestions-api.js';
 import { weeklyDropsQuery, weeklyFileQuery, weeklyFilesQuery } from '../pages/weekly/queries.js';
 import { getKey, isPublicPath, normalizeKey } from './keys.js';
+import { NARROWED_LISTS } from './narrow.js';
 import { SIM_ROUTES } from './routes/index.js';
 import {
   CHANGE_REQUESTS_PATH,
@@ -81,6 +85,7 @@ interface PlanModule {
   ACTIVE_FILTERS: readonly (string | undefined)[];
   INVESTMENT_LIMITS: readonly number[];
   VALUATION_DETAIL_INVESTMENTS: number;
+  WHOLE_LISTS: readonly string[];
   buildPlan: (
     dataset: Record<'vehicles' | 'sponsors' | 'capitalNotices', { id: string }[]> & {
       investments: { id: string; investmentNumber: string }[];
@@ -103,6 +108,7 @@ const {
   ACTIVE_FILTERS,
   INVESTMENT_LIMITS,
   VALUATION_DETAIL_INVESTMENTS,
+  WHOLE_LISTS,
   buildPlan,
   dealTypeCodes,
   keyFor: planKeyFor,
@@ -243,6 +249,10 @@ describe('the recording plan', () => {
       capitalNoticesQuery({ investmentId: INV }),
       auditQuery(),
       auditQuery({ entityId: INV }),
+      auditQuery({ show: 'changes' }),
+      auditChoicesQuery,
+      viewsQuery,
+      searchQuery('example'),
       investmentsQuery(CREDIT_POSITIONS),
       investmentsQuery(REALIZED_POSITIONS),
       documentsQuery(),
@@ -306,6 +316,9 @@ describe('the recording plan', () => {
       // The comparison with the base case is worked out in the shim on every read, from the
       // recorded read of the position and its other recordings.
       `/api/v1/investments/${INV}/underwriting`,
+      // The views somebody keeps are of the session, and the search asks what the session shows.
+      '/api/v1/views',
+      '/api/v1/search?q=example',
       '/api/v1/documents?limit=200',
       '/api/v1/documents?limit=200&q=report&reviewStatus=NeedsReview',
       `/api/v1/documents?limit=200&investmentId=${INV}`,
@@ -352,6 +365,13 @@ describe('the recording plan', () => {
       `/api/v1/monitoring/outlook/${INV}`,
     ])
       expect(planned.has(keyOf(path)), path).toBe(true);
+  });
+
+  it('records whole every list the shim takes a part out of, and the recorder watches each', () => {
+    const wholes = NARROWED_LISTS.map(({ whole }) => keyOf(whole));
+    expect(WHOLE_LISTS.map(keyOf)).toEqual(wholes);
+    for (const whole of wholes) expect(planned.has(whole), whole).toBe(true);
+    expect(NARROWED_LISTS.filter(({ whole }) => simulatedGet(whole))).toEqual([]);
   });
 
   it('records nothing for the reporting packages: the book seeds none, so the shim answers them', () => {

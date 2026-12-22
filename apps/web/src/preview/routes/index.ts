@@ -59,6 +59,7 @@ import {
   runRoute,
   runsRoute,
 } from './extraction.js';
+import { auditEvidenceRoute, everythingRoute, recordExportRoute } from './exports.js';
 import { flagRoute } from './flags.js';
 import {
   intakeCommandRoute,
@@ -93,6 +94,7 @@ import {
   withdrawOverrideRoute,
 } from './reportPackages.js';
 import { resetRoute } from './reset.js';
+import { searchRoute } from './search.js';
 import { tradeTicketRoute, tradeTicketsRoute } from './tickets.js';
 import {
   createUnderwritingCaseRoute,
@@ -112,6 +114,7 @@ import {
   valuationCommandRoute,
   valuationDetailRoute,
 } from './valuations.js';
+import { changeViewRoute, keepViewRoute, removeViewRoute, viewsRoute } from './views.js';
 import {
   issueWeeklyReportRoute,
   weeklyIssueFileRoute,
@@ -142,13 +145,22 @@ export type { SimContext, SimRoute } from './common.js';
  * the closings, the one-pager of a position a simulated close created, the base case of a
  * position, whose comparison is worked out here on every read, the valuation suggestions, the
  * reporting packages and the weekly issues, which are never recorded, and the disclosure library,
- * seeded from the recorded one). A literal path is listed
- * before the parameterized path it would also match (the review queue before the document, the
- * batch commands before a version's commands, the quarter-end check before a request's commands).
+ * seeded from the recorded one), the search over all of them and the views that are kept of a list.
+ * A literal path is listed before the parameterized path it would also match (the review queue
+ * before the document, the batch commands before a version's commands, the quarter-end check before
+ * a request's commands).
  * Anything else that is not a GET is a miss.
  */
 export const SIM_ROUTES: readonly SimRoute[] = [
   flagRoute,
+  searchRoute,
+  viewsRoute,
+  keepViewRoute,
+  changeViewRoute,
+  removeViewRoute,
+  recordExportRoute,
+  everythingRoute,
+  auditEvidenceRoute,
   createValuationRoute,
   valuationBatchCommandRoute,
   valuationCommandRoute,

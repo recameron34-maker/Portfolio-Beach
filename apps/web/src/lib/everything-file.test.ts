@@ -27,7 +27,7 @@ describe('as a workbook', () => {
     expect(contacts?.rows).toEqual([['Key', 'Email']]);
     const cells = new Map(layout.sheets[1]?.cells.map((cell) => [cell.reference, cell]));
     expect(cells.get('D2')).toMatchObject({ kind: 'number', numberFormat: '#,##0.00' });
-    expect(positions?.rows[1]?.[3]).toBe('12450950.1');
+    expect(positions?.rows[1]?.[3]).toBe('12450950.10');
     expect(cells.get('C2')).toMatchObject({ kind: 'number', numberFormat: 'mmm d, yyyy' });
     expect(cells.get('E2')).toMatchObject({ kind: 'number' });
     // A name is a name, whatever it begins with, and what is not known is an empty cell.

@@ -45,6 +45,11 @@ export interface SimContext {
    * from no package and no issue.
    */
   opensOnPackage: boolean;
+  /**
+   * What a page of this reader's gets for a GET, wherever it is answered from; undefined where the
+   * reader is refused or the record is not there for them.
+   */
+  ask: <T>(credential: string, path: string, schema: z.ZodType<T>) => Promise<T | undefined>;
 }
 
 /** The acting user as the API reports it: the credential's recorded GET /api/v1/auth/me. */

@@ -10,7 +10,7 @@ import { namesHold } from '@pb/workflows';
  */
 
 /** How long the words of a search stand still before the list is asked for them. */
-export const TYPING_MS = 250;
+const TYPING_MS = 250;
 
 /** Whether a row that is here in full is one of a search, by the rule of every search of the portal. */
 export const foundBy = (

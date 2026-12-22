@@ -108,7 +108,10 @@ function cellOf({ kind, value }: FileValue): TableCell {
       return figureCell(value, 'integer');
     case 'number':
       return figureCell(value, 'money');
-    default:
+    case 'money':
+    case 'percent':
+    case 'multiple':
+    case 'year':
       return figureCell(value, kind);
   }
 }

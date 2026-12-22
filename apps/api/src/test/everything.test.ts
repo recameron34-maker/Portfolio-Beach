@@ -371,28 +371,38 @@ describe('who takes it', () => {
     });
   });
 
+  it('refuses a day that is none and a format there is not', async () => {
+    for (const wrong of [{ asOf: '2025-02-30' }, { format: 'parquet' }, { sheets: ['Positions'] }])
+      expect((await ask('viewer.one', wrong)).status).toBe(400);
+  });
+
+  // The last of all: it puts more on record than the other tests look for.
   it('asks what a large file is for, and keeps nothing of a refusal', async () => {
-    const { sheets } = await fileOf('ops.one');
-    const rows = sheets.reduce((n, { lines }) => n + lines.length, 0);
-    expect(rows).toBeGreaterThan(2000);
     const kept = async (): Promise<number> =>
       (
         await h.runtime.db.query<{ n: number }>(
           `select count(*)::int as n from audit.event where action = 'list.export'`,
         )
       )[0]?.n ?? 0;
+    // Every record is counted before the work, so what is only worked out needs no counting.
+    await h.runtime.db.query(
+      `insert into rel.contact (sponsor_id, full_name, email)
+       select $1, 'Sample Person ' || n, 'person' || n || '@sample.example'
+         from generate_series(1, 2001) n`,
+      [h.dataset.sponsors[0]?.id],
+    );
     const before = await kept();
     const refused = await ask('ops.one', { reason: undefined });
     expect(refused.status).toBe(422);
     expect(refused.body).toMatchObject({
       type: `https://portfolio-beach.example/problems/${REASON_NEEDED}`,
-      detail: expect.stringMatching(/^This file has (at least )?\d,\d{3} rows/) as string,
+      detail: expect.stringMatching(
+        /^This file has at least \d,\d{3} rows\. Above 2,000, say what it is for/,
+      ) as string,
     });
     expect(await kept()).toBe(before);
-  });
-
-  it('refuses a day that is none and a format there is not', async () => {
-    for (const wrong of [{ asOf: '2025-02-30' }, { format: 'parquet' }, { sheets: ['Positions'] }])
-      expect((await ask('viewer.one', wrong)).status).toBe(400);
+    // Someone whose file has none of it is asked for nothing.
+    await ask('viewer.one', { reason: undefined }).expect(201);
+    expect(await kept()).toBe(before + 1);
   });
 });

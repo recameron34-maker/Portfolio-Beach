@@ -32,7 +32,6 @@ import {
   SimulatedBadge,
   TableWrap,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, formatDateTime, labelOf, MISSING, plural } from '../../lib/format.js';

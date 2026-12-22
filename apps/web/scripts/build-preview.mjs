@@ -22,7 +22,7 @@ import { FixedClock } from '@pb/adapters';
 import { buildRuntime } from '../../api/dist/composition.js';
 import { createApp } from '../../api/dist/app.js';
 import { loadConfig } from '../../api/dist/config.js';
-import { buildPlan, dealTypeCodes, keyFor } from './preview-plan.mjs';
+import { WHOLE_LISTS, buildPlan, dealTypeCodes, keyFor } from './preview-plan.mjs';
 import { bankDetailLeaks, bookWireInstructions, withoutSecrets } from './preview-wires.mjs';
 
 /** The recordings stay well inside the hosted page limit (16 MB for the page and each file). */
@@ -178,6 +178,8 @@ const families = new Map();
 async function record(credential, path, family) {
   const res = await get(credential, path);
   const text = await res.text();
+  if (res.ok && WHOLE_LISTS.includes(path) && typeof JSON.parse(text).nextCursor === 'string')
+    throw new Error(`${path} has a second page: the demo needs the whole list in one`);
   // Problem bodies carry a fresh request id per run; pin it so the recordings are byte-stable.
   const body = res.ok
     ? withoutSecrets(path, text)
@@ -216,6 +218,26 @@ if (!taxonomy.ok)
 const plan = buildPlan(dataset, { dealTypes: dealTypeCodes(await taxonomy.json()) });
 for (const path of plan.public) await record('', path, 'public');
 await recordFamilies(plan, false);
+// "Everything, for your own models" (decision 0041, D31) as each reader gets it, in a file of its
+// own that the page asks for when somebody takes it (src/preview/routes/exports.ts).
+const everythingDir = join(out, 'preview', 'everything');
+mkdirSync(everythingDir, { recursive: true });
+let everythingBytes = 0;
+for (const { externalId } of dataset.users) {
+  const res = await fetch(new URL('/api/v1/exports/everything', base), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${externalId}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ reason: 'Recorded for the demo' }),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`the data file of ${externalId} answered ${res.status}: ${text}`);
+  requireNoBankDetails(`everything/${externalId}.json`, text);
+  writeFileSync(join(everythingDir, `${externalId}.json`), text);
+  everythingBytes += Buffer.byteLength(text);
+}
+process.stdout.write(
+  `preview: everything: ${dataset.users.length} data files, ${everythingBytes} bytes\n`,
+);
 await app.close();
 await db.close();
 

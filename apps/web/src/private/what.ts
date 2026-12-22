@@ -10,6 +10,7 @@ import { MOST_CHANGES } from '../pages/book/record-entry.js';
  */
 const SUBJECTS: readonly (readonly [string, string])[] = [
   ['/approved-statistics', 'Approved statistics'],
+  ['/audit', 'Audit trail'],
   ['/book', 'Files and records'],
   ['/capital-notices', 'Capital activity'],
   ['/change-requests', 'Change requests'],

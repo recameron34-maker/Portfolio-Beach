@@ -156,6 +156,26 @@ test('a view is kept, shared and opened by someone else, who is told nothing pas
   await expect(page.getByRole('main').getByRole('combobox', { name: 'State' })).not.toHaveText(
     'Locked',
   );
+
+  // Whoever keeps a view takes it away for everybody, and the page opens as it did before.
+  await switchTo(page, 'deal.three', d);
+  for (const [address, name] of [
+    ['/valuations?state=Locked', 'Locked, as the walk keeps it'],
+    [`/valuations/changes?position=${walled.id}`, 'The one the walk looks at'],
+  ] as const) {
+    await page.goto(address);
+    await page.getByRole('button', { name: 'Change this view' }).click();
+    const mine = page.getByRole('dialog', { name: 'Change this view' });
+    await expect(mine.getByLabel('Name')).toHaveValue(name);
+    await mine.getByRole('button', { name: 'Remove for everyone' }).click();
+    await expect(mine).toHaveCount(0);
+    await expect(page.getByRole('link', { name })).toHaveCount(0);
+  }
+  await switchTo(page, 'ops.one', d);
+  await page.goto('/valuations');
+  await page.getByRole('main').getByRole('searchbox', { name: 'Search' }).waitFor();
+  await expect(page).toHaveURL(/\/valuations$/);
+  await expect(page.getByRole('navigation', { name: 'Views of this list' })).toHaveCount(0);
 });
 
 test('the audit trail is taken away with a hash that anybody can work out again', async ({

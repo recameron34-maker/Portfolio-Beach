@@ -121,10 +121,6 @@ export function noticeVehicles(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function distinctNames(names: readonly string[]): string[] {
-  return [...new Set(names)].sort((a, b) => a.localeCompare(b));
-}
-
 /** Cash flow status codes ("record_status.approved"): approved or promoted is good, rejected bad, anything else waits. */
 export function cashFlowTone(status: string): Tone {
   const tail = status.slice(status.indexOf('.') + 1);

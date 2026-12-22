@@ -17,8 +17,17 @@ import type { PreviewFixtures, PreviewUser } from '../fixtures.js';
 import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
 import { createPreviewState } from '../state.js';
-import type { PreviewState, SimDocument } from '../state.js';
-import { AS_OF, IDS, USERS, buildWorld, problemOf, send, testBook } from '../test-fixtures.js';
+import type { PreviewState } from '../state.js';
+import {
+  AS_OF,
+  IDS,
+  USERS,
+  buildWorld,
+  hubDocument,
+  problemOf,
+  send,
+  testBook,
+} from '../test-fixtures.js';
 import type { Answer } from '../test-fixtures.js';
 import { commitmentFixture, commitmentListFixture } from '../../test/fixtures-capital.js';
 import { linesShownTo } from './closings.js';
@@ -45,39 +54,12 @@ const env = {
   now: (): string => '2025-07-01T09:00:00.000Z',
 };
 
-/** A document in the simulated hub every role can see: the evidence a task or an item may name. */
-const hubDocument: SimDocument = {
-  id: IDS.document,
-  sourceItemId: 'inbox/closing-set.pdf',
-  fileName: 'closing-set.pdf',
-  folder: 'inbox',
-  title: 'Closing set',
-  docType: 'doc_type.other',
-  reviewStatus: 'Classified',
-  sponsorId: null,
-  sponsorFundId: null,
-  investmentId: null,
-  periodEnd: null,
-  contentHash: 'a'.repeat(64),
-  sizeBytes: 100,
-  pageCount: 1,
-  receivedAt: '2025-06-01T10:00:00.000Z',
-  indexedAt: '2025-06-01T10:00:00.000Z',
-  classificationConfidence: null,
-  classifierEvidence: { keywords: [], candidates: [] },
-  classifiedById: null,
-  classifiedBy: null,
-  classifiedAt: null,
-  duplicateOfId: null,
-  textExcerpt: null,
-  pages: null,
-  unreadableCode: null,
-  rowVersion: 1,
-};
+/** The evidence a task or an item may name. */
+const evidence = hubDocument();
 
 function setup(fixtures = buildWorld().fixtures): { f: typeof fetch; state: PreviewState } {
   const state = createPreviewState();
-  state.documents.set(hubDocument.id, hubDocument);
+  state.documents.set(evidence.id, evidence);
   return { f: createPreviewFetch(fixtures, never, { env, state, book: testBook() }), state };
 }
 
