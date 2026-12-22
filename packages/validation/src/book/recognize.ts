@@ -2,7 +2,7 @@ import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheetChoice } from '@pb/contracts';
 import { placeOf } from './columns.js';
 import { bookCurrencyOf } from './currencies.js';
-import { contentsOf, fits, isFundLike, isVehicleLike, mostAre } from './contents.js';
+import { contentsOf, fits, isFundLike, isVehicleLike, mostAre, readAsTerms } from './contents.js';
 import type { Contents } from './contents.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
@@ -174,17 +174,23 @@ const SHOWS_WHEN_NAMED: Partial<Record<BookKind, readonly (readonly string[])[]>
   contact: [['fullName'], ['sponsor', 'title']],
 };
 
-/** Kinds whose figures can stand in several columns of one sort. */
-const PARTS: Partial<Record<BookKind, Readonly<Record<string, 'row' | 'add'>>>> = {
-  cash_flow: {
-    contribution: 'row',
-    distribution: 'row',
-    recallable: 'row',
-    fee: 'row',
-    expense: 'row',
-  },
-  statement: { feesInPeriod: 'add', gainInPeriod: 'add' },
-};
+/** What moves, each sort in a column of its own: a further one of the same sort is a row of its own. */
+const FLOWS: ReadonlySet<string> = new Set([
+  'contribution',
+  'distribution',
+  'recallable',
+  'fee',
+  'expense',
+]);
+/**
+ * Of a figure whose parts have a column each, the ones that have several of them, by what is in
+ * them: "Total fees" and "Realized and unrealized gain". Both are the words in their shared form.
+ */
+const COVERS: readonly (readonly [RegExp, RegExp])[] = [
+  [/\brealized unrealized\b/, /\b(?:realized|unrealized|appreciation|change|valuation)\b/],
+  [/\bfee total\b/, /\bfee\b/],
+  [/\bexpense total\b/, /\b(?:expense|cost)\b/],
+];
 
 const WEIGHT: Readonly<Record<HeadingMatch['strength'], number>> = {
   strong: 1,
@@ -201,6 +207,12 @@ const NAMED_SO_ALONE = 2.5;
 const NAME = headingKey('Name');
 /** Two kinds closer than this are not told apart by their headings. */
 const CLOSE = 0.5;
+
+/** A column that gives a field, as its heading was matched. */
+interface Holder {
+  use: ColumnUse;
+  match: Claim['match'];
+}
 
 interface Claim {
   at: number;
@@ -265,42 +277,71 @@ class Trial {
       strength: null,
       reason: null,
     }));
-    const parts = PARTS[kind] ?? {};
     const claims = this.claims(kind, uses);
-    const taken = new Map<string, number>();
-    const hold = (at: number, use: ColumnUse, field: string, strength: Strength): void => {
-      const holder = taken.get(field);
+    const taken = new Map<string, Holder[]>();
+    const hold = (use: ColumnUse, match: Holder['match'], strength: Strength): void => {
+      const { field } = match;
       const read = { field, strength, reason: null };
-      if (holder === undefined) {
-        taken.set(field, at);
-        Object.assign(use, read);
-        return;
-      }
-      const other = columns[holder];
-      const part = parts[field];
-      const total = [use.column, other].some((column) =>
-        /\btotal\b/.test(column?.heading.key ?? ''),
-      );
-      if (part !== undefined && !total && strength !== 'near') {
-        Object.assign(use, { ...read, also: part });
+      const holders = taken.get(field) ?? [];
+      const [first] = holders;
+      const also = first === undefined ? null : this.furtherOf(kind, { use, match }, holders);
+      if (first === undefined || also === 'row' || also === 'add') {
+        taken.set(field, [...holders, { use, match }]);
+        Object.assign(use, also === null ? read : { ...read, also });
         return;
       }
       const label = bookField(kind, field)?.label ?? field;
+      const { column } = also ?? first.use;
+      const where = `${placeOf(column)} (${quoted(column)})`;
       use.field = null;
       use.second ??= { field, strength };
-      use.reason ??= `${other === undefined ? 'another column' : placeOf(other)} (${quoted(other)}) gives the ${inSentence(label)} already`;
+      use.reason ??=
+        also === null
+          ? `${where} gives the ${inSentence(label)} already`
+          : `it is part of ${where}, which has it already`;
     };
     // What a person said comes before anything a heading says.
-    uses.forEach((use, at) => {
-      if (use.strength === 'given' && use.field !== null) hold(at, use, use.field, 'given');
-    });
+    for (const use of uses)
+      if (use.strength === 'given' && use.field !== null)
+        hold(use, { field: use.field, strength: 'strong', part: true }, 'given');
     for (const { at, match } of claims) {
       const use = uses[at];
-      if (use?.field === null && use.strength !== 'given')
-        hold(at, use, match.field, match.strength);
+      if (use?.field === null && use.strength !== 'given') hold(use, match, match.strength);
     }
     const notes = this.settleFields(kind, uses);
     return { ...this.weigh(kind, uses), notes };
+  }
+
+  /**
+   * What a further column of a field is: a row of its own, more of the same to be added, part of
+   * a column that is read, or null when it only says the same again.
+   */
+  private furtherOf(
+    kind: BookKind,
+    { use, match }: Holder,
+    holders: readonly Holder[],
+  ): 'row' | 'add' | ColumnUse | null {
+    const { field } = match;
+    const keyOf = (one: ColumnUse): string => one.column.heading.key;
+    const all = [use, ...holders.map((holder) => holder.use)];
+    if (kind === 'cash_flow' && FLOWS.has(field)) {
+      const isTotal = all.some((one) => /\btotal\b/.test(keyOf(one)));
+      return isTotal || match.strength === 'near' ? null : 'row';
+    }
+    // Two columns of remarks are both kept.
+    if (bookField(kind, field)?.type === 'text')
+      return [{ match }, ...holders].every(({ match: { strength } }) => strength === 'strong')
+        ? 'add'
+        : null;
+    if (field !== 'feesInPeriod' && field !== 'gainInPeriod') return null;
+    if (match.strength === 'near') return null;
+    // "Income" beside the gains is a part like them.
+    const isPart = (one: HeadingMatch): boolean => one.part === true || one.strength === 'weak';
+    const covers = (holder: Holder): boolean =>
+      !isPart(holder.match) ||
+      COVERS.some(([whole, part]) => whole.test(keyOf(holder.use)) && part.test(keyOf(use)));
+    const over = isPart(match) ? holders.find(covers) : undefined;
+    return over?.use ?? (isPart(match) ? 'add' : null);
   }
 
   /** Every field every column could be, the likeliest first. */
@@ -342,14 +383,17 @@ class Trial {
         return;
       }
       const contents = this.contentsOf(use.column);
-      const fields = matches.filter((match) => match.field !== null) as Claim['match'][];
-      for (const [order, match] of fields.entries()) {
-        const field = bookField(kind, match.field);
-        /* v8 ignore next -- the lists hold only fields of their kind */
-        if (field === undefined) continue;
-        const certain = match.strength === 'strong';
-        const isId = idsUnder(heading) !== null;
+      const isId = idsUnder(heading) !== null;
+      const tried = matches.flatMap((match, order) => {
+        const field = match.field === null ? undefined : bookField(kind, match.field);
+        if (match.field === null || field === undefined) return [];
+        const certain = match.strength === 'strong' && match.pieced !== true;
         const fitting = isId || fits(field, contents, certain, this.context);
+        return [{ match: { ...match, field: match.field }, field, order, certain, fitting }];
+      });
+      // "Initial investment" over days is when it was made, and over amounts how much.
+      const oneFits = tried.some(({ fitting }) => fitting);
+      for (const { match, field, order, certain, fitting } of tried) {
         if (match.field === 'investmentNumber' && !certain && contents.counting) {
           use.reason = COUNTS_ROWS;
           continue;
@@ -357,15 +401,20 @@ class Trial {
         // A name that is a number is a count: "Positions" over 12.
         const isCount = field.type === 'name' && !fitting && contents.numbers === contents.filled;
         if (!fitting && (!certain || isCount)) {
-          use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
+          if (!oneFits)
+            use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
           continue;
         }
+        const unfit = fitting ? 0 : oneFits ? 2.5 : 1;
+        // The column that gives all of a figure goes before its parts, and one with several before each.
+        const covers = COVERS.some(([whole]) => whole.test(heading.key));
+        const ofPart = match.part === true ? (covers ? 0.2 : 0.4) : 0;
         claims.push({
           at,
           match,
           // An ID stands for a name only where no column gives the name.
-          rank: RANK[isId ? 'near' : match.strength] + (fitting ? 0 : 1) + order * 0.1,
-          yields: this.yields(use.column, contents, fields.length - 1 - order),
+          rank: RANK[isId ? 'near' : match.strength] + unfit + ofPart + order * 0.1,
+          yields: this.yields(use.column, contents, tried.length - 1 - order),
         });
       }
     });
@@ -477,7 +526,10 @@ class Trial {
   /** What only the columns together tell, and what to say of it. */
   private settleFields(kind: BookKind, uses: ColumnUse[]): BookFinding[] {
     const notes = kind === 'statement' ? this.settlePeriods(uses) : [];
-    if (kind === 'cash_flow') this.leaveParts(uses);
+    if (kind === 'cash_flow') {
+      this.leaveParts(uses);
+      this.goByTypes(uses);
+    }
     if (kind === 'contact') this.joinNames(uses);
     this.keepLatest(uses);
     return notes;
@@ -598,6 +650,23 @@ class Trial {
           reason: 'it is part of another column, which has it already',
         });
     }
+  }
+
+  /**
+   * With its type on each line, the one column of money is the amount of the line, whatever it is
+   * called: "Amount funded" over a distribution is what came back.
+   */
+  private goByTypes(uses: ColumnUse[]): void {
+    const [money, ...others] = uses.filter(
+      ({ field }) => field === 'amount' || (field !== null && FLOWS.has(field)),
+    );
+    const type = uses.find(({ field }) => field === 'flowType');
+    const domain = bookField('cash_flow', 'flowType')?.domain;
+    if (money === undefined || others.length > 0 || money.strength === 'given') return;
+    if (type === undefined || domain === undefined) return;
+    const { texts } = this.contentsOf(type.column);
+    if (texts.size > 0 && readAsTerms(texts, domain, this.context) * 2 >= texts.size)
+      money.field = 'amount';
   }
 
   /** First and last names in two columns are one name. */
@@ -807,6 +876,28 @@ const MORE_THAN_VALUE = [
 const has = ({ columns }: Try, ...fields: string[]): boolean =>
   columns.some(({ field }) => field !== null && fields.includes(field));
 
+/**
+ * Whether what is paid in and what comes back never stand on one row, and each stands alone on
+ * some: a line for each payment. A row of totals to date has what was paid in on every one.
+ */
+function standApart({ grid, header, end, repeats }: GridTable, { columns }: Try): boolean {
+  const at = (sort: string): number[] =>
+    columns.flatMap(({ field, column }) => (field === sort ? [column.index] : []));
+  const sorts = [at('contribution'), at('distribution')];
+  const alone = new Set<number>();
+  for (let row = header + 1; row < end; row += 1) {
+    if (repeats.has(row)) continue;
+    const cells = grid.rows[row] ?? [];
+    const said = sorts.flatMap((indexes, i) => {
+      const amounts = indexes.map((index) => amountIn(cells[index]));
+      return amounts.some((amount) => amount !== null && !D(amount).isZero()) ? [i] : [];
+    });
+    if (said.length > 1) return false;
+    for (const sort of said) alone.add(sort);
+  }
+  return alone.size === 2;
+}
+
 interface Around {
   table: GridTable;
   trial: Trial;
@@ -880,6 +971,14 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       if (mostAre(texts, isFundLike)) return 'commitment';
       return texts.some(isFundLike) ? 'ask' : 'holding';
     },
+  ],
+  [
+    'cash_flow',
+    'statement',
+    (flow, statement, { table }) =>
+      !has(statement, 'value', 'unfunded', 'opening') && standApart(table, flow)
+        ? 'cash_flow'
+        : null,
   ],
   // A look through a fund lists what the fund holds, with figures that are not ours.
   [

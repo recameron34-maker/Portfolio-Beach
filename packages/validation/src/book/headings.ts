@@ -1,6 +1,9 @@
 import type { BookKind } from '@pb/contracts';
-import { editDistance, foldAccents } from '../linking.js';
-import { currencyNamed, isDollar } from './currencies.js';
+import { headingKey, keyOf, wordsOf } from './heading-key.js';
+import { byNumber, byParts, isSlip, loosely } from './heading-parts.js';
+import type { Look } from './heading-parts.js';
+import { periodIn, piecesOf, readHeading } from './heading-text.js';
+import type { Heading } from './heading-text.js';
 import {
   BY_KIND,
   FLAG_REASONS,
@@ -9,390 +12,31 @@ import {
   IGNORABLE_ON_STATEMENTS,
   LEFT_OUT,
   LEFT_OUT_EVERYWHERE,
+  OF_ONE_PERIOD,
   SHARED,
   SHEET_NAMES,
+  WORKED_OUT,
 } from './heading-words.js';
-import type { HeadingFlag, NamedParty } from './heading-words.js';
+import type { NamedParty } from './heading-words.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
-import { dateParts, unitNamed } from './values.js';
-import type { DateParts, Unit } from './values.js';
+import type { BookFieldType } from './kinds.js';
 
 /*
- * What a heading says (decision 0041, D7). It is first taken apart: its unit, its currency, a
- * percent sign, a period and words such as "prior" say how to read the column, and what is left
- * says what the column is. That is then looked up in the written lists (`heading-words.ts`) and
- * nowhere else.
+ * What a heading means (decision 0041, D7). It is first taken apart (`heading-text.ts`): its unit,
+ * its currency and its period say how to read the column, and what is left says what the column
+ * is. That is then looked up in the written lists (`heading-words.ts`) and nowhere else.
  */
 
-/* ---- One form for one meaning ---- */
-
-/** Phrases that mean one thing, made one word before a heading is cut into words. Order matters. */
-const PHRASES: readonly (readonly [RegExp, string])[] = [
-  [/\b(?:last|trailing) (?:twelve|12) months\b|\bttm\b/g, 'ltm'],
-  [/\byear to date\b/g, 'ytd'],
-  [/\b(?:in|for|during) (?:the )?(?:period|quarter|qtr)\b/g, 'inperiod'],
-  [/\b(?:this|current) (?:period|quarter|qtr)\b|\bquarter to date\b|\bqtd\b/g, 'inperiod'],
-  [/\b(?:since inception|inception to date|life to date|to date|itd)\b/g, 'todate'],
-  [/\bpaid in\b/g, 'paidin'],
-  [/\bcash in\b/g, 'cashin'],
-  [/\bcash out\b/g, 'cashout'],
-  [/\bas (?:of|at)\b/g, 'asof'],
-  [/\bco ?invest(?:ments?)?\b/g, 'coinvest'],
-  [/\be ?mails?\b/g, 'email'],
-  [/\bhard ?caps?\b/g, 'hardcap'],
-  [/\bnet asset values?\b/g, 'nav'],
-  [/\bfair market values?\b/g, 'fmv'],
-  [/\bgeneral partners?\b/g, 'gp'],
-  [/\blimited partners?\b/g, 'lp'],
-  [/\balso known as\b/g, 'aka'],
-  [/\brec d\b/g, 'received'],
-];
-
-/** Short forms, and forms of one word, by the word the lists below are written with. */
-const SAME_WORD: Readonly<Record<string, string>> = {
-  acct: 'account',
-  adj: 'adjusted',
-  amt: 'amount',
-  beg: 'begin',
-  beginning: 'begin',
-  bop: 'begin',
-  ccy: 'currency',
-  close: 'closing',
-  closed: 'closing',
-  co: 'company',
-  contrib: 'contribution',
-  cum: 'cumulative',
-  cvs: 'cv',
-  desc: 'description',
-  dist: 'distribution',
-  dt: 'date',
-  ended: 'end',
-  ending: 'end',
-  eop: 'end',
-  geo: 'geography',
-  gps: 'gp',
-  datum: 'date',
-  fonds: 'fund',
-  hq: 'headquarter',
-  inv: 'investment',
-  invt: 'investment',
-  lps: 'lp',
-  mgmt: 'management',
-  mgr: 'manager',
-  mkt: 'market',
-  mult: 'multiple',
-  no: 'number',
-  nr: 'number',
-  num: 'number',
-  orig: 'original',
-  pct: 'percent',
-  percentage: 'percent',
-  portco: 'company',
-  prev: 'previous',
-  qtr: 'quarter',
-  rcvd: 'received',
-  recd: 'received',
-  rev: 'revenue',
-  tran: 'transaction',
-  trans: 'transaction',
-  txn: 'transaction',
-  val: 'value',
-  yr: 'year',
-};
-
-/** Words that carry nothing between two others. One that stands alone is kept: "From", "To". */
-const FILLER = new Set(
-  'of the a an and to in for per by on at with or from is vs versus'.split(' '),
-);
-
-/** A word without its plural and with one spelling for -ise and -ize. */
-function stem(word: string): string {
-  const same = Object.hasOwn(SAME_WORD, word) ? SAME_WORD[word] : undefined;
-  if (same !== undefined) return same;
-  let plain = word;
-  if (plain.length > 4 && plain.endsWith('ies')) plain = `${plain.slice(0, -3)}y`;
-  else if (plain.length > 3 && plain.endsWith('s') && !/(?:ss|us|is)$/.test(plain))
-    plain = plain.slice(0, -1);
-  if (plain.length > 6) plain = plain.replace(/is(e|ed|ing|ation)$/, 'iz$1');
-  return Object.hasOwn(SAME_WORD, plain) ? (SAME_WORD[plain] ?? plain) : plain;
-}
-
-/** A heading's words, folded and cut, in the order they stand. */
-function wordsOf(text: string): string[] {
-  let plain = foldAccents(text)
-    .replace(/%/g, ' percent ')
-    .replace(/#/g, ' number ')
-    .replace(/&/g, ' and ')
-    .replace(/[^\p{L}\p{Nd}]+/gu, ' ')
-    .trim();
-  for (const [phrase, word] of PHRASES) plain = plain.replace(phrase, word);
-  const words = plain.split(' ').filter((word) => word !== '');
-  const kept = words.filter((word) => !FILLER.has(word));
-  return (kept.length > 0 ? kept : words).map(stem);
-}
-
-const keyOf = (words: readonly string[]): string => [...new Set(words)].sort().join(' ');
-
-/**
- * The form every way of writing one heading shares: no case, accents, plurals or small words, and
- * the words in one order, so "Capital called", "Called capital" and "CAPITAL-CALLED" are one.
- */
-export const headingKey = (text: string): string => keyOf(wordsOf(text));
-
-/** The first word of a name, which a sponsor shares with its funds. */
-export const firstWord = (name: string): string => headingKey(name.split(/[\s,]+/)[0] ?? '');
-
-/* ---- What a heading says beside what it names ---- */
-
-export interface Heading {
-  /** The heading on one line, as the file writes it. */
-  text: string;
-  /** Every word of it, in the shared form. */
-  key: string;
-  /** Without its unit, currency, percent sign, period and flags. */
-  core: string;
-  /** The unit it states; null when it states none. */
-  unit: Unit | null;
-  /** The currency it names, as `currencyNamed` gives it. */
-  currency: string | null;
-  percent: boolean;
-  multiple: boolean;
-  /** The day, or the last day of the period, it names. */
-  period: string | null;
-  flags: ReadonlySet<HeadingFlag>;
-  /** Of a heading two rows deep: what it is without the words above it, tried when the whole is not known. */
-  or?: readonly string[];
-}
-
-interface Beside {
-  unit?: Unit;
-  currency?: string;
-  percent?: true;
-  multiple?: true;
-}
-
-const THOUSANDS = /^'?(?:1,?)?000'?s?$/;
-const LONG_UNITS =
-  /^(?:k|m|mm|mn|mln|mio|bn|bln|mrd|tsd|thousands?|millions?|billions?|lakhs?|lacs?|crores?)\.?$/i;
-/** Crores, beside rupees. Anywhere else "Cr" is a credit. */
-const CRORES = /^crs?\.?$/i;
-
-/** The unit a word states when it is run together with a currency: "$000s", "USDm", "T\u20ac". */
-const attachedUnit = (word: string): Unit | null =>
-  THOUSANDS.test(word) ? '1000' : /^t$/i.test(word) ? '1000' : unitNamed(word);
-
-/** What one word of a heading says of the figures under it, or null when it is a word of the heading. */
-function besideHeading(word: string): Beside | null {
-  if (word === '%' || /^(?:percent|pct)\.?$/i.test(word)) return { percent: true };
-  if (/^x$/i.test(word)) return { multiple: true };
-  if (THOUSANDS.test(word)) return { unit: '1000' };
-  if (LONG_UNITS.test(word)) return { unit: unitNamed(word) ?? '1' };
-  const currency = currencyNamed(word);
-  if (currency !== null) return { currency };
-  for (let cut = 1; cut < word.length; cut += 1) {
-    const [left, right] = [word.slice(0, cut), word.slice(cut)];
-    const [before, after] = [currencyNamed(left), currencyNamed(right)];
-    const unit = before === null ? attachedUnit(left) : attachedUnit(right);
-    const named = before ?? after;
-    if (named !== null && unit !== null) return { currency: named, unit };
-  }
-  return null;
-}
-
-/** Currencies of more than one word: "US dollars", "pounds sterling". */
-const MONEY_IN_WORDS =
-  /\b(?:us|u\.s\.|united states|canadian|australian) dollars?\b|\bpounds? sterling\b|\bbritish pounds\b|\bswiss francs?\b|\bjapanese yen\b/gi;
-
-/** Words that only lead up to a unit: "in thousands", "amounts in USD", "whole dollars". */
-const LEADS_UP = new Set('in of amount amounts figures all stated shown expressed'.split(' '));
-const WHOLE = new Set('whole actual full units ones'.split(' '));
-
-/** The words of a line as written, with whether each stands in brackets. */
-export function piecesOf(source: string): { word: string; inside: boolean }[] {
-  const pieces: { word: string; inside: boolean }[] = [];
-  const line = source.replace(MONEY_IN_WORDS, (words) => currencyNamed(words) ?? words);
-  let depth = 0;
-  let word = '';
-  const end = (): void => {
-    if (word !== '') pieces.push({ word, inside: depth > 0 });
-    word = '';
-  };
-  for (let i = 0; i < line.length; i += 1) {
-    const c = line[i] ?? '';
-    const between = /\d/.test(line[i - 1] ?? '') && /\d/.test(line[i + 1] ?? '');
-    if (c === '(' || c === '[') {
-      end();
-      depth += 1;
-    } else if (c === ')' || c === ']') {
-      end();
-      depth = Math.max(0, depth - 1);
-    } else if (/[\s;:|]/.test(c) || (/[,/]/.test(c) && !between)) end();
-    else word += c;
-  }
-  end();
-  return pieces;
-}
-
-const FLAG_WORDS: readonly (readonly [HeadingFlag, RegExp])[] = [
-  ['earlier', /\b(?:prior|previous|prev|last) (?:quarter|qtr|period|year|month)(?: end)?\b/g],
-  ['earlier', /\b(?:prior|previous|prev|py|pq)\b/g],
-  ['change', /\b(?:change|delta|variance|difference|qoq|yoy|movement)\b|[\u0394\u03b4\u2206]/g],
-  ['entry', /\b(?:at (?:entry|acquisition|close|closing|investment)|entry)\b/g],
-  [
-    'forecast',
-    /\b(?:forecast|budget|budgeted|projected|projection|estimate|estimated|plan|planned)\b/g,
-  ],
-  ['part year', /\b(?:year to date|ytd|quarterly|monthly|annualized|annualised|run rate)\b/g],
-  [
-    'local',
-    /\b(?:local|fund|deal|foreign|original|native|own|respective|various|multiple|mixed) (?:currency|currencies|ccy|curr)\b|\b(?:local|lc|native)\b/g,
-  ],
-];
-
-/** The most words a date or a period in a heading runs to: "quarter ended 30 September 2026". */
-const LONGEST_PERIOD = 5;
-
-/** A date or a period found among words: where it stands and how it can be read. */
-export interface DateAmong {
-  at: number;
-  length: number;
-  text: string;
-  parts: DateParts;
-  /** 2026E and 2026B are what someone expects; 2025A is what happened. */
-  forecast: boolean;
-}
-
-/** The dates and periods among some words, left to right, each as long as it runs. */
-export function datesAmong(words: readonly string[]): DateAmong[] {
-  const found: DateAmong[] = [];
-  for (let at = 0; at < words.length; at += 1) {
-    for (let length = Math.min(LONGEST_PERIOD, words.length - at); length > 0; length -= 1) {
-      const text = words.slice(at, at + length).join(' ');
-      if (!/\d/.test(text)) break;
-      const marked = /^(.*\d)(a|e|b|f|p)$/i.exec(text);
-      const parts = dateParts(marked?.[1] ?? text);
-      if (parts === null) continue;
-      const forecast = marked !== null && !/^a$/i.test(marked[2] ?? '');
-      found.push({ at, length, text, parts, forecast });
-      at += length - 1;
-      break;
-    }
-  }
-  return found;
-}
-
-/** The one day a date names, or the last of its period; null when it could be either of two days. */
-export function oneDay({ dayFirst, monthFirst, period }: DateParts): string | null {
-  if (period !== null) return period;
-  if (dayFirst === null || monthFirst === null) return dayFirst ?? monthFirst;
-  return dayFirst === monthFirst ? dayFirst : null;
-}
-
-/** The date or period a heading names, and its words without it. */
-function periodIn(
-  words: readonly string[],
-): { period: string; forecast: boolean; rest: string[] } | null {
-  // The fullest one counts: "2021 NAV at 30 September 2026" is of 2026.
-  const dates = datesAmong(words).sort((a, b) => b.length - a.length);
-  for (const { at, length, text, parts, forecast } of dates) {
-    const period = oneDay(parts);
-    if (period === null) continue;
-    const rest = [...words.slice(0, at), ...words.slice(at + length)];
-    // "Vintage 2021" is a vintage, not the year 2021.
-    if (/^\d{4}$/.test(text) && rest.some((word) => /^vintage$/i.test(word))) continue;
-    return { period, forecast, rest };
-  }
-  return null;
-}
-
-/** Whether some words name two currencies. A bare dollar sign is the dollar beside it. */
-export function namesTwo(named: Iterable<string>): boolean {
-  const all = new Set(named);
-  if ([...all].some(isDollar)) all.delete('$');
-  return all.size > 1;
-}
-
-/** Takes a heading apart. */
-export function readHeading(source: string): Heading {
-  const text = source.trim().replace(/\s+/g, ' ');
-  const pieces = piecesOf(text.replace(/[\u2018\u2019]/g, "'"));
-  const beside: Beside = {};
-  let left: string[] = [];
-  const ledUp: string[] = [];
-  const own = pieces.map(({ word }) => besideHeading(word));
-  const inRupees = own.some((says) => says?.currency === 'INR');
-  const said = own.map((says, i): Beside | null =>
-    inRupees && CRORES.test(pieces[i]?.word ?? '') ? { unit: '10000000' } : says,
-  );
-  const bare = (word: string): string => word.toLowerCase().replace(/\.$/, '');
-  pieces.forEach(({ word, inside }, i) => {
-    const says = said[i] ?? null;
-    if (says !== null) {
-      Object.assign(beside, says);
-      return;
-    }
-    const lower = bare(word);
-    const nearUnit = said[i + 1] !== null && said[i + 1] !== undefined;
-    if (LEADS_UP.has(lower) && (nearUnit || (inside && said.some((s, j) => s !== null && j > i)))) {
-      ledUp.push(lower);
-      return;
-    }
-    if (WHOLE.has(lower) && (inside || nearUnit)) {
-      beside.unit = '1';
-      return;
-    }
-    left.push(word);
-  });
-  // "Amount (USD)" is an amount; only beside another word does it lead up to the unit.
-  if (left.length === 0) left = ledUp.filter((word) => /^(?:amount|figure)/.test(word));
-  const flags = new Set<HeadingFlag>();
-  // "USD / EUR" names no one currency, so it says as much as "local currency".
-  if (namesTwo(said.flatMap((says) => says?.currency ?? []))) {
-    delete beside.currency;
-    flags.add('local');
-  }
-  let period: string | null = null;
-  const found = periodIn(left);
-  if (found !== null) {
-    period = found.period;
-    left = found.rest;
-    if (found.forecast) flags.add('forecast');
-  }
-  let rest = foldAccents(left.join(' ')).replace(/[-_]+/g, ' ');
-  for (const [flag, words] of FLAG_WORDS) {
-    const without = rest.replace(words, ' ');
-    if (without === rest) continue;
-    flags.add(flag);
-    rest = without;
-  }
-  let core = rest.trim() === '' ? [] : wordsOf(rest);
-  if (flags.size > 0 && core.every((word) => FILLER.has(word))) core = [];
-  // "Fair value as of" once its date is taken out.
-  if (period !== null && core.length > 1) core = core.filter((word) => word !== 'asof');
-  return {
-    text,
-    key: headingKey(text),
-    core: keyOf(core),
-    unit: beside.unit ?? null,
-    currency: beside.currency ?? null,
-    percent: beside.percent === true,
-    multiple: beside.multiple === true,
-    period,
-    flags,
-  };
-}
-
-/** The words of a heading as written, without its date, its unit and what stands in brackets. */
-export function wordsBeside({ text, period }: Heading): string {
-  const words = piecesOf(text).flatMap(({ word, inside }) =>
-    inside || besideHeading(word) !== null ? [] : [word],
-  );
-  if (period !== null) {
-    const [date] = datesAmong(words).sort((a, b) => b.length - a.length);
-    if (date !== undefined) words.splice(date.at, date.length);
-  }
-  return words.filter((word) => /[\p{L}\p{Nd}]/u.test(word)).join(' ');
-}
+export { firstWord, headingKey } from './heading-key.js';
+export {
+  datesAmong,
+  namesTwo,
+  oneDay,
+  piecesOf,
+  readHeading,
+  wordsBeside,
+} from './heading-text.js';
+export type { DateAmong, Heading } from './heading-text.js';
 
 /* ---- Whose IDs ---- */
 
@@ -413,6 +57,10 @@ export interface HeadingMatch {
   strength: 'strong' | 'weak' | 'near';
   /** Why it is left out, to follow "is not taken in: ". */
   reason?: string;
+  /** It names a part of the field, which is added to the others unless a column gives the whole. */
+  part?: true;
+  /** It has words the lists do not, so its cells must bear it out (`heading-parts.ts`). */
+  pieced?: true;
 }
 
 type Dictionary = ReadonlyMap<string, readonly HeadingMatch[]>;
@@ -439,8 +87,9 @@ function dictionaryOf(kind: BookKind): Dictionary {
   // The label a form and the blank workbook use comes first, before any word of the lists.
   for (const { key, label } of fields) add(label, { field: key, strength: 'strong' }, strong);
   for (const { key } of fields) {
-    const [certain, loose] = BY_KIND[kind][key] ?? SHARED[key] ?? [];
+    const [certain, loose, part] = BY_KIND[kind][key] ?? SHARED[key] ?? [];
     if (certain !== undefined) add(certain, { field: key, strength: 'strong' }, strong);
+    if (part !== undefined) add(part, { field: key, strength: 'strong', part: true }, strong);
     if (loose !== undefined) add(loose, { field: key, strength: 'weak' }, weak);
     const party = bookField(kind, key)?.party;
     if (party !== undefined && party in ID_OF)
@@ -494,9 +143,8 @@ function nearMatch(core: string, words: Dictionary): HeadingMatch | null {
   const allowed = core.length >= VERY_LONG ? 2 : 1;
   let found: { first: HeadingMatch; place: number } | null = null;
   for (let length = core.length - allowed; length <= core.length + allowed; length += 1) {
-    // The first letter must agree, so "realized" is never taken for a slip in "unrealized".
     for (const { key, first, place } of byStart(words).get(startOf(core, length)) ?? []) {
-      if (editDistance(key, core, allowed) > allowed) continue;
+      if (!isSlip(core, key)) continue;
       if (found !== null && found.first.field !== first.field) return null;
       if (found === null || found.place < place) found = { first, place };
     }
@@ -520,56 +168,128 @@ function byLastWord(matches: readonly HeadingMatch[], { text }: Heading): readon
 export const fieldsOfHeading = (kind: BookKind, heading: Heading): readonly HeadingMatch[] =>
   byLastWord(matchesOf(kind, heading), heading);
 
+/** Its own words, then those of its lower line alone. */
+const coresOf = ({ core, or = [] }: Heading): string[] =>
+  [core, ...or].filter((words) => words !== '');
+
+/** Looks words up in the lists of a kind, and again without the ones that only fill a heading out. */
+function lookIn(kind: BookKind): Look {
+  const words = dictionaryOf(kind);
+  const ignorable = kind === 'statement' ? IGNORABLE_ON_STATEMENTS : IGNORABLE;
+  return (core) => words.get(core) ?? words.get(shorterCore(core, ignorable));
+}
+
+/** What a heading of more words than the lists have means in a kind; empty when nothing does. */
+function piecedTogether(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
+  const { fields } = BOOK_KIND_SPECS[kind];
+  const [look, keys] = [lookIn(kind), fields.map(({ key }) => key)];
+  const found = byParts(heading, look, keys);
+  if (found.length > 0) return found;
+  // A figure behind the words of a figure is a footnote; behind those of a fund it is its name.
+  const measures = ({ field }: HeadingMatch): boolean =>
+    fields.some(({ key, type }) => key === field && MEASURES.has(type));
+  return byNumber(heading, look).filter(measures);
+}
+const MEASURES: ReadonlySet<BookFieldType> = new Set([
+  'amount',
+  'signed',
+  'percent',
+  'multiple',
+  'date',
+  'quarter_end',
+] as const);
+
+/** What moved, where the record keeps all of it since the start. */
+const TO_DATE = new Set(['paidIn', 'distributions', 'recallable']);
+/** "Distributions this quarter" are not the distributions to date, and "Q3 2026 distributions" may not be. */
+function sinceStart(
+  kind: BookKind,
+  { key, flags, spans }: Heading,
+  found: readonly HeadingMatch[],
+): readonly HeadingMatch[] {
+  if (kind === 'statement' || !TO_DATE.has(found[0]?.field ?? '')) return found;
+  const words = new Set(key.split(' '));
+  const says = (...some: string[]): boolean => some.some((word) => words.has(word));
+  if (says('todate', 'cumulative', 'asof', 'end')) return found;
+  if (
+    flags.has('part year') ||
+    says('inperiod', 'quarter', 'month', 'period', 'last', 'latest', 'recent')
+  )
+    return [leftOut(OF_ONE_PERIOD)];
+  return spans === true || says('current') ? loosely(found) : found;
+}
+
+/** Figures given as an estimate until they are final. An estimate of any other is a forecast. */
+const ESTIMATED = new Set(['value', 'unfunded', 'targetCommitment']);
+
 function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
   const words = dictionaryOf(kind);
   const whole = heading.key === '' ? undefined : words.get(heading.key);
   if (whole !== undefined) return whole;
-  const ignorable = kind === 'statement' ? IGNORABLE_ON_STATEMENTS : IGNORABLE;
-  const cores = [heading.core, ...(heading.or ?? [])].filter((core) => core !== '');
-  const known = cores
-    .map((core) => words.get(core) ?? words.get(shorterCore(core, ignorable)))
-    .filter((matches) => matches !== undefined);
+  const cores = coresOf(heading);
+  const known = cores.map(lookIn(kind)).filter((matches) => matches !== undefined);
   // A heading some other kind knows is no slip of the pen: "Fair value" is not "Firm value".
   const near = (): readonly HeadingMatch[] =>
     (knownHeading(heading) === null ? cores : [])
       .map((core) => nearMatch(core, words))
       .filter((match) => match !== null)
       .slice(0, 1);
+  const pieced = known.length > 0 ? [] : piecedTogether(kind, heading);
   // Of a heading two rows deep, the reading that names a field for certain goes first.
-  const found = known.find(([first]) => first?.strength === 'strong') ?? known[0] ?? near();
+  let found =
+    known.find(([first]) => first?.strength === 'strong') ??
+    known[0] ??
+    (pieced.length > 0 ? pieced : near());
   // "Prior quarter" or "Change" alone is of the figure in the columns beside it.
   if (found.length === 0 && heading.core === '' && heading.period === null) {
     const says = (['change', 'earlier'] as const).find((flag) => heading.flags.has(flag));
     return says === undefined ? [] : [leftOut(FLAG_REASONS[says])];
   }
+  // A share of a figure is no figure: "Cost %", "FMV % of total".
+  const type = bookField(kind, found[0]?.field ?? '')?.type;
+  if (heading.percent && (type === 'amount' || type === 'signed')) return [leftOut(WORKED_OUT)];
+  found = sinceStart(kind, heading, found);
   for (const flag of heading.flags) {
+    if (flag === 'local' || flag === 'base' || found.length === 0) continue;
     // A known figure of another date, or a forecast of one, is not the figure on record.
-    if (flag !== 'local' && found.length > 0) return [leftOut(FLAG_REASONS[flag])];
+    if (flag !== 'estimate' || !ESTIMATED.has(found[0]?.field ?? ''))
+      return found[0]?.field === null ? found : [leftOut(FLAG_REASONS[flag])];
+    found = loosely(found);
   }
   return found;
 }
 const leftOut = (reason: string): HeadingMatch => ({ field: null, strength: 'strong', reason });
 
-let everyWord: ReadonlyMap<string, 'certain' | 'loose'> | undefined;
+/** The words of every kind, with every field one can mean. */
+interface EveryWord {
+  look: Look;
+  fields: readonly string[];
+}
+let everyWord: EveryWord | undefined;
+function wordsOfEveryKind(): EveryWord {
+  if (everyWord !== undefined) return everyWord;
+  const all = new Map<string, HeadingMatch[]>();
+  const fields = new Set<string>();
+  for (const kind of Object.keys(BOOK_KIND_SPECS) as BookKind[]) {
+    for (const { key } of BOOK_KIND_SPECS[kind].fields) fields.add(key);
+    for (const [key, matches] of dictionaryOf(kind))
+      all.set(key, [...(all.get(key) ?? []), ...matches]);
+  }
+  const look: Look = (core) => all.get(core) ?? all.get(shorterCore(core, IGNORABLE));
+  everyWord = { look, fields: [...fields] };
+  return everyWord;
+}
 
 /** Whether a heading is one any kind knows: for certain, loosely, or not at all. */
 export function knownHeading(heading: Heading): 'certain' | 'loose' | null {
-  if (everyWord === undefined) {
-    const all = new Map<string, 'certain' | 'loose'>();
-    for (const kind of Object.keys(BOOK_KIND_SPECS) as BookKind[])
-      for (const [key, [first]] of dictionaryOf(kind))
-        if (first?.strength === 'strong') all.set(key, 'certain');
-        else if (!all.has(key)) all.set(key, 'loose');
-    everyWord = all;
-  }
+  const { look, fields } = wordsOfEveryKind();
   let best: 'loose' | null = null;
-  for (const core of [heading.key, heading.core, ...(heading.or ?? [])]) {
-    if (core === '') continue;
-    const known = everyWord.get(core) ?? everyWord.get(shorterCore(core, IGNORABLE));
-    if (known === 'certain') return known;
-    best = known ?? best;
+  for (const core of [heading.key, ...coresOf(heading)]) {
+    const known = core === '' ? undefined : look(core);
+    if (known?.some(({ strength }) => strength === 'strong') === true) return 'certain';
+    if (known !== undefined) best = 'loose';
   }
-  return best;
+  return best ?? (byParts(heading, look, fields).length > 0 ? 'loose' : null);
 }
 
 /** A heading two rows deep: the words of a merged group over the words of its column. */

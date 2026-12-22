@@ -153,7 +153,7 @@ export function fits(
       return readAsTerms(texts, field.domain ?? '', lists) * 2 >= texts.size;
     case 'text':
       // A loose word such as "Description" is no note when it stands over amounts.
-      return certain || !most(numbers);
+      return !most(dates) && (certain || !most(numbers));
     case 'count':
     case 'flag':
       return true;

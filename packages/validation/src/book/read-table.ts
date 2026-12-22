@@ -597,7 +597,7 @@ class TableReader {
         amounts.push(this.saidOf(column, record.index, at, reading));
         unsettledUnit ||= this.read.doubt !== null;
       }
-      this.fill(values, { field, value, cell: reading === undefined ? null : at });
+      this.fill(values, { field, value, cell: reading === undefined ? null : at }, findings);
     }
     if (dated !== undefined) values.set(dated.field.key, dated);
     for (const { field: key, text, cell } of record.sections) {
@@ -803,16 +803,29 @@ class TableReader {
   }
 
   /** Puts a value in its place, or adds it to the one a column of the same sort gave. */
-  private fill(values: Map<string, Filled>, next: Filled): void {
-    const before = values.get(next.field.key);
+  private fill(values: Map<string, Filled>, next: Filled, findings: BookFinding[]): void {
+    const { field, cell } = next;
+    const before = values.get(field.key);
     if (before === undefined || before.value === null || next.value === null) {
-      if (before === undefined || next.value !== null) values.set(next.field.key, next);
+      if (before === undefined || next.value !== null) values.set(field.key, next);
       return;
     }
-    const value = isMoney(next.field)
+    // Two remarks are two sentences, and a first and a last name are one name.
+    const between = field.type !== 'text' ? ' ' : /[.!?;:]$/.test(before.value) ? ' ' : '; ';
+    const value = isMoney(field)
       ? D(before.value).plus(next.value).toFixed(2)
-      : `${before.value} ${next.value}`;
-    values.set(next.field.key, { ...before, value });
+      : `${before.value}${between}${next.value}`;
+    if (value.length <= LONGEST_TEXT) values.set(field.key, { ...before, value });
+    else
+      findings.push(
+        say(
+          'text_too_long',
+          'warning',
+          `With cell ${cell ?? ''} the ${inSentence(field.label)} is longer than ${LONGEST_TEXT} characters, so that cell is left out of it.`,
+          field.key,
+          cell,
+        ),
+      );
   }
 
   private fillFact(values: Map<string, Filled>, key: string, value: string): void {
