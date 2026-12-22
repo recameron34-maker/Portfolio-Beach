@@ -233,7 +233,7 @@ function NoteForm({
         onSubmit(close);
       }}
     >
-      <div className="pb-form-grid pb-book-form">
+      <div className="pb-form-grid pb-book-form pb-notes-form">
         <AnswerChoice
           label="What it was"
           answers={KINDS}

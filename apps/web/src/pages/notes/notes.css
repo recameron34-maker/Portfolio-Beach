@@ -108,7 +108,15 @@
   color: var(--pb-muted-strong);
 }
 
-/* The form: who was there and the next step, each a group under its name. */
+/* The form: the kind stands on the lines of the day beside it, name on name and box on box. */
+.pb-notes-form .pb-book-answers-label {
+  margin-bottom: 0;
+  padding-block: 2px;
+}
+.pb-notes-form.pb-book-form .pb-book-answers {
+  margin-top: 2px;
+}
+/* Who was there and the next step, each a group under its name. */
 .pb-notes-who,
 .pb-notes-next {
   min-width: 0;
