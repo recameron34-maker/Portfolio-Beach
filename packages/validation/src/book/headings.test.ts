@@ -44,6 +44,8 @@ describe('readHeading', () => {
       ['Commitment (000s)', '1000', null, 'Commitment'],
       ['Commitment (in whole dollars)', '1', '$', 'Commitment'],
       ['Commitment', null, null, 'Commitment'],
+      ['Amount (USD)', null, 'USD', 'Amount'],
+      ['Amount ($mm)', '1000000', '$', 'Amount'],
     ];
     for (const [text, unit, currency, core] of cases) {
       const heading = readHeading(text);

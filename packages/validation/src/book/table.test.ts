@@ -139,6 +139,16 @@ describe('the row of headings', () => {
     expect(headerOf(gridOf('Vehicles', [['Name'], ['Sample Beach I']]))).toEqual([1, 1]);
   });
 
+  it('is not given up for a row of names that happen to be words of a heading', () => {
+    const people = gridOf('Sheet1', [
+      ['First name', 'Last name', 'Company', 'Job title', 'E-mail'],
+      ['Probe', 'Person', 'Example Partners', 'Partner', 'probe@example.com'],
+      ['Trial', 'Contact', 'Sample Capital', 'Principal', 'trial@example.com'],
+    ]);
+    expect(headerOf(people)).toEqual([1, 1]);
+    expect(tablesOf(people)).toHaveLength(1);
+  });
+
   it('is not made up where there is none', () => {
     expect(tablesOf(gridOf('Notes', [['Read this first'], ['Fill in the yellow cells']]))).toEqual(
       [],

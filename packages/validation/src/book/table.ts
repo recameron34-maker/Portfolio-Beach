@@ -155,8 +155,11 @@ const knownIn = ({ cells }: RowLook): number => cells.filter(({ known }) => know
 /** Whether a row looks like headings: known words side by side, or one beside a run of periods. */
 function isHeadings(look: RowLook): boolean {
   const known = knownIn(look);
+  const certain = look.cells.filter((cell) => cell.known === 'certain').length;
+  // Two words known for certain are headings, however many beside them are the team's own.
+  if (certain >= 2) return true;
   const enough =
-    (known >= 2 && look.cells.some((cell) => cell.known === 'certain')) ||
+    (known >= 2 && certain >= 1) ||
     (known >= 1 && look.periods >= 2) ||
     (look.periods >= 2 && look.cells.length - look.periods <= 2);
   return enough && look.understood >= look.cells.length * 0.4;
@@ -167,13 +170,14 @@ function isFacts(look: RowLook, row: readonly BookCell[]): boolean {
   const { cells } = look;
   if (cells.length < 2 || look.periods > 1) return false;
   if (cells.some(({ column }) => row[column]?.text.trim().endsWith(':'))) return true;
-  if (cells.length > 6) return false;
-  // Every known word is followed by something that is not one.
+  // Every cell is a word that is known, or the value right after one.
   return (
-    cells[0]?.known !== null &&
-    cells.every(
-      ({ known }, i) => known === null || (i + 1 < cells.length && cells[i + 1]?.known === null),
-    )
+    cells.length <= 6 &&
+    cells.every(({ known }, i) => {
+      const [before, after] = [cells[i - 1], cells[i + 1]];
+      if (known === null) return before !== undefined && before.known !== null;
+      return after?.known === null;
+    })
   );
 }
 
@@ -325,13 +329,24 @@ function headersOf(sheet: Sheet): Header[] {
     } else found.push(header);
     row = Math.max(row, header.bottom);
   }
-  return found.filter((header, i) => {
-    const until = found[i + 1]?.top ?? count;
+  return withRows(sheet, found);
+}
+
+/** The headings that have rows under them. A row that only looks like headings gives way to the real ones. */
+function withRows(sheet: Sheet, found: readonly Header[]): Header[] {
+  const kept: Header[] = [];
+  for (const header of [...found].reverse()) {
+    const next = kept[0];
+    const until = next?.top ?? sheet.grid.rows.length;
+    const enough = header.facts ? 2 : 1;
     let rows = 0;
-    for (let row = header.bottom + 1; row < until && rows < 2; row += 1)
+    for (let row = header.bottom + 1; row < until && rows < enough; row += 1)
       if (isData(sheet, row, header.columns.length === 1)) rows += 1;
-    return rows >= (header.facts ? 2 : 1);
-  });
+    if (rows >= enough) kept.unshift(header);
+    // Right above other headings: the two are one table, and the row that says more heads it.
+    else if (next !== undefined && header.score >= next.score) kept[0] = header;
+  }
+  return kept;
 }
 
 /** Whether a row starts as the last headings do, as it does where a printed page repeats them. */

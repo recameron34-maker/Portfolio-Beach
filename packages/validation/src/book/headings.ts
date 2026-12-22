@@ -260,6 +260,7 @@ export function readHeading(source: string): Heading {
   const pieces = piecesOf(text.replace(/[\u2018\u2019]/g, "'"));
   const beside: Beside = {};
   let left: string[] = [];
+  const ledUp: string[] = [];
   const said = pieces.map(({ word }) => besideHeading(word));
   const bare = (word: string): string => word.toLowerCase().replace(/\.$/, '');
   pieces.forEach(({ word, inside }, i) => {
@@ -270,14 +271,18 @@ export function readHeading(source: string): Heading {
     }
     const lower = bare(word);
     const nearUnit = said[i + 1] !== null && said[i + 1] !== undefined;
-    if (LEADS_UP.has(lower) && (nearUnit || (inside && said.some((s, j) => s !== null && j > i))))
+    if (LEADS_UP.has(lower) && (nearUnit || (inside && said.some((s, j) => s !== null && j > i)))) {
+      ledUp.push(lower);
       return;
+    }
     if (WHOLE.has(lower) && (inside || nearUnit)) {
       beside.unit = '1';
       return;
     }
     left.push(word);
   });
+  // "Amount (USD)" is an amount; only beside another word does it lead up to the unit.
+  if (left.length === 0) left = ledUp.filter((word) => /^(?:amount|figure)/.test(word));
   const flags = new Set<HeadingFlag>();
   let period: string | null = null;
   const found = periodIn(left);
@@ -389,6 +394,7 @@ const SHARED: Readonly<Record<string, Words>> = {
 /** What a kind says differently, or only it says. */
 const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
   holding: {
+    value: [VALUE, 'balance'],
     cost: [
       'cost|cost basis|investment cost|cost of investment|book cost|remaining cost|remaining cost basis|current cost|current cost basis|unrealized cost|unrealized cost basis|invested cost|net cost|net invested|net invested capital|remaining invested capital|amortized cost|adjusted cost|adjusted cost basis|outstanding cost|carrying cost|at cost|cost value|total cost|total cost basis|original cost|original cost basis|acquisition cost|historical cost|gross cost|anschaffungskosten|kosten|cout|prix de revient|coste',
     ],
@@ -409,12 +415,13 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
   commitment: {
     fund: [
       `${SPONSOR_FUND}|fund|fund name|commitment name|name of fund|limited partnership|primary fund|fonds|nom du fonds`,
-      'investment|investment name|name|holding|description|asset|asset name|company|vehicle|issuer',
+      'investment|investment name|name|holding|asset|asset name',
     ],
     vehicle: [
       VEHICLE,
       'portfolio|portfolio name|account|account name|investor|investor name|program|programme',
     ],
+    value: [VALUE, 'balance'],
     commitmentDate: [
       'commitment date|date of commitment|date committed|subscription date|date of subscription|signing date|date signed|admission date|closing date|initial closing|initial closing date|first closing|first closing date|date closed|closing',
       'date|inception|inception date|effective date|start date|investment date',
@@ -446,7 +453,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
     ],
     distribution: [
       'distribution|capital distribution|distributed|proceeds|distribution received|cash in|inflow|cash inflow|cash distribution|realization|realized proceeds|auszahlung|ausschuettung|ausschuttung',
-      'received|return of capital|dividend|income|gain',
+      'received|return of capital|dividend|dividend income|interest|interest income|income|gain|realized gain|capital gain|sale proceeds',
     ],
     fee: ['fee|management fee|fee paid|fee and expense|management fee and expense'],
     expense: [
@@ -538,7 +545,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
   },
   notice: {
     noticeType: [
-      'type|notice type|type of notice|call type|transaction type|notice category|event type|event|activity',
+      'type|notice type|type of notice|call type|call distribution|call or distribution|transaction type|notice category|event type|event|activity',
       'notice|description|category|purpose',
     ],
     fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],
@@ -650,7 +657,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
       'company|company name|target|target company|target name|portfolio company|underlying company|issuer|asset',
       'business',
     ],
-    fund: [SPONSOR_FUND, 'fund|fund name|vehicle'],
+    fund: [SPONSOR_FUND, 'fund|fund name'],
     receivedDate: [
       'date received|received|received date|date added|date sourced|sourced date|sourcing date|intro date|date introduced|inbound date|date of receipt|intake date|date in|date logged|log date|first contact|first contact date|first seen|created date|date created|date of introduction',
       'date|created|added|entry date',
@@ -803,8 +810,9 @@ export function fieldsOfHeading(kind: BookKind, heading: Heading): readonly Head
   const known = cores
     .map((core) => words.get(core) ?? words.get(shorterCore(core, ignorable)))
     .filter((matches) => matches !== undefined);
+  // A heading some other kind knows is no slip of the pen: "Fair value" is not "Firm value".
   const near = (): readonly HeadingMatch[] =>
-    cores
+    (knownHeading(heading) === null ? cores : [])
       .map((core) => nearMatch(core, words))
       .filter((match) => match !== null)
       .slice(0, 1);
