@@ -192,10 +192,26 @@ export class BookShelf {
     return { book, body: this.bodyOf(parts, book.version, book.bytes) };
   }
 
+  /** The line of a version, also of one that is no longer kept. */
+  private line(version: number): Record<string, unknown> | undefined {
+    return this.all(
+      'SELECT * FROM (SELECT * FROM books UNION ALL SELECT * FROM thinned_books) WHERE version=?',
+      version,
+    )[0];
+  }
+  /**
+   * What someone sent before, when it was kept and only the answer was lost: the version after the
+   * one it was made from, theirs and with the same content.
+   */
+  private sentBefore(base: number, sha: unknown, seat: ShelfSeat): SavedBook | null {
+    const next = this.line(base + 1);
+    return next?.sha === sha && next?.seat === seat.id ? savedBook(next) : null;
+  }
+
   /**
    * Keeps a new version made from `base`. When someone else saved since, nothing is kept and the
-   * newest version is named instead. A save sent twice (its answer was lost) is kept once, however
-   * much was saved in between: told that it was not kept, the page would make its changes again.
+   * newest version is named instead. A save sent twice is kept once, however much was saved in
+   * between: told that it was not kept, the page would make its changes again.
    */
   save(input: {
     base: number;
@@ -212,16 +228,8 @@ export class BookShelf {
     return this.storage.transactionSync(() => {
       const newest = this.newest();
       const current = newest?.version ?? 0;
-      if (input.base !== current) {
-        // Had it been kept, it would be the version after the one it was made from.
-        const [same] = this.all(
-          'SELECT version,base,at,actor,note,bytes FROM (SELECT * FROM books UNION ALL SELECT * FROM thinned_books) WHERE version=? AND sha=? AND seat=?',
-          input.base + 1,
-          input.sha,
-          input.seat.id,
-        );
-        return { saved: same === undefined ? null : savedBook(same), newest };
-      }
+      if (input.base !== current)
+        return { saved: this.sentBefore(input.base, input.sha, input.seat), newest };
       const version = current + 1;
       this.keep(version, input, body.length, input.sha);
       for (const [part, bytes] of partsOf(body))
@@ -236,8 +244,11 @@ export class BookShelf {
   restore(input: { version: number; base: number; seat: ShelfSeat; now: number }): SaveAnswer {
     return this.storage.transactionSync(() => {
       const newest = this.newest();
-      if (input.base !== (newest?.version ?? 0)) return { saved: null, newest };
-      const [row] = this.all('SELECT bytes,sha,at FROM books WHERE version=?', input.version);
+      if (input.base !== (newest?.version ?? 0)) {
+        const sha = this.line(input.version)?.sha;
+        return { saved: this.sentBefore(input.base, sha, input.seat), newest };
+      }
+      const [row] = this.all('SELECT bytes,sha FROM books WHERE version=?', input.version);
       if (row === undefined) throw new ShelfError(404, 'That version is no longer kept.');
       const version = input.base + 1;
       this.keep(

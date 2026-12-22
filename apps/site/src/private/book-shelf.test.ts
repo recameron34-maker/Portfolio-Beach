@@ -288,6 +288,28 @@ describe('the shelf of the private store', () => {
     expect(await bytesOf(shelf, 2)).toEqual(book('two'));
   });
 
+  it('knows a going back that is sent again, also when the version itself is no longer kept', async () => {
+    const shelf = new BookShelf(storage());
+    const ask = asker(shelf);
+    const owner = seat('owner', 'Sam Owner');
+    for (let base = 0; base < KEEP_LAST; base += 1)
+      await save(ask, owner, base, `save ${String(base + 1)}`);
+    const back = (version: number): Promise<Response> =>
+      ask(owner, 'POST', `/restore?version=${String(version)}`, {
+        headers: { [BASE_HEADER]: String(KEEP_LAST) },
+      });
+    // Going back to the oldest of fifty makes a fifty-first, and that one goes.
+    expect((await back(1)).status).toBe(200);
+    expect(shelf.book(1)).toBeNull();
+    const again = await back(1);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({
+      saved: { version: KEEP_LAST + 1, note: 'Went back to version 1' },
+    });
+    expect((await back(2)).status).toBe(409);
+    expect(shelf.newest()?.version).toBe(KEEP_LAST + 1);
+  });
+
   it('lets a reader read the newest book and nothing else', async () => {
     const shelf = new BookShelf(storage());
     const ask = asker(shelf);
